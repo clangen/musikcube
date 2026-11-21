@@ -1,6 +1,6 @@
-3.0.6
-* workaround missing terminfo on Unix machines by falling back to xterm-256
-* upgrade to ncurses 6.6 on macOS
+Unreleased
+
+* remove Piggy remote diagnostics and its settings
 
 --------------------------------------------------------------------------------
 
