@@ -64,7 +64,7 @@ using namespace musik::core::library;
 using namespace musik::core::runtime;
 using namespace std::chrono;
 
-#define DATABASE_VERSION 12
+#define DATABASE_VERSION 13
 #define VERBOSE_LOGGING 1
 #define MESSAGE_QUERY_COMPLETED 5000
 
@@ -641,6 +641,7 @@ static void createSchema(db::Connection& db) {
     /* playlist tracks */
     executeSchema(db,
         "CREATE TABLE IF NOT EXISTS playlist_tracks ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
             "playlist_id INTEGER DEFAULT 0,"
             "track_external_id TEXT NOT NULL DEFAULT '',"
             "source_id INTEGER DEFAULT 0,"
@@ -793,6 +794,45 @@ static void createSchema(db::Connection& db) {
 
     if (lastVersion >= 1 && lastVersion < 11) {
         upgradeV10ToV11(db);
+    }
+
+    /* Preserve existing row identities while giving every playlist occurrence a durable ID.
+       Schema creation runs in a transaction, including the table and trigger replacement. */
+    if (!hasColumn(db, "playlist_tracks", "id")) {
+        executeSchema(db,
+            "CREATE TABLE playlist_tracks_with_ids ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "playlist_id INTEGER DEFAULT 0,"
+            "track_external_id TEXT NOT NULL DEFAULT '',"
+            "source_id INTEGER DEFAULT 0,"
+            "sort_order INTEGER DEFAULT 0)");
+        executeSchema(db,
+            "INSERT INTO playlist_tracks_with_ids (id,playlist_id,track_external_id,source_id,sort_order) "
+            "SELECT rowid,playlist_id,track_external_id,source_id,sort_order FROM playlist_tracks");
+        executeSchema(db, "DROP TRIGGER playlist_owner_update");
+        executeSchema(db, "DROP TRIGGER playlist_owner_insert");
+        executeSchema(db, "DROP TABLE playlist_tracks");
+        executeSchema(db, "ALTER TABLE playlist_tracks_with_ids RENAME TO playlist_tracks");
+        executeSchema(db,
+            "CREATE TRIGGER playlist_owner_update BEFORE UPDATE OF source_id,id ON playlists "
+            "WHEN NEW.source_id IS NOT NULL AND EXISTS (SELECT 1 FROM playlist_tracks t "
+            "WHERE t.playlist_id=NEW.id AND t.source_id IS NOT NEW.source_id) "
+            "BEGIN SELECT RAISE(ABORT,'playlist owner does not match existing tracks'); END");
+        executeSchema(db,
+            "CREATE TRIGGER playlist_owner_insert BEFORE INSERT ON playlists "
+            "WHEN NEW.source_id IS NOT NULL AND EXISTS (SELECT 1 FROM playlist_tracks t "
+            "WHERE t.playlist_id=NEW.id AND t.source_id IS NOT NEW.source_id) "
+            "BEGIN SELECT RAISE(ABORT,'playlist owner does not match existing tracks'); END");
+        executeSchema(db,
+            "CREATE TRIGGER playlist_source_insert BEFORE INSERT ON playlist_tracks "
+            "WHEN EXISTS (SELECT 1 FROM playlists p WHERE p.id=NEW.playlist_id "
+            "AND p.source_id IS NOT NULL AND NEW.source_id IS NOT p.source_id) "
+            "BEGIN SELECT RAISE(ABORT,'playlist track source does not match owner'); END");
+        executeSchema(db,
+            "CREATE TRIGGER playlist_source_update BEFORE UPDATE OF playlist_id,source_id ON playlist_tracks "
+            "WHEN EXISTS (SELECT 1 FROM playlists p WHERE p.id=NEW.playlist_id "
+            "AND p.source_id IS NOT NULL AND NEW.source_id IS NOT p.source_id) "
+            "BEGIN SELECT RAISE(ABORT,'playlist track source does not match owner'); END");
     }
 
     /* verify persisted queue and views before advancing the schema version. */
