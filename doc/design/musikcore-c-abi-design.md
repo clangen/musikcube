@@ -463,11 +463,11 @@ shutdown, or a later process cannot lose required indexing.
 
 Working C and header-only C++ examples:
 
-- [`core-engine.c`](../../examples/core-engine.c) and
-  [`core-engine.cpp`](../../examples/core-engine.cpp): context-owned startup and shutdown.
-- [`core-query.c`](../../examples/core-query.c) and
-  [`core-query.cpp`](../../examples/core-query.cpp): no engine, explicitly opened catalog.
-- [`core-remote.c`](../../examples/core-remote.c): no engine, caller-owned remote session.
+- [`core-engine.c`](../../src/examples/core-engine.c) and
+  [`core-engine.cpp`](../../src/examples/core-engine.cpp): context-owned startup and shutdown.
+- [`core-query.c`](../../src/examples/core-query.c) and
+  [`core-query.cpp`](../../src/examples/core-query.cpp): no engine, explicitly opened catalog.
+- [`core-remote.c`](../../src/examples/core-remote.c): no engine, caller-owned remote session.
 
 ### Explicit URI players
 
@@ -504,8 +504,8 @@ including nested provider streams. Interruption latches before or during open;
 cleanup must also support an instance that never opened. These contracts apply
 through the C plugin SDK; legacy C++ SDK migration is recorded in the LLD.
 
-[`core-player.c`](../../examples/core-player.c) and
-[`core-player.cpp`](../../examples/core-player.cpp) demonstrate an event-driven host.
+[`core-player.c`](../../src/examples/core-player.c) and
+[`core-player.cpp`](../../src/examples/core-player.cpp) demonstrate an event-driven host.
 Build the normal example targets `musikcore_example_player_c` or
 `musikcore_example_player_cpp`, then run `<example> <URI> [plugin-directory]`.
 The installed-SDK test also compiles and runs both examples after relocation.
@@ -597,7 +597,7 @@ receive the connect completion through context dispatch. The session opens
 the same library handle used by local callers. Disconnect and reconnect
 invalidate the old generation. Requests, results, and track references retain
 their origin after the caller releases its library handle. The public C example
-`examples/core-remote.c` connects and runs an ordered track search.
+`src/examples/core-remote.c` connects and runs an ordered track search.
 
 The context retains its active catalog. A query can use that selection or an
 explicit library handle. Both capture the library identity at submission.

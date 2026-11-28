@@ -162,7 +162,7 @@ if(BUILD_TESTING)
   endif()
 
   add_executable(musikcore_example_remote
-    "${PROJECT_SOURCE_DIR}/examples/core-remote.c" host-wakeup.cpp)
+    "${PROJECT_SOURCE_DIR}/src/examples/core-remote.c" host-wakeup.cpp)
   target_include_directories(musikcore_example_remote PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(musikcore_example_remote PRIVATE musikcore Threads::Threads)
   set_target_properties(musikcore_example_remote PROPERTIES
@@ -531,7 +531,7 @@ endif()
 
 if(TARGET nullout AND TARGET ffmpegdecoder)
   foreach(language IN ITEMS c cpp)
-    add_executable(musikcore_example_player_${language} "${PROJECT_SOURCE_DIR}/examples/core-player.${language}" host-wakeup.cpp)
+    add_executable(musikcore_example_player_${language} "${PROJECT_SOURCE_DIR}/src/examples/core-player.${language}" host-wakeup.cpp)
     target_include_directories(musikcore_example_player_${language} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(musikcore_example_player_${language} PRIVATE musikcore Threads::Threads)
     add_dependencies(musikcube_tests musikcore_example_player_${language})

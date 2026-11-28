@@ -674,7 +674,7 @@ scan passed at glibc 2.28, and the Linux timing-only baseline completed.
 
 ### Reproducible workflows
 
-The C and header-only C++ examples in `examples/core-query.*` use only public
+The C and header-only C++ examples in `src/examples/core-query.*` use only public
 headers and a supplied local database. Their test host wakeup adapter models a
 sleeping application loop. `indexed_query` builds and runs both against generated
 indexed media. Full fixtures stage only required decoder/tag-reader plugins,
