@@ -123,7 +123,6 @@
 #include <musikcore/support/LastFm.h>
 #include <musikcore/support/Messages.h>
 #include <common/NarrowCast.h>
-#include <musikcore/support/Playback.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/support/Settings.h>
 #include <common/Utf8.h>

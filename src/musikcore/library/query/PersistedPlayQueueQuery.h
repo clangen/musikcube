@@ -35,7 +35,7 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
-#include <musikcore/audio/PlaybackService.h>
+#include <vector>
 
 namespace musik { namespace core { namespace library { namespace query {
 
@@ -43,18 +43,15 @@ namespace musik { namespace core { namespace library { namespace query {
         public:
             static const std::string kQueryName;
 
-            static PersistedPlayQueueQuery* Save(
-                musik::core::audio::PlaybackService& playback)
-            {
-                return new PersistedPlayQueueQuery(playback, Type::Save);
+            static PersistedPlayQueueQuery* Save(std::vector<int64_t> tracks) {
+                return new PersistedPlayQueueQuery(Type::Save, std::move(tracks), -1);
             }
 
-            static PersistedPlayQueueQuery* Restore(
-                musik::core::audio::PlaybackService& playback,
-                int savedIndex)
-            {
-                return new PersistedPlayQueueQuery(playback, Type::Restore, savedIndex);
+            static PersistedPlayQueueQuery* Restore(int savedIndex) {
+                return new PersistedPlayQueueQuery(Type::Restore, {}, savedIndex);
             }
+
+            const std::vector<int64_t>& Tracks() const noexcept { return tracks; }
 
             DELETE_CLASS_DEFAULTS(PersistedPlayQueueQuery)
 
@@ -70,12 +67,8 @@ namespace musik { namespace core { namespace library { namespace query {
         private:
             enum class Type { Save, Restore };
 
-            PersistedPlayQueueQuery(
-                musik::core::audio::PlaybackService& playback,
-                Type type,
-                int savedIndex = -1) noexcept;
-
-            musik::core::audio::PlaybackService& playback;
+            PersistedPlayQueueQuery(Type type, std::vector<int64_t> tracks, int savedIndex) noexcept;
+            std::vector<int64_t> tracks;
             Type type;
             int savedIndex;
             int restoredIndex = -1;

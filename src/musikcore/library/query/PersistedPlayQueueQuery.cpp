@@ -44,10 +44,8 @@ using namespace musik::core::library::query;
 const std::string PersistedPlayQueueQuery::kQueryName = "PersistedPlayQueueQuery";
 
 PersistedPlayQueueQuery::PersistedPlayQueueQuery(
-    musik::core::audio::PlaybackService& playback,
-    Type type,
-    int savedIndex) noexcept
-: playback(playback)
+    Type type, std::vector<int64_t> tracks, int savedIndex) noexcept
+: tracks(std::move(tracks))
 , type(type)
 , savedIndex(savedIndex)
 {
@@ -57,8 +55,6 @@ PersistedPlayQueueQuery::PersistedPlayQueueQuery(
 bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
     if (this->type == Type::Save) {
         ScopedTransaction transaction(db);
-
-        const auto tracks = this->playback.QueueIds();
 
         {
             Statement deleteTracks("DELETE FROM last_session_play_queue", db);
@@ -76,7 +72,7 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
     }
     else if (this->type == Type::Restore) {
         /* read the full queue before changing playback. */
-        std::vector<int64_t> ids;
+        tracks.clear();
         Statement query(
             "SELECT tracks.id FROM last_session_play_queue AS queue "
             "LEFT JOIN tracks ON tracks.id = queue.track_id AND tracks.visible = 1 "
@@ -87,9 +83,9 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
             if (!query.IsNull(0)) {
                 /* Keep the saved position tied to the same row when entries are missing. */
                 if (this->savedIndex >= 0 && originalIndex == static_cast<size_t>(this->savedIndex)) {
-                    this->restoredIndex = static_cast<int>(ids.size());
+                    this->restoredIndex = static_cast<int>(tracks.size());
                 }
-                ids.push_back(query.ColumnInt64(0));
+                tracks.push_back(query.ColumnInt64(0));
             }
             ++originalIndex;
         }
@@ -97,11 +93,6 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
             return false;
         }
 
-        auto editor = this->playback.Edit();
-        editor.Clear();
-        for (const auto id : ids) {
-            editor.Add(id);
-        }
     }
 
     return true;

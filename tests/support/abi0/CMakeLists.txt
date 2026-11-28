@@ -23,6 +23,7 @@ set_target_properties(musikcore_abi0_sqlite PROPERTIES
 # the restricted ABI test runtime includes these read-only category and SQLite
 # sources so explicit catalog handles can exercise the same typed queries.
 add_library(musikcore_abi0 SHARED
+  playback.cpp
   library-operations.cpp
   uri-player.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/SqliteExtensions.cpp"
@@ -35,7 +36,7 @@ add_library(musikcore_abi0 SHARED
 )
 musikcore_add_api_impl(musikcore_abi0 "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/remote-session-abi-only.cpp")
 target_include_directories(musikcore_abi0 PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcore" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
-target_compile_definitions(musikcore_abi0 PRIVATE ASIO_STANDALONE _WEBSOCKETPP_CPP11_TYPE_TRAITS_ _WEBSOCKETPP_CPP11_RANDOM_DEVICE_)
+target_compile_definitions(musikcore_abi0 PRIVATE MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK ASIO_STANDALONE _WEBSOCKETPP_CPP11_TYPE_TRAITS_ _WEBSOCKETPP_CPP11_RANDOM_DEVICE_)
 target_include_directories(musikcore_abi0 BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES} "${PROJECT_SOURCE_DIR}/src/3rdparty/asio/asio/include")
 target_link_libraries(musikcore_abi0 PRIVATE musikcore_abi0_sqlite)
 if(WIN32 AND NOT DEFINED MUSIKCORE_USE_ASIO_WINTLS)

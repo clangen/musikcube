@@ -1,4 +1,5 @@
 #include "cpp-wrapper-cases.h"
+#include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/musikcore.hpp>
 #include "../../support/TestTransport.h"
 #include "../../support/CoreRuntime.h"
@@ -67,6 +68,24 @@ namespace wrapper_tests {
         Settings::ForComponent(musik::core::prefs::components::Settings)
             ->SetBool(musik::core::prefs::keys::SaveSessionOnExit, false);
 
+        /* prepending a result must keep the playing occurrence when the same IDs appear twice. */
+        {
+            runtime::MessageQueue messages;
+            auto transport = std::make_shared<TestTransport>();
+            audio::PlaybackService service(messages, local, transport);
+            messages.Dispatch();
+            auto playback = OpenFixturePlayback(service);
+            if (playback.Play(result, 1) != MC_OK || playback.InsertResult(result, MC_PLAYBACK_TRACK_PREPEND) != MC_OK ||
+                !AwaitTestHost(messages, [&] { return service.Queue().CurrentRow() == 3; }))
+            {
+                return playbackFailure(__LINE__);
+            }
+            const std::vector<int64_t> expected { result.Id(0), result.Id(1), result.Id(0), result.Id(1) };
+            if (service.Queue().Ids() != expected) {
+                return playbackFailure(__LINE__);
+            }
+        }
+
         /* hold startup before its playback-state transition so output reload always overlaps the
         pending stream, independently of decoder speed and host scheduling. */
         for (const auto mode : { audio::ITransport::StartMode::Immediate, audio::ITransport::StartMode::Wait }) {
@@ -89,7 +108,7 @@ namespace wrapper_tests {
                 if (reloadPlayback.Control(MC_PLAYBACK_RELOAD_OUTPUT) != MC_OK ||
                     !AwaitTestHost(reloadMessages, [&] { return reloadTransport->reloads == 1; }) ||
                     reloadTransport->starts != starts + 1 || reloadTransport->uri != uri ||
-                    reloadTransport->lastStartMode != mode || reloadService.GetIndex() != 1)
+                    reloadTransport->lastStartMode != mode || reloadService.Queue().CurrentRow() != 1)
                 {
                     std::fprintf(stderr,
                         "startup reload: mode=%d stream=%d reloads=%u starts=%u expected=%u uri_preserved=%d\n",
@@ -263,7 +282,7 @@ namespace wrapper_tests {
             };
 
             if (playback->Play(result, 2) != MC_ERROR_NOT_FOUND ||
-                playback->Play(result, 1) != MC_OK || service.GetIndex() != 1 ||
+                playback->Play(result, 1) != MC_OK || service.Queue().CurrentRow() != 1 ||
                 !queueHas({ result.Id(0), result.Id(1) })) return playbackFailure(__LINE__);
             /* the remote server reads this service when the decoder has no duration. */
             transport->duration = -1;
@@ -318,9 +337,9 @@ namespace wrapper_tests {
                 !queueHas({ result.Id(1), result.Id(0) }) ||
                 playback->Remove(*original, 1) != MC_ERROR_STALE_SNAPSHOT) return playbackFailure(__LINE__);
             const auto reordered = playback->Queue();
-            if (!reordered || playback->Remove(*reordered, 1) != MC_OK || service.Count() != 1 ||
+            if (!reordered || playback->Remove(*reordered, 1) != MC_OK || service.Queue().Count() != 1 ||
                 playback->Remove(*reordered, 1) != MC_ERROR_STALE_SNAPSHOT ||
-                playback->ClearQueue() != MC_OK || service.Count() != 0) return playbackFailure(__LINE__);
+                playback->ClearQueue() != MC_OK || service.Queue().Count() != 0) return playbackFailure(__LINE__);
 
             const auto first = result.Track(0);
             const auto second = result.Track(1);
@@ -354,7 +373,7 @@ namespace wrapper_tests {
                     projection.Id(0) == expected[0] && projection.Id(2) == expected[2];
             };
             if (!captureMatches() ||
-                captured->IsShuffled() || playback->PlayQueueRow(*captured, 2) != MC_OK || service.GetIndex() != 2 ||
+                captured->IsShuffled() || playback->PlayQueueRow(*captured, 2) != MC_OK || service.Queue().CurrentRow() != 2 ||
                 empty->Size()) return playbackFailure(__LINE__);
 
             if (playback->Control(MC_PLAYBACK_TOGGLE_SHUFFLE) != MC_OK) return playbackFailure(__LINE__);
@@ -379,15 +398,29 @@ namespace wrapper_tests {
 
             /* A legacy writer can swap duplicate entries without changing the visible ID sequence. */
             {
-                auto edit = service.Edit();
+                auto edit = service.Queue().Edit();
                 if (!edit.Swap(0, 2) || edit.Delete(expected.size())) return playbackFailure(__LINE__);
             }
             if (playback->PlayQueueRow(*captured, 0) != MC_ERROR_STALE_SNAPSHOT ||
                 playback->Move(*captured, 0, 1) != MC_ERROR_STALE_SNAPSHOT ||
                 playback->Remove(*captured, 0) != MC_ERROR_STALE_SNAPSHOT ||
-                service.Count() != expected.size() || service.GetIndex() != 2) return playbackFailure(__LINE__);
+                service.Queue().Count() != expected.size() || service.Queue().CurrentRow() != 0) return playbackFailure(__LINE__);
             const auto current = playback->Queue();
             if (!current || playback->PlayQueueRow(*current, 2) != MC_OK) return playbackFailure(__LINE__);
+
+            /* Each edit sees the current occurrence, even before the dispatcher drains. */
+            if (playback->UseTrack(first, MC_PLAYBACK_TRACK_PREPEND) != MC_OK ||
+                playback->UseTrack(first, MC_PLAYBACK_TRACK_PREPEND) != MC_OK ||
+                service.Queue().CurrentRow() != 4) return playbackFailure(__LINE__);
+            auto crossingMove = playback->Queue();
+            if (!crossingMove || playback->Move(*crossingMove, 0, 5) != MC_OK ||
+                service.Queue().CurrentRow() != 3) return playbackFailure(__LINE__);
+            crossingMove = playback->Queue();
+            if (!crossingMove || playback->Move(*crossingMove, 5, 0) != MC_OK ||
+                service.Queue().CurrentRow() != 4) return playbackFailure(__LINE__);
+            if (playback->Control(MC_PLAYBACK_TOGGLE_SHUFFLE) != MC_OK ||
+                playback->ReplaceQueue(projection) != MC_OK || service.Queue().IsShuffled() ||
+                service.Queue().Count() != expected.size()) return playbackFailure(__LINE__);
 
             service.SelectLibrary(remote);
             const auto unavailable = playback->Queue();
@@ -399,8 +432,8 @@ namespace wrapper_tests {
                 playback->UseTrack(first, MC_PLAYBACK_TRACK_PLAY_NEXT) == MC_ERROR_NOT_FOUND &&
                 playback->UseTrack(first, MC_PLAYBACK_TRACK_APPEND) == MC_ERROR_NOT_FOUND &&
                 playback->UseTrack(first, MC_PLAYBACK_TRACK_PREPEND) == MC_ERROR_NOT_FOUND &&
-                service.Count() == 0;
-            const bool cleared = service.Count() == 0 && transport->state == musik::core::audio::PlaybackState::Stopped;
+                service.Queue().Count() == 0;
+            const bool cleared = service.Queue().Count() == 0 && transport->state == musik::core::audio::PlaybackState::Stopped;
             service.SelectLibrary(local);
             if (!rejected || !cleared || !captureMatches()) return playbackFailure(__LINE__);
 
@@ -505,12 +538,12 @@ namespace wrapper_tests {
             if (!query_test_wait_for_wakeup(wake + 1)) return playbackFailure(__LINE__);
             service.SelectLibrary(remote);
             const bool ignored = context.Dispatch() == MC_OK && loaded == MC_ERROR_NOT_FOUND &&
-                service.Count() == 0;
+                service.Queue().Count() == 0;
             service.SelectLibrary(local);
             if (!ignored || playback->Play(result, 0) != MC_OK || playback->UseTrack(second, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
                 return playbackFailure(__LINE__);
             }
-            const auto preservedQueueSize = service.Count();
+            const auto preservedQueueSize = service.Queue().Count();
 
             /* Rename and delete the selected playlist, leaving the active queue alone. */
             constexpr auto renamedName = "Renamed Queue Fixture";
@@ -533,7 +566,7 @@ namespace wrapper_tests {
             mutation = MC_ERROR_INTERNAL;
             api::DeletePlaylist(context, *source, playlistId, mutated);
             if (!query_test_wait_for_wakeup(wake + 1) || context.Dispatch() != MC_OK || mutation != MC_OK ||
-                service.Count() != preservedQueueSize) return playbackFailure(__LINE__);
+                service.Queue().Count() != preservedQueueSize) return playbackFailure(__LINE__);
             wake = query_test_wakeup_count();
             bool removed = false;
             api::ListPlaylists(context, *source, [&](mc_result status, auto entries, std::string_view) {
@@ -547,7 +580,7 @@ namespace wrapper_tests {
             mc_result otherOpen = MC_OK;
             std::thread caller([&] {
                 mc_playback* offThread = nullptr;
-                otherOpen = service.OpenHandle(&offThread);
+                otherOpen = mc_playback::Open(service, &offThread);
                 mc_playback_destroy(&offThread);
                 otherThread = otherHandle.Control(MC_PLAYBACK_STOP);
             });
@@ -835,6 +868,22 @@ namespace wrapper_tests {
             stateMessages.Dispatch();
             stateMessages.Dispatch();
             if (trackChanges != 2 || statePlayback.CurrentTrack() || stateService.GetPlaying()) {
+                return playbackFailure(__LINE__);
+            }
+
+            /* closing the session drops a notification already queued for a surviving SDK handle. */
+            unsigned positionChanges = 0;
+            const mc_playback_event positionEvent = MC_PLAYBACK_CHANGED_POSITION;
+            if (mc_playback_set_changed_callback(statePlayback.Get(), [](void* data, mc_playback_event) {
+                ++*static_cast<unsigned*>(data);
+            }, &positionChanges, &positionEvent, 1) != MC_OK) {
+                return playbackFailure(__LINE__);
+            }
+            stateService.SetTimeChangeMode(audio::TimeChangeMode::Seek);
+            stateService.SetPosition(1.0);
+            stateService.Shutdown();
+            stateMessages.Dispatch();
+            if (positionChanges != 0 || statePlayback.Control(MC_PLAYBACK_STOP) != MC_ERROR_NOT_FOUND) {
                 return playbackFailure(__LINE__);
             }
             statePlayback.SetChangedCallback(nullptr);

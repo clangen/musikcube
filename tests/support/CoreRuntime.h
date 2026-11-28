@@ -1,6 +1,7 @@
 #pragma once
 
 #include <musikcore/debug.h>
+#include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/library.hpp>
@@ -49,7 +50,7 @@ std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(
 
 inline musik::core::api::Playback OpenFixturePlayback(musik::core::audio::PlaybackService& service) {
     mc_playback* handle = nullptr;
-    const auto result = service.OpenHandle(&handle);
+    const auto result = mc_playback::Open(service, &handle);
     if (result != MC_OK) {
         throw musik::core::api::Error(result);
     }
