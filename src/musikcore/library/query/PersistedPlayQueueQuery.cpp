@@ -63,7 +63,7 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
 
         {
             Statement insert("INSERT INTO last_session_play_queue (track_id) VALUES (?)", db);
-            for (const auto id : tracks) {
+            for (const auto id : this->tracks) {
                 insert.Reset();
                 insert.BindInt64(0, id);
                 insert.Step();
@@ -72,7 +72,7 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
     }
     else if (this->type == Type::Restore) {
         /* read the full queue before changing playback. */
-        tracks.clear();
+        this->tracks.clear();
         Statement query(
             "SELECT tracks.id FROM last_session_play_queue AS queue "
             "LEFT JOIN tracks ON tracks.id = queue.track_id AND tracks.visible = 1 "
@@ -83,9 +83,9 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
             if (!query.IsNull(0)) {
                 /* Keep the saved position tied to the same row when entries are missing. */
                 if (this->savedIndex >= 0 && originalIndex == static_cast<size_t>(this->savedIndex)) {
-                    this->restoredIndex = static_cast<int>(tracks.size());
+                    this->restoredIndex = static_cast<int>(this->tracks.size());
                 }
-                tracks.push_back(query.ColumnInt64(0));
+                this->tracks.push_back(query.ColumnInt64(0));
             }
             ++originalIndex;
         }

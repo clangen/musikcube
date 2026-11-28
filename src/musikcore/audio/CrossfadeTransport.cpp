@@ -51,8 +51,8 @@ static std::string TAG = "CrossfadeTransport";
 CrossfadeTransport::CrossfadeTransport()
 : playbackState(PlaybackState::Stopped)
 , crossfader(*this, [this] { this->OnCrossfaderEmptied(); })
-, active(*this, crossfader)
-, next(*this, crossfader)
+, active(*this, this->crossfader)
+, next(*this, this->crossfader)
 , volume(1.0)
 , muted(false) {
 }
@@ -238,11 +238,11 @@ void CrossfadeTransport::SetMuted(bool muted) {
         /* if we're no longer muted, and the streams aren't currently
         in the crossfader, set their volume appropriately. */
         else {
-            if (!crossfader.Contains(this->active.player.get())) {
+            if (!this->crossfader.Contains(this->active.player.get())) {
                 this->active.SetVolume(this->volume);
             }
 
-            if (!crossfader.Contains(this->next.player.get())) {
+            if (!this->crossfader.Contains(this->next.player.get())) {
                 this->next.SetVolume(this->volume);
             }
         }
@@ -262,8 +262,8 @@ void CrossfadeTransport::SetVolume(double volume) {
     {
         Lock lock(this->stateMutex);
         this->volume = volume;
-        active.SetVolume(volume);
-        next.SetVolume(volume);
+        this->active.SetVolume(volume);
+        this->next.SetVolume(volume);
     }
 
     if (oldVolume != this->volume) {
@@ -300,18 +300,18 @@ void CrossfadeTransport::OnPlayerBuffered(Player* player) {
             player->AddMixPoint(END_OF_TRACK_MIXPOINT, mixpointOffset);
         }
 
-        if (player == active.player.get()) {
-            active.canFade = canFade;
+        if (player == this->active.player.get()) {
+            this->active.canFade = canFade;
             this->RaiseStreamEvent(StreamState::Buffered, player);
-            if (this->intent == Intent::Play && !active.started) {
-                active.Start(this->volume);
+            if (this->intent == Intent::Play && !this->active.started) {
+                this->active.Start(this->volume);
             }
             else if (this->intent == Intent::Prepare) {
                 this->SetPlaybackState(PlaybackState::Prepared);
             }
         }
-        else if (player == next.player.get()) {
-            next.canFade = canFade;
+        else if (player == this->next.player.get()) {
+            this->next.canFade = canFade;
         }
     }
 }
@@ -342,10 +342,10 @@ void CrossfadeTransport::OnPlayerFinished(Player* player) {
     this->active.StopIf(player);
     this->next.StopIf(player);
 
-    if (next.player && next.output) {
-        next.TransferTo(active);
+    if (this->next.player && this->next.output) {
+        this->next.TransferTo(this->active);
         if (this->intent == Intent::Play) {
-            active.Start(this->volume);
+            this->active.Start(this->volume);
         }
     }
     else {
@@ -355,16 +355,16 @@ void CrossfadeTransport::OnPlayerFinished(Player* player) {
 
 void CrossfadeTransport::OnPlayerOpenFailed(Player* player) {
     Lock lock(this->stateMutex);
-    if (player == active.player.get()) {
+    if (player == this->active.player.get()) {
         /* publish failure while this player is still selected, and stop it
         before a replacement Start can publish a different active player. */
         this->RaiseStreamEvent(StreamState::OpenFailed, player);
         this->crossfader.StopPausedFades();
         this->StopImmediately();
     }
-    else if (player == next.player.get()) {
+    else if (player == this->next.player.get()) {
         /* failure prebuffering the next source must not stop audible audio. */
-        next.Reset();
+        this->next.Reset();
     }
 }
 
@@ -376,16 +376,16 @@ void CrossfadeTransport::OnPlayerMixPoint(Player* player, int id, double time) {
     Lock lock(this->stateMutex);
     /* a queued seek can overtake this notification after the worker has
     detected the old mix point. let it seek before starting the next track. */
-    if (id != END_OF_TRACK_MIXPOINT || player != active.player.get() || player->HasPendingSeek()) {
+    if (id != END_OF_TRACK_MIXPOINT || player != this->active.player.get() || player->HasPendingSeek()) {
         return;
     }
-    active.Reset();
-    next.TransferTo(active);
-    if (active.IsEmpty()) {
+    this->active.Reset();
+    this->next.TransferTo(this->active);
+    if (this->active.IsEmpty()) {
         this->SetPlaybackState(PlaybackState::Stopped);
     }
     else if (this->intent == Intent::Play) {
-        active.Start(this->volume);
+        this->active.Start(this->volume);
     }
 }
 
@@ -415,7 +415,7 @@ void CrossfadeTransport::RaiseStreamEvent(StreamState type, Player const* player
     bool eventIsFromActivePlayer = false;
     {
         Lock lock(this->stateMutex);
-        eventIsFromActivePlayer = (player == active.player.get());
+        eventIsFromActivePlayer = (player == this->active.player.get());
         if (eventIsFromActivePlayer) {
             this->activePlayerState = static_cast<StreamState>(type);
         }
@@ -453,11 +453,11 @@ void CrossfadeTransport::PlayerContext::Reset(
     if (this->player && this->output) {
         this->transport.RaiseStreamEvent(StreamState::Destroyed, this->player.get());
         if (this->started && this->canFade) {
-            crossfader.Cancel(
+            this->crossfader.Cancel(
                 this->player.get(),
                 Crossfader::FadeIn);
 
-            crossfader.Fade(
+            this->crossfader.Fade(
                 this->player,
                 this->output,
                 Crossfader::FadeOut,
@@ -467,7 +467,7 @@ void CrossfadeTransport::PlayerContext::Reset(
             /* a non-fadeable stopped player must not retain paused audio that
             can no longer be reached from active/next contexts. */
             this->output->Stop();
-            player->RequestStop(Player::Drain::No);
+            this->player->RequestStop(Player::Drain::No);
         }
     }
 
@@ -479,10 +479,10 @@ void CrossfadeTransport::PlayerContext::Reset(
 }
 
 void CrossfadeTransport::PlayerContext::TransferTo(PlayerContext& to) noexcept {
-    to.player = std::move(player);
-    to.output = std::move(output);
-    to.canFade = canFade;
-    to.started = started;
+    to.player = std::move(this->player);
+    to.output = std::move(this->output);
+    to.canFade = this->canFade;
+    to.started = this->started;
 
     /* don't call Reset() here! it'll trigger a fade. */
     this->canFade = false;
@@ -508,7 +508,7 @@ void CrossfadeTransport::PlayerContext::Play(double transportVolume) {
     this->output->SetVolume(this->canFade ? 0.0 : transportVolume);
     this->player->Play();
     if (this->canFade) {
-        crossfader.Fade(this->player, this->output, Crossfader::FadeIn, CROSSFADE_DURATION_MS);
+        this->crossfader.Fade(this->player, this->output, Crossfader::FadeIn, CROSSFADE_DURATION_MS);
     }
 }
 
