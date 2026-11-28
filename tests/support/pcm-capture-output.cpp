@@ -15,6 +15,12 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
     using namespace playback_fixture;
@@ -24,6 +30,15 @@ namespace {
     constexpr auto period = 5ms;
     constexpr int framesPerPeriod = sampleRate * period.count() / 1000;
     constexpr std::size_t queueCapacity = 4;
+
+    /* Read the host process environment. The test may enable a fault after loading this DLL. */
+    bool environmentFlag(const char* name) {
+#ifdef _WIN32
+        return GetEnvironmentVariableA(name, nullptr, 0) != 0;
+#else
+        return std::getenv(name) != nullptr;
+#endif
+    }
 
     struct Channel;
 
@@ -92,7 +107,7 @@ namespace {
         void SetControlFailure(ControlFailure failure) {
             std::lock_guard lock(this->mutex);
             this->controlFailure = failure;
-            if (failure == ControlFailure::PauseOutgoing && std::getenv("MUSIKCORE_TEST_NEWEST_CHANNEL_FIRST")) {
+            if (failure == ControlFailure::PauseOutgoing && environmentFlag("MUSIKCORE_TEST_NEWEST_CHANNEL_FIRST")) {
                 /* prefetch may construct the incoming output first. force that
                 order so failure injection cannot rely on vector position. */
                 std::ranges::sort(this->channels, [](const Channel* left, const Channel* right) {
@@ -183,7 +198,7 @@ namespace {
                 std::lock_guard lock(this->mutex);
                 outcome = pending.owner->stopped ? MC_ERROR_CANCELLED : MC_OK;
             }
-            if (outcome == MC_OK && std::getenv("MUSIKCORE_TEST_OUTPUT_COMPLETION_ERROR")) {
+            if (outcome == MC_OK && environmentFlag("MUSIKCORE_TEST_OUTPUT_COMPLETION_ERROR")) {
                 outcome = MC_ERROR_IO;
             }
             pending.callbacks.completed(pending.callbacks.context, pending.token, outcome);
@@ -382,7 +397,7 @@ namespace {
         },
         .create = [](void*, const mc_plugin_services*, void** instance, mc_error**) -> mc_result {
             *instance = &capture();
-            return std::getenv("MUSIKCORE_TEST_EXPECT_ABORT") ? MC_ERROR_IO : MC_OK;
+            return environmentFlag("MUSIKCORE_TEST_EXPECT_ABORT") ? MC_ERROR_IO : MC_OK;
         },
     };
 
@@ -505,7 +520,7 @@ namespace {
             if (this->channel.stopped) {
                 return MC_ERROR_CANCELLED;
             }
-            if (this->channel.admitted && std::getenv("MUSIKCORE_TEST_OUTPUT_QUEUE_ERROR")) {
+            if (this->channel.admitted && environmentFlag("MUSIKCORE_TEST_OUTPUT_QUEUE_ERROR")) {
                 return MC_ERROR_IO;
             }
             if (this->channel.buffers.size() == queueCapacity) {
