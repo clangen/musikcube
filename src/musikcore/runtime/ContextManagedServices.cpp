@@ -122,9 +122,9 @@ namespace musik { namespace core { namespace ffi {
     };
 
     /* Owns the core queue and its readiness thread. Neither copyable nor movable. */
-    class ManagedRuntime final : public ContextRuntime, private runtime::IMessageTarget {
+    class ContextManagedServices final : public ContextRuntime, private runtime::IMessageTarget {
     public:
-        ~ManagedRuntime() override {
+        ~ContextManagedServices() override {
             try {
                 this->Stop();
             }
@@ -546,6 +546,6 @@ namespace musik { namespace core { namespace ffi {
     };
 
     std::unique_ptr<ContextRuntime> make_context_runtime() {
-        return std::make_unique<ManagedRuntime>();
+        return std::make_unique<ContextManagedServices>();
     }
 } } }

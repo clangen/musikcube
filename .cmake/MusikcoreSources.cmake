@@ -12,7 +12,7 @@ set(musikcore_sources
   src/musikcore/audio/Outputs.cpp
   src/musikcore/audio/PlaybackWorkers.cpp
   src/musikcore/audio/PlaybackService.cpp
-  src/musikcore/runtime/ManagedRuntime.cpp
+  src/musikcore/runtime/ContextManagedServices.cpp
   src/musikcore/api-impl/sdk/online.cpp
   src/musikcore/audio/PlaybackHandle.cpp
   src/musikcore/audio/UriPlayer.cpp
