@@ -53,6 +53,8 @@ set(musikcore_sources
   src/musikcore/library/query/PersistedPlayQueueQuery.cpp
   src/musikcore/library/query/SavePlaylistQuery.cpp
   src/musikcore/library/query/SearchTrackListQuery.cpp
+  src/musikcore/library/query/MovePlaylistRowsQuery.cpp
+  src/musikcore/library/query/RemovePlaylistRowsQuery.cpp
   src/musikcore/library/query/SetTrackRatingQuery.cpp
   src/musikcore/library/query/TrackMetadataBatchQuery.cpp
   src/musikcore/library/query/TrackProjectedPageQuery.cpp

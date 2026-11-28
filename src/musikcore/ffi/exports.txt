@@ -35,6 +35,8 @@ mc_lastfm_read_account
 mc_lastfm_request_link_async
 mc_lastfm_unlink
 mc_library_append_playlist_async
+mc_library_move_playlist_rows_async
+mc_library_remove_playlist_rows_async
 mc_library_get_scope
 mc_library_clear_scope
 mc_library_create
@@ -151,6 +153,7 @@ mc_track_result_destroy
 mc_track_result_get_album_duration
 mc_track_result_get_count
 mc_track_result_get_id
+mc_track_result_get_playlist_track_id
 mc_track_result_get_ref
 mc_track_result_read_async
 mc_track_result_starts_album

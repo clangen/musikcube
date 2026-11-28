@@ -1,6 +1,6 @@
 #pragma once
 
-#include "library-storage.h"
+#include "library-instance.h"
 
 namespace musik { namespace core { namespace ffi { namespace detail {
     /* shared request handling for SQLite reads. the captured instance owns the

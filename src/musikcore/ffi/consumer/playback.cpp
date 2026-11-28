@@ -1,5 +1,5 @@
 #include "playback-storage.h"
-#include "library-storage.h"
+#include "library-instance.h"
 #include "../common/error.h"
 
 #include <cmath>

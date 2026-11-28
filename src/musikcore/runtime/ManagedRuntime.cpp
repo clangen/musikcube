@@ -1,5 +1,5 @@
 #include <musikcore/ffi/consumer/library-query-backends.h>
-#include <musikcore/ffi/consumer/library-storage.h>
+#include <musikcore/ffi/consumer/library-instance.h>
 #include <musikcore/ffi/consumer/request.h>
 #include <musikcore/ffi/consumer/player-handle.h>
 #include <musikcore/ffi/consumer/media-session.h>

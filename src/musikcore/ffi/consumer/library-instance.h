@@ -75,6 +75,16 @@ namespace musik { namespace core { namespace library {
             return MC_ERROR_UNSUPPORTED;
         }
 
+        virtual mc_result MovePlaylistRows(mc_context*, int64_t, std::vector<size_t>, size_t,
+            mc_playlist_write_completion_fn, void*, mc_request_id*) const {
+            return MC_ERROR_UNSUPPORTED;
+        }
+
+        virtual mc_result RemovePlaylistRows(mc_context*, int64_t, std::vector<size_t>,
+            mc_playlist_write_completion_fn, void*, mc_request_id*) const {
+            return MC_ERROR_UNSUPPORTED;
+        }
+
         virtual mc_result RenamePlaylist(
             mc_context*, int64_t, std::string, mc_playlist_write_completion_fn, void*, mc_request_id*) const {
             return MC_ERROR_UNSUPPORTED;
@@ -132,6 +142,7 @@ struct mc_library {
 };
 
 struct TrackResultData : musik::core::library::query::TrackSearchRows {
+    std::vector<int64_t> playlistTrackIds;
     std::shared_ptr<const musik::core::library::Library> library;
 };
 
