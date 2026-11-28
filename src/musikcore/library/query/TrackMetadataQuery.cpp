@@ -36,7 +36,8 @@
 #include "TrackMetadataQuery.h"
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
-#include <musikcore/library/track/LibraryTrack.h>
+#include <musikcore/api-impl/sdk/track-page.h>
+#include <musikcore/library/query/util/ReplayGain.h>
 #include <musikcore/library/query/util/TrackQueryFragments.h>
 #include <musikcore/plugin/metadata.h>
 
@@ -53,79 +54,80 @@ using namespace musik::core::db;
 using namespace musik::core::library;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
-using namespace musik::core::sdk;
 
 const std::string TrackMetadataQuery::kQueryName = "TrackMetadataQuery";
 
-TrackMetadataQuery::TrackMetadataQuery(TrackPtr target, LibraryBackend::Shared library, Type type) noexcept {
-    this->result = target;
-    this->library = library;
-    this->type = type;
+TrackMetadataQuery::TrackMetadataQuery(int64_t id) noexcept : id(id) {
+}
+
+static ProjectedTrackPage::Row readFields(Statement& statement, size_t fieldCount) {
+    ProjectedTrackPage::Row row { statement.ColumnInt64(0), {} };
+    row.fields.resize(fieldCount);
+    for (size_t i = 0; i < fieldCount; ++i) {
+        const auto value = statement.ColumnTextView(static_cast<int>(i + 1));
+        if (value.data()) {
+            row.fields[i].emplace_back(value);
+        }
+    }
+    return row;
+}
+
+ProjectedTrackPage::Row tracks::ReadTrackRow(Statement& statement) {
+    auto row = readFields(statement, std::size(kMetadataFields));
+    row.replayGain = StoredReplayGain(ReadReplayGain(statement));
+    return row;
 }
 
 bool TrackMetadataQuery::OnRun(Connection& db) {
-    result->SetMetadataState(musik::core::MetadataState::Loading);
-
-    const bool queryById = this->result->GetId() != 0;
-
-    std::string query;
-
-    if (this->type == Type::Full) {
-        query = queryById
-            ? tracks::kAllMetadataQueryById
-            : tracks::kAllMetadataQueryByExternalId;
+    const bool byId = this->id != 0;
+    if (!byId && this->externalId.empty()) {
+        return false;
+    }
+    const auto& sql = this->type == Type::Full
+        ? (byId ? tracks::kAllMetadataQueryById : tracks::kAllMetadataQueryByExternalId)
+        : (byId ? tracks::kIdsOnlyQueryById : tracks::kIdsOnlyQueryByExternalId);
+    Statement row(sql.c_str(), db);
+    if (byId) {
+        row.BindInt64(0, this->id);
     }
     else {
-        query = queryById
-            ? tracks::kIdsOnlyQueryById
-            : tracks::kIdsOnlyQueryByExternalId;
+        row.BindText(0, this->externalId);
     }
-
-    Statement trackQuery(query.c_str(), db);
-
-    if (queryById) {
-        trackQuery.BindInt64(0, this->result->GetId());
+    if (row.Step() != Row) {
+        return false;
     }
-    else {
-        const std::string& externalId = this->result->GetString("external_id");
-        if (!externalId.size()) {
-            return false;
-        }
-
-        trackQuery.BindText(0, externalId);
-    }
-
-    if (trackQuery.Step() == Row) {
-        if (this->type == Type::Full) {
-            tracks::ParseFullTrackMetadata(result, trackQuery);
-        }
-        else {
-            tracks::ParseIdsOnlyTrackMetadata(result, trackQuery);
-        }
-        result->SetMetadataState(musik::core::MetadataState::Loaded);
-        return true;
-    }
-
-    result->SetMetadataState(musik::core::MetadataState::Missing);
-    return false;
+    const auto fields = this->type == Type::Full
+        ? std::span<const char* const>(tracks::kMetadataFields)
+        : std::span<const char* const>(tracks::kIdentityFields);
+    auto storage = std::make_unique<mc_track_page>();
+    storage->names.assign(fields.begin(), fields.end());
+    storage->rows.push_back(this->type == Type::Full ? tracks::ReadTrackRow(row) : readFields(row, fields.size()));
+    storage->total = 1;
+    api::TrackPage page(storage.release());
+    this->result = page.Track(0);
+    return true;
 }
 
-/* ISerializableQuery */
-
 std::string TrackMetadataQuery::SerializeQuery() {
+    // clang-format off
     nlohmann::json output = {
         { "name", kQueryName },
         { "options", {
             { "type", this->type },
-            { "track", TrackToJson(this->result, true) }
-        } }
+            { "track", {
+                { "id", this->id },
+                { constants::Track::EXTERNAL_ID, this->externalId },
+                { constants::Track::SOURCE_ID, "" },
+            } },
+        } },
     };
+    // clang-format on
     return output.dump();
 }
 
 std::string TrackMetadataQuery::SerializeResult() {
     nlohmann::json output = {
-        { "result", TrackToJson(this->result, this->type == Type::IdsOnly) }
+        { "result", this->result ? TrackToJson(*this->result, this->type == Type::IdsOnly) : nlohmann::json(nullptr) },
     };
     return output.dump();
 }
@@ -133,18 +135,19 @@ std::string TrackMetadataQuery::SerializeResult() {
 void TrackMetadataQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     auto input = nlohmann::json::parse(data);
-    auto parsedResult = std::make_shared<LibraryTrack>(-1LL, this->library);
-    TrackFromJson(input["result"], parsedResult, false);
-    this->result = parsedResult;
+    if (input.at("result").is_null()) {
+        return;
+    }
+    this->result = TrackFromJson(input.at("result"), this->type == Type::IdsOnly);
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<TrackMetadataQuery> TrackMetadataQuery::DeserializeQuery(
-    musik::core::LibraryBackend::Shared library, const std::string& data)
-{
-    auto json = nlohmann::json::parse(data);
-    auto parsedTrack = std::make_shared<LibraryTrack>(-1LL, library);
-    TrackFromJson(json["options"]["track"], parsedTrack, true);
-    Type type = json["options"]["type"].get<Type>();
-    return std::make_shared<TrackMetadataQuery>(parsedTrack, library, type);
+std::shared_ptr<TrackMetadataQuery> TrackMetadataQuery::DeserializeQuery(const std::string& data) {
+    const auto json = nlohmann::json::parse(data);
+    const auto& options = json.at("options");
+    const auto& track = options.at("track");
+    auto query = std::make_shared<TrackMetadataQuery>(track.at("id").get<int64_t>());
+    query->externalId = track.value(constants::Track::EXTERNAL_ID, "");
+    query->type = options.at("type").get<Type>();
+    return query;
 }

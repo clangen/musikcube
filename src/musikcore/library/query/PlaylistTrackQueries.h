@@ -16,32 +16,13 @@ namespace musik { namespace core { namespace library { namespace query {
 class ExternalIdListToTrackListQuery : public TrackListQueryBase {
     public:
         ExternalIdListToTrackListQuery(
-            LibraryBackend::Shared library,
             const char** externalIds,
             size_t externalIdCount)
         {
-            this->library = library;
             for (size_t i = 0; i < externalIdCount; ++i) {
                 this->externalIds.emplace_back(externalIds[i]);
             }
         }
-
-        std::shared_ptr<TrackList> GetResult() noexcept override {
-            return this->result;
-        }
-
-        Headers GetHeaders() noexcept override {
-            return Headers();
-        }
-
-        Durations GetDurations() noexcept override {
-            return Durations();
-        }
-
-        size_t GetQueryHash() noexcept override {
-            return 0;
-        }
-
     protected:
         bool OnRun(musik::core::db::Connection& db) override {
             std::string sql = "SELECT id, external_id FROM tracks WHERE external_id IN(";
@@ -63,15 +44,16 @@ class ExternalIdListToTrackListQuery : public TrackListQueryBase {
                 records[query.ColumnText(1)] = query.ColumnInt64(0);
             }
 
-            this->result = std::make_shared<TrackList>(this->library);
+            this->result = {};
             auto end = records.end();
             for (size_t i = 0; i < this->externalIds.size(); i++) {
                 auto r = records.find(externalIds[i]);
                 if (r != end) {
-                    this->result->Add(r->second);
+                    this->result.ids.push_back(r->second);
                 }
             }
 
+            result.albumStarts.resize(result.ids.size());
             return true;
         }
 
@@ -80,16 +62,14 @@ class ExternalIdListToTrackListQuery : public TrackListQueryBase {
         }
 
     private:
-        LibraryBackend::Shared library;
         std::vector<std::string> externalIds;
-        std::shared_ptr<TrackList> result;
 };
 
 /* removes playlist entries and closes the gaps in their ordering. */
 class RemoveFromPlaylistQuery : public QueryBase {
     public:
         RemoveFromPlaylistQuery(
-            LibraryBackend::Shared library,
+            LibraryService::Shared library,
             int64_t playlistId,
             const char** externalIds,
             const int* sortOrders,
@@ -182,7 +162,7 @@ class RemoveFromPlaylistQuery : public QueryBase {
         }
 
     private:
-        LibraryBackend::Shared library;
+        LibraryService::Shared library;
         int64_t playlistId;
         std::vector<std::string> externalIds;
         std::vector<int> sortOrders;

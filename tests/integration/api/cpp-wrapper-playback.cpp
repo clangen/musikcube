@@ -5,7 +5,7 @@
 #include "../../support/ApiHost.h"
 #include <common/runtime/MessageQueue.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
-#include <musikcore/library/track/Track.h>
+#include <musikcore/db/Statement.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
 #include <musikcore/support/Settings.h>
@@ -33,8 +33,8 @@ namespace wrapper_tests {
        queue-state drift are detected without hardware. */
     bool checkPlaybackCommands() {
         using namespace musik::core;
-        const auto local = musik::core::library::DefaultLocalBackend();
-        const auto remote = musik::core::library::DefaultRemoteBackend();
+        const auto local = musik::core::library::DefaultLocalService();
+        const auto remote = musik::core::library::DefaultRemoteService();
         const auto source = OpenFixtureLibrary();
         if (!source) return playbackFailure(__LINE__);
         api::TrackResult result;
@@ -48,6 +48,21 @@ namespace wrapper_tests {
                 if (status == MC_OK) result = std::move(tracks);
             });
         if (!query_test_wait_for_wakeup(wakes + 1) || context.Dispatch() != MC_OK || result.Size() != 2) return playbackFailure(__LINE__);
+
+        db::Connection catalog;
+        if (catalog.Open(local->GetDatabaseFilename()) != db::Okay) return playbackFailure(__LINE__);
+        const auto editFixture = [&](const char* sql) {
+            db::Statement edit(sql, catalog);
+            edit.BindInt64(0, result.Id(1));
+            return edit.Step() == db::Done;
+        };
+        if (!editFixture("CREATE TEMP TABLE saved_track AS SELECT t.id,t.title,t.duration,t.external_id,t.disc,t.track, "
+                "a.id AS album_id,a.name AS album,g.id AS genre_id,g.name AS genre FROM tracks t "
+                "JOIN albums a ON a.id=t.album_id JOIN genres g ON g.id=t.visual_genre_id WHERE t.id=?") ||
+            !editFixture("CREATE TEMP TABLE saved_gain AS SELECT * FROM replay_gain WHERE track_id=?"))
+        {
+            return playbackFailure(__LINE__);
+        }
 
         Settings::ForComponent(musik::core::prefs::components::Settings)
             ->SetBool(musik::core::prefs::keys::SaveSessionOnExit, false);
@@ -144,8 +159,7 @@ namespace wrapper_tests {
                 if (!track) {
                     return std::nullopt;
                 }
-                const auto value = track->GetString("rating");
-                return value.empty() ? 0 : std::stoll(value);
+                return track->Rating().value_or(0);
             };
             const auto original = readRating();
             if (!original || !local->Indexer()) {
@@ -265,22 +279,36 @@ namespace wrapper_tests {
             if (!AwaitTestHost(queue, [&] { return static_cast<bool>(service.GetPlaying()); })) {
                 return playbackFailure(__LINE__);
             }
-            const auto playing = service.GetPlaying();
-            const auto originalDuration = playing->GetString("duration");
-            for (const auto value : { "", "invalid", "1e9999", "nan", "-5", "12seconds" }) {
-                playing->ClearValue("duration");
-                playing->SetValue("duration", value);
-                if (service.GetDuration() != 0.0) {
+            /* Each new player hydrates its immutable row from the stored text. */
+            const std::pair<const char*, double> durations[] = {
+                { "", 0 }, { "invalid", 0 }, { "1e9999", 0 }, { "nan", 0 },
+                { "-5", 0 }, { "12seconds", 0 }, { "0", 0 }, { "12.5", 12.5 },
+            };
+            for (const auto& [value, expected] : durations) {
+                db::Statement update("UPDATE tracks SET duration=? WHERE id=?", catalog);
+                update.BindText(0, value);
+                update.BindInt64(1, result.Id(1));
+                if (update.Step() != db::Done) return playbackFailure(__LINE__);
+                runtime::MessageQueue durationMessages;
+                auto durationTransport = std::make_shared<TestTransport>();
+                durationTransport->duration = -1;
+                audio::PlaybackService durationService(durationMessages, local, durationTransport);
+                durationMessages.Dispatch();
+                auto durationPlayback = OpenFixturePlayback(durationService);
+                if (durationPlayback.Play(result, 1) != MC_OK || durationService.GetDuration() != expected) {
+                    return playbackFailure(__LINE__);
+                }
+                const auto loaded = durationService.GetTrack(1);
+                const auto duration = loaded ? loaded->Duration() : std::nullopt;
+                const bool valid = expected > 0 || std::string_view(value) == "0";
+                if (!loaded || duration.has_value() != valid || (duration && duration->count() != expected))
+                {
                     return playbackFailure(__LINE__);
                 }
             }
-            playing->ClearValue("duration");
-            playing->SetValue("duration", "12.5");
-            if (service.GetDuration() != 12.5) {
+            if (!editFixture("UPDATE tracks SET duration=(SELECT duration FROM saved_track) WHERE id=?")) {
                 return playbackFailure(__LINE__);
             }
-            playing->ClearValue("duration");
-            playing->SetValue("duration", originalDuration.c_str());
             transport->duration = 30;
             if (service.GetDuration() != 30.0) {
                 return playbackFailure(__LINE__);
@@ -576,7 +604,23 @@ namespace wrapper_tests {
             auto destroyed = std::make_unique<api::PlaybackEventSubscription>(OpenFixturePlayback(stateService),
                 [&](mc_playback_event) { ++destroyedCalls; });
 
-            if (statePlayback.Play(result, 1) != MC_OK) return playbackFailure(__LINE__);
+            /* Seed the values the engine will capture, then restore the catalog after hydration. */
+            constexpr auto playbackTitle = "$Playback metadata";
+            if (!editFixture("UPDATE tracks SET title='$Playback metadata', external_id='playing-external-id', disc=2, track=NULL WHERE id=?") ||
+                !editFixture("UPDATE albums SET name='' WHERE id=(SELECT album_id FROM saved_track WHERE id=?)") ||
+                !editFixture("UPDATE genres SET name='Playback genre' WHERE id=(SELECT genre_id FROM saved_track WHERE id=?)") ||
+                !editFixture("DELETE FROM replay_gain WHERE track_id=?") ||
+                !editFixture("INSERT INTO replay_gain(track_id,track_gain,track_peak) VALUES(?,1.0,1.0)"))
+            {
+                return playbackFailure(__LINE__);
+            }
+            const auto previousGain = api::ReadPlaybackGainSettings();
+            if (api::SetReplayGain(MC_REPLAY_GAIN_TRACK) != MC_OK || statePlayback.Play(result, 1) != MC_OK ||
+                api::SetReplayGain(previousGain.replay_gain) != MC_OK || !stateTransport->lastGain.peakValid ||
+                stateTransport->lastGain.peak != 1.0f || std::abs(stateTransport->lastGain.gain - 1.122018f) > 0.00001f)
+            {
+                return playbackFailure(__LINE__);
+            }
             stateTransport->state = musik::core::audio::PlaybackState::Prepared;
             stateTransport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Prepared);
             stateTransport->stream = musik::core::audio::StreamState::Buffered;
@@ -705,37 +749,31 @@ namespace wrapper_tests {
                 }
             }
             const auto retainedTrack = statePlayback.CurrentTrack();
-            auto engineTrack = stateService.GetPlaying();
-
-            /* In-memory metadata can differ from the catalog row. */
-            constexpr auto playbackTitle = "$Playback metadata";
-            engineTrack->ClearValue(MC_TRACK_FIELD_TITLE);
-            engineTrack->SetValue(MC_TRACK_FIELD_TITLE, playbackTitle);
-            engineTrack->ClearValue(MC_TRACK_FIELD_ALBUM);
-            engineTrack->ClearValue(MC_TRACK_FIELD_GENRE);
-            engineTrack->SetValue(MC_TRACK_FIELD_GENRE, "Playback genre");
-            engineTrack->ClearValue(MC_TRACK_FIELD_EXTERNAL_ID);
-            engineTrack->SetValue(MC_TRACK_FIELD_EXTERNAL_ID, "playing-external-id");
-            engineTrack->ClearValue(MC_TRACK_FIELD_DISC);
-            engineTrack->SetValue(MC_TRACK_FIELD_DISC, "2");
+            if (!editFixture("UPDATE tracks SET (title,external_id,disc,track)=(SELECT title,external_id,disc,track FROM saved_track) WHERE id=?") ||
+                !editFixture("UPDATE albums SET name=(SELECT album FROM saved_track) WHERE id=(SELECT album_id FROM saved_track WHERE id=?)") ||
+                !editFixture("UPDATE genres SET name=(SELECT genre FROM saved_track) WHERE id=(SELECT genre_id FROM saved_track WHERE id=?)") ||
+                !editFixture("DELETE FROM replay_gain WHERE track_id=?") ||
+                !editFixture("INSERT INTO replay_gain SELECT * FROM saved_gain WHERE track_id=?"))
+            {
+                return playbackFailure(__LINE__);
+            }
             stateTransport->state = musik::core::audio::PlaybackState::Stopped;
             stateTransport->stream = musik::core::audio::StreamState::Buffered;
             const auto metadata = statePlayback.CurrentTrackMetadata();
             if (!metadata || metadata->Id() != result.Id(1) ||
-                metadata->Title() != playbackTitle || !metadata->Album().empty() || metadata->Genre() != "Playback genre" ||
+                metadata->Title() != playbackTitle || !metadata->Album().empty() || !metadata->Album().data() ||
+                metadata->Value(MC_TRACK_FIELD_TRACK).data() || metadata->Genre() != "Playback genre" ||
                 metadata->Value(MC_TRACK_FIELD_EXTERNAL_ID) != "playing-external-id" ||
-                metadata->DiscNumber() != 2)
+                metadata->DiscNumber() != 2 || !metadata->ReplayGain() ||
+                !metadata->ReplayGain()->track_gain.present || metadata->ReplayGain()->track_gain.value != 1.0f ||
+                !metadata->ReplayGain()->track_peak.present || metadata->ReplayGain()->track_peak.value != 1.0f ||
+                metadata->ReplayGain()->album_peak.present)
             {
                 return playbackFailure(__LINE__);
             }
             stateTransport->state = musik::core::audio::PlaybackState::Playing;
 
-            const auto initialGain = engineTrack->GetReplayGain();
-            mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-            gain.track_peak = 0.5f;
-            engineTrack->SetReplayGain(gain);
             const auto gainSnapshot = statePlayback.Snapshot();
-            engineTrack->SetReplayGain(initialGain);
             if (!gainSnapshot || !gainSnapshot->has_replay_gain) {
                 return playbackFailure(__LINE__);
             }
@@ -752,10 +790,10 @@ namespace wrapper_tests {
             }
             const auto trackWake = query_test_wakeup_count();
             bool readCurrent = false;
-            api::ReadTrack(context, *retainedTrack, { MC_TRACK_FIELD_ALBUM_ID },
+            api::ReadTrack(context, *retainedTrack, { MC_TRACK_FIELD_ALBUM_ID, MC_TRACK_FIELD_TITLE },
                 [&](mc_result status, api::TrackPage page, std::string_view) {
                     readCurrent = status == MC_OK && page.Size() == 1 && page.Id(0) == retainedTrack->Id() &&
-                        !page.Value(0, 0).empty();
+                        !page.Value(0, 0).empty() && page.Value(0, 1) == "Evening Flight";
                 });
             if (!query_test_wait_for_wakeup(trackWake + 1) || context.Dispatch() != MC_OK || !readCurrent) {
                 return playbackFailure(__LINE__);

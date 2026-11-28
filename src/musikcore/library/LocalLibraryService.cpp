@@ -36,8 +36,7 @@
 #include <sqlite3.h>
 #include "common/Filesystem.h"
 
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/LocalLibraryBackend.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/config.h>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/query/ConfiguredPathsQuery.h>
@@ -53,7 +52,7 @@
 #include <limits>
 #include <filesystem>
 
-static const std::string TAG = "LocalLibraryBackend";
+static const std::string TAG = "LocalLibraryService";
 
 using musik::core::sdk::fs::pathToUtf8;
 
@@ -64,24 +63,22 @@ using namespace musik::core::library;
 using namespace musik::core::runtime;
 using namespace std::chrono;
 
-#define DATABASE_VERSION 13
+#define DATABASE_VERSION 14
 #define VERBOSE_LOGGING 1
 #define MESSAGE_QUERY_COMPLETED 5000
 
-class LocalResourceLocator: public LibraryBackend::IResourceLocator {
+class LocalResourceLocator: public LibraryService::IResourceLocator {
     public:
         std::string GetTrackUri(
-            musik::core::Track* track,
-            const std::string& defaultUri) override
+            int64_t trackId, const std::string& originalUri) override
         {
-            auto uri = track->Uri();
-            return uri.empty() ? defaultUri : uri;
+            return originalUri;
         }
 } sResourceLocator;
 
-class LocalLibraryBackend::QueryCompletedMessage: public Message {
+class LocalLibraryService::QueryCompletedMessage: public Message {
     public:
-        using QueryContextPtr = LocalLibraryBackend::QueryContextPtr;
+        using QueryContextPtr = LocalLibraryService::QueryContextPtr;
 
         QueryCompletedMessage(IMessageTarget* target, QueryContextPtr context)
         : Message(target, MESSAGE_QUERY_COMPLETED, 0, 0) {
@@ -96,12 +93,12 @@ class LocalLibraryBackend::QueryCompletedMessage: public Message {
         QueryContextPtr context;
 };
 
-LibraryBackend::Shared LocalLibraryBackend::Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer) {
-    LibraryBackend::Shared lib(new LocalLibraryBackend(name, id, messageQueue, enableIndexer));
+LibraryService::Shared LocalLibraryService::Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer) {
+    LibraryService::Shared lib(new LocalLibraryService(name, id, messageQueue, enableIndexer));
     return lib;
 }
 
-LocalLibraryBackend::LocalLibraryBackend(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer)
+LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer)
 : messageQueue(messageQueue)
 , id(id)
 , name(name)
@@ -114,7 +111,7 @@ LocalLibraryBackend::LocalLibraryBackend(std::string name, int id, MessageQueue*
         throw fs::filesystem_error("Could not open writable library database", musik::core::sdk::fs::pathFromUtf8(filename),
             std::make_error_code(std::errc::io_error));
     }
-    LocalLibraryBackend::CreateDatabase(this->db);
+    LocalLibraryService::CreateDatabase(this->db);
 
     /* querying an existing catalog must not start scanners or load providers. */
     std::unique_ptr<core::Indexer> indexer;
@@ -128,7 +125,7 @@ LocalLibraryBackend::LocalLibraryBackend(std::string name, int id, MessageQueue*
         this->messageQueue->Register(this);
     }
     try {
-        this->thread = new std::thread(std::bind(&LocalLibraryBackend::ThreadProc, this));
+        this->thread = new std::thread(std::bind(&LocalLibraryService::ThreadProc, this));
     }
     catch (...) {
         if (this->messageQueue) {
@@ -139,22 +136,22 @@ LocalLibraryBackend::LocalLibraryBackend(std::string name, int id, MessageQueue*
     this->indexer = indexer.release();
 }
 
-LocalLibraryBackend::~LocalLibraryBackend() {
+LocalLibraryService::~LocalLibraryService() {
     this->Close();
     if (this->messageQueue) {
         this->messageQueue->Unregister(this);
     }
 }
 
-int LocalLibraryBackend::Id() {
+int LocalLibraryService::Id() {
     return this->id;
 }
 
-const std::string& LocalLibraryBackend::Name() {
+const std::string& LocalLibraryService::Name() {
     return this->name;
 }
 
-void LocalLibraryBackend::Close() {
+void LocalLibraryService::Close() {
     std::thread* thread = nullptr;
 
     {
@@ -178,7 +175,7 @@ void LocalLibraryBackend::Close() {
     }
 }
 
-void LocalLibraryBackend::ResumePendingMigrationScan() {
+void LocalLibraryService::ResumePendingMigrationScan() {
     if (!this->indexer) {
         return;
     }
@@ -195,7 +192,7 @@ void LocalLibraryBackend::ResumePendingMigrationScan() {
     }
 }
 
-bool LocalLibraryBackend::IsConfigured() {
+bool LocalLibraryService::IsConfigured() {
     if (this->indexer) {
         std::vector<std::string> paths;
         this->indexer->GetPaths(paths);
@@ -208,7 +205,7 @@ bool LocalLibraryBackend::IsConfigured() {
     return query->GetResult();
 }
 
-std::string LocalLibraryBackend::GetLibraryDirectory() {
+std::string LocalLibraryService::GetLibraryDirectory() {
     std::string directory(musik::core::GetDataDirectory());
 
     if (!this->identifier.empty()) {
@@ -225,15 +222,15 @@ std::string LocalLibraryBackend::GetLibraryDirectory() {
     return directory;
 }
 
-std::string LocalLibraryBackend::GetDatabaseFilename() {
+std::string LocalLibraryService::GetDatabaseFilename() {
     return this->GetLibraryDirectory() + "musik.db";
 }
 
-int LocalLibraryBackend::Enqueue(QueryPtr query, Callback callback) {
+int LocalLibraryService::Enqueue(QueryPtr query, Callback callback) {
     return this->EnqueueAndWait(query, 0LL, callback);
 }
 
-int LocalLibraryBackend::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
+int LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
     LocalQueryPtr localQuery = std::dynamic_pointer_cast<LocalQuery>(query);
 
     if (localQuery) {
@@ -278,7 +275,7 @@ int LocalLibraryBackend::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callba
     return -1;
 }
 
-LocalLibraryBackend::QueryContextPtr LocalLibraryBackend::GetNextQuery() {
+LocalLibraryService::QueryContextPtr LocalLibraryService::GetNextQuery() {
     std::unique_lock<std::recursive_mutex> lock(this->mutex);
     while (!this->queryQueue.size() && !this->exit) {
         this->queueCondition.wait(lock);
@@ -294,7 +291,7 @@ LocalLibraryBackend::QueryContextPtr LocalLibraryBackend::GetNextQuery() {
     }
 }
 
-void LocalLibraryBackend::ThreadProc() {
+void LocalLibraryService::ThreadProc() {
     while (!this->exit) {
         auto query = GetNextQuery();
         if (query) {
@@ -304,7 +301,7 @@ void LocalLibraryBackend::ThreadProc() {
     }
 }
 
-void LocalLibraryBackend::RunQuery(QueryContextPtr context, bool notify) {
+void LocalLibraryService::RunQuery(QueryContextPtr context, bool notify) {
     if (context) {
         auto query = context->query;
 
@@ -335,7 +332,7 @@ void LocalLibraryBackend::RunQuery(QueryContextPtr context, bool notify) {
     }
 }
 
-void LocalLibraryBackend::SetMessageQueue(musik::core::runtime::IMessageQueue& queue) {
+void LocalLibraryService::SetMessageQueue(musik::core::runtime::IMessageQueue& queue) {
     if (this->messageQueue && this->messageQueue != &queue) {
         this->messageQueue->Unregister(this);
     }
@@ -343,11 +340,11 @@ void LocalLibraryBackend::SetMessageQueue(musik::core::runtime::IMessageQueue& q
     queue.Register(this);
 }
 
-LibraryBackend::IResourceLocator& LocalLibraryBackend::GetResourceLocator() {
+LibraryService::IResourceLocator& LocalLibraryService::GetResourceLocator() {
     return sResourceLocator;
 }
 
-void LocalLibraryBackend::ProcessMessage(musik::core::runtime::IMessage &message) {
+void LocalLibraryService::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == MESSAGE_QUERY_COMPLETED) {
         auto context = dynamic_cast<QueryCompletedMessage*>(&message)->GetContext();
         auto query = context->query;
@@ -360,7 +357,7 @@ void LocalLibraryBackend::ProcessMessage(musik::core::runtime::IMessage &message
     }
 }
 
-musik::core::Indexer* LocalLibraryBackend::Indexer() {
+musik::core::Indexer* LocalLibraryService::Indexer() {
     return this->indexer;
 }
 
@@ -449,16 +446,16 @@ static void upgradeV5ToV6(db::Connection& db) {
         "CREATE TABLE IF NOT EXISTS replay_gain ("
         "id INTEGER PRIMARY KEY,"
         "track_id INTEGER DEFAULT 0,"
-        "album_gain REAL default 1.0,"
-        "album_peak REAL default 1.0,"
-        "track_gain REAL default 1.0,"
-        "track_peak REAL default 1.0)");
+        "album_gain REAL,"
+        "album_peak REAL,"
+        "track_gain REAL,"
+        "track_peak REAL)");
 
     requireMigrationScan(db);
 }
 
 static void upgradeV6ToV7(db::Connection& db) {
-    requireSchema(LocalLibraryBackend::InvalidateTrackMetadata(db));
+    requireSchema(LocalLibraryService::InvalidateTrackMetadata(db));
     requireMigrationScan(db);
 }
 
@@ -466,7 +463,7 @@ static void upgradeV7ToV8(db::Connection& db) {
     if (!hasColumn(db, "tracks", "directory_id")) {
         executeSchema(db, "ALTER TABLE tracks ADD COLUMN directory_id INTEGER");
     }
-    requireSchema(LocalLibraryBackend::InvalidateTrackMetadata(db));
+    requireSchema(LocalLibraryService::InvalidateTrackMetadata(db));
     requireMigrationScan(db);
 }
 
@@ -679,10 +676,10 @@ static void createSchema(db::Connection& db) {
         "CREATE TABLE IF NOT EXISTS replay_gain ("
         "id INTEGER PRIMARY KEY,"
         "track_id INTEGER DEFAULT 0,"
-        "album_gain REAL default 1.0,"
-        "album_peak REAL default 1.0,"
-        "track_gain REAL default 1.0,"
-        "track_peak REAL default 1.0)");
+        "album_gain REAL,"
+        "album_peak REAL,"
+        "track_gain REAL,"
+        "track_peak REAL)");
 
     /* version */
     executeSchema(db, "CREATE TABLE IF NOT EXISTS version (version INTEGER default 1)");
@@ -835,15 +832,26 @@ static void createSchema(db::Connection& db) {
             "BEGIN SELECT RAISE(ABORT,'playlist track source does not match owner'); END");
     }
 
+    /* older writers used 1.0 for a missing tag. those rows cannot recover whether a real
+    unity value was supplied. rebuilding also removes the old column defaults. */
+    if (lastVersion < 14) {
+        executeSchema(db, "CREATE TABLE replay_gain_nullable (id INTEGER PRIMARY KEY, track_id INTEGER DEFAULT 0, "
+            "album_gain REAL, album_peak REAL, track_gain REAL, track_peak REAL)");
+        executeSchema(db, "INSERT INTO replay_gain_nullable SELECT rowid,track_id,NULLIF(album_gain,1.0),"
+            "NULLIF(album_peak,1.0),NULLIF(track_gain,1.0),NULLIF(track_peak,1.0) FROM replay_gain");
+        executeSchema(db, "DROP TABLE replay_gain");
+        executeSchema(db, "ALTER TABLE replay_gain_nullable RENAME TO replay_gain");
+    }
+
     /* verify persisted queue and views before advancing the schema version. */
     executeSchema(db, "SELECT track_id FROM last_session_play_queue ORDER BY id LIMIT 0");
     executeSchema(db, "SELECT * FROM tracks_view LIMIT 0");
     executeSchema(db, "SELECT * FROM extended_metadata LIMIT 0");
-    requireSchema(LocalLibraryBackend::CreateIndexes(db));
+    requireSchema(LocalLibraryService::CreateIndexes(db));
     setVersion(db, DATABASE_VERSION);
 }
 
-void LocalLibraryBackend::CreateDatabase(db::Connection& db) {
+void LocalLibraryService::CreateDatabase(db::Connection& db) {
     executeSchema(db, "BEGIN IMMEDIATE");
     try {
         createSchema(db);
@@ -865,7 +873,7 @@ static bool executeAll(db::Connection& db, std::initializer_list<const char*> st
     return okay;
 }
 
-bool LocalLibraryBackend::CreateIndexes(db::Connection &db) {
+bool LocalLibraryService::CreateIndexes(db::Connection &db) {
     return executeAll(db,
         {
             "CREATE INDEX IF NOT EXISTS paths_index ON paths (path)",
@@ -876,6 +884,7 @@ bool LocalLibraryBackend::CreateIndexes(db::Connection &db) {
             "CREATE INDEX IF NOT EXISTS genre_name_index ON genres (name)",
             "CREATE INDEX IF NOT EXISTS directory_name_index ON directories (name)",
             "CREATE INDEX IF NOT EXISTS album_index ON albums (sort_order)",
+            "CREATE INDEX IF NOT EXISTS replay_gain_track_index ON replay_gain (track_id)",
             "CREATE INDEX IF NOT EXISTS thumbnail_index ON thumbnails (filesize)",
 
             "CREATE INDEX IF NOT EXISTS trackgenre_index1 ON track_genres (track_id,genre_id)",
@@ -901,6 +910,7 @@ bool LocalLibraryBackend::CreateIndexes(db::Connection &db) {
             "CREATE INDEX IF NOT EXISTS tracks_external_id_filetime_index ON tracks (external_id, filetime)",
             "CREATE INDEX IF NOT EXISTS tracks_by_source_index ON tracks (id, external_id, filename, source_id)",
 
+            "CREATE INDEX IF NOT EXISTS playlist_tracks_order_index ON playlist_tracks (playlist_id,sort_order)",
             "CREATE INDEX IF NOT EXISTS playlist_tracks_index_1 ON playlist_tracks "
             "(track_external_id,playlist_id,sort_order)",
             "CREATE INDEX IF NOT EXISTS playlist_tracks_index_2 ON playlist_tracks (track_external_id,sort_order)",
@@ -908,7 +918,7 @@ bool LocalLibraryBackend::CreateIndexes(db::Connection &db) {
         });
 }
 
-bool LocalLibraryBackend::InvalidateTrackMetadata(db::Connection& db) {
+bool LocalLibraryService::InvalidateTrackMetadata(db::Connection& db) {
     return executeAll(db, {
         "UPDATE tracks SET filetime=0",
         "DELETE FROM track_meta;",

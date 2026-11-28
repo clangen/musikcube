@@ -35,9 +35,9 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
+#include "TrackReadQueries.h"
 #include <musikcore/db/Connection.h>
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/track/TrackList.h>
+#include <vector>
 #include <musikcore/library/query/util/Serialization.h>
 
 #ifdef _MSC_VER
@@ -48,16 +48,12 @@
 #pragma warning(pop)
 #endif
 
-#include <set>
+#include <stdexcept>
 
 namespace musik { namespace core { namespace library { namespace query {
 
     class TrackListQueryBase : public musik::core::library::query::QueryBase {
         public:
-            typedef std::shared_ptr<musik::core::TrackList> Result;
-            typedef std::shared_ptr<std::set<size_t>> Headers;
-            typedef std::shared_ptr<std::map<size_t, size_t>> Durations;
-
             DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(TrackListQueryBase)
 
             TrackListQueryBase() {
@@ -65,11 +61,7 @@ namespace musik { namespace core { namespace library { namespace query {
                 this->offset = 0;
             }
 
-            /* virtual methods we define */
-            virtual Result GetResult() = 0;
-            virtual Headers GetHeaders() = 0;
-            virtual Durations GetDurations() = 0;
-            virtual size_t GetQueryHash() = 0;
+            const TrackSearchRows& GetResult() const noexcept { return this->result; }
 
             virtual void SetLimitAndOffset(int limit, int offset = 0) noexcept {
                 this->limit = limit;
@@ -101,26 +93,45 @@ namespace musik { namespace core { namespace library { namespace query {
                 this->offset = options.value("offset", 0);
             }
 
-            nlohmann::json InitializeSerializedResultWithHeadersAndTrackList() {
-                nlohmann::json output = {
-                    { "result", {
-                        { "headers", *this->GetHeaders() },
-                        { "durations", serialization::DurationMapToJsonMap(*this->GetDurations()) },
-                        { "trackList", serialization::TrackListToJson(*this->GetResult(), true) }
-                    } }
-                };
-                return output;
+            nlohmann::json EncodeResult() const {
+                std::vector<size_t> headers;
+                for (size_t i = 0; i < result.albumStarts.size(); ++i) {
+                    if (result.albumStarts[i]) {
+                        headers.push_back(i);
+                    }
+                }
+                return { { "result", {
+                    { "headers", headers },
+                    { "durations", serialization::DurationMapToJsonMap(result.albumDurations) },
+                    { "trackList", result.ids },
+                    { "playlistTrackIds", result.playlistTrackIds },
+                } } };
             }
 
-            void DeserializeTrackListAndHeaders(
-                nlohmann::json& result,
-                LibraryBackend::Shared library,
-                TrackListQueryBase* query)
-            {
-                serialization::JsonArrayToSet<std::set<size_t>, size_t>(result["headers"], *query->GetHeaders());
-                serialization::JsonMapToDuration(result["durations"], *query->GetDurations());
-                serialization::TrackListFromJson(result["trackList"], *query->GetResult(), library, true);
+            void DecodeResult(const nlohmann::json& input) {
+                result = {};
+                result.ids = input.at("trackList").get<std::vector<int64_t>>();
+                result.albumStarts.resize(result.ids.size());
+                /* older remote playlists can omit grouping and durations. */
+                if (const auto headers = input.find("headers"); headers != input.end()) {
+                    for (const auto& header : *headers) {
+                        const auto index = header.get<size_t>();
+                        if (index >= result.ids.size()) {
+                            throw std::invalid_argument("invalid album header index");
+                        }
+                        result.albumStarts[index] = true;
+                    }
+                }
+                if (const auto durations = input.find("durations"); durations != input.end()) {
+                    serialization::JsonMapToDuration(*durations, result.albumDurations);
+                }
+                result.playlistTrackIds = input.value("playlistTrackIds", std::vector<int64_t> {});
+                if (!result.playlistTrackIds.empty() && result.playlistTrackIds.size() != result.ids.size()) {
+                    throw std::invalid_argument("invalid playlist occurrence count");
+                }
             }
+
+            TrackSearchRows result;
 
         private:
             int limit, offset;

@@ -50,7 +50,7 @@ using namespace musik::core::library::query;
 const std::string MovePlaylistRowsQuery::kQueryName = "MovePlaylistRowsQuery";
 
 MovePlaylistRowsQuery::MovePlaylistRowsQuery(
-    LibraryBackend::Shared library, int64_t playlistId, std::vector<size_t> rows, size_t destination)
+    LibraryService::Shared library, int64_t playlistId, std::vector<size_t> rows, size_t destination)
 : library(std::move(library))
 , playlistId(playlistId)
 , rows(std::move(rows))
@@ -181,7 +181,7 @@ void MovePlaylistRowsQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<MovePlaylistRowsQuery> MovePlaylistRowsQuery::DeserializeQuery(
-    LibraryBackend::Shared library, const std::string& data) {
+    LibraryService::Shared library, const std::string& data) {
     auto options = nlohmann::json::parse(data).at("options");
     return std::make_shared<MovePlaylistRowsQuery>(std::move(library), options.at("playlistId").get<int64_t>(),
         options.at("rows").get<std::vector<size_t>>(), options.at("destination").get<size_t>());

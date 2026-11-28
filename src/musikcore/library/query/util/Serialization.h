@@ -44,10 +44,10 @@
 
 #include "CategoryQueryUtil.h"
 #include <musikcore/library/query/AlbumRecord.h>
+#include <musikcore/library/query/TrackReadQueries.h>
 #include <musikcore/library/query/CategoryValue.h>
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/track/TrackList.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library.hpp>
+#include <musikcore/library/LibraryService.h>
 
 namespace musik { namespace core { namespace library { namespace query {
 
@@ -74,27 +74,17 @@ namespace musik { namespace core { namespace library { namespace query {
             const nlohmann::json& input,
             musik::core::library::query::CategoryValues& output);
 
-        nlohmann::json TrackToJson(
-            const musik::core::TrackPtr input,
-            bool onlyIds = false);
+        nlohmann::json TrackToJson(const api::TrackView& track, bool onlyIds);
 
-        void TrackFromJson(
-            const nlohmann::json& input,
-            musik::core::TrackPtr output,
-            bool onlyIds);
+        api::TrackView TrackFromJson(const nlohmann::json& input, bool onlyIds);
 
-        nlohmann::json TrackListToJson(
-            const musik::core::TrackList& input,
-            bool onlyIds);
+        nlohmann::json FullTrackRowToJson(const ProjectedTrackPage::Row& row);
 
-        void TrackListFromJson(
-            const nlohmann::json& input,
-            musik::core::TrackList& output,
-            musik::core::LibraryBackend::Shared library,
-            bool onlyIds);
+        ProjectedTrackPage::Row FullTrackRowFromJson(const nlohmann::json& input);
 
-        nlohmann::json TrackListToJsonIdList(
-            const musik::core::TrackList& input);
+        nlohmann::json ProjectedRowToJson(const ProjectedTrackPage::Row& row);
+
+        ProjectedTrackPage::Row ProjectedRowFromJson(const nlohmann::json& input);
 
         template <typename SetType, typename DataType>
         void JsonArrayToSet(const nlohmann::json& input, SetType& output) {
@@ -104,11 +94,11 @@ namespace musik { namespace core { namespace library { namespace query {
         }
 
         nlohmann::json DurationMapToJsonMap(
-            const std::map<size_t, size_t>& input);
+            const std::map<size_t, uint64_t>& input);
 
         void JsonMapToDuration(
             const nlohmann::json& input,
-            std::map<size_t, size_t>& output);
+            std::map<size_t, uint64_t>& output);
     }
 
 } } } }

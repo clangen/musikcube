@@ -2,8 +2,7 @@
 the private URI provides a synchronous no-connect assertion; a loopback listener
 then proves that explicit selection/reconnect and persisted remote startup still connect. */
 #include <musikcore/musikcore.hpp>
-#include <musikcore/library/LibraryBackends.h>
-#include <musikcore/library/track/LibraryTrack.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include "../../support/check.h"
@@ -84,8 +83,8 @@ namespace {
     /* inspect only the connection-intent seam, since public selected-library
     status alone previously hid an unwanted connection to the background remote. */
     bool remoteUntouched() {
-        const auto remote = std::static_pointer_cast<library::RemoteLibraryBackend>(
-            musik::core::library::DefaultRemoteBackend());
+        const auto remote = std::static_pointer_cast<library::RemoteLibraryService>(
+            musik::core::library::DefaultRemoteService());
         return remote->WebSocketClient().Uri().empty();
     }
 }
@@ -99,7 +98,7 @@ int main() {
     settings->SetInt(prefs::keys::RemoteLibraryWssPort, probe.Port());
     settings->SetBool(prefs::keys::RemoteLibraryWssTls, false);
     settings->SetBool(prefs::keys::RemoteLibraryViewed, true);
-    settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryBackend::Type::Remote));
+    settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Remote));
 
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_LIBRARY;
@@ -108,27 +107,23 @@ int main() {
         /* local creation and repeated local selection must leave the saved
         endpoint untouched, even when the persisted preferred catalog is remote. */
         api::Context context(options);
-        auto remote = std::static_pointer_cast<library::RemoteLibraryBackend>(
-            musik::core::library::DefaultRemoteBackend());
-        LibraryTrack track(42, 1);
-        track.SetValue("filename", "track.mp3");
+        auto remote = std::static_pointer_cast<library::RemoteLibraryService>(
+            musik::core::library::DefaultRemoteService());
         settings->SetBool(prefs::keys::RemoteLibraryHttpTls, true);
-        if (!TEST_CHECK(remote->GetTrackUri(&track, "").find("\"allowUntrustedCertificate\":false") != std::string::npos)) {
+        if (!TEST_CHECK(remote->GetTrackUri(42, "track.mp3").find("\"allowUntrustedCertificate\":false") != std::string::npos)) {
             return 1;
         }
         settings->SetBool(prefs::keys::RemoteLibraryHttpTlsAllowUntrustedCertificate, true);
-        if (!TEST_CHECK(remote->GetTrackUri(&track, "").find("\"allowUntrustedCertificate\":true") != std::string::npos)) {
+        if (!TEST_CHECK(remote->GetTrackUri(42, "track.mp3").find("\"allowUntrustedCertificate\":true") != std::string::npos)) {
             return 1;
         }
         settings->SetBool(prefs::keys::RemoteLibraryHttpTls, false);
-        if (!TEST_CHECK(remote->GetTrackUri(&track, "").find("\"allowUntrustedCertificate\":false") != std::string::npos)) {
+        if (!TEST_CHECK(remote->GetTrackUri(42, "track.mp3").find("\"allowUntrustedCertificate\":false") != std::string::npos)) {
             return 1;
         }
         /* long provider URIs must survive remote-track wrapping intact. */
-        LibraryTrack longTrack(43, 1);
         const std::string longUri = std::string(5000, 'a') + "-tail.mp3";
-        longTrack.SetValue("filename", longUri.c_str());
-        if (!TEST_CHECK(remote->GetTrackUri(&longTrack, "").find(longUri) != std::string::npos)) {
+        if (!TEST_CHECK(remote->GetTrackUri(43, longUri).find(longUri) != std::string::npos)) {
             return 1;
         }
         if (!TEST_CHECK(context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) ||

@@ -24,6 +24,10 @@ static_assert(
 static_assert(default_playlist.struct_size == sizeof(mc_playlist_create_options) &&
         default_playlist.ownership == MC_PLAYLIST_GLOBAL && !default_playlist.source_id,
     "global playlist default");
+constexpr mc_replay_gain_values default_gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
+static_assert(default_gain.struct_size == sizeof(mc_replay_gain_values) && !default_gain.track_gain.present &&
+    !default_gain.track_peak.present && !default_gain.album_gain.present && !default_gain.album_peak.present,
+    "shared replay gain defaults");
 constexpr mc_audio_buffer_view default_audio_buffer = MC_AUDIO_BUFFER_VIEW_DEFAULT;
 static_assert(default_audio_buffer.format.struct_size == sizeof(mc_audio_format), "nested format size");
 

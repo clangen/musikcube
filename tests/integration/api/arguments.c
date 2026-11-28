@@ -46,6 +46,7 @@ int main(void) {
     mc_track_search search = MC_TRACK_SEARCH_DEFAULT;
     mc_track_range range = MC_TRACK_RANGE_DEFAULT;
     mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+    mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
     mc_play_queue* queue = NULL;
     const mc_string_view name = {"name", 4};
     const char embedded_nul[] = {'x', 0, 'y'};
@@ -233,6 +234,7 @@ int main(void) {
        empty sentinels, allowing bindings to inspect absent owned values safely. */
     CHECK(!mc_play_queue_get_ids(NULL, &count) && count == 0);
     CHECK(mc_play_queue_get_current_row(NULL) == SIZE_MAX && mc_play_queue_get_retained_row(NULL) == SIZE_MAX);
+    CHECK(mc_track_page_get_replay_gain(NULL, 0, &gain) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(!mc_track_page_get_count(NULL) && !mc_track_page_get_id(NULL, 0) && !mc_track_page_get_field_count(NULL));
     CHECK(!mc_track_page_get_field_name(NULL, 0).data && !mc_track_page_get_string(NULL, 0, 0).data);
     CHECK(!mc_track_page_get_value_count(NULL, 0, 0) && !mc_track_page_get_string_at(NULL, 0, 0, 0).data);

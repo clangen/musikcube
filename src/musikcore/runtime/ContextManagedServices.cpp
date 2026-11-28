@@ -6,11 +6,11 @@
 
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/Indexer.h>
-#include <musikcore/library/RemoteLibraryBackend.h>
+#include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/plugin/Plugins.h>
-#include <musikcore/api-impl/plugin/PlaybackRemotes.h>
+#include <musikcore/api-impl/plugin/PluginPlaybackRemotes.h>
 #include <common/runtime/MessageQueue.h>
 #include <common/runtime/Message.h>
 #include <musikcore/debug.h>
@@ -157,15 +157,15 @@ namespace musik { namespace core { namespace ffi {
                 remote, rather than selecting local after Connect already ran. */
                 musik::core::library::Initialize(this->queue,
                     (services & MC_SERVICE_INDEXER) != 0, !(flags & MC_CONTEXT_START_LOCAL));
-                this->local = musik::core::library::DefaultLocalBackend();
-                this->remote = std::static_pointer_cast<library::RemoteLibraryBackend>(musik::core::library::DefaultRemoteBackend());
+                this->local = musik::core::library::DefaultLocalService();
+                this->remote = std::static_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
                 this->indexer = this->local->Indexer();
 
                 const auto prefs = Settings::ForComponent(prefs::components::Settings);
-                const auto catalog = prefs->GetInt(prefs::keys::LibraryType, static_cast<int>(LibraryBackend::Type::Local));
+                const auto catalog = prefs->GetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Local));
                 const bool selectRemote = !(flags & MC_CONTEXT_START_LOCAL) &&
-                    catalog == static_cast<int>(LibraryBackend::Type::Remote);
-                this->active = selectRemote ? LibraryBackend::Shared(this->remote) : this->local;
+                    catalog == static_cast<int>(LibraryService::Type::Remote);
+                this->active = selectRemote ? LibraryService::Shared(this->remote) : this->local;
                 this->remoteStateChanged = this->remote->ConnectionStateChanged.Subscribe([this](auto state) {
                     this->OnRemoteStateChanged(state);
                 });
@@ -195,13 +195,13 @@ namespace musik { namespace core { namespace ffi {
             if (this->indexer) {
                 /* automatic scans must see fully constructed catalogs, provider
                 bindings, and event subscriptions before their workers start. */
-                std::static_pointer_cast<library::LocalLibraryBackend>(this->local)->ResumePendingMigrationScan();
+                std::static_pointer_cast<library::LocalLibraryService>(this->local)->ResumePendingMigrationScan();
             }
 
             if (this->playback) {
-                this->playbackRemotes = std::make_unique<plugin::PlaybackRemotes>(context, this->local,
+                this->playbackRemotes = std::make_unique<plugin::PluginPlaybackRemotes>(context, this->local,
                     *this->playback, *this->queue);
-                musik::core::plugin::BindPlaybackRemotes(*this->playbackRemotes);
+                musik::core::plugin::BindPluginPlaybackRemotes(*this->playbackRemotes);
             }
 
             this->notifier = std::thread([this, &context] {
@@ -351,7 +351,7 @@ namespace musik { namespace core { namespace ffi {
                 this->mediaSession->Shutdown();
                 this->mediaSession.reset();
             }
-            musik::core::plugin::UnbindPlaybackRemotes();
+            musik::core::plugin::UnbindPluginPlaybackRemotes();
             this->playbackRemotes.reset();
             for (auto& weak : this->players) {
                 if (const auto player = weak.lock()) {
@@ -410,7 +410,7 @@ namespace musik { namespace core { namespace ffi {
             if (!this->local) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            const LibraryBackend::Shared selected = kind == MC_LIBRARY_LOCAL ? this->local : this->remote;
+            const LibraryService::Shared selected = kind == MC_LIBRARY_LOCAL ? this->local : this->remote;
             const bool changed = this->active != selected || this->explicitLibrary;
             this->explicitStateChanged.Reset();
             this->explicitLibrary.reset();
@@ -425,7 +425,7 @@ namespace musik { namespace core { namespace ffi {
             /* a local-only startup has never connected this remote. selection is
             the explicit opt-in, and must not restart an already pending connection. */
             if (kind == MC_LIBRARY_REMOTE &&
-                this->remote->WebSocketClient().ConnectionState() == library::RemoteLibraryBackend::Client::State::Disconnected)
+                this->remote->WebSocketClient().ConnectionState() == library::RemoteLibraryService::Client::State::Disconnected)
             {
                 this->remote->Connect();
             }
@@ -434,10 +434,10 @@ namespace musik { namespace core { namespace ffi {
 
         mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::LibraryView>& library) override {
             const auto& origin = library;
-            if (!origin || !origin->NativeBackend()) {
+            if (!origin || !origin->Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            auto selected = origin->NativeBackend();
+            auto selected = origin->Service();
             if (this->explicitLibrary == library && !this->explicitInvalid) {
                 return origin->Matches(selected.get()) ? MC_OK : MC_ERROR_NOT_FOUND;
             }
@@ -460,7 +460,7 @@ namespace musik { namespace core { namespace ffi {
     private:
         static constexpr int ExplicitLibraryChanged = 1;
 
-        void SwitchCatalog(LibraryBackend::Shared selected) {
+        void SwitchCatalog(LibraryService::Shared selected) {
             if (this->playback) {
                 this->playback->InvalidateDisconnectedCatalog();
                 this->playback->SelectLibrary(selected);
@@ -495,7 +495,7 @@ namespace musik { namespace core { namespace ffi {
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }
 
-        void OnRemoteStateChanged(LibraryBackend::ConnectionState) {
+        void OnRemoteStateChanged(LibraryService::ConnectionState) {
             if (!this->explicitLibrary && this->active == this->remote) {
                 if (this->playback) {
                     this->playback->InvalidateDisconnectedCatalog();
@@ -517,23 +517,23 @@ namespace musik { namespace core { namespace ffi {
         }
 
         const std::shared_ptr<runtime::MessageQueue> queue = std::make_shared<runtime::MessageQueue>();
-        LibraryBackend::Shared local;
-        std::shared_ptr<library::RemoteLibraryBackend> remote;
-        LibraryBackend::Shared active;
+        LibraryService::Shared local;
+        std::shared_ptr<library::RemoteLibraryService> remote;
+        LibraryService::Shared active;
         std::shared_ptr<const musik::core::library::LibraryView> explicitLibrary;
         bool explicitInvalid = false;
         std::shared_ptr<CoreNotifications> notifications;
         mc_context* context = nullptr;
         std::unique_ptr<audio::PlaybackService> playback;
-        std::unique_ptr<plugin::PlaybackRemotes> playbackRemotes;
+        std::unique_ptr<plugin::PluginPlaybackRemotes> playbackRemotes;
         std::vector<std::weak_ptr<audio::UriPlayer>> players;
         std::unique_ptr<MediaSession> mediaSession;
         std::mutex mutex;
         std::condition_variable changed;
         uint64_t dispatches = 0;
         Indexer* indexer = nullptr;
-        api::Subscriptions<LibraryBackend::ConnectionState>::Connection remoteStateChanged;
-        api::Subscriptions<LibraryBackend::ConnectionState>::Connection explicitStateChanged;
+        api::Subscriptions<LibraryService::ConnectionState>::Connection remoteStateChanged;
+        api::Subscriptions<LibraryService::ConnectionState>::Connection explicitStateChanged;
         api::Subscriptions<>::Connection indexStarted;
         api::Subscriptions<int>::Connection indexProgress;
         api::Subscriptions<int>::Connection indexFinished;

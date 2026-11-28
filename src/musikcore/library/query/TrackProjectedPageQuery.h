@@ -35,7 +35,7 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/library/query/TrackReadQueries.h>
 
 namespace musik { namespace core { namespace library { namespace query {
@@ -45,14 +45,14 @@ namespace musik { namespace core { namespace library { namespace query {
     class TrackProjectedPageQuery : public QueryBase {
     public:
         static const std::string kQueryName;
-        TrackProjectedPageQuery(musik::core::LibraryBackend::Shared library, const TrackPageQuery& query);
+        explicit TrackProjectedPageQuery(const TrackPageQuery& query);
         std::string Name() override { return kQueryName; }
         const ProjectedTrackPage& Page() const noexcept { return this->page; }
         std::string SerializeQuery() override;
         std::string SerializeResult() override;
         void DeserializeResult(const std::string& data) override;
         static std::shared_ptr<TrackProjectedPageQuery> DeserializeQuery(
-            musik::core::LibraryBackend::Shared library, const std::string& data);
+            const std::string& data);
 
     protected:
         bool OnRun(musik::core::db::Connection& db) override;

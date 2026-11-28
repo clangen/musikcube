@@ -2,7 +2,7 @@
 
 #include <musikcore/debug.h>
 #include <musikcore/audio/PlaybackService.h>
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/library.hpp>
 #include <musikcore/playback.hpp>
 #include <musikcore/api-impl/plugin/Plugins.h>
@@ -45,7 +45,7 @@ private:
 };
 
 std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(
-    musik::core::LibraryBackend::Type kind = musik::core::LibraryBackend::Type::Local);
+    musik::core::LibraryService::Type kind = musik::core::LibraryService::Type::Local);
 
 inline musik::core::api::Playback OpenFixturePlayback(musik::core::audio::PlaybackService& service) {
     mc_playback* handle = nullptr;

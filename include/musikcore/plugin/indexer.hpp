@@ -75,11 +75,11 @@ namespace musik { namespace core { namespace plugin {
             }
         }
 
-        const mc_metadata_record* Get() const { return this->record; }
+        const mc_indexer_track_metadata* Get() const { return this->record; }
 
     private:
         const mc_indexer_writer& writer;
-        mc_metadata_record* record { nullptr };
+        mc_indexer_track_metadata* record { nullptr };
         mc_metadata_writer metadata = MC_METADATA_WRITER_DEFAULT;
     };
 

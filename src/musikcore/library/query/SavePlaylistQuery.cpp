@@ -36,9 +36,8 @@
 #include "SavePlaylistQuery.h"
 #include "CategoryTrackListQuery.h"
 
-#include <musikcore/library/track/LibraryTrack.h>
-#include <musikcore/library/query/TrackMetadataQuery.h>
 #include <musikcore/library/query/util/Serialization.h>
+#include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
@@ -61,7 +60,8 @@ static std::string CREATE_PLAYLIST_QUERY =
     "INSERT INTO playlists (name,source_id) VALUES (?,?);";
 
 static std::string INSERT_PLAYLIST_TRACK_QUERY =
-    "INSERT INTO playlist_tracks (track_external_id, source_id, playlist_id, sort_order) VALUES (?, ?, ?, ?);";
+    "INSERT INTO playlist_tracks (track_external_id, source_id, playlist_id, sort_order) "
+    "SELECT external_id, source_id, ?, ? FROM tracks WHERE id=?";
 
 static std::string DELETE_PLAYLIST_TRACKS_QUERY =
     "DELETE FROM playlist_tracks WHERE playlist_id=?;";
@@ -69,22 +69,19 @@ static std::string DELETE_PLAYLIST_TRACKS_QUERY =
 static std::string RENAME_PLAYLIST_QUERY =
     "UPDATE playlists SET name=? WHERE id=?";
 
-static std::string GET_MAX_SORT_ORDER_QUERY =
-    "SELECT MAX(sort_order) from playlist_tracks where playlist_id = ?";
-
 /* STATIC FACTORY METHODS */
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Save(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const std::string& playlistName,
-    std::shared_ptr<musik::core::TrackList> tracks)
+    std::vector<int64_t> tracks)
 {
     return std::shared_ptr<SavePlaylistQuery>(
-        new SavePlaylistQuery(library, playlistName, tracks));
+        new SavePlaylistQuery(library, playlistName, std::move(tracks)));
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Save(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const std::string& playlistName,
     const std::string& categoryType,
     int64_t categoryId)
@@ -94,16 +91,16 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Save(
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Replace(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
-    std::shared_ptr<musik::core::TrackList> tracks)
+    std::vector<int64_t> tracks)
 {
     return std::shared_ptr<SavePlaylistQuery>(
-        new SavePlaylistQuery(library, playlistId, tracks));
+        new SavePlaylistQuery(library, playlistId, std::move(tracks)));
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Rename(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
     const std::string& playlistName)
 {
@@ -112,12 +109,12 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Rename(
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Append(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
-    std::shared_ptr<musik::core::TrackList> tracks)
+    std::vector<int64_t> tracks)
 {
     auto result = std::shared_ptr<SavePlaylistQuery>(
-        new SavePlaylistQuery(library, playlistId, tracks));
+        new SavePlaylistQuery(library, playlistId, std::move(tracks)));
 
     result->op = Operation::Append;
 
@@ -127,7 +124,7 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Append(
 /* CONSTRUCTORS */
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Append(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
     const std::string& categoryType,
     int64_t categoryId)
@@ -141,20 +138,20 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Append(
 }
 
 SavePlaylistQuery::SavePlaylistQuery(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const std::string& playlistName,
-    std::shared_ptr<musik::core::TrackList> tracks)
+    std::vector<int64_t> tracks)
 {
     this->library = library;
     this->playlistId = -1;
     this->categoryId = -1;
     this->playlistName = playlistName;
-    this->tracks = tracks;
+    this->tracks = std::move(tracks);
     this->op = Operation::Create;
 }
 
 SavePlaylistQuery::SavePlaylistQuery(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const std::string& playlistName,
     const std::string& categoryType,
     int64_t categoryId)
@@ -168,18 +165,18 @@ SavePlaylistQuery::SavePlaylistQuery(
 }
 
 SavePlaylistQuery::SavePlaylistQuery(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
-    std::shared_ptr<musik::core::TrackList> tracks)
+    std::vector<int64_t> tracks)
 {
     this->library = library;
     this->playlistId = playlistId;
-    this->tracks = tracks;
+    this->tracks = std::move(tracks);
     this->op = Operation::Replace;
 }
 
 SavePlaylistQuery::SavePlaylistQuery(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
     const std::string& categoryType,
     int64_t categoryId)
@@ -192,7 +189,7 @@ SavePlaylistQuery::SavePlaylistQuery(
 }
 
 SavePlaylistQuery::SavePlaylistQuery(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
     const std::string& playlistName)
 {
@@ -203,7 +200,7 @@ SavePlaylistQuery::SavePlaylistQuery(
     this->op = Operation::Rename;
 }
 
-SavePlaylistQuery::SavePlaylistQuery(musik::core::LibraryBackend::Shared library) {
+SavePlaylistQuery::SavePlaylistQuery(musik::core::LibraryService::Shared library) {
     this->library = library;
     this->categoryId = -1;
 }
@@ -217,35 +214,29 @@ int64_t SavePlaylistQuery::GetPlaylistId() const noexcept {
 bool SavePlaylistQuery::AddTracksToPlaylist(
     musik::core::db::Connection &db,
     int64_t playlistId,
-    const std::shared_ptr<TrackList>& tracks)
+    const std::vector<int64_t>& tracks)
 {
-    int offset = 0;
-
-    /* get the max offset, we're appending to the end and don't want
-    to screw up our sort order! */
-    Statement queryMax(GET_MAX_SORT_ORDER_QUERY.c_str(), db);
-    queryMax.BindInt64(0, playlistId);
-    if (queryMax.Step() == db::Row) {
-        offset = queryMax.ColumnInt32(0) + 1;
+    if (tracks.empty()) {
+        return true;
+    }
+    const auto first = ReservePlaylistPositions(db, playlistId, -1, tracks.size());
+    if (!first) {
+        return false;
     }
 
     /* insert all the tracks. */
+    int64_t sortOrder = *first;
     Statement insertTrack(INSERT_PLAYLIST_TRACK_QUERY.c_str(), db);
 
-    TrackPtr track;
-    for (size_t i = 0; tracks && i < tracks->Count(); i++) {
-        track = tracks->Get(i);
-        if (track) {
-            insertTrack.Reset();
-            insertTrack.BindText(0, track->GetString("external_id"));
-            insertTrack.BindText(1, track->GetString("source_id"));
-            insertTrack.BindInt64(2, playlistId);
-            insertTrack.BindInt32(3, offset++);
-
-            if (insertTrack.Step() != db::Done) {
-                return false;
-            }
+    for (const auto id : tracks) {
+        insertTrack.ResetAndUnbind();
+        insertTrack.BindInt64(0, playlistId);
+        insertTrack.BindInt64(1, sortOrder);
+        insertTrack.BindInt64(2, id);
+        if (insertTrack.Step() != db::Done) {
+            return false;
         }
+        sortOrder += db.LastModifiedRowCount();
     }
 
     return true;
@@ -254,18 +245,8 @@ bool SavePlaylistQuery::AddTracksToPlaylist(
 bool SavePlaylistQuery::AddCategoryTracksToPlaylist(
     musik::core::db::Connection &db, int64_t playlistId)
 {
-    auto query = std::make_shared<CategoryTrackListQuery>(library, categoryType, categoryId);
-
-    this->library->EnqueueAndWait(query);
-
-    if (query->GetStatus() == IQuery::Finished) {
-        auto tracks = query->GetResult();
-        if (this->AddTracksToPlaylist(db, playlistId, tracks)) {
-            return true;
-        }
-    }
-
-    return false;
+    CategoryTrackListQuery query(categoryType, categoryId);
+    return query.Run(db) && this->AddTracksToPlaylist(db, playlistId, query.GetResult().ids);
 }
 
 bool SavePlaylistQuery::CreatePlaylist(musik::core::db::Connection &db) {
@@ -290,7 +271,7 @@ bool SavePlaylistQuery::CreatePlaylist(musik::core::db::Connection &db) {
 
     /* add tracks to playlist */
     if (this->tracks) {
-        if (!this->AddTracksToPlaylist(db, this->playlistId, this->tracks)) {
+        if (!this->AddTracksToPlaylist(db, this->playlistId, *this->tracks)) {
             transaction.Cancel();
             return false;
         }
@@ -325,7 +306,7 @@ bool SavePlaylistQuery::ReplacePlaylist(musik::core::db::Connection &db) {
     }
 
     /* add tracks to playlist */
-    if (!this->AddTracksToPlaylist(db, playlistId, this->tracks)) {
+    if (!this->tracks || !this->AddTracksToPlaylist(db, playlistId, *this->tracks)) {
         transaction.Cancel();
         return false;
     }
@@ -337,7 +318,7 @@ bool SavePlaylistQuery::AppendToPlaylist(musik::core::db::Connection& db) {
     ScopedTransaction transaction(db);
 
     const bool result = this->tracks
-        ? this->AddTracksToPlaylist(db, this->playlistId, this->tracks)
+        ? this->AddTracksToPlaylist(db, this->playlistId, *this->tracks)
         : this->AddCategoryTracksToPlaylist(db, this->playlistId);
 
     if (!result) {
@@ -347,8 +328,8 @@ bool SavePlaylistQuery::AppendToPlaylist(musik::core::db::Connection& db) {
     return result;
 }
 
-std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::CreateOwned(LibraryBackend::Shared library,
-    const std::string& name, std::shared_ptr<TrackList> tracks, std::optional<int32_t> source)
+std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::CreateOwned(LibraryService::Shared library,
+    const std::string& name, std::vector<int64_t> tracks, std::optional<int32_t> source)
 {
     auto query = SavePlaylistQuery::Save(library, name, std::move(tracks));
     query->ownerSource = source;
@@ -378,9 +359,9 @@ bool SavePlaylistQuery::ValidateMembership(Connection& db) {
         return false;
     }
     Statement track("SELECT source_id FROM tracks WHERE id=?", db);
-    for (size_t i = 0; i < this->tracks->Count(); ++i) {
+    for (size_t i = 0; i < this->tracks->size(); ++i) {
         track.ResetAndUnbind();
-        track.BindInt64(0, this->tracks->GetId(i));
+        track.BindInt64(0, this->tracks->at(i));
         if (track.Step() != Row || track.IsNull(0) || track.ColumnInt32(0) != *owner) {
             this->failure = MC_ERROR_INVALID_ARGUMENT;
             return false;
@@ -449,7 +430,7 @@ void SavePlaylistQuery::SendPlaylistMutationBroadcast() {
 
 std::string SavePlaylistQuery::SerializeQuery() {
     nlohmann::json tracksJson = tracks
-        ? TrackListToJsonIdList(*tracks)
+        ? nlohmann::json(*tracks)
         : nlohmann::json();
     nlohmann::json output = {
         { "name", kQueryName },
@@ -484,7 +465,7 @@ void SavePlaylistQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::DeserializeQuery(
-    musik::core::LibraryBackend::Shared library, const std::string& data)
+    musik::core::LibraryService::Shared library, const std::string& data)
 {
     auto options = nlohmann::json::parse(data)["options"];
     auto output = std::shared_ptr<SavePlaylistQuery>(new SavePlaylistQuery(library));
@@ -509,7 +490,13 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::DeserializeQuery(
     output->categoryType = options["categoryType"].get<std::string>();
     output->playlistId = options["playlistId"].get<int64_t>();
     output->categoryId = options["categoryId"].get<int64_t>();
-    output->tracks = std::make_shared<TrackList>(library);
-    TrackListFromJson(options["tracks"], *output->tracks, library, true);
+    const auto& tracks = options.at("tracks");
+    if (!tracks.is_null()) {
+        output->tracks = tracks.get<std::vector<int64_t>>();
+    }
+    else if (output->categoryType.empty() && output->op != Operation::Rename) {
+        /* older clients encoded an empty ID list as null. */
+        output->tracks.emplace();
+    }
     return output;
 }

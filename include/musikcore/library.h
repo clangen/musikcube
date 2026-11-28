@@ -2,6 +2,7 @@
 #define MUSIKCORE_LIBRARY_H
 
 #include <musikcore/context.h>
+#include <musikcore/replay_gain.h>
 #include <stdbool.h>
 #include <musikcore/subscriptions.h>
 
@@ -630,6 +631,12 @@ MC_API size_t MC_CALL mc_track_page_get_value_count(const mc_track_page *page, s
 /* Returns a page-owned value, valid until page destruction. Invalid indices return a null view. */
 MC_API mc_string_view MC_CALL mc_track_page_get_string_at(
     const mc_track_page *page, size_t row, size_t field, size_t value);
+
+/* copy this row's stored gain and peaks. initialize out_gain with MC_REPLAY_GAIN_VALUES_DEFAULT.
+returns MC_ERROR_NOT_FOUND for a missing row or absent values. only writes output on success. */
+MC_API mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t row,
+    mc_replay_gain_values* out_gain);
+
 /* Consumes the page and clears the slot. Null is accepted. */
 MC_API void MC_CALL mc_track_page_destroy(mc_track_page **page);
 

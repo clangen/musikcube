@@ -35,7 +35,6 @@
 #include "pch.hpp"
 #include "GetPlaylistQuery.h"
 
-#include <musikcore/library/track/LibraryTrack.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/db/Statement.h>
@@ -50,9 +49,7 @@
 
 using musik::core::db::Statement;
 using musik::core::db::Row;
-using musik::core::TrackPtr;
-using musik::core::LibraryTrack;
-using musik::core::LibraryBackend;
+using musik::core::LibraryService;
 
 using namespace musik::core::db;
 using namespace musik::core::library::constants;
@@ -61,33 +58,14 @@ using namespace musik::core::library::query::serialization;
 
 const std::string GetPlaylistQuery::kQueryName = "GetPlaylistQuery";
 
-GetPlaylistQuery::GetPlaylistQuery(LibraryBackend::Shared library, int64_t playlistId) {
-    this->library = library;
+GetPlaylistQuery::GetPlaylistQuery(int64_t playlistId) {
     this->playlistId = playlistId;
-    this->result = std::make_shared<TrackList>(library);
-    this->headers = std::make_shared<std::set<size_t>>();
-    this->hash = std::hash<int64_t>()(this->playlistId);
-}
 
-GetPlaylistQuery::Result GetPlaylistQuery::GetResult() noexcept {
-    return this->result;
-}
-
-GetPlaylistQuery::Headers GetPlaylistQuery::GetHeaders() noexcept {
-    return this->headers;
-}
-
-size_t GetPlaylistQuery::GetQueryHash() noexcept {
-    return this->hash;
 }
 
 bool GetPlaylistQuery::OnRun(Connection& db) {
-    if (result) {
-        this->result = std::make_shared<TrackList>(library);
-        this->headers = std::make_shared<std::set<size_t>>();
-    }
+    result = {};
 
-    playlistTrackIds.clear();
     std::string query =
         "SELECT tracks.id, playlist_tracks.id "
         "FROM tracks, playlist_tracks "
@@ -99,10 +77,11 @@ bool GetPlaylistQuery::OnRun(Connection& db) {
     trackQuery.BindInt64(0, this->playlistId);
 
     while (trackQuery.Step() == Row) {
-        result->Add(trackQuery.ColumnInt64(0));
-        playlistTrackIds.push_back(trackQuery.ColumnInt64(1));
+        result.ids.push_back(trackQuery.ColumnInt64(0));
+        result.playlistTrackIds.push_back(trackQuery.ColumnInt64(1));
     }
 
+    result.albumStarts.resize(result.ids.size());
     return true;
 }
 
@@ -119,28 +98,21 @@ std::string GetPlaylistQuery::SerializeQuery() {
 }
 
 std::string GetPlaylistQuery::SerializeResult() {
-    auto output = InitializeSerializedResultWithHeadersAndTrackList();
-    output["result"]["playlistTrackIds"] = playlistTrackIds;
-    return output.dump();
+    return EncodeResult().dump();
 }
 
 void GetPlaylistQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DeserializeTrackListAndHeaders(result, this->library, this);
-    playlistTrackIds = result.value("playlistTrackIds", std::vector<int64_t> {});
-    if (!playlistTrackIds.empty() && playlistTrackIds.size() != this->result->Count()) {
-        return;
-    }
+    this->DecodeResult(result);
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<GetPlaylistQuery> GetPlaylistQuery::DeserializeQuery(
-    musik::core::LibraryBackend::Shared library, const std::string& data)
+std::shared_ptr<GetPlaylistQuery> GetPlaylistQuery::DeserializeQuery(const std::string& data)
 {
     auto options = nlohmann::json::parse(data)["options"];
     auto result = std::make_shared<GetPlaylistQuery>(
-        library, options["playlistId"].get<int64_t>());
+        options["playlistId"].get<int64_t>());
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);
     return result;
 }

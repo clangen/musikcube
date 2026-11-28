@@ -73,11 +73,11 @@
 #include <musikcore/db/SqliteExtensions.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/debug.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IQuery.h>
-#include <musikcore/library/LibraryBackends.h>
-#include <musikcore/library/LocalLibraryBackend.h>
+#include <musikcore/library/LibraryServices.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/library/query/AlbumListQuery.h>
@@ -90,7 +90,6 @@
 #include <musikcore/library/query/GetPlaylistQuery.h>
 #include <musikcore/library/query/LyricsQuery.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
-#include <musikcore/library/query/NowPlayingTrackListQuery.h>
 #include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
@@ -104,11 +103,8 @@
 #include <musikcore/library/query/util/TrackSort.h>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/QueryRegistry.h>
-#include <musikcore/library/RemoteLibraryBackend.h>
-#include <musikcore/library/track/IndexerTrack.h>
-#include <musikcore/library/track/LibraryTrack.h>
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/track/TrackList.h>
+#include <musikcore/library/RemoteLibraryService.h>
+#include <musikcore/library/IndexerTrackMetadata.h>
 #include <musikcore/net/RawWebSocketClient.h>
 #include <musikcore/net/WebSocketClient.h>
 #include <musikcore/api-impl/plugin/Plugins.h>
@@ -118,7 +114,6 @@
 #include <common/runtime/Message.h>
 #include <common/runtime/MessageQueue.h>
 #include <musikcore/audio/PlaybackTypes.h>
-#include <musikcore/library/IndexingTypes.h>
 #include <common/Filesystem.h>
 #include <musikcore/plugin/metadata.h>
 #include <common/String.h>

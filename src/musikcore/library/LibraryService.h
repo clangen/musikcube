@@ -45,17 +45,14 @@
 
 namespace musik { namespace core {
 
-    class Track;
     class Indexer;
 
     static size_t kWaitIndefinite = std::numeric_limits<size_t>::max();
 
-    /* native catalog/connection owner and typed-query scheduler. consumer
-    musik::core::library::LibraryView objects retain this backend while adding per-instance scope
-    and asynchronous C API delivery. plugins use plugin::LibraryService. */
-    class LibraryBackend {
+    /* owns the local catalog or remote connection and schedules its typed queries. */
+    class LibraryService {
     public:
-        using Shared = std::shared_ptr<LibraryBackend>;
+        using Shared = std::shared_ptr<LibraryService>;
         using QueryPtr = std::shared_ptr<musik::core::db::IQuery>;
         using Callback = std::function<void(QueryPtr)>;
 
@@ -65,13 +62,13 @@ namespace musik { namespace core {
 
         class IResourceLocator {
         public:
-            virtual std::string GetTrackUri(musik::core::Track* track, const std::string& defaultUri = "") = 0;
+            virtual std::string GetTrackUri(int64_t trackId, const std::string& originalUri) = 0;
         };
 
         api::Subscriptions<musik::core::db::IQuery*> QueryCompleted;
         api::Subscriptions<ConnectionState> ConnectionStateChanged;
 
-        virtual ~LibraryBackend() {}
+        virtual ~LibraryService() {}
 
         virtual int Enqueue(QueryPtr query, Callback cb = Callback()) = 0;
         virtual int EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) = 0;

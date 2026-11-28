@@ -4,6 +4,7 @@
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
+#include <musikcore/library/query/GetPlaylistQuery.h>
 #include <musikcore/db/Connection.h>
 #include <websocketpp/config/asio_no_tls.hpp>
 #include <websocketpp/server.hpp>
@@ -56,10 +57,33 @@ namespace {
                 return false;
             }
         }
+        /* duplicate tracks retain distinct playlist occurrence IDs on the wire. */
+        if (db.Execute("ALTER TABLE tracks ADD COLUMN external_id TEXT") != db::Okay ||
+            db.Execute("ALTER TABLE tracks ADD COLUMN source_id INTEGER") != db::Okay ||
+            db.Execute("UPDATE tracks SET external_id='same', source_id=1 WHERE id=42") != db::Okay ||
+            db.Execute("CREATE TABLE playlist_tracks(id INTEGER PRIMARY KEY, track_external_id TEXT, "
+                "source_id INTEGER, playlist_id INTEGER, sort_order INTEGER)") != db::Okay ||
+            db.Execute("INSERT INTO playlist_tracks VALUES(101,'same',1,5,0),(102,'same',1,5,1)") != db::Okay)
+        {
+            return false;
+        }
+        query::GetPlaylistQuery playlist(5);
+        if (!playlist.Run(db) || playlist.GetResult().ids != std::vector<int64_t>{ 42, 42 } ||
+            playlist.GetResult().playlistTrackIds != std::vector<int64_t>{ 101, 102 })
+        {
+            return false;
+        }
+        query::GetPlaylistQuery received(5);
+        received.DeserializeResult(playlist.SerializeResult());
+        if (received.GetResult().ids != playlist.GetResult().ids ||
+            received.GetResult().playlistTrackIds != playlist.GetResult().playlistTrackIds)
+        {
+            return false;
+        }
         const query::category::PredicateList selections { { "artist", 77 }, { "album", 88 } };
-        query::CategoryTrackListQuery tracks(nullptr, selections, "needle", query::TrackSortType::Album);
-        const auto decoded = query::CategoryTrackListQuery::DeserializeQuery(nullptr, tracks.SerializeQuery());
-        if (!decoded->Run(db) || decoded->GetResult()->GetIds() != std::vector<int64_t> { 42, 17 }) {
+        query::CategoryTrackListQuery tracks(selections, "needle", query::TrackSortType::Album);
+        const auto decoded = query::CategoryTrackListQuery::DeserializeQuery(tracks.SerializeQuery());
+        if (!decoded->Run(db) || decoded->GetResult().ids != std::vector<int64_t> { 42, 17 }) {
             return false;
         }
         query::CategoryListQuery categories(query::CategoryListQuery::MatchType::Substring, "genre", selections);
@@ -208,7 +232,11 @@ namespace {
                             options.at("selections").dump() == R"([["artist",77],["album",88]])";
                         Json rows = Json::array();
                         if (options.at("offset") == 0) {
-                            rows.push_back({ { "id", 42 }, { "values", Json::array({ Json::array({ "needle" }) }) } });
+                            rows.push_back({
+                                { "id", 42 },
+                                { "values", Json::array({ Json::array({ "needle" }) }) },
+                                { "replayGain", { { "explicitPresence", true }, { "albumPeak", 1.0f } } },
+                            });
                         }
                         Json result { { "projectedPage",
                             { { "fields", options.at("fields") }, { "rows", rows }, { "total", 1 } } } };
@@ -565,7 +593,9 @@ int main() {
             return trackStatus.has_value();
         }) ||
         trackStatus != MC_OK || trackPage.Total() != 1 || trackPage.Size() != 1 || trackPage.Id(0) != 42 ||
-        trackPage.Track(0).Title() != "needle" || !server.valid)
+        trackPage.Track(0).Title() != "needle" || !trackPage.Track(0).ReplayGain() ||
+        !trackPage.Track(0).ReplayGain()->album_peak.present || trackPage.Track(0).ReplayGain()->album_peak.value != 1.0f ||
+        trackPage.Track(0).ReplayGain()->album_gain.present || !server.valid)
     {
         return 1;
     }

@@ -35,7 +35,6 @@
 #pragma once
 
 #include <musikcore/db/Connection.h>
-#include <musikcore/library/track/Track.h>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/query/util/CategoryQueryUtil.h>
 #include <musikcore/library/query/util/TrackSort.h>
@@ -52,25 +51,21 @@ namespace musik { namespace core { namespace library { namespace query {
             DELETE_CLASS_DEFAULTS(CategoryTrackListQuery)
 
             CategoryTrackListQuery(
-                musik::core::LibraryBackend::Shared library,
                 const std::string& filter = "",
                 TrackSortType sortType = TrackSortType::Album);
 
             CategoryTrackListQuery(
-                musik::core::LibraryBackend::Shared library,
                 const std::string& column,
                 int64_t id,
                 const std::string& filter = "",
                 TrackSortType sortType = TrackSortType::Album);
 
             CategoryTrackListQuery(
-                musik::core::LibraryBackend::Shared library,
                 const category::Predicate predicate,
                 const std::string& filter = "",
                 TrackSortType sortType = TrackSortType::Album);
 
             CategoryTrackListQuery(
-                musik::core::LibraryBackend::Shared library,
                 const category::PredicateList predicates,
                 const std::string& filter = "",
                 TrackSortType sortType = TrackSortType::Album);
@@ -79,17 +74,13 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string Name() override { return kQueryName; }
 
             /* TrackListQueryBase */
-            Result GetResult() noexcept override;
-            Headers GetHeaders() noexcept override;
-            Durations GetDurations() noexcept override;
-            size_t GetQueryHash() noexcept override;
 
             /* ISerializableQuery */
             std::string SerializeQuery() override;
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<CategoryTrackListQuery> DeserializeQuery(
-                musik::core::LibraryBackend::Shared library, const std::string& data);
+                const std::string& data);
 
         protected:
             /* QueryBase */
@@ -105,16 +96,11 @@ namespace musik { namespace core { namespace library { namespace query {
             void ProcessResult(musik::core::db::Statement& stmt);
 
             /* regular instance variables */
-            musik::core::LibraryBackend::Shared library;
             bool parseHeaders;
-            size_t hash;
             std::string orderBy;
             Type type;
 
             /* serialized result fields */
-            Result result;
-            Headers headers;
-            Durations durations;
 
             /* serialized query fields */
             std::string filter;

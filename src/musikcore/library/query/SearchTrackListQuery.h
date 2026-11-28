@@ -47,11 +47,9 @@ namespace musik { namespace core { namespace library { namespace query {
             DELETE_CLASS_DEFAULTS(SearchTrackListQuery)
 
             SearchTrackListQuery(
-                musik::core::LibraryBackend::Shared library,
                 MatchType matchType,
                 const std::string& filter,
                 TrackSortType sort);
-
 
             void SetSelections(std::vector<CategorySelection> value) { this->selections = std::move(value); }
 
@@ -59,26 +57,20 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string Name() override { return kQueryName; }
 
             /* TrackListQueryBase */
-            Result GetResult() noexcept override;
-            Headers GetHeaders() noexcept override;
-            size_t GetQueryHash() noexcept override;
-            Durations GetDurations() noexcept override;
 
             /* ISerializableQuery */
             std::string SerializeQuery() override;
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<SearchTrackListQuery> DeserializeQuery(
-                musik::core::LibraryBackend::Shared library, const std::string& data);
+                const std::string& data);
 
         protected:
             /* QueryBase */
             bool OnRun(musik::core::db::Connection &db) override;
 
         private:
-            musik::core::LibraryBackend::Shared library;
             MatchType matchType;
-            size_t hash;
 
             /* serialized query fields */
             std::string filter;
@@ -86,9 +78,7 @@ namespace musik { namespace core { namespace library { namespace query {
             std::vector<CategorySelection> selections;
 
             /* serialized result fields */
-            Result result;
-            Headers headers;
-            Durations durations;
+
     };
 
 } } } }

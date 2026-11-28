@@ -134,6 +134,11 @@ const char* Statement::ColumnText(int column) noexcept {
     return text ? text : "";
 }
 
+std::string_view Statement::ColumnTextView(int column) noexcept {
+    const auto* text = reinterpret_cast<const char*>(sqlite3_column_text(this->stmt, column));
+    return text ? std::string_view(text, sqlite3_column_bytes(this->stmt, column)) : std::string_view {};
+}
+
 const bool Statement::IsNull(int column) noexcept {
     return sqlite3_column_type(this->stmt, column) == SQLITE_NULL;
 }

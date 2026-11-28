@@ -36,6 +36,7 @@
 
 #include <musikcore/config.h>
 #include <map>
+#include <string_view>
 
 struct sqlite3_stmt;
 
@@ -44,39 +45,40 @@ namespace musik { namespace core { namespace db {
     class Connection;
 
     class Statement {
-        public:
-            DELETE_CLASS_DEFAULTS(Statement)
+    public:
+        DELETE_CLASS_DEFAULTS(Statement)
 
-            Statement(const char* sql, Connection &connection) noexcept;
-            virtual ~Statement() noexcept;
+        Statement(const char* sql, Connection& connection) noexcept;
+        virtual ~Statement() noexcept;
 
-            void BindInt32(int position, int bindInt) noexcept;
-            void BindInt64(int position, int64_t bindInt) noexcept;
-            void BindFloat(int position, float bindFloat) noexcept;
-            void BindText(int position, const std::string& bindText);
-            void BindNull(int position) noexcept;
+        void BindInt32(int position, int bindInt) noexcept;
+        void BindInt64(int position, int64_t bindInt) noexcept;
+        void BindFloat(int position, float bindFloat) noexcept;
+        void BindText(int position, const std::string& bindText);
+        void BindNull(int position) noexcept;
 
-            const int ColumnInt32(int column) noexcept;
-            const int64_t ColumnInt64(int column) noexcept;
-            const float ColumnFloat(int column) noexcept;
-            const char* ColumnText(int column) noexcept;
-            const bool IsNull(int column) noexcept;
+        const int ColumnInt32(int column) noexcept;
+        const int64_t ColumnInt64(int column) noexcept;
+        const float ColumnFloat(int column) noexcept;
+        const char* ColumnText(int column) noexcept;
+        /* provides SQLite text until the next step or reset. NULL has no data. */
+        std::string_view ColumnTextView(int column) noexcept;
+        const bool IsNull(int column) noexcept;
 
-            int Step();
+        int Step();
 
-            void Reset() noexcept;
-            void Unbind() noexcept;
-            void ResetAndUnbind() noexcept;
+        void Reset() noexcept;
+        void Unbind() noexcept;
+        void ResetAndUnbind() noexcept;
 
-        private:
-            friend class Connection;
+    private:
+        friend class Connection;
 
-            Statement(Connection &connection) noexcept;
+        Statement(Connection& connection) noexcept;
 
-            sqlite3_stmt *stmt;
-            Connection *connection;
-            int modifiedRows;
+        sqlite3_stmt* stmt;
+        Connection* connection;
+        int modifiedRows;
     };
 
-} } }
-
+}}}

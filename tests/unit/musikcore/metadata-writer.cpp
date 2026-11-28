@@ -1,38 +1,23 @@
 #include <musikcore/api-impl/plugin/MetadataWriter.h>
-#include <musikcore/library/track/Track.h>
 
 #include <cstdio>
 #include <new>
 
 /* model an allocation failure while inspecting an existing thumbnail. */
-class FailingTrack final : public musik::core::Track {
+class FailingStore {
 public:
-    void SetValue(const char*, const char*) override {}
-    void ClearValue(const char*) override {}
-    bool Contains(const char*) override { return false; }
-    void SetThumbnail(const char*, long) override {}
-    bool ContainsThumbnail() override { throw std::bad_alloc(); }
-    void SetReplayGain(const mc_replay_gain_values& value) override { gain = value; ++gainWrites; }
-    int64_t GetId() override { return 0; }
-    mc_replay_gain_values GetReplayGain() override { return gain; }
-    musik::core::MetadataState GetMetadataState() override {
-        return musik::core::MetadataState::NotLoaded;
-    }
-    void SetId(int64_t) override {}
-    std::string GetString(const char*) override { return {}; }
-    std::string Uri() override { return {}; }
-    MetadataIteratorRange GetValues(const char*) override { return { values.begin(), values.end() }; }
-    MetadataIteratorRange GetAllValues() override { return { values.begin(), values.end() }; }
-    musik::core::TrackPtr Copy() override { return {}; }
-    void SetMetadataState(musik::core::MetadataState) override {}
+    void SetValue(const char*, const char*) {}
+    void ClearValue(const char*) {}
+    bool Contains(const char*) { return false; }
+    void SetThumbnail(const char*, long) {}
+    bool ContainsThumbnail() { throw std::bad_alloc(); }
+    void SetReplayGain(const mc_replay_gain_values& value) { gain = value; ++gainWrites; }
     mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
     int gainWrites = 0;
-private:
-    MetadataMap values;
 };
 
 int main() {
-    FailingTrack store;
+    FailingStore store;
     const auto writer = musik::core::plugin::CreateMetadataWriter(store);
     uint32_t present = 0;
     const mc_string_view oversized {
@@ -48,11 +33,12 @@ int main() {
         return 1;
     }
     mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-    gain.track_gain = -6.0f;
-    gain.album_peak = 0.8f;
+    gain.track_gain = { -6.0f, true };
+    gain.album_peak = { 0.8f, true };
     if (writer.set_replay_gain(writer.context, &gain) != MC_OK ||
         store.gainWrites != 1 || store.gain.struct_size != sizeof(gain) ||
-        store.gain.track_gain != -6.0f || store.gain.album_peak != 0.8f)
+        !store.gain.track_gain.present || store.gain.track_gain.value != -6.0f ||
+        !store.gain.album_peak.present || store.gain.album_peak.value != 0.8f)
     {
         std::fputs("metadata writer did not preserve replay gain values\n", stderr);
         return 1;

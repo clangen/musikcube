@@ -1,5 +1,5 @@
 #include "pch.hpp"
-#include "LibraryBackends.h"
+#include "LibraryServices.h"
 #include <common/Contract.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
@@ -11,22 +11,22 @@ using namespace musik::core;
 namespace {
     runtime::IMessageQueue* messageQueue = nullptr;
     std::shared_ptr<runtime::IMessageQueue> ownedQueue;
-    std::shared_ptr<library::LocalLibraryBackend> localBackend;
-    std::shared_ptr<library::RemoteLibraryBackend> remoteBackend;
+    std::shared_ptr<library::LocalLibraryService> localService;
+    std::shared_ptr<library::RemoteLibraryService> remoteService;
     bool enableIndexer = true;
     bool connectRemote = true;
 
     struct LibraryLifetime {
         std::shared_ptr<runtime::IMessageQueue> queue;
-        LibraryBackend::Shared library;
+        LibraryService::Shared library;
     };
 
-    template<typename Backend> std::shared_ptr<Backend> retainQueue(std::shared_ptr<Backend> backend) {
+    template<typename ServiceType> std::shared_ptr<ServiceType> retainQueue(std::shared_ptr<ServiceType> service) {
         if (!ownedQueue) {
-            return backend;
+            return service;
         }
-        const auto lifetime = std::make_shared<LibraryLifetime>(LibraryLifetime { ownedQueue, backend });
-        return std::shared_ptr<Backend>(lifetime, backend.get());
+        const auto lifetime = std::make_shared<LibraryLifetime>(LibraryLifetime { ownedQueue, service });
+        return std::shared_ptr<ServiceType>(lifetime, service.get());
     }
 
     int identifierFor(const std::string& name, int reservedId) {
@@ -51,8 +51,8 @@ namespace {
         return maximum;
     }
 
-    static library::RemoteLibraryBackend::ConnectionOptions remoteOptionsFromSettings() {
-        using Remote = library::RemoteLibraryBackend;
+    static library::RemoteLibraryService::ConnectionOptions remoteOptionsFromSettings() {
+        using Remote = library::RemoteLibraryService;
         using namespace musik::core::prefs;
         const auto prefs = Settings::ForComponent(components::Settings);
         const auto port = [&](const std::string& key, unsigned short fallback) {
@@ -81,18 +81,18 @@ namespace {
     }
 
     void openDefaults() {
-        if (localBackend && remoteBackend) {
+        if (localService && remoteService) {
             return;
         }
         musik::contract::Assert(messageQueue, "initialize library services before opening a catalog");
-        auto local = std::static_pointer_cast<library::LocalLibraryBackend>(library::LocalLibraryBackend::Create(
+        auto local = std::static_pointer_cast<library::LocalLibraryService>(library::LocalLibraryService::Create(
             "default-local-library", identifierFor("default-local-library", 0), messageQueue, enableIndexer));
-        auto remote = std::make_shared<library::RemoteLibraryBackend>("default-remote-library",
+        auto remote = std::make_shared<library::RemoteLibraryService>("default-remote-library",
             identifierFor("default-remote-library", local->Id()), messageQueue, remoteOptionsFromSettings, true);
-        localBackend = retainQueue(std::move(local));
-        remoteBackend = retainQueue(std::move(remote));
+        localService = retainQueue(std::move(local));
+        remoteService = retainQueue(std::move(remote));
         if (connectRemote) {
-            remoteBackend->Connect();
+            remoteService->Connect();
         }
     }
 }
@@ -112,30 +112,30 @@ void musik::core::library::Initialize(
 }
 
 void musik::core::library::Shutdown() {
-    if (localBackend) {
-        localBackend->Close();
+    if (localService) {
+        localService->Close();
     }
-    if (remoteBackend) {
-        remoteBackend->Close();
+    if (remoteService) {
+        remoteService->Close();
     }
-    localBackend.reset();
-    remoteBackend.reset();
+    localService.reset();
+    remoteService.reset();
     ownedQueue.reset();
     messageQueue = nullptr;
     enableIndexer = true;
     connectRemote = true;
 }
 
-std::shared_ptr<library::LocalLibraryBackend> musik::core::library::DefaultLocalBackend() {
+std::shared_ptr<library::LocalLibraryService> musik::core::library::DefaultLocalService() {
     openDefaults();
-    return localBackend;
+    return localService;
 }
 
-std::shared_ptr<library::RemoteLibraryBackend> musik::core::library::DefaultRemoteBackend() {
+std::shared_ptr<library::RemoteLibraryService> musik::core::library::DefaultRemoteService() {
     openDefaults();
-    return remoteBackend;
+    return remoteService;
 }
 
-LibraryBackend::Shared musik::core::library::DefaultBackend(LibraryBackend::Type type) {
-    return type == LibraryBackend::Type::Local ? LibraryBackend::Shared(DefaultLocalBackend()) : DefaultRemoteBackend();
+LibraryService::Shared musik::core::library::DefaultService(LibraryService::Type type) {
+    return type == LibraryService::Type::Local ? LibraryService::Shared(DefaultLocalService()) : DefaultRemoteService();
 }

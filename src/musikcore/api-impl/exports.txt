@@ -142,6 +142,7 @@ mc_track_page_get_total
 mc_track_page_get_field_count
 mc_track_page_get_field_name
 mc_track_page_get_id
+mc_track_page_get_replay_gain
 mc_track_page_get_string
 mc_track_page_get_string_at
 mc_track_page_get_value_count

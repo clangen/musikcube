@@ -84,7 +84,7 @@ mc_result MC_CALL mc_library_create(const mc_library_options* options, mc_librar
 
         std::string target(locator.data, locator.length);
         auto instance = std::make_shared<musik::core::library::LibraryView>(std::move(target),
-            kind == MC_LIBRARY_LOCAL ? musik::core::LibraryBackend::Type::Local : musik::core::LibraryBackend::Type::Remote);
+            kind == MC_LIBRARY_LOCAL ? musik::core::LibraryService::Type::Local : musik::core::LibraryService::Type::Remote);
         *out_library = new mc_library { std::move(instance) };
         return MC_OK;
     });
@@ -106,10 +106,10 @@ mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* 
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         musik::core::ffi::LibraryStatus status;
         if (library) {
-            status.kind = library->instance->Kind() == musik::core::LibraryBackend::Type::Local
+            status.kind = library->instance->Kind() == musik::core::LibraryService::Type::Local
                 ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE;
             status.configured = true;
-            if (status.kind == MC_LIBRARY_LOCAL || library->instance->Matches(library->instance->NativeBackend().get()))
+            if (status.kind == MC_LIBRARY_LOCAL || library->instance->Matches(library->instance->Service().get()))
             {
                 status.state = MC_LIBRARY_CONNECTED;
             }
@@ -736,6 +736,19 @@ mc_string_view MC_CALL mc_track_page_get_string_at(const mc_track_page* page, si
 
 mc_string_view MC_CALL mc_track_page_get_string(const mc_track_page* page, size_t row, size_t field) {
     return mc_track_page_get_string_at(page, row, field, 0);
+}
+
+mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t row, mc_replay_gain_values* out_gain) {
+    if (!page || !out_gain || out_gain->struct_size < sizeof(*out_gain)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    if (row >= page->rows.size() || !page->rows[row].replayGain) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    const auto size = out_gain->struct_size;
+    *out_gain = *page->rows[row].replayGain;
+    out_gain->struct_size = size;
+    return MC_OK;
 }
 
 void MC_CALL mc_track_page_destroy(mc_track_page** page) {

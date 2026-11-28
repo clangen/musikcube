@@ -67,6 +67,7 @@
 #include <iostream>
 #include <functional>
 #include <cctype>
+#include <cmath>
 #include <algorithm>
 #include <string.h>
 
@@ -154,34 +155,27 @@ static bool isValidYear(const std::string& year) {
     return false;
 }
 
-static float toReplayGainFloat(const std::string& input) {
-    /* trim any trailing " db" or "db" noise... */
-    std::string lower = str::ToLowerCopy(input);
-    if (lower.find(" db") == lower.length() - 3) {
-        lower = lower.substr(0, lower.length() - 3);
+static mc_replay_gain_value parseReplayGain(const std::string& input) {
+    if (input.empty()) {
+        return {};
     }
-    else if (lower.find("db") == lower.length() - 2) {
-        lower = lower.substr(0, lower.length() - 2);
-    }
-
     try {
-        return std::stof(lower);
+        size_t consumed = 0;
+        const float value = std::stof(input, &consumed);
+        const auto suffix = str::ToLowerCopy(str::Trim(input.substr(consumed)));
+        if (std::isfinite(value) && (suffix.empty() || suffix == "db")) {
+            return { value, true };
+        }
     }
-    catch (...) {
-        /* nothing we can do... */
+    catch (const std::invalid_argument&) {
     }
-
-    return 1.0f;
+    catch (const std::out_of_range&) {
+    }
+    return {};
 }
 
-static inline void initReplayGain(mc_replay_gain_values& rg) {
-    rg.album_gain = rg.album_peak = 1.0f;
-    rg.track_gain = rg.track_peak = 1.0f;
-}
-
-static inline bool replayGainValid(mc_replay_gain_values& rg) {
-    return rg.album_gain != 1.0 || rg.album_peak != 1.0 ||
-        rg.track_gain != 1.0 || rg.track_peak != 1.0;
+static bool hasReplayGain(const mc_replay_gain_values& gain) {
+    return gain.album_gain.present || gain.album_peak.present || gain.track_gain.present || gain.track_peak.present;
 }
 
 static inline void processAlbumArt(TagLib::List<TagLib::FLAC::Picture*> pictures, MetadataWriter* target) {
@@ -436,13 +430,13 @@ void TaglibMetadataReader::ExtractReplayGain(const T& map, MetadataWriter *targe
 {
     try {
         mc_replay_gain_values replayGain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-        initReplayGain(replayGain);
-        replayGain.track_gain = toReplayGainFloat(ExtractValueForKey(map, "REPLAYGAIN_TRACK_GAIN", "1.0"));
-        replayGain.track_peak = toReplayGainFloat(ExtractValueForKey(map, "REPLAYGAIN_TRACK_PEAK", "1.0"));
-        replayGain.album_gain = toReplayGainFloat(ExtractValueForKey(map, "REPLAYGAIN_ALBUM_GAIN", "1.0"));
-        replayGain.album_peak = toReplayGainFloat(ExtractValueForKey(map, "REPLAYGAIN_ALBUM_PEAK", "1.0"));
 
-        if (replayGainValid(replayGain)) {
+        replayGain.track_gain = parseReplayGain(ExtractValueForKey(map, "REPLAYGAIN_TRACK_GAIN", ""));
+        replayGain.track_peak = parseReplayGain(ExtractValueForKey(map, "REPLAYGAIN_TRACK_PEAK", ""));
+        replayGain.album_gain = parseReplayGain(ExtractValueForKey(map, "REPLAYGAIN_ALBUM_GAIN", ""));
+        replayGain.album_peak = parseReplayGain(ExtractValueForKey(map, "REPLAYGAIN_ALBUM_PEAK", ""));
+
+        if (hasReplayGain(replayGain)) {
             target->SetReplayGain(replayGain);
         }
     }
@@ -523,7 +517,7 @@ bool TaglibMetadataReader::ReadID3V2(TagLib::ID3v2::Tag *id3v2, MetadataWriter *
             auto txxx = allTags["TXXX"];
             if (!txxx.isEmpty()) {
                 mc_replay_gain_values replayGain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-                initReplayGain(replayGain);
+
 
                 for (auto current : txxx) {
                     using UTIF = TagLib::ID3v2::UserTextIdentificationFrame;
@@ -533,22 +527,22 @@ bool TaglibMetadataReader::ReadID3V2(TagLib::ID3v2::Tag *id3v2, MetadataWriter *
                         auto values = utif->fieldList();
                         if (values.size() > 0) {
                             if (name == "REPLAYGAIN_TRACK_GAIN") {
-                                replayGain.track_gain = toReplayGainFloat(utif->fieldList().back().to8Bit(true));
+                                replayGain.track_gain = parseReplayGain(utif->fieldList().back().to8Bit(true));
                             }
                             else if (name == "REPLAYGAIN_TRACK_PEAK") {
-                                replayGain.track_peak = toReplayGainFloat(utif->fieldList().back().to8Bit(true));
+                                replayGain.track_peak = parseReplayGain(utif->fieldList().back().to8Bit(true));
                             }
                             else if (name == "REPLAYGAIN_ALBUM_GAIN") {
-                                replayGain.album_gain = toReplayGainFloat(utif->fieldList().back().to8Bit(true));
+                                replayGain.album_gain = parseReplayGain(utif->fieldList().back().to8Bit(true));
                             }
                             else if (name == "REPLAYGAIN_ALBUM_PEAK") {
-                                replayGain.album_peak = toReplayGainFloat(utif->fieldList().back().to8Bit(true));
+                                replayGain.album_peak = parseReplayGain(utif->fieldList().back().to8Bit(true));
                             }
                         }
                     }
                 }
 
-                if (replayGainValid(replayGain)) {
+                if (hasReplayGain(replayGain)) {
                     track->SetReplayGain(replayGain);
                 }
             }

@@ -13,6 +13,9 @@ _Static_assert(offsetof(mc_byte_view, data) == 0, "byte data offset");
 /* all audio views promise a 32-bit binary float representation. */
 _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128,
     "PCM samples use binary32 float");
+_Static_assert(sizeof(mc_replay_gain_value) == 8 && offsetof(mc_replay_gain_value, present) == 4 &&
+    sizeof(mc_replay_gain_values) == 36 && offsetof(mc_replay_gain_values, track_gain) == 4 &&
+    offsetof(mc_replay_gain_values, album_peak) == 28, "shared replay gain layout");
 _Static_assert(sizeof(mc_audio_format) == 16, "audio format layout");
 _Static_assert(offsetof(mc_audio_format, channel_layout) == 12, "channel layout offset");
 _Static_assert(offsetof(mc_audio_buffer_view, struct_size) == 0, "buffer size offset");

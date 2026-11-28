@@ -64,12 +64,14 @@ static int prepare_fixture(const char *root) {
     int result = sqlite3_open(path, &database);
     if (result == SQLITE_OK) {
         result = sqlite3_exec(database,
-            "DROP TABLE IF EXISTS tracks; DROP TABLE IF EXISTS artists;"
+            "DROP TABLE IF EXISTS replay_gain; DROP TABLE IF EXISTS tracks; DROP TABLE IF EXISTS artists;"
             "DROP TABLE IF EXISTS albums; DROP TABLE IF EXISTS genres;"
             "DROP TABLE IF EXISTS track_meta; DROP TABLE IF EXISTS meta_values; DROP TABLE IF EXISTS meta_keys;"
+            "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
             "CREATE TABLE tracks (id INTEGER PRIMARY KEY, title TEXT, visible INTEGER, duration INTEGER,"
             " visual_artist_id INTEGER, album_id INTEGER DEFAULT 1, visual_genre_id INTEGER DEFAULT 1,"
             " disc INTEGER DEFAULT 1, track INTEGER DEFAULT 1);"
+            "INSERT INTO replay_gain(track_id, track_peak, album_gain) VALUES(12,1.0,1.0);"
             "INSERT INTO tracks (id, title, visible, duration, visual_artist_id)"
             " VALUES (12, 'Live% Two', 1, 42, 2), (7, 'Live% One', 1, 1, 0),"
             "(9, 'Live% Hidden', 0, 1, 0), (10, 'Live Other', 1, 1, 0);"
@@ -170,7 +172,16 @@ cleanup:
 /* Verify field order, multivalue order, empty versus absent values, and invalid-index sentinels. */
 static int check_metadata(const mc_track_page *page) {
     const mc_string_view empty = mc_track_page_get_string(page, mc_track_page_get_count(page), fixture_comment);
-    return !empty.data && mc_track_page_get_count(page) == 1 &&
+    mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
+    gain.struct_size = 0;
+    if (mc_track_page_get_replay_gain(page, 0, &gain) != MC_ERROR_INVALID_ARGUMENT ||
+        mc_track_page_get_replay_gain(page, 0, NULL) != MC_ERROR_INVALID_ARGUMENT) return 0;
+    gain.struct_size = sizeof(gain);
+    return mc_track_page_get_replay_gain(page, 0, &gain) == MC_OK &&
+        gain.track_peak.present && gain.track_peak.value == 1.0f && gain.album_gain.present && gain.album_gain.value == 1.0f &&
+        !gain.track_gain.present && !gain.album_peak.present &&
+        mc_track_page_get_replay_gain(page, 1, &gain) == MC_ERROR_NOT_FOUND && gain.track_peak.value == 1.0f &&
+        !empty.data && mc_track_page_get_count(page) == 1 &&
         mc_track_page_get_id(page, 0) == 12 && mc_track_page_get_field_count(page) == fixture_field_count &&
         equals(mc_track_page_get_field_name(page, fixture_mood), MOOD_KEY) &&
         equals(mc_track_page_get_field_name(page, fixture_title), MC_TRACK_FIELD_TITLE) &&

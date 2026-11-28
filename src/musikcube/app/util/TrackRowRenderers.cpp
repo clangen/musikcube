@@ -77,6 +77,14 @@ static std::string placeholder(int width) {
     return result;
 }
 
+static std::string displayDuration(const musik::core::api::TrackView& track) {
+    const auto duration = track.Duration();
+    const auto seconds = duration && duration->count() < static_cast<double>(SIZE_MAX)
+        ? static_cast<size_t>(duration->count())
+        : 0;
+    return musik::duration::Duration(seconds);
+}
+
 namespace AlbumSort {
     constexpr int kTrackColWidth = 3;
     constexpr int kArtistColWidth = 17;
@@ -135,7 +143,7 @@ namespace AlbumSort {
         }
 
         std::string duration = text::Align(
-            musik::duration::Duration(static_cast<size_t>(track->Duration().value_or(std::chrono::seconds::zero()).count())),
+            displayDuration(*track),
             text::AlignRight,
             kDurationColWidth);
 
@@ -221,7 +229,7 @@ namespace NowPlaying {
         std::string rating = getRatingForTrack(*track, width);
 
         std::string duration = text::Align(
-            musik::duration::Duration(static_cast<size_t>(track->Duration().value_or(std::chrono::seconds::zero()).count())),
+            displayDuration(*track),
             text::AlignRight,
             kDurationColWidth);
 

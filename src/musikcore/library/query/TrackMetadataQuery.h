@@ -35,48 +35,40 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library.hpp>
 
 namespace musik { namespace core { namespace library { namespace query {
 
-class TrackMetadataQuery : public QueryBase {
+    class TrackMetadataQuery : public QueryBase {
     public:
         static const std::string kQueryName;
 
-        enum class Type: int { Full = 0, IdsOnly = 1 };
-
         DELETE_CLASS_DEFAULTS(TrackMetadataQuery)
 
-        TrackMetadataQuery(
-            musik::core::TrackPtr target,
-            musik::core::LibraryBackend::Shared library,
-            Type type = Type::Full) noexcept;
+        explicit TrackMetadataQuery(int64_t id) noexcept;
 
-        TrackPtr Result() {
-            return this->result;
-        }
+        std::optional<api::TrackView> Result() const noexcept { return this->result; }
 
         /* IQuery */
-        std::string Name() override {
-            return kQueryName;
-        }
+        std::string Name() override { return kQueryName; }
 
         /* ISerializableQuery */
         std::string SerializeQuery() override;
         std::string SerializeResult() override;
         void DeserializeResult(const std::string& data) override;
-        static std::shared_ptr<TrackMetadataQuery> DeserializeQuery(
-            musik::core::LibraryBackend::Shared library, const std::string& data);
+        static std::shared_ptr<TrackMetadataQuery> DeserializeQuery(const std::string& data);
 
     protected:
         /* QueryBase */
         bool OnRun(musik::core::db::Connection& db) override;
 
     private:
-        Type type;
-        musik::core::LibraryBackend::Shared library;
-        musik::core::TrackPtr result;
-};
+        enum class Type : int { Full = 0, IdsOnly = 1 };
+
+        Type type = Type::Full;
+        int64_t id;
+        std::string externalId;
+        std::optional<api::TrackView> result;
+    };
 
 } } } }

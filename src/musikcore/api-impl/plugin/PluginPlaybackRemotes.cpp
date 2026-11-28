@@ -1,10 +1,11 @@
-#include "PlaybackRemotes.h"
+#include "PluginPlaybackRemotes.h"
 
 #include "Plugins.h"
 #include <common/Contract.h>
 #include <common/runtime/IMessageQueue.h>
 #include <common/runtime/Message.h>
 #include <musikcore/audio/PlaybackService.h>
+#include <musikcore/library.hpp>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/plugin/indexer.h>
 #include <musikcore/debug.h>
@@ -19,11 +20,11 @@
 
 namespace musik { namespace core { namespace plugin {
 
-    class PlaybackRemotes::Remote : private runtime::IMessageTarget {
+    class PluginPlaybackRemotes::Remote : private runtime::IMessageTarget {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(Remote);
 
-        Remote(mc_context& context, LibraryBackend::Shared local, audio::PlaybackService& playback, runtime::IMessageQueue& queue,
+        Remote(mc_context& context, LibraryService::Shared local, audio::PlaybackService& playback, runtime::IMessageQueue& queue,
             ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory, const std::string& name,
             const std::string& id)
         : factory(std::move(factory))
@@ -219,21 +220,21 @@ namespace musik { namespace core { namespace plugin {
             if (status != MC_OK) {
                 return status;
             }
-            mc_track_ref* track = nullptr;
-            const auto trackStatus = mc_playback_get_current_track(self.playback, &track);
+            mc_track_ref* identity = nullptr;
+            const auto trackStatus = mc_playback_get_current_track(self.playback, &identity);
+            const api::TrackRef track(identity);
             if (trackStatus != MC_OK && trackStatus != MC_ERROR_NOT_FOUND) {
                 return trackStatus;
             }
             try {
                 self.factory.Invoke([&](const auto&) {
-                    read(userData, &snapshot, track);
+                    read(userData, &snapshot, track.Get());
                     return MC_OK;
                 });
             }
             catch (...) {
                 musik::contract::Assert(false, "playback remote state callback threw");
             }
-            mc_track_ref_destroy(&track);
             return MC_OK;
         }
 
@@ -357,9 +358,13 @@ namespace musik { namespace core { namespace plugin {
             if (mc_playback_get_snapshot(self.playback, &event.playback) != MC_OK) {
                 return;
             }
-            mc_track_ref* track = nullptr;
-            if (change == MC_PLAYBACK_CHANGED_TRACK && mc_playback_get_current_track(self.playback, &track) == MC_OK) {
-                event.track = track;
+            api::TrackRef track;
+            if (change == MC_PLAYBACK_CHANGED_TRACK) {
+                mc_track_ref* identity = nullptr;
+                if (mc_playback_get_current_track(self.playback, &identity) == MC_OK) {
+                    track = api::TrackRef(identity);
+                    event.track = track.Get();
+                }
             }
             try {
                 self.factory.Invoke([&](const auto& api) {
@@ -370,7 +375,6 @@ namespace musik { namespace core { namespace plugin {
             catch (...) {
                 musik::contract::Assert(false, "playback remote notification threw");
             }
-            mc_track_ref_destroy(&track);
         }
 
         static void MC_CALL QueueChanged(void* context) {
@@ -407,7 +411,7 @@ namespace musik { namespace core { namespace plugin {
         bool accepting = false;
     };
 
-    PlaybackRemotes::PlaybackRemotes(mc_context& context, LibraryBackend::Shared local,
+    PluginPlaybackRemotes::PluginPlaybackRemotes(mc_context& context, LibraryService::Shared local,
         audio::PlaybackService& playback, runtime::IMessageQueue& queue)
     : context(context)
     , local(std::move(local))
@@ -432,7 +436,7 @@ namespace musik { namespace core { namespace plugin {
                             info.id));
                 }
                 catch (const std::runtime_error& error) {
-                    musik::debug::error("PlaybackRemotes", "could not start " + info.name + ": " + error.what());
+                    musik::debug::error("PluginPlaybackRemotes", "could not start " + info.name + ": " + error.what());
                 }
             }
         }
@@ -443,13 +447,13 @@ namespace musik { namespace core { namespace plugin {
         }
     }
 
-    PlaybackRemotes::~PlaybackRemotes() { this->Stop(); }
+    PluginPlaybackRemotes::~PluginPlaybackRemotes() { this->Stop(); }
 
-    mc_result PlaybackRemotes::ValidateCallingThread() const {
+    mc_result PluginPlaybackRemotes::ValidateCallingThread() const {
         return std::this_thread::get_id() == this->owner ? MC_OK : MC_ERROR_WRONG_THREAD;
     }
 
-    mc_result PlaybackRemotes::Reload(std::string_view pluginId) {
+    mc_result PluginPlaybackRemotes::Reload(std::string_view pluginId) {
         const auto thread = this->ValidateCallingThread();
         if (thread != MC_OK) {
             return thread;
@@ -482,12 +486,12 @@ namespace musik { namespace core { namespace plugin {
             return MC_OK;
         }
         catch (const std::runtime_error& error) {
-            musik::debug::error("PlaybackRemotes", "could not restart " + info->name + ": " + error.what());
+            musik::debug::error("PluginPlaybackRemotes", "could not restart " + info->name + ": " + error.what());
             return MC_ERROR_PLUGIN;
         }
     }
 
-    void PlaybackRemotes::Stop() {
+    void PluginPlaybackRemotes::Stop() {
         /* all workers must stop accepting work before any worker is joined. */
         for (const auto& remote : this->remotes) {
             remote->RequestStop();

@@ -34,11 +34,12 @@
 
 #include "pch.hpp"
 #include "Serialization.h"
-#include <musikcore/library/track/LibraryTrack.h>
+#include <musikcore/api-impl/sdk/track-page.h>
+#include "ReplayGain.h"
+#include "TrackQueryFragments.h"
 
 using namespace musik::core;
 using namespace musik::core::library::query;
-using namespace musik::core::sdk;
 
 namespace musik { namespace core { namespace library { namespace query {
 
@@ -76,129 +77,131 @@ namespace musik { namespace core { namespace library { namespace query {
             }
         }
 
-#define COPY_TRACK_FIELD_TO_JSON(track, json, field) \
-            json[field] = track->GetString(field);
+        static nlohmann::json gainToJson(const mc_replay_gain_values& gain) {
+            /* legacy readers interpret an omitted field as unity. the marker tells new readers
+            that a transmitted unity value is a real tag. */
+            nlohmann::json values = { { "explicitPresence", true } };
+            const auto put = [&](const char* key, mc_replay_gain_value tag) {
+                if (tag.present) {
+                    values[key] = tag.value;
+                }
+            };
+            put("albumGain", gain.album_gain);
+            put("albumPeak", gain.album_peak);
+            put("trackGain", gain.track_gain);
+            put("trackPeak", gain.track_peak);
+            return values;
+        }
 
-        nlohmann::json TrackToJson(const TrackPtr input, bool onlyIds) {
-            nlohmann::json output;
+        static std::optional<mc_replay_gain_values> gainFromJson(const nlohmann::json& row) {
+            const auto values = row.find("replayGain");
+            if (values == row.end() || values->is_null()) {
+                return std::nullopt;
+            }
+            mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
+            const bool explicitPresence = values->value("explicitPresence", false);
+            const auto get = [&](const char* key) -> mc_replay_gain_value {
+                const auto tag = values->find(key);
+                if (tag == values->end()) {
+                    return {};
+                }
+                const float value = tag->get<float>();
+                return { value, explicitPresence || value != 1.0f };
+            };
+            gain.album_gain = get("albumGain");
+            gain.album_peak = get("albumPeak");
+            gain.track_gain = get("trackGain");
+            gain.track_peak = get("trackPeak");
+            return StoredReplayGain(gain);
+        }
 
-            output["id"] = input->GetId();
-            COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::EXTERNAL_ID)
-            COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::SOURCE_ID)
+        nlohmann::json ProjectedRowToJson(const ProjectedTrackPage::Row& row) {
+            nlohmann::json output = {
+                { "id", row.id },
+                { "values", row.fields },
+            };
+            if (row.replayGain) {
+                output["replayGain"] = gainToJson(*row.replayGain);
+            }
+            return output;
+        }
 
+        ProjectedTrackPage::Row ProjectedRowFromJson(const nlohmann::json& input) {
+            return {
+                .id = input.at("id").get<int64_t>(),
+                .fields = input.at("values").get<std::vector<std::vector<std::string>>>(),
+                .replayGain = gainFromJson(input),
+            };
+        }
+
+        /* older readers expect a gain object even for untagged tracks. */
+        static void writeGain(nlohmann::json& output, const std::optional<mc_replay_gain_values>& gain) {
+            const mc_replay_gain_values defaults = MC_REPLAY_GAIN_VALUES_DEFAULT;
+            output["replayGain"] = gainToJson(gain.value_or(defaults));
+        }
+
+        nlohmann::json TrackToJson(const api::TrackView& track, bool onlyIds) {
+            nlohmann::json output = { { "id", track.Id() } };
+            const auto fields = onlyIds
+                ? std::span<const char* const>(tracks::kIdentityFields)
+                : std::span<const char* const>(tracks::kMetadataFields);
+            /* older readers default missing keys to "". preserve explicit empty strings. */
+            for (const auto* field : fields) {
+                const auto value = track.Value(field);
+                if (value.data()) {
+                    output[field] = std::string(value);
+                }
+            }
             if (!onlyIds) {
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::TRACK_NUM)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::DISC_NUM)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::BPM)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::DURATION)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::FILESIZE)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::TITLE)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::FILENAME)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::THUMBNAIL_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::ALBUM)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::ALBUM_ARTIST)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::GENRE)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::ARTIST)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::FILETIME)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::GENRE_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::ARTIST_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::ALBUM_ARTIST_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::ALBUM_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::SOURCE_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::EXTERNAL_ID)
-                COPY_TRACK_FIELD_TO_JSON(input, output, constants::Track::RATING)
-
-                auto replayGain = input->GetReplayGain();
-                output["replayGain"] = {
-                    { "albumGain", replayGain.album_gain },
-                    { "albumPeak", replayGain.album_peak },
-                    { "trackGain", replayGain.track_gain },
-                    { "trackPeak", replayGain.track_peak }
-                };
-            }
-
-            return output;
-        }
-
-        #define COPY_JSON_FIELD_TO_TRACK(json, track, field) \
-            track->SetValue(field, json.value(field, "").c_str());
-
-        void TrackFromJson(const nlohmann::json& input, musik::core::TrackPtr output, bool onlyIds) {
-            output->SetId(input["id"].get<int64_t>());
-            COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::EXTERNAL_ID)
-            COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::SOURCE_ID)
-
-            if (!onlyIds) {
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::TRACK_NUM)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::DISC_NUM)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::BPM)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::DURATION)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::FILESIZE)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::TITLE)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::FILENAME)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::THUMBNAIL_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::ALBUM)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::ALBUM_ARTIST)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::GENRE)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::ARTIST)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::FILETIME)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::GENRE_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::ARTIST_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::ALBUM_ARTIST_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::ALBUM_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::SOURCE_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::EXTERNAL_ID)
-                COPY_JSON_FIELD_TO_TRACK(input, output, constants::Track::RATING)
-
-                auto replayGainJson = input["replayGain"];
-                replayGainJson = replayGainJson.is_null() ? nlohmann::json() : replayGainJson;
-                mc_replay_gain_values replayGain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-                replayGain.album_gain = replayGainJson.value("albumGain", 1.0f);
-                replayGain.album_peak = replayGainJson.value("albumPeak", 1.0f);
-                replayGain.track_gain = replayGainJson.value("trackGain", 1.0f);
-                replayGain.track_peak = replayGainJson.value("trackPeak", 1.0f);
-                output->SetReplayGain(replayGain);
-            }
-
-            output->SetMetadataState(musik::core::MetadataState::Loaded);
-        }
-
-        nlohmann::json TrackListToJson(const TrackList& input, bool onlyIds) {
-            nlohmann::json output;
-            if (onlyIds) {
-                output = input.GetIds();
-            }
-            else {
-                for (size_t i = 0; i < input.Count(); i++) {
-                    output.push_back(TrackToJson(input.Get(i), onlyIds));
-                }
+                writeGain(output, track.ReplayGain());
             }
             return output;
         }
 
-        void TrackListFromJson(const nlohmann::json& input, TrackList& output, LibraryBackend::Shared library, bool onlyIds) {
-            output.Clear();
-            if (onlyIds) {
-                for (auto& trackId : input) {
-                    output.Add(trackId.get<int64_t>());
+        nlohmann::json FullTrackRowToJson(const ProjectedTrackPage::Row& row) {
+            nlohmann::json output = { { "id", row.id } };
+            for (size_t i = 0; i < std::size(tracks::kMetadataFields); ++i) {
+                if (!row.fields[i].empty()) {
+                    output[tracks::kMetadataFields[i]] = row.fields[i].front();
                 }
             }
-            else {
-                for (auto& trackJson : input) {
-                    output.Add(trackJson["id"].get<int64_t>());
-                }
-            }
-        }
-
-        nlohmann::json TrackListToJsonIdList(const TrackList& input) {
-            nlohmann::json output;
-            for (size_t i = 0; i < input.Count(); i++) {
-                output.push_back(input.GetId(i));
-            }
+            writeGain(output, row.replayGain);
             return output;
         }
 
-        nlohmann::json DurationMapToJsonMap(const std::map<size_t, size_t>& input) {
+        static ProjectedTrackPage::Row readTrackRow(const nlohmann::json& input,
+            std::span<const char* const> fields)
+        {
+            ProjectedTrackPage::Row row { input.at("id").get<int64_t>(), {} };
+            row.fields.resize(fields.size());
+            for (size_t i = 0; i < fields.size(); ++i) {
+                const auto value = input.find(fields[i]);
+                if (value != input.end()) {
+                    row.fields[i].push_back(value->get<std::string>());
+                }
+            }
+            return row;
+        }
+
+        ProjectedTrackPage::Row FullTrackRowFromJson(const nlohmann::json& input) {
+            auto row = readTrackRow(input, tracks::kMetadataFields);
+            row.replayGain = gainFromJson(input);
+            return row;
+        }
+
+        api::TrackView TrackFromJson(const nlohmann::json& input, bool onlyIds) {
+            const auto fields = onlyIds
+                ? std::span<const char* const>(tracks::kIdentityFields)
+                : std::span<const char* const>(tracks::kMetadataFields);
+            auto storage = std::make_unique<mc_track_page>();
+            storage->names.assign(fields.begin(), fields.end());
+            storage->rows.push_back(onlyIds ? readTrackRow(input, fields) : FullTrackRowFromJson(input));
+            storage->total = 1;
+            api::TrackPage page(storage.release());
+            return page.Track(0);
+        }
+
+        nlohmann::json DurationMapToJsonMap(const std::map<size_t, uint64_t>& input) {
             nlohmann::json output;
             for (auto kv : input) {
                 output[std::to_string(kv.first)] = kv.second;
@@ -206,9 +209,9 @@ namespace musik { namespace core { namespace library { namespace query {
             return output;
         }
 
-        void JsonMapToDuration(const nlohmann::json& input, std::map<size_t, size_t>& output) {
+        void JsonMapToDuration(const nlohmann::json& input, std::map<size_t, uint64_t>& output) {
             for (const auto& item : input.items()) {
-                output[std::stoi(item.key())] = item.value().get<size_t>();
+                output[static_cast<size_t>(std::stoull(item.key()))] = item.value().get<uint64_t>();
             }
         }
 

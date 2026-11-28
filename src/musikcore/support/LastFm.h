@@ -40,7 +40,7 @@
 #include <stop_token>
 #include <vector>
 
-#include <musikcore/library/track/Track.h>
+#include <musikcore/library.hpp>
 
 namespace musik { namespace core { namespace lastfm {
     struct Session {
@@ -59,12 +59,12 @@ namespace musik { namespace core { namespace lastfm {
     public:
         ~PlaybackReports();
 
-        void Scrobble(const TrackPtr& track);
-        void UpdateNowPlaying(const TrackPtr& track);
+        void Scrobble(const api::TrackView& track);
+        void UpdateNowPlaying(const api::TrackView& track);
         void Stop();
 
     private:
-        void Submit(const TrackPtr& track, bool scrobble);
+        void Submit(const api::TrackView& track, bool scrobble);
 
         std::mutex mutex;
         std::stop_source cancelled;

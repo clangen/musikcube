@@ -34,7 +34,7 @@
 
 #pragma once
 
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library/LibraryService.h>
 #include <common/runtime/IMessage.h>
 #include <string>
 #include <string_view>
@@ -45,7 +45,7 @@ namespace musik { namespace core { namespace audio { class Dsp; } } }
 
 namespace musik { namespace core { namespace plugin {
 
-    class PlaybackRemotes;
+    class PluginPlaybackRemotes;
 
     mc_result ValidateCallingThread();
 
@@ -55,8 +55,8 @@ namespace musik { namespace core { namespace plugin {
 
     mc_result ApplySettings(std::string_view pluginId);
 
-    void BindPlaybackRemotes(PlaybackRemotes& remotes);
-    void UnbindPlaybackRemotes();
+    void BindPluginPlaybackRemotes(PluginPlaybackRemotes& remotes);
+    void UnbindPluginPlaybackRemotes();
 
     const mc_plugin_media_service& Media();
     const mc_plugin_audio_scratch_service& AudioScratch();

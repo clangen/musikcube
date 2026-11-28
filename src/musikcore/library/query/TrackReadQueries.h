@@ -4,8 +4,13 @@
 #include "util/TrackSort.h"
 #include "LibraryQueryScope.h"
 
+#include <musikcore/replay_gain.h>
+
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <string>
+#include <utility>
 #include <vector>
 
 struct sqlite3;
@@ -14,6 +19,7 @@ namespace musik { namespace core { namespace library { namespace query {
 
     struct TrackSearchRows {
         std::vector<int64_t> ids;
+        std::vector<int64_t> playlistTrackIds;
         std::vector<bool> albumStarts;
         std::map<size_t, uint64_t> albumDurations;
     };
@@ -67,6 +73,7 @@ namespace musik { namespace core { namespace library { namespace query {
         struct Row {
             int64_t id;
             std::vector<std::vector<std::string>> fields;
+            std::optional<mc_replay_gain_values> replayGain;
         };
         std::vector<std::string> names;
         std::vector<Row> rows;

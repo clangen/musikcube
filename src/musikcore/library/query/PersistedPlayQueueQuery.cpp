@@ -36,7 +36,6 @@
 #include "PersistedPlayQueueQuery.h"
 #include <musikcore/db/Statement.h>
 #include <musikcore/db/ScopedTransaction.h>
-#include <musikcore/library/track/TrackList.h>
 
 using namespace musik::core;
 using namespace musik::core::db;
@@ -45,12 +44,10 @@ using namespace musik::core::library::query;
 const std::string PersistedPlayQueueQuery::kQueryName = "PersistedPlayQueueQuery";
 
 PersistedPlayQueueQuery::PersistedPlayQueueQuery(
-    musik::core::LibraryBackend::Shared library,
     musik::core::audio::PlaybackService& playback,
     Type type,
     int savedIndex) noexcept
-: library(library)
-, playback(playback)
+: playback(playback)
 , type(type)
 , savedIndex(savedIndex)
 {
@@ -61,8 +58,7 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
     if (this->type == Type::Save) {
         ScopedTransaction transaction(db);
 
-        TrackList tracks(this->library);
-        this->playback.CopyTo(tracks);
+        const auto tracks = this->playback.QueueIds();
 
         {
             Statement deleteTracks("DELETE FROM last_session_play_queue", db);
@@ -71,9 +67,9 @@ bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
 
         {
             Statement insert("INSERT INTO last_session_play_queue (track_id) VALUES (?)", db);
-            for (size_t i = 0; i < tracks.Count(); i++) {
+            for (const auto id : tracks) {
                 insert.Reset();
-                insert.BindInt64(0, tracks.GetId(i));
+                insert.BindInt64(0, id);
                 insert.Step();
             }
         }

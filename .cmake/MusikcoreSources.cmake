@@ -30,11 +30,11 @@ set(musikcore_sources
   src/musikcore/i18n/Locale.cpp
   src/musikcore/io/LocalFileSource.cpp
   src/musikcore/library/Indexer.cpp
-  src/musikcore/library/LibraryBackends.cpp
-  src/musikcore/library/LocalLibraryBackend.cpp
+  src/musikcore/library/LibraryServices.cpp
+  src/musikcore/library/LocalLibraryService.cpp
   src/musikcore/api-impl/plugin/PluginLibraryService.cpp
   src/musikcore/library/QueryRegistry.cpp
-  src/musikcore/library/RemoteLibraryBackend.cpp
+  src/musikcore/library/RemoteLibraryService.cpp
   src/musikcore/library/query/AllCategoriesQuery.cpp
   src/musikcore/library/query/CategoryListQuery.cpp
   src/musikcore/library/query/util/CategoryQueryUtil.cpp
@@ -49,7 +49,6 @@ set(musikcore_sources
   src/musikcore/library/query/DirectoryTrackListQuery.cpp
   src/musikcore/library/query/LyricsQuery.cpp
   src/musikcore/library/query/MarkTrackPlayedQuery.cpp
-  src/musikcore/library/query/NowPlayingTrackListQuery.cpp
   src/musikcore/library/query/PersistedPlayQueueQuery.cpp
   src/musikcore/library/query/SavePlaylistQuery.cpp
   src/musikcore/library/query/SearchTrackListQuery.cpp
@@ -62,15 +61,11 @@ set(musikcore_sources
   src/musikcore/library/query/util/CategoryQueryUtil.cpp
   src/musikcore/library/query/util/Serialization.cpp
   src/musikcore/library/query/util/CategorySerialization.cpp
-  src/musikcore/library/track/IndexerTrack.cpp
-  src/musikcore/library/track/LibraryTrack.cpp
-  src/musikcore/library/track/TrackList.cpp
+  src/musikcore/library/IndexerTrackMetadata.cpp
   src/musikcore/net/RawWebSocketClient.cpp
   src/musikcore/net/WebSocketClient.cpp
-  src/musikcore/api-impl/plugin/PluginCatalog.cpp
   src/musikcore/api-impl/plugin/PluginMediaService.cpp
-  src/musikcore/api-impl/plugin/PlaybackRemotes.cpp
-  src/musikcore/api-impl/plugin/MetadataWriter.cpp
+  src/musikcore/api-impl/plugin/PluginPlaybackRemotes.cpp
   src/musikcore/api-impl/plugin/TagReader.cpp
   src/musikcore/api-impl/plugin/IndexerSource.cpp
   src/musikcore/api-impl/plugin/Plugins.cpp

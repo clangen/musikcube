@@ -16,9 +16,9 @@ int main() {
 
     char value[] = "first";
     const char* ids[] = { value };
-    musik::core::library::query::ExternalIdListToTrackListQuery query(nullptr, ids, 1);
+    musik::core::library::query::ExternalIdListToTrackListQuery query(ids, 1);
     value[0] = 'x';
-    if (!query.Run(database) || query.GetResult()->Count() != 1 || query.GetResult()->GetId(0) != 42) {
+    if (!query.Run(database) || query.GetResult().ids.size() != 1 || query.GetResult().ids.at(0) != 42) {
         std::fputs("track lookup did not retain its inputs\n", stderr);
         return 1;
     }

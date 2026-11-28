@@ -58,9 +58,9 @@
 #include <map>
 #include <chrono>
 
-namespace musik { namespace core {
+struct mc_indexer_track_metadata;
 
-    class IndexerTrack;
+namespace musik { namespace core {
 
     namespace audio { class Stream; }
 
@@ -102,7 +102,6 @@ namespace musik { namespace core {
                 return this->state;
             }
 
-            std::unique_ptr<musik::core::IndexerTrack> CreateWriter();
             bool RemoveByUri(musik::core::plugin::IndexerSource* source, const char* uri);
             bool RemoveByExternalId(musik::core::plugin::IndexerSource* source, const char* id);
             int RemoveAll(musik::core::plugin::IndexerSource* source);
@@ -111,7 +110,7 @@ namespace musik { namespace core {
 
             bool Save(
                 musik::core::plugin::IndexerSource* source,
-                musik::core::IndexerTrack* store,
+                mc_indexer_track_metadata& store,
                 const char* externalId = "");
 
             bool ScheduleRescan(musik::core::plugin::IndexerSource* source);
@@ -153,7 +152,7 @@ namespace musik { namespace core {
 
             void SyncPlaylistTracksOrder();
 
-            musik::core::ScanResult SyncSource(
+            mc_indexer_scan_decision SyncSource(
                 musik::core::plugin::IndexerSource* source,
                 const std::vector<std::string>& paths);
 

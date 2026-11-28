@@ -282,7 +282,7 @@ remote view also captures the connection generation when opened.
 
 C entry points validate inputs. Each operation constructs its typed query and
 converts its result in one place. Managed operations submit to the existing
-`LocalLibraryBackend` or `RemoteLibraryBackend`. The local backend orders reads
+`LocalLibraryService` or `RemoteLibraryService`. The local backend orders reads
 with writes. Remote requests use the captured connection generation.
 Standalone catalog reads run against SQLite without starting an engine.
 Plugin services keep their own ABI and can use the captured view to validate

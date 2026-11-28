@@ -34,7 +34,7 @@
 
 #pragma once
 
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/plugin/library.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <mutex>
@@ -50,7 +50,7 @@ namespace musik { namespace core { namespace plugin {
     public application C++ wrappers live in library.hpp and own C handles only. */
     class PluginLibraryService {
     public:
-        PluginLibraryService(mc_context& context, musik::core::LibraryBackend::Shared library,
+        PluginLibraryService(mc_context& context, musik::core::LibraryService::Shared library,
             musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory);
 
         const mc_plugin_library_service& Api() const { return this->api; }

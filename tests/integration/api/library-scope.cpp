@@ -26,6 +26,7 @@ namespace {
                     "CREATE TABLE albums(id INTEGER PRIMARY KEY,name TEXT);"
                     "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT);"
                     "CREATE TABLE genres(id INTEGER PRIMARY KEY,name TEXT);"
+                    "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
                     "CREATE TABLE tracks(id INTEGER PRIMARY KEY,title TEXT,visible INTEGER,source_id INTEGER,"
                     "album_id INTEGER,visual_artist_id INTEGER,visual_genre_id INTEGER);",
                     nullptr, nullptr, nullptr) == SQLITE_OK,

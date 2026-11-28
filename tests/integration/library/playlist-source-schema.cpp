@@ -1,6 +1,6 @@
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
-#include <musikcore/library/LocalLibraryBackend.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/query/SourceListQuery.h>
 #include <musikcore/library.h>
 
@@ -41,7 +41,7 @@ namespace {
 int main() {
     db::Connection database;
     require(database.Open(":memory:") == db::Okay, "open catalog");
-    musik::core::library::LocalLibraryBackend::CreateDatabase(database);
+    musik::core::library::LocalLibraryService::CreateDatabase(database);
     execute(database, "INSERT INTO playlists (id,name,user_id) VALUES (41,'Existing',3)");
     checkOwnership(database);
 
@@ -56,13 +56,13 @@ int main() {
     execute(database, "CREATE TABLE playlist_tracks (playlist_id INTEGER, track_external_id TEXT, source_id INTEGER, sort_order INTEGER)");
     execute(database, "INSERT INTO playlist_tracks VALUES (41,'track',7,0),(41,'track',7,1)");
     execute(database, "UPDATE version SET version=11");
-    musik::core::library::LocalLibraryBackend::CreateDatabase(database);
+    musik::core::library::LocalLibraryService::CreateDatabase(database);
     checkOwnership(database);
     db::Statement migratedIds("SELECT id FROM playlist_tracks ORDER BY sort_order", database);
     require(migratedIds.Step() == db::Row && migratedIds.ColumnInt64(0) == 1, "first migrated entry ID");
     require(migratedIds.Step() == db::Row && migratedIds.ColumnInt64(0) == 2, "duplicate entry gets its own ID");
     require(migratedIds.Step() == db::Done, "migrated entry count");
-    musik::core::library::LocalLibraryBackend::CreateDatabase(database);
+    musik::core::library::LocalLibraryService::CreateDatabase(database);
     execute(database, "VACUUM");
     db::Statement durableIds("SELECT id FROM playlist_tracks ORDER BY sort_order", database);
     require(durableIds.Step() == db::Row && durableIds.ColumnInt64(0) == 1, "first ID survives VACUUM");
@@ -107,7 +107,7 @@ int main() {
     auto remote = query::SourceListQuery::DeserializeQuery(sources.SerializeQuery());
     remote->DeserializeResult(sources.SerializeResult());
     require(remote->GetResult().size() == rows.size(), "source wire round trip");
-    musik::core::library::LocalLibraryBackend::CreateDatabase(database);
+    musik::core::library::LocalLibraryService::CreateDatabase(database);
     require(sources.Run(database) && sources.GetResult().size() == rows.size(),
         "retain referenced sources without a provider instance");
     mc_request_id request = 17;

@@ -11,7 +11,7 @@
 #include <musikcore/library/query/AllCategoriesQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/DeletePlaylistQuery.h>
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/WebSocketClient.h>
@@ -63,7 +63,7 @@ namespace {
     class Server {
         public:
             /* Bind a dynamic loopback port and select real typed-query forwarding or controlled mock replies. */
-            explicit Server(bool catalog = false, musik::core::LibraryBackend::Shared local = {},
+            explicit Server(bool catalog = false, musik::core::LibraryService::Shared local = {},
                 std::string version = {}, bool closeAfterAuthentication = false, bool holdFirstProjection = false)
             {
                 this->socket.clear_access_channels(websocketpp::log::alevel::all);
@@ -209,7 +209,11 @@ namespace {
                                         values.push_back(nlohmann::json::array());
                                     }
                                 }
-                                rows.push_back({ { "id", 42 }, { "values", std::move(values) } });
+                                rows.push_back({
+                                    { "id", 42 },
+                                    { "values", std::move(values) },
+                                    { "replayGain", { { "trackGain", -7.5 }, { "albumPeak", 1.0 } } },
+                                });
                             }
                             reply["options"]["raw_query_data"] = nlohmann::json {
                                 { "projectedPage", { { "fields", fields }, { "rows", std::move(rows) } } }
@@ -246,8 +250,9 @@ namespace {
                         this->Send(connection, reply);
                     }
                     else if (++this->requests == 1) {
-                        /* Duplicate malformed replies still settle the query once. */
+                        /* an album header outside the returned rows fails just this request, even on duplicate delivery. */
                         reply["options"]["success"] = true;
+                        reply["options"]["raw_query_data"] = R"({"result":{"trackList":[42],"headers":[1]}})";
                         this->Send(connection, reply);
                         this->Send(connection, reply);
                     }
@@ -416,7 +421,7 @@ namespace {
         const auto settings = musik::core::Settings::ForComponent(prefs::components::Settings);
         settings->SetString(prefs::keys::RemoteLibraryHostname, "127.0.0.1");
         settings->SetInt(prefs::keys::RemoteLibraryWssPort, server.Port());
-        settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryBackend::Type::Remote));
+        settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Remote));
         settings->SetBool(prefs::keys::SaveSessionOnExit, false);
         struct SelectionNotice {
             Context* context = nullptr;
@@ -525,7 +530,8 @@ namespace {
         };
         ReadTracks(context, tracks, range, receive);
         if (!dispatch(2) || status != MC_OK || page.Size() != 2 || page.Track(0).Title() != "Origin" ||
-            page.Id(1) != 17 || page.Track(1).Value(MC_TRACK_FIELD_TITLE).data())
+            !page.Track(0).ReplayGain() || page.Track(0).ReplayGain()->track_gain.value != -7.5f || page.Track(0).ReplayGain()->album_peak.present ||
+            page.Id(1) != 17 || page.Track(1).Value(MC_TRACK_FIELD_TITLE).data() || page.Track(1).ReplayGain())
         {
             return failure(__LINE__);
         }
@@ -595,7 +601,7 @@ namespace {
         }
 
         /* Reconnecting creates a new generation even when the endpoint stays the same. */
-        const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryBackend>(musik::core::library::DefaultRemoteBackend());
+        const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
         remote->Connect();
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK) {
             return failure(__LINE__);
@@ -1223,12 +1229,12 @@ namespace {
         CoreRuntime runtime;
         auto& host = runtime.Queue();
         const auto settings = musik::core::Settings::ForComponent(prefs::components::Settings);
-        settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryBackend::Type::Local));
+        settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Local));
         const auto local = OpenFixtureLibrary();
         if (!local) {
             return failure(__LINE__);
         }
-        Server server(false, musik::core::library::DefaultLocalBackend());
+        Server server(false, musik::core::library::DefaultLocalService());
         mc_remote_state connectionState = MC_REMOTE_DISCONNECTED;
         Context context(TestHostOptions(host));
         /* a standalone catalog in a running engine must never submit work to the active backend. */
@@ -1277,7 +1283,7 @@ namespace {
             return failure(__LINE__);
         }
         const auto remote = std::make_shared<const Library>(session.OpenLibrary());
-        if (musik::core::library::DefaultRemoteBackend()->Indexer() != nullptr) {
+        if (musik::core::library::DefaultRemoteService()->Indexer() != nullptr) {
             return failure(__LINE__);
         }
 
@@ -1772,12 +1778,12 @@ namespace {
         /* Playback still binds to the app's selected backend. */
         settings->SetString(prefs::keys::RemoteLibraryHostname, loopback.data());
         settings->SetInt(prefs::keys::RemoteLibraryWssPort, server.Port());
-        settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryBackend::Type::Remote));
-        const auto appRemote = std::static_pointer_cast<library::RemoteLibraryBackend>(
-            musik::core::library::DefaultRemoteBackend());
+        settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Remote));
+        const auto appRemote = std::static_pointer_cast<library::RemoteLibraryService>(
+            musik::core::library::DefaultRemoteService());
         appRemote->Connect();
         std::shared_ptr<const Library> playbackLibrary;
-        if (!AwaitTestHost(host, [&] { return bool(playbackLibrary = OpenFixtureLibrary(LibraryBackend::Type::Remote)); })) {
+        if (!AwaitTestHost(host, [&] { return bool(playbackLibrary = OpenFixtureLibrary(LibraryService::Type::Remote)); })) {
             return failure(__LINE__);
         }
         TrackResult queueTracks;
@@ -1854,25 +1860,15 @@ namespace {
             return failure(__LINE__);
         }
         TrackResult startup(startupRaw);
-        /* asynchronous lookups populate the same cache on local and remote backends. */
-        for (LibraryBackend::Shared backend :
-            { LibraryBackend::Shared(library::DefaultLocalBackend()), LibraryBackend::Shared(appRemote) })
+        /* local playback reads metadata through the service and caches the snapshot. */
         {
-            TrackList tracks(backend, startupIds, 2);
-            const auto owner = std::this_thread::get_id();
-            bool completed = false;
-            bool valid = false;
-            tracks.GetAsync(0, [&](TrackPtr track) {
-                completed = true;
-                valid = track && track == tracks.GetCached(0) && track->GetId() == startupIds[0] &&
-                    std::this_thread::get_id() == owner;
-            });
-            if (!AwaitTestHost(host,
-                    [&] {
-                        return completed;
-                    }) ||
-                !valid)
-            {
+            auto localTransport = std::make_shared<TestTransport>();
+            runtime::MessageQueue localMessages;
+            audio::PlaybackService localPlayback(localMessages, library::DefaultLocalService(), localTransport);
+            localPlayback.CopyFrom({ startupIds[0] });
+            const auto first = localPlayback.GetTrack(0);
+            const auto second = localPlayback.GetTrack(0);
+            if (!first || !second || first->Id() != startupIds[0] || first->Title().data() != second->Title().data() || !first->Title().data()) {
                 return failure(__LINE__);
             }
         }
@@ -1933,7 +1929,7 @@ namespace {
         bool lateMetadata = false;
         auto metadataObserver = appRemote->QueryCompleted.Subscribe([&](db::IQuery* result) {
             auto* metadata = dynamic_cast<library::query::TrackMetadataQuery*>(result);
-            if (metadata && metadata->Result() && metadata->Result()->GetId() == startupIds[1]) {
+            if (metadata && metadata->Result() && metadata->Result()->Id() == startupIds[1]) {
                 lateMetadata = true;
             }
         });
@@ -1981,26 +1977,22 @@ namespace {
             }
             service.Stop();
         }
-        /* destroying the track list must also suppress a queued reply. */
+        /* destroying playback discards a held metadata continuation. */
         lateMetadata = false;
-        bool destroyedRequestCalled = false;
         server.HoldMetadata(startupIds[1]);
+        auto destroyedTransport = std::make_shared<TestTransport>();
         {
-            TrackList tracks(appRemote, startupIds, 2);
-            tracks.GetAsync(1, [&](TrackPtr) {
-                destroyedRequestCalled = true;
-            });
+            runtime::MessageQueue destroyedMessages;
+            audio::PlaybackService destroyed(destroyedMessages, appRemote, destroyedTransport);
+            destroyed.Play(std::vector<int64_t>{ startupIds[1] }, 0);
             if (!server.WaitForHeldReply()) {
                 return failure(__LINE__);
             }
         }
+        const auto destroyedStarts = destroyedTransport->starts;
         if (!server.ReleaseHeld(false) ||
-            !AwaitTestHost(host,
-                [&] {
-                    playbackMessages.Dispatch();
-                    return lateMetadata;
-                }) ||
-            destroyedRequestCalled)
+            !AwaitTestHost(host, [&] { playbackMessages.Dispatch(); return lateMetadata; }) ||
+            destroyedTransport->starts != destroyedStarts)
         {
             return failure(__LINE__);
         }
@@ -2178,6 +2170,67 @@ namespace {
         return wait([&] { return status.has_value(); }) && status == MC_OK && session.State() == MC_REMOTE_CONNECTED;
     }
 
+    bool checkPlaylistInsertion(const mc_plugin_library_service& host, musik::core::db::Connection& db) {
+        using namespace musik::core::db;
+        constexpr int64_t playlist = 987657;
+        const int64_t abc[] { 987661, 987662, 987663 };
+        const int64_t x = 987664;
+        if (db.Execute("INSERT INTO playlists (id,name) VALUES (987657,'Order')") != Okay ||
+            db.Execute("INSERT INTO tracks (id,external_id,visible) VALUES "
+                "(987661,'A',1),(987662,'B',1),(987663,'C',1),(987664,'X',1)") != Okay ||
+            host.append_playlist(host.context, playlist, abc, 3, 0) != MC_OK)
+        {
+            return failure(__LINE__);
+        }
+
+        const auto orderIs = [&](std::string_view expected) {
+            Statement entries("SELECT group_concat(track_external_id,',') FROM "
+                "(SELECT track_external_id FROM playlist_tracks WHERE playlist_id=? ORDER BY sort_order,id)", db);
+            entries.BindInt64(0, playlist);
+            return entries.Step() == Row && entries.ColumnText(0) == expected;
+        };
+
+        /* deletion leaves B and C with keys 1 and 2. visible offset 1 now means before C. */
+        constexpr std::string_view removeA = R"({"name":"RemovePlaylistRowsQuery","options":{"playlistId":987657,"rows":[0]}})";
+        bool removed = false;
+        const auto receive = [](void* data, mc_string_view text) {
+            *static_cast<bool*>(data) = nlohmann::json::parse(text.data, text.data + text.length).at("result") == MC_OK;
+        };
+        if (host.run_query(host.context, { removeA.data(), removeA.size() }, receive, &removed) != MC_OK || !removed ||
+            host.append_playlist(host.context, playlist, &x, 1, 1) != MC_OK || !orderIs("B,X,C"))
+        {
+            return failure(__LINE__);
+        }
+
+        /* hidden and unresolved rows stay in order but do not consume visible offsets. */
+        const int64_t duplicates[] { abc[0], abc[0] };
+        if (db.Execute("INSERT INTO playlist_tracks (playlist_id,track_external_id,source_id,sort_order) "
+                "VALUES (987657,'hidden-fixture',0,1),(987657,'unresolved',0,1)") != Okay ||
+            host.append_playlist(host.context, playlist, duplicates, 2, 1) != MC_OK ||
+            !orderIs("B,hidden-fixture,unresolved,A,A,X,C"))
+        {
+            return failure(__LINE__);
+        }
+
+        const int64_t invalid[] { x, INT64_MAX };
+        if (host.append_playlist(host.context, playlist, invalid, 2, 0) == MC_OK ||
+            !orderIs("B,hidden-fixture,unresolved,A,A,X,C"))
+        {
+            return failure(__LINE__);
+        }
+
+        /* normalize exhausted 64-bit sort keys, then append past the visible end. */
+        if (db.Execute("UPDATE playlist_tracks SET sort_order=9223372036854775807 "
+                "WHERE playlist_id=987657 AND track_external_id='C'") != Okay ||
+            host.append_playlist(host.context, playlist, &x, 1, -1) != MC_OK ||
+            host.append_playlist(host.context, playlist, abc, 1, INT32_MAX) != MC_OK ||
+            !orderIs("B,hidden-fixture,unresolved,A,A,X,C,X,A"))
+        {
+            return failure(__LINE__);
+        }
+        return true;
+    }
+
     /* cancellation releases the transport slot before the old reply arrives. */
     bool checkLibraryHostReadCancellation(musik::core::api::Context& context,
         musik::core::runtime::MessageQueue& host, const std::string& fixture)
@@ -2276,7 +2329,7 @@ namespace {
         if (!factory) {
             return failure(__LINE__);
         }
-        auto local = musik::core::library::DefaultLocalBackend();
+        auto local = musik::core::library::DefaultLocalService();
         plugin::PluginLibraryService first(*context.Get(), local, factory);
         plugin::PluginLibraryService second(*context.Get(), local, factory);
         auto firstServices = mc_plugin_services MC_PLUGIN_SERVICES_DEFAULT;
@@ -2285,7 +2338,7 @@ namespace {
         secondServices.library = &second.Api();
 
         /* direct plugin lookups must still see hidden tracks, while searches stay filtered. */
-        const auto localLibrary = std::dynamic_pointer_cast<library::LocalLibraryBackend>(local);
+        const auto localLibrary = std::dynamic_pointer_cast<library::LocalLibraryService>(local);
         db::Connection fixtureDb;
         if (!localLibrary || fixtureDb.Open(localLibrary->GetDatabaseFilename()) != db::Okay ||
             fixtureDb.Execute("INSERT INTO tracks (id, title, external_id, visible) "
@@ -2317,6 +2370,9 @@ namespace {
             if (unchanged.Step() != db::Row || std::string(unchanged.ColumnText(0)) != "Keep title") {
                 return failure(__LINE__);
             }
+        }
+        if (!checkPlaylistInsertion(hiddenHost, fixtureDb)) {
+            return failure(__LINE__);
         }
         const mc_string_view externalId { "hidden-fixture", 14 };
         const mc_string_view titleField { MC_TRACK_FIELD_TITLE, sizeof(MC_TRACK_FIELD_TITLE) - 1 };
@@ -2914,7 +2970,7 @@ int main(int argc, char** argv) {
         }
 
         const auto enqueue = [&] {
-            return client.EnqueueQuery(std::make_shared<SearchTrackListQuery>(nullptr,
+            return client.EnqueueQuery(std::make_shared<SearchTrackListQuery>(
                 SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album));
         };
         const auto malformed = enqueue();

@@ -90,8 +90,8 @@ namespace wrapper_tests {
         using namespace musik::core::library;
         using namespace musik::core::library::query;
 
-        const auto local = musik::core::library::DefaultLocalBackend();
-        const auto remote = musik::core::library::DefaultRemoteBackend();
+        const auto local = musik::core::library::DefaultLocalService();
+        const auto remote = musik::core::library::DefaultRemoteService();
         const auto roundTrip = [&](db::ISerializableQuery& remoteQuery) {
             const auto server = QueryRegistry::CreateLocalQueryFor(
                 remoteQuery.Name(), remoteQuery.SerializeQuery(), local);
@@ -104,48 +104,64 @@ namespace wrapper_tests {
         };
 
         /* Exercise the same query registry and payloads the WebSocket path uses. */
-        SearchTrackListQuery search(remote, SearchTrackListQuery::MatchType::Substring,
+        SearchTrackListQuery search(SearchTrackListQuery::MatchType::Substring,
             "Fixture Artist", TrackSortType::Album);
         if (!roundTrip(search)) return false;
 
-        const auto rows = search.GetResult();
-        const auto headers = search.GetHeaders();
-        const auto durations = search.GetDurations();
-        if (!rows || rows->Count() != 2 || !headers || *headers != std::set<size_t>{ 0 } ||
-            !durations || durations->count(0) != 1 || durations->at(0) != 2) return false;
+        const auto& rows = search.GetResult();
+        if (rows.ids.size() != 2 || rows.albumStarts != std::vector<bool>{ true, false } ||
+            rows.albumDurations.count(0) != 1 || rows.albumDurations.at(0) != 2) return false;
 
-        /* The response is keyed by ID. Keep search ordering when reading the batch. */
+        /* the response is keyed by ID; retain search ordering. */
         constexpr auto missingId = std::numeric_limits<int64_t>::max();
-        const auto firstId = rows->GetId(0);
-        const auto secondId = rows->GetId(1);
+        const auto firstId = rows.ids.at(0);
+        const auto secondId = rows.ids.at(1);
         constexpr auto testRating = 4;
         const auto rating = std::make_shared<SetTrackRatingQuery>(firstId, testRating);
         if (local->EnqueueAndWait(rating) < 0 || rating->GetStatus() != db::IQuery::Finished) return false;
 
-        TrackMetadataBatchQuery batch({ firstId, missingId, secondId }, remote);
+        TrackMetadataBatchQuery batch({ firstId, missingId, secondId });
         if (!roundTrip(batch)) return false;
 
-        const auto& tracks = batch.Result();
-        if (tracks.size() != 2 || tracks.count(missingId) || !tracks.count(firstId) ||
-            !tracks.count(secondId)) return false;
-
-        const auto matches = [](const TrackPtr& track, const char* title, const char* number) {
-            return track->GetString(MC_TRACK_FIELD_TITLE) == title &&
-                track->GetString(MC_TRACK_FIELD_TRACK) == number &&
-                track->GetString(MC_TRACK_FIELD_ARTIST) == "Fixture Artist" &&
-                track->GetString(MC_TRACK_FIELD_ALBUM) == "Fixture Album" &&
-                track->GetString(MC_TRACK_FIELD_DURATION) == "1";
+        /* legacy full-track responses distinguish an absent key from empty text. */
+        TrackMetadataBatchQuery emptyValue({ firstId });
+        const auto idText = std::to_string(firstId);
+        emptyValue.DeserializeResult("{\"result\":{\"" + idText + "\":{\"id\":" + idText +
+            ",\"title\":\"\"}}}");
+        const auto& emptyPage = emptyValue.Page();
+        const auto titleField = std::find(emptyPage.names.begin(), emptyPage.names.end(), MC_TRACK_FIELD_TITLE);
+        const auto artistField = std::find(emptyPage.names.begin(), emptyPage.names.end(), MC_TRACK_FIELD_ARTIST);
+        if (emptyPage.rows.size() != 1 || titleField == emptyPage.names.end() || artistField == emptyPage.names.end() ||
+            emptyPage.rows[0].fields[titleField - emptyPage.names.begin()] != std::vector<std::string>{ "" } ||
+            !emptyPage.rows[0].fields[artistField - emptyPage.names.begin()].empty()) return false;
+        const auto& page = batch.Page();
+        if (page.rows.size() != 2 || page.total != 2) return false;
+        const auto rowFor = [&](int64_t id) -> const musik::core::library::query::ProjectedTrackPage::Row* {
+            const auto found = std::find_if(page.rows.begin(), page.rows.end(),
+                [id](const auto& row) { return row.id == id; });
+            return found == page.rows.end() ? nullptr : &*found;
         };
-        return firstId == tracks.at(firstId)->GetId() &&
-            tracks.at(firstId)->GetString(MC_TRACK_FIELD_RATING) == std::to_string(testRating) &&
-            matches(tracks.at(firstId), "Morning Light", "1") &&
-            matches(tracks.at(secondId), "Evening Flight", "2");
+        const auto value = [&](const musik::core::library::query::ProjectedTrackPage::Row& row, const char* field) -> std::string {
+            const auto found = std::find(page.names.begin(), page.names.end(), field);
+            if (found == page.names.end()) return {};
+            const auto& values = row.fields[static_cast<size_t>(found - page.names.begin())];
+            return values.empty() ? std::string() : values.front();
+        };
+        const auto* first = rowFor(firstId);
+        const auto* second = rowFor(secondId);
+        return !rowFor(missingId) && first && second &&
+            value(*first, MC_TRACK_FIELD_RATING) == "4" &&
+            value(*first, MC_TRACK_FIELD_TITLE) == "Morning Light" &&
+            value(*second, MC_TRACK_FIELD_TITLE) == "Evening Flight" &&
+            value(*first, MC_TRACK_FIELD_ARTIST) == "Fixture Artist" &&
+            value(*first, MC_TRACK_FIELD_ALBUM) == "Fixture Album";
+
     }
 
     /* Compare category/directory selections and read reordered duplicate IDs through the selected backend. */
     bool checkBrowseReads(const char* directory) {
         using namespace musik::core;
-        const auto selected = musik::core::library::DefaultLocalBackend();
+        const auto selected = musik::core::library::DefaultLocalService();
         const auto source = OpenFixtureLibrary();
         if (!source) return false;
 
@@ -232,7 +248,7 @@ namespace wrapper_tests {
         if (!query_test_wait_for_wakeup(wakes + 1) || context.Dispatch() != MC_OK || tracks.Size() != 2) return false;
 
         /* Closing the origin rejects reads even while its database file is present. */
-        musik::core::library::DefaultLocalBackend()->Close();
+        musik::core::library::DefaultLocalService()->Close();
         OpenTrackSearch(context, *library, TrackSearch{ { "Fixture Artist" } },
             [&](mc_result status, TrackResult, std::string_view) { completed = status; });
         return query_test_wait_for_wakeup(wakes + 2) && context.Dispatch() == MC_OK && completed == MC_ERROR_IO;

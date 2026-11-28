@@ -1,7 +1,7 @@
 #include "runtime-hardening-cases.h"
 #include <musikcore/musikcore.hpp>
 #include "../../support/check.h"
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 
@@ -33,7 +33,7 @@ namespace runtime_tests {
                 return false;
             }
             if (library &&
-                !TEST_CHECK(bool(musik::core::library::DefaultLocalBackend()->Indexer()) ==
+                !TEST_CHECK(bool(musik::core::library::DefaultLocalService()->Indexer()) ==
                     bool(effective & MC_SERVICE_INDEXER)))
             {
                 return false;
@@ -120,11 +120,11 @@ namespace runtime_tests {
             auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
             options.services = MC_SERVICE_ALL;
             api::Context context(options);
-            const auto local = musik::core::library::DefaultLocalBackend();
-            const auto remote = musik::core::library::DefaultRemoteBackend();
+            const auto local = musik::core::library::DefaultLocalService();
+            const auto remote = musik::core::library::DefaultRemoteService();
             if (!TEST_CHECK(local->Id() != remote->Id()) ||
-                !TEST_CHECK(musik::core::library::DefaultLocalBackend() == local) ||
-                !TEST_CHECK(musik::core::library::DefaultRemoteBackend() == remote))
+                !TEST_CHECK(musik::core::library::DefaultLocalService() == local) ||
+                !TEST_CHECK(musik::core::library::DefaultRemoteService() == remote))
             {
                 return false;
             }
@@ -143,7 +143,7 @@ namespace runtime_tests {
     changes playback; dispatch must not silently overwrite that new command. */
     bool checkStartup() {
         const auto settings = Settings::ForComponent(prefs::components::Settings);
-        const auto remote = static_cast<int>(LibraryBackend::Type::Remote);
+        const auto remote = static_cast<int>(LibraryService::Type::Remote);
         settings->SetInt(prefs::keys::LibraryType, remote);
 
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;

@@ -3,7 +3,7 @@
 #include "library-handles.h"
 
 namespace musik { namespace core { namespace library {
-    class LocalLibraryBackend;
+    class LocalLibraryService;
     namespace query {
         class TrackListQueryBase;
     }
@@ -23,5 +23,5 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         mc_request_id* request, const void* owner, size_t total);
 
     mc_result MakeOrderedResult(library::query::TrackListQueryBase& command, const library::LibraryView::Shared& view,
-        std::unique_ptr<mc_track_result>& output, const std::vector<int64_t>& playlistTrackIds = {});
+        std::unique_ptr<mc_track_result>& output);
 } } } }

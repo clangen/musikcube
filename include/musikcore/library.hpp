@@ -3,6 +3,7 @@
 
 #include <musikcore/context.hpp>
 #include <musikcore/detail/async.hpp>
+#include <musikcore/detail/duration.hpp>
 #include <musikcore/library.h>
 
 #include <charconv>
@@ -13,10 +14,13 @@
 #include <utility>
 #include <vector>
 
+namespace musik { namespace core { namespace audio {
+    class PlaybackService;
+}}}
+
 namespace musik { namespace core { namespace api {
     inline mc_result SetPlaylistChangedCallback(
-        Context& context, mc_playlist_changed_fn callback, void* userData = nullptr)
-    {
+        Context& context, mc_playlist_changed_fn callback, void* userData = nullptr) {
         return mc_context_set_playlist_changed_callback(context.Get(), callback, userData);
     }
 
@@ -42,11 +46,19 @@ namespace musik { namespace core { namespace api {
         std::string_view Filename() const noexcept { return Value(MC_TRACK_FIELD_FILENAME); }
         std::optional<int64_t> TrackNumber() const noexcept { return Number(MC_TRACK_FIELD_TRACK); }
         std::optional<int64_t> DiscNumber() const noexcept { return Number(MC_TRACK_FIELD_DISC); }
+        std::optional<mc_replay_gain_values> ReplayGain() const noexcept {
+            mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
+            if (mc_track_page_get_replay_gain(page.get(), rowIndex, &gain) != MC_OK) {
+                return std::nullopt;
+            }
+            return gain;
+        }
+
         std::optional<int64_t> Rating() const noexcept { return Number(MC_TRACK_FIELD_RATING); }
-        std::optional<std::chrono::seconds> Duration() const noexcept {
-            const auto seconds = Number(MC_TRACK_FIELD_DURATION);
-            if (!seconds || *seconds < 0) return std::nullopt;
-            return std::chrono::seconds(*seconds);
+
+        /* seconds as stored in the catalog, including a fractional part when available. */
+        std::optional<std::chrono::duration<double>> Duration() const {
+            return detail::parseDuration(Value(MC_TRACK_FIELD_DURATION));
         }
 
         std::string_view Value(std::string_view key, size_t index = 0) const noexcept {
@@ -67,24 +79,37 @@ namespace musik { namespace core { namespace api {
 
     private:
         friend class TrackPage;
+        friend class musik::core::audio::PlaybackService;
+
+        bool SameSnapshot(const TrackView& other) const noexcept {
+            return page == other.page && rowIndex == other.rowIndex;
+        }
+
         TrackView(std::shared_ptr<mc_track_page> page, size_t row) noexcept
-            : page(std::move(page)), rowIndex(row) {}
+        : page(std::move(page))
+        , rowIndex(row) {}
 
         size_t FieldIndex(std::string_view key) const noexcept {
             const auto count = mc_track_page_get_field_count(page.get());
             for (size_t index = 0; index < count; ++index) {
-                if (AsStringView(mc_track_page_get_field_name(page.get(), index)) == key) return index;
+                if (AsStringView(mc_track_page_get_field_name(page.get(), index)) == key) {
+                    return index;
+                }
             }
             return count;
         }
 
         std::optional<int64_t> Number(std::string_view key) const noexcept {
             const auto text = Value(key);
-            if (text.empty()) return std::nullopt;
+            if (text.empty()) {
+                return std::nullopt;
+            }
             int64_t result = 0;
             const auto end = text.data() + text.size();
             const auto parsed = std::from_chars(text.data(), end, result);
-            if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
+            if (parsed.ec != std::errc {} || parsed.ptr != end) {
+                return std::nullopt;
+            }
             return result;
         }
 
@@ -100,8 +125,10 @@ namespace musik { namespace core { namespace api {
     public:
         TrackPage() = default;
         /* Takes ownership of a page returned by the C ABI. */
-        explicit TrackPage(mc_track_page *page) {
-            if (page) this->page = std::shared_ptr<mc_track_page>(page, Destroy{});
+        explicit TrackPage(mc_track_page* page) {
+            if (page) {
+                this->page = std::shared_ptr<mc_track_page>(page, Destroy {});
+            }
         }
 
         TrackPage(const TrackPage& other) = delete;
@@ -114,27 +141,27 @@ namespace musik { namespace core { namespace api {
         size_t Total() const noexcept { return mc_track_page_get_total(page.get()); }
         int64_t Id(size_t row) const noexcept { return mc_track_page_get_id(page.get(), row); }
         size_t FieldCount() const noexcept { return mc_track_page_get_field_count(page.get()); }
-        TrackView Track(size_t row) const & noexcept { return TrackView(page, row); }
-        TrackView Track(size_t row) const && = delete;
+        TrackView Track(size_t row) const& noexcept { return TrackView(page, row); }
+        TrackView Track(size_t row) const&& = delete;
         size_t ValueCount(size_t row, size_t field) const noexcept {
             return mc_track_page_get_value_count(page.get(), row, field);
         }
 
         /* Views do not retain storage; keep a page or TrackView owner alive. Missing values have null data. */
-        std::string_view FieldName(size_t field) const & noexcept {
+        std::string_view FieldName(size_t field) const& noexcept {
             return AsStringView(mc_track_page_get_field_name(page.get(), field));
         }
-        std::string_view FieldName(size_t field) const && = delete;
-        std::string_view Value(size_t row, size_t field, size_t index = 0) const & noexcept {
+        std::string_view FieldName(size_t field) const&& = delete;
+        std::string_view Value(size_t row, size_t field, size_t index = 0) const& noexcept {
             return AsStringView(mc_track_page_get_string_at(page.get(), row, field, index));
         }
-        std::string_view Value(size_t row, size_t field, size_t index = 0) const && = delete;
+        std::string_view Value(size_t row, size_t field, size_t index = 0) const&& = delete;
 
     private:
         /* Releases C page storage when the last shared page/view owner goes
            away. Stateless, copyable, and movable. */
         struct Destroy {
-            void operator()(mc_track_page *page) const noexcept { mc_track_page_destroy(&page); }
+            void operator()(mc_track_page* page) const noexcept { mc_track_page_destroy(&page); }
         };
         std::shared_ptr<mc_track_page> page;
     };
@@ -172,7 +199,8 @@ namespace musik { namespace core { namespace api {
     class TrackRef {
     public:
         TrackRef() = default;
-        explicit TrackRef(mc_track_ref *track) noexcept : identity(track) {}
+        explicit TrackRef(mc_track_ref* track) noexcept
+        : identity(track) {}
         TrackRef(const TrackRef& other) = delete;
         TrackRef& operator=(const TrackRef& other) = delete;
         TrackRef(TrackRef&& other) noexcept = default;
@@ -181,13 +209,13 @@ namespace musik { namespace core { namespace api {
         explicit operator bool() const noexcept { return static_cast<bool>(identity); }
         int64_t Id() const noexcept { return mc_track_ref_get_id(Get()); }
         Library Origin() const;
-        const mc_track_ref *Get() const noexcept { return identity.get(); }
+        const mc_track_ref* Get() const noexcept { return identity.get(); }
 
     private:
         /* Releases the C identity when its unique wrapper owner is released.
            Stateless, copyable, and movable. */
         struct Destroy {
-            void operator()(mc_track_ref *track) const noexcept { mc_track_ref_destroy(&track); }
+            void operator()(mc_track_ref* track) const noexcept { mc_track_ref_destroy(&track); }
         };
         std::unique_ptr<mc_track_ref, Destroy> identity;
     };
@@ -199,7 +227,8 @@ namespace musik { namespace core { namespace api {
     class TrackResult {
     public:
         TrackResult() = default;
-        explicit TrackResult(mc_track_result *tracks) noexcept : tracks(tracks) {}
+        explicit TrackResult(mc_track_result* tracks) noexcept
+        : tracks(tracks) {}
 
         TrackResult(const TrackResult& other) = delete;
         TrackResult& operator=(const TrackResult& other) = delete;
@@ -207,7 +236,7 @@ namespace musik { namespace core { namespace api {
         TrackResult& operator=(TrackResult&& other) noexcept = default;
 
         explicit operator bool() const noexcept { return static_cast<bool>(tracks); }
-        const mc_track_result *Get() const noexcept { return tracks.get(); }
+        const mc_track_result* Get() const noexcept { return tracks.get(); }
         size_t Size() const noexcept { return mc_track_result_get_count(Get()); }
         int64_t Id(size_t row) const noexcept { return mc_track_result_get_id(Get(), row); }
         /* Zero when this result has no playlist-entry ID for the row. */
@@ -217,9 +246,11 @@ namespace musik { namespace core { namespace api {
             return mc_track_result_get_album_duration(Get(), row);
         }
         TrackRef Track(size_t row) const {
-            mc_track_ref *track = nullptr;
+            mc_track_ref* track = nullptr;
             const auto status = mc_track_result_get_ref(Get(), row, &track);
-            if (status != MC_OK) throw Error(status);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
             return TrackRef(track);
         }
 
@@ -227,7 +258,7 @@ namespace musik { namespace core { namespace api {
         /* Releases the C result handle, leaving separately retained references
            and accepted reads intact. Stateless, copyable, and movable. */
         struct Destroy {
-            void operator()(mc_track_result *tracks) const noexcept { mc_track_result_destroy(&tracks); }
+            void operator()(mc_track_result* tracks) const noexcept { mc_track_result_destroy(&tracks); }
         };
         std::unique_ptr<mc_track_result, Destroy> tracks;
     };
@@ -248,9 +279,8 @@ namespace musik { namespace core { namespace api {
     struct TrackRange {
         size_t offset = 0;
         size_t limit = 0;
-        std::vector<std::string_view> fields = {
-            MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_DURATION
-        };
+        std::vector<std::string_view> fields = { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_ALBUM,
+            MC_TRACK_FIELD_DURATION };
     };
 
     /* Receives ownership of the stable result. The diagnostic string is valid
@@ -263,15 +293,17 @@ namespace musik { namespace core { namespace api {
            invoking user code so normal return and exceptions release it safely. */
         template<typename Handle, typename Result, typename Completion>
         inline void MC_CALL completeLibraryRequest(
-            mc_result result, Handle *handle, const mc_error *error, void *data) {
-            std::unique_ptr<Completion> completion(static_cast<Completion *>(data));
+            mc_result result, Handle* handle, const mc_error* error, void* data) {
+            std::unique_ptr<Completion> completion(static_cast<Completion*>(data));
             Result owned;
             try {
                 /* Adopting page storage may allocate its shared lifetime control block. */
-                if (handle) owned = Result(handle);
+                if (handle) {
+                    owned = Result(handle);
+                }
             }
             catch (...) {
-                (*completion)(MC_ERROR_INTERNAL, Result{}, "Could not retain result storage");
+                (*completion)(MC_ERROR_INTERNAL, Result {}, "Could not retain result storage");
                 return;
             }
             (*completion)(result, std::move(owned), AsStringView(mc_error_get_message(error)));
@@ -279,10 +311,12 @@ namespace musik { namespace core { namespace api {
 
         /* Build the C field array for a submission. It does not copy string
            bytes; the C API copies them before the submitting call returns. */
-        inline std::vector<mc_string_view> fieldViews(const std::vector<std::string_view> &names) {
+        inline std::vector<mc_string_view> fieldViews(const std::vector<std::string_view>& names) {
             std::vector<mc_string_view> fields;
             fields.reserve(names.size());
-            for (const auto name : names) fields.push_back({ name.data(), name.size() });
+            for (const auto name : names) {
+                fields.push_back({ name.data(), name.size() });
+            }
             return fields;
         }
     }
@@ -294,9 +328,11 @@ namespace musik { namespace core { namespace api {
     /* owns a captured C scope. copies are disabled; moves transfer ownership. */
     class LibraryScope {
     public:
-        explicit LibraryScope(mc_library_scope_snapshot* value) noexcept : value(value) {}
+        explicit LibraryScope(mc_library_scope_snapshot* value) noexcept
+        : value(value) {}
         LibraryScope(const LibraryScope& other) = delete;
-        LibraryScope(LibraryScope&& other) noexcept : value(std::exchange(other.value, nullptr)) {}
+        LibraryScope(LibraryScope&& other) noexcept
+        : value(std::exchange(other.value, nullptr)) {}
         ~LibraryScope() { mc_library_scope_destroy(&this->value); }
         LibraryScope& operator=(const LibraryScope& other) = delete;
         LibraryScope& operator=(LibraryScope&& other) noexcept {
@@ -320,14 +356,17 @@ namespace musik { namespace core { namespace api {
             mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
             options.kind = kind;
             options.locator = { locator.data(), locator.size() };
-            mc_library *handle = nullptr;
+            mc_library* handle = nullptr;
             const auto result = mc_library_create(&options, &handle);
-            if (result != MC_OK) throw Error(result);
+            if (result != MC_OK) {
+                throw Error(result);
+            }
             library.reset(handle);
         }
 
         /* Takes ownership of a handle created by the C API. */
-        explicit Library(mc_library *handle) noexcept : library(handle) {}
+        explicit Library(mc_library* handle) noexcept
+        : library(handle) {}
 
         Library(const Library& other) = delete;
         Library& operator=(const Library& other) = delete;
@@ -335,13 +374,14 @@ namespace musik { namespace core { namespace api {
         Library& operator=(Library&& other) noexcept = default;
 
         /* Wrapper-owned handle. Do not destroy it; valid until this wrapper releases it. */
-        const mc_library *Get() const noexcept { return library.get(); }
+        const mc_library* Get() const noexcept { return library.get(); }
 
         /* entries and labels are borrowed only during the completion callback. */
-        mc_request_id ListSources(Context& context, mc_library_sources_completion_fn completion,
-            void* userData = nullptr) const {
+        mc_request_id ListSources(
+            Context& context, mc_library_sources_completion_fn completion, void* userData = nullptr) const {
             mc_request_id request = 0;
-            const auto status = mc_library_list_sources_async(context.Get(), this->Get(), completion, userData, &request);
+            const auto status =
+                mc_library_list_sources_async(context.Get(), this->Get(), completion, userData, &request);
             if (status != MC_OK) {
                 throw Error(status);
             }
@@ -351,13 +391,17 @@ namespace musik { namespace core { namespace api {
         LibraryScope GetScope() const {
             mc_library_scope_snapshot* scope = nullptr;
             const auto status = mc_library_get_scope(this->Get(), &scope);
-            if (status != MC_OK) { throw Error(status); }
+            if (status != MC_OK) {
+                throw Error(status);
+            }
             return LibraryScope(scope);
         }
 
         void SetScope(const mc_library_scope& scope) {
             const auto status = mc_library_set_scope(this->library.get(), &scope);
-            if (status != MC_OK) { throw Error(status); }
+            if (status != MC_OK) {
+                throw Error(status);
+            }
         }
 
         void SelectSources(const std::vector<int32_t>& ids) {
@@ -371,15 +415,19 @@ namespace musik { namespace core { namespace api {
 
         void ClearScope() {
             const auto status = mc_library_clear_scope(this->library.get());
-            if (status != MC_OK) { throw Error(status); }
+            if (status != MC_OK) {
+                throw Error(status);
+            }
         }
 
         mc_request_id CreatePlaylist(Context& context, const mc_playlist_create_options& options,
             const std::vector<int64_t>& tracks, mc_playlist_write_completion_fn completion, void* data = nullptr) {
             mc_request_id request = 0;
-            const auto status = mc_library_create_playlist_async(context.Get(), this->Get(), &options,
-                tracks.data(), tracks.size(), completion, data, &request);
-            if (status != MC_OK) { throw Error(status); }
+            const auto status = mc_library_create_playlist_async(
+                context.Get(), this->Get(), &options, tracks.data(), tracks.size(), completion, data, &request);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
             return request;
         }
 
@@ -387,7 +435,7 @@ namespace musik { namespace core { namespace api {
         /* Releases the C library handle when this wrapper releases ownership.
            Stateless; copying or moving the deleter has no effect on ownership. */
         struct Deleter {
-            void operator()(mc_library *handle) const noexcept { mc_library_destroy(&handle); }
+            void operator()(mc_library* handle) const noexcept { mc_library_destroy(&handle); }
         };
         std::unique_ptr<mc_library, Deleter> library;
     };
@@ -465,16 +513,17 @@ namespace musik { namespace core { namespace api {
 
         mc_request_id Connect(Context& context, ConnectCompletion completion) {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-                return mc_remote_session_connect_async(context.Get(), this->session.get(),
-                    CompleteConnect, state, request);
+                return mc_remote_session_connect_async(
+                    context.Get(), this->session.get(), CompleteConnect, state, request);
             });
         }
 
         /* observers run only on context dispatch and may remove themselves. */
         mc_result SetCallback(Context& context, std::function<void(mc_remote_state state)> callback) {
-            auto next = callback ? std::make_unique<std::function<void(mc_remote_state)>>(std::move(callback)) : nullptr;
-            const auto status = mc_remote_session_set_callback(context.Get(), this->session.get(),
-                next ? Changed : nullptr, next.get());
+            auto next =
+                callback ? std::make_unique<std::function<void(mc_remote_state)>>(std::move(callback)) : nullptr;
+            const auto status = mc_remote_session_set_callback(
+                context.Get(), this->session.get(), next ? Changed : nullptr, next.get());
             if (status == MC_OK) {
                 this->observer = std::move(next);
             }
@@ -499,9 +548,8 @@ namespace musik { namespace core { namespace api {
             void operator()(mc_remote_session* handle) const noexcept { mc_remote_session_destroy(&handle); }
         };
 
-        static void MC_CALL CompleteConnect(mc_result status, mc_remote_state state,
-            const mc_error* error, void* data)
-        {
+        static void MC_CALL CompleteConnect(
+            mc_result status, mc_remote_state state, const mc_error* error, void* data) {
             const std::unique_ptr<ConnectCompletion> completion(static_cast<ConnectCompletion*>(data));
             (*completion)(status, state, AsStringView(mc_error_get_message(error)));
         }
@@ -524,22 +572,23 @@ namespace musik { namespace core { namespace api {
 
     using LibraryCompletion = std::function<void(mc_result status, std::string_view diagnostic)>;
 
-    inline mc_request_id SetTrackRating(Context& context, const TrackRef& track, uint32_t rating,
-        LibraryCompletion completion)
-    {
+    inline mc_request_id SetTrackRating(
+        Context& context, const TrackRef& track, uint32_t rating, LibraryCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_track_set_rating_async(context.Get(), track.Get(), rating,
+            return mc_track_set_rating_async(
+                context.Get(), track.Get(), rating,
                 [](mc_result status, const mc_error* error, void* data) {
                     const std::unique_ptr<LibraryCompletion> done(static_cast<LibraryCompletion*>(data));
                     (*done)(status, AsStringView(mc_error_get_message(error)));
-                }, state, request);
+                },
+                state, request);
         });
     }
 
     /* Fetch one metadata page for a literal title filter. Use OpenTrackSearch
        instead when ordering and membership must stay fixed across later reads. */
     inline mc_request_id QueryTracks(
-        Context &context, const Library &library, const TrackQuery &query, TrackQueryCompletion completion) {
+        Context& context, const Library& library, const TrackQuery& query, TrackQueryCompletion completion) {
         const auto fields = detail::fieldViews(query.fields);
 
         std::vector<mc_category_selection> selections;
@@ -554,7 +603,7 @@ namespace musik { namespace core { namespace api {
         options.offset = query.offset;
         options.limit = query.limit;
 
-        return detail::submitRequest(std::move(completion), [&](void *state, mc_request_id *request) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_library_query_tracks_async(context.Get(), library.Get(), &options,
                 detail::completeLibraryRequest<mc_track_page, TrackPage, TrackQueryCompletion>, state, request);
         });
@@ -562,8 +611,8 @@ namespace musik { namespace core { namespace api {
 
     /* Open an ordered ID selection for repeated paging or playback. Metadata
        is loaded separately, so large searches need not copy every track's tags. */
-    inline mc_request_id OpenTrackSearch(Context &context, const Library &library, const TrackSearch &search,
-        TrackSearchCompletion completion) {
+    inline mc_request_id OpenTrackSearch(
+        Context& context, const Library& library, const TrackSearch& search, TrackSearchCompletion completion) {
         std::vector<mc_category_selection> selections;
         for (const auto& item : search.filter.selections) {
             selections.push_back({ { item.field.data(), item.field.size() }, item.key });
@@ -572,7 +621,7 @@ namespace musik { namespace core { namespace api {
         options.filter = { { search.filter.trackFilter.data(), search.filter.trackFilter.size() },
             search.filter.trackMatchMode, selections.data(), selections.size() };
         options.order = search.order;
-        return detail::submitRequest(std::move(completion), [&](void *state, mc_request_id *request) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_library_open_track_search_async(context.Get(), library.Get(), &options,
                 detail::completeLibraryRequest<mc_track_result, TrackResult, TrackSearchCompletion>, state, request);
         });
@@ -580,9 +629,9 @@ namespace musik { namespace core { namespace api {
 
     /* Open a saved playlist as a stable result in playlist order, including
        repeated tracks. Use for display, metadata paging, or queue replacement. */
-    inline mc_request_id OpenPlaylist(Context &context, const Library &library, int64_t playlistId,
-        TrackSearchCompletion completion) {
-        return detail::submitRequest(std::move(completion), [&](void *state, mc_request_id *request) {
+    inline mc_request_id OpenPlaylist(
+        Context& context, const Library& library, int64_t playlistId, TrackSearchCompletion completion) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_library_open_playlist_async(context.Get(), library.Get(), playlistId,
                 detail::completeLibraryRequest<mc_track_result, TrackResult, TrackSearchCompletion>, state, request);
         });
@@ -590,20 +639,21 @@ namespace musik { namespace core { namespace api {
 
     /* Open a browse category, such as an album or artist, using its library
        catalog ID. Use the same ordered-result flow as search and playlists. */
-    inline mc_request_id OpenCategory(Context& context, const Library& library, std::string_view category,
-        int64_t id, mc_track_search_order order, TrackSearchCompletion completion) {
+    inline mc_request_id OpenCategory(Context& context, const Library& library, std::string_view category, int64_t id,
+        mc_track_search_order order, TrackSearchCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_open_category_async(context.Get(), library.Get(), {category.data(), category.size()}, id,
-                order, detail::completeLibraryRequest<mc_track_result, TrackResult, TrackSearchCompletion>, state, request);
+            return mc_library_open_category_async(context.Get(), library.Get(), { category.data(), category.size() },
+                id, order, detail::completeLibraryRequest<mc_track_result, TrackResult, TrackSearchCompletion>, state,
+                request);
         });
     }
 
     /* Open the library's ordered selection below a directory for a file-browse
        view. The backend resolves the path; the wrapper does not scan files. */
-    inline mc_request_id OpenDirectory(Context& context, const Library& library, std::string_view directory,
-        TrackSearchCompletion completion) {
+    inline mc_request_id OpenDirectory(
+        Context& context, const Library& library, std::string_view directory, TrackSearchCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_open_directory_async(context.Get(), library.Get(), {directory.data(), directory.size()},
+            return mc_library_open_directory_async(context.Get(), library.Get(), { directory.data(), directory.size() },
                 detail::completeLibraryRequest<mc_track_result, TrackResult, TrackSearchCompletion>, state, request);
         });
     }
@@ -614,7 +664,9 @@ namespace musik { namespace core { namespace api {
     inline TrackResult MakeTrackResult(const Library& library, const int64_t* ids, size_t count) {
         mc_track_result* result = nullptr;
         const auto status = mc_library_make_track_result(library.Get(), ids, count, &result);
-        if (status != MC_OK) throw Error(status);
+        if (status != MC_OK) {
+            throw Error(status);
+        }
         return TrackResult(result);
     }
 
@@ -687,8 +739,7 @@ namespace musik { namespace core { namespace api {
 
     namespace detail {
         inline void MC_CALL completeCategoryPage(
-            mc_result status, const mc_category_page* page, const mc_error* error, void* data)
-        {
+            mc_result status, const mc_category_page* page, const mc_error* error, void* data) {
             std::unique_ptr<CategoryPageCompletion> callback(static_cast<CategoryPageCompletion*>(data));
             CategoryPage result;
             try {
@@ -712,8 +763,7 @@ namespace musik { namespace core { namespace api {
         }
     }
     inline mc_request_id FilterCategoriesByName(
-        Context& context, const Library& library, const CategoryNameQuery& query, CategoryPageCompletion completion)
-    {
+        Context& context, const Library& library, const CategoryNameQuery& query, CategoryPageCompletion completion) {
         auto options = mc_category_name_query MC_CATEGORY_NAME_QUERY_DEFAULT;
         options.field = { query.field.data(), query.field.size() };
         options.name_filter = { query.nameFilter.data(), query.nameFilter.size() };
@@ -727,8 +777,7 @@ namespace musik { namespace core { namespace api {
         });
     }
     inline mc_request_id GetRelatedCategories(Context& context, const Library& library,
-        const RelatedCategoriesQuery& query, CategoryPageCompletion completion)
-    {
+        const RelatedCategoriesQuery& query, CategoryPageCompletion completion) {
         std::vector<mc_category_selection> selections;
         for (const auto& item : query.filter.selections) {
             selections.push_back({ { item.field.data(), item.field.size() }, item.key });
@@ -747,13 +796,11 @@ namespace musik { namespace core { namespace api {
         });
     }
     inline mc_request_id FilterCategoriesByName(
-        Context& context, const CategoryNameQuery& query, CategoryPageCompletion completion)
-    {
+        Context& context, const CategoryNameQuery& query, CategoryPageCompletion completion) {
         return FilterCategoriesByName(context, detail::activeLibrary(), query, std::move(completion));
     }
     inline mc_request_id GetRelatedCategories(
-        Context& context, const RelatedCategoriesQuery& query, CategoryPageCompletion completion)
-    {
+        Context& context, const RelatedCategoriesQuery& query, CategoryPageCompletion completion) {
         return GetRelatedCategories(context, detail::activeLibrary(), query, std::move(completion));
     }
 
@@ -802,16 +849,19 @@ namespace musik { namespace core { namespace api {
 
     inline mc_request_id ListCategoryFields(Context& context, CategoryFieldsCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_list_category_fields_async(context.Get(), nullptr,
+            return mc_library_list_category_fields_async(
+                context.Get(), nullptr,
                 [](mc_result status, const mc_string_view* fields, size_t count, const mc_error* error, void* data) {
-                    const std::unique_ptr<CategoryFieldsCompletion> callback(static_cast<CategoryFieldsCompletion*>(data));
+                    const std::unique_ptr<CategoryFieldsCompletion> callback(
+                        static_cast<CategoryFieldsCompletion*>(data));
                     std::vector<std::string> names;
                     names.reserve(count);
                     for (size_t i = 0; i < count; ++i) {
                         names.emplace_back(AsStringView(fields[i]));
                     }
                     (*callback)(status, std::move(names), AsStringView(mc_error_get_message(error)));
-                }, state, request);
+                },
+                state, request);
         });
     }
 
@@ -819,28 +869,31 @@ namespace musik { namespace core { namespace api {
        temporary names into PlaylistEntry values that can outlive the callback. */
     inline mc_request_id ListPlaylists(Context& context, const Library& library, PlaylistListCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_list_playlists_async(context.Get(), library.Get(),
-                [](mc_result status, const mc_playlist_entry* entries, size_t count, const mc_error* error, void* data) {
+            return mc_library_list_playlists_async(
+                context.Get(), library.Get(),
+                [](mc_result status, const mc_playlist_entry* entries, size_t count, const mc_error* error,
+                    void* data) {
                     std::unique_ptr<PlaylistListCompletion> callback(static_cast<PlaylistListCompletion*>(data));
                     std::vector<PlaylistEntry> playlists;
                     playlists.reserve(count);
                     for (size_t i = 0; i < count; ++i) {
                         playlists.push_back({ entries[i].id, std::string(AsStringView(entries[i].name)),
-                            entries[i].ownership == MC_PLAYLIST_SOURCE ? std::optional<int32_t>(entries[i].source_id) : std::nullopt });
+                            entries[i].ownership == MC_PLAYLIST_SOURCE ? std::optional<int32_t>(entries[i].source_id)
+                                                                       : std::nullopt });
                     }
                     (*callback)(status, std::move(playlists), AsStringView(mc_error_get_message(error)));
-                }, state, request);
+                },
+                state, request);
         });
     }
 
     /* Save ordered IDs, including duplicates. Zero creates a playlist using
        name; a positive ID replaces its tracks. Use RenamePlaylist to rename. */
-    inline mc_request_id SavePlaylist(Context& context, const Library& library, int64_t id,
-        std::string_view name, const std::vector<int64_t>& tracks, PlaylistWriteCompletion completion) {
+    inline mc_request_id SavePlaylist(Context& context, const Library& library, int64_t id, std::string_view name,
+        const std::vector<int64_t>& tracks, PlaylistWriteCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_save_playlist_async(context.Get(), library.Get(), id, {name.data(), name.size()},
-                tracks.data(), tracks.size(),
-                detail::completePlaylistWrite, state, request);
+            return mc_library_save_playlist_async(context.Get(), library.Get(), id, { name.data(), name.size() },
+                tracks.data(), tracks.size(), detail::completePlaylistWrite, state, request);
         });
     }
 
@@ -873,21 +926,21 @@ namespace musik { namespace core { namespace api {
     }
 
     /* Change a saved playlist's name while keeping its track sequence intact. */
-    inline mc_request_id RenamePlaylist(Context& context, const Library& library, int64_t id,
-        std::string_view name, PlaylistWriteCompletion completion) {
+    inline mc_request_id RenamePlaylist(Context& context, const Library& library, int64_t id, std::string_view name,
+        PlaylistWriteCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_rename_playlist_async(context.Get(), library.Get(), id, {name.data(), name.size()},
+            return mc_library_rename_playlist_async(context.Get(), library.Get(), id, { name.data(), name.size() },
                 detail::completePlaylistWrite, state, request);
         });
     }
 
     /* Remove a saved playlist from its library; this does not remove its music
        files. Use after any confirmation required by the caller's UI. */
-    inline mc_request_id DeletePlaylist(Context& context, const Library& library, int64_t id,
-        PlaylistWriteCompletion completion) {
+    inline mc_request_id DeletePlaylist(
+        Context& context, const Library& library, int64_t id, PlaylistWriteCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_delete_playlist_async(context.Get(), library.Get(), id,
-                detail::completePlaylistWrite, state, request);
+            return mc_library_delete_playlist_async(
+                context.Get(), library.Get(), id, detail::completePlaylistWrite, state, request);
         });
     }
 
@@ -897,7 +950,8 @@ namespace musik { namespace core { namespace api {
         return QueryTracks(context, detail::activeLibrary(), query, std::move(completion));
     }
 
-    inline mc_request_id OpenTrackSearch(Context& context, const TrackSearch& search, TrackSearchCompletion completion) {
+    inline mc_request_id OpenTrackSearch(
+        Context& context, const TrackSearch& search, TrackSearchCompletion completion) {
         return OpenTrackSearch(context, detail::activeLibrary(), search, std::move(completion));
     }
 
@@ -906,8 +960,7 @@ namespace musik { namespace core { namespace api {
     }
 
     inline mc_request_id OpenCategory(Context& context, std::string_view category, int64_t id,
-        mc_track_search_order order, TrackSearchCompletion completion)
-    {
+        mc_track_search_order order, TrackSearchCompletion completion) {
         return OpenCategory(context, detail::activeLibrary(), category, id, order, std::move(completion));
     }
 
@@ -919,15 +972,15 @@ namespace musik { namespace core { namespace api {
         return ListPlaylists(context, detail::activeLibrary(), std::move(completion));
     }
 
-    inline mc_request_id ReadTracks(Context &context, const TrackResult &tracks,
-        const TrackRange &range, TrackQueryCompletion completion) {
+    inline mc_request_id ReadTracks(
+        Context& context, const TrackResult& tracks, const TrackRange& range, TrackQueryCompletion completion) {
         const auto fields = detail::fieldViews(range.fields);
         mc_track_range options = MC_TRACK_RANGE_DEFAULT;
         options.offset = range.offset;
         options.limit = range.limit;
         options.fields = fields.data();
         options.field_count = fields.size();
-        return detail::submitRequest(std::move(completion), [&](void *state, mc_request_id *request) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_track_result_read_async(context.Get(), tracks.Get(), &options,
                 detail::completeLibraryRequest<mc_track_page, TrackPage, TrackQueryCompletion>, state, request);
         });
@@ -935,10 +988,10 @@ namespace musik { namespace core { namespace api {
 
     /* Resolve one retained identity against its original library. Use after
        releasing the source result/page; missing tracks report NOT_FOUND. */
-    inline mc_request_id ReadTrack(Context &context, const TrackRef &track,
-        const std::vector<std::string_view> &names, TrackQueryCompletion completion) {
+    inline mc_request_id ReadTrack(Context& context, const TrackRef& track, const std::vector<std::string_view>& names,
+        TrackQueryCompletion completion) {
         const auto fields = detail::fieldViews(names);
-        return detail::submitRequest(std::move(completion), [&](void *state, mc_request_id *request) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_track_ref_read_async(context.Get(), track.Get(), fields.data(), fields.size(),
                 detail::completeLibraryRequest<mc_track_page, TrackPage, TrackQueryCompletion>, state, request);
         });
@@ -946,10 +999,10 @@ namespace musik { namespace core { namespace api {
 
     /* Read one identity using the wrapper's default display fields: title,
        artist, album, and duration. Use the overload above for other fields. */
-    inline mc_request_id ReadTrack(Context &context, const TrackRef &track, TrackQueryCompletion completion) {
-        return ReadTrack(context, track, TrackRange{}.fields, std::move(completion));
+    inline mc_request_id ReadTrack(Context& context, const TrackRef& track, TrackQueryCompletion completion) {
+        return ReadTrack(context, track, TrackRange {}.fields, std::move(completion));
     }
 
-} } }
+}}}
 
 #endif

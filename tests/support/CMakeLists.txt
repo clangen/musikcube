@@ -674,7 +674,7 @@ if(APPLE)
 endif()
 add_dependencies(musikcore_runtime_hardening_test musikcore_legacy_entry_fixture)
 # exercise the real virtual-URI providers when their optional codec libraries are installed.
-if(TARGET taglibreader OR TARGET ffmpegdecoder OR TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
+if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
   add_executable(musikcore_codec_providers_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/codec-providers.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
@@ -686,9 +686,9 @@ if(TARGET taglibreader OR TARGET ffmpegdecoder OR TARGET gmedecoder OR TARGET op
   target_link_libraries(musikcore_codec_providers_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   add_dependencies(musikcube_tests musikcore_codec_providers_test)
   add_dependencies(musikcube_integration_tests musikcore_codec_providers_test)
-  foreach(provider IN ITEMS taglibreader ffmpegdecoder gmedecoder openmptdecoder libopenmptdecoder)
+  foreach(provider IN ITEMS taglibreader taglib_plugin ffmpegdecoder gmedecoder openmptdecoder libopenmptdecoder)
     if(TARGET ${provider})
-      if(provider STREQUAL taglibreader)
+      if(provider STREQUAL taglibreader OR provider STREQUAL taglib_plugin)
         set(family taglib)
         set(scenario taglib_metadata)
       elseif(provider STREQUAL ffmpegdecoder)
@@ -1546,6 +1546,9 @@ add_executable(musikcore_plugin_settings_test ../integration/plugins/plugin-sett
 target_include_directories(musikcore_plugin_settings_test PRIVATE "${PROJECT_SOURCE_DIR}/src" ${VENDOR_INCLUDE_DIRECTORIES})
 target_compile_features(musikcore_plugin_settings_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_plugin_settings_test PRIVATE ${core_fixture_library} Threads::Threads)
+if(WIN32)
+  target_link_libraries(musikcore_plugin_settings_test PRIVATE musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
+endif()
 set_target_properties(musikcore_plugin_settings_test PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 add_dependencies(musikcube_integration_tests musikcore_plugin_settings_test)
 add_test(NAME musikcore.integration.plugins.settings

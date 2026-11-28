@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-struct mc_metadata_record {
+struct mc_indexer_track_metadata {
     std::map<std::string, std::string> values;
 };
 
@@ -78,30 +78,30 @@ namespace {
         return TRUE;
     }
 
-    mc_result MC_CALL CreateRecord(void*, mc_metadata_record** record) {
-        *record = new mc_metadata_record;
+    mc_result MC_CALL CreateRecord(void*, mc_indexer_track_metadata** record) {
+        *record = new mc_indexer_track_metadata;
         return MC_OK;
     }
 
     mc_result MC_CALL SetValue(void* context, mc_string_view key, mc_string_view value) {
-        auto& record = *static_cast<mc_metadata_record*>(context);
+        auto& record = *static_cast<mc_indexer_track_metadata*>(context);
         record.values[std::string(key.data, key.length)] = std::string(value.data, value.length);
         return MC_OK;
     }
 
-    mc_result MC_CALL GetWriter(void*, mc_metadata_record* record, mc_metadata_writer* writer) {
+    mc_result MC_CALL GetWriter(void*, mc_indexer_track_metadata* record, mc_metadata_writer* writer) {
         *writer = MC_METADATA_WRITER_DEFAULT;
         writer->context = record;
         writer->set_value = SetValue;
         return MC_OK;
     }
 
-    void MC_CALL DestroyRecord(void*, mc_metadata_record** record) {
+    void MC_CALL DestroyRecord(void*, mc_indexer_track_metadata** record) {
         delete *record;
         *record = nullptr;
     }
 
-    mc_result MC_CALL Save(void*, const mc_metadata_record* record, mc_string_view id) {
+    mc_result MC_CALL Save(void*, const mc_indexer_track_metadata* record, mc_string_view id) {
         Require(id.length != 0, "indexed track has a stable external ID");
         tracks.push_back(record->values);
         return MC_OK;

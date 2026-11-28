@@ -56,6 +56,7 @@
 #include <musikcore/library/query/GetPlaylistQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/TrackListQueryBase.h>
+#include "../sdk/library-track-reads.h"
 #include <musikcore/library/query/PlaylistTrackQueries.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/QueryRegistry.h>
@@ -85,7 +86,7 @@ using PredicateList = musik::core::library::query::category::PredicateList;
 
 /* DATA PROVIDER */
 
-PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::LibraryBackend::Shared library,
+PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::LibraryService::Shared library,
     musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory)
 : context(context)
 , instance(musik::core::ffi::CreateLibraryView(library))
@@ -129,32 +130,10 @@ namespace {
     plugin releases the host service. */
     mc_result trackResult(const std::shared_ptr<const musik::core::library::LibraryView>& instance,
         const std::shared_ptr<TrackListQueryBase>& query, mc_track_result** out) {
-        const auto tracks = query->GetResult();
-        if (!tracks) {
-            return MC_ERROR_IO;
-        }
-        auto data = std::make_shared<TrackResultData>();
-        data->library = instance;
-        data->ids = tracks->GetIds();
-        data->albumStarts.resize(data->ids.size());
-        if (const auto headers = query->GetHeaders()) {
-            for (const auto index : *headers) {
-                if (index >= data->ids.size()) {
-                    return MC_ERROR_IO;
-                }
-                data->albumStarts[index] = true;
-            }
-        }
-        if (const auto durations = query->GetDurations()) {
-            for (const auto& [index, duration] : *durations) {
-                if (index >= data->ids.size()) {
-                    return MC_ERROR_IO;
-                }
-                data->albumDurations.emplace(index, duration);
-            }
-        }
-        *out = new mc_track_result { std::move(data) };
-        return MC_OK;
+        std::unique_ptr<mc_track_result> result;
+        const auto status = musik::core::ffi::detail::MakeOrderedResult(*query, instance, result);
+        *out = result.release();
+        return status;
     }
 
     bool validSelections(const mc_library_category_selection* selections, size_t count) {
@@ -196,7 +175,7 @@ mc_result MC_CALL PluginLibraryService::SearchTracks(
         const std::string filter(search->filter.track_filter.data ? search->filter.track_filter.data : "",
             search->filter.track_filter.length);
         auto query = std::make_shared<SearchTrackListQuery>(
-            self.instance->NativeBackend(), match, filter, static_cast<TrackSortType>(search->order));
+            match, filter, static_cast<TrackSortType>(search->order));
         std::vector<CategorySelection> selections;
         std::map<std::string, std::set<int64_t>> seen;
         for (size_t i = 0; i < search->filter.selection_count; ++i) {
@@ -220,7 +199,7 @@ mc_result MC_CALL PluginLibraryService::SearchTracks(
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackResult(self.instance, query, result);
@@ -271,8 +250,8 @@ mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
             values.push_back(value.c_str());
         }
         auto query =
-            std::make_shared<ExternalIdListToTrackListQuery>(self.instance->NativeBackend(), values.data(), count);
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+            std::make_shared<ExternalIdListToTrackListQuery>(values.data(), count);
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackResult(self.instance, query, result);
@@ -292,18 +271,18 @@ mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, mc_strin
         const std::string term(filter.data ? filter.data : "", filter.length);
         std::shared_ptr<TrackListQueryBase> query;
         if (category == MC_LIBRARY_CATEGORY_PLAYLISTS && id > 0) {
-            query = std::make_shared<GetPlaylistQuery>(self.instance->NativeBackend(), id);
+            query = std::make_shared<GetPlaylistQuery>(id);
         }
         else if (!category.empty() && id > 0) {
-            query = std::make_shared<CategoryTrackListQuery>(self.instance->NativeBackend(), category, id, term);
+            query = std::make_shared<CategoryTrackListQuery>(category, id, term);
         }
         else {
-            query = std::make_shared<CategoryTrackListQuery>(self.instance->NativeBackend(), term);
+            query = std::make_shared<CategoryTrackListQuery>(term);
         }
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackResult(self.instance, query, result);
@@ -320,13 +299,12 @@ mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context,
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
-        auto query = std::make_shared<CategoryTrackListQuery>(self.instance->NativeBackend(),
-            copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length),
+        auto query = std::make_shared<CategoryTrackListQuery>(copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length),
             static_cast<TrackSortType>(order));
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackResult(self.instance, query, result);
@@ -342,7 +320,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
     }
     auto& self = *static_cast<PluginLibraryService*>(context);
     const auto origin = tracks->data->library;
-    if (origin != self.instance || !origin || !origin->NativeBackend()) {
+    if (origin != self.instance || !origin || !origin->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
     for (size_t i = 0; i < range->field_count; ++i) {
@@ -563,7 +541,7 @@ mc_result MC_CALL PluginLibraryService::RunQuery(
         std::shared_ptr<musik::core::db::ISerializableQuery> query;
         try {
             query = musik::core::library::QueryRegistry::CreateLocalQueryFor(
-                parsed["name"].get<std::string>(), input, self.instance->NativeBackend());
+                parsed["name"].get<std::string>(), input, self.instance->Service());
         }
         catch (const nlohmann::json::exception&) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -574,7 +552,7 @@ mc_result MC_CALL PluginLibraryService::RunQuery(
         if (!query) {
             return MC_ERROR_UNSUPPORTED;
         }
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         const auto output = query->SerializeResult();
@@ -602,7 +580,7 @@ mc_result MC_CALL PluginLibraryService::ListCategoriesHost(void* context, mc_str
                                                          : CategoryListQuery::MatchType::Substring;
         auto query = std::make_shared<CategoryListQuery>(
             match, std::string(field.data, field.length), std::string(filter.data ? filter.data : "", filter.length));
-        self.instance->NativeBackend()->EnqueueAndWait(query);
+        self.instance->Service()->EnqueueAndWait(query);
         if (query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
@@ -636,8 +614,8 @@ mc_result MC_CALL PluginLibraryService::DeletePlaylistHost(void* context, int64_
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
-        auto query = std::make_shared<DeletePlaylistQuery>(self.instance->NativeBackend(), playlistId);
-        self.instance->NativeBackend()->EnqueueAndWait(query);
+        auto query = std::make_shared<DeletePlaylistQuery>(self.instance->Service(), playlistId);
+        self.instance->Service()->EnqueueAndWait(query);
         return query->GetStatus() == IQuery::Finished ? MC_OK : MC_ERROR_IO;
     });
 }
@@ -650,7 +628,7 @@ mc_result MC_CALL PluginLibraryService::ListCategoryFields(
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query = std::make_shared<AllCategoriesQuery>();
-        self.instance->NativeBackend()->EnqueueAndWait(query);
+        self.instance->Service()->EnqueueAndWait(query);
         if (query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
@@ -691,7 +669,7 @@ mc_result MC_CALL PluginLibraryService::ListFilteredCategories(void* context, mc
         auto query = std::make_shared<CategoryListQuery>(match, std::string(field.data, field.length),
             copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length));
         query->SetTrackFilter(std::string(trackSearch.data ? trackSearch.data : "", trackSearch.length));
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         const auto values = query->GetResult();
@@ -730,7 +708,7 @@ mc_result MC_CALL PluginLibraryService::ListAlbumsHost(void* context, mc_string_
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query = std::make_shared<AlbumListQuery>(
             copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length));
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         const auto values = query->GetResult();
@@ -831,22 +809,22 @@ mc_result MC_CALL PluginLibraryService::SavePlaylistHost(
     *savedId = 0;
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
-        auto tracks = std::make_shared<TrackList>(self.instance->NativeBackend());
-        for (size_t i = 0; i < count; ++i) {
-            tracks->Add(trackIds[i]);
+        std::vector<int64_t> tracks;
+        if (count) {
+            tracks.assign(trackIds, trackIds + count);
         }
         const std::string title(name.data ? name.data : "", name.length);
-        auto query = playlistId ? SavePlaylistQuery::Replace(self.instance->NativeBackend(), playlistId, tracks)
-                                : SavePlaylistQuery::Save(self.instance->NativeBackend(), title, tracks);
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        auto query = playlistId ? SavePlaylistQuery::Replace(self.instance->Service(), playlistId, std::move(tracks))
+                                : SavePlaylistQuery::Save(self.instance->Service(), title, std::move(tracks));
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         if (query->ResultCode() != MC_OK) {
             return query->ResultCode();
         }
         if (playlistId && !title.empty()) {
-            query = SavePlaylistQuery::Rename(self.instance->NativeBackend(), playlistId, title);
-            if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+            query = SavePlaylistQuery::Rename(self.instance->Service(), playlistId, title);
+            if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
                 return MC_ERROR_IO;
             }
         }
@@ -865,8 +843,8 @@ mc_result MC_CALL PluginLibraryService::RenamePlaylistHost(void* context, int64_
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query =
-            SavePlaylistQuery::Rename(self.instance->NativeBackend(), playlistId, std::string(name.data, name.length));
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+            SavePlaylistQuery::Rename(self.instance->Service(), playlistId, std::string(name.data, name.length));
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return query->ResultCode();
@@ -880,12 +858,12 @@ mc_result MC_CALL PluginLibraryService::AppendPlaylistHost(
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
-        auto tracks = std::make_shared<TrackList>(self.instance->NativeBackend());
-        for (size_t i = 0; i < count; ++i) {
-            tracks->Add(trackIds[i]);
+        std::vector<int64_t> tracks;
+        if (count) {
+            tracks.assign(trackIds, trackIds + count);
         }
-        auto query = std::make_shared<AppendPlaylistQuery>(self.instance->NativeBackend(), playlistId, tracks, offset);
-        return self.instance->NativeBackend()->EnqueueAndWait(query) >= 0 && query->GetStatus() == IQuery::Finished
+        auto query = std::make_shared<AppendPlaylistQuery>(self.instance->Service(), playlistId, std::move(tracks), offset);
+        return self.instance->Service()->EnqueueAndWait(query) >= 0 && query->GetStatus() == IQuery::Finished
             ? MC_OK
             : MC_ERROR_IO;
     });
@@ -920,8 +898,8 @@ mc_result MC_CALL PluginLibraryService::RemovePlaylistEntries(
             ids.push_back(value.c_str());
         }
         auto query = std::make_shared<RemoveFromPlaylistQuery>(
-            self.instance->NativeBackend(), playlistId, ids.data(), positions.data(), count);
-        if (self.instance->NativeBackend()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+            self.instance->Service(), playlistId, ids.data(), positions.data(), count);
+        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         *removed = query->GetResult();
