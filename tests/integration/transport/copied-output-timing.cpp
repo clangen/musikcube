@@ -1,6 +1,6 @@
 #include <musikcore/context.hpp>
 #include <musikcore/audio/PlaybackWorkers.h>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include "../../support/CopiedOutput.h"
 #include "../../support/plugins/OutputContract.h"
 #include <algorithm>

@@ -52,10 +52,10 @@
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/plugin/analyzer.h>
-#include <musikcore/plugin/Plugins.h>
-#include <musikcore/plugin/MetadataWriter.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/MetadataWriter.h>
 #include <common/Contract.h>
-#include <musikcore/plugin/IndexerSource.h>
+#include <musikcore/api-impl/plugin/IndexerSource.h>
 #include <limits>
 #include <stdexcept>
 #include <musikcore/audio/Stream.h>

@@ -47,10 +47,10 @@ musikcube_restrict_exports(musikcore_byte_decoder mc_plugin_get_api)
 
 add_executable(musikcore_decoder_stream_test integration/plugins/decoder-stream.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/AudioScratchBuffers.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_decoder_stream_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(musikcore_decoder_stream_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_decoder_stream_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -70,9 +70,9 @@ set_tests_properties(musikcore.integration.plugins.decoder_stream PROPERTIES LAB
 
 # compile the same private registry/error implementation without exporting its C++ types.
 add_executable(musikcore_plugin_registry_test integration/plugins/plugin-registry.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_plugin_registry_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(musikcore_plugin_registry_test PRIVATE cxx_std_20)
@@ -99,9 +99,9 @@ foreach(mode IN ITEMS plugin-stop plugin-initialize plugin-identify plugin-shutd
 endforeach()
 
 add_executable(musikcore_plugin_discovery_test integration/plugins/plugin-discovery.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_plugin_discovery_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(musikcore_plugin_discovery_test PRIVATE cxx_std_20)
@@ -132,8 +132,8 @@ add_test(NAME musikcore.unit.plugins.local_file_source COMMAND musikcore_local_f
 set_tests_properties(musikcore.unit.plugins.local_file_source PROPERTIES LABELS "unit;musikcore;plugins;audio;contract")
 
 add_executable(musikcore_audio_buffers_test unit/musikcore/audio-buffers.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/AudioScratchBuffers.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_audio_buffers_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(musikcore_audio_buffers_test PRIVATE cxx_std_20)
@@ -160,9 +160,9 @@ set_tests_properties(musikcore.unit.plugins.contract_headers PROPERTIES
 # this helper also keeps API-only builds independent of the application targets.
 function(musikcore_add_null_output_contract_test)
   add_executable(musikcore_null_output_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/null-output.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
   target_include_directories(musikcore_null_output_test PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
   target_compile_features(musikcore_null_output_test PRIVATE cxx_std_20)
@@ -280,9 +280,9 @@ add_executable(musikcore_output_host_test integration/plugins/output-host.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/audio/Output.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/audio/AudiblePlaybackPosition.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/audio/VisualizationAudioQueue.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_output_host_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_output_host_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_output_host_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -324,9 +324,9 @@ set_target_properties(musikcore_byte_encoder PROPERTIES C_STANDARD 11 C_STANDARD
 musikcube_restrict_exports(musikcore_byte_encoder mc_plugin_get_api)
 
 add_executable(musikcore_encoder_test integration/plugins/encoder.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_encoder_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(musikcore_encoder_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_encoder_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -341,8 +341,8 @@ set_tests_properties(musikcore.integration.plugins.encoder PROPERTIES
 
 # metadata callbacks cross the C boundary, including on allocation failure.
 add_executable(musikcore_metadata_writer_test unit/musikcore/metadata-writer.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/plugin/MetadataWriter.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/MetadataWriter.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_metadata_writer_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_features(musikcore_metadata_writer_test PRIVATE cxx_std_20)

@@ -6,6 +6,8 @@ endif()
 foreach(path IN ITEMS
     "${SOURCE}/src/musikcore/plugin/PluginFactory.h"
     "${SOURCE}/src/musikcore/plugin/PluginFactory.cpp"
+    "${SOURCE}/src/musikcore/api-impl/plugin/PluginFactory.h"
+    "${SOURCE}/src/musikcore/api-impl/plugin/PluginFactory.cpp"
     "${SOURCE}/src/musikcore/audio/IStream.h"
     "${SOURCE}/src/common/LegacyConstants.h")
   if(EXISTS "${path}")

@@ -1,6 +1,6 @@
 #include <common/FilesystemPath.h>
 #include "../../support/plugins/PluginCandidates.h"
-#include <musikcore/ffi/plugin_abi/PluginRegistry.h>
+#include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <musikcore/plugin/settings.h>
 
 #include <asio/ip/tcp.hpp>

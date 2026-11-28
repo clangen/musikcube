@@ -1,8 +1,8 @@
 #include "PlaybackService.h"
 
-#include <musikcore/ffi/common/error.h>
-#include <musikcore/ffi/consumer/library-view.h>
-#include <musikcore/ffi/consumer/playback-storage.h>
+#include <musikcore/api-impl/common/error.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
+#include <musikcore/api-impl/sdk/playback-storage.h>
 #include <common/runtime/Message.h>
 #include <musikcore/support/Playback.h>
 

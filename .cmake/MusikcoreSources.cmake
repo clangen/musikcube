@@ -13,7 +13,7 @@ set(musikcore_sources
   src/musikcore/audio/PlaybackWorkers.cpp
   src/musikcore/audio/PlaybackService.cpp
   src/musikcore/runtime/ManagedRuntime.cpp
-  src/musikcore/ffi/consumer/online.cpp
+  src/musikcore/api-impl/sdk/online.cpp
   src/musikcore/audio/PlaybackHandle.cpp
   src/musikcore/audio/UriPlayer.cpp
   src/musikcore/audio/Player.cpp
@@ -32,7 +32,7 @@ set(musikcore_sources
   src/musikcore/library/Indexer.cpp
   src/musikcore/library/LibraryBackends.cpp
   src/musikcore/library/LocalLibraryBackend.cpp
-  src/musikcore/plugin/PluginLibraryService.cpp
+  src/musikcore/api-impl/plugin/PluginLibraryService.cpp
   src/musikcore/library/QueryRegistry.cpp
   src/musikcore/library/RemoteLibraryBackend.cpp
   src/musikcore/library/query/AllCategoriesQuery.cpp
@@ -67,13 +67,13 @@ set(musikcore_sources
   src/musikcore/library/track/TrackList.cpp
   src/musikcore/net/RawWebSocketClient.cpp
   src/musikcore/net/WebSocketClient.cpp
-  src/musikcore/plugin/PluginCatalog.cpp
-  src/musikcore/plugin/PluginMediaService.cpp
-  src/musikcore/plugin/PlaybackRemotes.cpp
-  src/musikcore/plugin/MetadataWriter.cpp
-  src/musikcore/plugin/TagReader.cpp
-  src/musikcore/plugin/IndexerSource.cpp
-  src/musikcore/plugin/Plugins.cpp
+  src/musikcore/api-impl/plugin/PluginCatalog.cpp
+  src/musikcore/api-impl/plugin/PluginMediaService.cpp
+  src/musikcore/api-impl/plugin/PlaybackRemotes.cpp
+  src/musikcore/api-impl/plugin/MetadataWriter.cpp
+  src/musikcore/api-impl/plugin/TagReader.cpp
+  src/musikcore/api-impl/plugin/IndexerSource.cpp
+  src/musikcore/api-impl/plugin/Plugins.cpp
   src/common/runtime/Message.cpp
   src/common/runtime/MessageQueue.cpp
   src/musikcore/support/Auddio.cpp

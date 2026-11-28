@@ -5,7 +5,7 @@
 #include <musikcore/library/LibraryBackends.h>
 #include <musikcore/library.hpp>
 #include <musikcore/playback.hpp>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <common/runtime/MessageQueue.h>
 
 /* Neither copyable nor movable. Owns production services in application order.

@@ -37,7 +37,7 @@
 #include <musikcore/config.h>
 #include <common/DeleteDefaults.h>
 #include <musikcore/plugin/dsp.h>
-#include <musikcore/ffi/plugin_abi/PluginRegistry.h>
+#include <musikcore/api-impl/plugin/PluginRegistry.h>
 
 #include <memory>
 #include <vector>

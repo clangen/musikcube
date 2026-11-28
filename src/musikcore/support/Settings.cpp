@@ -37,8 +37,8 @@
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/support/SettingKeys.h>
-#include <musikcore/ffi/consumer/settings-shape.h>
-#include <musikcore/ffi/common/error.h>
+#include <musikcore/api-impl/sdk/settings-shape.h>
+#include <musikcore/api-impl/common/error.h>
 #include <musikcore/debug.h>
 #include <unordered_map>
 

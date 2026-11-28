@@ -1,7 +1,7 @@
 #include <common/FilesystemPath.h>
 #include "../../support/FatalScope.h"
-#include <musikcore/ffi/plugin_abi/PluginRegistry.h>
-#include <musikcore/ffi/plugin_abi/Plugin.h>
+#include <musikcore/api-impl/plugin/PluginRegistry.h>
+#include <musikcore/api-impl/plugin/Plugin.h>
 #include "../../support/plugins/probe.h"
 #include "../../support/plugins/PluginCandidates.h"
 

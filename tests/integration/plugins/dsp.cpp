@@ -8,7 +8,7 @@
 #include <common/FilesystemPath.h>
 #include <fstream>
 #include <filesystem>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/musikcore.hpp>
 
 #include <algorithm>

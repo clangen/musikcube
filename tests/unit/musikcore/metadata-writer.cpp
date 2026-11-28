@@ -1,4 +1,4 @@
-#include <musikcore/plugin/MetadataWriter.h>
+#include <musikcore/api-impl/plugin/MetadataWriter.h>
 #include <musikcore/library/track/Track.h>
 
 #include <cstdio>

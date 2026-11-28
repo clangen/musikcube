@@ -6,7 +6,7 @@ const { resolve, join } = require('path');
 const root = resolve(__dirname, '../..');
 const headers = ['abi.h', 'context.h', 'equalizer.h', 'indexer.h', 'library.h', 'media.h', 'output.h', 'playback.h', 'player.h',
   'visualizer.h', 'settings.h', 'plugins.h', 'paths.h', 'locale.h', 'log.h', 'online.h', 'subscriptions.h', 'musikcore.h'];
-const exportedSymbols = readFileSync(join(root, 'src/musikcore/ffi/exports.txt'), 'utf8').trim().split(/\s+/).sort();
+const exportedSymbols = readFileSync(join(root, 'src/musikcore/api-impl/exports.txt'), 'utf8').trim().split(/\s+/).sort();
 const declared = [];
 const inventory = [];
 
@@ -30,7 +30,7 @@ for (const header of headers) {
 }
 
 if (JSON.stringify(declared.sort()) !== JSON.stringify(exportedSymbols)) {
-  throw new Error('Public function declarations differ from ffi/exports.txt');
+  throw new Error('Public function declarations differ from api-impl/exports.txt');
 }
 
 if (process.argv.includes('--check')) {

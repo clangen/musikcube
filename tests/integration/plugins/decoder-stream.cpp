@@ -1,7 +1,7 @@
 #include <common/FilesystemPath.h>
 #include "../../support/plugins/PluginCandidates.h"
-#include <musikcore/ffi/plugin_abi/AudioScratchBuffers.h>
-#include <musikcore/ffi/plugin_abi/PluginRegistry.h>
+#include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
+#include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <musikcore/io/LocalFileSource.h>
 
 #include <array>

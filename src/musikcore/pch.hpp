@@ -79,7 +79,7 @@
 #include <musikcore/library/LibraryBackends.h>
 #include <musikcore/library/LocalLibraryBackend.h>
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/plugin/PluginLibraryService.h>
+#include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
 #include <musikcore/library/query/AppendPlaylistQuery.h>
@@ -111,7 +111,7 @@
 #include <musikcore/library/track/TrackList.h>
 #include <musikcore/net/RawWebSocketClient.h>
 #include <musikcore/net/WebSocketClient.h>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <common/runtime/IMessage.h>
 #include <common/runtime/IMessageQueue.h>
 #include <common/runtime/IMessageTarget.h>

@@ -5,8 +5,8 @@
 **/CMakeCache.txt
 **/CMakeFiles
 **/CTestTestfile.cmake
-/src/musikcore/ffi/exports.list
-/src/musikcore/ffi/exports.map
+/src/musikcore/api-impl/exports.list
+/src/musikcore/api-impl/exports.map
 /DartConfiguration.tcl
 /Testing/
 **/Makefile

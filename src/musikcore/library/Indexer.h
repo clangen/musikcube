@@ -35,8 +35,8 @@
 #pragma once
 
 #include <musikcore/db/Connection.h>
-#include <musikcore/plugin/TagReader.h>
-#include <musikcore/plugin/IndexerSource.h>
+#include <musikcore/api-impl/plugin/TagReader.h>
+#include <musikcore/api-impl/plugin/IndexerSource.h>
 
 #include <musikcore/subscriptions.hpp>
 #include <cstdint>

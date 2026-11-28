@@ -35,8 +35,8 @@
 #include "pch.hpp"
 #include "Visualizer.h"
 
-#include <musikcore/ffi/common/error.h>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/common/error.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/visualizer.h>
 #include <musikcore/log.h>

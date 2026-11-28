@@ -1,5 +1,5 @@
-#include <musikcore/ffi/consumer/player-handle.h>
-#include <musikcore/ffi/common/error.h>
+#include <musikcore/api-impl/sdk/player-handle.h>
+#include <musikcore/api-impl/common/error.h>
 #include <musikcore/audio/Outputs.h>
 #include <musikcore/audio/PlaybackWorkers.h>
 #include <common/runtime/MessageQueue.h>

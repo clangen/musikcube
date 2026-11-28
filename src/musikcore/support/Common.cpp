@@ -37,7 +37,7 @@
 #include <musikcore/support/Common.h>
 #include <musikcore/config.h>
 #include <musikcore/paths.h>
-#include <musikcore/ffi/common/error.h>
+#include <musikcore/api-impl/common/error.h>
 
 #include <cstdlib>
 #include <iostream>

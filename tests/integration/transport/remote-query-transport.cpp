@@ -12,10 +12,10 @@
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/DeletePlaylistQuery.h>
 #include <musikcore/library/LibraryBackends.h>
-#include <musikcore/plugin/PluginLibraryService.h>
+#include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/WebSocketClient.h>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/plugin/services.h>
 #include "CoreRuntime.h"
 #include "ApiHost.h"

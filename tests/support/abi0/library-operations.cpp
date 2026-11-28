@@ -1,8 +1,8 @@
 /* the ABI test runtime opens standalone catalogs. operations that require a
 managed library return the same unsupported result as a standalone catalog in production. */
-#include <musikcore/ffi/consumer/library-operations.h>
-#include <musikcore/ffi/consumer/library-track-reads.h>
-#include <musikcore/ffi/consumer/managed-query-submit.h>
+#include <musikcore/api-impl/sdk/library-operations.h>
+#include <musikcore/api-impl/sdk/library-track-reads.h>
+#include <musikcore/api-impl/sdk/managed-query-submit.h>
 
 namespace musik { namespace core { namespace library {
     bool LibraryView::Matches(const LibraryBackend*) const {
@@ -99,7 +99,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
 
     mc_result ScheduleManagedQuery(const library::LibraryView&, mc_context*, std::shared_ptr<library::query::QueryBase>,
         std::function<mc_result()>, RequestCompletion, void*, mc_request_id*, RequestEffect,
-        std::shared_ptr<LibraryScopeState>, const void*)
+        std::shared_ptr<musik::core::library::LibraryScopeState>, const void*)
     {
         return MC_ERROR_UNSUPPORTED;
     }

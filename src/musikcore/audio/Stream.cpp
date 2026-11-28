@@ -37,8 +37,8 @@
 #include "Stream.h"
 #include <musikcore/audio/PlaybackMath.h>
 #include "Dsp.h"
-#include <musikcore/plugin/Plugins.h>
-#include <musikcore/ffi/plugin_abi/AudioScratchBuffers.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
 #include <climits>
 #include <musikcore/debug.h>
 

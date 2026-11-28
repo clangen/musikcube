@@ -13,16 +13,16 @@ add_test(NAME musikcore.unit.common.fixed_ring_queue COMMAND musikcore_fixed_rin
 set_tests_properties(musikcore.unit.common.fixed_ring_queue PROPERTIES LABELS "unit;musikcore;common;contract")
 
 add_executable(musikcore_abi_header_test
-  unit/musikcore/ffi/header.c
-  unit/musikcore/ffi/header.cpp
-  unit/musikcore/ffi/error.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/version.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/string.cpp"
+  unit/musikcore/api-impl/sdk/header.c
+  unit/musikcore/api-impl/sdk/header.cpp
+  unit/musikcore/api-impl/sdk/error.cpp
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/string.cpp"
 )
 target_include_directories(musikcore_abi_header_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common"
 )
 set_target_properties(musikcore_abi_header_test PROPERTIES
   C_STANDARD 11
@@ -54,13 +54,13 @@ if(UNIX)
     "-DNM=${CMAKE_NM}"
     "-DAPPLE=${APPLE}"
     "-DLIBRARY=$<TARGET_FILE:musikcore_abi0>"
-    "-DALLOWLIST=${PROJECT_SOURCE_DIR}/src/musikcore/ffi/exports.txt"
+    "-DALLOWLIST=${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/exports.txt"
     -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-exports.cmake")
   set_tests_properties(musikcore.abi.exports PROPERTIES LABELS "integration;musikcore;abi;contract")
 elseif(MSVC)
   add_test(NAME musikcore.abi.exports COMMAND "${CMAKE_COMMAND}"
     "-DLINKER=${CMAKE_LINKER}" "-DLIBRARY=$<TARGET_FILE:musikcore_abi0>"
-    "-DALLOWLIST=${PROJECT_SOURCE_DIR}/src/musikcore/ffi/exports.txt"
+    "-DALLOWLIST=${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/exports.txt"
     -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-windows-core-dll.cmake")
   set_tests_properties(musikcore.abi.exports PROPERTIES LABELS "integration;musikcore;abi;contract")
 endif()
@@ -68,16 +68,16 @@ endif()
 add_executable(musikcore_abi_dispatch_test
   integration/api/dispatch.cpp
   integration/api/context-allocation.cpp
-  unit/musikcore/ffi/library-view.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer/context.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer/audio-abi-only.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp"
+  unit/musikcore/api-impl/sdk/library-handles.cpp
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/context.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/audio-abi-only.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp"
 )
 target_include_directories(musikcore_abi_dispatch_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include"
   "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk"
 )
 target_link_libraries(musikcore_abi_dispatch_test PRIVATE Threads::Threads)
 if(MSVC)

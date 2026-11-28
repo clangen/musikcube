@@ -15,6 +15,10 @@ An opaque `mc_library` retains a concrete `LibraryView`. A view identifies the
 catalog and owns its source selection. Results retain their originating view.
 A managed remote view records its connection generation when opened.
 
+The native view and scope state live under `library/`. The C handles, scope
+notifications, and request completion adapters live under `api-impl/sdk/`. Host-side
+plugin services live under `api-impl/plugin/` and can use the same native view.
+
 Each library operation constructs its typed query and converts the result.
 Managed submission queues it locally or sends it on the captured remote
 connection. Standalone catalogs execute their supported reads against SQLite.

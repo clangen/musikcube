@@ -677,10 +677,10 @@ add_dependencies(musikcore_runtime_hardening_test musikcore_legacy_entry_fixture
 if(TARGET taglibreader OR TARGET ffmpegdecoder OR TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
   add_executable(musikcore_codec_providers_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/codec-providers.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/AudioScratchBuffers.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/PluginRegistry.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/plugin_abi/Plugin.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp")
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
   target_include_directories(musikcore_codec_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
   target_compile_features(musikcore_codec_providers_test PRIVATE cxx_std_20)
   target_link_libraries(musikcore_codec_providers_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

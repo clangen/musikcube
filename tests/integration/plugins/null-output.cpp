@@ -1,6 +1,6 @@
 #include <common/FilesystemPath.h>
 #include "../../support/FatalScope.h"
-#include <musikcore/ffi/plugin_abi/PluginRegistry.h>
+#include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <type_traits>
 #include "../../support/plugins/PluginCandidates.h"
 #include "../../support/plugins/OutputContract.h"
