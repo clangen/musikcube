@@ -131,9 +131,10 @@ include/musikcore/plugin.hpp
 - `plugin.h` contains host and provider function tables.
 - The C++ headers are optional, header-only ownership and type-safety wrappers.
 
-Private implementation lives under `src/musikcore/ffi`, divided into `common`,
-`consumer`, `provider`, and `cpp`. This hierarchy is intentionally not mirrored
-in the installed headers.
+The public headers live under `include/musikcore/`. The implementation of the
+application SDK lives in `src/musikcore/api-impl/sdk/`. The host loads plugins and
+implements their services in `src/musikcore/api-impl/plugin/`. Both call the native
+subsystems for catalog, playback, and indexing behavior.
 
 ## Shared ABI foundation
 

@@ -135,9 +135,10 @@ The public API favors commands, immutable snapshots, async requests with per-req
 and a queue for unsolicited notifications. The SDK favors explicitly versioned function tables because the
 host must invoke providers directly, including in audio paths.
 
-Their private implementation is grouped under `src/musikcore/ffi`, with
-`common`, `consumer`, and `provider` subdirectories. Installed headers
-remain flat under `include/musikcore`.
+The public headers live under `include/musikcore/`. The implementation of the
+application SDK lives in `src/musikcore/api-impl/sdk/`. The host loads plugins and
+implements their services in `src/musikcore/api-impl/plugin/`. Both call the native
+subsystems for catalog, playback, and indexing behavior.
 
 ### Ownership never depends on a shared allocator
 

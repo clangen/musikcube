@@ -35,7 +35,7 @@
 #include "pch.hpp"
 
 #include "Dsp.h"
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/audio/Buffer.h>
 #include <common/Contract.h>
 

@@ -30,7 +30,7 @@ include(.cmake/RestrictExports.cmake)
 include(.cmake/AddPlugin.cmake)
 
 find_package(Threads REQUIRED)
-include(.cmake/MusikcoreConsumerApi.cmake)
+include(.cmake/MusikcoreApiImpl.cmake)
 include(.cmake/VerifyCoreBoundary.cmake)
 include(CTest)
 option(MUSIKCORE_ABI_ONLY "Build the standalone experimental C API and its contract tests" OFF)

@@ -1,16 +1,16 @@
-#include <musikcore/ffi/consumer/library-view.h>
-#include <musikcore/ffi/consumer/request.h>
-#include <musikcore/ffi/consumer/player-handle.h>
-#include <musikcore/ffi/consumer/media-session.h>
-#include <musikcore/ffi/common/error.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
+#include <musikcore/api-impl/sdk/request.h>
+#include <musikcore/api-impl/sdk/player-handle.h>
+#include <musikcore/api-impl/sdk/media-session.h>
+#include <musikcore/api-impl/common/error.h>
 
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
 #include <musikcore/library/LibraryBackends.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/RemoteLibraryBackend.h>
-#include <musikcore/plugin/Plugins.h>
-#include <musikcore/plugin/PlaybackRemotes.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PlaybackRemotes.h>
 #include <common/runtime/MessageQueue.h>
 #include <common/runtime/Message.h>
 #include <musikcore/debug.h>

@@ -5,7 +5,7 @@
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/audio/Visualizer.h>
 #include <musikcore/plugin/media.h>
-#include <musikcore/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/support/Settings.h>
 
 #include <algorithm>

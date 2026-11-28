@@ -119,7 +119,7 @@ target_compile_definitions(pdcurses_console PRIVATE PDCURSES_WINCON)
 
 add_library(musikcore_objects OBJECT ${musikcore_sources})
 target_compile_features(musikcore_objects PRIVATE cxx_std_20)
-musikcore_add_consumer_api(musikcore_objects "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer/remote-session.cpp")
+musikcore_add_api_impl(musikcore_objects "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/remote-session.cpp")
 target_include_directories(musikcore_objects PRIVATE src/musikcore)
 target_link_libraries(musikcore_objects PRIVATE musikcube_windows)
 target_compile_definitions(musikcore_objects PRIVATE _CRT_SECURE_NO_DEPRECATE)
@@ -377,7 +377,7 @@ if(BUILD_TESTING)
     "-DGUI=$<TARGET_FILE:musikcube>" "-DCONSOLE=$<TARGET_FILE:musikcube-cmd>"
     "-DEXPECT_SYSTEM_TLS=${MUSIKCORE_USE_ASIO_WINTLS}"
     "-DEXPECT_SYSTEM_HTTP=${MUSIKCORE_USE_WINDOWS_HTTP_CLIENT}"
-    "-DALLOWLIST=${PROJECT_SOURCE_DIR}/src/musikcore/ffi/exports.txt"
+    "-DALLOWLIST=${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/exports.txt"
     -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-windows-core-dll.cmake")
   set_tests_properties(musikcube.integration.windows_core_dll PROPERTIES
     LABELS "integration;musikcube;abi;contract")

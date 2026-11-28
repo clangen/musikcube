@@ -34,8 +34,8 @@
 
 #include <pch.hpp>
 #include <musikcore/log.h>
-#include <musikcore/ffi/common/error.h>
-#include <musikcore/ffi/common/primitives.h>
+#include <musikcore/api-impl/common/error.h>
+#include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/debug.h>
 #include <musikcore/support/Common.h>
 #include <functional>

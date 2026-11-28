@@ -132,7 +132,7 @@ recorded before the experimental shared façade is introduced.
   and `.cmake/BuildWindows.cmake` use `musikcore_sources` from
   `.cmake/MusikcoreSources.cmake`. Native Windows revalidation is separate.
 - [x] **BLD-002** Remove the retired C boundary and keep consumer ABI sources
-  separate through `.cmake/MusikcoreConsumerApi.cmake`. Source-manifest
+  separate through `.cmake/MusikcoreApiImpl.cmake`. Source-manifest
   consolidation across production platforms remains BLD-001.
 - [x] **BLD-003** Introduce the private PIC `musikcore_objects` target on Unix;
   production shared core and test-only `musikcore_internal` reuse its objects.

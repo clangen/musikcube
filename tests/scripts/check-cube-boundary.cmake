@@ -12,7 +12,7 @@ if(NOT status STREQUAL "0")
   message(FATAL_ERROR "Cannot inspect imports from ${APP}: ${status}\n${error}")
 endif()
 
-file(STRINGS "${SOURCE}/src/musikcore/ffi/exports.txt" exports)
+file(STRINGS "${SOURCE}/src/musikcore/api-impl/exports.txt" exports)
 string(REGEX MATCHALL "[^\r\n]+" lines "${listing}")
 set(usesContext OFF)
 foreach(line IN LISTS lines)

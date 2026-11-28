@@ -34,9 +34,9 @@
 
 #include "pch.hpp"
 #include "Outputs.h"
-#include "../ffi/common/error.h"
-#include "../ffi/common/primitives.h"
-#include <musikcore/plugin/Plugins.h>
+#include "../api-impl/common/error.h"
+#include "../api-impl/common/primitives.h"
+#include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <algorithm>

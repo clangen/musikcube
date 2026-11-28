@@ -32,7 +32,7 @@ add_library(musikcore_abi0 SHARED
   "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/util/CategoryQueryUtil.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/util/CategorySerialization.cpp"
 )
-musikcore_add_consumer_api(musikcore_abi0 "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer/remote-session-abi-only.cpp")
+musikcore_add_api_impl(musikcore_abi0 "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/remote-session-abi-only.cpp")
 target_include_directories(musikcore_abi0 PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcore" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_definitions(musikcore_abi0 PRIVATE ASIO_STANDALONE _WEBSOCKETPP_CPP11_TYPE_TRAITS_ _WEBSOCKETPP_CPP11_RANDOM_DEVICE_)
 target_include_directories(musikcore_abi0 BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES} "${PROJECT_SOURCE_DIR}/src/3rdparty/asio/asio/include")
@@ -60,7 +60,7 @@ set_target_properties(musikcore_abi0 PROPERTIES
   WINDOWS_EXPORT_ALL_SYMBOLS OFF
 )
 
-set(allowlist "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/exports.txt")
+set(allowlist "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/exports.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${allowlist}")
 file(STRINGS "${allowlist}" exports)
 musikcube_restrict_exports(musikcore_abi0 ${exports})

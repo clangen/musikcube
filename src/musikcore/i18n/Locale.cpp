@@ -41,8 +41,8 @@
 #include <filesystem>
 
 #include <musikcore/locale.h>
-#include <musikcore/ffi/common/error.h>
-#include <musikcore/ffi/common/primitives.h>
+#include <musikcore/api-impl/common/error.h>
+#include <musikcore/api-impl/common/primitives.h>
 
 #include "Locale.h"
 

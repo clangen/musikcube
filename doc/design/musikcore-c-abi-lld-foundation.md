@@ -13,7 +13,7 @@ platform validation, and follow-up work remain tracked in the other LLDs.
   `.cmake/MusikcoreSources.cmake`.
 - The retired legacy C boundary (`c_context.cpp`, `c_interface_wrappers.cpp`,
   and `musikcore_c.h`) has been removed. The new consumer boundary lives in
-  `src/musikcore/ffi/consumer`.
+  `src/musikcore/api-impl/sdk`.
 - Plugins use the C provider entry point; the former C++ plugin entry points have been removed.
 - CTest now runs header, lifecycle, dispatch, query, wrapper, backend-switch,
   export, and production/remote integration tests.
@@ -40,36 +40,25 @@ include/
         plugin.hpp              optional C++ provider wrapper
 
 src/musikcore/
-    ffi/
-        common/
-            export.h            private export implementation helpers
-            version.cpp
-            error.cpp
-            string.cpp
-            handle.cpp          only if generic handle support is needed
-        consumer/
+    api-impl/
+        exports.txt             public symbols
+        common/                 errors, strings, subscriptions, version
+        sdk/
             context.cpp
-            event.cpp
-            request.cpp
             library.cpp
-            track_page.cpp
-            track_list.cpp
+            library-handles.h   private C handle definitions
             playback.cpp
-            indexer.cpp
-            settings.cpp
-            audio.cpp
-        plugin_abi/
+            player.cpp
+            media.cpp
+        plugin/
             PluginRegistry.h/.cpp
-            Plugin.h/.cpp       per-library state and lifetime
-            stream.cpp          C contracts and engine-owned implementation wrappers
-            decoder.cpp
-            encoder.cpp
-            output.cpp
-            dsp.cpp
-            metadata.cpp
-            indexer.cpp
-            visualizer.cpp
-            services.cpp
+            Plugin.h/.cpp       loading and lifetime
+            PluginLibraryService.h/.cpp
+            PluginMediaService.h/.cpp
+    library/
+        LibraryView.h/.cpp      catalog identity and source selection
+        LibraryScopeState.h
+        query/                  native reads and mutations
 
 tests/
     scripts/                    orchestration and fixture generation
@@ -92,10 +81,10 @@ The exact file count may be reduced during implementation. The important
 separation is:
 
 - Installed C headers do not include private headers.
-- `ffi/common` owns behavior shared by both directions of the C boundary.
-- `ffi/consumer` contains the application-facing façade, exception boundaries,
+- `api-impl/common` owns behavior shared by both directions of the C boundary.
+- `api-impl/sdk` contains the application-facing façade, exception boundaries,
   and validation.
-- `ffi/plugin_abi` contains loading, registry ownership, typed C family support,
+- `api-impl/plugin` contains loading, registry ownership, typed C family support,
   and engine-owned wrappers; no wrapper implements the former C++ SDK.
 - Public C++ convenience wrappers are header-only and use public C declarations.
 - Library/playback attachment adapters have been removed from Cube. Test-only
@@ -121,7 +110,7 @@ runtime placement; retain the recorded revision/scope of that evidence.
 
 `musikcore_abi0` is a reduced standalone contract-test runtime, not a second
 production engine or the target used by Cube. It shares consumer ABI sources
-through `.cmake/MusikcoreConsumerApi.cmake`, supplies SQLite reads, and rejects
+through `.cmake/MusikcoreApiImpl.cmake`, supplies SQLite reads, and rejects
 unsupported production-service operations. `musikcore_cpp_abi0` is its public
 header-only C++ interface target. Its runtime files remain under `bin/abi0`.
 
@@ -411,7 +400,7 @@ Public C declarations live in independently compilable subsystem headers under
 `include/musikcore`; `musikcore.h` is the application umbrella. They
 contain parameter-level nullability, units, defaults, ownership, and lifetimes.
 The `musikcore.abi.inventory` test compares declarations with
-`src/musikcore/ffi/exports.txt`; `exports` checks the actual binary. Generate a
+`src/musikcore/api-impl/exports.txt`; `exports` checks the actual binary. Generate a
 current declaration inventory with `node tests/scripts/audit-core-api.js` rather
 than maintaining a second symbol list or per-export prose table.
 

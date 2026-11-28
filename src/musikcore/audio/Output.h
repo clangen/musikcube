@@ -1,7 +1,7 @@
 #pragma once
 
 #include <common/DeleteDefaults.h>
-#include <musikcore/ffi/plugin_abi/PluginRegistry.h>
+#include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <musikcore/audio/Buffer.h>
 #include <musikcore/audio/AudiblePlaybackPosition.h>
 #include <musikcore/audio/VisualizationAudioQueue.h>

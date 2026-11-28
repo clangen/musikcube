@@ -38,7 +38,7 @@
 
 #include <musikcore/playback.h>
 #include <musikcore/debug.h>
-#include <musikcore/ffi/common/error.h>
+#include <musikcore/api-impl/common/error.h>
 #include <musikcore/audio/MasterTransport.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/track/Track.h>

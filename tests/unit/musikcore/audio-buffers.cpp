@@ -1,4 +1,4 @@
-#include <musikcore/ffi/plugin_abi/AudioScratchBuffers.h>
+#include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
 
 #include <cstdio>
 #include <cstdlib>
