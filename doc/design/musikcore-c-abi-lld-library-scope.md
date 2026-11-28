@@ -147,7 +147,7 @@ The operation classifications below apply to both local and remote backends.
 
 | Public operation family | Scope behavior | Existing typed path |
 | --- | --- | --- |
-| Track search | filtered | `TrackSearchQuery`, local `TrackReadBackend`, remote `SearchTrackListQuery` |
+| Track search | filtered | `TrackSearchQuery`, local `SqliteTrackReader`, remote `SearchTrackListQuery` |
 | Category and directory track results | filtered | `LibraryQueries::OpenSelection()` |
 | Category values | filtered before grouping | `FilterCategoriesByName()` / `GetRelatedCategories()` |
 | Albums | filtered before grouping | `LibraryQueries::ListAlbums()` |
