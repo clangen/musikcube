@@ -1231,6 +1231,31 @@ namespace {
         Server server(false, musik::core::library::DefaultLocalBackend());
         mc_remote_state connectionState = MC_REMOTE_DISCONNECTED;
         Context context(TestHostOptions(host));
+        /* a standalone catalog in a running engine must never submit work to the active backend. */
+        {
+            const Library catalog(musik::core::sdk::fs::pathToUtf8(
+                musik::core::sdk::fs::pathFromUtf8(database).parent_path()));
+            const int64_t trackId = 1;
+            mc_request_id read = 1;
+            mc_request_id write = 1;
+            bool called = false;
+            const auto readStatus = mc_library_open_playlist_async(context.Get(), catalog.Get(), 1,
+                [](mc_result, mc_track_result* result, const mc_error*, void* data) {
+                    *static_cast<bool*>(data) = true;
+                    mc_track_result_destroy(&result);
+                },
+                &called, &read);
+            const auto writeStatus = mc_library_save_playlist_async(context.Get(), catalog.Get(), 1, {}, &trackId, 1,
+                [](mc_result, int64_t, const mc_error*, void* data) {
+                    *static_cast<bool*>(data) = true;
+                },
+                &called, &write);
+            if (readStatus != MC_ERROR_UNSUPPORTED || writeStatus != MC_ERROR_UNSUPPORTED || read || write ||
+                context.Dispatch() != MC_OK || called)
+            {
+                return failure(__LINE__);
+            }
+        }
         mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
         constexpr std::string_view loopback = "127.0.0.1";
         options.host = { loopback.data(), loopback.size() };

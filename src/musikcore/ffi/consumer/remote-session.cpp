@@ -3,7 +3,7 @@
 #include "../common/error.h"
 #include "../common/primitives.h"
 
-#include "library-query-backends.h"
+#include "library-view.h"
 #include "request.h"
 
 #include <musikcore/library/RemoteLibraryBackend.h>

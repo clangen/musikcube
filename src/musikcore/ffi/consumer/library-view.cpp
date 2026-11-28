@@ -1,6 +1,5 @@
-#include "library-query-backends.h"
-#include "library-query-executors.h"
-#include "library-instance.h"
+#include "library-track-reads.h"
+#include "library-view.h"
 #include "request.h"
 #include "../common/error.h"
 #include <musikcore/library/LocalLibraryBackend.h>
@@ -8,12 +7,39 @@
 
 using musik::core::LibraryBackend;
 
-std::shared_ptr<const musik::core::library::Library> musik::core::ffi::CreateLibrary(const LibraryBackend::Shared& selected) {
+namespace musik { namespace core { namespace library {
+    LibraryView::LibraryView(const std::shared_ptr<LocalLibraryBackend>& local)
+    : locator(local->GetLibraryDirectory())
+    , kind(MC_LIBRARY_LOCAL)
+    , backend(local)
+    , reader(ffi::detail::OpenOrderedTrackReader(local)) {}
+
+    LibraryView::LibraryView(const std::shared_ptr<RemoteLibraryBackend>& remote, uint64_t generation)
+    : kind(MC_LIBRARY_REMOTE)
+    , backend(remote)
+    , generation(generation) {}
+
+    bool LibraryView::Matches(const LibraryBackend* selected) const {
+        if (!selected || selected != this->backend.get()) {
+            return false;
+        }
+        return this->kind == MC_LIBRARY_LOCAL ||
+            std::static_pointer_cast<RemoteLibraryBackend>(this->backend)->WebSocketClient().ConnectionGeneration() ==
+            this->generation;
+    }
+
+} } }
+
+musik::core::library::LibraryView::Shared musik::core::ffi::CreateLibraryView(
+    const LibraryBackend::Shared& selected) {
     if (const auto local = std::dynamic_pointer_cast<library::LocalLibraryBackend>(selected)) {
-        return detail::CreateLocalLibrary(local);
+        return std::make_shared<library::LibraryView>(local);
     }
     if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryBackend>(selected)) {
-        return detail::CreateRemoteLibrary(remote);
+        const auto generation = remote->WebSocketClient().ConnectionGeneration();
+        if (generation) {
+            return std::make_shared<library::LibraryView>(remote, generation);
+        }
     }
     return {};
 }
@@ -23,7 +49,7 @@ mc_result musik::core::ffi::OpenLibraryHandle(const LibraryBackend::Shared& libr
         if (!library || !out || *out) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        auto instance = CreateLibrary(library);
+        auto instance = CreateLibraryView(library);
         if (!instance) {
             return MC_ERROR_IO;
         }

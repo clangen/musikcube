@@ -49,7 +49,7 @@
 #include <thread>
 #include <functional>
 
-namespace musik { namespace core { namespace library { class Library; } } }
+namespace musik { namespace core { namespace library { class LibraryView; } } }
 
 namespace musik { namespace core { namespace audio {
 
@@ -214,8 +214,8 @@ namespace musik { namespace core { namespace audio {
             static std::shared_ptr<PlaybackEvents> CreatePlaybackEvents();
             void NotifyPlaybackChanged(mc_playback_event event);
             void DeliverPlaybackNotification(runtime::IMessage& message);
-            bool MatchesOrigin(const musik::core::library::Library& origin) const;
-            std::shared_ptr<const musik::core::library::Library> CaptureOrigin(int libraryId) const;
+            bool MatchesOrigin(const musik::core::library::LibraryView& origin) const;
+            std::shared_ptr<const musik::core::library::LibraryView> CaptureOrigin(int libraryId) const;
 
             ITransport::Connections transportConnections;
             api::Subscriptions<int>::Connection indexFinished;
@@ -224,8 +224,8 @@ namespace musik { namespace core { namespace audio {
             bool stopped = false;
             musik::core::TrackList playlist;
             uint64_t queueRevision = 0;
-            std::shared_ptr<const musik::core::library::Library> queueOrigin;
-            std::shared_ptr<const musik::core::library::Library> playingOrigin;
+            std::shared_ptr<const musik::core::library::LibraryView> queueOrigin;
+            std::shared_ptr<const musik::core::library::LibraryView> playingOrigin;
             std::shared_ptr<PlaybackEvents> apiEvents;
             const std::thread::id apiOwner = std::this_thread::get_id();
             musik::core::TrackList unshuffled;

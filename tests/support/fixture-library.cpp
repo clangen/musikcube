@@ -1,6 +1,6 @@
 #include "CoreRuntime.h"
 
-#include <musikcore/ffi/consumer/library-query-backends.h>
+#include <musikcore/ffi/consumer/library-view.h>
 
 /* Fault-injection fixtures need a handle for their native playback transport. */
 std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(musik::core::LibraryBackend::Type kind) {

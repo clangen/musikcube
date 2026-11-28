@@ -5,7 +5,7 @@
 #include <memory>
 #include <vector>
 
-namespace musik { namespace core { namespace library { class Library; } } }
+namespace musik { namespace core { namespace library { class LibraryView; } } }
 struct TrackResultData;
 
 enum class QueueEdit { Move, Remove, Clear };

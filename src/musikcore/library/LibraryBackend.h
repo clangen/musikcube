@@ -51,7 +51,7 @@ namespace musik { namespace core {
     static size_t kWaitIndefinite = std::numeric_limits<size_t>::max();
 
     /* native catalog/connection owner and typed-query scheduler. consumer
-    musik::core::library::Library objects retain this backend while adding per-instance scope
+    musik::core::library::LibraryView objects retain this backend while adding per-instance scope
     and asynchronous C API delivery. plugins use plugin::LibraryService. */
     class LibraryBackend {
     public:

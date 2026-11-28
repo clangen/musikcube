@@ -68,7 +68,7 @@ endif()
 add_executable(musikcore_abi_dispatch_test
   integration/api/dispatch.cpp
   integration/api/context-allocation.cpp
-  unit/musikcore/ffi/library-instance.cpp
+  unit/musikcore/ffi/library-view.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer/context.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/consumer/audio-abi-only.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/ffi/common/error.cpp"
@@ -433,7 +433,7 @@ set_tests_properties(common.unit.special_members PROPERTIES LABELS "unit;common;
 add_executable(musikcore_library_scope_test integration/api/library-scope.cpp)
 target_link_libraries(musikcore_library_scope_test PRIVATE musikcore_cpp_abi0 musikcore_abi0_sqlite Threads::Threads)
 target_compile_features(musikcore_library_scope_test PRIVATE cxx_std_17)
-set_target_properties(musikcore_library_scope_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+set_target_properties(musikcore_library_scope_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MUSIKCORE_ABI0_OUTPUT_DIR}")
 add_dependencies(musikcube_tests musikcore_library_scope_test)
 add_test(NAME musikcore.integration.api.library_scope COMMAND musikcore_library_scope_test "${CMAKE_CURRENT_BINARY_DIR}/bin/scope-fixtures")
 set_tests_properties(musikcore.integration.api.library_scope PROPERTIES LABELS "integration;musikcore;library;contract" TIMEOUT 15)

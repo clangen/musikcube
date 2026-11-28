@@ -274,22 +274,21 @@ Consumer operations pass typed queries through that handle and return the
 same owned results for either backend. Discovery, connection settings, and
 library selection expose the backend distinction.
 
-The library has four roles, without an extra wrapper beneath the C API:
+The header-only C++ `api::Library` owns an opaque C `mc_library` handle.
+The handle, its results, and individual track references share a concrete
+`LibraryView`. It records their catalog origin and source selection. A managed
+remote view also captures the connection generation when opened.
 
-1. `api::Library` is the public header-only C++ owner and calls the C ABI.
-2. C entry points validate inputs and forward operations into the core.
-3. `musik::core::library::Library` owns instance scope, origin validation, and
-   asynchronous operation dispatch; handles, results, and references retain it.
-4. Private `LibraryBackend`, `LocalLibraryBackend`, and `RemoteLibraryBackend`
-   own catalogs/connections and execute typed queries.
+C entry points validate inputs. Each operation constructs its typed query and
+converts its result in one place. Managed operations submit to the existing
+`LocalLibraryBackend` or `RemoteLibraryBackend`. The local backend orders reads
+with writes. Remote requests use the captured connection generation.
+Standalone catalog reads run against SQLite without starting an engine.
+Plugin services keep their own ABI and can use the captured view to validate
+the origin of a result.
 
-Frontends obtain a library from their context, without selecting native classes.
-Local and remote executors share query construction and result conversion without
-an extra runtime delegation layer. Standalone read-only readers retain their
-supported subset. Native reads stay ordered with writes; remote reads retain
-connection generation. Plugin services are separate adapters, not application
-library wrappers. Default backend lifecycle/accessors remain private core setup;
-the public API does not expose a general native catalog registry.
+[ADR-0012](../adr/0012-library-view-and-query-execution.md) records the
+responsibilities of the view and the query submission code.
 
 Search results and track identities stay bound to their originating library.
 The result retains a stable order for page reads. A deleted track keeps

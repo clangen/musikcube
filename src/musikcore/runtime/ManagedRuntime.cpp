@@ -1,5 +1,4 @@
-#include <musikcore/ffi/consumer/library-query-backends.h>
-#include <musikcore/ffi/consumer/library-instance.h>
+#include <musikcore/ffi/consumer/library-view.h>
 #include <musikcore/ffi/consumer/request.h>
 #include <musikcore/ffi/consumer/player-handle.h>
 #include <musikcore/ffi/consumer/media-session.h>
@@ -431,7 +430,7 @@ namespace musik { namespace core { namespace ffi {
             return MC_OK;
         }
 
-        mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>& library) override {
+        mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::LibraryView>& library) override {
             const auto& origin = library;
             if (!origin || !origin->NativeBackend()) {
                 return MC_ERROR_UNSUPPORTED;
@@ -490,7 +489,7 @@ namespace musik { namespace core { namespace ffi {
 
         void PublishSelection(bool selectionChanged) {
             auto status = CaptureLibraryStatus(this->active);
-            auto identity = status.state == MC_LIBRARY_CONNECTED ? CreateLibrary(this->active) : nullptr;
+            auto identity = status.state == MC_LIBRARY_CONNECTED ? CreateLibraryView(this->active) : nullptr;
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }
 
@@ -519,7 +518,7 @@ namespace musik { namespace core { namespace ffi {
         LibraryBackend::Shared local;
         std::shared_ptr<library::RemoteLibraryBackend> remote;
         LibraryBackend::Shared active;
-        std::shared_ptr<const musik::core::library::Library> explicitLibrary;
+        std::shared_ptr<const musik::core::library::LibraryView> explicitLibrary;
         bool explicitInvalid = false;
         std::shared_ptr<CoreNotifications> notifications;
         mc_context* context = nullptr;
