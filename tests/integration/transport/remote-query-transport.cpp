@@ -985,12 +985,14 @@ namespace {
                 {
                     return false;
                 }
+                std::set<int64_t> entryIds;
                 for (size_t i = 0; i < expected.size(); ++i) {
-                    if (tracks.Id(i) != expected[i]) {
+                    const auto entry = tracks.PlaylistTrackId(i);
+                    if (tracks.Id(i) != expected[i] || entry <= 0 || !entryIds.insert(entry).second) {
                         return false;
                     }
                 }
-                return true;
+                return tracks.PlaylistTrackId(expected.size()) == 0;
             };
             auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
             create.name = { "Scope acceptance playlist", 25 };
@@ -1003,6 +1005,71 @@ namespace {
             }
             const auto globalId = write.id;
             if (!contents(globalId, { fileId, providerId, fileId })) {
+                return failure(__LINE__);
+            }
+            const auto entryIds = [&](std::vector<int64_t>& ids) {
+                done = false;
+                TrackResult tracks;
+                OpenPlaylist(context, selected, globalId, [&](mc_result result, TrackResult rows, std::string_view) {
+                    status = result;
+                    tracks = std::move(rows);
+                    done = true;
+                });
+                if (!await([&] { return done; }) || status != MC_OK) return false;
+                ids.clear();
+                for (size_t i = 0; i < tracks.Size(); ++i) ids.push_back(tracks.PlaylistTrackId(i));
+                return true;
+            };
+            std::vector<int64_t> initialIds, movedIds, remainingIds;
+            if (!entryIds(initialIds) || initialIds.size() != 3) return failure(__LINE__);
+            const size_t movedRows[] { 0, 2 };
+            write = {};
+            if (mc_library_move_playlist_rows_async(context.Get(), selected.Get(), globalId,
+                    movedRows, 2, 3, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_OK) || !contents(globalId, { providerId, fileId, fileId })) {
+                return failure(__LINE__);
+            }
+            if (!entryIds(movedIds) || movedIds != std::vector<int64_t> { initialIds[1], initialIds[0], initialIds[2] }) {
+                return failure(__LINE__);
+            }
+            const size_t removedRows[] { 0, 2 };
+            write = {};
+            if (mc_library_remove_playlist_rows_async(context.Get(), selected.Get(), globalId,
+                    removedRows, 2, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_OK) || !contents(globalId, { fileId })) {
+                return failure(__LINE__);
+            }
+            if (!entryIds(remainingIds) || remainingIds != std::vector<int64_t> { initialIds[0] }) {
+                return failure(__LINE__);
+            }
+            const size_t invalidRows[] { 0, 0 };
+            write = {};
+            if (mc_library_remove_playlist_rows_async(context.Get(), selected.Get(), globalId,
+                    invalidRows, 2, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_ERROR_INVALID_ARGUMENT) || !contents(globalId, { fileId })) {
+                return failure(__LINE__);
+            }
+            const size_t oneRow[] { 0 };
+            write = {};
+            if (mc_library_move_playlist_rows_async(context.Get(), selected.Get(), globalId,
+                    oneRow, 1, 2, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_ERROR_INVALID_ARGUMENT) || !contents(globalId, { fileId })) {
+                return failure(__LINE__);
+            }
+            const size_t missingRow[] { 1 };
+            write = {};
+            if (mc_library_remove_playlist_rows_async(context.Get(), selected.Get(), globalId,
+                    missingRow, 1, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_ERROR_INVALID_ARGUMENT) || !contents(globalId, { fileId })) {
+                return failure(__LINE__);
+            }
+            if (!entryIds(remainingIds) || remainingIds != std::vector<int64_t> { initialIds[0] }) {
+                return failure(__LINE__);
+            }
+            write = {};
+            if (mc_library_save_playlist_async(context.Get(), selected.Get(), globalId, { "", 0 },
+                    mixed, 3, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_OK) || !contents(globalId, { fileId, providerId, fileId })) {
                 return failure(__LINE__);
             }
             done = false;

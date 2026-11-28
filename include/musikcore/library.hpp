@@ -210,6 +210,8 @@ namespace musik { namespace core { namespace api {
         const mc_track_result *Get() const noexcept { return tracks.get(); }
         size_t Size() const noexcept { return mc_track_result_get_count(Get()); }
         int64_t Id(size_t row) const noexcept { return mc_track_result_get_id(Get(), row); }
+        /* Zero when this result has no playlist-entry ID for the row. */
+        int64_t PlaylistTrackId(size_t row) const noexcept { return mc_track_result_get_playlist_track_id(Get(), row); }
         bool StartsAlbum(size_t row) const noexcept { return mc_track_result_starts_album(Get(), row); }
         uint64_t AlbumDurationSeconds(size_t row) const noexcept {
             return mc_track_result_get_album_duration(Get(), row);
@@ -849,6 +851,24 @@ namespace musik { namespace core { namespace api {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_library_append_playlist_async(context.Get(), library.Get(), id, tracks.data(), tracks.size(),
                 detail::completePlaylistWrite, state, request);
+        });
+    }
+
+    /* Move selected playlist rows to a gap in the original playlist order. */
+    inline mc_request_id MovePlaylistRows(Context& context, const Library& library, int64_t playlistId,
+        const std::vector<size_t>& rows, size_t destination, PlaylistWriteCompletion completion) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
+            return mc_library_move_playlist_rows_async(context.Get(), library.Get(), playlistId, rows.data(),
+                rows.size(), destination, detail::completePlaylistWrite, state, request);
+        });
+    }
+
+    /* Remove selected playlist rows without replacing the remaining entries. */
+    inline mc_request_id RemovePlaylistRows(Context& context, const Library& library, int64_t playlistId,
+        const std::vector<size_t>& rows, PlaylistWriteCompletion completion) {
+        return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
+            return mc_library_remove_playlist_rows_async(context.Get(), library.Get(), playlistId, rows.data(),
+                rows.size(), detail::completePlaylistWrite, state, request);
         });
     }
 

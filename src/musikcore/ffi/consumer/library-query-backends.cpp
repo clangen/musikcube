@@ -1,6 +1,6 @@
 #include "library-query-backends.h"
 #include "library-query-executors.h"
-#include "library-storage.h"
+#include "library-instance.h"
 #include "request.h"
 #include "../common/error.h"
 #include <musikcore/library/LocalLibraryBackend.h>

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <musikcore/library/query/GetPlaylistQuery.h>
+#include <musikcore/library/query/MovePlaylistRowsQuery.h>
+#include <musikcore/library/query/RemovePlaylistRowsQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
 #include <musikcore/library/query/DirectoryTrackListQuery.h>
 #include <musikcore/library/query/CategoryListQuery.h>
@@ -13,7 +15,7 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/TrackMetadataBatchQuery.h>
-#include "library-storage.h"
+#include "library-instance.h"
 #include "library-query-catalog.h"
 #include "request.h"
 #include "../common/error.h"
@@ -201,6 +203,9 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         auto result = std::make_shared<TrackResultData>();
         result->library = instance;
         result->ids = rows->GetIds();
+        if (auto* playlist = dynamic_cast<query::GetPlaylistQuery*>(&command)) {
+            result->playlistTrackIds = playlist->GetPlaylistTrackIds();
+        }
         if (!valid_ids(result->ids.data(), result->ids.size())) {
             return MC_ERROR_IO;
         }
@@ -335,6 +340,31 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             return this->Self().template Submit<int64_t>(context, append ? "Add tracks to playlist" : "Save playlist",
                 savePlaylistCommand(this->Self().library, id, name, ids, append, owner), collectPlaylistId,
                 deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+        }
+
+        mc_result MovePlaylistRows(mc_context* context, int64_t id, std::vector<size_t> rows,
+            size_t destination, mc_playlist_write_completion_fn completion, void* data,
+            mc_request_id* request) const override {
+            auto command = std::make_shared<query::MovePlaylistRowsQuery>(
+                this->Self().library, id, std::move(rows), destination);
+            return this->Self().template Submit<int64_t>(context, "Move playlist rows", command,
+                [](query::MovePlaylistRowsQuery& query, std::unique_ptr<int64_t>& output) -> mc_result {
+                    if (query.ResultCode() != MC_OK) return query.ResultCode();
+                    *output = query.PlaylistId();
+                    return MC_OK;
+                }, deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+        }
+
+        mc_result RemovePlaylistRows(mc_context* context, int64_t id, std::vector<size_t> rows,
+            mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) const override {
+            auto command = std::make_shared<query::RemovePlaylistRowsQuery>(
+                this->Self().library, id, std::move(rows));
+            return this->Self().template Submit<int64_t>(context, "Remove playlist rows", command,
+                [](query::RemovePlaylistRowsQuery& query, std::unique_ptr<int64_t>& output) -> mc_result {
+                    if (query.ResultCode() != MC_OK) return query.ResultCode();
+                    *output = query.PlaylistId();
+                    return MC_OK;
+                }, deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
         }
 
         mc_result RenamePlaylist(mc_context* context, int64_t id, std::string name,

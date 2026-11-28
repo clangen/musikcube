@@ -87,11 +87,12 @@ bool GetPlaylistQuery::OnRun(Connection& db) {
         this->headers = std::make_shared<std::set<size_t>>();
     }
 
+    playlistTrackIds.clear();
     std::string query =
-        "SELECT tracks.id "
+        "SELECT tracks.id, playlist_tracks.id "
         "FROM tracks, playlist_tracks "
-        "WHERE tracks.external_id=track_external_id AND tracks.visible=1 AND playlist_id=? "
-        "ORDER BY sort_order " +
+        "WHERE tracks.external_id=playlist_tracks.track_external_id AND tracks.source_id=playlist_tracks.source_id AND tracks.visible=1 AND playlist_id=? "
+        "ORDER BY sort_order,playlist_tracks.id " +
         this->GetLimitAndOffset();
 
     Statement trackQuery(query.c_str(), db);
@@ -99,6 +100,7 @@ bool GetPlaylistQuery::OnRun(Connection& db) {
 
     while (trackQuery.Step() == Row) {
         result->Add(trackQuery.ColumnInt64(0));
+        playlistTrackIds.push_back(trackQuery.ColumnInt64(1));
     }
 
     return true;
@@ -117,13 +119,19 @@ std::string GetPlaylistQuery::SerializeQuery() {
 }
 
 std::string GetPlaylistQuery::SerializeResult() {
-    return InitializeSerializedResultWithHeadersAndTrackList().dump();
+    auto output = InitializeSerializedResultWithHeadersAndTrackList();
+    output["result"]["playlistTrackIds"] = playlistTrackIds;
+    return output.dump();
 }
 
 void GetPlaylistQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     nlohmann::json result = nlohmann::json::parse(data)["result"];
     this->DeserializeTrackListAndHeaders(result, this->library, this);
+    playlistTrackIds = result.value("playlistTrackIds", std::vector<int64_t> {});
+    if (!playlistTrackIds.empty() && playlistTrackIds.size() != this->result->Count()) {
+        return;
+    }
     this->SetStatus(IQuery::Finished);
 }
 

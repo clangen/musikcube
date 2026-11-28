@@ -562,9 +562,26 @@ MC_API mc_result MC_CALL mc_library_append_playlist_async(
     mc_context *context, const mc_library *library, int64_t playlist_id,
     const int64_t *track_ids, size_t track_count, mc_playlist_write_completion_fn completion,
     void *user_data, mc_request_id *out_request);
+/* Move disjoint zero-based rows to a gap in the original visible playlist.
+   destination ranges from zero through the original row count. Moved entries
+   retain their original relative order. Rows are copied before return.
+   Concurrent edits can change what positions refer to; reread after an unknown outcome. */
+MC_API mc_result MC_CALL mc_library_move_playlist_rows_async(
+    mc_context *context, const mc_library *library, int64_t playlist_id,
+    const size_t *rows, size_t row_count, size_t destination,
+    mc_playlist_write_completion_fn completion, void *user_data, mc_request_id *out_request);
+/* Remove distinct zero-based visible playlist rows atomically. Rows are copied before return. */
+MC_API mc_result MC_CALL mc_library_remove_playlist_rows_async(
+    mc_context *context, const mc_library *library, int64_t playlist_id,
+    const size_t *rows, size_t row_count,
+    mc_playlist_write_completion_fn completion, void *user_data, mc_request_id *out_request);
 MC_API size_t MC_CALL mc_track_result_get_count(const mc_track_result *tracks);
 /* Zero for an invalid row. */
 MC_API int64_t MC_CALL mc_track_result_get_id(const mc_track_result *tracks, size_t row);
+/* Stable playlist-entry ID for a playlist result row; zero for other results,
+   an invalid row, or a remote server that does not provide entry IDs. Replacing
+   a playlist removes its existing entries and creates new IDs. */
+MC_API int64_t MC_CALL mc_track_result_get_playlist_track_id(const mc_track_result *tracks, size_t row);
 /* True when a grouped sort starts a new album at this track position. */
 MC_API bool MC_CALL mc_track_result_starts_album(const mc_track_result *tracks, size_t row);
 /* Total seconds for the album group starting at row. Other positions return zero. */

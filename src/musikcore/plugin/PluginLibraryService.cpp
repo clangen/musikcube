@@ -39,7 +39,7 @@
 #include <common/Contract.h>
 #include <musikcore/ffi/common/error.h>
 #include <musikcore/ffi/common/primitives.h>
-#include <musikcore/ffi/consumer/library-storage.h>
+#include <musikcore/ffi/consumer/library-instance.h>
 #include <musikcore/ffi/consumer/request.h>
 #include <musikcore/ffi/consumer/library-query-backends.h>
 #include <musikcore/db/ScopedTransaction.h>

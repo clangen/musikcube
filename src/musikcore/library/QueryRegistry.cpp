@@ -52,6 +52,8 @@
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
+#include <musikcore/library/query/MovePlaylistRowsQuery.h>
+#include <musikcore/library/query/RemovePlaylistRowsQuery.h>
 #include <musikcore/library/query/TrackMetadataBatchQuery.h>
 #include <musikcore/library/query/TrackMetadataQuery.h>
 
@@ -100,6 +102,12 @@ namespace musik { namespace core { namespace library { namespace QueryRegistry {
         }
         if (name == SearchTrackListQuery::kQueryName) {
             return SearchTrackListQuery::DeserializeQuery(library, data);
+        }
+        if (name == MovePlaylistRowsQuery::kQueryName) {
+            return MovePlaylistRowsQuery::DeserializeQuery(library, data);
+        }
+        if (name == RemovePlaylistRowsQuery::kQueryName) {
+            return RemovePlaylistRowsQuery::DeserializeQuery(library, data);
         }
         if (name == SetTrackRatingQuery::kQueryName) {
             return SetTrackRatingQuery::DeserializeQuery(data);

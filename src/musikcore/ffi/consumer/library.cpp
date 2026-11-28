@@ -1,6 +1,6 @@
 #include <musikcore/library.h>
 
-#include "library-storage.h"
+#include "library-instance.h"
 #include "library-query-catalog.h"
 
 #include "request.h"
@@ -419,6 +419,34 @@ mc_result MC_CALL mc_library_append_playlist_async(mc_context* context, const mc
     });
 }
 
+mc_result MC_CALL mc_library_move_playlist_rows_async(mc_context* context, const mc_library* library,
+    int64_t playlistId, const size_t* rows, size_t count, size_t destination,
+    mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) {
+    return exception_barrier(nullptr, [&]() -> mc_result {
+        if (!request) return MC_ERROR_INVALID_ARGUMENT;
+        *request = 0;
+        if (!context || !library || !completion || playlistId <= 0 || !rows || !count ||
+            count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(*rows)) return MC_ERROR_INVALID_ARGUMENT;
+        if (!library->instance) return MC_ERROR_NOT_FOUND;
+        return library->instance->MovePlaylistRows(context, playlistId, std::vector<size_t>(rows, rows + count),
+            destination, completion, data, request);
+    });
+}
+
+mc_result MC_CALL mc_library_remove_playlist_rows_async(mc_context* context, const mc_library* library,
+    int64_t playlistId, const size_t* rows, size_t count,
+    mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) {
+    return exception_barrier(nullptr, [&]() -> mc_result {
+        if (!request) return MC_ERROR_INVALID_ARGUMENT;
+        *request = 0;
+        if (!context || !library || !completion || playlistId <= 0 || !rows || !count ||
+            count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(*rows)) return MC_ERROR_INVALID_ARGUMENT;
+        if (!library->instance) return MC_ERROR_NOT_FOUND;
+        return library->instance->RemovePlaylistRows(context, playlistId, std::vector<size_t>(rows, rows + count),
+            completion, data, request);
+    });
+}
+
 mc_result MC_CALL mc_library_rename_playlist_async(mc_context* context, const mc_library* library, int64_t id,
     mc_string_view name, mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) {
     return exception_barrier(nullptr, [&]() -> mc_result {
@@ -549,6 +577,11 @@ size_t MC_CALL mc_track_result_get_count(const mc_track_result* tracks) {
 
 int64_t MC_CALL mc_track_result_get_id(const mc_track_result* tracks, size_t row) {
     return row < mc_track_result_get_count(tracks) ? tracks->data->ids[row] : 0;
+}
+
+int64_t MC_CALL mc_track_result_get_playlist_track_id(const mc_track_result* tracks, size_t row) {
+    return tracks && tracks->data && row < tracks->data->playlistTrackIds.size()
+        ? tracks->data->playlistTrackIds[row] : 0;
 }
 
 bool MC_CALL mc_track_result_starts_album(const mc_track_result* tracks, size_t row) {

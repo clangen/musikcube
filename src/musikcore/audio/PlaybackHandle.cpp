@@ -2,7 +2,7 @@
 
 #include <musikcore/ffi/common/error.h>
 #include <musikcore/ffi/consumer/library-query-backends.h>
-#include <musikcore/ffi/consumer/library-storage.h>
+#include <musikcore/ffi/consumer/library-instance.h>
 #include <musikcore/ffi/consumer/playback-storage.h>
 #include <common/runtime/Message.h>
 #include <musikcore/support/Playback.h>

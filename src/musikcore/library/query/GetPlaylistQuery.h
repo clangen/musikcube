@@ -59,6 +59,7 @@ namespace musik { namespace core { namespace library { namespace query {
             Result GetResult() noexcept override;
             Headers GetHeaders() noexcept override;
             size_t GetQueryHash() noexcept override;
+            const std::vector<int64_t>& GetPlaylistTrackIds() const noexcept { return playlistTrackIds; }
             Durations GetDurations() noexcept override {
                 return std::make_shared<std::map<size_t, size_t>>();
             }
@@ -78,6 +79,7 @@ namespace musik { namespace core { namespace library { namespace query {
             musik::core::LibraryBackend::Shared library;
             int64_t playlistId;
             size_t hash;
+            std::vector<int64_t> playlistTrackIds;
             Result result;
             Headers headers;
     };
