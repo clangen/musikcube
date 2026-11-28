@@ -1,7 +1,7 @@
 #include <musikcore/musikcore.hpp>
-#include <common/Filesystem.h>
-#include <common/FilesystemPath.h>
-#include <common/SubtrackFile.h>
+#include <musikcore/common/Filesystem.h>
+#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/SubtrackFile.h>
 #include <sqlite3.h>
 #include "../../support/host-wakeup.h"
 

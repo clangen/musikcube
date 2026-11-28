@@ -1,6 +1,6 @@
 #pragma once
 
-#include <common/runtime/IMessageQueue.h>
+#include <musikcore/common/runtime/IMessageQueue.h>
 #include <musikcore/playback.h>
 #include <atomic>
 #include <functional>

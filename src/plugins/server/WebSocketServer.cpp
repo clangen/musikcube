@@ -38,8 +38,8 @@
 
 #include <musikcore/playback.hpp>
 #include <musikcore/plugin/library_query_names.h>
-#include <common/version.h>
-#include <common/String.h>
+#include <musikcore/common/version.h>
+#include <musikcore/common/String.h>
 #include <array>
 #include <limits>
 #include <charconv>

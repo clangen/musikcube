@@ -1,6 +1,6 @@
 #include "pch.hpp"
 
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/audio/PlaybackWorkers.h>
 #include <utility>
 

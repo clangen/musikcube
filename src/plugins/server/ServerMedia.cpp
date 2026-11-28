@@ -1,6 +1,6 @@
 #include "ServerMedia.h"
 #include <cmath>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 
 namespace server {

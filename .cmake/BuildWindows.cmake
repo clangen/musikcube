@@ -349,7 +349,7 @@ foreach(target directsoundout gmedecoder nullout supereqdsp taglib_plugin
 endforeach()
 
 add_library(musikcube_ui_runtime OBJECT
-  src/common/runtime/Message.cpp src/common/runtime/MessageQueue.cpp src/3rdparty/src/wcwidth.c)
+  src/musikcore/common/runtime/Message.cpp src/musikcore/common/runtime/MessageQueue.cpp src/3rdparty/src/wcwidth.c)
 target_link_libraries(musikcube_ui_runtime PRIVATE musikcube_windows)
 
 add_executable(musikcube WIN32 ${windows_app_sources})

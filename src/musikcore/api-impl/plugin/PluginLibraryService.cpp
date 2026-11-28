@@ -36,7 +36,7 @@
 #include "PluginLibraryService.h"
 
 #include <musikcore/debug.h>
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/api-impl/sdk/library-operations.h>
@@ -61,7 +61,7 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/QueryRegistry.h>
 #include <nlohmann/json.hpp>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/support/Messages.h>
 #include <musikcore/support/Common.h>
 #include <vector>

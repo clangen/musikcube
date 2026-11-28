@@ -1,5 +1,5 @@
-#include <common/HttpClient.h>
-#include <common/HttpUrl.h>
+#include <musikcore/common/HttpClient.h>
+#include <musikcore/common/HttpUrl.h>
 
 #include <sstream>
 #include <stop_token>

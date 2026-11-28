@@ -32,13 +32,13 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <stdafx.h>
 #include <musikcore/paths.hpp>
 
 #include <filesystem>
 #include "HotkeysLayout.h"
-#include <common/String.h>
+#include <musikcore/common/String.h>
 #include <cursespp/App.h>
 #include <cursespp/Colors.h>
 #include <cursespp/DialogOverlay.h>

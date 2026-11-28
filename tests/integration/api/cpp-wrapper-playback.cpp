@@ -4,7 +4,7 @@
 #include "../../support/TestTransport.h"
 #include "../../support/CoreRuntime.h"
 #include "../../support/ApiHost.h"
-#include <common/runtime/MessageQueue.h>
+#include <musikcore/common/runtime/MessageQueue.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/library/Indexer.h>

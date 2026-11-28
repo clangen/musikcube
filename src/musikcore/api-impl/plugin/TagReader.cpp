@@ -3,7 +3,7 @@
 #include "MetadataWriter.h"
 #include <musikcore/library/IndexerTrackMetadata.h>
 #include "Plugins.h"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/support/Common.h>
 
 namespace musik { namespace core { namespace plugin {

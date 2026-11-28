@@ -37,7 +37,7 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/library/query/util/TrackQueryFragments.h>
-#include <common/String.h>
+#include <musikcore/common/String.h>
 
 #include <musikcore/plugin/metadata.h>
 #include <algorithm>

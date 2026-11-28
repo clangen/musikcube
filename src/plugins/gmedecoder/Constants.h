@@ -34,7 +34,7 @@
 
 #pragma once
 
-#include <common/String.h>
+#include <musikcore/common/String.h>
 #include <string>
 #include <set>
 #include <iostream>

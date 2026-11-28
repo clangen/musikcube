@@ -34,8 +34,8 @@
 
 #include "Utility.h"
 #include "OpenMptIndexerSource.h"
-#include <common/Filesystem.h>
-#include <common/Utf8.h>
+#include <musikcore/common/Filesystem.h>
+#include <musikcore/common/Utf8.h>
 #include <string>
 #include <algorithm>
 #include <memory>
@@ -43,7 +43,7 @@
 #include <sstream>
 #include <set>
 #include <map>
-#include <common/NarrowCast.h>
+#include <musikcore/common/NarrowCast.h>
 
 #pragma warning(push, 0)
 #include <libopenmpt/libopenmpt.h>

@@ -33,7 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "HttpServer.h"
-#include "common/Filesystem.h"
+#include "musikcore/common/Filesystem.h"
 #include "Constants.h"
 #include "Util.h"
 #include "Transcoder.h"
@@ -42,7 +42,7 @@
 #include <string_view>
 
 #include <musikcore/library.hpp>
-#include <common/String.h>
+#include <musikcore/common/String.h>
 
 #pragma warning(push, 0)
 #include <websocketpp/base64/base64.hpp>
@@ -51,7 +51,7 @@
 #include <unordered_map>
 #include <string>
 #include <cstdlib>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 
 #include <fcntl.h>

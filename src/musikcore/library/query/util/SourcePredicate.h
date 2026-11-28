@@ -1,6 +1,6 @@
 #pragma once
 #include "CategoryQueryUtil.h"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include "../LibraryQueryScope.h"
 
 namespace musik { namespace core { namespace library { namespace query { namespace category {

@@ -34,7 +34,7 @@
 
 #include <stdafx.h>
 #include <musikcore/paths.hpp>
-#include <common/Filesystem.h>
+#include <musikcore/common/Filesystem.h>
 #include <nlohmann/json.hpp>
 #include <cursespp/Colors.h>
 #include <fstream>

@@ -56,7 +56,7 @@ try {
       stdio: 'inherit', env: { ...process.env, MUSIKCORE_SDK_BUILD: build, MUSIKCORE_SDK_OUTPUT: stage,
         MUSIKCORE_SDK_CLEAN: clean ? '1' : '0' },
     });
-    const version = readFileSync(join(root, 'src/common/version.h'), 'utf8')
+    const version = readFileSync(join(root, 'src/musikcore/common/version.h'), 'utf8')
       .match(/^#define MUSIKCUBE_VERSION "([^"]+)"/m)?.[1];
     if (!version) throw new Error('Could not read the musikcore version');
     const manifest = {

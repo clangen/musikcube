@@ -52,7 +52,7 @@
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
 
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <app/util/Locale.h>
 #include <musikcore/indexer.hpp>
 

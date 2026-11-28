@@ -38,7 +38,7 @@
 #include <vector>
 #include <fstream>
 #include <memory>
-#include <common/Utf8.h>
+#include <musikcore/common/Utf8.h>
 
 namespace musik {
     class debug {

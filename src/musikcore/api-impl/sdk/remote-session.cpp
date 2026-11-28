@@ -7,8 +7,8 @@
 #include "request.h"
 
 #include <musikcore/library/RemoteLibraryService.h>
-#include <common/version.h>
-#include <common/runtime/MessageQueue.h>
+#include <musikcore/common/version.h>
+#include <musikcore/common/runtime/MessageQueue.h>
 
 #include <atomic>
 #include <mutex>

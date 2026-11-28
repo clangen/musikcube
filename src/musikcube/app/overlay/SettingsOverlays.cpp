@@ -39,7 +39,7 @@
 
 #include <app/util/Locale.h>
 #include <musikcore/settings.hpp>
-#include <common/String.h>
+#include <musikcore/common/String.h>
 
 #include <musikcube/app/util/SettingKeys.h>
 #include <musikcube/app/util/Hotkeys.h>

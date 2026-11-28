@@ -37,7 +37,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 
 namespace {

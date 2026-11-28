@@ -1,4 +1,4 @@
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <musikcore/audio/Output.h>
 #include <musikcore/musikcore.hpp>
 #include "../../support/host-wakeup.h"

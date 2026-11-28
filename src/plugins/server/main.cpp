@@ -39,7 +39,7 @@
 
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/playback-remote.hpp>
-#include <common/version.h>
+#include <musikcore/common/version.h>
 
 #include <cstring>
 

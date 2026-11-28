@@ -2,7 +2,7 @@
 
 #include "Plugins.h"
 #include <musikcore/audio/Dsp.h>
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
 #include <musikcore/io/LocalFileSource.h>

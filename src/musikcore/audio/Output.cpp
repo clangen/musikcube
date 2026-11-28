@@ -1,5 +1,5 @@
 #include "Output.h"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <limits>
 #include <algorithm>
 #include <climits>

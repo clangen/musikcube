@@ -34,7 +34,7 @@
 
 #pragma once
 
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/query/CategoryValue.h>
 

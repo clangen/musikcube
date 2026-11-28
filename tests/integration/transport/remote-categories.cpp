@@ -1,6 +1,6 @@
 #include "ApiHost.h"
 #include <musikcore/musikcore.hpp>
-#include <common/version.h>
+#include <musikcore/common/version.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>

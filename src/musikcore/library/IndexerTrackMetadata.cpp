@@ -33,7 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
-#include "common/Filesystem.h"
+#include "musikcore/common/Filesystem.h"
 
 #include <musikcore/library/IndexerTrackMetadata.h>
 
@@ -43,7 +43,7 @@
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/debug.h>
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 
 #include <chrono>
 #include <cstring>

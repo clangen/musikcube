@@ -44,8 +44,8 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
 #include <musikcore/library/query/PersistedPlayQueueQuery.h>
-#include <common/runtime/MessageQueue.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/audio/PlaybackGainSettings.h>
 #include <cstdlib>

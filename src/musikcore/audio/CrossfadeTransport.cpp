@@ -33,7 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 
 #include <musikcore/debug.h>
 #include <musikcore/audio/CrossfadeTransport.h>

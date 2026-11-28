@@ -41,7 +41,7 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/support/Messages.h>
 
 using namespace musik::core;

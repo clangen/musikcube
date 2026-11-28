@@ -1,6 +1,6 @@
 #include "pch.hpp"
 #include "LibraryServices.h"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <limits>

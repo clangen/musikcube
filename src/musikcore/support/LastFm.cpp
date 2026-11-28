@@ -37,8 +37,8 @@
 #include "LastFm.h"
 
 #include <musikcore/support/Settings.h>
-#include <common/HttpClient.h>
-#include <common/HttpUrl.h>
+#include <musikcore/common/HttpClient.h>
+#include <musikcore/common/HttpUrl.h>
 #include <musikcore/support/SettingKeys.h>
 
 #include <sstream>

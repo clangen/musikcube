@@ -39,7 +39,7 @@
 #include <musikcore/library/query/AlbumRecord.h>
 #include <vector>
 #include <musikcore/db/Connection.h>
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 
 namespace musik { namespace core { namespace library { namespace query {
 

@@ -35,7 +35,7 @@
 #pragma once
 
 #include <musikcore/config.h>
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin/dsp.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 

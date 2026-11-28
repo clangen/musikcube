@@ -42,9 +42,9 @@
 #include <cursespp/Colors.h>
 #include <cursespp/Text.h>
 
-#include <common/Duration.h>
+#include <musikcore/common/Duration.h>
 
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>

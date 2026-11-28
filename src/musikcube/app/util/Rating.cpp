@@ -37,7 +37,7 @@
 #include "Rating.h"
 
 #include <musikcore/settings.hpp>
-#include <common/Utf8.h>
+#include <musikcore/common/Utf8.h>
 #include <app/util/SettingKeys.h>
 
 #include <string>

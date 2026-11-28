@@ -25,9 +25,9 @@
 #include <musikcore/db/Connection.h>
 #include <sqlite/sqlite3.h>
 #include <musikcore/db/Statement.h>
-#include <common/runtime/MessageQueue.h>
-#include <common/version.h>
-#include <common/Filesystem.h>
+#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/common/version.h>
+#include <musikcore/common/Filesystem.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/Common.h>

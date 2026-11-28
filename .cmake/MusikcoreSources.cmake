@@ -70,8 +70,8 @@ set(musikcore_sources
   src/musikcore/api-impl/plugin/TagReader.cpp
   src/musikcore/api-impl/plugin/IndexerSource.cpp
   src/musikcore/api-impl/plugin/Plugins.cpp
-  src/common/runtime/Message.cpp
-  src/common/runtime/MessageQueue.cpp
+  src/musikcore/common/runtime/Message.cpp
+  src/musikcore/common/runtime/MessageQueue.cpp
   src/musikcore/support/Auddio.cpp
   src/musikcore/support/Common.cpp
   src/musikcore/support/LastFm.cpp

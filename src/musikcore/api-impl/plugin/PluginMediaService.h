@@ -1,6 +1,6 @@
 #pragma once
 
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <musikcore/plugin/media.h>
 #include <musikcore/plugin/settings.h>
