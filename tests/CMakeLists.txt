@@ -307,7 +307,7 @@ add_dependencies(musikcube_tests musikcore_public_headers)
 
 foreach(language IN ITEMS c cpp)
   add_executable(musikcore_example_${language}
-    "${PROJECT_SOURCE_DIR}/examples/core-query.${language}" support/host-wakeup.cpp)
+    "${PROJECT_SOURCE_DIR}/src/examples/core-query.${language}" support/host-wakeup.cpp)
   target_include_directories(musikcore_example_${language} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
   target_link_libraries(musikcore_example_${language} PRIVATE musikcore_cpp_abi0 Threads::Threads)
   set_target_properties(musikcore_example_${language} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
