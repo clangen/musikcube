@@ -2,7 +2,7 @@
 
 #include "LibraryBackend.h"
 #include "LibraryScopeState.h"
-#include "query/TrackReadBackend.h"
+#include "query/SqliteTrackReader.h"
 
 namespace musik { namespace core { namespace library {
     class LocalLibraryBackend;
@@ -17,7 +17,7 @@ namespace musik { namespace core { namespace library {
         LibraryView(std::string locator, LibraryBackend::Type kind)
         : locator(std::move(locator))
         , kind(kind)
-        , reader(kind == LibraryBackend::Type::Local ? query::OpenTrackReadBackend(this->locator + "/musik.db")
+        , reader(kind == LibraryBackend::Type::Local ? std::make_shared<query::SqliteTrackReader>(this->locator + "/musik.db")
                                                      : nullptr) {}
         explicit LibraryView(const std::shared_ptr<LocalLibraryBackend>& local);
         LibraryView(const std::shared_ptr<RemoteLibraryBackend>& remote, uint64_t generation);
@@ -28,7 +28,7 @@ namespace musik { namespace core { namespace library {
         LibraryBackend::Type Kind() const { return this->kind; }
         const std::shared_ptr<LibraryScopeState>& GetScopeState() const { return this->scope; }
         const std::shared_ptr<LibraryBackend>& NativeBackend() const { return this->backend; }
-        const std::shared_ptr<const query::TrackReadBackend>& Reader() const { return this->reader; }
+        const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
         uint64_t RemoteGeneration() const { return this->generation; }
         bool Matches(const LibraryBackend* selected) const;
 
@@ -36,7 +36,7 @@ namespace musik { namespace core { namespace library {
         const std::string locator;
         const LibraryBackend::Type kind;
         const std::shared_ptr<LibraryBackend> backend;
-        const std::shared_ptr<const query::TrackReadBackend> reader;
+        const std::shared_ptr<const query::SqliteTrackReader> reader;
         const uint64_t generation = 0;
         const std::shared_ptr<LibraryScopeState> scope = std::make_shared<LibraryScopeState>();
     };

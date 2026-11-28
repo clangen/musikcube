@@ -1,14 +1,13 @@
 #include "LibraryView.h"
 #include "LocalLibraryBackend.h"
 #include "RemoteLibraryBackend.h"
-#include "query/OrderedTrackReader.h"
 
 namespace musik { namespace core { namespace library {
     LibraryView::LibraryView(const std::shared_ptr<LocalLibraryBackend>& local)
     : locator(local->GetLibraryDirectory())
     , kind(LibraryBackend::Type::Local)
     , backend(local)
-    , reader(query::OpenOrderedTrackReader(local)) {}
+    , reader(std::make_shared<query::SqliteTrackReader>(local->GetDatabaseFilename())) {}
 
     LibraryView::LibraryView(const std::shared_ptr<RemoteLibraryBackend>& remote, uint64_t generation)
     : kind(LibraryBackend::Type::Remote)

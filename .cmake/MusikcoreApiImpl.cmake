@@ -16,12 +16,11 @@ function(musikcore_add_api_impl target remote_session_source)
     "${core}/api-impl/sdk/player.cpp"
     "${core}/api-impl/sdk/media.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/TrackReadQueries.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/TrackReadBackend.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/SqliteTrackReader.cpp"
   )
   if(target STREQUAL "musikcore" OR target STREQUAL "musikcore_objects")
     list(APPEND sources
       "${core}/library/LibraryView.cpp"
-      "${core}/library/query/OrderedTrackReader.cpp"
       "${core}/api-impl/sdk/library-handles.cpp"
       "${core}/api-impl/sdk/library-operations.cpp"
       "${core}/api-impl/sdk/remote-track-reads.cpp"

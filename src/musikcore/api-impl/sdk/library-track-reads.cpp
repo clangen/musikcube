@@ -1,4 +1,5 @@
 #include "library-operations.h"
+#include <musikcore/library/QueryBase.h>
 #include "library-track-reads.h"
 #include "library-catalog-request.h"
 #include "request.h"
@@ -9,11 +10,51 @@ namespace query = musik::core::library::query;
 using namespace musik::core::ffi;
 
 namespace {
-    mc_result readPage(const query::TrackReadBackend& reader, const query::TrackPageQuery& query,
+    using musik::core::library::LibraryView;
+
+    /* the caller waits for the catalog worker to finish before releasing the
+    borrowed reader, query, output, or cancellation flag. */
+    template<typename Query, typename Result> class TrackReadCommand final : public query::QueryBase {
+    public:
+        TrackReadCommand(
+            const query::SqliteTrackReader& reader, const Query& query, Result& result, const std::atomic_bool& canceled)
+        : reader(reader)
+        , query(query)
+        , result(result)
+        , canceled(canceled)
+        {
+            this->SetOptions(SuppressCompletionBroadcast);
+        }
+
+        std::string Name() override { return "TrackReadCommand"; }
+
+    private:
+        bool OnRun(musik::core::db::Connection&) override {
+            return this->reader.Run(this->query, this->result, this->canceled);
+        }
+
+        const query::SqliteTrackReader& reader;
+        const Query& query;
+        Result& result;
+        const std::atomic_bool& canceled;
+    };
+
+    template<typename Query, typename Result>
+    bool runLocalRead(const LibraryView& view, const Query& query, Result& result, const std::atomic_bool& canceled) {
+        const auto& reader = *view.Reader();
+        if (const auto& backend = view.NativeBackend()) {
+            const auto command = std::make_shared<TrackReadCommand<Query, Result>>(reader, query, result, canceled);
+            return backend->EnqueueAndWait(command, musik::core::kWaitIndefinite) >= 0 &&
+                command->GetStatus() == musik::core::db::IQuery::Finished;
+        }
+        return reader.Run(query, result, canceled);
+    }
+
+    mc_result readPage(const LibraryView& view, const query::TrackPageQuery& query,
         std::unique_ptr<mc_track_page>& output, const std::atomic_bool& canceled)
     {
         auto page = std::unique_ptr<mc_track_page>(new mc_track_page);
-        if (!reader.Run(query, *page, canceled)) {
+        if (!runLocalRead(view, query, *page, canceled)) {
             return MC_ERROR_IO;
         }
         for (const auto& row : page->rows) {
@@ -26,10 +67,10 @@ namespace {
     }
 
     mc_result openSearch(const std::shared_ptr<const musik::core::library::LibraryView>& library,
-        const query::TrackReadBackend& reader, const query::TrackSearchQuery& query,
+        const query::TrackSearchQuery& query,
         std::unique_ptr<mc_track_result>& output, const std::atomic_bool& canceled) {
         auto result = std::make_shared<TrackResultData>();
-        if (!reader.Run(query, *result, canceled)) {
+        if (!runLocalRead(*library, query, *result, canceled)) {
             return MC_ERROR_IO;
         }
         if (!valid_ids(result->ids.data(), result->ids.size())) {
@@ -49,14 +90,13 @@ namespace musik { namespace core { namespace library {
         if (!view.NativeBackend() || !view.Reader()) {
             return MC_ERROR_UNSUPPORTED;
         }
-        return view.Reader()->Run(query, page, canceled) ? MC_OK : MC_ERROR_IO;
+        return runLocalRead(view, query, page, canceled) ? MC_OK : MC_ERROR_IO;
     }
 
     mc_result QueryTracks(const LibraryView& view, mc_context* context, const query::TrackPageQuery& query,
         mc_track_query_completion_fn completion, void* data, mc_request_id* request)
     {
-        const auto reader = view.Reader();
-        if (!reader) {
+        if (!view.Reader()) {
             if (!view.NativeBackend()) {
                 return MC_ERROR_UNSUPPORTED;
             }
@@ -66,7 +106,7 @@ namespace musik { namespace core { namespace library {
         const auto snapshot = scope->Capture();
         return ffi::detail::submitLibraryRequest<mc_track_page>(
             context, "Read track details",
-            [reader, search = std::string(query.search), fields = std::vector<std::string>(query.fields),
+            [instance = view.shared_from_this(), search = std::string(query.search), fields = std::vector<std::string>(query.fields),
                 offset = query.offset, limit = query.limit, includeTotal = query.includeTotal,
                 matchMode = query.matchMode, selections = query.selections,
                 snapshot](auto& page, const auto& cancelled) {
@@ -75,7 +115,7 @@ namespace musik { namespace core { namespace library {
                 command.matchMode = matchMode;
                 command.selections = selections;
                 command.scope = *snapshot;
-                return readPage(*reader, command, page, cancelled);
+                return readPage(*instance, command, page, cancelled);
             },
             completion, data, request, nullptr, scope, snapshot);
     }
@@ -83,8 +123,7 @@ namespace musik { namespace core { namespace library {
     mc_result Search(const LibraryView& view, mc_context* context, const query::TrackSearchQuery& query,
         mc_track_search_completion_fn completion, void* data, mc_request_id* request)
     {
-        const auto reader = view.Reader();
-        if (!reader) {
+        if (!view.Reader()) {
             if (!view.NativeBackend()) {
                 return MC_ERROR_UNSUPPORTED;
             }
@@ -97,8 +136,8 @@ namespace musik { namespace core { namespace library {
         scoped.scope = *snapshot;
         return ffi::detail::submitLibraryRequest<mc_track_result>(
             context, "Search library",
-            [instance, reader, query = std::move(scoped)](auto& result, const auto& cancelled) {
-                return openSearch(instance, *reader, query, result, cancelled);
+            [instance, query = std::move(scoped)](auto& result, const auto& cancelled) {
+                return openSearch(instance, query, result, cancelled);
             },
             completion, data, request, nullptr, scope, snapshot);
     }
@@ -106,8 +145,7 @@ namespace musik { namespace core { namespace library {
     mc_result ReadPage(const LibraryView& view, mc_context* context, std::vector<int64_t> ids,
         std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn completion, void* data,
         mc_request_id* request, const void* owner, size_t total) {
-        const auto reader = view.Reader();
-        if (!reader) {
+        if (!view.Reader()) {
             if (!view.NativeBackend()) {
                 return MC_ERROR_UNSUPPORTED;
             }
@@ -116,7 +154,7 @@ namespace musik { namespace core { namespace library {
         }
         return ffi::detail::submitLibraryRequest<mc_track_page>(
             context, "Read track details",
-            [reader, ids = std::move(ids), fields = std::move(fields), keepMissing, total](
+            [instance = view.shared_from_this(), ids = std::move(ids), fields = std::move(fields), keepMissing, total](
                 auto& page, const auto& cancelled) -> mc_result {
                 if (ids.empty()) {
                     page = std::make_unique<mc_track_page>();
@@ -125,7 +163,7 @@ namespace musik { namespace core { namespace library {
                     return MC_OK;
                 }
                 const auto status =
-                    readPage(*reader, { "", fields, 0, ids.size(), ids.data(), keepMissing }, page, cancelled);
+                    readPage(*instance, { "", fields, 0, ids.size(), ids.data(), keepMissing }, page, cancelled);
                 if (status != MC_OK) {
                     return status;
                 }
