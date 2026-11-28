@@ -36,7 +36,9 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <common/runtime/Message.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
-#include <musikcore/support/Playback.h>
+#include <musikcore/audio/PlaybackService.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
+#include <musikcore/debug.h>
 #include <musikcore/library/query/TrackMetadataQuery.h>
 #include <common/Duration.h>
 
@@ -152,7 +154,7 @@ class MainController::TrackListModel : public ListView::Model {
 MainController::MainController(
     MainWindow& mainWindow,
     PlaybackService& playback,
-    ILibraryPtr library)
+    LibraryService::Shared library)
 : mainWindow(mainWindow)
 , playback(playback)
 , library(library)
@@ -166,6 +168,7 @@ MainController::MainController(
     });
 
     this->trackListQuery.reset(new SearchTrackListQuery(SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album));
+    queryLibrary = ffi::CreateLibraryView(library);
     library->Enqueue(this->trackListQuery);
 
     this->editView = this->mainWindow.AddChild(new EditView());
@@ -243,9 +246,9 @@ void MainController::OnMainWindowResized(Window* window, Size size) {
 
 void MainController::OnTrackListRowActivated(ListView* list, int index) {
     if (trackListDirty) {
-        this->trackListDirty = false;
-        if (this->trackList) {
-            this->playback.Play((*this->trackList), index);
+        if (this->trackList && index >= 0 &&
+            playback.PlayOrderedIds(trackListLibrary, *trackList, static_cast<size_t>(index)) == MC_OK) {
+            trackListDirty = false;
         }
     }
     else {
@@ -256,7 +259,8 @@ void MainController::OnTrackListRowActivated(ListView* list, int index) {
 void MainController::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == UPDATE_SEARCH_MESSAGE) {
         std::string term = u16to8(this->editView->Caption());
-        this->trackListQuery.reset(new SearchTrackListQuery(library, SearchTrackListQuery::MatchType::Substring, term, TrackSortType::Album));
+        this->trackListQuery.reset(new SearchTrackListQuery(SearchTrackListQuery::MatchType::Substring, term, TrackSortType::Album));
+        queryLibrary = ffi::CreateLibraryView(library);
         library->Enqueue(this->trackListQuery);
     }
 }
@@ -264,6 +268,7 @@ void MainController::ProcessMessage(musik::core::runtime::IMessage &message) {
 void MainController::OnLibraryQueryCompleted(IQuery* query) {
     if (this->trackListQuery.get() == query) {
         this->trackListDirty = true;
+        trackListLibrary = queryLibrary;
         this->trackList = std::make_shared<std::vector<int64_t>>(((TrackListQueryBase *) query)->GetResult().ids);
         this->trackListModel->SetTrackList(this->trackList);
     }
@@ -288,7 +293,10 @@ void MainController::OnTransportButtonClicked(win32cpp::Button* button) {
             }
         }
         else {
-            playback.PauseOrResume();
+            const auto result = playback.PauseOrResume();
+            if (result != MC_OK) {
+                musik::debug::warning("MainController", "device playback control failed: " + std::to_string(result));
+            }
         }
     }
     else if (button == this->nextButton) {

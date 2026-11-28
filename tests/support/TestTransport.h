@@ -1,6 +1,7 @@
 #pragma once
 
 #include <musikcore/audio/ITransport.h>
+#include <functional>
 
 /* Supplies deterministic transport state without opening an audio device. */
 class TestTransport final : public musik::core::audio::ITransport {
@@ -10,6 +11,7 @@ public:
 
     /* Record the URI and model prepared versus playing state without decoding or opening a device. */
     void Start(const std::string& value, Gain gain, StartMode mode) override {
+        if (onStart) onStart();
         lastGain = gain;
         uri = value;
         ++starts;
@@ -81,6 +83,7 @@ public:
     bool muted = false;
     unsigned reloads = 0;
     unsigned starts = 0;
+    std::function<void()> onStart;
     bool holdStartup = false;
     bool completeStartupOnStateRead = false;
     Gain lastGain;

@@ -1,4 +1,5 @@
 #include <musikcore/api-impl/sdk/library-handles.h>
+#include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/api-impl/sdk/request.h>
 #include <musikcore/api-impl/sdk/player-handle.h>
 #include <musikcore/api-impl/sdk/media-session.h>
@@ -20,6 +21,7 @@
 
 #include <condition_variable>
 #include <stdexcept>
+#include <system_error>
 
 namespace musik { namespace core { namespace ffi {
     /* Owns text until dispatcher delivery. Copyable and movable. */
@@ -189,8 +191,8 @@ namespace musik { namespace core { namespace ffi {
             if (this->pluginsInitialized) {
                 musik::core::plugin::BindServices(this->queue.get());
             }
-            if (this->playback) {
-                this->playback->Initialize(true);
+            if (this->playback && !this->playback->Initialize()) {
+                throw std::system_error(std::make_error_code(std::errc::io_error), "Could not restore playback context");
             }
             if (this->indexer) {
                 /* automatic scans must see fully constructed catalogs, provider
@@ -235,7 +237,7 @@ namespace musik { namespace core { namespace ffi {
                 /* A reconnect cannot rebind the selected handle to its new generation. */
                 this->explicitInvalid = true;
                 if (this->playback) {
-                    this->playback->InvalidateDisconnectedCatalog();
+                    this->playback->InvalidateDisconnectedLibrary();
                 }
                 auto status = CaptureLibraryStatus(this->active);
                 status.state = MC_LIBRARY_DISCONNECTED;
@@ -277,7 +279,7 @@ namespace musik { namespace core { namespace ffi {
         }
 
         mc_result OpenPlayback(mc_playback** out) override {
-            return this->playback ? this->playback->OpenHandle(out) : MC_ERROR_UNSUPPORTED;
+            return this->playback ? mc_playback::Open(*this->playback, out) : MC_ERROR_UNSUPPORTED;
         }
 
         mc_result ReconnectRemote() override {
@@ -462,7 +464,7 @@ namespace musik { namespace core { namespace ffi {
 
         void SwitchCatalog(LibraryService::Shared selected) {
             if (this->playback) {
-                this->playback->InvalidateDisconnectedCatalog();
+                this->playback->InvalidateDisconnectedLibrary();
                 this->playback->SelectLibrary(selected);
             }
             this->active = std::move(selected);
@@ -498,7 +500,7 @@ namespace musik { namespace core { namespace ffi {
         void OnRemoteStateChanged(LibraryService::ConnectionState) {
             if (!this->explicitLibrary && this->active == this->remote) {
                 if (this->playback) {
-                    this->playback->InvalidateDisconnectedCatalog();
+                    this->playback->InvalidateDisconnectedLibrary();
                 }
                 this->PublishSelection(false);
             }

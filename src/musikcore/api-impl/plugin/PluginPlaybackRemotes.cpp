@@ -1,4 +1,5 @@
 #include "PluginPlaybackRemotes.h"
+#include <musikcore/api-impl/sdk/playback-handles.h>
 
 #include "Plugins.h"
 #include <common/Contract.h>
@@ -51,7 +52,7 @@ namespace musik { namespace core { namespace plugin {
             this->services.playback = &this->playbackService;
             this->services.library = &this->libraryService.Api();
 
-            if (playback.OpenHandle(&this->playback) != MC_OK) {
+            if (mc_playback::Open(playback, &this->playback) != MC_OK) {
                 throw std::runtime_error("could not open playback for remote");
             }
             try {
@@ -327,7 +328,7 @@ namespace musik { namespace core { namespace plugin {
             mc_playback* handle = nullptr;
             mc_result result;
             if (command.access) {
-                result = this->service.OpenHandle(&handle);
+                result = mc_playback::Open(this->service, &handle);
             }
             else if (command.indexer) {
                 result = mc_indexer_schedule(&this->context, command.scan);

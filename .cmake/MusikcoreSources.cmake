@@ -14,7 +14,8 @@ set(musikcore_sources
   src/musikcore/audio/PlaybackService.cpp
   src/musikcore/runtime/ContextManagedServices.cpp
   src/musikcore/api-impl/sdk/online.cpp
-  src/musikcore/audio/PlaybackHandle.cpp
+  src/musikcore/audio/PlaybackQueue.cpp
+  src/musikcore/api-impl/sdk/playback-events.cpp
   src/musikcore/audio/UriPlayer.cpp
   src/musikcore/audio/Player.cpp
   src/musikcore/audio/Stream.cpp
@@ -74,7 +75,6 @@ set(musikcore_sources
   src/musikcore/support/Auddio.cpp
   src/musikcore/support/Common.cpp
   src/musikcore/support/LastFm.cpp
-  src/musikcore/support/Playback.cpp
   src/musikcore/support/Settings.cpp
   src/musikcore/support/SettingKeys.cpp
 )

@@ -41,7 +41,7 @@ processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 #include <win32cpp/Application.hpp>
 
-#include <musikcore/library/LibraryFactory.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/audio/Visualizer.h>
@@ -66,18 +66,18 @@ int APIENTRY _tWinMain(HINSTANCE instance, HINSTANCE previousInstance, LPTSTR co
     mainWindow.Resize(640, 400);
     mainWindow.MoveTo(200, 200);
 
-    ILibraryPtr library = LibraryFactory::Default();
-    library->SetMessageQueue(mainWindow.Queue());
+    library::Initialize(mainWindow.Queue());
+    auto local = library::DefaultLocalService();
 
     {
-        PlaybackService playback(mainWindow.Queue(), library);
-        MainController mainController(mainWindow, playback, library);
+        PlaybackService playback(mainWindow.Queue(), local);
+        MainController mainController(mainWindow, playback, local);
 
         app.Run(mainWindow);
     }
 
     Settings::SavePluginSettings();
-    LibraryFactory::Instance().Shutdown();
+    library::Shutdown();
 
     return 0;
 }
