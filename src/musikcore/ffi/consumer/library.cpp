@@ -1,7 +1,6 @@
 #include <musikcore/library.h>
 
-#include "library-instance.h"
-#include "library-query-catalog.h"
+#include "library-operations.h"
 
 #include "request.h"
 #include "../common/error.h"
@@ -83,7 +82,7 @@ mc_result MC_CALL mc_library_create(const mc_library_options* options, mc_librar
         }
 
         std::string target(locator.data, locator.length);
-        auto instance = detail::CreateCatalogLibrary(std::move(target), kind);
+        auto instance = std::make_shared<musik::core::library::LibraryView>(std::move(target), kind);
         *out_library = new mc_library { std::move(instance) };
         return MC_OK;
     });
@@ -145,8 +144,8 @@ mc_result MC_CALL mc_library_list_albums_async(mc_context* context, const mc_lib
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->ListAlbums(
-            context, std::string(filter.data ? filter.data : "", filter.length), completion, user_data, out_request);
+        return ListAlbums(*instance, context, std::string(filter.data ? filter.data : "", filter.length), completion,
+            user_data, out_request);
     });
 }
 
@@ -164,7 +163,7 @@ mc_result MC_CALL mc_library_read_thumbnail_async(mc_context* context, const mc_
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->ReadThumbnailAsync(context, thumbnail_id, completion, user_data, out_request);
+        return ReadThumbnailAsync(*instance, context, thumbnail_id, completion, user_data, out_request);
     });
 }
 
@@ -179,7 +178,7 @@ mc_result MC_CALL mc_track_set_rating_async(mc_context* context, const mc_track_
     }
 
     return exception_barrier(nullptr, [&]() -> mc_result {
-        return track->library->SetTrackRating(context, track->id, rating, completion, user_data, out_request);
+        return SetTrackRating(*track->library, context, track->id, rating, completion, user_data, out_request);
     });
 }
 
@@ -197,7 +196,7 @@ mc_result MC_CALL mc_library_open_playlist_async(mc_context* context, const mc_l
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->OpenPlaylist(context, playlist_id, completion, user_data, out_request);
+        return OpenPlaylist(*instance, context, playlist_id, completion, user_data, out_request);
     });
 }
 
@@ -220,7 +219,7 @@ static mc_result openSelection(mc_context* context, const mc_library* library, m
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->OpenSelection(context, std::string(category.data ? category.data : "", category.length),
+        return OpenSelection(*instance, context, std::string(category.data ? category.data : "", category.length),
             std::string(directory.data ? directory.data : "", directory.length), id,
             static_cast<query::TrackSortType>(order), completion, data, request);
     });
@@ -271,7 +270,7 @@ mc_result MC_CALL mc_library_list_category_fields_async(mc_context* context, con
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->ListCategoryFields(context, completion, data, request);
+        return ListCategoryFields(*instance, context, completion, data, request);
     });
 }
 
@@ -309,7 +308,7 @@ mc_result MC_CALL mc_library_filter_categories_by_name_async(mc_context* context
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->QueryCategories(context, std::string(query->field.data, query->field.length),
+        return QueryCategories(*instance, context, std::string(query->field.data, query->field.length),
             std::string(query->name_filter.data ? query->name_filter.data : "", query->name_filter.length),
             query->name_match_mode, "", MC_TRACK_SEARCH_SUBSTRING, {}, query->anchor_key ? *query->anchor_key : -1,
             query->offset, query->limit ? query->limit : MC_CATEGORY_QUERY_DEFAULT_LIMIT, completion, data, request);
@@ -352,7 +351,7 @@ mc_result MC_CALL mc_library_get_related_categories_async(mc_context* context, c
         for (const auto& item : predicates) {
             categoryPredicates.emplace_back(item.field, item.key);
         }
-        return instance->QueryCategories(context, field,
+        return QueryCategories(*instance, context, field,
             std::string(nameFilter.data ? nameFilter.data : "", nameFilter.length),
             MC_TRACK_SEARCH_SUBSTRING, std::move(term),
             query->filter.track_match_mode, std::move(categoryPredicates), query->anchor_key ? *query->anchor_key : -1,
@@ -374,7 +373,7 @@ mc_result MC_CALL mc_library_list_playlists_async(mc_context* context, const mc_
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->ListPlaylists(context, completion, data, request);
+        return ListPlaylists(*instance, context, completion, data, request);
     });
 }
 
@@ -395,7 +394,7 @@ mc_result MC_CALL mc_library_save_playlist_async(mc_context* context, const mc_l
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->SavePlaylist(context, id, std::string(name.data ? name.data : "", name.length),
+        return SavePlaylist(*instance, context, id, std::string(name.data ? name.data : "", name.length),
             count ? std::vector<int64_t>(ids, ids + count) : std::vector<int64_t> {}, false, completion, data, request);
     });
 }
@@ -414,7 +413,7 @@ mc_result MC_CALL mc_library_append_playlist_async(mc_context* context, const mc
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->SavePlaylist(context, id, {},
+        return SavePlaylist(*instance, context, id, {},
             count ? std::vector<int64_t>(ids, ids + count) : std::vector<int64_t> {}, true, completion, data, request);
     });
 }
@@ -428,7 +427,7 @@ mc_result MC_CALL mc_library_move_playlist_rows_async(mc_context* context, const
         if (!context || !library || !completion || playlistId <= 0 || !rows || !count ||
             count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(*rows)) return MC_ERROR_INVALID_ARGUMENT;
         if (!library->instance) return MC_ERROR_NOT_FOUND;
-        return library->instance->MovePlaylistRows(context, playlistId, std::vector<size_t>(rows, rows + count),
+        return MovePlaylistRows(*library->instance, context, playlistId, std::vector<size_t>(rows, rows + count),
             destination, completion, data, request);
     });
 }
@@ -442,7 +441,7 @@ mc_result MC_CALL mc_library_remove_playlist_rows_async(mc_context* context, con
         if (!context || !library || !completion || playlistId <= 0 || !rows || !count ||
             count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(*rows)) return MC_ERROR_INVALID_ARGUMENT;
         if (!library->instance) return MC_ERROR_NOT_FOUND;
-        return library->instance->RemovePlaylistRows(context, playlistId, std::vector<size_t>(rows, rows + count),
+        return RemovePlaylistRows(*library->instance, context, playlistId, std::vector<size_t>(rows, rows + count),
             completion, data, request);
     });
 }
@@ -461,7 +460,7 @@ mc_result MC_CALL mc_library_rename_playlist_async(mc_context* context, const mc
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->RenamePlaylist(context, id, std::string(name.data, name.length), completion, data, request);
+        return RenamePlaylist(*instance, context, id, std::string(name.data, name.length), completion, data, request);
     });
 }
 
@@ -479,7 +478,7 @@ mc_result MC_CALL mc_library_delete_playlist_async(mc_context* context, const mc
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->DeletePlaylist(context, id, completion, data, request);
+        return DeletePlaylist(*instance, context, id, completion, data, request);
     });
 }
 
@@ -531,7 +530,7 @@ mc_result MC_CALL mc_library_query_tracks_async(mc_context* context, const mc_li
         page.matchMode = browse.track_match_mode == MC_TRACK_SEARCH_REGEX ? query::TrackMatchMode::Regex
                                                                           : query::TrackMatchMode::Substring;
         page.selections = std::move(selections);
-        return instance->QueryTracks(context, page, completion, user_data, out_request);
+        return QueryTracks(*instance, context, page, completion, user_data, out_request);
     });
 }
 
@@ -567,7 +566,7 @@ mc_result MC_CALL mc_library_open_track_search_async(mc_context* context, const 
                                                              : query::TrackMatchMode::Substring,
             static_cast<query::TrackSortType>(order));
         command.selections = std::move(selections);
-        return instance->Search(context, command, completion, user_data, out_request);
+        return Search(*instance, context, command, completion, user_data, out_request);
     });
 }
 
@@ -628,7 +627,7 @@ mc_result musik::core::ffi::read_track_result_scoped(mc_context* context, const 
         const auto data = tracks->data;
         const auto start = std::min(offset, data->ids.size());
         const auto size = std::min(limit ? limit : limits.default_limit, data->ids.size() - start);
-        return data->library->ReadPage(context, { data->ids.begin() + start, data->ids.begin() + start + size },
+        return ReadPage(*data->library, context, { data->ids.begin() + start, data->ids.begin() + start + size },
             std::move(names), true, completion, user_data, out_request, owner, data->ids.size());
     });
 }
@@ -688,8 +687,8 @@ mc_result MC_CALL mc_track_ref_read_async(mc_context* context, const mc_track_re
         }
 
         const auto instance = *track;
-        return instance.library->ReadPage(
-            context, { instance.id }, std::move(names), false, completion, user_data, out_request, nullptr, 1);
+        return ReadPage(*instance.library, context, { instance.id }, std::move(names), false, completion, user_data,
+            out_request, nullptr, 1);
     });
 }
 
@@ -758,7 +757,7 @@ mc_result MC_CALL mc_library_list_sources_async(mc_context* context, const mc_li
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return instance->ListSources(context, completion, data, request);
+        return ListSources(*instance, context, completion, data, request);
     });
 }
 
@@ -865,7 +864,7 @@ mc_result MC_CALL mc_library_create_playlist_async(mc_context* context, const mc
             }
             owner = options->source_id;
         }
-        return library->instance->SavePlaylist(context, 0, std::string(name.data, name.length),
+        return SavePlaylist(*library->instance, context, 0, std::string(name.data, name.length),
             count ? std::vector<int64_t>(ids, ids + count) : std::vector<int64_t> {}, false, completion, data, request,
             owner);
     });

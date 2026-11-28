@@ -9,7 +9,8 @@ function(musikcore_add_consumer_api target remote_session_source)
     "${ffi}/plugin_abi/Plugin.cpp"
     "${ffi}/consumer/context.cpp"
     "${ffi}/consumer/library.cpp"
-    "${ffi}/consumer/library-query-catalog.cpp"
+    "${ffi}/consumer/library-track-reads.cpp"
+    "${ffi}/consumer/library-categories.cpp"
     "${remote_session_source}"
     "${ffi}/consumer/playback.cpp"
     "${ffi}/consumer/player.cpp"
@@ -19,9 +20,12 @@ function(musikcore_add_consumer_api target remote_session_source)
   )
   if(target STREQUAL "musikcore" OR target STREQUAL "musikcore_objects")
     list(APPEND sources
-      "${ffi}/consumer/library-query-backends.cpp"
-      "${ffi}/consumer/library-query-local.cpp"
-      "${ffi}/consumer/library-query-remote.cpp"
+      "${ffi}/consumer/library-view.cpp"
+      "${ffi}/consumer/ordered-track-reader.cpp"
+      "${ffi}/consumer/library-operations.cpp"
+      "${ffi}/consumer/remote-track-reads.cpp"
+      "${ffi}/consumer/managed-query-submit.cpp"
+      "${ffi}/consumer/library-thumbnail.cpp"
       "${ffi}/plugin_abi/AudioScratchBuffers.cpp")
   else()
     list(APPEND sources "${ffi}/consumer/audio-abi-only.cpp")

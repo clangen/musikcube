@@ -39,9 +39,8 @@
 #include <common/Contract.h>
 #include <musikcore/ffi/common/error.h>
 #include <musikcore/ffi/common/primitives.h>
-#include <musikcore/ffi/consumer/library-instance.h>
+#include <musikcore/ffi/consumer/library-operations.h>
 #include <musikcore/ffi/consumer/request.h>
-#include <musikcore/ffi/consumer/library-query-backends.h>
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
@@ -89,7 +88,7 @@ using PredicateList = musik::core::library::query::category::PredicateList;
 PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::LibraryBackend::Shared library,
     musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory)
 : context(context)
-, instance(musik::core::ffi::CreateLibrary(library))
+, instance(musik::core::ffi::CreateLibraryView(library))
 , factory(std::move(factory))
 , api {
     .struct_size = sizeof(mc_plugin_library_service),
@@ -128,7 +127,7 @@ void PluginLibraryService::CancelReads() noexcept {
 namespace {
     /* the result owns its library instance, so it remains usable after the
     plugin releases the host service. */
-    mc_result trackResult(const std::shared_ptr<const musik::core::library::Library>& instance,
+    mc_result trackResult(const std::shared_ptr<const musik::core::library::LibraryView>& instance,
         const std::shared_ptr<TrackListQueryBase>& query, mc_track_result** out) {
         const auto tracks = query->GetResult();
         if (!tracks) {
@@ -370,7 +369,9 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
             const TrackPageQuery query(
                 search, fields, 0, count, ids.data() + offset, true, TrackVisibility::IncludeHidden);
             const std::atomic_bool canceled { false };
-            if (const auto status = origin->ReadPageNow(query, *output, canceled); status != MC_OK) {
+            if (const auto status = musik::core::library::ReadPageNow(*origin, query, *output, canceled);
+                status != MC_OK)
+            {
                 return status;
             }
         }
@@ -774,7 +775,7 @@ mc_result MC_CALL PluginLibraryService::ReadThumbnail(
         auto& self = *static_cast<PluginLibraryService*>(context);
         std::vector<uint8_t> bytes;
         const std::stop_token canceled;
-        const auto status = self.instance->ReadThumbnail(thumbnailId, bytes, canceled);
+        const auto status = musik::core::library::ReadThumbnail(*self.instance, thumbnailId, bytes, canceled);
         if (status != MC_OK) {
             return status;
         }
@@ -802,7 +803,8 @@ mc_result MC_CALL PluginLibraryService::ReadLibraryThumbnail(void* context, cons
             return MC_ERROR_UNSUPPORTED;
         }
         std::vector<uint8_t> bytes;
-        const auto status = library->instance->ReadThumbnail(thumbnailId, bytes, self.cancelled.get_token());
+        const auto status =
+            musik::core::library::ReadThumbnail(*library->instance, thumbnailId, bytes, self.cancelled.get_token());
         if (self.cancelled.stop_requested()) {
             return MC_ERROR_CANCELLED;
         }

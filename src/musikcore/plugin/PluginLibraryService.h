@@ -41,7 +41,7 @@
 #include <stop_token>
 
 namespace musik { namespace core { namespace library {
-    class Library;
+    class LibraryView;
 } } }
 namespace musik { namespace core { namespace plugin {
 
@@ -118,7 +118,7 @@ namespace musik { namespace core { namespace plugin {
         static mc_result MC_CALL DeletePlaylistHost(void* context, int64_t playlistId);
 
         mc_context& context;
-        std::shared_ptr<const musik::core::library::Library> instance;
+        std::shared_ptr<const musik::core::library::LibraryView> instance;
         musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory;
         std::mutex admissionMutex;
         bool stopping { false };

@@ -17,6 +17,23 @@ namespace {
             std::abort();
         }
     }
+
+    void createCatalog(const std::filesystem::path& directory, const char* seed) {
+        std::filesystem::create_directories(directory);
+        sqlite3* database = nullptr;
+        require(sqlite3_open((directory / "musik.db").string().c_str(), &database) == SQLITE_OK, "open fixture");
+        require(sqlite3_exec(database,
+                    "CREATE TABLE albums(id INTEGER PRIMARY KEY,name TEXT);"
+                    "CREATE TABLE artists(id INTEGER PRIMARY KEY,name TEXT);"
+                    "CREATE TABLE genres(id INTEGER PRIMARY KEY,name TEXT);"
+                    "CREATE TABLE tracks(id INTEGER PRIMARY KEY,title TEXT,visible INTEGER,source_id INTEGER,"
+                    "album_id INTEGER,visual_artist_id INTEGER,visual_genre_id INTEGER);",
+                    nullptr, nullptr, nullptr) == SQLITE_OK,
+            "create catalog schema");
+        require(sqlite3_exec(database, seed, nullptr, nullptr, nullptr) == SQLITE_OK, "seed fixture tracks");
+        sqlite3_close(database);
+    }
+
     struct Reply {
         bool done = false;
         mc_result status = MC_OK;
@@ -249,15 +266,7 @@ int main(int argc, char** argv) {
     require(argc == 2, "expected fixture directory");
     const auto directory =
         std::filesystem::path(argv[1]) / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    std::filesystem::create_directories(directory);
-    sqlite3* database = nullptr;
-    require(sqlite3_open((directory / "musik.db").string().c_str(), &database) == SQLITE_OK, "open fixture");
-    require(sqlite3_exec(database,
-                "CREATE TABLE tracks(id INTEGER PRIMARY KEY,title TEXT,visible INTEGER,source_id INTEGER);"
-                "INSERT INTO tracks VALUES(1,'Files',1,0),(2,'Provider',1,7);",
-                nullptr, nullptr, nullptr) == SQLITE_OK,
-        "seed fixture");
-    sqlite3_close(database);
+    createCatalog(directory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Files',1,0),(2,'Provider',1,7)");
     const auto locator = directory.string();
     auto options = mc_library_options MC_LIBRARY_OPTIONS_DEFAULT;
     options.locator = { locator.data(), locator.size() };
@@ -371,15 +380,7 @@ int main(int argc, char** argv) {
     checkObserverLifetime(library);
     checkInvalidationBeforeRefresh(context, library);
     const auto otherDirectory = directory / "other";
-    std::filesystem::create_directories(otherDirectory);
-    require(
-        sqlite3_open((otherDirectory / "musik.db").string().c_str(), &database) == SQLITE_OK, "open second catalog");
-    require(sqlite3_exec(database,
-                "CREATE TABLE tracks(id INTEGER PRIMARY KEY,title TEXT,visible INTEGER,source_id INTEGER);"
-                "INSERT INTO tracks VALUES(1,'Other catalog',1,0);",
-                nullptr, nullptr, nullptr) == SQLITE_OK,
-        "seed overlapping catalog identity");
-    sqlite3_close(database);
+    createCatalog(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other catalog',1,0)");
     const auto otherLocator = otherDirectory.string();
     options.locator = { otherLocator.data(), otherLocator.size() };
     mc_library* other = nullptr;

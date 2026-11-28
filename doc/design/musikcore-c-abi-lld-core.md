@@ -819,8 +819,8 @@ production startup failure was established.
 The [HLD](musikcore-c-abi-hld.md#library-routing-and-identity) owns library
 boundaries; this checklist records compatibility changes and their validation.
 
-- [x] **LIBLAY-001** Merge consumer library state and operation dispatch into
-  `musik::core::library::Library`. Remove `LibraryInstance`, `PlaybackOrigin`,
+- [x] **LIBLAY-001** Share origin and scope through the concrete `LibraryView`. Keep query
+  construction and result conversion in the corresponding operation. Remove `LibraryInstance`, `PlaybackOrigin`,
   `AsyncTrackReader` and `LibraryQueries`; preserve scope, retained results,
   copied query inputs, connection generations and cancellation. Local catalog,
   remote transport and standalone read-only behavior retain their existing

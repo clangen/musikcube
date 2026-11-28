@@ -23,6 +23,7 @@ set_target_properties(musikcore_abi0_sqlite PROPERTIES
 # the restricted ABI test runtime includes these read-only category and SQLite
 # sources so explicit catalog handles can exercise the same typed queries.
 add_library(musikcore_abi0 SHARED
+  library-operations.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/SqliteExtensions.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/Connection.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/Statement.cpp"

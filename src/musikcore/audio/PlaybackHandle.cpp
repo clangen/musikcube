@@ -1,8 +1,7 @@
 #include "PlaybackService.h"
 
 #include <musikcore/ffi/common/error.h>
-#include <musikcore/ffi/consumer/library-query-backends.h>
-#include <musikcore/ffi/consumer/library-instance.h>
+#include <musikcore/ffi/consumer/library-view.h>
 #include <musikcore/ffi/consumer/playback-storage.h>
 #include <common/runtime/Message.h>
 #include <musikcore/support/Playback.h>
@@ -132,18 +131,18 @@ void PlaybackService::DeliverPlaybackNotification(IMessage& message) {
     static_cast<PlaybackNotification&>(message).deliver();
 }
 
-bool PlaybackService::MatchesOrigin(const musik::core::library::Library& origin) const {
+bool PlaybackService::MatchesOrigin(const musik::core::library::LibraryView& origin) const {
     return origin.NativeBackend() && origin.Matches(this->library.get());
 }
 
-std::shared_ptr<const musik::core::library::Library> PlaybackService::CaptureOrigin(int libraryId) const {
+std::shared_ptr<const musik::core::library::LibraryView> PlaybackService::CaptureOrigin(int libraryId) const {
     if (this->library->Id() != libraryId) {
         return {};
     }
 
-    std::shared_ptr<const musik::core::library::Library> origin;
+    std::shared_ptr<const musik::core::library::LibraryView> origin;
     ffi::exception_barrier(nullptr, [&] {
-        origin = ffi::CreateLibrary(this->library);
+        origin = ffi::CreateLibraryView(this->library);
         return MC_OK;
     });
     return origin;
@@ -461,7 +460,7 @@ public:
     }
 
 private:
-    bool PlayingTrackAvailable(const TrackPtr& track, const std::shared_ptr<const musik::core::library::Library>& origin) const {
+    bool PlayingTrackAvailable(const TrackPtr& track, const std::shared_ptr<const musik::core::library::LibraryView>& origin) const {
         if (!track || !origin || !this->service.MatchesOrigin(*origin)) {
             return false;
         }
@@ -497,7 +496,7 @@ private:
         this->queueObserver->pending = true;
     }
 
-    mc_result InsertOrderedIds(const std::shared_ptr<const musik::core::library::Library>& origin,
+    mc_result InsertOrderedIds(const std::shared_ptr<const musik::core::library::LibraryView>& origin,
         const int64_t* ids, size_t count, mc_playback_track_action action)
     {
         if (!origin || !origin->NativeBackend()) {
@@ -531,7 +530,7 @@ private:
         return MC_OK;
     }
 
-    mc_result PlayOrderedIds(const std::shared_ptr<const musik::core::library::Library>& origin,
+    mc_result PlayOrderedIds(const std::shared_ptr<const musik::core::library::LibraryView>& origin,
         const int64_t* ids, size_t count, size_t row) {
         if (!origin || !origin->NativeBackend()) return MC_ERROR_UNSUPPORTED;
         if (!this->service.MatchesOrigin(*origin)) return MC_ERROR_NOT_FOUND;
