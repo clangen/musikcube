@@ -32,7 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include <common/version.h>
+#include <musikcore/common/version.h>
 #include "OpenMptDecoder.h"
 #include "OpenMptIndexerSource.h"
 #include <musikcore/plugin/registration.hpp>

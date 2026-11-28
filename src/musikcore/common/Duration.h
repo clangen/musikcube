@@ -34,8 +34,8 @@
 
 #pragma once
 
-#include <common/NarrowCast.h>
-#include <common/Utf8.h>
+#include <musikcore/common/NarrowCast.h>
+#include <musikcore/common/Utf8.h>
 #include <cmath>
 #include <string>
 

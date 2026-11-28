@@ -6,7 +6,7 @@
 #include <musikcore/audio/PlaybackTypes.h>
 #include <optional>
 #include <deque>
-#include <common/runtime/IMessageQueue.h>
+#include <musikcore/common/runtime/IMessageQueue.h>
 #include <musikcore/library/LibraryView.h>
 #include <mutex>
 #include <span>

@@ -34,13 +34,13 @@
 
 #include "MainController.h"
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/debug.h>
 #include <musikcore/library/query/TrackMetadataQuery.h>
-#include <common/Duration.h>
+#include <musikcore/common/Duration.h>
 
 using namespace musik::win;
 using namespace musik::core;

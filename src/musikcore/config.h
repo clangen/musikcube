@@ -34,12 +34,12 @@
 
 #pragma once
 
-#include <common/Utf8.h>
+#include <musikcore/common/Utf8.h>
 
 #include <memory>
 
-#include <common/NarrowCast.h>
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/NarrowCast.h>
+#include <musikcore/common/DeleteDefaults.h>
 
 #ifdef WIN32
     #ifndef WINVER

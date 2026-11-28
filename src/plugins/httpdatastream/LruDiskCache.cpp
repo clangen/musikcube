@@ -38,7 +38,7 @@
 
 #include "config.h"
 #include "LruDiskCache.h"
-#include <common/Filesystem.h>
+#include <musikcore/common/Filesystem.h>
 
 #include <algorithm>
 #include <cerrno>

@@ -37,7 +37,7 @@
 #include "Dsp.h"
 #include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/audio/Buffer.h>
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 
 using namespace musik::core::audio;
 using namespace musik::core::sdk;

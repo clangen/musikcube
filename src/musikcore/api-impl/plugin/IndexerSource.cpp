@@ -5,7 +5,7 @@
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IndexerTrackMetadata.h>
 #include <musikcore/library/IndexerSourceId.h>
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/support/Common.h>

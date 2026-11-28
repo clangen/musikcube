@@ -1,7 +1,7 @@
 #pragma once
 #include <musikcore/context.h>
-#include <common/runtime/Message.h>
-#include <common/runtime/MessageQueue.h>
+#include <musikcore/common/runtime/Message.h>
+#include <musikcore/common/runtime/MessageQueue.h>
 #include <chrono>
 
 /* Wake the real host queue for ABI completions, without polling or sleeping. */

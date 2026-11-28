@@ -1,6 +1,6 @@
 #pragma once
 
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin/decoder.hpp>
 #include <libopenmpt/libopenmpt.h>
 #include <string>

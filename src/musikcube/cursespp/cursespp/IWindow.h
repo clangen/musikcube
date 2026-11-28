@@ -40,8 +40,8 @@
 #include <cursespp/IMouseHandler.h>
 #include <cursespp/Colors.h>
 
-#include <common/runtime/IMessage.h>
-#include <common/runtime/IMessageTarget.h>
+#include <musikcore/common/runtime/IMessage.h>
+#include <musikcore/common/runtime/IMessageTarget.h>
 #include <string>
 
 namespace cursespp {

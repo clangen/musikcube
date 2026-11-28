@@ -1,4 +1,4 @@
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include "../../support/plugins/PluginCandidates.h"
 

@@ -1,8 +1,8 @@
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include "../../support/check.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/api-impl/plugin/Plugins.h>
-#include <common/Filesystem.h>
+#include <musikcore/common/Filesystem.h>
 #include <plugins/server/BlockingTranscoder.h>
 #include <plugins/server/TranscodingAudioDataStream.h>
 

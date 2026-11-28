@@ -2,7 +2,7 @@
 #include "playback-handles.h"
 #include "../common/error.h"
 #include <musikcore/audio/PlaybackService.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 
 #include <atomic>
 #include <algorithm>

@@ -33,7 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "Transcoder.h"
-#include "common/Filesystem.h"
+#include "musikcore/common/Filesystem.h"
 #include "BlockingTranscoder.h"
 #include "TranscodingAudioDataStream.h"
 #include "Constants.h"
@@ -45,7 +45,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <map>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 #include <functional>
 #include <chrono>

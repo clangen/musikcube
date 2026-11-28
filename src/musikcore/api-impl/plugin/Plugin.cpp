@@ -1,5 +1,5 @@
 #include "Plugin.h"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include "../common/error.h"
 #include <musikcore/plugin/output.h>
 #include <musikcore/plugin/decoder.h>

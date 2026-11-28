@@ -1,6 +1,6 @@
 #pragma once
 
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin/audio.h>
 #include <condition_variable>
 #include <deque>

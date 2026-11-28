@@ -1,7 +1,7 @@
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include "PluginRegistry.h"
 #include "Plugin.h"
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include "../common/error.h"
 
 #include <algorithm>

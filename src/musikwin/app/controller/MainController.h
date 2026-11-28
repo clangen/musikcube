@@ -36,7 +36,7 @@
 
 #include <app/view/MainWindow.h>
 
-#include <common/runtime/IMessageQueue.h>
+#include <musikcore/common/runtime/IMessageQueue.h>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/library/LibraryService.h>
 

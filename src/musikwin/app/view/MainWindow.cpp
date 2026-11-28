@@ -35,7 +35,7 @@
 #include "MainWindow.h"
 
 #include <musikcore/config.h>
-#include <common/runtime/MessageQueue.h>
+#include <musikcore/common/runtime/MessageQueue.h>
 
 #include <chrono>
 

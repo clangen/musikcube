@@ -41,8 +41,8 @@
 #include <cursespp/Colors.h>
 #include <cursespp/ToastOverlay.h>
 
-#include <common/runtime/Message.h>
-#include <common/version.h>
+#include <musikcore/common/runtime/Message.h>
+#include <musikcore/common/version.h>
 
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>

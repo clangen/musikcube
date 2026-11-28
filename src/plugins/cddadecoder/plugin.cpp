@@ -3,7 +3,7 @@
 #include "CddaIndexer.h"
 
 #include <musikcore/plugin/registration.hpp>
-#include <common/version.h>
+#include <musikcore/common/version.h>
 
 namespace {
     template<typename Operation> mc_result Call(Operation&& operation) noexcept {

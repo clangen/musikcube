@@ -34,7 +34,7 @@
 
 #include "PipeWireOut.h"
 
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <spa/param/audio/format-utils.h>
 #include <spa/utils/dict.h>
 #include <algorithm>

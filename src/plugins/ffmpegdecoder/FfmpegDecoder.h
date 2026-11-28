@@ -34,7 +34,7 @@
 
 #pragma once
 
-#include <common/DeleteDefaults.h>
+#include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin/decoder.hpp>
 
 extern "C" {

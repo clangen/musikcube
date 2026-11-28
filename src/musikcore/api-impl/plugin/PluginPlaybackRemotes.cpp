@@ -2,9 +2,9 @@
 #include <musikcore/api-impl/sdk/playback-handles.h>
 
 #include "Plugins.h"
-#include <common/Contract.h>
-#include <common/runtime/IMessageQueue.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/Contract.h>
+#include <musikcore/common/runtime/IMessageQueue.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/library.hpp>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>

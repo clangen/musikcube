@@ -4,7 +4,7 @@
 #define NDEBUG 1
 #endif
 
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include "../../support/FatalScope.h"
 #include <cstring>
 

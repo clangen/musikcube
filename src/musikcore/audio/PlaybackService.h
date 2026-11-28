@@ -41,7 +41,7 @@
 #include <musikcore/library/LibraryService.h>
 #include <musikcore/audio/MasterTransport.h>
 #include <musikcore/support/Settings.h>
-#include <common/runtime/IMessageQueue.h>
+#include <musikcore/common/runtime/IMessageQueue.h>
 #include <musikcore/playback.h>
 
 #include <mutex>

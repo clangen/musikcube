@@ -12,8 +12,8 @@
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/api-impl/plugin/PluginPlaybackRemotes.h>
-#include <common/runtime/MessageQueue.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/debug.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>

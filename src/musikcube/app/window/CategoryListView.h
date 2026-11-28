@@ -44,7 +44,7 @@
 
 
 #include <musikcore/playback.hpp>
-#include <common/runtime/IMessage.h>
+#include <musikcore/common/runtime/IMessage.h>
 
 #include <mutex>
 

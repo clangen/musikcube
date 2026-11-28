@@ -39,7 +39,7 @@
 #include "util/SourcePredicate.h"
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
-#include <common/String.h>
+#include <musikcore/common/String.h>
 #include <musikcore/db/Statement.h>
 
 using musik::core::db::Statement;

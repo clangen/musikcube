@@ -32,7 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include <common/version.h>
+#include <musikcore/common/version.h>
 #include "FfmpegDecoder.h"
 
 namespace {

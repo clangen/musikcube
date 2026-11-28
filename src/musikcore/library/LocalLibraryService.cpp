@@ -34,7 +34,7 @@
 
 #include "pch.hpp"
 #include <sqlite3.h>
-#include "common/Filesystem.h"
+#include "musikcore/common/Filesystem.h"
 
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/config.h>
@@ -45,7 +45,7 @@
 #include <musikcore/support/Settings.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IndexerSourceId.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/debug.h>
 
 #include <initializer_list>

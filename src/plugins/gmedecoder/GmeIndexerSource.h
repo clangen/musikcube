@@ -42,7 +42,7 @@
 #include <string>
 #include <unordered_map>
 
-#include <common/SubtrackFile.h>
+#include <musikcore/common/SubtrackFile.h>
 
 struct Music_Emu;
 

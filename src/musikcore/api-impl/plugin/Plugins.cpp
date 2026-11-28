@@ -49,12 +49,12 @@
 #include <filesystem>
 #include <mutex>
 #include <thread>
-#include <common/Filesystem.h>
+#include <musikcore/common/Filesystem.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 
 #include <musikcore/debug.h>
-#include <common/Contract.h>
-#include <common/version.h>
+#include <musikcore/common/Contract.h>
+#include <musikcore/common/version.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/audio/Buffer.h>
@@ -64,7 +64,7 @@
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/library/LibraryServices.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <musikcore/support/Messages.h>
 
 using namespace musik;

@@ -35,8 +35,8 @@
 #include "Utility.h"
 #include <limits>
 #include <string.h>
-#include <common/String.h>
-#include <common/Filesystem.h>
+#include <musikcore/common/String.h>
+#include <musikcore/common/Filesystem.h>
 
 #ifdef WIN32
 #include <Windows.h>

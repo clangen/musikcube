@@ -67,17 +67,17 @@
 #pragma warning(pop)
 
 #include <app/util/Locale.h>
-#include <common/runtime/IMessage.h>
-#include <common/runtime/IMessageQueue.h>
-#include <common/runtime/IMessageTarget.h>
-#include <common/runtime/Message.h>
-#include <common/runtime/MessageQueue.h>
-#include <common/Filesystem.h>
-#include <common/String.h>
-#include <common/DeleteDefaults.h>
-#include <common/NarrowCast.h>
-#include <common/Utf8.h>
-#include <common/version.h>
+#include <musikcore/common/runtime/IMessage.h>
+#include <musikcore/common/runtime/IMessageQueue.h>
+#include <musikcore/common/runtime/IMessageTarget.h>
+#include <musikcore/common/runtime/Message.h>
+#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/common/Filesystem.h>
+#include <musikcore/common/String.h>
+#include <musikcore/common/DeleteDefaults.h>
+#include <musikcore/common/NarrowCast.h>
+#include <musikcore/common/Utf8.h>
+#include <musikcore/common/version.h>
 
 #include <cursespp/cursespp/App.h>
 #include <cursespp/cursespp/AppLayout.h>

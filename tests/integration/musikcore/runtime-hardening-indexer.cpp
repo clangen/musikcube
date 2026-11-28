@@ -7,7 +7,7 @@
 #include <musikcore/musikcore.hpp>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/api-impl/plugin/Plugins.h>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 
 #include <atomic>
 #include <chrono>

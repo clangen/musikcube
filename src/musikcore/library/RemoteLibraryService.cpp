@@ -41,10 +41,10 @@
 #include <musikcore/library/IQuery.h>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/QueryRegistry.h>
-#include <common/runtime/Message.h>
-#include <common/NarrowCast.h>
+#include <musikcore/common/runtime/Message.h>
+#include <musikcore/common/NarrowCast.h>
 #include <musikcore/debug.h>
-#include <common/HttpClient.h>
+#include <musikcore/common/HttpClient.h>
 #include <websocketpp/base64/base64.hpp>
 
 #include <chrono>

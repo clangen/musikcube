@@ -35,7 +35,7 @@
 #pragma once
 
 #include <musikcore/library/LibraryService.h>
-#include <common/runtime/IMessage.h>
+#include <musikcore/common/runtime/IMessage.h>
 #include <string>
 #include <string_view>
 #include <vector>

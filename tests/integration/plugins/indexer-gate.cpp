@@ -1,5 +1,5 @@
 #include <musikcore/musikcore.hpp>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include "../../support/host-wakeup.h"
 #include <sqlite3.h>
 

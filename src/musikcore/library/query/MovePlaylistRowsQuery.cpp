@@ -36,7 +36,7 @@
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/support/Messages.h>
-#include <common/runtime/Message.h>
+#include <musikcore/common/runtime/Message.h>
 #include <algorithm>
 #include <unordered_set>
 #include <nlohmann/json.hpp>

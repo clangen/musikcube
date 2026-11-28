@@ -35,7 +35,7 @@
 #include "BlockingTranscoder.h"
 
 #include <atomic>
-#include <common/FilesystemPath.h>
+#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 
 namespace {

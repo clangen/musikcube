@@ -33,7 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
-#include "common/Filesystem.h"
+#include "musikcore/common/Filesystem.h"
 
 #include <musikcore/debug.h>
 #include <musikcore/library/Indexer.h>
@@ -53,7 +53,7 @@
 #include <musikcore/plugin/analyzer.h>
 #include <musikcore/api-impl/plugin/Plugins.h>
 #include <musikcore/api-impl/plugin/MetadataWriter.h>
-#include <common/Contract.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/plugin/IndexerSource.h>
 #include <limits>
 #include <stdexcept>

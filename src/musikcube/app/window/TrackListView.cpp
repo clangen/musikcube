@@ -43,7 +43,7 @@
 #include <cursespp/Text.h>
 #include <cursespp/ToastOverlay.h>
 
-#include <common/Duration.h>
+#include <musikcore/common/Duration.h>
 
 #include <app/util/Hotkeys.h>
 #include <app/overlay/PlayQueueOverlays.h>

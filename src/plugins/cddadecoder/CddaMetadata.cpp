@@ -1,7 +1,7 @@
 #include "CddaMetadata.h"
 
 #include <bcrypt.h>
-#include <common/HttpClient.h>
+#include <musikcore/common/HttpClient.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>

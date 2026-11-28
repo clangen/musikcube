@@ -35,9 +35,9 @@
 #include "pch.hpp"
 
 #include <musikcore/net/WebSocketClient.h>
-#include <common/String.h>
-#include <common/runtime/Message.h>
-#include <common/version.h>
+#include <musikcore/common/String.h>
+#include <musikcore/common/runtime/Message.h>
+#include <musikcore/common/version.h>
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)

@@ -77,7 +77,7 @@ endif()
 configure_file("musikcube.in" "musikcube" @ONLY)
 
 # Use the queue implementation locally so UI traffic stays within the executable.
-add_library(musikcube_ui_runtime OBJECT ../common/runtime/Message.cpp ../common/runtime/MessageQueue.cpp)
+add_library(musikcube_ui_runtime OBJECT ../musikcore/common/runtime/Message.cpp ../musikcore/common/runtime/MessageQueue.cpp)
 set_target_properties(musikcube_ui_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 add_executable(musikcube ${CUBE_SRCS} $<TARGET_OBJECTS:musikcube_ui_runtime>)

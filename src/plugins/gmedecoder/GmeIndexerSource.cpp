@@ -35,9 +35,9 @@
 #include "Constants.h"
 #include "GmeIndexerSource.h"
 #include "GmeFile.h"
-#include <common/String.h>
-#include <common/Filesystem.h>
-#include <common/Utf8.h>
+#include <musikcore/common/String.h>
+#include <musikcore/common/Filesystem.h>
+#include <musikcore/common/Utf8.h>
 #include <string>
 #include <algorithm>
 #include <memory>
@@ -45,7 +45,7 @@
 #include <sstream>
 #include <set>
 #include <map>
-#include <common/NarrowCast.h>
+#include <musikcore/common/NarrowCast.h>
 #include <gme/gme.h>
 
 using namespace musik::core::sdk;

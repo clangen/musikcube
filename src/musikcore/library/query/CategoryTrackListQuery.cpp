@@ -41,7 +41,7 @@
 
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
-#include <common/String.h>
+#include <musikcore/common/String.h>
 
 using musik::core::db::Statement;
 using musik::core::db::Row;

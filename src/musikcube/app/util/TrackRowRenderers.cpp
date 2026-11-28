@@ -40,7 +40,7 @@
 #include <cursespp/Colors.h>
 #include <cursespp/SingleLineEntry.h>
 #include <cursespp/Text.h>
-#include <common/Duration.h>
+#include <musikcore/common/Duration.h>
 #include <app/util/Rating.h>
 #include <app/util/SettingKeys.h>
 #include <math.h>
