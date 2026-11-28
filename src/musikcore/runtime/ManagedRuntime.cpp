@@ -256,8 +256,10 @@ namespace musik { namespace core { namespace ffi {
             /* allocate the registry slot before publishing an owned handle. */
             this->players.erase(std::remove_if(this->players.begin(), this->players.end(),
                 [](const auto& player) { return player.expired(); }), this->players.end());
-            this->players.emplace_back();
-            this->players.back() = CreateUriPlayer(this->queue, out);
+            auto session = std::make_shared<audio::UriPlayer>(this->queue);
+            auto handle = std::make_unique<mc_player>(mc_player { session });
+            this->players.emplace_back(session);
+            *out = handle.release();
             return MC_OK;
         }
 
@@ -524,7 +526,7 @@ namespace musik { namespace core { namespace ffi {
         mc_context* context = nullptr;
         std::unique_ptr<audio::PlaybackService> playback;
         std::unique_ptr<plugin::PlaybackRemotes> playbackRemotes;
-        std::vector<std::weak_ptr<UriPlayerSession>> players;
+        std::vector<std::weak_ptr<audio::UriPlayer>> players;
         std::unique_ptr<MediaSession> mediaSession;
         std::mutex mutex;
         std::condition_variable changed;

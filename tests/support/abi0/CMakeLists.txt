@@ -24,6 +24,7 @@ set_target_properties(musikcore_abi0_sqlite PROPERTIES
 # sources so explicit catalog handles can exercise the same typed queries.
 add_library(musikcore_abi0 SHARED
   library-operations.cpp
+  uri-player.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/SqliteExtensions.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/Connection.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/Statement.cpp"

@@ -1,0 +1,54 @@
+#pragma once
+
+#include "PlaybackWorkers.h"
+#include <common/runtime/IMessageTarget.h>
+#include <musikcore/player.h>
+
+namespace musik { namespace core { namespace runtime {
+    class MessageQueue;
+} } }
+
+namespace musik { namespace core { namespace audio {
+    enum class PlayerCommand { Pause, Resume, Stop, Seek, Volume };
+
+    /* one independently controlled URI and its playback workers. */
+    class UriPlayer final : public runtime::IMessageTarget, private Player::EventListener {
+    public:
+        explicit UriPlayer(std::shared_ptr<runtime::MessageQueue> queue);
+        ~UriPlayer() override;
+        mc_result Close();
+        void Shutdown();
+        mc_result Play(mc_string_view view);
+        mc_result Control(PlayerCommand command, double value);
+        mc_result Snapshot(mc_player_snapshot& result) const;
+        mc_result SetCallback(mc_player_changed_fn callback, void* data);
+        UriPlayer(const UriPlayer&) = delete;
+        UriPlayer& operator=(const UriPlayer&) = delete;
+
+    private:
+        static constexpr int Changed = 1;
+        mc_result Check() const;
+        void ProcessMessage(runtime::IMessage& message) override;
+        void StopTrack();
+        void OnPlayerBuffered(audio::Player* sender) override;
+        void OnPlayerStarted(audio::Player* sender) override;
+        void OnPlayerFinished(audio::Player* sender) override;
+        void OnPlayerOpenFailed(audio::Player* sender) override;
+        void Finish(audio::Player* sender, mc_player_state terminal);
+        void Notify();
+
+        const std::shared_ptr<runtime::MessageQueue> queue;
+        const std::thread::id owner;
+        std::shared_ptr<audio::Output> output;
+        audio::Player::Shared track;
+        audio::PlaybackWorkers workers { *this };
+        mc_player_state state = MC_PLAYER_STOPPED;
+        std::atomic<bool> active { true };
+        mutable std::mutex mutex;
+        uint64_t generation = 0;
+        bool pending = false;
+        mc_player_changed_fn callback = nullptr;
+        void* data = nullptr;
+        bool delivering = false;
+    };
+} } }
