@@ -105,7 +105,7 @@ class MainController::TrackListModel : public ListView::Model {
             if (track) {
                 TextCellRendererRef renderer = this->normal;
 
-                if (playing && playing->Id() == track->Id()) {
+                if (this->playing && this->playing->Id() == track->Id()) {
                     renderer = this->bold;
                 }
 
@@ -168,7 +168,7 @@ MainController::MainController(
     });
 
     this->trackListQuery.reset(new SearchTrackListQuery(SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album));
-    queryLibrary = ffi::CreateLibraryView(library);
+    this->queryLibrary = ffi::CreateLibraryView(library);
     library->Enqueue(this->trackListQuery);
 
     this->editView = this->mainWindow.AddChild(new EditView());
@@ -245,14 +245,14 @@ void MainController::OnMainWindowResized(Window* window, Size size) {
 }
 
 void MainController::OnTrackListRowActivated(ListView* list, int index) {
-    if (trackListDirty) {
+    if (this->trackListDirty) {
         if (this->trackList && index >= 0 &&
-            playback.PlayOrderedIds(trackListLibrary, *trackList, static_cast<size_t>(index)) == MC_OK) {
-            trackListDirty = false;
+            this->playback.PlayOrderedIds(this->trackListLibrary, *this->trackList, static_cast<size_t>(index)) == MC_OK) {
+            this->trackListDirty = false;
         }
     }
     else {
-        playback.Play(index);
+        this->playback.Play(index);
     }
 }
 
@@ -260,15 +260,15 @@ void MainController::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == UPDATE_SEARCH_MESSAGE) {
         std::string term = u16to8(this->editView->Caption());
         this->trackListQuery.reset(new SearchTrackListQuery(SearchTrackListQuery::MatchType::Substring, term, TrackSortType::Album));
-        queryLibrary = ffi::CreateLibraryView(library);
-        library->Enqueue(this->trackListQuery);
+        this->queryLibrary = ffi::CreateLibraryView(this->library);
+        this->library->Enqueue(this->trackListQuery);
     }
 }
 
 void MainController::OnLibraryQueryCompleted(IQuery* query) {
     if (this->trackListQuery.get() == query) {
         this->trackListDirty = true;
-        trackListLibrary = queryLibrary;
+        this->trackListLibrary = this->queryLibrary;
         this->trackList = std::make_shared<std::vector<int64_t>>(((TrackListQueryBase *) query)->GetResult().ids);
         this->trackListModel->SetTrackList(this->trackList);
     }
@@ -276,31 +276,31 @@ void MainController::OnLibraryQueryCompleted(IQuery* query) {
 
 void MainController::OnSearchEditChanged(win32cpp::EditView* editView) {
     if (editView == this->editView) {
-        IMessageQueue& queue = mainWindow.Queue();
+        IMessageQueue& queue = this->mainWindow.Queue();
         queue.Debounce(Message::Create(this, UPDATE_SEARCH_MESSAGE, 0, 0), UPDATE_SEARCH_DEBOUNCE_MS);
     }
 }
 
 void MainController::OnTransportButtonClicked(win32cpp::Button* button) {
     if (button == this->prevButton) {
-        playback.Previous();
+        this->playback.Previous();
     }
     else if (button == this->pauseButton) {
-        if (playback.GetPlaybackState() == musik::core::audio::PlaybackState::Stopped) {
+        if (this->playback.GetPlaybackState() == musik::core::audio::PlaybackState::Stopped) {
             std::vector<int> selected = this->trackListView->SelectedRows();
             if (selected.size()) {
                 this->OnTrackListRowActivated(this->trackListView, selected[0]);
             }
         }
         else {
-            const auto result = playback.PauseOrResume();
+            const auto result = this->playback.PauseOrResume();
             if (result != MC_OK) {
                 musik::debug::warning("MainController", "device playback control failed: " + std::to_string(result));
             }
         }
     }
     else if (button == this->nextButton) {
-        playback.Next();
+        this->playback.Next();
     }
 }
 

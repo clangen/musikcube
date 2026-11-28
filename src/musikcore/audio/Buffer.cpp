@@ -61,7 +61,7 @@ Buffer::Buffer(float* buffer, int samples) noexcept
 }
 
 Buffer::~Buffer() {
-    if ((flags & NoDelete) == 0) {
+    if ((this->flags & NoDelete) == 0) {
         delete[] this->buffer;
     }
 }
@@ -95,7 +95,7 @@ void Buffer::SetSamples(long samples) {
         throw std::invalid_argument("negative buffer size");
     }
     if (samples > this->internalBufferSize) {
-        if (flags & (ImmutableSize | NoDelete)) {
+        if (this->flags & (ImmutableSize | NoDelete)) {
             throw std::runtime_error("buffer cannot be resized");
         }
         float* next = new float[samples];
@@ -131,7 +131,7 @@ void Buffer::Copy(float const* buffer, long samples, long offset) {
     }
     const long length = offset + samples;
     if (length > this->internalBufferSize) {
-        if (flags & (ImmutableSize | NoDelete)) {
+        if (this->flags & (ImmutableSize | NoDelete)) {
             throw std::runtime_error("buffer cannot be resized");
         }
         float* next = new float[length];
