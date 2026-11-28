@@ -132,8 +132,9 @@ typedef struct mc_plugin_library_service {
     mc_result (MC_CALL* save_playlist)(void* context, int64_t playlist_id, mc_string_view name,
         const int64_t* track_ids, size_t count, int64_t* saved_id);
 
-    /* rename a playlist or append local track IDs at an offset; -1 appends. */
+    /* rename a playlist. */
     mc_result (MC_CALL* rename_playlist)(void* context, int64_t playlist_id, mc_string_view name);
+    /* insert local track IDs before a zero-based visible row. -1 or an offset at or beyond the end appends. */
     mc_result (MC_CALL* append_playlist)(void* context, int64_t playlist_id,
         const int64_t* track_ids, size_t count, int32_t offset);
 

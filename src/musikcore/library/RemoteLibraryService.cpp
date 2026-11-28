@@ -34,13 +34,12 @@
 
 #include "pch.hpp"
 
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/RemoteLibraryBackend.h>
+#include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/config.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IQuery.h>
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/QueryRegistry.h>
 #include <common/runtime/Message.h>
 #include <common/NarrowCast.h>
@@ -73,9 +72,9 @@ using namespace std::chrono;
 #define MESSAGE_RECONNECT_SOCKET 5001
 #define MESSAGE_UPDATE_CONNECTION_STATE 5002
 
-class RemoteLibraryBackend::QueryCompletedMessage: public Message {
+class RemoteLibraryService::QueryCompletedMessage: public Message {
     public:
-        using QueryContextPtr = RemoteLibraryBackend::QueryContextPtr;
+        using QueryContextPtr = RemoteLibraryService::QueryContextPtr;
 
         QueryCompletedMessage(IMessageTarget* target, QueryContextPtr context)
         : Message(target, MESSAGE_QUERY_COMPLETED, 0, 0) {
@@ -90,7 +89,7 @@ class RemoteLibraryBackend::QueryCompletedMessage: public Message {
         QueryContextPtr context;
 };
 
-RemoteLibraryBackend::RemoteLibraryBackend(std::string name, int id, MessageQueue* messageQueue,
+RemoteLibraryService::RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue,
     OptionsProvider options, bool reconnect, uint64_t maxPendingQueries)
 : options(std::move(options))
 , reconnect(reconnect)
@@ -102,28 +101,28 @@ RemoteLibraryBackend::RemoteLibraryBackend(std::string name, int id, MessageQueu
 , exit(false)
 {
     this->identifier = std::to_string(id);
-    this->thread = std::make_unique<std::thread>(std::bind(&RemoteLibraryBackend::ThreadProc, this));
+    this->thread = std::make_unique<std::thread>(std::bind(&RemoteLibraryService::ThreadProc, this));
     if (this->messageQueue) {
         this->messageQueue->Register(this);
     }
 }
 
-RemoteLibraryBackend::~RemoteLibraryBackend() {
+RemoteLibraryService::~RemoteLibraryService() {
     this->Close();
     if (this->messageQueue) {
         this->messageQueue->Unregister(this);
     }
 }
 
-int RemoteLibraryBackend::Id() {
+int RemoteLibraryService::Id() {
     return this->id;
 }
 
-const std::string& RemoteLibraryBackend::Name() {
+const std::string& RemoteLibraryService::Name() {
     return this->name;
 }
 
-void RemoteLibraryBackend::Close() {
+void RemoteLibraryService::Close() {
     this->Disconnect();
 
     std::unique_ptr<std::thread> thread;
@@ -144,11 +143,11 @@ void RemoteLibraryBackend::Close() {
     }
 }
 
-bool RemoteLibraryBackend::IsConfigured() {
+bool RemoteLibraryService::IsConfigured() {
     return this->options().configured;
 }
 
-static inline bool isQueryDone(RemoteLibraryBackend::Query query) {
+static inline bool isQueryDone(RemoteLibraryService::Query query) {
     switch (query->GetStatus()) {
         case IQuery::Idle:
         case IQuery::Running:
@@ -158,7 +157,7 @@ static inline bool isQueryDone(RemoteLibraryBackend::Query query) {
     }
 }
 
-bool RemoteLibraryBackend::IsQueryInFlight(Query query) {
+bool RemoteLibraryService::IsQueryInFlight(Query query) {
     for (auto& kv : this->queriesInFlight) {
         if (query == kv.second->query) {
             return true;
@@ -172,11 +171,11 @@ bool RemoteLibraryBackend::IsQueryInFlight(Query query) {
     return false;
 }
 
-int RemoteLibraryBackend::Enqueue(QueryPtr query, Callback callback) {
+int RemoteLibraryService::Enqueue(QueryPtr query, Callback callback) {
     return this->EnqueueAndWait(query, 0LL, callback);
 }
 
-RemoteLibraryBackend::ConnectionQueryStatus RemoteLibraryBackend::EnqueueForConnection(
+RemoteLibraryService::ConnectionQueryStatus RemoteLibraryService::EnqueueForConnection(
     Query query, uint64_t generation, Callback callback) {
     std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
     if (this->exit || !generation || generation != this->wsc.ConnectionGeneration()) {
@@ -201,7 +200,7 @@ RemoteLibraryBackend::ConnectionQueryStatus RemoteLibraryBackend::EnqueueForConn
     return ConnectionQueryStatus::Accepted;
 }
 
-void RemoteLibraryBackend::DiscardConnectionQuery(const Query& query) {
+void RemoteLibraryService::DiscardConnectionQuery(const Query& query) {
     std::lock_guard lock(this->queueMutex);
     for (auto it = this->queriesInFlight.begin(); it != this->queriesInFlight.end(); ++it) {
         if (!it->second->notify && it->second->query == query) {
@@ -213,9 +212,9 @@ void RemoteLibraryBackend::DiscardConnectionQuery(const Query& query) {
     }
 }
 
-int RemoteLibraryBackend::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
+int RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
     if (QueryRegistry::IsLocalOnlyQuery(query->Name())) {
-        auto defaultLocalLibrary = musik::core::library::DefaultLocalBackend();
+        auto defaultLocalLibrary = musik::core::library::DefaultLocalService();
         return defaultLocalLibrary->EnqueueAndWait(query, timeoutMs, callback);
     }
 
@@ -260,7 +259,7 @@ int RemoteLibraryBackend::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callb
     return -1;
 }
 
-RemoteLibraryBackend::QueryContextPtr RemoteLibraryBackend::GetNextQuery() {
+RemoteLibraryService::QueryContextPtr RemoteLibraryService::GetNextQuery() {
     std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
     while (this->queryQueue.empty() && !this->exit) {
         this->queueCondition.wait(lock);
@@ -275,7 +274,7 @@ RemoteLibraryBackend::QueryContextPtr RemoteLibraryBackend::GetNextQuery() {
     }
 }
 
-void RemoteLibraryBackend::ThreadProc() {
+void RemoteLibraryService::ThreadProc() {
     while (!this->exit) {
         auto query = GetNextQuery();
         if (query) {
@@ -284,14 +283,14 @@ void RemoteLibraryBackend::ThreadProc() {
     }
 }
 
-void RemoteLibraryBackend::NotifyQueryCompleted(QueryContextPtr context) {
+void RemoteLibraryService::NotifyQueryCompleted(QueryContextPtr context) {
     this->QueryCompleted.Publish(context->query.get());
     if (context->callback) {
         context->callback(context->query);
     }
 }
 
-void RemoteLibraryBackend::OnQueryCompleted(QueryContextPtr context) {
+void RemoteLibraryService::OnQueryCompleted(QueryContextPtr context) {
     if (context) {
         if (!context->notify) {
             /* ABI requests deliver through their own dispatcher. */
@@ -306,7 +305,7 @@ void RemoteLibraryBackend::OnQueryCompleted(QueryContextPtr context) {
     }
 }
 
-void RemoteLibraryBackend::OnQueryCompleted(const std::string& messageId, Query query) {
+void RemoteLibraryService::OnQueryCompleted(const std::string& messageId, Query query) {
     QueryContextPtr context;
 
     {
@@ -324,7 +323,7 @@ void RemoteLibraryBackend::OnQueryCompleted(const std::string& messageId, Query 
     this->syncQueryCondition.notify_all();
 }
 
-void RemoteLibraryBackend::RunQuery(QueryContextPtr context) {
+void RemoteLibraryService::RunQuery(QueryContextPtr context) {
     std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
 #if 0
     this->RunQueryOnLoopback(context);
@@ -333,7 +332,7 @@ void RemoteLibraryBackend::RunQuery(QueryContextPtr context) {
 #endif
 }
 
-void RemoteLibraryBackend::RunQueryOnLoopback(QueryContextPtr context) {
+void RemoteLibraryService::RunQueryOnLoopback(QueryContextPtr context) {
     if (context) {
         /* do everything via loopback to the local library for testing. we do, however,
         go through the motions by serializing the inbound query to a string, then
@@ -341,7 +340,7 @@ void RemoteLibraryBackend::RunQueryOnLoopback(QueryContextPtr context) {
         locally, serialize the result, then deserialize it again to emulate the entire
         round trip. */
 
-        auto localLibrary = musik::core::library::DefaultLocalBackend();
+        auto localLibrary = musik::core::library::DefaultLocalService();
         localLibrary->SetMessageQueue(*this->messageQueue);
 
         auto localQuery = QueryRegistry::CreateLocalQueryFor(
@@ -364,7 +363,7 @@ void RemoteLibraryBackend::RunQueryOnLoopback(QueryContextPtr context) {
     }
 }
 
-void RemoteLibraryBackend::RunQueryOnWebSocketClient(QueryContextPtr context) {
+void RemoteLibraryService::RunQueryOnWebSocketClient(QueryContextPtr context) {
     if (context->query) {
         const std::string messageId = wsc.EnqueueQuery(context->query);
         if (!messageId.empty()) {
@@ -378,7 +377,7 @@ void RemoteLibraryBackend::RunQueryOnWebSocketClient(QueryContextPtr context) {
     }
 }
 
-void RemoteLibraryBackend::SetMessageQueue(musik::core::runtime::IMessageQueue& queue) {
+void RemoteLibraryService::SetMessageQueue(musik::core::runtime::IMessageQueue& queue) {
     if (this->messageQueue && this->messageQueue != &queue) {
         this->messageQueue->Unregister(this);
     }
@@ -387,13 +386,13 @@ void RemoteLibraryBackend::SetMessageQueue(musik::core::runtime::IMessageQueue& 
     this->wsc.SetMessageQueue(messageQueue);
 }
 
-musik::core::Indexer* RemoteLibraryBackend::Indexer() {
+musik::core::Indexer* RemoteLibraryService::Indexer() {
     return nullptr;
 }
 
 /* IMessageTarget */
 
-void RemoteLibraryBackend::ProcessMessage(musik::core::runtime::IMessage &message) {
+void RemoteLibraryService::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == MESSAGE_QUERY_COMPLETED) {
         auto context = dynamic_cast<QueryCompletedMessage*>(&message)->GetContext();
         if (context) {
@@ -414,11 +413,11 @@ void RemoteLibraryBackend::ProcessMessage(musik::core::runtime::IMessage &messag
 
 /* WebSocketClient::Listener */
 
-void RemoteLibraryBackend::OnClientInvalidPassword(Client* client) {
+void RemoteLibraryService::OnClientInvalidPassword(Client* client) {
     this->messageQueue->Post(Message::Create(this, MESSAGE_UPDATE_CONNECTION_STATE, (int) ConnectionState::AuthenticationFailure));
 }
 
-void RemoteLibraryBackend::OnClientStateChanged(Client* client, State newState, State oldState) {
+void RemoteLibraryService::OnClientStateChanged(Client* client, State newState, State oldState) {
     static std::map<State, ConnectionState> kConnectionStateMap = {
         { State::Disconnected, ConnectionState::Disconnected },
         { State::Disconnecting, ConnectionState::Disconnected },
@@ -448,21 +447,20 @@ void RemoteLibraryBackend::OnClientStateChanged(Client* client, State newState, 
     }
 }
 
-void RemoteLibraryBackend::OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) {
+void RemoteLibraryService::OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) {
     this->OnQueryCompleted(messageId, query);
 }
 
-void RemoteLibraryBackend::OnClientQueryFailed(Client* client, const std::string& messageId, Query query, Client::QueryError result) {
+void RemoteLibraryService::OnClientQueryFailed(Client* client, const std::string& messageId, Query query, Client::QueryError result) {
     query->Invalidate();
     this->OnQueryCompleted(messageId, query);
 }
 
-/* RemoteLibraryBackend::RemoteResourceLocator */
+/* RemoteLibraryService::RemoteResourceLocator */
 
-std::string RemoteLibraryBackend::GetTrackUri(musik::core::Track* track, const std::string& defaultUri) {
+std::string RemoteLibraryService::GetTrackUri(int64_t trackId, const std::string& originalUri) {
     std::string type = ".mp3";
 
-    const auto originalUri = track->Uri();
     if (!originalUri.empty()) {
         const std::string::size_type lastDot = originalUri.find_last_of(".");
         if (lastDot != std::string::npos) {
@@ -473,7 +471,7 @@ std::string RemoteLibraryBackend::GetTrackUri(musik::core::Track* track, const s
     const auto config = this->options();
     const std::string scheme = config.httpTls ? "https://" : "http://";
     std::string uri = scheme + config.host + ":" + std::to_string(config.httpPort) +
-        "/audio/id/" + std::to_string(track->GetId());
+        "/audio/id/" + std::to_string(trackId);
 
     if (config.transcoderBitrate > 0 && config.transcoderBitrate < 9999 && !config.transcoderFormat.empty()) {
         uri += "?bitrate=" + std::to_string(config.transcoderBitrate) + "&format=" + config.transcoderFormat;
@@ -491,7 +489,7 @@ std::string RemoteLibraryBackend::GetTrackUri(musik::core::Track* track, const s
     return "musikcore://remote-track/" + path.dump();
 }
 
-bool RemoteLibraryBackend::ReadThumbnail(int64_t id, std::vector<uint8_t>& bytes, size_t limit,
+bool RemoteLibraryService::ReadThumbnail(int64_t id, std::vector<uint8_t>& bytes, size_t limit,
     std::stop_token canceled)
 {
     struct Sink {
@@ -544,13 +542,13 @@ bool RemoteLibraryBackend::ReadThumbnail(int64_t id, std::vector<uint8_t>& bytes
     return response == 200 && success && (!length || *length == bytes.size());
 }
 
-/* RemoteLibraryBackend */
+/* RemoteLibraryService */
 
-const net::WebSocketClient& RemoteLibraryBackend::WebSocketClient() const {
+const net::WebSocketClient& RemoteLibraryService::WebSocketClient() const {
     return this->wsc;
 }
 
-void RemoteLibraryBackend::Connect() {
+void RemoteLibraryService::Connect() {
     if (this->exit) {
         return;
     }
@@ -560,6 +558,6 @@ void RemoteLibraryBackend::Connect() {
         config.websocketTls, config.latencyTimeoutMs, config.ignoreVersionMismatch);
 }
 
-void RemoteLibraryBackend::Disconnect() {
+void RemoteLibraryService::Disconnect() {
     this->wsc.Disconnect();
 }

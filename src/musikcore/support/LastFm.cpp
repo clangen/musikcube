@@ -234,16 +234,16 @@ namespace musik { namespace core { namespace lastfm {
         /* Destruction of the saved futures joins the transfers outside the lock. */
     }
 
-    void PlaybackReports::Scrobble(const TrackPtr& track) {
+    void PlaybackReports::Scrobble(const api::TrackView& track) {
         this->Submit(track, true);
     }
 
-    void PlaybackReports::UpdateNowPlaying(const TrackPtr& track) {
+    void PlaybackReports::UpdateNowPlaying(const api::TrackView& track) {
         this->Submit(track, false);
     }
 
-    void PlaybackReports::Submit(const TrackPtr& track, bool scrobble) {
-        if (!track || this->cancelled.stop_requested()) {
+    void PlaybackReports::Submit(const api::TrackView& track, bool scrobble) {
+        if (this->cancelled.stop_requested()) {
             return;
         }
         const auto session = LoadSession();
@@ -252,18 +252,18 @@ namespace musik { namespace core { namespace lastfm {
         }
 
         std::map<std::string, std::string> fields {
-            { "track", track->GetString("title") },
-            { "album", track->GetString("album") },
-            { "artist", track->GetString("artist") },
-            { "albumArtist", track->GetString("album_artist") },
-            { "trackNumber", track->GetString("track") },
+            { "track", std::string(track.Value(MC_TRACK_FIELD_TITLE)) },
+            { "album", std::string(track.Value(MC_TRACK_FIELD_ALBUM)) },
+            { "artist", std::string(track.Value(MC_TRACK_FIELD_ARTIST)) },
+            { "albumArtist", std::string(track.Value(MC_TRACK_FIELD_ALBUM_ARTIST)) },
+            { "trackNumber", std::string(track.Value(MC_TRACK_FIELD_TRACK)) },
             { "sk", session.sessionId }
         };
         if (scrobble) {
             fields.emplace("timestamp", std::to_string(std::time(nullptr)));
         }
         else {
-            fields.emplace("duration", track->GetString("duration"));
+            fields.emplace("duration", std::string(track.Value(MC_TRACK_FIELD_DURATION)));
         }
 
         std::lock_guard lock(this->mutex);

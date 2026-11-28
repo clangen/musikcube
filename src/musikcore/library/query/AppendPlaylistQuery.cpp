@@ -34,9 +34,8 @@
 
 #include "pch.hpp"
 #include "AppendPlaylistQuery.h"
-#include <musikcore/library/track/LibraryTrack.h>
-#include <musikcore/library/query/TrackMetadataQuery.h>
 #include <musikcore/library/query/util/Serialization.h>
+#include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <common/runtime/Message.h>
 #include <musikcore/support/Messages.h>
@@ -65,21 +64,15 @@ const std::string AppendPlaylistQuery::kQueryName = "AppendPlaylistQuery";
 
 static std::string INSERT_PLAYLIST_TRACK_QUERY =
     "INSERT INTO playlist_tracks (track_external_id, source_id, playlist_id, sort_order) "
-    "VALUES (?, ?, ?, ?)";
-
-static std::string UPDATE_OFFSET_QUERY =
-    "UPDATE playlist_tracks SET offset = offset + ? WHERE playlist_id = ? AND offset >= ?";
-
-static std::string GET_MAX_SORT_ORDER_QUERY =
-    "SELECT COALESCE(MAX(sort_order), -1) from playlist_tracks where playlist_id = ?";
+    "SELECT external_id, source_id, ?, ? FROM tracks WHERE id=? AND (? IS NULL OR source_id=?)";
 
 AppendPlaylistQuery::AppendPlaylistQuery(
-    musik::core::LibraryBackend::Shared library,
+    musik::core::LibraryService::Shared library,
     const int64_t playlistId,
-    std::shared_ptr<musik::core::TrackList> tracks,
+    std::vector<int64_t> tracks,
     const int offset) noexcept
 : library(library)
-, sharedTracks(tracks)
+, tracks(std::move(tracks))
 , playlistId(playlistId)
 , offset(offset) {
 
@@ -88,65 +81,49 @@ AppendPlaylistQuery::AppendPlaylistQuery(
 bool AppendPlaylistQuery::OnRun(musik::core::db::Connection &db) {
     this->result = false;
 
-    const TrackList* tracks = sharedTracks.get();
-
-    if (!tracks || !tracks->Count() || playlistId == 0) {
+    if (tracks.empty() || playlistId == 0) {
         this->result = true;
         return true;
     }
 
+    if (tracks.size() > static_cast<size_t>(INT32_MAX)) {
+        return false;
+    }
+
     ScopedTransaction transaction(db);
 
-    int offset = this->offset;
-
-    if (offset < 0) {
-        /* get the max offset, we're appending to the end and don't want
-        to screw up our sort order! */
-        Statement queryMax(GET_MAX_SORT_ORDER_QUERY.c_str(), db);
-        queryMax.BindInt64(0, playlistId);
-        if (queryMax.Step() == db::Row) {
-            offset = queryMax.ColumnInt32(0) + 1;
-        }
+    Statement playlist("SELECT source_id FROM playlists WHERE id=?", db);
+    playlist.BindInt64(0, playlistId);
+    if (playlist.Step() != db::Row) {
+        transaction.Cancel();
+        return false;
+    }
+    const auto owner = playlist.IsNull(0) ? std::optional<int32_t>() : playlist.ColumnInt32(0);
+    const auto first = ReservePlaylistPositions(db, playlistId, this->offset, tracks.size());
+    if (!first) {
+        transaction.Cancel();
+        return false;
     }
 
-    {
-        Statement updateOffsets(UPDATE_OFFSET_QUERY.c_str(), db);
-        updateOffsets.BindInt32(0, offset);
-        updateOffsets.BindInt64(1, playlistId);
-        updateOffsets.BindInt32(2, offset);
-
-        if (updateOffsets.Step() != db::Done) {
-            transaction.Cancel();
-            return false;
-        }
-    }
-
+    int64_t sortOrder = *first;
     Statement insertTrack(INSERT_PLAYLIST_TRACK_QUERY.c_str(), db);
 
-    for (size_t i = 0; i < tracks->Count(); i++) {
-        const auto id = tracks->GetId(i);
-        auto target = std::make_shared<LibraryTrack>(id, this->library);
-
-        std::shared_ptr<TrackMetadataQuery> query =
-            std::make_shared<TrackMetadataQuery>(
-                target,
-                this->library,
-                TrackMetadataQuery::Type::IdsOnly);
-
-        this->library->EnqueueAndWait(query);
-
-        if (query->GetStatus() == IQuery::Finished) {
-            auto track = query->Result();
-            insertTrack.Reset();
-            insertTrack.BindText(0, track->GetString("external_id"));
-            insertTrack.BindText(1, track->GetString("source_id"));
-            insertTrack.BindInt64(2, playlistId);
-            insertTrack.BindInt32(3, offset++);
-
-            if (insertTrack.Step() != db::Done) {
-                transaction.Cancel();
+    for (const auto id : tracks) {
+        insertTrack.ResetAndUnbind();
+        insertTrack.BindInt64(0, playlistId);
+        insertTrack.BindInt64(1, sortOrder++);
+        insertTrack.BindInt64(2, id);
+        if (owner) {
+            insertTrack.BindInt32(3, *owner);
+            insertTrack.BindInt32(4, *owner);
+        }
+        else {
+            insertTrack.BindNull(3);
+            insertTrack.BindNull(4);
+        }
+        if (insertTrack.Step() != db::Done || db.LastModifiedRowCount() != 1) {
+            transaction.Cancel();
             return false;
-            }
         }
     }
 
@@ -166,13 +143,12 @@ void AppendPlaylistQuery::SendPlaylistMutationBroadcast() {
 /* ISerializableQuery */
 
 std::string AppendPlaylistQuery::SerializeQuery() {
-    const TrackList* tracks = sharedTracks.get();
     nlohmann::json output = {
-    { "name", kQueryName },
+        { "name", kQueryName },
         { "options", {
             { "playlistId", this->playlistId },
             { "offset", this->offset },
-            { "tracks", TrackListToJsonIdList(*tracks) }
+            { "tracks", tracks }
         } }
     };
     return output.dump();
@@ -193,14 +169,13 @@ void AppendPlaylistQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<AppendPlaylistQuery> AppendPlaylistQuery::DeserializeQuery(
-    musik::core::LibraryBackend::Shared library, const std::string& data)
+    musik::core::LibraryService::Shared library, const std::string& data)
 {
     auto options = nlohmann::json::parse(data)["options"];
-    auto trackList = std::make_shared<TrackList>(library);
-    TrackListFromJson(options["tracks"], *trackList, library, true);
+    const auto& tracks = options.at("tracks");
     return std::make_shared<AppendPlaylistQuery>(
         library,
         options["playlistId"].get<int64_t>(),
-        trackList,
+        tracks.is_null() ? std::vector<int64_t> {} : tracks.get<std::vector<int64_t>>(),
         options["offset"].get<int>());
 }

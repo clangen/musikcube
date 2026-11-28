@@ -627,7 +627,14 @@ names and a value count for each row and field. `mc_track_page_get_string`
 returns the first value for common single-value reads.
 `mc_track_page_get_string_at` reads additional tag values in stored sort order,
 with value ID breaking ties. Missing values return a null view. A present
-empty string has non-null data and zero length.
+empty string has non-null data and zero length. Current-playback metadata preserves this distinction as well.
+The C++ accessor `TrackView::Duration()` returns finite, nonnegative seconds, including fractional seconds.
+
+Each row also carries its stored replay gain independently of the requested text fields.
+`mc_track_page_get_replay_gain()` copies four independently optional tags. Each tag has a numeric value and a presence flag, so +1.0 dB gain and unity peak survive indexing and lookup. The call returns
+`MC_ERROR_NOT_FOUND` for an untagged or missing row. The header-only
+`TrackView::ReplayGain()` returns an optional value. Older remote servers can
+omit replay gain from projected rows. Catalogs and remote servers predating explicit presence used 1.0 for absence. Historical unity values require reindexing to recover the original tags.
 
 ```c
 typedef struct mc_track_query {
@@ -765,8 +772,8 @@ submission may precede stream startup; observe playback events rather than
 assuming audio started on return. Metadata and stream buffering are separate,
 so responsiveness does not guarantee gapless progress on a slow server.
 
-The native track list fetches metadata into its existing cache through
-`TrackList::GetAsync()`. Each list owns one pending lookup. Replacement,
+Playback keeps the queue order as track IDs and caches immutable SDK metadata rows.
+Each playback session owns one pending remote metadata lookup. Replacement,
 cancellation, cache clearing, or destruction suppresses late delivery and cache
 updates. Playback cancels on Stop, replacement selection, library change,
 disconnect, or shutdown. It checks queue revision, track ID, and originating
@@ -1205,7 +1212,7 @@ typedef struct mc_playback_remote {
 } mc_playback_remote;
 
 typedef struct mc_audio_scratch_buffer mc_audio_scratch_buffer;
-typedef struct mc_metadata_record mc_metadata_record;
+typedef struct mc_indexer_track_metadata mc_indexer_track_metadata;
 typedef struct mc_plugin_services mc_plugin_services;
 ```
 

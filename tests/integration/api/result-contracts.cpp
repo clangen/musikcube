@@ -23,6 +23,8 @@ namespace {
         if (sqlite3_open((std::string(root) + "/musik.db").c_str(), &raw) != SQLITE_OK) return false;
         const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
         if (sqlite3_exec(raw,
+                "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
+                "INSERT INTO replay_gain(track_id,track_gain) VALUES(2,-7.5);"
                 "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, visible INTEGER, duration INTEGER,"
                 "visual_artist_id INTEGER, album_id INTEGER, visual_genre_id INTEGER, disc INTEGER, track INTEGER);"
                 "INSERT INTO tracks VALUES(1,'',1,2,1,1,1,1,1),(2,'',1,1,1,1,1,1,2),"
@@ -179,10 +181,12 @@ namespace {
             /* Maximum-sized pages must preserve duplicates, not deduplicate
                to match the SQL IN result that implements the read. */
             if (offset == 0 && (page.Size() != 3 || page.Id(0) != 2 || page.Id(1) != 1 || page.Id(2) != 2 ||
-                page.Track(0).Title() != longTitle || page.Track(1).Title() != unicode)) return false;
+                page.Track(0).Title() != longTitle || page.Track(1).Title() != unicode ||
+                !page.Track(0).ReplayGain() || page.Track(0).ReplayGain()->track_gain.value != -7.5f ||
+                page.Track(1).ReplayGain() || !page.Track(2).ReplayGain() || page.Track(2).ReplayGain()->track_gain.value != -7.5f)) return false;
             /* A missing row keeps its position; the following empty title
                remains a real value rather than being treated as missing. */
-            if (offset == 3 && (page.Size() != 2 || page.Id(0) != 999 || page.Value(0, 0).data() ||
+            if (offset == 3 && (page.Size() != 2 || page.Id(0) != 999 || page.Value(0, 0).data() || page.Track(0).ReplayGain() ||
                 page.Id(1) != 3 || !page.Value(1, 0).empty() || !page.Value(1, 0).data())) return false;
             /* Out-of-range offsets produce an empty page without wrapping. */
             if (offset >= 5 && page.Size()) return false;

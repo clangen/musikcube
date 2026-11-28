@@ -1,17 +1,15 @@
 #pragma once
 
+#include "track-page.h"
 #include <musikcore/library/LibraryView.h>
 #include <musikcore/library.h>
 #include <stop_token>
-
-struct mc_track_page : musik::core::library::query::ProjectedTrackPage {};
 
 struct mc_library {
     musik::core::library::LibraryView::Shared instance;
 };
 
 struct TrackResultData : musik::core::library::query::TrackSearchRows {
-    std::vector<int64_t> playlistTrackIds;
     musik::core::library::LibraryView::Shared library;
 };
 
@@ -43,14 +41,14 @@ namespace musik { namespace core { namespace ffi {
 
     /* create the shared state behind a handle, choosing local or remote execution.
     existing results retain this instance when the app selects another library. */
-    library::LibraryView::Shared CreateLibraryView(const std::shared_ptr<LibraryBackend>& library);
+    library::LibraryView::Shared CreateLibraryView(const std::shared_ptr<LibraryService>& library);
 
     /* read the selected library's current connection and configuration status. */
-    LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryBackend>& library);
+    LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library);
 
     /* open a consumer handle for a native library; also used by transport fixtures. */
 #if defined(__GNUC__)
     __attribute__((visibility("default")))
 #endif
-    mc_result OpenLibraryHandle(const std::shared_ptr<LibraryBackend>& library, mc_library** out);
+    mc_result OpenLibraryHandle(const std::shared_ptr<LibraryService>& library, mc_library** out);
 } } }

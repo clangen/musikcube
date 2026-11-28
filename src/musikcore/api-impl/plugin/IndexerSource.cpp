@@ -3,7 +3,7 @@
 #include "MetadataWriter.h"
 #include "Plugins.h"
 #include <musikcore/library/Indexer.h>
-#include <musikcore/library/track/IndexerTrack.h>
+#include <musikcore/library/IndexerTrackMetadata.h>
 #include <musikcore/library/IndexerSourceId.h>
 #include <common/Contract.h>
 #include <musikcore/api-impl/common/error.h>
@@ -13,7 +13,7 @@
 #include <limits>
 #include <cstring>
 #include <stdexcept>
-#include <unordered_set>
+#include <set>
 #include <vector>
 
 namespace musik { namespace core { namespace plugin {
@@ -57,58 +57,47 @@ namespace musik { namespace core { namespace plugin {
                 return result;
             }
 
-            static IndexerTrack* Store(mc_metadata_record* record) {
-                return reinterpret_cast<IndexerTrack*>(record);
-            }
-
-            static mc_result MC_CALL CreateRecord(void* context, mc_metadata_record** output) {
+            static mc_result MC_CALL CreateRecord(void* context, mc_indexer_track_metadata** output) {
                 if (!output || *output) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
                 auto& self = *static_cast<IndexerWriterScope*>(context);
                 return self.Observe(ffi::exception_barrier(nullptr, [&] {
-                    auto record = self.writer.CreateWriter();
-                    if (!record) {
-                        return MC_ERROR_INTERNAL;
-                    }
-                    auto* raw = record.get();
-                    self.records.insert(raw);
-                    record.release();
-                    *output = reinterpret_cast<mc_metadata_record*>(raw);
+                    auto record = std::make_unique<mc_indexer_track_metadata>();
+                    self.records.insert(record.get());
+                    *output = record.release();
                     return MC_OK;
                 }));
             }
 
-            static mc_result MC_CALL GetWriter(void* context, mc_metadata_record* record, mc_metadata_writer* output) {
+            static mc_result MC_CALL GetWriter(void* context, mc_indexer_track_metadata* record, mc_metadata_writer* output) {
                 auto& self = *static_cast<IndexerWriterScope*>(context);
-                auto* store = Store(record);
-                if (!output || !self.records.count(store)) {
+                if (!output || !self.records.count(record)) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
-                *output = CreateMetadataWriter(*store);
+                *output = CreateMetadataWriter(*record);
                 return MC_OK;
             }
 
-            static void MC_CALL DestroyRecord(void* context, mc_metadata_record** record) {
+            static void MC_CALL DestroyRecord(void* context, mc_indexer_track_metadata** record) {
                 if (!record || !*record) {
                     return;
                 }
                 auto& self = *static_cast<IndexerWriterScope*>(context);
-                auto* store = Store(*record);
-                musik::contract::Assert(self.records.erase(store) == 1, "destroying a foreign indexer record");
-                delete store;
+                musik::contract::Assert(self.records.erase(*record) == 1, "destroying a foreign indexer record");
+                delete *record;
                 *record = nullptr;
             }
 
-            static mc_result MC_CALL Save(void* context, const mc_metadata_record* record, mc_string_view externalId) {
+            static mc_result MC_CALL Save(void* context, const mc_indexer_track_metadata* record, mc_string_view externalId) {
                 auto& self = *static_cast<IndexerWriterScope*>(context);
-                auto* store = Store(const_cast<mc_metadata_record*>(record));
-                if (!self.records.count(store) || !ffi::valid_text(externalId, false)) {
+                const auto owned = self.records.find(record);
+                if (owned == self.records.end() || !ffi::valid_text(externalId, false)) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
                 return self.Observe(ffi::exception_barrier(nullptr, [&] {
                     const std::string id(externalId.data, externalId.length);
-                    return self.writer.Save(&self.source, store, id.c_str()) ? MC_OK : MC_ERROR_IO;
+                    return self.writer.Save(&self.source, **owned, id.c_str()) ? MC_OK : MC_ERROR_IO;
                 }));
             }
 
@@ -177,7 +166,7 @@ namespace musik { namespace core { namespace plugin {
 
             Indexer& writer;
             IndexerSource& source;
-            std::unordered_set<IndexerTrack*> records;
+            std::set<mc_indexer_track_metadata*, std::less<>> records;
             bool failed { false };
         };
     }
@@ -286,9 +275,9 @@ namespace musik { namespace core { namespace plugin {
         this->failed = this->failed || result != MC_OK;
     }
 
-    musik::core::ScanResult IndexerSource::Scan(Indexer* writer, const char** paths, unsigned count) {
+    mc_indexer_scan_decision IndexerSource::Scan(Indexer* writer, const char** paths, unsigned count) {
         if (this->failed) {
-            return musik::core::ScanRollback;
+            return MC_INDEXER_SCAN_ROLLBACK;
         }
         std::vector<mc_string_view> views;
         views.reserve(count);
@@ -301,7 +290,7 @@ namespace musik { namespace core { namespace plugin {
             return factory.instance_api->scan(this->instance, views.data(), views.size(), &table, &this->decision, nullptr);
         });
         this->failed = result != MC_OK || scope.Failed() || this->decision != MC_INDEXER_SCAN_COMMIT;
-        return !this->failed && this->decision == MC_INDEXER_SCAN_COMMIT ? musik::core::ScanCommit : musik::core::ScanRollback;
+        return this->failed ? MC_INDEXER_SCAN_ROLLBACK : MC_INDEXER_SCAN_COMMIT;
     }
 
     void IndexerSource::ScanTrack(Indexer* writer, const char* id, int64_t lastModified) {

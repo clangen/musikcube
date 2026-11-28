@@ -15,7 +15,7 @@ extern "C" {
 #define MC_INDEXER_PROGRESS_MAX INT32_MAX
 
 /* a track assembled by an indexer source before it is saved to the library. */
-typedef struct mc_metadata_record mc_metadata_record;
+typedef struct mc_indexer_track_metadata mc_indexer_track_metadata;
 
 /* completes an accepted scheduling request on the runtime owner thread. */
 typedef void(MC_CALL* mc_plugin_indexer_completion_fn)(void* user_data, mc_result result);
@@ -58,16 +58,16 @@ typedef struct mc_indexer_writer {
     void* context;
 
     /* create a fresh record; failure leaves the output null. */
-    mc_result (MC_CALL* create_record)(void* context, mc_metadata_record** record);
+    mc_result (MC_CALL* create_record)(void* context, mc_indexer_track_metadata** record);
 
     /* obtain a call-scoped writer for a record created by this scan. */
-    mc_result (MC_CALL* get_writer)(void* context, mc_metadata_record* record, mc_metadata_writer* writer);
+    mc_result (MC_CALL* get_writer)(void* context, mc_indexer_track_metadata* record, mc_metadata_writer* writer);
 
     /* release a record and clear the caller's pointer. */
-    void (MC_CALL* destroy_record)(void* context, mc_metadata_record** record);
+    void (MC_CALL* destroy_record)(void* context, mc_indexer_track_metadata** record);
 
     /* save a record using a nonempty, source-specific external ID. */
-    mc_result (MC_CALL* save)(void* context, const mc_metadata_record* record, mc_string_view external_id);
+    mc_result (MC_CALL* save)(void* context, const mc_indexer_track_metadata* record, mc_string_view external_id);
 
     /* remove this source's tracks with the specified URI. */
     mc_result (MC_CALL* remove_uri)(void* context, mc_string_view uri);

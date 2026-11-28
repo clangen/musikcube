@@ -53,7 +53,7 @@ using namespace musik::core::library::query::serialization;
 
 const std::string TrackProjectedPageQuery::kQueryName = "TrackPageQuery";
 
-TrackProjectedPageQuery::TrackProjectedPageQuery(LibraryBackend::Shared library, const TrackPageQuery& query)
+TrackProjectedPageQuery::TrackProjectedPageQuery(const TrackPageQuery& query)
 : filter(query.search)
 , fields(query.fields)
 , matchMode(query.matchMode)
@@ -91,7 +91,7 @@ std::string TrackProjectedPageQuery::SerializeQuery() {
 std::string TrackProjectedPageQuery::SerializeResult() {
     nlohmann::json rows = nlohmann::json::array();
     for (const auto& row : this->page.rows) {
-        rows.push_back({ { "id", row.id }, { "values", row.fields } });
+        rows.push_back(ProjectedRowToJson(row));
     }
     // clang-format off
     nlohmann::json output = {
@@ -113,10 +113,7 @@ void TrackProjectedPageQuery::DeserializeResult(const std::string& data) {
         throw std::invalid_argument("Invalid projected fields");
     }
     for (const auto& row : projected.at("rows")) {
-        ProjectedTrackPage::Row value {
-            .id = row.at("id").get<int64_t>(),
-            .fields = row.at("values").get<std::vector<std::vector<std::string>>>(),
-        };
+        auto value = ProjectedRowFromJson(row);
         if (value.id <= 0 || value.fields.size() != this->fields.size()) {
             throw std::invalid_argument("Invalid projected row");
         }
@@ -142,7 +139,7 @@ void TrackProjectedPageQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 std::shared_ptr<TrackProjectedPageQuery> TrackProjectedPageQuery::DeserializeQuery(
-    LibraryBackend::Shared library, const std::string& data)
+    const std::string& data)
 {
     const auto options = nlohmann::json::parse(data).at("options");
     const auto filter = options.at("filter").get<std::string>();
@@ -151,5 +148,5 @@ std::shared_ptr<TrackProjectedPageQuery> TrackProjectedPageQuery::DeserializeQue
     page.matchMode = options.at("regex").get<bool>() ? TrackMatchMode::Regex : TrackMatchMode::Substring;
     page.selections = DecodeSelections(options.at("selections").get<std::vector<std::pair<std::string, int64_t>>>());
     page.scope = DecodeScope(options);
-    return std::make_shared<TrackProjectedPageQuery>(std::move(library), page);
+    return std::make_shared<TrackProjectedPageQuery>(page);
 }

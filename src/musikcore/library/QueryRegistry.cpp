@@ -47,7 +47,6 @@
 #include <musikcore/library/query/DirectoryTrackListQuery.h>
 #include <musikcore/library/query/LyricsQuery.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
-#include <musikcore/library/query/NowPlayingTrackListQuery.h>
 #include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
@@ -63,7 +62,7 @@ using namespace musik::core::library::query;
 
 namespace musik { namespace core { namespace library { namespace QueryRegistry {
     std::shared_ptr<ISerializableQuery> CreateLocalQueryFor(
-        const std::string& name, const std::string& data, LibraryBackend::Shared library) {
+        const std::string& name, const std::string& data, LibraryService::Shared library) {
         if (name == SourceListQuery::kQueryName) {
             return SourceListQuery::DeserializeQuery(data, library);
         }
@@ -77,19 +76,19 @@ namespace musik { namespace core { namespace library { namespace QueryRegistry {
             return AppendPlaylistQuery::DeserializeQuery(library, data);
         }
         if (name == GetPlaylistQuery::kQueryName) {
-            return GetPlaylistQuery::DeserializeQuery(library, data);
+            return GetPlaylistQuery::DeserializeQuery(data);
         }
         if (name == CategoryListQuery::kQueryName || name == CategoryListQuery::kCategoryPageQueryName) {
             return CategoryListQuery::DeserializeQuery(data);
         }
         if (name == CategoryTrackListQuery::kQueryName) {
-            return CategoryTrackListQuery::DeserializeQuery(library, data);
+            return CategoryTrackListQuery::DeserializeQuery(data);
         }
         if (name == DeletePlaylistQuery::kQueryName) {
             return DeletePlaylistQuery::DeserializeQuery(library, data);
         }
         if (name == DirectoryTrackListQuery::kQueryName) {
-            return DirectoryTrackListQuery::DeserializeQuery(library, data);
+            return DirectoryTrackListQuery::DeserializeQuery(data);
         }
         if (name == LyricsQuery::kQueryName) {
             return LyricsQuery::DeserializeQuery(data);
@@ -101,7 +100,7 @@ namespace musik { namespace core { namespace library { namespace QueryRegistry {
             return SavePlaylistQuery::DeserializeQuery(library, data);
         }
         if (name == SearchTrackListQuery::kQueryName) {
-            return SearchTrackListQuery::DeserializeQuery(library, data);
+            return SearchTrackListQuery::DeserializeQuery(data);
         }
         if (name == MovePlaylistRowsQuery::kQueryName) {
             return MovePlaylistRowsQuery::DeserializeQuery(library, data);
@@ -113,19 +112,19 @@ namespace musik { namespace core { namespace library { namespace QueryRegistry {
             return SetTrackRatingQuery::DeserializeQuery(data);
         }
         if (name == TrackProjectedPageQuery::kQueryName) {
-            return TrackProjectedPageQuery::DeserializeQuery(library, data);
+            return TrackProjectedPageQuery::DeserializeQuery(data);
         }
         if (name == TrackMetadataBatchQuery::kQueryName) {
-            return TrackMetadataBatchQuery::DeserializeQuery(library, data);
+            return TrackMetadataBatchQuery::DeserializeQuery(data);
         }
         if (name == TrackMetadataQuery::kQueryName) {
-            return TrackMetadataQuery::DeserializeQuery(library, data);
+            return TrackMetadataQuery::DeserializeQuery(data);
         }
         return std::shared_ptr<ISerializableQuery>();
     }
 
     bool IsLocalOnlyQuery(const std::string& queryName) {
-        static const std::set<std::string> sLocalOnlyQuerys = { NowPlayingTrackListQuery::kQueryName,
+        static const std::set<std::string> sLocalOnlyQuerys = {
             PersistedPlayQueueQuery::kQueryName };
 
         return sLocalOnlyQuerys.find(queryName) != sLocalOnlyQuerys.end();

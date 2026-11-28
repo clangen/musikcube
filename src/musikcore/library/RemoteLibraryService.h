@@ -37,7 +37,7 @@
 #include <musikcore/config.h>
 #include <musikcore/db/Connection.h>
 
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/library/IQuery.h>
 #include <musikcore/net/WebSocketClient.h>
 
@@ -53,12 +53,12 @@
 namespace musik { namespace core { namespace library {
 
     /* owns a remote connection and schedules typed queries on that connection. */
-    class RemoteLibraryBackend :
-        public LibraryBackend,
+    class RemoteLibraryService :
+        public LibraryService,
         public musik::core::runtime::IMessageTarget,
-        public std::enable_shared_from_this<RemoteLibraryBackend>,
+        public std::enable_shared_from_this<RemoteLibraryService>,
         public musik::core::net::WebSocketClient::Listener,
-        public LibraryBackend::IResourceLocator
+        public LibraryService::IResourceLocator
     {
         public:
             static constexpr int DefaultWebSocketPort = 7905;
@@ -87,13 +87,13 @@ namespace musik { namespace core { namespace library {
 
             using OptionsProvider = std::function<ConnectionOptions()>;
 
-            RemoteLibraryBackend(std::string name, int id, MessageQueue* messageQueue,
+            RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue,
                 OptionsProvider options, bool reconnect, uint64_t maxPendingQueries = DefaultMaxPendingQueries);
-            RemoteLibraryBackend(const RemoteLibraryBackend&) = delete;
+            RemoteLibraryService(const RemoteLibraryService&) = delete;
 
-            virtual ~RemoteLibraryBackend();
+            virtual ~RemoteLibraryService();
 
-            /* LibraryBackend */
+            /* LibraryService */
             int Enqueue(QueryPtr query, Callback = Callback()) override;
             int EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback = Callback()) override;
             musik::core::Indexer *Indexer() override;
@@ -101,7 +101,7 @@ namespace musik { namespace core { namespace library {
             const std::string& Name() override;
             void SetMessageQueue(musik::core::runtime::IMessageQueue& queue) override;
             musik::core::runtime::IMessageQueue& GetMessageQueue() noexcept override { return *messageQueue; }
-            LibraryBackend::IResourceLocator& GetResourceLocator() noexcept override { return *this; }
+            LibraryService::IResourceLocator& GetResourceLocator() noexcept override { return *this; }
             bool IsConfigured() override;
             ConnectionState GetConnectionState() const override { return this->connectionState; }
             Type GetType() const noexcept override { return Type::Remote; }
@@ -120,9 +120,9 @@ namespace musik { namespace core { namespace library {
             void OnClientQueryFailed(Client* client, const std::string& messageId, Query query, Client::QueryError reason) override;
 
             /* IResourceLocator */
-            std::string GetTrackUri(musik::core::Track* track, const std::string& defaultUri) override;
+            std::string GetTrackUri(int64_t trackId, const std::string& originalUri) override;
 
-            /* RemoteLibraryBackend */
+            /* RemoteLibraryService */
             void Connect();
             void Disconnect();
             const musik::core::net::WebSocketClient& WebSocketClient() const;

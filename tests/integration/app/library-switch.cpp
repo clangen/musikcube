@@ -18,6 +18,7 @@ namespace {
         const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
         if (status != SQLITE_OK ||
             sqlite3_exec(db.get(),
+                "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
                 "CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, title TEXT, visible INTEGER,"
                 " duration INTEGER, album_id INTEGER, visual_artist_id INTEGER, visual_genre_id INTEGER,"
                 " disc INTEGER, track INTEGER);"

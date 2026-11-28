@@ -20,6 +20,8 @@ namespace {
         "CREATE TABLE albums (id INTEGER PRIMARY KEY, name TEXT);"
         "CREATE TABLE artists (id INTEGER PRIMARY KEY, name TEXT);"
         "CREATE TABLE genres (id INTEGER PRIMARY KEY, name TEXT);"
+        "CREATE TABLE replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL DEFAULT 1.0, track_peak REAL DEFAULT 1.0, album_gain REAL DEFAULT 1.0, album_peak REAL DEFAULT 1.0);"
+        "INSERT INTO replay_gain(track_id,track_gain) VALUES(30,-3.25);"
         "CREATE TABLE tracks (id INTEGER PRIMARY KEY, title TEXT, visible INTEGER, duration INTEGER,"
         " album_id INTEGER, visual_artist_id INTEGER, visual_genre_id INTEGER, disc INTEGER, track INTEGER, source_id INTEGER);"
         "CREATE TABLE meta_keys (id INTEGER PRIMARY KEY, name TEXT);"
@@ -209,7 +211,11 @@ namespace {
         {
             return false;
         }
-        if (page.rows[0].id != firstTrack ||
+        /* a read-only pre-v14 catalog still uses unity as its absent tag. */
+        const auto& gain = page.rows[0].replayGain;
+        if (!gain || !gain->track_gain.present || gain->track_gain.value != -3.25f ||
+            gain->track_peak.present || gain->album_gain.present || gain->album_peak.present ||
+            page.rows[0].id != firstTrack ||
             page.rows[0].fields !=
                 std::vector<std::vector<std::string>> { { "First", "Second" }, { "Ocean" }, { "" } } ||
             page.rows[1].id != hiddenTrack || !page.rows[1].fields[1].empty() || page.rows[2].id != missingTrack ||

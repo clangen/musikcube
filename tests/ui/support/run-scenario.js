@@ -95,13 +95,13 @@ async function checkWorkflow(runtime, database, screenshots,
   { pilot = false, windows = false, windowsHost, cache, scenario = 'all', playbackMode = 'gapless', termValue } = {}) {
   const fixture = dirname(dirname(dirname(database)));
   /* Keep startup from reindexing the fixture. */
-  const settings = join(fixture, 'musikcube', 'settings.json');
-  const settings = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')) : {};
+  const settingsPath = join(fixture, 'musikcube', 'settings.json');
+  const settings = fs.existsSync(settingsPath) ? JSON.parse(fs.readFileSync(settingsPath, 'utf8')) : {};
   settings.SyncOnStartup = false;
   settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
   delete settings.TrackSearchSortOrder;
-  fs.writeFileSync(settings, JSON.stringify(settings));
+  fs.writeFileSync(settingsPath, JSON.stringify(settings));
   if (scenario === 'transport') {
     const transport = playbackMode === 'crossfade' ? 1 : 0;
     fs.writeFileSync(join(fixture, 'musikcube', 'playback.json'), JSON.stringify({ Transport: transport }));

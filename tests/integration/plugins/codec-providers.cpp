@@ -20,7 +20,7 @@ namespace {
     struct CapturedTags {
         std::map<std::string, std::string> values;
         std::vector<uint8_t> artwork;
-        float trackGain = 1.0f;
+        mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
     };
 
     /* capture the fields that the real reader writes for a tagged WAV file. */
@@ -136,7 +136,7 @@ namespace {
         std::string gain(1, '\0');
         gain += "REPLAYGAIN_TRACK_GAIN";
         gain.push_back('\0');
-        gain += "-6.0 dB";
+        gain += "+1.0 dB";
         frame("TXXX", gain);
         std::string picture(1, '\0');
         picture.append("image/png", 9);
@@ -459,7 +459,7 @@ int main(int argc, char** argv) {
             return MC_OK;
         };
         writer.set_replay_gain = [](void* context, const mc_replay_gain_values* gain) -> mc_result {
-            static_cast<CapturedTags*>(context)->trackGain = gain->track_gain;
+            static_cast<CapturedTags*>(context)->gain = *gain;
             return MC_OK;
         };
         const auto factory = registry.Find<mc_tag_reader_factory>(plugin);
@@ -474,7 +474,9 @@ int main(int argc, char** argv) {
         }) == MC_OK, "read WAV tags");
         check(tags.values["title"] == "Test title" && tags.values["artist"] == "Artist", "preserve title and artist");
         check(std::string(tags.artwork.begin(), tags.artwork.end()) == std::string(40, 'a'), "preserve cover art");
-        check(std::abs(tags.trackGain - (-6.0f)) < 0.001f, "preserve replay gain");
+        check(tags.gain.track_gain.present && tags.gain.track_gain.value == 1.0f &&
+            !tags.gain.track_peak.present && !tags.gain.album_gain.present && !tags.gain.album_peak.present,
+            "preserve an explicit unity replay gain and absent tags");
 
         /* a failed host write must make the whole read fail so indexing does
         not treat partially written tags as a successful result. */

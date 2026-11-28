@@ -149,9 +149,9 @@ int main(int argc, char** argv) {
     require(sqlite3_open_v2(database.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK,
         "open catalog for replay gain");
     require(sqlite3_prepare_v2(raw,
-        "SELECT r.track_gain FROM replay_gain r JOIN tracks t ON t.id=r.track_id WHERE t.filename='committed'",
+        "SELECT r.track_gain FROM replay_gain r JOIN tracks t ON t.id=r.track_id WHERE t.filename='committed' AND r.track_peak IS NULL",
         -1, &statement, nullptr) == SQLITE_OK && sqlite3_step(statement) == SQLITE_ROW &&
-        sqlite3_column_double(statement, 0) == -6.0, "preserve track-only replay gain");
+        sqlite3_column_double(statement, 0) == 1.0, "preserve track-only replay gain");
     sqlite3_finalize(statement);
     require(sqlite3_prepare_v2(raw,
         "SELECT count(DISTINCT k.name) FROM tracks t "

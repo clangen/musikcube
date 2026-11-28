@@ -1,17 +1,17 @@
 #include "library-handles.h"
 #include "request.h"
 #include "../common/error.h"
-#include <musikcore/library/LocalLibraryBackend.h>
-#include <musikcore/library/RemoteLibraryBackend.h>
+#include <musikcore/library/LocalLibraryService.h>
+#include <musikcore/library/RemoteLibraryService.h>
 
-using musik::core::LibraryBackend;
+using musik::core::LibraryService;
 
 musik::core::library::LibraryView::Shared musik::core::ffi::CreateLibraryView(
-    const LibraryBackend::Shared& selected) {
-    if (const auto local = std::dynamic_pointer_cast<library::LocalLibraryBackend>(selected)) {
+    const LibraryService::Shared& selected) {
+    if (const auto local = std::dynamic_pointer_cast<library::LocalLibraryService>(selected)) {
         return std::make_shared<library::LibraryView>(local);
     }
-    if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryBackend>(selected)) {
+    if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(selected)) {
         const auto generation = remote->WebSocketClient().ConnectionGeneration();
         if (generation) {
             return std::make_shared<library::LibraryView>(remote, generation);
@@ -20,7 +20,7 @@ musik::core::library::LibraryView::Shared musik::core::ffi::CreateLibraryView(
     return {};
 }
 
-mc_result musik::core::ffi::OpenLibraryHandle(const LibraryBackend::Shared& library, mc_library** out) {
+mc_result musik::core::ffi::OpenLibraryHandle(const LibraryService::Shared& library, mc_library** out) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!library || !out || *out) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -34,10 +34,10 @@ mc_result musik::core::ffi::OpenLibraryHandle(const LibraryBackend::Shared& libr
     });
 }
 
-musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const LibraryBackend::Shared& selected) {
+musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const LibraryService::Shared& selected) {
     LibraryStatus status;
-    using ConnectionState = LibraryBackend::ConnectionState;
-    status.kind = selected->GetType() == LibraryBackend::Type::Local ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE;
+    using ConnectionState = LibraryService::ConnectionState;
+    status.kind = selected->GetType() == LibraryService::Type::Local ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE;
     status.configured = selected->IsConfigured();
     switch (selected->GetConnectionState()) {
         case ConnectionState::Disconnected:
@@ -53,7 +53,7 @@ musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const Lib
             status.state = MC_LIBRARY_AUTHENTICATION_FAILED;
             break;
     }
-    if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryBackend>(selected)) {
+    if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(selected)) {
         const auto& socket = remote->WebSocketClient();
         status.endpoint = socket.Uri();
         status.serverVersion = socket.LastServerVersion();

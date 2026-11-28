@@ -232,6 +232,10 @@ recorded before the experimental shared façade is introduced.
   packed arena only if profiling identifies a need; none is implemented here.
 - [x] **LIB-003** Implement row identity, projected string/multivalue, missing,
   and explicit-empty accessors, verified by `musikcore.abi.result_contracts`.
+  Track rows also expose typed replay gain through `mc_track_page_get_replay_gain()` and
+  `TrackView::ReplayGain()`. Coverage includes the C output contract in
+  `musikcore.abi.query`, duplicates and missing rows in `musikcore.abi.result_contracts`,
+  and both remote page formats in the transport integration tests.
   Search results expose numeric album durations; generic numeric metadata
   accessors are not part of the current consumer surface and remain deferred.
 - [x] **LIB-004** Implement async query submission and per-request completion callbacks.
@@ -516,7 +520,8 @@ service. Plugins use the C provider ABI and are built with the same release.
 - [x] **PUB-007** Add output selection, replay gain, equalizer, and transport
   settings required by musikcube.
   Cube reloads output through `mc_playback_control` and reads replay-gain
-  availability from the playback snapshot. The
+  availability from the playback snapshot. The playback command test also verifies
+  fractional duration, absent versus empty snapshot fields, and explicit unity gain and peak. The
   `musikcore.integration.api.production.playback_commands` test verifies
   both against the engine boundary.
   Output driver and device choices use the C ABI in the existing playback
@@ -827,7 +832,7 @@ boundaries; this checklist records compatibility changes and their validation.
   operation sets. `api.library_scope`, `api.backend_parity`, `api.managed_remote`,
   production query/search and selected-backend checks verify normal entry points.
 - [x] **LIBLAY-002** Make native implementations explicit and private. Use
-  `LibraryBackend`, `LocalLibraryBackend` and `RemoteLibraryBackend`. Replace
+  `LibraryService`, `LocalLibraryService` and `RemoteLibraryService`. Replace
   `LibraryFactory` and its unused registry surface with namespace initialization,
   shutdown and default-backend access. `runtime.registry` verifies distinct IDs,
   repeated default identity and persisted IDs across runtime restarts;

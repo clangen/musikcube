@@ -40,7 +40,7 @@
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/library/ILibrary.h>
 
-#include <musikcore/library/query/local/TrackListQueryBase.h>
+#include <musikcore/library/query/TrackListQueryBase.h>
 
 #include <win32cpp/EditView.hpp>
 #include <win32cpp/Button.hpp>
@@ -78,9 +78,9 @@ namespace musik { namespace win {
 
             MainWindow& mainWindow;
 
-            std::shared_ptr<musik::core::db::local::TrackListQueryBase> trackListQuery;
+            std::shared_ptr<musik::core::library::query::TrackListQueryBase> trackListQuery;
             std::shared_ptr<TrackListModel> trackListModel;
-            std::shared_ptr<musik::core::TrackList> trackList;
+            std::shared_ptr<std::vector<int64_t>> trackList;
 
             win32cpp::ListView* trackListView;
             win32cpp::EditView* editView;

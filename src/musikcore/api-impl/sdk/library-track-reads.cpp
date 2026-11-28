@@ -42,7 +42,7 @@ namespace {
     template<typename Query, typename Result>
     bool runLocalRead(const LibraryView& view, const Query& query, Result& result, const std::atomic_bool& canceled) {
         const auto& reader = *view.Reader();
-        if (const auto& backend = view.NativeBackend()) {
+        if (const auto& backend = view.Service()) {
             const auto command = std::make_shared<TrackReadCommand<Query, Result>>(reader, query, result, canceled);
             return backend->EnqueueAndWait(command, musik::core::kWaitIndefinite) >= 0 &&
                 command->GetStatus() == musik::core::db::IQuery::Finished;
@@ -87,7 +87,7 @@ namespace musik { namespace core { namespace library {
     mc_result ReadPageNow(const LibraryView& view, const query::TrackPageQuery& query, query::ProjectedTrackPage& page,
         const std::atomic_bool& canceled)
     {
-        if (!view.NativeBackend() || !view.Reader()) {
+        if (!view.Service() || !view.Reader()) {
             return MC_ERROR_UNSUPPORTED;
         }
         return runLocalRead(view, query, page, canceled) ? MC_OK : MC_ERROR_IO;
@@ -97,7 +97,7 @@ namespace musik { namespace core { namespace library {
         mc_track_query_completion_fn completion, void* data, mc_request_id* request)
     {
         if (!view.Reader()) {
-            if (!view.NativeBackend()) {
+            if (!view.Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
             return ffi::detail::QueryRemoteTracks(view.shared_from_this(), context, query, completion, data, request);
@@ -124,7 +124,7 @@ namespace musik { namespace core { namespace library {
         mc_track_search_completion_fn completion, void* data, mc_request_id* request)
     {
         if (!view.Reader()) {
-            if (!view.NativeBackend()) {
+            if (!view.Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
             return ffi::detail::SearchRemoteTracks(view.shared_from_this(), context, query, completion, data, request);
@@ -146,7 +146,7 @@ namespace musik { namespace core { namespace library {
         std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn completion, void* data,
         mc_request_id* request, const void* owner, size_t total) {
         if (!view.Reader()) {
-            if (!view.NativeBackend()) {
+            if (!view.Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
             return ffi::detail::ReadRemotePage(view.shared_from_this(), context, std::move(ids), std::move(fields),

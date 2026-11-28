@@ -29,11 +29,13 @@ int main() {
     require(other.read_boolean(other.context, { "locked", 6 }, false, &locked) == MC_OK && !locked,
         "writes stay scoped to their own plugin");
     const auto file = std::filesystem::path(musik::core::GetDataDirectory()) / "plugin_settingswritertest.json";
-    std::ifstream input(file);
-    nlohmann::json saved;
-    input >> saved;
-    require(saved["locked"] == true && saved["duration"] == 73.5 && saved["preset"] == "folder/last.milk",
-        "batch persisted through real store");
+    {
+        std::ifstream input(file);
+        nlohmann::json saved;
+        input >> saved;
+        require(saved["locked"] == true && saved["duration"] == 73.5 && saved["preset"] == "folder/last.milk",
+            "batch persisted through real store");
+    }
     auto invalid = entries[1];
     invalid.value.data.number = std::numeric_limits<double>::quiet_NaN();
     auto changed = entries[0];

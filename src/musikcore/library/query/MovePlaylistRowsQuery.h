@@ -35,7 +35,7 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/library.h>
 #include <vector>
 
@@ -46,7 +46,7 @@ namespace musik { namespace core { namespace library { namespace query {
     public:
         static const std::string kQueryName;
         MovePlaylistRowsQuery(
-            LibraryBackend::Shared library, int64_t playlistId, std::vector<size_t> rows, size_t destination);
+            LibraryService::Shared library, int64_t playlistId, std::vector<size_t> rows, size_t destination);
         std::string Name() override { return kQueryName; }
         mc_result ResultCode() const noexcept { return result; }
         int64_t PlaylistId() const noexcept { return playlistId; }
@@ -54,13 +54,13 @@ namespace musik { namespace core { namespace library { namespace query {
         std::string SerializeResult() override;
         void DeserializeResult(const std::string& data) override;
         static std::shared_ptr<MovePlaylistRowsQuery> DeserializeQuery(
-            LibraryBackend::Shared library, const std::string& data);
+            LibraryService::Shared library, const std::string& data);
 
     protected:
         bool OnRun(db::Connection& database) override;
 
     private:
-        LibraryBackend::Shared library;
+        LibraryService::Shared library;
         int64_t playlistId;
         std::vector<size_t> rows;
         size_t destination;

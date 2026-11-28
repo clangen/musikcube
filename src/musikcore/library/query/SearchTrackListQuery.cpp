@@ -47,7 +47,7 @@
 #pragma warning(pop)
 #endif
 
-using musik::core::LibraryBackend;
+using musik::core::LibraryService;
 
 using namespace musik::core;
 using namespace musik::core::db;
@@ -57,37 +57,14 @@ using namespace musik::core::library::query::serialization;
 const std::string SearchTrackListQuery::kQueryName = MC_LIBRARY_QUERY_SEARCH_TRACKS;
 
 SearchTrackListQuery::SearchTrackListQuery(
-    LibraryBackend::Shared library,
     MatchType matchType,
     const std::string& filter,
     TrackSortType sort)
 {
-    this->library = library;
     this->matchType = matchType;
     this->sortType = sort;
     this->filter = filter;
 
-    this->result = std::make_shared<TrackList>(library);
-    this->headers = std::make_shared<std::set<size_t>>();
-    this->durations = std::make_shared<std::map<size_t, size_t>>();
-    this->hash = 0;
-}
-
-SearchTrackListQuery::Result SearchTrackListQuery::GetResult() noexcept {
-    return this->result;
-}
-
-SearchTrackListQuery::Headers SearchTrackListQuery::GetHeaders() noexcept {
-    return this->headers;
-}
-
-SearchTrackListQuery::Durations SearchTrackListQuery::GetDurations() noexcept {
-    return this->durations;
-}
-
-size_t SearchTrackListQuery::GetQueryHash() noexcept {
-    this->hash = std::hash<std::string>()(this->filter);
-    return this->hash;
 }
 
 bool SearchTrackListQuery::OnRun(Connection& db) {
@@ -99,14 +76,7 @@ bool SearchTrackListQuery::OnRun(Connection& db) {
     query.selections = this->selections;
     if (!query.Run(db.NativeHandle(), rows)) return false;
 
-    /* Adapt the shared search result to the existing serialized query contract. */
-    this->result = std::make_shared<TrackList>(this->library, rows.ids.data(), rows.ids.size());
-    this->headers = std::make_shared<std::set<size_t>>();
-    this->durations = std::make_shared<std::map<size_t, size_t>>();
-    for (const auto& album : rows.albumDurations) {
-        this->headers->insert(album.first);
-        this->durations->emplace(album.first, album.second);
-    }
+    this->result = std::move(rows);
     return true;
 }
 
@@ -129,20 +99,19 @@ std::string SearchTrackListQuery::SerializeQuery() {
 }
 
 std::string SearchTrackListQuery::SerializeResult() {
-    return InitializeSerializedResultWithHeadersAndTrackList().dump();
+    return EncodeResult().dump();
 }
 
 void SearchTrackListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DeserializeTrackListAndHeaders(result, this->library, this);
+    this->DecodeResult(result);
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<SearchTrackListQuery> SearchTrackListQuery::DeserializeQuery(musik::core::LibraryBackend::Shared library, const std::string& data) {
+std::shared_ptr<SearchTrackListQuery> SearchTrackListQuery::DeserializeQuery(const std::string& data) {
     auto options = nlohmann::json::parse(data)["options"];
     auto result = std::make_shared<SearchTrackListQuery>(
-        library,
         options.value("matchType", MatchType::Substring),
         options["filter"].get<std::string>(),
         options["sortType"].get<TrackSortType>());

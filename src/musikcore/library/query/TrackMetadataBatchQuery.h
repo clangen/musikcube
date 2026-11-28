@@ -35,21 +35,17 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library.hpp>
 #include <unordered_set>
-#include <unordered_map>
 #include <musikcore/library/query/TrackReadQueries.h>
 
 namespace musik { namespace core { namespace library { namespace query {
 
     /* fetch metadata for known track IDs, for example when filling visible rows
-from an already opened playback result. */
+    from an already opened playback result. */
     class TrackMetadataBatchQuery : public QueryBase {
     public:
         static const std::string kQueryName;
-
-        using IdToTrackMap = std::unordered_map<int64_t, TrackPtr>;
 
         DELETE_CLASS_DEFAULTS(TrackMetadataBatchQuery)
 
@@ -57,18 +53,10 @@ from an already opened playback result. */
            so missing values stay distinct from empty strings. */
         TrackMetadataBatchQuery(
             std::unordered_set<int64_t> trackIds,
-            musik::core::LibraryBackend::Shared library,
             std::vector<std::string> projection = {});
 
-        /* Check whether this query requested a projected page. */
-        bool HasProjectedPage() const noexcept { return this->hasProjectedPage; }
-        /* Rows are sorted by ID. The caller restores its original order and repeated IDs. */
+        /* rows are sorted by ID; callers restore their requested order and duplicates. */
         const ProjectedTrackPage& Page() const noexcept { return this->page; }
-
-        /* Full tracks, used when no fields were requested. */
-        const IdToTrackMap& Result() noexcept {
-            return this->result;
-        }
 
         /* IQuery */
         std::string Name() override { return kQueryName; }
@@ -77,22 +65,19 @@ from an already opened playback result. */
         std::string SerializeQuery() override;
         std::string SerializeResult() override;
         void DeserializeResult(const std::string& data) override;
-        static std::shared_ptr<TrackMetadataBatchQuery> DeserializeQuery(
-            musik::core::LibraryBackend::Shared library, const std::string& data);
+        static std::shared_ptr<TrackMetadataBatchQuery> DeserializeQuery(const std::string& data);
 
     protected:
         /* QueryBase */
         bool OnRun(musik::core::db::Connection& db) override;
 
     private:
-        musik::core::LibraryBackend::Shared library;
         std::unordered_set<int64_t> trackIds;
-        IdToTrackMap result;
+
         /* Empty means full tracks; otherwise these names set the page's column order. */
         std::vector<std::string> projection;
         ProjectedTrackPage page;
-        bool hasProjectedPage = false;
-};
 
+    };
 
 } } } }

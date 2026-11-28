@@ -61,7 +61,7 @@ namespace {
 
     /* each record has enough metadata to be visible through the real catalog. */
     mc_result save(const mc_indexer_writer& writer, const char* id) {
-        mc_metadata_record* record = nullptr;
+        mc_indexer_track_metadata* record = nullptr;
         auto result = writer.create_record(writer.context, &record);
         if (result != MC_OK) {
             return result;
@@ -85,7 +85,7 @@ namespace {
             }
             if (result == MC_OK) {
                 mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-                gain.track_gain = -6.0f;
+                gain.track_gain = { 1.0f, true };
                 result = metadata.set_replay_gain(metadata.context, &gain);
             }
             if (result == MC_OK) {
@@ -101,7 +101,7 @@ namespace {
     {
         auto& source = *static_cast<Source*>(instance);
         /* the host must reject a foreign record before touching its contents. */
-        if (writer->save(writer->context, reinterpret_cast<const mc_metadata_record*>(1), { "bad", 3 }) !=
+        if (writer->save(writer->context, reinterpret_cast<const mc_indexer_track_metadata*>(1), { "bad", 3 }) !=
             MC_ERROR_INVALID_ARGUMENT)
         {
             return MC_ERROR_PLUGIN;

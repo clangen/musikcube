@@ -12,7 +12,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         const query::TrackPageQuery& request, mc_track_query_completion_fn completion, void* data,
         mc_request_id* outRequest)
     {
-        const auto command = std::make_shared<query::TrackProjectedPageQuery>(view->NativeBackend(), request);
+        const auto command = std::make_shared<query::TrackProjectedPageQuery>(request);
         return submitManaged<mc_track_page>(
             *view, context, "Query track page", command,
             [](auto& result, auto& output) -> mc_result {
@@ -31,8 +31,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         mc_request_id* outRequest)
     {
         using Match = query::SearchTrackListQuery::MatchType;
-        const auto command = std::make_shared<query::SearchTrackListQuery>(view->NativeBackend(),
-            request.matchMode == query::TrackMatchMode::Regex ? Match::Regex : Match::Substring, request.filter,
+        const auto command = std::make_shared<query::SearchTrackListQuery>(request.matchMode == query::TrackMatchMode::Regex ? Match::Regex : Match::Substring, request.filter,
             request.order);
         command->SetSelections(request.selections);
         return submitManaged<mc_track_result>(
@@ -54,7 +53,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             return submit_request(
                 context,
                 [view]() -> mc_result {
-                    return view->Matches(view->NativeBackend().get()) ? MC_OK : MC_ERROR_IO;
+                    return view->Matches(view->Service().get()) ? MC_OK : MC_ERROR_IO;
                 },
                 [completion, output](mc_result status, void* data) {
                     const CompletionError error(status, "Read track details");
@@ -64,12 +63,12 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         }
 
         const auto command = std::make_shared<query::TrackMetadataBatchQuery>(
-            std::unordered_set<int64_t>(ids.begin(), ids.end()), view->NativeBackend(), fields);
+            std::unordered_set<int64_t>(ids.begin(), ids.end()), fields);
         return submitManaged<mc_track_page>(
             *view, context, "Read track details", command,
             [ids = std::move(ids), fields = std::move(fields), keepMissing, total](
                 auto& batch, auto& output) -> mc_result {
-                if (!batch.HasProjectedPage()) {
+                if (!fields.empty() && batch.Page().names != fields) {
                     return MC_ERROR_IO;
                 }
                 auto page = std::make_unique<mc_track_page>();
@@ -88,7 +87,9 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                         page->rows.push_back({ id, std::vector<std::vector<std::string>>(fields.size()) });
                     }
                     else {
-                        page->rows.push_back(*found);
+                        auto row = *found;
+                        if (fields.empty()) { row.fields.clear(); }
+                        page->rows.push_back(std::move(row));
                     }
                 }
                 output = std::move(page);

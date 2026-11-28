@@ -40,12 +40,11 @@
 
 #include <musikcore/config.h>
 #include <musikcore/debug.h>
-#include <musikcore/library/track/IndexerTrack.h>
-#include <musikcore/library/track/LibraryTrack.h>
-#include <musikcore/library/query/TrackMetadataQuery.h>
+#include <musikcore/library/IndexerTrackMetadata.h>
+#include <musikcore/library/query/util/TrackQueryFragments.h>
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/support/Common.h>
@@ -325,7 +324,6 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
     if (this->Bail()) {
         return;
     }
-    IndexerTrack::OnIndexerStarted(this->dbConnection);
 
     this->ProcessAddRemoveQueue();
 
@@ -340,7 +338,7 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
     auto type = context.type;
     const auto sourceId = context.sourceId;
     if (type == SyncType::Rebuild) {
-        LocalLibraryBackend::InvalidateTrackMetadata(this->dbConnection);
+        LocalLibraryService::InvalidateTrackMetadata(this->dbConnection);
 
         /* for sources with stable ids: just nuke all of the records and allow
         a rebuild from scratch; things like playlists will remain intact.
@@ -401,7 +399,7 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
             it->OnAfterScan();
             break;
         }
-        if (this->SyncSource(it.get(), paths) == musik::core::ScanRollback && this->trackTransaction) {
+        if (this->SyncSource(it.get(), paths) == MC_INDEXER_SCAN_ROLLBACK && this->trackTransaction) {
             this->trackTransaction->Cancel();
         }
         {
@@ -468,7 +466,7 @@ void Indexer::FinalizeSync(const SyncContext& context) {
         this->RunAnalyzers();
     }
 
-    IndexerTrack::OnIndexerFinished(this->dbConnection);
+    mc_indexer_track_metadata::OnIndexerFinished(this->dbConnection);
 }
 
 void Indexer::ReadMetadataFromFile(
@@ -488,7 +486,7 @@ void Indexer::ReadMetadataFromFile(
 
     #define APPEND_LOG(x) if (logFile) { fprintf(logFile, "    - [%s] %s\n", x, pathToUtf8(file).c_str()); }
 
-    musik::core::IndexerTrack track(0);
+    mc_indexer_track_metadata track;
 
     const bool needsToBeIndexed = track.NeedsToBeIndexed(file, this->dbConnection, this->refreshMetadata);
 
@@ -528,14 +526,14 @@ void Indexer::ReadMetadataFromFile(
 #if STRESS_TEST_DB != 0
             #define INC(track, key, x) \
                 { \
-                    std::string val = track.GetValue(key); \
+                    std::string val = track.GetString(key); \
                     val += (char) ('a' + x); \
                     track.ClearValue(key); \
                     track.SetValue(key, val.c_str()); \
                 }
 
             for (int i = 0; i < 20; i++) {
-                track.SetId(0);
+                track.trackId = 0;
                 INC(track, "title", i);
                 INC(track, "artist", i);
                 INC(track, "album_artist", i);
@@ -558,7 +556,7 @@ void Indexer::ReadMetadataFromFile(
 }
 
 inline void Indexer::IncrementTracksScanned(int delta) {
-    std::unique_lock<std::mutex> lock(IndexerTrack::sharedWriteMutex);
+    std::unique_lock<std::mutex> lock(mc_indexer_track_metadata::sharedWriteMutex);
 
     /* progress is reported as an int; saturate rather than wrapping on long scans. */
     const auto add = [delta](int value) {
@@ -641,18 +639,18 @@ void Indexer::SyncDirectory(
     }
 }
 
-musik::core::ScanResult Indexer::SyncSource(
+mc_indexer_scan_decision Indexer::SyncSource(
     musik::core::plugin::IndexerSource* source,
     const std::vector<std::string>& paths)
 {
     debug::info(TAG, u8fmt("indexer source %d running...", source->SourceId()));
 
     if (source->SourceId() == 0) {
-        return musik::core::ScanRollback;
+        return MC_INDEXER_SCAN_ROLLBACK;
     }
 
     /* only commit if explicitly succeeded */
-    musik::core::ScanResult result = musik::core::ScanRollback;
+    mc_indexer_scan_decision result = MC_INDEXER_SCAN_ROLLBACK;
 
     try {
         /* alloc/init fun interop; we pass all paths to the indexer source */
@@ -687,7 +685,7 @@ musik::core::ScanResult Indexer::SyncSource(
         /* finally, allow the source to update metadata for any tracks that it
         previously indexed, if it needs to. */
         {
-            if (result == musik::core::ScanCommit && !this->Bail() && source->NeedsTrackScan()) {
+            if (result == MC_INDEXER_SCAN_COMMIT && !this->Bail() && source->NeedsTrackScan()) {
                 db::Statement tracks(
                     "SELECT id, filename, external_id, filetime FROM tracks WHERE source_id=? AND id>? ORDER BY id LIMIT 1",
                     this->dbConnection);
@@ -725,13 +723,13 @@ musik::core::ScanResult Indexer::SyncSource(
 
     if (this->Bail()) {
         source->Abort();
-        result = musik::core::ScanRollback;
+        result = MC_INDEXER_SCAN_ROLLBACK;
     }
 
     source->OnAfterScan();
 
     if (source->Failed()) {
-        result = musik::core::ScanRollback;
+        result = MC_INDEXER_SCAN_ROLLBACK;
     }
 
     return result;
@@ -1139,12 +1137,13 @@ void Indexer::RunAnalyzers() {
         trackId = getNextTrack.ColumnInt64(0);
         getNextTrack.ResetAndUnbind();
 
-        auto track = std::make_shared<IndexerTrack>(trackId);
-        TrackMetadataQuery query(track, musik::core::library::DefaultLocalBackend());
-        query.Run(this->dbConnection);
-
-        if (query.GetStatus() == IQuery::Finished) {
-            const auto writer = musik::core::plugin::CreateMetadataWriter(*track);
+        mc_indexer_track_metadata track(trackId);
+        db::Statement metadata(tracks::kAllMetadataQueryById.c_str(), this->dbConnection);
+        metadata.BindInt64(0, trackId);
+        if (metadata.Step() == db::Row) {
+            tracks::ParseFullTrackMetadata(track, metadata);
+            metadata.ResetAndUnbind();
+            const auto writer = musik::core::plugin::CreateMetadataWriter(track);
             std::vector<AnalyzerInstance*> started;
             std::vector<AnalyzerInstance*> running;
             for (const auto& analyzer : analyzers) {
@@ -1165,7 +1164,7 @@ void Indexer::RunAnalyzers() {
             if (this->Bail() && stream) {
                 stream->Interrupt();
             }
-            if (!running.empty() && stream && !this->Bail() && stream->OpenStream(track->Uri(), nullptr)) {
+            if (!running.empty() && stream && !this->Bail() && stream->OpenStream(track.GetString(constants::Track::FILENAME), nullptr)) {
                 audio::Buffer* buffer = nullptr;
                 while (!this->Bail() && !running.empty() && (buffer = stream->GetNextProcessedOutputBuffer())) {
                     const mc_pcm_view pcm {
@@ -1209,7 +1208,7 @@ void Indexer::RunAnalyzers() {
                 cancelled scan cannot persist analyzer results afterward. */
                 std::lock_guard lock(this->stateMutex);
                 if (!this->Bail()) {
-                    track->Save(this->dbConnection, this->libraryPath);
+                    track.Save(this->dbConnection, this->libraryPath);
                 }
             }
         }
@@ -1221,10 +1220,6 @@ void Indexer::RunAnalyzers() {
     }
 }
 
-std::unique_ptr<IndexerTrack> Indexer::CreateWriter() {
-    return std::make_unique<IndexerTrack>(0);
-}
-
 void Indexer::BeginSourceBatch() {
     if (!this->trackTransaction) {
         this->trackTransaction = std::make_shared<db::ScopedTransaction>(this->dbConnection);
@@ -1232,15 +1227,15 @@ void Indexer::BeginSourceBatch() {
     }
 }
 
-bool Indexer::Save(musik::core::plugin::IndexerSource* source, IndexerTrack* track, const char* externalId) {
-    if (!source || source->SourceId() == 0 || !track || !externalId || !*externalId) {
+bool Indexer::Save(musik::core::plugin::IndexerSource* source, mc_indexer_track_metadata& track, const char* externalId) {
+    if (!source || source->SourceId() == 0 || !externalId || !*externalId) {
         return false;
     }
-    track->SetValue(constants::Track::EXTERNAL_ID, externalId);
-    track->SetValue(constants::Track::SOURCE_ID, std::to_string(source->SourceId()).c_str());
+    track.SetValue(constants::Track::EXTERNAL_ID, externalId);
+    track.SetValue(constants::Track::SOURCE_ID, std::to_string(source->SourceId()).c_str());
     const auto errors = this->dbConnection.ErrorCount();
     this->BeginSourceBatch();
-    const bool saved = track->Save(this->dbConnection, this->libraryPath);
+    const bool saved = track.Save(this->dbConnection, this->libraryPath);
     return saved && this->dbConnection.ErrorCount() == errors;
 }
 

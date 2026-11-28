@@ -1,5 +1,6 @@
 #include "TrackReadQueries.h"
 #include "util/CategoryQueryUtil.h"
+#include "util/ReplayGain.h"
 
 #include <musikcore/library.h>
 #include <sqlite3.h>
@@ -319,6 +320,7 @@ namespace musik { namespace core { namespace library { namespace query {
         }
 
         /* Core projections use fixed expressions. Tags share the same read transaction. */
+        constexpr const char* gainJoin = " LEFT JOIN replay_gain rg ON rg.track_id=t.id ";
         std::string sql = "SELECT t." MC_TRACK_FIELD_ID;
         std::vector<size_t> columns;
         TagFields tags;
@@ -333,9 +335,16 @@ namespace musik { namespace core { namespace library { namespace query {
                 columns.push_back(i);
             }
         }
+        const auto gainColumn = firstCoreColumn + static_cast<int>(columns.size());
+        /* a path-only read can open an unmigrated catalog. SQLite evaluates this uncorrelated
+        schema lookup once per statement and only when a row contains a unity value. */
+        sql += ", rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak,"
+            "CASE WHEN 1.0 IN (rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak) "
+            "THEN (SELECT CAST(dflt_value AS REAL)=1.0 FROM pragma_table_info('replay_gain') WHERE name='track_gain') ELSE 0 END";
         if (ids) {
-            sql += visibility == TrackVisibility::IncludeHidden ? " FROM tracks t WHERE "
-                                                                : " FROM tracks t WHERE t.visible = 1 AND ";
+            sql += " FROM tracks t";
+            sql += gainJoin;
+            sql += visibility == TrackVisibility::IncludeHidden ? "WHERE " : "WHERE t.visible = 1 AND ";
             sql += "t.id IN (" + placeholders(limit) + ") ORDER BY t.id";
         }
         else {
@@ -374,10 +383,12 @@ namespace musik { namespace core { namespace library { namespace query {
                 sql = "WITH matching AS MATERIALIZED (" + matching + ") " + sql +
                     ", totals.count FROM (SELECT count(*) AS count FROM matching) totals "
                     "LEFT JOIN (SELECT id FROM matching ORDER BY id LIMIT ?2 OFFSET ?3) selected ON 1 "
-                    "LEFT JOIN tracks t ON t.id=selected.id ORDER BY selected.id";
+                    "LEFT JOIN tracks t ON t.id=selected.id" + gainJoin + "ORDER BY selected.id";
             }
             else {
-                sql += " FROM tracks t WHERE t.id IN (" + matching + ") ORDER BY t.id LIMIT ?2 OFFSET ?3";
+                sql += " FROM tracks t";
+                sql += gainJoin;
+                sql += "WHERE t.id IN (" + matching + ") ORDER BY t.id LIMIT ?2 OFFSET ?3";
             }
         }
 
@@ -428,6 +439,19 @@ namespace musik { namespace core { namespace library { namespace query {
                 }
             }
             ProjectedTrackPage::Row row { sqlite3_column_int64(statement.get(), trackIdColumn), {} };
+            const bool legacyUnity = sqlite3_column_int(statement.get(), gainColumn + 4) != 0;
+            const auto readGain = [&](int column) -> mc_replay_gain_value {
+                const auto value = static_cast<float>(sqlite3_column_double(statement.get(), column));
+                const bool present = sqlite3_column_type(statement.get(), column) != SQLITE_NULL &&
+                    !(legacyUnity && value == 1.0f);
+                return { value, present };
+            };
+            mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
+            gain.track_gain = readGain(gainColumn);
+            gain.track_peak = readGain(gainColumn + 1);
+            gain.album_gain = readGain(gainColumn + 2);
+            gain.album_peak = readGain(gainColumn + 3);
+            row.replayGain = StoredReplayGain(gain);
             row.fields.resize(fields.size());
             for (size_t i = 0; i < columns.size(); ++i) {
                 const auto column = firstCoreColumn + static_cast<int>(i);

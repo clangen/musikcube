@@ -132,7 +132,7 @@ void PlaybackService::DeliverPlaybackNotification(IMessage& message) {
 }
 
 bool PlaybackService::MatchesOrigin(const musik::core::library::LibraryView& origin) const {
-    return origin.NativeBackend() && origin.Matches(this->library.get());
+    return origin.Service() && origin.Matches(this->library.get());
 }
 
 std::shared_ptr<const musik::core::library::LibraryView> PlaybackService::CaptureOrigin(int libraryId) const {
@@ -205,9 +205,7 @@ public:
         snapshot.muted = this->service.IsMuted();
         snapshot.shuffled = this->service.IsShuffled();
         if (const auto track = this->service.GetPlaying()) {
-            const auto gain = track->GetReplayGain();
-            snapshot.has_replay_gain = gain.album_gain != 1.0f || gain.album_peak != 1.0f ||
-                gain.track_gain != 1.0f || gain.track_peak != 1.0f;
+            snapshot.has_replay_gain = track->ReplayGain().has_value();
         }
         switch (this->service.GetRepeatMode()) {
             case RepeatMode::None:
@@ -262,7 +260,7 @@ public:
             return MC_ERROR_NOT_FOUND;
         }
 
-        track = { origin, playing->GetId() };
+        track = { origin, playing->Id() };
         return MC_OK;
     }
 
@@ -272,7 +270,7 @@ public:
             return status;
         }
 
-        TrackPtr playing;
+        std::optional<api::TrackView> playing;
         {
             std::lock_guard lock(this->service.playlistMutex);
             const auto& origin = this->service.playingOrigin;
@@ -290,15 +288,16 @@ public:
             MC_TRACK_FIELD_ALBUM_ARTIST, MC_TRACK_FIELD_ALBUM_ARTIST_ID, MC_TRACK_FIELD_VISUAL_ARTIST_ID,
             MC_TRACK_FIELD_VISUAL_GENRE_ID, MC_TRACK_FIELD_THUMBNAIL_ID
         };
-        query::ProjectedTrackPage::Row row { playing->GetId(), {} };
+        query::ProjectedTrackPage::Row row { playing->Id(), {} };
+        row.replayGain = playing->ReplayGain();
         row.fields.reserve(page.names.size());
         for (const auto& field : page.names) {
-            auto value = playing->GetString(field.c_str());
-            if (value.empty()) {
+            const auto value = playing->Value(field);
+            if (!value.data()) {
                 row.fields.emplace_back();
             }
             else {
-                row.fields.push_back({ std::move(value) });
+                row.fields.push_back({ std::string(value) });
             }
         }
         page.rows.push_back(std::move(row));
@@ -322,7 +321,7 @@ public:
         if (!this->QueueOriginAvailable()) return MC_OK;
 
         auto tracks = std::make_shared<TrackResultData>();
-        tracks->ids = this->service.playlist.GetIds();
+        tracks->ids = this->service.playlist;
         tracks->library = this->service.queueOrigin;
         if (!tracks->library && !tracks->ids.empty()) {
             tracks->library = this->service.CaptureOrigin(this->service.library->Id());
@@ -332,7 +331,7 @@ public:
         if (row < queue.tracks->ids.size()) queue.retainedRow = row;
         const auto playing = this->service.GetPlaying();
         if (this->service.GetPlaybackState() != PlaybackState::Stopped &&
-            playing && row < queue.tracks->ids.size() && queue.tracks->ids[row] == playing->GetId()) {
+            playing && row < queue.tracks->ids.size() && queue.tracks->ids[row] == playing->Id()) {
             queue.currentRow = row;
         }
         queue.shuffled = this->service.IsShuffled();
@@ -342,14 +341,13 @@ public:
     mc_result ReplaceQueue(const TrackResultData& result) override {
         const auto status = this->CheckSession();
         if (status != MC_OK) return status;
-        if (!result.library || !result.library->NativeBackend()) return MC_ERROR_UNSUPPORTED;
+        if (!result.library || !result.library->Service()) return MC_ERROR_UNSUPPORTED;
 
         std::unique_lock<std::recursive_mutex> lock(this->service.playlistMutex);
         if (!this->service.MatchesOrigin(*result.library)) return MC_ERROR_NOT_FOUND;
 
         /* Preserve the legacy playlist-load behavior, including any active transport. */
-        const TrackList replacement(this->service.library, result.ids.data(), result.ids.size());
-        this->service.CopyFrom(replacement);
+        this->service.CopyFrom(result.ids);
         this->service.queueOrigin = result.library;
         return MC_OK;
     }
@@ -359,7 +357,7 @@ public:
         if (status != MC_OK) {
             return status;
         }
-        if (!result.library || !result.library->NativeBackend()) {
+        if (!result.library || !result.library->Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
 
@@ -368,8 +366,7 @@ public:
             return MC_ERROR_NOT_FOUND;
         }
 
-        const TrackList replacement(this->service.library, result.ids.data(), result.ids.size());
-        if (!this->service.HotSwap(replacement, row)) {
+        if (!this->service.HotSwap(result.ids, row)) {
             return MC_ERROR_NOT_FOUND;
         }
         this->service.queueOrigin = result.library;
@@ -382,7 +379,7 @@ public:
 
         if (callback && !this->queueObserver) {
             this->queueEdited = this->service.QueueEdited.Subscribe([this] { this->OnQueueChanged(); });
-            this->trackChanged = this->service.TrackChanged.Subscribe([this](size_t, TrackPtr) { this->OnQueueChanged(); });
+            this->trackChanged = this->service.TrackChanged.Subscribe([this](size_t, std::optional<api::TrackView>) { this->OnQueueChanged(); });
         }
         else if (!callback) {
             this->queueEdited.Reset();
@@ -460,7 +457,7 @@ public:
     }
 
 private:
-    bool PlayingTrackAvailable(const TrackPtr& track, const std::shared_ptr<const musik::core::library::LibraryView>& origin) const {
+    bool PlayingTrackAvailable(const std::optional<api::TrackView>& track, const std::shared_ptr<const musik::core::library::LibraryView>& origin) const {
         if (!track || !origin || !this->service.MatchesOrigin(*origin)) {
             return false;
         }
@@ -499,7 +496,7 @@ private:
     mc_result InsertOrderedIds(const std::shared_ptr<const musik::core::library::LibraryView>& origin,
         const int64_t* ids, size_t count, mc_playback_track_action action)
     {
-        if (!origin || !origin->NativeBackend()) {
+        if (!origin || !origin->Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
         auto editor = this->service.Edit();
@@ -512,7 +509,7 @@ private:
 
         const auto position = this->service.GetIndex();
         const bool prepend = action == MC_PLAYBACK_TRACK_PREPEND;
-        const bool next = action == MC_PLAYBACK_TRACK_PLAY_NEXT && position < this->service.playlist.Count();
+        const bool next = action == MC_PLAYBACK_TRACK_PLAY_NEXT && position < this->service.playlist.size();
         if (prepend || next) {
             const auto first = prepend ? 0 : position + 1;
             for (size_t offset = 0; offset < count; ++offset) {
@@ -532,16 +529,19 @@ private:
 
     mc_result PlayOrderedIds(const std::shared_ptr<const musik::core::library::LibraryView>& origin,
         const int64_t* ids, size_t count, size_t row) {
-        if (!origin || !origin->NativeBackend()) return MC_ERROR_UNSUPPORTED;
+        if (!origin || !origin->Service()) return MC_ERROR_UNSUPPORTED;
         if (!this->service.MatchesOrigin(*origin)) return MC_ERROR_NOT_FOUND;
 
         /* Install the snapshot directly in the engine's queue. */
-        TrackList replacement(this->service.library, ids, count);
+        std::vector<int64_t> replacement;
+        if (count) {
+            replacement.assign(ids, ids + count);
+        }
         {
             std::unique_lock<std::recursive_mutex> lock(this->service.playlistMutex);
-            this->service.playlist.ClearCache();
-            this->service.playlist.Swap(replacement);
-            this->service.unshuffled.Clear();
+            this->service.ClearMetadata();
+            this->service.playlist.swap(replacement);
+            this->service.unshuffled.clear();
             this->service.queueOrigin = origin;
             ++this->service.queueRevision;
         }
@@ -565,7 +565,7 @@ private:
     std::shared_ptr<LiveObserver> liveObserver;
     std::shared_ptr<QueueObserver> queueObserver;
     api::Subscriptions<>::Connection queueEdited;
-    api::Subscriptions<size_t, TrackPtr>::Connection trackChanged;
+    api::Subscriptions<size_t, std::optional<api::TrackView>>::Connection trackChanged;
 };
 
 mc_result PlaybackService::OpenHandle(mc_playback** out) {

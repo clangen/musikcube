@@ -1,7 +1,7 @@
 #pragma once
 
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
-#include <musikcore/library/IndexingTypes.h>
+#include <musikcore/plugin/indexer.h>
 #include <string>
 
 namespace musik { namespace core { class Indexer; } }
@@ -19,7 +19,7 @@ namespace musik { namespace core { namespace plugin {
 
         void OnBeforeScan();
         void OnAfterScan();
-        musik::core::ScanResult Scan(Indexer* writer, const char** paths, unsigned count);
+        mc_indexer_scan_decision Scan(Indexer* writer, const char** paths, unsigned count);
         void ScanTrack(Indexer* writer, const char* externalId, int64_t lastModified);
         bool NeedsTrackScan();
         void Interrupt();

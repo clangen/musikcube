@@ -37,9 +37,9 @@
 #include <musikcore/support/LastFm.h>
 
 
-#include <musikcore/library/track/Track.h>
-#include <musikcore/library/track/TrackList.h>
-#include <musikcore/library/LibraryBackend.h>
+#include <musikcore/library.hpp>
+#include <list>
+#include <musikcore/library/LibraryService.h>
 #include <musikcore/audio/MasterTransport.h>
 #include <musikcore/support/Settings.h>
 #include <common/runtime/IMessageQueue.h>
@@ -49,13 +49,13 @@
 #include <thread>
 #include <functional>
 
-namespace musik { namespace core { namespace library { class LibraryView; } } }
+namespace musik { namespace core { namespace library {
+    class LibraryView;
+}}}
 
 namespace musik { namespace core { namespace audio {
 
-    class PlaybackService :
-        public musik::core::runtime::IMessageTarget
-    {
+    class PlaybackService : public musik::core::runtime::IMessageTarget {
         enum MessageType {
             MESSAGE_STREAM_EVENT = 1000,
             MESSAGE_PLAYBACK_EVENT = 1001,
@@ -78,174 +78,168 @@ namespace musik { namespace core { namespace audio {
 
         class StreamMessage;
 
-        public:
-            /* Published on the service queue's dispatcher. */
-            api::Subscriptions<size_t, musik::core::TrackPtr> TrackChanged;
-            api::Subscriptions<musik::core::audio::PlaybackState> PlaybackStateChanged;
-            api::Subscriptions<> QueueEdited;
+    public:
+        /* Published on the service queue's dispatcher. */
+        api::Subscriptions<size_t, std::optional<api::TrackView>> TrackChanged;
+        api::Subscriptions<musik::core::audio::PlaybackState> PlaybackStateChanged;
+        api::Subscriptions<> QueueEdited;
 
-            PlaybackService(
-                musik::core::runtime::IMessageQueue& messageQueue,
-                musik::core::LibraryBackend::Shared library,
-                std::shared_ptr<musik::core::audio::ITransport> transport);
+        PlaybackService(musik::core::runtime::IMessageQueue& messageQueue, musik::core::LibraryService::Shared library,
+            std::shared_ptr<musik::core::audio::ITransport> transport);
 
-            PlaybackService(
-                musik::core::runtime::IMessageQueue& messageQueue,
-                musik::core::LibraryBackend::Shared library);
+        PlaybackService(musik::core::runtime::IMessageQueue& messageQueue, musik::core::LibraryService::Shared library);
 
-            virtual ~PlaybackService();
+        virtual ~PlaybackService();
 
-            /* finish local saved-state restoration before publishing a managed engine. */
-            void Initialize(bool synchronousRestore = false);
+        /* finish local saved-state restoration before publishing a managed engine. */
+        void Initialize(bool synchronousRestore = false);
 
-            /* IMessageTarget */
-            void ProcessMessage(musik::core::runtime::IMessage &message) override;
+        /* IMessageTarget */
+        void ProcessMessage(musik::core::runtime::IMessage& message) override;
 
-            /* playback commands and state. */
-            void Play(size_t index);
-            bool Next();
-            bool Previous();
-            void Shutdown();
-            void Stop();
-            musik::core::audio::RepeatMode GetRepeatMode()  { return this->repeatMode; }
-            void SetRepeatMode(musik::core::audio::RepeatMode mode);
-            void ToggleRepeatMode();
-            musik::core::audio::PlaybackState GetPlaybackState();
-            bool IsShuffled();
-            void ToggleShuffle();
-            size_t GetIndex() noexcept;
-            size_t Count();
-            double GetVolume();
-            void SetVolume(double vol);
-            mc_result Pause();
-            mc_result Resume();
-            void PauseOrResume();
-            bool IsMuted();
-            void ToggleMute();
-            double GetPosition();
-            void SetPosition(double seconds);
-            double GetDuration();
-            musik::core::TrackPtr GetTrack(size_t index);
-            musik::core::audio::TimeChangeMode GetTimeChangeMode() noexcept;
-            void SetTimeChangeMode(musik::core::audio::TimeChangeMode) noexcept;
-            void ReloadOutput();
+        /* playback commands and state. */
+        void Play(size_t index);
+        bool Next();
+        bool Previous();
+        void Shutdown();
+        void Stop();
+        musik::core::audio::RepeatMode GetRepeatMode() { return this->repeatMode; }
+        void SetRepeatMode(musik::core::audio::RepeatMode mode);
+        void ToggleRepeatMode();
+        musik::core::audio::PlaybackState GetPlaybackState();
+        bool IsShuffled();
+        void ToggleShuffle();
+        size_t GetIndex() noexcept;
+        size_t Count();
+        double GetVolume();
+        void SetVolume(double vol);
+        mc_result Pause();
+        mc_result Resume();
+        void PauseOrResume();
+        bool IsMuted();
+        void ToggleMute();
+        double GetPosition();
+        void SetPosition(double seconds);
+        double GetDuration();
+        std::optional<api::TrackView> GetTrack(size_t index);
+        musik::core::audio::TimeChangeMode GetTimeChangeMode() noexcept;
+        void SetTimeChangeMode(musik::core::audio::TimeChangeMode) noexcept;
+        void ReloadOutput();
+        virtual bool HotSwap(const std::vector<int64_t>& source, size_t index = 0);
 
-            /* TODO: include in SDK? */
-            virtual bool HotSwap(const TrackList& source, size_t index = 0);
-
-            /* app-specific implementation. similar to some SDK methods, but use
+        /* app-specific implementation. similar to some SDK methods, but use
             concrete data types with known optimizations */
-            void Play(const musik::core::TrackList& tracks, size_t index);
-            void Prepare(size_t index, double position = 0.0f);
-            void CopyTo(musik::core::TrackList& target);
-            void CopyFrom(const musik::core::TrackList& source);
-            musik::core::TrackPtr GetPlaying();
-            void SelectLibrary(musik::core::LibraryBackend::Shared library);
-            void InvalidateDisconnectedCatalog();
-            mc_result OpenHandle(mc_playback** out);
+        void Play(const std::vector<int64_t>& tracks, size_t index);
+        void Prepare(size_t index, double position = 0.0f);
+        std::vector<int64_t> QueueIds();
+        void CopyFrom(const std::vector<int64_t>& source);
+        std::optional<api::TrackView> GetPlaying();
+        void SelectLibrary(musik::core::LibraryService::Shared library);
+        void InvalidateDisconnectedCatalog();
+        mc_result OpenHandle(mc_playback** out);
 
-            musik::core::audio::ITransport& GetTransport() noexcept {
-                return *this->transport.get();
-            }
+        musik::core::audio::ITransport& GetTransport() noexcept { return *this->transport.get(); }
 
-            /* required to make changes to the playlist. this little data structure
+        /* required to make changes to the playlist. this little data structure
             privately owns a lock to the internal data structure and will release
             that lock when it's destructed. */
-            class Editor {
-                public:
-                    Editor(Editor&& other);
-                    ~Editor();
+        class Editor {
+        public:
+            Editor(Editor&& other);
+            ~Editor();
 
-                    /* edit the locked queue. */
-                    bool Insert(int64_t id, size_t index);
-                    bool Swap(size_t index1, size_t index2);
-                    bool Move(size_t from, size_t to);
-                    bool Delete(size_t index);
-                    void Add(const int64_t id);
-                    void Clear();
-                    void Shuffle();
-
-                private:
-                    friend class PlaybackService;
-                    using Mutex = std::recursive_mutex;
-                    using Lock = std::unique_lock<Mutex>;
-                    using Queue = musik::core::runtime::IMessageQueue;
-
-                    Editor(
-                        PlaybackService& playback,
-                        TrackList& tracks,
-                        Queue& queue,
-                        Mutex& mutex);
-
-                    PlaybackService& playback;
-                    TrackList& tracks;
-                    Queue& queue;
-                    Lock lock;
-                    size_t playIndex;
-                    bool nextTrackInvalidated;
-                    bool edited;
-            };
-
-            Editor Edit();
+            /* edit the locked queue. */
+            bool Insert(int64_t id, size_t index);
+            bool Swap(size_t index1, size_t index2);
+            bool Move(size_t from, size_t to);
+            bool Delete(size_t index);
+            void Add(const int64_t id);
+            void Clear();
+            void Shuffle();
 
         private:
-            void OnStreamEvent(musik::core::audio::StreamState eventType, std::string uri);
-            void OnPlaybackEvent(musik::core::audio::PlaybackState eventType);
-            void OnTrackChanged(size_t pos, musik::core::TrackPtr track);
-            void OnVolumeChanged();
-            void OnTimeChanged(double time);
-            void OnIndexerFinished(int trackCount);
+            friend class PlaybackService;
+            using Mutex = std::recursive_mutex;
+            using Lock = std::unique_lock<Mutex>;
+            using Queue = musik::core::runtime::IMessageQueue;
 
-            void PrepareNextTrack();
-            void PrepareTrack(size_t index);
-            void LoadPlaybackMetadata(size_t index, std::function<void()> ready);
-            void CancelMetadataLoad();
-            void MarkTrackAsPlayed(int64_t trackId);
+            Editor(PlaybackService& playback, std::vector<int64_t>& tracks, Queue& queue, Mutex& mutex);
 
-            void PlayAt(size_t index, ITransport::StartMode mode);
+            PlaybackService& playback;
+            std::vector<int64_t>& tracks;
+            Queue& queue;
+            Lock lock;
+            size_t playIndex;
+            bool nextTrackInvalidated;
+            bool edited;
+        };
 
-            musik::core::TrackPtr TrackAtIndexWithTimeout(size_t index);
-            class PlaybackHandle;
-            struct PlaybackEvents;
+        Editor Edit();
 
-            std::string UriAtIndex(size_t index);
-            musik::core::audio::ITransport::Gain GainAtIndex(size_t index);
-            void ClosePlaybackHandles();
-            static std::shared_ptr<PlaybackEvents> CreatePlaybackEvents();
-            void NotifyPlaybackChanged(mc_playback_event event);
-            void DeliverPlaybackNotification(runtime::IMessage& message);
-            bool MatchesOrigin(const musik::core::library::LibraryView& origin) const;
-            std::shared_ptr<const musik::core::library::LibraryView> CaptureOrigin(int libraryId) const;
+    private:
+        void OnStreamEvent(musik::core::audio::StreamState eventType, std::string uri);
+        void OnPlaybackEvent(musik::core::audio::PlaybackState eventType);
+        void OnTrackChanged(size_t pos, std::optional<api::TrackView> track);
+        void OnVolumeChanged();
+        void OnTimeChanged(double time);
+        void OnIndexerFinished(int trackCount);
 
-            ITransport::Connections transportConnections;
-            api::Subscriptions<int>::Connection indexFinished;
-            api::Subscriptions<int>::Connection indexCancelled;
-            lastfm::PlaybackReports lastFm;
-            bool stopped = false;
-            musik::core::TrackList playlist;
-            uint64_t queueRevision = 0;
-            std::shared_ptr<const musik::core::library::LibraryView> queueOrigin;
-            std::shared_ptr<const musik::core::library::LibraryView> playingOrigin;
-            std::shared_ptr<PlaybackEvents> apiEvents;
-            const std::thread::id apiOwner = std::this_thread::get_id();
-            musik::core::TrackList unshuffled;
-            std::recursive_mutex playlistMutex;
+        void PrepareNextTrack();
+        void PrepareTrack(size_t index);
+        void LoadPlaybackMetadata(size_t index, std::function<void()> ready);
+        void CancelMetadataLoad();
+        std::optional<api::TrackView> FindMetadata(int64_t id);
+        void RememberMetadata(api::TrackView track);
+        std::optional<api::TrackView> ReadMetadata(int64_t id, size_t timeoutMs);
+        void ClearMetadata();
+        void MarkTrackAsPlayed(int64_t trackId);
 
-            std::shared_ptr<musik::core::Settings> playbackPrefs;
-            std::shared_ptr<musik::core::Settings> appPrefs;
-            musik::core::TrackPtr playingTrack;
+        void PlayAt(size_t index, ITransport::StartMode mode);
 
-            musik::core::LibraryBackend::Shared library;
-            std::shared_ptr<musik::core::audio::ITransport> transport;
-            size_t index, nextIndex;
-            ITransport::StartMode requestedStartMode { ITransport::StartMode::Immediate };
+        std::optional<api::TrackView> TrackAtIndexWithTimeout(size_t index);
+        class PlaybackHandle;
+        struct PlaybackEvents;
 
-            musik::core::audio::RepeatMode repeatMode;
-            musik::core::audio::TimeChangeMode timeChangeMode;
+        std::string UriAtIndex(size_t index);
+        musik::core::audio::ITransport::Gain GainAtIndex(size_t index);
+        void ClosePlaybackHandles();
+        static std::shared_ptr<PlaybackEvents> CreatePlaybackEvents();
+        void NotifyPlaybackChanged(mc_playback_event event);
+        void DeliverPlaybackNotification(runtime::IMessage& message);
+        bool MatchesOrigin(const musik::core::library::LibraryView& origin) const;
+        std::shared_ptr<const musik::core::library::LibraryView> CaptureOrigin(int libraryId) const;
 
-            double seekPosition;
+        ITransport::Connections transportConnections;
+        api::Subscriptions<int>::Connection indexFinished;
+        api::Subscriptions<int>::Connection indexCancelled;
+        lastfm::PlaybackReports lastFm;
+        bool stopped = false;
+        std::list<api::TrackView> recentMetadata;
+        std::shared_ptr<std::function<void()>> pendingMetadata;
+        std::vector<int64_t> playlist;
+        uint64_t queueRevision = 0;
+        std::shared_ptr<const musik::core::library::LibraryView> queueOrigin;
+        std::shared_ptr<const musik::core::library::LibraryView> playingOrigin;
+        std::shared_ptr<PlaybackEvents> apiEvents;
+        const std::thread::id apiOwner = std::this_thread::get_id();
+        std::vector<int64_t> unshuffled;
+        std::recursive_mutex playlistMutex;
 
-            musik::core::runtime::IMessageQueue& messageQueue;
+        std::shared_ptr<musik::core::Settings> playbackPrefs;
+        std::shared_ptr<musik::core::Settings> appPrefs;
+        std::optional<api::TrackView> playingTrack;
+
+        musik::core::LibraryService::Shared library;
+        std::shared_ptr<musik::core::audio::ITransport> transport;
+        size_t index, nextIndex;
+        ITransport::StartMode requestedStartMode { ITransport::StartMode::Immediate };
+
+        musik::core::audio::RepeatMode repeatMode;
+        musik::core::audio::TimeChangeMode timeChangeMode;
+
+        double seekPosition;
+
+        musik::core::runtime::IMessageQueue& messageQueue;
     };
 
-} } }
+}}}

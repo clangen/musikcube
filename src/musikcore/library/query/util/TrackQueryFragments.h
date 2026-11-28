@@ -35,11 +35,12 @@
 #pragma once
 
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/library/track/Track.h>
+#include <musikcore/api-impl/sdk/track-page.h>
+#include <musikcore/library.hpp>
+#include <span>
 #include <musikcore/db/Statement.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/plugin/metadata.h>
-#include <memory>
 
 namespace musik { namespace core { namespace library { namespace query {
 
@@ -68,56 +69,61 @@ namespace musik { namespace core { namespace library { namespace query {
             "WHERE t.external_id=? AND " + kPredicate;
 
         static const std::string kIdsOnlyQueryById =
-            "SELECT DISTINCT external_id, source_id FROM tracks WHERE tracks.id=?";
+            "SELECT DISTINCT id, external_id, source_id FROM tracks WHERE tracks.id=?";
 
         static const std::string kIdsOnlyQueryByExternalId =
-            "SELECT DISTINCT external_id, source_id FROM tracks WHERE tracks.external_id=?";
+            "SELECT DISTINCT id, external_id, source_id FROM tracks WHERE tracks.external_id=?";
 
-        static inline void ParseFullTrackMetadata(
-            musik::core::TrackPtr result,
-            musik::core::db::Statement& trackQuery)
-        {
-            result->SetValue(constants::Track::TRACK_NUM, trackQuery.ColumnText(1));
-            result->SetValue(constants::Track::DISC_NUM, trackQuery.ColumnText(2));
-            result->SetValue(constants::Track::BPM, trackQuery.ColumnText(3));
-            result->SetValue(constants::Track::DURATION, trackQuery.ColumnText(4));
-            result->SetValue(constants::Track::FILESIZE, trackQuery.ColumnText(5));
-            result->SetValue(constants::Track::TITLE, trackQuery.ColumnText(6));
-            result->SetValue(constants::Track::FILENAME, trackQuery.ColumnText(7));
-            result->SetValue(constants::Track::THUMBNAIL_ID, trackQuery.ColumnText(8));
-            result->SetValue(constants::Track::ALBUM, trackQuery.ColumnText(9));
-            result->SetValue(constants::Track::ALBUM_ARTIST, trackQuery.ColumnText(10));
-            result->SetValue(constants::Track::GENRE, trackQuery.ColumnText(11));
-            result->SetValue(constants::Track::ARTIST, trackQuery.ColumnText(12));
-            result->SetValue(constants::Track::FILETIME, trackQuery.ColumnText(13));
-            result->SetValue(constants::Track::GENRE_ID, trackQuery.ColumnText(14));
-            result->SetValue(constants::Track::ARTIST_ID, trackQuery.ColumnText(15));
-            result->SetValue(constants::Track::ALBUM_ARTIST_ID, trackQuery.ColumnText(16));
-            result->SetValue(constants::Track::ALBUM_ID, trackQuery.ColumnText(17));
-            result->SetValue(constants::Track::SOURCE_ID, trackQuery.ColumnText(18));
-            result->SetValue(constants::Track::EXTERNAL_ID, trackQuery.ColumnText(19));
-            result->SetValue(constants::Track::RATING, trackQuery.ColumnText(20));
+        /* in SELECT column order, immediately after the track id. */
+        inline const char* const kMetadataFields[] = {
+            constants::Track::TRACK_NUM,
+            constants::Track::DISC_NUM,
+            constants::Track::BPM,
+            constants::Track::DURATION,
+            constants::Track::FILESIZE,
+            constants::Track::TITLE,
+            constants::Track::FILENAME,
+            constants::Track::THUMBNAIL_ID,
+            constants::Track::ALBUM,
+            constants::Track::ALBUM_ARTIST,
+            constants::Track::GENRE,
+            constants::Track::ARTIST,
+            constants::Track::FILETIME,
+            constants::Track::GENRE_ID,
+            constants::Track::ARTIST_ID,
+            constants::Track::ALBUM_ARTIST_ID,
+            constants::Track::ALBUM_ID,
+            constants::Track::SOURCE_ID,
+            constants::Track::EXTERNAL_ID,
+            constants::Track::RATING,
+        };
+        inline const char* const kIdentityFields[] = {
+            constants::Track::EXTERNAL_ID,
+            constants::Track::SOURCE_ID,
+        };
 
+        inline mc_replay_gain_values ReadReplayGain(db::Statement& trackQuery) {
             mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-            gain.album_gain = trackQuery.IsNull(21) ? 1.0f : trackQuery.ColumnFloat(21);
-            gain.album_peak = trackQuery.IsNull(22) ? 1.0f : trackQuery.ColumnFloat(22);
-            gain.track_gain = trackQuery.IsNull(23) ? 1.0f : trackQuery.ColumnFloat(23);
-            gain.track_peak = trackQuery.IsNull(24) ? 1.0f : trackQuery.ColumnFloat(24);
-            result->SetReplayGain(gain);
-
-            result->SetMetadataState(musik::core::MetadataState::Loaded);
+            const auto read = [&](int column) -> mc_replay_gain_value {
+                return { trackQuery.ColumnFloat(column), !trackQuery.IsNull(column) };
+            };
+            gain.album_gain = read(21);
+            gain.album_peak = read(22);
+            gain.track_gain = read(23);
+            gain.track_peak = read(24);
+            return gain;
         }
 
-        static inline void ParseIdsOnlyTrackMetadata(
-            musik::core::TrackPtr result,
-            musik::core::db::Statement& trackQuery)
-        {
-            result->SetValue(constants::Track::EXTERNAL_ID, trackQuery.ColumnText(0));
-            result->SetValue(constants::Track::SOURCE_ID, trackQuery.ColumnText(1));
-
-            result->SetMetadataState(musik::core::MetadataState::Loaded);
+        template<typename Metadata>
+        void ParseFullTrackMetadata(Metadata& result, db::Statement& trackQuery) {
+            int column = 1;
+            for (const auto* name : kMetadataFields) {
+                result.SetValue(name, trackQuery.ColumnText(column++));
+            }
+            result.SetReplayGain(ReadReplayGain(trackQuery));
         }
 
+        ProjectedTrackPage::Row ReadTrackRow(db::Statement& row);
     }
 
 } } } }

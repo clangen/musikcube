@@ -4,7 +4,7 @@
 #include <musikcore/plugin/tag.h>
 #include <string>
 
-namespace musik { namespace core { class Track; } }
+struct mc_indexer_track_metadata;
 
 namespace musik { namespace core { namespace plugin {
 
@@ -17,7 +17,7 @@ namespace musik { namespace core { namespace plugin {
         TagReader(ffi::PluginRegistry::Factory<mc_tag_reader_factory> factory, const std::string& name);
 
         bool CanRead(const std::string& extension) const;
-        bool Read(const std::string& uri, Track& store) const;
+        bool Read(const std::string& uri, mc_indexer_track_metadata& store) const;
 
     private:
         ffi::PluginRegistry::Factory<mc_tag_reader_factory> factory;

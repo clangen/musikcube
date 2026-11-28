@@ -9,7 +9,8 @@ public:
     using StreamState = musik::core::audio::StreamState;
 
     /* Record the URI and model prepared versus playing state without decoding or opening a device. */
-    void Start(const std::string& value, Gain, StartMode mode) override {
+    void Start(const std::string& value, Gain gain, StartMode mode) override {
+        lastGain = gain;
         uri = value;
         ++starts;
         lastStartMode = mode;
@@ -82,6 +83,7 @@ public:
     unsigned starts = 0;
     bool holdStartup = false;
     bool completeStartupOnStateRead = false;
+    Gain lastGain;
     StartMode lastStartMode = StartMode::Immediate;
     std::string uri;
     std::string preparedUri;

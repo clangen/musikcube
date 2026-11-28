@@ -37,7 +37,6 @@
 #include "Playback.h"
 #include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/audio/PlaybackTypes.h>
-#include <musikcore/library/IndexingTypes.h>
 #include <musikcore/support/SettingKeys.h>
 #include <cmath>
 
@@ -99,11 +98,11 @@ namespace musik {
                 playback.SetPosition(playback.GetPosition() - moveBy);
             }
 
-            void LoadPlaybackContext(LibraryBackend::Shared library, PlaybackService& playback, bool synchronous) {
+            void LoadPlaybackContext(LibraryService::Shared library, PlaybackService& playback, bool synchronous) {
                 if (applicationSettings()->GetBool(keys::SaveSessionOnExit, true)) {
                     auto prefs = Session();
                     auto query = std::shared_ptr<PersistedPlayQueueQuery>(
-                        PersistedPlayQueueQuery::Restore(library, playback, prefs->GetInt(keys::LastPlayQueueIndex, -1)));
+                        PersistedPlayQueueQuery::Restore(playback, prefs->GetInt(keys::LastPlayQueueIndex, -1)));
 
                     const auto restored = [&playback, prefs](const auto& query) {
                         if (query->GetStatus() != db::IQuery::Finished) {
@@ -135,7 +134,7 @@ namespace musik {
                 }
             }
 
-            void SavePlaybackContext(LibraryBackend::Shared library, PlaybackService& playback) {
+            void SavePlaybackContext(LibraryService::Shared library, PlaybackService& playback) {
                 if (applicationSettings()->GetBool(keys::SaveSessionOnExit, true)) {
                     auto prefs = Session();
                     if (playback.GetPlaybackState() != PlaybackState::Stopped) {
@@ -152,7 +151,7 @@ namespace musik {
                     }
 
                     auto query = std::shared_ptr<PersistedPlayQueueQuery>(
-                        PersistedPlayQueueQuery::Save(library, playback));
+                        PersistedPlayQueueQuery::Save(playback));
 
                     library->EnqueueAndWait(query);
                 }

@@ -43,7 +43,7 @@
 
 using musik::core::db::Statement;
 using musik::core::db::Row;
-using musik::core::LibraryBackend;
+using musik::core::LibraryService;
 
 using namespace musik::core::db;
 using namespace musik::core::library::query;
@@ -53,23 +53,14 @@ using namespace musik::core::library;
 const std::string DirectoryTrackListQuery::kQueryName = MC_LIBRARY_QUERY_DIRECTORY_TRACKS;
 
 DirectoryTrackListQuery::DirectoryTrackListQuery(
-    LibraryBackend::Shared library,
     const std::string& directory,
     const std::string& filter)
 {
-    this->library = library;
     this->directory = directory;
     this->filter = filter;
-    this->result = std::make_shared<TrackList>(library);
-    this->headers = std::make_shared<std::set<size_t>>();
-    this->durations = std::make_shared<std::map<size_t, size_t>>();
-    this->hash = std::hash<std::string>()(directory + "-" + filter);
 }
 
 bool DirectoryTrackListQuery::OnRun(Connection& db) {
-    this->result = std::make_shared<TrackList>(library);
-    this->headers = std::make_shared<std::set<size_t>>();
-    this->durations = std::make_shared<std::map<size_t, size_t>>();
 
     if (this->scope.MatchesNoTracks()) { return true; }
 
@@ -92,6 +83,7 @@ bool DirectoryTrackListQuery::OnRun(Connection& db) {
     size_t lastHeaderIndex = 0;
     size_t trackDuration = 0;
     size_t runningDuration = 0;
+    bool haveHeader = false;
     size_t index = 0;
 
     while (select.Step() == db::Row) {
@@ -104,23 +96,26 @@ bool DirectoryTrackListQuery::OnRun(Connection& db) {
         }
 
         if (album != lastAlbum) {
-            if (!headers->empty()) { /* @copypaste */
-                (*durations)[lastHeaderIndex] = runningDuration;
+            if (haveHeader) {
+                result.albumDurations[lastHeaderIndex] = runningDuration;
                 lastHeaderIndex = index;
                 runningDuration = 0;
             }
-            headers->insert(index);
+            if (result.albumStarts.size() <= index) { result.albumStarts.resize(index + 1); }
+            result.albumStarts[index] = true;
+            haveHeader = true;
             lastAlbum = album;
         }
 
         runningDuration += trackDuration;
 
-        result->Add(id);
+        result.ids.push_back(id);
+        result.albumStarts.resize(result.ids.size());
         ++index;
     }
 
-    if (!headers->empty()) {
-        (*durations)[lastHeaderIndex] = runningDuration;
+    if (haveHeader) {
+        result.albumDurations[lastHeaderIndex] = runningDuration;
     }
 
     return true;
@@ -141,22 +136,20 @@ std::string DirectoryTrackListQuery::SerializeQuery() {
 }
 
 std::string DirectoryTrackListQuery::SerializeResult() {
-    return InitializeSerializedResultWithHeadersAndTrackList().dump();
+    return EncodeResult().dump();
 }
 
 void DirectoryTrackListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DeserializeTrackListAndHeaders(result, this->library, this);
+    this->DecodeResult(result);
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<DirectoryTrackListQuery> DirectoryTrackListQuery::DeserializeQuery(
-    LibraryBackend::Shared library, const std::string& data)
+std::shared_ptr<DirectoryTrackListQuery> DirectoryTrackListQuery::DeserializeQuery(const std::string& data)
 {
     auto options = nlohmann::json::parse(data)["options"];
     auto result = std::make_shared<DirectoryTrackListQuery>(
-        library,
         options["directory"].get<std::string>(),
         options["filter"].get<std::string>());
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);

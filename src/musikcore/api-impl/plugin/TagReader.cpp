@@ -1,6 +1,7 @@
 #include "TagReader.h"
 
 #include "MetadataWriter.h"
+#include <musikcore/library/IndexerTrackMetadata.h>
 #include "Plugins.h"
 #include <common/Contract.h>
 #include <musikcore/support/Common.h>
@@ -25,7 +26,7 @@ namespace musik { namespace core { namespace plugin {
         return status == MC_OK && supported;
     }
 
-    bool TagReader::Read(const std::string& uri, Track& store) const {
+    bool TagReader::Read(const std::string& uri, mc_indexer_track_metadata& store) const {
         const auto writer = CreateMetadataWriter(store);
         return this->factory.Invoke([&](const auto& table) {
             void* instance = nullptr;

@@ -50,8 +50,8 @@ position reads to the async range API before the ABI freezes. During
 migration, the core can retain a bounded eager identity list for
 existing actions that require the whole list.
 [Current library API](../../include/musikcore/library.h)
-[Local backend](../../src/musikcore/library/LocalLibraryBackend.cpp)
-[Remote backend](../../src/musikcore/library/RemoteLibraryBackend.cpp)
+[Local library service](../../src/musikcore/library/LocalLibraryService.cpp)
+[Remote library service](../../src/musikcore/library/RemoteLibraryService.cpp)
 [Query registry](../../src/musikcore/library/QueryRegistry.cpp)
 
 ## Lifetime and failures
@@ -79,7 +79,7 @@ cache fetches metadata by ID, so deleting a track cannot shift later
 rows. The view checks that a query completion belongs to its current
 query. On a library switch, the app stops playback and rebuilds the
 library view.
-[Legacy row cache](../../src/musikcore/library/track/TrackList.cpp)
+[Playback metadata lookup](../../src/musikcore/audio/PlaybackService.cpp)
 [Library switching](../../src/musikcube/app/layout/MainLayout.cpp)
 
 The new API makes those guarantees hold for callers that retain a result
@@ -97,7 +97,7 @@ Playback uses the client queue, decoder, output, and DSP. A remote track
 resolves to a stream from its originating library. Controlling playback
 on another machine targets an explicit playback session, independent of
 the library supplying the track.
-[Existing media routing](../../src/musikcore/library/RemoteLibraryBackend.cpp)
+[Existing media routing](../../src/musikcore/library/RemoteLibraryService.cpp)
 
 ## Migration and tests
 

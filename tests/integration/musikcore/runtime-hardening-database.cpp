@@ -2,7 +2,7 @@
 #include <musikcore/musikcore.hpp>
 #include "../../support/check.h"
 #include "../../support/host-wakeup.h"
-#include <musikcore/library/LibraryBackends.h>
+#include <musikcore/library/LibraryServices.h>
 #include <sqlite3.h>
 
 #include <chrono>
@@ -49,7 +49,7 @@ namespace runtime_tests {
     }
 
     /* migrate without Indexer, then exit while the required scan remains pending.
-    a current-schema fixture with an older version exercises the real v6->v13
+    a current-schema fixture with an older version exercises the real v6->v14
     migration path without duplicating its full historical schema in tests. */
     bool prepareMigration() {
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
@@ -57,7 +57,8 @@ namespace runtime_tests {
         {
             api::Context fresh(options);
         }
-        if (!editMigrationDatabase("UPDATE version SET version=6")) {
+        if (!editMigrationDatabase("UPDATE version SET version=6;"
+            "INSERT INTO replay_gain(track_id,track_gain,track_peak) VALUES(575757,-6,1.0)")) {
             return false;
         }
         {
@@ -67,7 +68,8 @@ namespace runtime_tests {
                 return false;
             }
         }
-        return TEST_CHECK(readMigrationValue("SELECT version FROM version") == 13) &&
+        return TEST_CHECK(readMigrationValue("SELECT version FROM version") == 14) &&
+            TEST_CHECK(readMigrationValue("SELECT track_gain=-6 AND track_peak IS NULL FROM replay_gain WHERE track_id=575757") == 1) &&
             TEST_CHECK(readMigrationValue("SELECT count(*) FROM pending_migration_scan") == 1);
     }
 
@@ -185,6 +187,7 @@ namespace runtime_tests {
         } owned { writer };
         if (!TEST_CHECK(sqlite3_exec(writer,
             "PRAGMA journal_mode=WAL;"
+            "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
             "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, visible INTEGER);"
             "INSERT INTO tracks VALUES(1, 'committed', 1);"
             "BEGIN IMMEDIATE; UPDATE tracks SET title='uncommitted' WHERE id=1;",
@@ -253,6 +256,7 @@ namespace runtime_tests {
         writer.reset(raw);
         if (!TEST_CHECK(opened == SQLITE_OK && sqlite3_exec(writer.get(),
             "PRAGMA journal_mode=DELETE;"
+            "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
             "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, visible INTEGER);"
             "BEGIN EXCLUSIVE;",
             nullptr, nullptr, nullptr) == SQLITE_OK))

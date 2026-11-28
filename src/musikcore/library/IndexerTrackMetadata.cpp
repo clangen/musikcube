@@ -35,18 +35,20 @@
 #include "pch.hpp"
 #include "common/Filesystem.h"
 
-#include <musikcore/library/track/IndexerTrack.h>
+#include <musikcore/library/IndexerTrackMetadata.h>
 
 #include <musikcore/support/Common.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
-#include <musikcore/library/LocalLibraryBackend.h>
+#include <musikcore/debug.h>
 #include <common/Contract.h>
 
-#include <unordered_map>
 #include <chrono>
+#include <cstring>
+#include <set>
+#include <unordered_map>
 
 using musik::core::sdk::fs::pathToUtf8;
 
@@ -65,7 +67,7 @@ using namespace std::chrono;
 #define ARTIST_TRACK_JUNCTION_TABLE_NAME "track_artists"
 #define ARTIST_TRACK_FOREIGN_KEY "artist_id"
 
-std::mutex IndexerTrack::sharedWriteMutex;
+std::mutex mc_indexer_track_metadata::sharedWriteMutex;
 static std::unordered_map<std::string, int64_t> metadataIdCache;
 static std::unordered_map<int, int64_t> thumbnailIdCache; /* albumId:thumbnailId */
 
@@ -81,11 +83,7 @@ static size_t hash32(const char* str) noexcept {
     return h;
 }
 
-void IndexerTrack::OnIndexerStarted(db::Connection &dbConnection) {
-    /* unused, for now */
-}
-
-void IndexerTrack::OnIndexerFinished(db::Connection &dbConnection) {
+void mc_indexer_track_metadata::OnIndexerFinished(db::Connection &dbConnection) {
     metadataIdCache.clear();
 
     /* if we got some new album art, make sure all of the tracks for the
@@ -102,29 +100,12 @@ void IndexerTrack::OnIndexerFinished(db::Connection &dbConnection) {
     thumbnailIdCache.clear();
 }
 
-IndexerTrack::IndexerTrack(int64_t trackId)
-: trackId(trackId)
-, internalMetadata(new IndexerTrack::InternalMetadata())
-{
+std::string mc_indexer_track_metadata::GetString(const char* key) const {
+    const auto it = this->metadata.find(key);
+    return it == this->metadata.end() ? std::string{} : it->second;
 }
 
-IndexerTrack::~IndexerTrack() {
-    delete this->internalMetadata;
-    this->internalMetadata  = nullptr;
-}
-
-std::string IndexerTrack::GetString(const char* metakey) {
-    if (metakey && this->internalMetadata) {
-        MetadataMap::iterator metavalue = this->internalMetadata->metadata.find(metakey);
-        if (metavalue != this->internalMetadata->metadata.end()) {
-            return metavalue->second;
-        }
-    }
-
-    return "";
-}
-
-long long IndexerTrack::GetInt64(const char* key, long long defaultValue) {
+long long mc_indexer_track_metadata::GetInt64(const char* key, long long defaultValue) {
     try {
         std::string value = GetString(key);
         if (value.size()) {
@@ -135,7 +116,7 @@ long long IndexerTrack::GetInt64(const char* key, long long defaultValue) {
     return defaultValue;
 }
 
-int IndexerTrack::GetInt32(const char* key, unsigned int defaultValue) {
+int mc_indexer_track_metadata::GetInt32(const char* key, unsigned int defaultValue) {
     try {
         std::string value = GetString(key);
         if (value.size()) {
@@ -147,34 +128,26 @@ int IndexerTrack::GetInt32(const char* key, unsigned int defaultValue) {
     return defaultValue;
 }
 
-void IndexerTrack::SetValue(const char* metakey, const char* value) {
+void mc_indexer_track_metadata::SetValue(const char* metakey, const char* value) {
     if (metakey && value && strlen(value)) {
-        this->internalMetadata->metadata.insert(
+        this->metadata.insert(
             std::pair<std::string, std::string>(metakey,value));
     }
 }
 
-void IndexerTrack::ClearValue(const char* metakey) {
-    if (this->internalMetadata) {
-        this->internalMetadata->metadata.erase(metakey);
-    }
+void mc_indexer_track_metadata::ClearValue(const char* key) {
+    this->metadata.erase(key);
 }
 
-bool IndexerTrack::Contains(const char* metakey) {
-    auto md = this->internalMetadata;
-    return md && md->metadata.find(metakey) != md->metadata.end();
+bool mc_indexer_track_metadata::Contains(const char* key) const {
+    return this->metadata.find(key) != this->metadata.end();
 }
 
-void IndexerTrack::SetThumbnail(const char *data, long size) {
-    auto replacement = std::make_unique<char[]>(size);
-    memcpy(replacement.get(), data, size);
-
-    delete[] this->internalMetadata->thumbnailData;
-    this->internalMetadata->thumbnailData = replacement.release();
-    this->internalMetadata->thumbnailSize = size;
+void mc_indexer_track_metadata::SetThumbnail(const char* data, long size) {
+    this->thumbnail.assign(data, data + size);
 }
 
-int64_t IndexerTrack::GetThumbnailId() {
+int64_t mc_indexer_track_metadata::GetThumbnailId() {
     std::string key = this->GetString("album") + "-" + this->GetString("album_artist");
     const size_t id = hash32(key.c_str());
     auto it = thumbnailIdCache.find((int) id);
@@ -184,60 +157,15 @@ int64_t IndexerTrack::GetThumbnailId() {
     return 0;
 }
 
-bool IndexerTrack::ContainsThumbnail() {
-    if (this->internalMetadata->thumbnailData &&
-        this->internalMetadata->thumbnailSize)
-    {
+bool mc_indexer_track_metadata::ContainsThumbnail() {
+    if (!this->thumbnail.empty()) {
         return true;
     }
     std::unique_lock<std::mutex> lock(sharedWriteMutex);
     return this->GetThumbnailId() != 0;
 }
 
-void IndexerTrack::SetReplayGain(const mc_replay_gain_values& replayGain) {
-    this->internalMetadata->replayGain = std::make_shared<mc_replay_gain_values>(replayGain);
-}
-
-mc_replay_gain_values IndexerTrack::GetReplayGain() {
-    throw std::runtime_error("not implemented");
-}
-
-musik::core::MetadataState IndexerTrack::GetMetadataState() {
-    throw std::runtime_error("not implemented");
-}
-
-void IndexerTrack::SetMetadataState(musik::core::MetadataState state) {
-    /* not used, but needs to be stubbed because Indexer uses TrackMetadataQuery,
-    which calls this method */
-}
-
-std::string IndexerTrack::Uri() {
-    return this->GetString("filename");
-}
-
-Track::MetadataIteratorRange IndexerTrack::GetValues(const char* metakey) {
-    if (this->internalMetadata) {
-        return this->internalMetadata->metadata.equal_range(metakey);
-    }
-
-    return Track::MetadataIteratorRange();
-}
-
-Track::MetadataIteratorRange IndexerTrack::GetAllValues() {
-    if (this->internalMetadata) {
-        return Track::MetadataIteratorRange(
-            this->internalMetadata->metadata.begin(),
-            this->internalMetadata->metadata.end());
-    }
-
-    return Track::MetadataIteratorRange();
-}
-
-int64_t IndexerTrack::GetId() {
-    return this->trackId;
-}
-
-bool IndexerTrack::NeedsToBeIndexed(
+bool mc_indexer_track_metadata::NeedsToBeIndexed(
     const std::filesystem::path &file,
     db::Connection &dbConnection,
     bool refreshMetadata)
@@ -294,18 +222,15 @@ static int stringToInt(const std::string& str, const int defaultValue) {
     return defaultValue;
 }
 
-static int64_t writeToTracksTable(
-    db::Connection &dbConnection,
-    IndexerTrack& track)
-{
-    std::string externalId = track.GetString("external_id");
-    int64_t id = track.GetId();
+int64_t mc_indexer_track_metadata::WriteToTracksTable(db::Connection& dbConnection) {
+    std::string externalId = this->GetString("external_id");
+    int64_t id = this->trackId;
 
     if (externalId.size() == 0) {
         return 0;
     }
 
-    const int sourceId = track.GetInt32("source_id", 0);
+    const int sourceId = this->GetInt32("source_id", 0);
 
     /* if there's no ID specified, but we have an external ID, let's
     see if we can find the corresponding ID. this can happen when
@@ -316,7 +241,7 @@ static int64_t writeToTracksTable(
         stmt.BindText(1, externalId);
         if (stmt.Step() == db::Row) {
             id = stmt.ColumnInt64(0);
-            track.SetId(id);
+            this->trackId = id;
         }
     }
 
@@ -341,17 +266,17 @@ static int64_t writeToTracksTable(
     db::Statement stmt(query.c_str(), dbConnection);
 
     int bindPos = 0;
-    stmt.BindInt32(bindPos++, stringToInt(track.GetString("track"), 1));
-    stmt.BindInt32(bindPos++, stringToInt(track.GetString("disc"), 1));
-    stmt.BindText(bindPos++, track.GetString("bpm"));
-    stmt.BindInt32(bindPos++, track.GetInt32("duration"));
-    stmt.BindInt32(bindPos++, track.GetInt32("filesize"));
-    stmt.BindText(bindPos++, track.GetString("title"));
-    stmt.BindInt32(bindPos++, stringToInt(track.GetString("rating"), 0));
-    stmt.BindText(bindPos++, track.GetString("filename"));
-    stmt.BindInt64(bindPos++, track.GetInt64("filetime"));
-    stmt.BindInt64(bindPos++, track.GetInt64("path_id"));
-    stmt.BindText(bindPos++, track.GetString("external_id"));
+    stmt.BindInt32(bindPos++, stringToInt(this->GetString("track"), 1));
+    stmt.BindInt32(bindPos++, stringToInt(this->GetString("disc"), 1));
+    stmt.BindText(bindPos++, this->GetString("bpm"));
+    stmt.BindInt32(bindPos++, this->GetInt32("duration"));
+    stmt.BindInt32(bindPos++, this->GetInt32("filesize"));
+    stmt.BindText(bindPos++, this->GetString("title"));
+    stmt.BindInt32(bindPos++, stringToInt(this->GetString("rating"), 0));
+    stmt.BindText(bindPos++, this->GetString("filename"));
+    stmt.BindInt64(bindPos++, this->GetInt64("filetime"));
+    stmt.BindInt64(bindPos++, this->GetInt64("path_id"));
+    stmt.BindText(bindPos++, this->GetString("external_id"));
 
     if (id != 0) {
         stmt.BindInt64(bindPos++, id);
@@ -377,7 +302,7 @@ static void removeRelation(
     stmt.Step();
 }
 
-static void removeKnownFields(Track::MetadataMap& metadata) {
+static void removeKnownFields(std::multimap<std::string, std::string>& metadata) {
     metadata.erase("album_artist");
     metadata.erase("album");
     metadata.erase("artist");
@@ -399,46 +324,45 @@ static void removeKnownFields(Track::MetadataMap& metadata) {
     metadata.erase("visible");
 }
 
-void IndexerTrack::SaveReplayGain(db::Connection& dbConnection)
+void mc_indexer_track_metadata::SaveReplayGain(db::Connection& dbConnection)
 {
-    auto replayGain = this->internalMetadata->replayGain;
-    if (replayGain) {
-        {
-            db::Statement removeOld("DELETE FROM replay_gain WHERE track_id=?", dbConnection);
-            removeOld.BindInt64(0, this->trackId);
-            removeOld.Step();
-        }
+    if (!replayGain) {
+        return;
+    }
+    db::Statement removeOld("DELETE FROM replay_gain WHERE track_id=?", dbConnection);
+    removeOld.BindInt64(0, trackId);
+    removeOld.Step();
 
-        {
-            if (replayGain->album_gain != 1.0 || replayGain->album_peak != 1.0 ||
-                replayGain->track_gain != 1.0 || replayGain->track_peak != 1.0)
-            {
-                db::Statement insert(
-                    "INSERT INTO replay_gain "
-                    "(track_id, album_gain, album_peak, track_gain, track_peak) "
-                    "VALUES (?, ?, ?, ?, ?);",
-                    dbConnection);
-
-                insert.BindInt64(0, this->trackId);
-                insert.BindFloat(1, replayGain->album_gain);
-                insert.BindFloat(2, replayGain->album_peak);
-                insert.BindFloat(3, replayGain->track_gain);
-                insert.BindFloat(4, replayGain->track_peak);
-
-                insert.Step();
+    if (replayGain->album_gain.present || replayGain->album_peak.present ||
+        replayGain->track_gain.present || replayGain->track_peak.present)
+    {
+        db::Statement insert("INSERT INTO replay_gain (track_id,album_gain,album_peak,track_gain,track_peak) "
+            "VALUES (?,?,?,?,?)", dbConnection);
+        insert.BindInt64(0, trackId);
+        const auto bind = [&](int column, mc_replay_gain_value tag) {
+            if (tag.present) {
+                insert.BindFloat(column, tag.value);
             }
-        }
+            else {
+                insert.BindNull(column);
+            }
+        };
+        bind(1, replayGain->album_gain);
+        bind(2, replayGain->album_peak);
+        bind(3, replayGain->track_gain);
+        bind(4, replayGain->track_peak);
+        insert.Step();
     }
 }
 
-int64_t IndexerTrack::SaveThumbnail(db::Connection& connection, const std::string& libraryDirectory) {
+int64_t mc_indexer_track_metadata::SaveThumbnail(db::Connection& connection, const std::string& libraryDirectory) {
     int64_t thumbnailId = 0;
 
-    if (this->internalMetadata->thumbnailData) {
-        const int64_t sum = Checksum(this->internalMetadata->thumbnailData, this->internalMetadata->thumbnailSize);
+    if (!this->thumbnail.empty()) {
+        const int64_t sum = Checksum(this->thumbnail.data(), static_cast<int>(this->thumbnail.size()));
 
         db::Statement thumbs("SELECT id FROM thumbnails WHERE filesize=? AND checksum=?", connection);
-        thumbs.BindInt32(0, this->internalMetadata->thumbnailSize);
+        thumbs.BindInt32(0, static_cast<int>(this->thumbnail.size()));
         thumbs.BindInt64(1, sum);
 
         if (thumbs.Step() == db::Row) {
@@ -447,7 +371,7 @@ int64_t IndexerTrack::SaveThumbnail(db::Connection& connection, const std::strin
 
         if (thumbnailId == 0) { /* doesn't exist yet, let's insert the record and write the file */
             db::Statement insertThumb("INSERT INTO thumbnails (filesize,checksum) VALUES (?,?)", connection);
-            insertThumb.BindInt32(0, this->internalMetadata->thumbnailSize);
+            insertThumb.BindInt32(0, static_cast<int>(this->thumbnail.size()));
             insertThumb.BindInt64(1, sum);
 
             if (insertThumb.Step() == db::Done) {
@@ -463,14 +387,14 @@ int64_t IndexerTrack::SaveThumbnail(db::Connection& connection, const std::strin
 #endif
                 bool written = false;
                 if (thumbFile) {
-                    const auto size = static_cast<size_t>(this->internalMetadata->thumbnailSize);
-                    const auto count = fwrite(this->internalMetadata->thumbnailData, 1, size, thumbFile);
+                    const auto size = this->thumbnail.size();
+                    const auto count = fwrite(this->thumbnail.data(), 1, size, thumbFile);
                     written = fclose(thumbFile) == 0 && count == size;
                     if (!written) {
                         std::error_code error;
                         std::filesystem::remove(filename, error);
                         if (error) {
-                            musik::debug::warning("IndexerTrack", "could not remove incomplete thumbnail " +
+                            musik::debug::warning("Indexer", "could not remove incomplete thumbnail " +
                                 pathToUtf8(filename));
                         }
                     }
@@ -481,7 +405,7 @@ int64_t IndexerTrack::SaveThumbnail(db::Connection& connection, const std::strin
                     removeThumb.BindInt64(0, thumbnailId);
                     musik::contract::Assert(removeThumb.Step() == db::Done,
                         "could not remove failed thumbnail record");
-                    musik::debug::warning("IndexerTrack", "could not write thumbnail " + pathToUtf8(filename));
+                    musik::debug::warning("Indexer", "could not write thumbnail " + pathToUtf8(filename));
                     thumbnailId = 0;
                 }
             }
@@ -491,8 +415,8 @@ int64_t IndexerTrack::SaveThumbnail(db::Connection& connection, const std::strin
     return thumbnailId;
 }
 
-void IndexerTrack::ProcessNonStandardMetadata(db::Connection& connection) {
-    MetadataMap unknownFields(this->internalMetadata->metadata);
+void mc_indexer_track_metadata::ProcessNonStandardMetadata(db::Connection& connection) {
+    MetadataMap unknownFields(this->metadata);
     removeKnownFields(unknownFields);
 
     std::map<int64_t, std::set<int64_t>> processed;
@@ -601,7 +525,7 @@ void IndexerTrack::ProcessNonStandardMetadata(db::Connection& connection) {
     }
 }
 
-static std::string createTrackExternalId(IndexerTrack& track) {
+static std::string createTrackExternalId(mc_indexer_track_metadata& track) {
     size_t hash1 = hash32(track.GetString("filename").c_str());
 
     size_t hash2 = hash32(
@@ -615,7 +539,7 @@ static std::string createTrackExternalId(IndexerTrack& track) {
     return std::string("local-") + std::to_string(hash1) + "-" + std::to_string(hash2);
 }
 
-int64_t IndexerTrack::SaveAlbum(db::Connection& dbConnection, int64_t thumbnailId) {
+int64_t mc_indexer_track_metadata::SaveAlbum(db::Connection& dbConnection, int64_t thumbnailId) {
     std::string album = this->GetString("album");
     std::string value = album + "-" + this->GetString("album_artist");
 
@@ -654,7 +578,7 @@ int64_t IndexerTrack::SaveAlbum(db::Connection& dbConnection, int64_t thumbnailI
     return albumId;
 }
 
-int64_t IndexerTrack::SaveSingleValueField(
+int64_t mc_indexer_track_metadata::SaveSingleValueField(
     db::Connection& dbConnection,
     const std::string& trackMetadataKeyName,
     const std::string& fieldTableName)
@@ -693,7 +617,7 @@ int64_t IndexerTrack::SaveSingleValueField(
     return id;
 }
 
-int64_t IndexerTrack::SaveMultiValueField(
+int64_t mc_indexer_track_metadata::SaveMultiValueField(
     db::Connection& connection,
     const std::string& tracksTableColumnName,
     const std::string& fieldTableName,
@@ -706,7 +630,7 @@ int64_t IndexerTrack::SaveMultiValueField(
 
     std::set<std::string> processed; /* for deduping */
 
-    MetadataIteratorRange values = this->GetValues(tracksTableColumnName.c_str());
+    auto values = this->metadata.equal_range(tracksTableColumnName);
     while (values.first != values.second) {
         if (processed.find(values.first->second) == processed.end()) {
             processed.insert(values.first->second);
@@ -741,7 +665,7 @@ int64_t IndexerTrack::SaveMultiValueField(
     return fieldId;
 }
 
-int64_t IndexerTrack::SaveGenre(db::Connection& dbConnection) {
+int64_t mc_indexer_track_metadata::SaveGenre(db::Connection& dbConnection) {
     return this->SaveMultiValueField(
         dbConnection,
         GENRE_TRACK_COLUMN_NAME,
@@ -750,7 +674,7 @@ int64_t IndexerTrack::SaveGenre(db::Connection& dbConnection) {
         GENRE_TRACK_FOREIGN_KEY);
 }
 
-int64_t IndexerTrack::SaveArtist(db::Connection& dbConnection) {
+int64_t mc_indexer_track_metadata::SaveArtist(db::Connection& dbConnection) {
     return this->SaveMultiValueField(
         dbConnection,
         ARTIST_TRACK_COLUMN_NAME,
@@ -759,7 +683,7 @@ int64_t IndexerTrack::SaveArtist(db::Connection& dbConnection) {
         ARTIST_TRACK_FOREIGN_KEY);
 }
 
-void IndexerTrack::SaveDirectory(db::Connection& db, const std::string& filename) {
+void mc_indexer_track_metadata::SaveDirectory(db::Connection& db, const std::string& filename) {
     try {
         std::string dir = NormalizeDir(
             pathToUtf8(std::filesystem::path(musik::core::sdk::fs::pathFromUtf8(filename)).parent_path()));
@@ -801,7 +725,7 @@ void IndexerTrack::SaveDirectory(db::Connection& db, const std::string& filename
     }
 }
 
-bool IndexerTrack::Save(db::Connection &dbConnection, std::string libraryDirectory) {
+bool mc_indexer_track_metadata::Save(db::Connection &dbConnection, std::string libraryDirectory) {
     static bool disableAlbumArtistFallback =
         Settings::ForComponent("settings")
             ->GetBool(prefs::keys::DisableAlbumArtistFallback, false);
@@ -826,7 +750,7 @@ bool IndexerTrack::Save(db::Connection &dbConnection, std::string libraryDirecto
 
     /* write generic info to the tracks table */
 
-    this->trackId = writeToTracksTable(dbConnection, *this);
+    this->trackId = this->WriteToTracksTable(dbConnection);
 
     if (!this->trackId) {
         return false;
@@ -891,7 +815,7 @@ bool IndexerTrack::Save(db::Connection &dbConnection, std::string libraryDirecto
     return true;
 }
 
-int64_t IndexerTrack::SaveNormalizedFieldValue(
+int64_t mc_indexer_track_metadata::SaveNormalizedFieldValue(
     db::Connection &dbConnection,
     const std::string& tableName,
     const std::string& fieldValue,
@@ -949,17 +873,4 @@ int64_t IndexerTrack::SaveNormalizedFieldValue(
     }
 
     return fieldId;
-}
-
-TrackPtr IndexerTrack::Copy() {
-    return TrackPtr(new IndexerTrack(this->trackId));
-}
-
-IndexerTrack::InternalMetadata::InternalMetadata()
-: thumbnailData(nullptr)
-, thumbnailSize(0) {
-}
-
-IndexerTrack::InternalMetadata::~InternalMetadata() {
-    delete[] this->thumbnailData;
 }

@@ -2,7 +2,7 @@
 #include "request.h"
 #include "../common/error.h"
 #include <common/FilesystemPath.h>
-#include <musikcore/library/RemoteLibraryBackend.h>
+#include <musikcore/library/RemoteLibraryService.h>
 #include <fstream>
 
 namespace musik { namespace core { namespace library {
@@ -10,12 +10,12 @@ namespace musik { namespace core { namespace library {
     mc_result ReadThumbnail(
         const LibraryView& view, int64_t id, std::vector<uint8_t>& bytes, std::stop_token canceled)
     {
-        if (!view.NativeBackend()) {
+        if (!view.Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
         constexpr size_t MaxThumbnailBytes = 8 * 1024 * 1024;
-        if (view.Kind() == musik::core::LibraryBackend::Type::Remote) {
-            const auto remote = std::static_pointer_cast<RemoteLibraryBackend>(view.NativeBackend());
+        if (view.Kind() == musik::core::LibraryService::Type::Remote) {
+            const auto remote = std::static_pointer_cast<RemoteLibraryService>(view.Service());
             if (!view.Matches(remote.get()) || !remote->ReadThumbnail(id, bytes, MaxThumbnailBytes, canceled) ||
                 !view.Matches(remote.get()))
             {
@@ -44,7 +44,7 @@ namespace musik { namespace core { namespace library {
     mc_result ReadThumbnailAsync(const LibraryView& view, mc_context* context, int64_t id,
         mc_thumbnail_completion_fn completion, void* data, mc_request_id* request)
     {
-        if (!view.NativeBackend()) {
+        if (!view.Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
         const auto bytes = std::make_shared<std::vector<uint8_t>>();

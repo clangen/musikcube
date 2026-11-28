@@ -36,7 +36,6 @@
 #include "TrackMetadataBatchQuery.h"
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
-#include <musikcore/library/track/LibraryTrack.h>
 #include <musikcore/library/query/util/TrackQueryFragments.h>
 #include <common/String.h>
 
@@ -53,23 +52,21 @@
 #endif
 
 using namespace musik::core;
-using namespace musik::core::sdk;
 using namespace musik::core::db;
 using namespace musik::core::library;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
-using namespace musik::core::sdk;
 
 const std::string TrackMetadataBatchQuery::kQueryName = "TrackMetadataBatchQuery";
 
-TrackMetadataBatchQuery::TrackMetadataBatchQuery(std::unordered_set<int64_t> trackIds, LibraryBackend::Shared library,
+TrackMetadataBatchQuery::TrackMetadataBatchQuery(std::unordered_set<int64_t> trackIds,
     std::vector<std::string> projection)
-: library(std::move(library))
-, trackIds(std::move(trackIds))
+: trackIds(std::move(trackIds))
 , projection(std::move(projection)) {
 }
 
 bool TrackMetadataBatchQuery::OnRun(Connection& db) {
+    this->page = {};
     if (!this->projection.empty()) {
         /* Read selected fields directly. Going through full track objects loses
            the difference between a missing value and an empty string. */
@@ -77,9 +74,10 @@ bool TrackMetadataBatchQuery::OnRun(Connection& db) {
         this->page.names = this->projection;
         if (!ids.empty() && !TrackPageQuery("", this->projection, 0, ids.size(), ids.data(), false)
             .Run(db.NativeHandle(), this->page)) return false;
-        this->hasProjectedPage = true;
+        this->page.total = this->page.rows.size();
         return true;
     }
+    this->page.names.assign(std::begin(tracks::kMetadataFields), std::end(tracks::kMetadataFields));
     if (this->trackIds.empty()) return true;
     std::string idList;
     for (size_t i = 0; i < this->trackIds.size(); ++i) {
@@ -90,7 +88,7 @@ bool TrackMetadataBatchQuery::OnRun(Connection& db) {
     }
 
     std::string query = tracks::kAllMetadataQueryByIdBatch;
-    str::ReplaceAll(query, "{{ids}}", idList.c_str());
+    sdk::str::ReplaceAll(query, "{{ids}}", idList.c_str());
 
     Statement trackQuery(query.c_str(), db);
     int parameter = 0;
@@ -98,12 +96,11 @@ bool TrackMetadataBatchQuery::OnRun(Connection& db) {
 
     int status;
     while ((status = trackQuery.Step()) == Row) {
-        auto id = trackQuery.ColumnInt64(0);
-        auto track = std::make_shared<LibraryTrack>(id, this->library);
-        tracks::ParseFullTrackMetadata(track, trackQuery);
-        this->result[id] = track;
+        this->page.rows.push_back(tracks::ReadTrackRow(trackQuery));
     }
-
+    std::sort(this->page.rows.begin(), this->page.rows.end(),
+        [](const auto& a, const auto& b) { return a.id < b.id; });
+    this->page.total = this->page.rows.size();
     return status == Done;
 }
 
@@ -123,11 +120,11 @@ std::string TrackMetadataBatchQuery::SerializeQuery() {
 }
 
 std::string TrackMetadataBatchQuery::SerializeResult() {
-    if (this->hasProjectedPage) {
+    if (!this->projection.empty()) {
         /* value lists keep missing ([]) distinct from empty text ([""]). */
         nlohmann::json rows = nlohmann::json::array();
         for (const auto& row : this->page.rows) {
-            rows.push_back({{"id", row.id}, {"values", row.fields}});
+            rows.push_back(ProjectedRowToJson(row));
         }
         // clang-format off
         nlohmann::json output = {
@@ -141,9 +138,8 @@ std::string TrackMetadataBatchQuery::SerializeResult() {
         return output.dump();
     }
     nlohmann::json idToTrackMap;
-    for (auto& kv : this->result) {
-        auto trackJson = TrackToJson(kv.second, false);
-        idToTrackMap[std::to_string(kv.first)] = trackJson;
+    for (const auto& row : this->page.rows) {
+        idToTrackMap[std::to_string(row.id)] = FullTrackRowToJson(row);
     }
     nlohmann::json output = {
         { "result", idToTrackMap }
@@ -159,16 +155,15 @@ void TrackMetadataBatchQuery::DeserializeResult(const std::string& data) {
         const auto& projected = response.at("projectedPage");
         ProjectedTrackPage page;
         page.names = projected.at("fields").get<std::vector<std::string>>();
+        page.total = projected.value("total", size_t {});
         if (this->projection.empty() || page.names != this->projection ||
-            projected.at("rows").size() > this->trackIds.size())
+            projected.at("rows").size() > this->trackIds.size() ||
+            (page.total != 0 && page.total != projected.at("rows").size()))
         {
             throw std::invalid_argument("Invalid projected fields");
         }
         for (const auto& row : projected.at("rows")) {
-            ProjectedTrackPage::Row value {
-                .id = row.at("id").get<int64_t>(),
-                .fields = row.at("values").get<std::vector<std::vector<std::string>>>(),
-            };
+            auto value = ProjectedRowFromJson(row);
             if (!this->trackIds.count(value.id) || value.fields.size() != this->projection.size()) {
                 throw std::invalid_argument("Invalid projected row");
             }
@@ -180,31 +175,36 @@ void TrackMetadataBatchQuery::DeserializeResult(const std::string& data) {
                 throw std::invalid_argument("Duplicate projected row");
             }
         }
+        /* older servers omitted the total or wrote zero for an ID-based batch. */
+        page.total = page.rows.size();
         this->page = std::move(page);
-        this->hasProjectedPage = true;
         this->SetStatus(IQuery::Finished);
         return;
     }
     if (!this->projection.empty()) {
         throw std::invalid_argument("Missing projected page");
     }
-    auto input = response["result"];
+    ProjectedTrackPage page;
+    page.names.assign(std::begin(tracks::kMetadataFields), std::end(tracks::kMetadataFields));
+    const auto& input = response.at("result");
     for (const auto& kv : input.items()) {
-        int64_t id = std::atoll(kv.key().c_str());
-        auto track = std::make_shared<LibraryTrack>(id, this->library);
-        TrackFromJson(kv.value(), track, false);
-        this->result[id] = track;
+        auto row = FullTrackRowFromJson(kv.value());
+        if (!this->trackIds.count(row.id) || kv.key() != std::to_string(row.id)) {
+            throw std::invalid_argument("invalid track ID");
+        }
+        page.rows.push_back(std::move(row));
     }
+    std::sort(page.rows.begin(), page.rows.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    page.total = page.rows.size();
+    this->page = std::move(page);
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<TrackMetadataBatchQuery> TrackMetadataBatchQuery::DeserializeQuery(
-    musik::core::LibraryBackend::Shared library, const std::string& data)
-{
+std::shared_ptr<TrackMetadataBatchQuery> TrackMetadataBatchQuery::DeserializeQuery(const std::string& data) {
     using SetType = std::unordered_set <int64_t>;
     auto json = nlohmann::json::parse(data);
     SetType trackIds;
     JsonArrayToSet<SetType, int64_t>(json["options"]["trackIds"], trackIds);
-    return std::make_shared<TrackMetadataBatchQuery>(trackIds, library,
+    return std::make_shared<TrackMetadataBatchQuery>(std::move(trackIds),
         json["options"].value("fields", std::vector<std::string>{}));
 }

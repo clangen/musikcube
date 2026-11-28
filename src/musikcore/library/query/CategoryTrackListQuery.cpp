@@ -39,16 +39,13 @@
 #include "util/SourcePredicate.h"
 #include "GetPlaylistQuery.h"
 
-#include <musikcore/library/track/LibraryTrack.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
 #include <common/String.h>
 
 using musik::core::db::Statement;
 using musik::core::db::Row;
-using musik::core::TrackPtr;
-using musik::core::LibraryTrack;
-using musik::core::LibraryBackend;
+using musik::core::LibraryService;
 
 using namespace musik::core::db;
 using namespace musik::core::library::query;
@@ -58,43 +55,34 @@ using namespace musik::core::library::constants;
 const std::string CategoryTrackListQuery::kQueryName = MC_LIBRARY_QUERY_CATEGORY_TRACKS;
 
 CategoryTrackListQuery::CategoryTrackListQuery(
-    musik::core::LibraryBackend::Shared library,
     const std::string& filter,
     TrackSortType sortType)
-: CategoryTrackListQuery(library, category::PredicateList(), filter, sortType)
+: CategoryTrackListQuery(category::PredicateList(), filter, sortType)
 {
 }
 
 CategoryTrackListQuery::CategoryTrackListQuery(
-    musik::core::LibraryBackend::Shared library,
     const std::string& column,
     int64_t id,
     const std::string& filter,
     TrackSortType sortType)
-: CategoryTrackListQuery(library, { column, id }, filter, sortType)
+: CategoryTrackListQuery({ column, id }, filter, sortType)
 {
 }
 
 CategoryTrackListQuery::CategoryTrackListQuery(
-    LibraryBackend::Shared library,
     const category::Predicate predicate,
     const std::string& filter,
     TrackSortType sortType)
-: CategoryTrackListQuery(library, category::PredicateList { predicate }, filter, sortType)
+: CategoryTrackListQuery(category::PredicateList { predicate }, filter, sortType)
 {
 }
 
 CategoryTrackListQuery::CategoryTrackListQuery(
-    LibraryBackend::Shared library,
     const category::PredicateList predicates,
     const std::string& filter,
     TrackSortType sortType)
 {
-    this->library = library;
-    this->result = std::make_shared<TrackList>(library);
-    this->headers = std::make_shared<std::set<size_t>>();
-    this->durations = std::make_shared<std::map<size_t, size_t>>();
-    this->hash = category::Hash(predicates);
     this->sortType = sortType;
     this->filter = filter;
 
@@ -114,26 +102,10 @@ void CategoryTrackListQuery::ScanPredicateListsForQueryType() {
     }
 }
 
-CategoryTrackListQuery::Result CategoryTrackListQuery::GetResult() noexcept {
-    return this->result;
-}
-
-CategoryTrackListQuery::Headers CategoryTrackListQuery::GetHeaders() noexcept {
-    return this->headers;
-}
-
-size_t CategoryTrackListQuery::GetQueryHash() noexcept {
-    return this->hash;
-}
-
-CategoryTrackListQuery::Durations CategoryTrackListQuery::GetDurations() noexcept {
-    return this->durations;
-}
-
 void CategoryTrackListQuery::PlaylistQuery(musik::core::db::Connection &db) {
     /* playlists are a special case. we already have a query for this, so
     delegate to that. */
-    GetPlaylistQuery query(this->library, this->extended.at(0).second);
+    GetPlaylistQuery query(this->extended.at(0).second);
     query.Run(db);
     this->result = query.GetResult();
 }
@@ -176,6 +148,7 @@ void CategoryTrackListQuery::ProcessResult(musik::core::db::Statement& trackQuer
     size_t lastHeaderIndex = 0;
     size_t trackDuration = 0;
     size_t runningDuration = 0;
+    bool haveHeader = false;
 
     while (trackQuery.Step() == Row) {
         const int64_t id = trackQuery.ColumnInt64(0);
@@ -183,34 +156,32 @@ void CategoryTrackListQuery::ProcessResult(musik::core::db::Statement& trackQuer
         std::string album = trackQuery.ColumnText(2);
 
         if (this->parseHeaders && album != lastAlbum) {
-            if (!headers->empty()) { /* @copypaste */
-                (*durations)[lastHeaderIndex] = runningDuration;
+            if (haveHeader) {
+                result.albumDurations[lastHeaderIndex] = runningDuration;
                 lastHeaderIndex = index;
                 runningDuration = 0;
             }
 
-            headers->insert(index);
+            if (result.albumStarts.size() <= index) { result.albumStarts.resize(index + 1); }
+            result.albumStarts[index] = true;
+            haveHeader = true;
             lastAlbum = album;
         }
 
         runningDuration += trackDuration;
 
-        result->Add(id);
+        result.ids.push_back(id);
+        result.albumStarts.resize(result.ids.size());
         ++index;
     }
 
-    if (this->parseHeaders && !headers->empty()) {
-        (*durations)[lastHeaderIndex] = runningDuration;
+    if (this->parseHeaders && haveHeader) {
+        result.albumDurations[lastHeaderIndex] = runningDuration;
     }
 }
 
 bool CategoryTrackListQuery::OnRun(Connection& db) {
-    if (result) {
-        result = std::make_shared<TrackList>(library);
-        headers = std::make_shared<std::set<size_t>>();
-    }
-
-    this->durations = std::make_shared<std::map<size_t, size_t>>();
+    result = {};
     if (this->scope.MatchesNoTracks() && this->type != Type::Playlist) { return true; }
 
     switch (this->type) {
@@ -238,22 +209,21 @@ std::string CategoryTrackListQuery::SerializeQuery() {
 }
 
 std::string CategoryTrackListQuery::SerializeResult() {
-    return InitializeSerializedResultWithHeadersAndTrackList().dump();
+    return EncodeResult().dump();
 }
 
 void CategoryTrackListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DeserializeTrackListAndHeaders(result, this->library, this);
+    this->DecodeResult(result);
     this->SetStatus(IQuery::Finished);
 }
 
 std::shared_ptr<CategoryTrackListQuery> CategoryTrackListQuery::DeserializeQuery(
-    musik::core::LibraryBackend::Shared library, const std::string& data)
+    const std::string& data)
 {
     nlohmann::json options = nlohmann::json::parse(data)["options"];
     auto result = std::make_shared<CategoryTrackListQuery>(
-        library,
         options["filter"].get<std::string>(),
         options["sortType"].get<TrackSortType>());
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);

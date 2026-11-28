@@ -46,7 +46,6 @@ namespace musik { namespace core { namespace library { namespace query {
             DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(DirectoryTrackListQuery)
 
             DirectoryTrackListQuery(
-                musik::core::LibraryBackend::Shared library,
                 const std::string& directory,
                 const std::string& filter = "");
 
@@ -54,29 +53,20 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string Name() override { return kQueryName; }
 
             /* TrackListQueryBase */
-            Result GetResult() noexcept override { return this->result; }
-            Headers GetHeaders() noexcept override { return this->headers; }
-            size_t GetQueryHash() noexcept override { return this->hash; }
-            Durations GetDurations() noexcept override { return this->durations; }
 
             /* ISerializableQuery */
             std::string SerializeQuery() override;
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<DirectoryTrackListQuery> DeserializeQuery(
-                musik::core::LibraryBackend::Shared library, const std::string& data);
+                const std::string& data);
 
         protected:
             /* QueryBase */
             bool OnRun(musik::core::db::Connection &db) override;
 
         private:
-            musik::core::LibraryBackend::Shared library;
             std::string directory, filter;
-            Result result;
-            Headers headers;
-            Durations durations;
-            size_t hash;
     };
 
 } } } }

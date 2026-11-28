@@ -197,12 +197,13 @@ void TransportWindow::DisplayCache::SetTrack(const api::TrackView& track) {
     titleCols = narrow_cast<int>(u8cols(title));
     albumCols = narrow_cast<int>(u8cols(album));
     artistCols = narrow_cast<int>(u8cols(artist));
-    trackDuration = static_cast<int>(track.Duration().value_or(std::chrono::seconds::zero()).count());
+    const auto duration = track.Duration();
+    trackDuration = duration && duration->count() <= INT_MAX ? static_cast<int>(duration->count()) : 0;
     metadataReady = true;
 }
 
 void TransportWindow::DisplayCache::Update(double duration) {
-    const int updatedTotal = duration > 0 || duration == INT_MIN ? static_cast<int>(duration) : trackDuration;
+    const int updatedTotal = (duration > 0 && duration <= INT_MAX) || duration == INT_MIN ? static_cast<int>(duration) : trackDuration;
     if (updatedTotal != secondsTotal) {
         secondsTotal = updatedTotal;
         if (secondsTotal >= 0) {

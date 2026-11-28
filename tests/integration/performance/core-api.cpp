@@ -36,6 +36,7 @@ namespace {
         if (sqlite3_open(path.c_str(), &database) != SQLITE_OK) throw api::Error(MC_ERROR_IO);
         std::unique_ptr<sqlite3, decltype(&sqlite3_close)> owned(database, sqlite3_close);
         const auto status = sqlite3_exec(database,
+            "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
             "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, visible INTEGER, duration INTEGER,"
             "visual_artist_id INTEGER, album_id INTEGER, visual_genre_id INTEGER, disc INTEGER, track INTEGER);"
             "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)"

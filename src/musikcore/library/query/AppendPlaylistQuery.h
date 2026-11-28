@@ -35,7 +35,7 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
-#include <musikcore/library/track/TrackList.h>
+#include <vector>
 #include <stdint.h>
 #include <vector>
 
@@ -48,9 +48,9 @@ namespace musik { namespace core { namespace library { namespace query {
             DELETE_CLASS_DEFAULTS(AppendPlaylistQuery)
 
             AppendPlaylistQuery(
-                musik::core::LibraryBackend::Shared library,
+                musik::core::LibraryService::Shared library,
                 const int64_t playlistId,
-                std::shared_ptr<musik::core::TrackList> tracks,
+                std::vector<int64_t> tracks,
                 const int offset = -1) noexcept;
 
             /* IQuery */
@@ -61,7 +61,7 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<AppendPlaylistQuery> DeserializeQuery(
-                musik::core::LibraryBackend::Shared library, const std::string& data);
+                musik::core::LibraryService::Shared library, const std::string& data);
 
         protected:
             /* QueryBase */
@@ -70,8 +70,8 @@ namespace musik { namespace core { namespace library { namespace query {
         private:
             void SendPlaylistMutationBroadcast();
 
-            musik::core::LibraryBackend::Shared library;
-            std::shared_ptr<musik::core::TrackList> sharedTracks;
+            musik::core::LibraryService::Shared library;
+            std::vector<int64_t> tracks;
             int64_t playlistId;
             int offset;
             bool result{ false };

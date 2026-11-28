@@ -9,19 +9,19 @@
 
 namespace musik { namespace core { namespace audio { class PlaybackService; } } }
 namespace musik { namespace core { namespace runtime { class IMessageQueue; } } }
-namespace musik { namespace core { class LibraryBackend; } }
+namespace musik { namespace core { class LibraryService; } }
 struct mc_context;
 
 namespace musik { namespace core { namespace plugin {
 
-    /* owns the C playback remotes for one managed runtime session. */
-    class PlaybackRemotes {
+    /* starts and stops playback remote plugins for one managed runtime session. */
+    class PluginPlaybackRemotes {
     public:
-        MUSIK_DELETE_COPY_AND_MOVE(PlaybackRemotes);
+        MUSIK_DELETE_COPY_AND_MOVE(PluginPlaybackRemotes);
 
-        PlaybackRemotes(mc_context& context, std::shared_ptr<LibraryBackend> local,
+        PluginPlaybackRemotes(mc_context& context, std::shared_ptr<LibraryService> local,
             audio::PlaybackService& playback, runtime::IMessageQueue& queue);
-        ~PlaybackRemotes();
+        ~PluginPlaybackRemotes();
 
         void Stop();
         mc_result Reload(std::string_view pluginId);
@@ -32,7 +32,7 @@ namespace musik { namespace core { namespace plugin {
         mc_result ValidateCallingThread() const;
 
         mc_context& context;
-        std::shared_ptr<LibraryBackend> local;
+        std::shared_ptr<LibraryService> local;
         audio::PlaybackService& playback;
         runtime::IMessageQueue& queue;
         std::thread::id owner;

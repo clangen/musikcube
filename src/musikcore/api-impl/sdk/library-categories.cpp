@@ -22,11 +22,11 @@ namespace {
         std::shared_ptr<Command> command, Convert convert, Completion completion, void* data, mc_request_id* request,
         std::shared_ptr<musik::core::library::LibraryScopeState> scope = {})
     {
-        if (view.NativeBackend()) {
+        if (view.Service()) {
             return detail::submitManaged<Result>(view, context, operation, std::move(command), std::move(convert),
                 std::move(completion), data, request, RequestEffect::Read, std::move(scope));
         }
-        if (view.Kind() != musik::core::LibraryBackend::Type::Local) {
+        if (view.Kind() != musik::core::LibraryService::Type::Local) {
             return MC_ERROR_UNSUPPORTED;
         }
 

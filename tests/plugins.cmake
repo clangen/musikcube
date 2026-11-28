@@ -341,7 +341,6 @@ set_tests_properties(musikcore.integration.plugins.encoder PROPERTIES
 
 # metadata callbacks cross the C boundary, including on allocation failure.
 add_executable(musikcore_metadata_writer_test unit/musikcore/metadata-writer.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/MetadataWriter.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_metadata_writer_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")

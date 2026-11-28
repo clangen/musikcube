@@ -1,17 +1,17 @@
 #include "managed-query-submit.h"
 #include "scoped-library-request.h"
-#include <musikcore/library/RemoteLibraryBackend.h>
+#include <musikcore/library/RemoteLibraryService.h>
 
 namespace musik { namespace core { namespace ffi { namespace detail {
     namespace query = library::query;
-    using library::RemoteLibraryBackend;
+    using library::RemoteLibraryService;
 
     mc_result ScheduleManagedQuery(const library::LibraryView& view, mc_context* context,
         std::shared_ptr<query::QueryBase> command, std::function<mc_result()> collect, RequestCompletion complete,
         void* data, mc_request_id* request, RequestEffect effect, std::shared_ptr<musik::core::library::LibraryScopeState> scope,
         const void* owner)
     {
-        const auto backend = view.NativeBackend();
+        const auto backend = view.Service();
         if (!backend) {
             return MC_ERROR_UNSUPPORTED;
         }
@@ -23,7 +23,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         auto deliver = [scope, snapshot, scopedRequest, complete = std::move(complete)](mc_result status, void* data) {
             complete(scope && !scope->AdmitCompletion(snapshot) ? MC_ERROR_CANCELLED : status, data);
         };
-        if (view.Kind() == musik::core::LibraryBackend::Type::Local) {
+        if (view.Kind() == musik::core::LibraryService::Type::Local) {
             const auto status = submit_request(
                 context,
                 [=]() -> mc_result {
@@ -44,7 +44,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             return status;
         }
 
-        const auto remote = std::static_pointer_cast<RemoteLibraryBackend>(backend);
+        const auto remote = std::static_pointer_cast<RemoteLibraryService>(backend);
         const auto canceled = (owner || scope) ? std::make_shared<std::atomic_bool>(false) : nullptr;
         std::function<void()> discard;
         if (canceled) {
@@ -77,7 +77,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                 remote->DiscardConnectionQuery(command);
                 return MC_ERROR_CANCELLED;
             }
-            using Admission = RemoteLibraryBackend::ConnectionQueryStatus;
+            using Admission = RemoteLibraryService::ConnectionQueryStatus;
             if (admission == Admission::Busy) {
                 return MC_ERROR_BUSY;
             }

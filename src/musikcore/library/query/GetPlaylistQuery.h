@@ -35,7 +35,6 @@
 #pragma once
 
 #include <musikcore/db/Connection.h>
-#include <musikcore/library/track/Track.h>
 #include <musikcore/library/QueryBase.h>
 
 #include "TrackListQueryBase.h"
@@ -49,39 +48,26 @@ namespace musik { namespace core { namespace library { namespace query {
             DELETE_CLASS_DEFAULTS(GetPlaylistQuery)
 
             GetPlaylistQuery(
-                musik::core::LibraryBackend::Shared library,
                 int64_t playlistId);
 
             /* IQuery */
             std::string Name() override { return kQueryName; }
 
             /* TrackListQueryBase */
-            Result GetResult() noexcept override;
-            Headers GetHeaders() noexcept override;
-            size_t GetQueryHash() noexcept override;
-            const std::vector<int64_t>& GetPlaylistTrackIds() const noexcept { return playlistTrackIds; }
-            Durations GetDurations() noexcept override {
-                return std::make_shared<std::map<size_t, size_t>>();
-            }
 
             /* ISerializableQuery */
             std::string SerializeQuery() override;
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<GetPlaylistQuery> DeserializeQuery(
-                musik::core::LibraryBackend::Shared library, const std::string& data);
+                const std::string& data);
 
         protected:
             /* QueryBase */
             bool OnRun(musik::core::db::Connection &db) override;
 
         private:
-            musik::core::LibraryBackend::Shared library;
             int64_t playlistId;
-            size_t hash;
-            std::vector<int64_t> playlistTrackIds;
-            Result result;
-            Headers headers;
     };
 
 } } } }

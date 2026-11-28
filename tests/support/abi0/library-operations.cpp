@@ -5,7 +5,7 @@ managed library return the same unsupported result as a standalone catalog in pr
 #include <musikcore/api-impl/sdk/managed-query-submit.h>
 
 namespace musik { namespace core { namespace library {
-    bool LibraryView::Matches(const LibraryBackend*) const {
+    bool LibraryView::Matches(const LibraryService*) const {
         return false;
     }
 

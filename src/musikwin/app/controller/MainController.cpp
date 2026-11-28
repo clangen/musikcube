@@ -35,8 +35,9 @@
 #include "MainController.h"
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <common/runtime/Message.h>
-#include <musikcore/library/query/local/SearchTrackListQuery.h>
+#include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/support/Playback.h>
+#include <musikcore/library/query/TrackMetadataQuery.h>
 #include <common/Duration.h>
 
 using namespace musik::win;
@@ -44,7 +45,7 @@ using namespace musik::core;
 using namespace musik::core::db;
 using namespace musik::core::audio;
 using namespace musik::core::runtime;
-using namespace musik::core::db::local;
+using namespace musik::core::library::query;
 using namespace musik::core::library;
 using namespace win32cpp;
 
@@ -66,13 +67,13 @@ static ColumnRef sEndColumn = ListView::Column::Create(_T(""), 35);
 
 class MainController::TrackListModel : public ListView::Model {
     public:
-        static std::shared_ptr<TrackListModel> Create(PlaybackService& playback) {
-            return std::shared_ptr<TrackListModel>(new TrackListModel(playback));
+        static std::shared_ptr<TrackListModel> Create(PlaybackService& playback, LibraryService::Shared library) {
+            return std::shared_ptr<TrackListModel>(new TrackListModel(playback, library));
         }
 
-        TrackListModel(PlaybackService& playback)
-        : playback(playback) {
-            this->trackChanged = playback.TrackChanged.Subscribe([this](size_t index, TrackPtr track) {
+        TrackListModel(PlaybackService& playback, LibraryService::Shared library)
+        : playback(playback), library(library) {
+            this->trackChanged = playback.TrackChanged.Subscribe([this](size_t index, std::optional<api::TrackView> track) {
                 this->OnTrackChanged(index, std::move(track));
             });
 
@@ -84,9 +85,9 @@ class MainController::TrackListModel : public ListView::Model {
             this->bold->SetFont(font);
         }
 
-        void SetTrackList(std::shared_ptr<TrackList> trackList) {
+        void SetTrackList(std::shared_ptr<std::vector<int64_t>> trackList) {
             this->trackList = trackList;
-            this->SetRowCount(trackList ? trackList->Count() : 0);
+            this->SetRowCount(trackList ? trackList->size() : 0);
             this->InvalidateData();
         }
 
@@ -95,31 +96,33 @@ class MainController::TrackListModel : public ListView::Model {
         }
 
         virtual CellRendererRef CellRenderer(int rowIndex, ColumnRef column) {
-            TrackPtr track = this->trackList->Get(rowIndex);
+            auto query = std::make_shared<TrackMetadataQuery>(this->trackList->at(rowIndex));
+            this->library->EnqueueAndWait(query, 1000);
+            auto track = query->Result();
 
             if (track) {
                 TextCellRendererRef renderer = this->normal;
 
-                if (playing && playing->GetId() == track->GetId()) {
+                if (playing && playing->Id() == track->Id()) {
                     renderer = this->bold;
                 }
 
                 uistring value;
 
                 if (column == sNumberColumn) {
-                    value = u8to16(track->GetString(constants::Track::TRACK_NUM));
+                    value = u8to16(std::string(track->Value(constants::Track::TRACK_NUM)));
                 }
                 else if (column == sTitleColumn) {
-                    value = u8to16(track->GetString(constants::Track::TITLE));
+                    value = u8to16(std::string(track->Title()));
                 }
                 else if (column == sDurationColumn) {
-                    value = u8to16(musik::duration::Duration(track->GetString(constants::Track::DURATION)));
+                    value = u8to16(musik::duration::Duration(std::string(track->Value(constants::Track::DURATION))));
                 }
                 else if (column == sAlbumColumn) {
-                    value = u8to16(track->GetString(constants::Track::ALBUM));
+                    value = u8to16(std::string(track->Album()));
                 }
                 else if (column == sArtistColumn) {
-                    value = u8to16(track->GetString(constants::Track::ARTIST));
+                    value = u8to16(std::string(track->Artist()));
                 }
 
                 if (value.size()) {
@@ -132,17 +135,18 @@ class MainController::TrackListModel : public ListView::Model {
         }
 
     private:
-        void OnTrackChanged(size_t index, TrackPtr track) {
+        void OnTrackChanged(size_t index, std::optional<api::TrackView> track) {
             this->playing = track;
             this->InvalidateData();
         }
 
-        std::shared_ptr<TrackList> trackList;
+        std::shared_ptr<std::vector<int64_t>> trackList;
+        LibraryService::Shared library;
         PlaybackService& playback;
         TextCellRendererRef normal;
         TextCellRendererRef bold;
-        TrackPtr playing;
-        musik::core::api::Subscriptions<size_t, TrackPtr>::Connection trackChanged;
+        std::optional<api::TrackView> playing;
+        musik::core::api::Subscriptions<size_t, std::optional<api::TrackView>>::Connection trackChanged;
 };
 
 MainController::MainController(
@@ -161,7 +165,7 @@ MainController::MainController(
         this->OnLibraryQueryCompleted(query);
     });
 
-    this->trackListQuery.reset(new SearchTrackListQuery(library, ""));
+    this->trackListQuery.reset(new SearchTrackListQuery(SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album));
     library->Enqueue(this->trackListQuery);
 
     this->editView = this->mainWindow.AddChild(new EditView());
@@ -186,7 +190,7 @@ MainController::MainController(
     this->nextButton = this->mainWindow.AddChild(new Button(_T("next")));
     this->nextButton->Pressed.connect(this, &MainController::OnTransportButtonClicked);
 
-    this->trackListModel = TrackListModel::Create(this->playback);
+    this->trackListModel = TrackListModel::Create(this->playback, this->library);
     this->trackListView->SetModel(this->trackListModel);
 
     this->Layout();
@@ -252,7 +256,7 @@ void MainController::OnTrackListRowActivated(ListView* list, int index) {
 void MainController::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == UPDATE_SEARCH_MESSAGE) {
         std::string term = u16to8(this->editView->Caption());
-        this->trackListQuery.reset(new SearchTrackListQuery(library, term));
+        this->trackListQuery.reset(new SearchTrackListQuery(library, SearchTrackListQuery::MatchType::Substring, term, TrackSortType::Album));
         library->Enqueue(this->trackListQuery);
     }
 }
@@ -260,7 +264,7 @@ void MainController::ProcessMessage(musik::core::runtime::IMessage &message) {
 void MainController::OnLibraryQueryCompleted(IQuery* query) {
     if (this->trackListQuery.get() == query) {
         this->trackListDirty = true;
-        this->trackList = ((TrackListQueryBase *) query)->GetResult();
+        this->trackList = std::make_shared<std::vector<int64_t>>(((TrackListQueryBase *) query)->GetResult().ids);
         this->trackListModel->SetTrackList(this->trackList);
     }
 }
