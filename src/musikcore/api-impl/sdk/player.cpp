@@ -4,13 +4,14 @@
 #include <cmath>
 
 using musik::core::ffi::exception_barrier;
+using musik::core::audio::PlayerCommand;
 
 mc_result MC_CALL mc_player_play_uri(mc_player* player, mc_string_view uri) {
     if (!player || !musik::core::ffi::valid_text(uri, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return exception_barrier(nullptr, [&] {
-        return player->Play(uri);
+        return player->session->Play(uri);
     });
 }
 
@@ -20,7 +21,7 @@ static mc_result control(mc_player* player, PlayerCommand command, double value 
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return exception_barrier(nullptr, [&] {
-        return player->Control(command, value);
+        return player->session->Control(command, value);
     });
 }
 mc_result MC_CALL mc_player_pause(mc_player* player) {
@@ -50,7 +51,7 @@ mc_result MC_CALL mc_player_get_snapshot(const mc_player* player, mc_player_snap
     }
     return exception_barrier(nullptr, [&] {
         mc_player_snapshot result = MC_PLAYER_SNAPSHOT_DEFAULT;
-        const auto status = player->Snapshot(result);
+        const auto status = player->session->Snapshot(result);
         if (status == MC_OK) {
             result.struct_size = snapshot->struct_size;
             *snapshot = result;
@@ -63,7 +64,7 @@ mc_result MC_CALL mc_player_set_callback(mc_player* player, mc_player_changed_fn
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return exception_barrier(nullptr, [&] {
-        return player->SetCallback(callback, data);
+        return player->session->SetCallback(callback, data);
     });
 }
 mc_result MC_CALL mc_player_destroy(mc_player** player) {
@@ -71,7 +72,7 @@ mc_result MC_CALL mc_player_destroy(mc_player** player) {
         return MC_OK;
     }
     return exception_barrier(nullptr, [&] {
-        const auto status = (*player)->Close();
+        const auto status = (*player)->session->Close();
         if (status == MC_OK) {
             delete *player;
             *player = nullptr;
