@@ -1,57 +1,61 @@
 #!/bin/bash
+# sign the staged standalone distribution and package the accepted binaries.
+set -eo pipefail
 
-# set -x
+if [[ $# -lt 3 || $# -gt 4 ]]; then
+  echo "usage: $0 <version> <Developer ID identity> <notarytool profile> [keychain]" >&2
+  exit 2
+fi
+version=$1
+identity=$2
+profile=$3
 
-# https://scriptingosx.com/2021/07/notarize-a-command-line-tool-with-notarytool/
-
-VERSION=$1
-
-if [[ -z "${VERSION}" ]]; then
-  echo "no version specified."
-  echo "invoke with 'notarize-macos.sh <version> <cert_id> <keychain_profile>'"
-  exit
+# local runs use the normal keychain search list. CI supplies its temporary keychain.
+keychain_args=()
+if [[ $# -eq 4 ]]; then
+  keychain_args=(--keychain "$4")
 fi
 
-# the value for CERT_ID is the team name of the "Application ID"
-# certificate obtained in the Apple developer portal, then imported
-# into the system's keychain.
-CERT_ID=$2
+cd "$(dirname "$0")/.."
+name="musikcube_${version}_macos_$(uname -m)"
+dir="dist/$version/$name"
+[[ -d "$dir" ]] || { echo "missing staged distribution: $dir" >&2; exit 1; }
 
-if [[ -z "${CERT_ID}" ]]; then
-  echo "no cert_id specified."
-  echo "invoke with 'notarize-macos.sh <version> <cert_id> <keychain_profile>'"
-  exit
+# keep the submission private to this run until apple accepts it.
+temp=$(mktemp -d "dist/$version/.notarize.XXXXXX")
+trap 'rm -rf "$temp"' EXIT
+
+# sign every executable and library that ships in the archive.
+shopt -s nullglob
+binaries=(
+  "$dir/musikcube" "$dir/musikcubed" "$dir/libmusikcore.dylib"
+  "$dir"/lib/*.dylib "$dir"/plugins/*.dylib
+)
+if [[ -f "$dir/plugins/musikcube-projectm" ]]; then
+  binaries+=("$dir/plugins/musikcube-projectm")
 fi
 
-# the keychain profile is created locally as follows:
-#   xcrun notarytool store-credentials --apple-id "name@example.com"
-# during the creation process you will be prompted for an app-level
-# password; this was generated in the apple developer portal and
-# saved in your password store. we usually call this keychain
-# "musikcube-notarytool"
-KEYCHAIN_PROFILE=$3
+# this certificate extension identifies a Developer ID Application signing identity.
+# verify each signature before spending time on the submission.
+developer_id_requirement='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+for file in "${binaries[@]}"; do
+  codesign --force --timestamp --options runtime --sign "$identity" "${keychain_args[@]}" "$file"
+  codesign --verify --strict -R "$developer_id_requirement" "$file"
+done
 
-if [[ -z "${KEYCHAIN_PROFILE}" ]]; then
-  echo "no keychain_profile specified."
-  echo "invoke with 'notarize-macos.sh <version> <cert_id> <keychain_profile>'"
-  exit
+# submit the same zip that users will download, including its top-level directory.
+ditto -c -k --keepParent "$dir" "$temp/$name.zip"
+credentials=(--keychain-profile "$profile" "${keychain_args[@]}")
+submission="$temp/submission.json"
+if ! xcrun notarytool submit "$temp/$name.zip" "${credentials[@]}" \
+    --wait --timeout 45m --output-format json > "$submission" ||
+    [[ $(plutil -extract status raw "$submission") != Accepted ]]; then
+  # when apple assigns a submission id, its log identifies the files that failed.
+  cat "$submission" >&2
+  if id=$(plutil -extract id raw "$submission" 2>/dev/null); then
+    xcrun notarytool log "$id" "${credentials[@]}" >&2
+  fi
+  exit 1
 fi
 
-ARCH=$(uname -m)
-DIR="./dist/${VERSION}/musikcube_${VERSION}_macos_${ARCH}"
-ARCHIVE="./dist/${VERSION}/musikcube_${VERSION}_macos_${ARCH}.zip"
-
-pushd $DIR
-codesign --remove-signature musikcube musikcubed libmusikcore.dylib
-codesign --remove-signature lib/*.dylib
-codesign --remove-signature plugins/*.dylib
-
-codesign --force --timestamp --options=runtime --sign $CERT_ID musikcube musikcubed
-codesign --force --timestamp --sign $CERT_ID libmusikcore.dylib
-codesign --force --timestamp --sign $CERT_ID lib/*.dylib
-codesign --force --timestamp --sign $CERT_ID plugins/*.dylib
-popd
-
-ditto -c -k --keepParent $DIR $ARCHIVE
-
-xcrun notarytool submit $ARCHIVE --keychain-profile "$KEYCHAIN_PROFILE" --wait
+mv "$temp/$name.zip" "dist/$version/"
