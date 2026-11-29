@@ -31,10 +31,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         const query::TrackSearchQuery& request, mc_track_search_completion_fn completion, void* data,
         mc_request_id* outRequest)
     {
-        using Match = query::SearchTrackListQuery::MatchType;
-        const auto command = std::make_shared<query::SearchTrackListQuery>(request.matchMode == query::TrackMatchMode::Regex ? Match::Regex : Match::Substring, request.filter,
-            request.order);
-        command->SetSelections(request.selections);
+        const auto command = query::MakeTrackSearchQuery(request);
         return submitManaged<mc_track_result>(
             *view, context, "Search library", command,
             [view](auto& search, auto& output) {

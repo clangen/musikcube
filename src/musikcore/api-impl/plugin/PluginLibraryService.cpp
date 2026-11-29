@@ -39,6 +39,7 @@
 #include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/common/primitives.h>
+#include <musikcore/api-impl/common/library-filter.h>
 #include <musikcore/api-impl/sdk/library-operations.h>
 #include <musikcore/api-impl/sdk/request.h>
 #include <musikcore/db/ScopedTransaction.h>
@@ -160,45 +161,18 @@ namespace {
 mc_result MC_CALL PluginLibraryService::SearchTracks(
     void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_result** result) {
     if (!context || !search || search->struct_size < sizeof(*search) || !result || *result ||
-        !musik::core::ffi::valid_text(search->filter.track_filter) ||
-        search->filter.track_match_mode > MC_TRACK_SEARCH_REGEX || search->order > MC_TRACK_SEARCH_DURATION ||
-        limit < -1 || offset < 0 || search->filter.selection_count > MC_LIBRARY_FILTER_MAX_SELECTIONS ||
-        (search->filter.selection_count && !search->filter.selections))
+        limit < -1 || offset < 0)
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
-        const auto match = search->filter.track_match_mode == MC_TRACK_SEARCH_REGEX
-            ? SearchTrackListQuery::MatchType::Regex
-            : SearchTrackListQuery::MatchType::Substring;
-        const std::string filter(search->filter.track_filter.data ? search->filter.track_filter.data : "",
-            search->filter.track_filter.length);
-        auto query = std::make_shared<SearchTrackListQuery>(
-            match, filter, static_cast<TrackSortType>(search->order));
-        std::vector<CategorySelection> selections;
-        std::map<std::string, std::set<int64_t>> seen;
-        for (size_t i = 0; i < search->filter.selection_count; ++i) {
-            const auto& selection = search->filter.selections[i];
-            if (!musik::core::ffi::valid_text(selection.field, false) || selection.key < 0) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            std::string field(selection.field.data, selection.field.length);
-            auto& keys = seen[field];
-            if (seen.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            if (keys.insert(selection.key).second) {
-                selections.push_back({
-                    .field = std::move(field),
-                    .key = selection.key,
-                });
-            }
+        TrackSearchQuery request("", TrackMatchMode::Substring, TrackSortType::Album, limit, offset);
+        const auto status = musik::core::ffi::copyTrackSearch(search->filter, search->order, request);
+        if (status != MC_OK) {
+            return status == MC_ERROR_UNSUPPORTED ? MC_ERROR_INVALID_ARGUMENT : status;
         }
-        query->SetSelections(std::move(selections));
-        if (limit >= 0) {
-            query->SetLimitAndOffset(limit, offset);
-        }
+        const auto query = MakeTrackSearchQuery(request);
         if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }

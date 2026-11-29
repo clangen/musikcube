@@ -6,6 +6,7 @@
 #include "request.h"
 #include "../common/error.h"
 #include "../common/primitives.h"
+#include "../common/library-filter.h"
 
 #include <algorithm>
 #include <cstring>
@@ -36,36 +37,7 @@ namespace {
         return true;
     }
 
-    mc_result validateAndCopyLibraryFilter(
-        const mc_library_filter& filter, std::string& text, std::vector<query::CategorySelection>& selections) {
-        if (!valid_text(filter.track_filter) || filter.selection_count > MC_LIBRARY_FILTER_MAX_SELECTIONS ||
-            (filter.selection_count && !filter.selections))
-        {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        if (filter.track_match_mode > MC_TRACK_SEARCH_REGEX) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        text.assign(filter.track_filter.data ? filter.track_filter.data : "", filter.track_filter.length);
-        const auto first = text.find_first_not_of(" \t\n\r\f\v");
-        text = first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\n\r\f\v") - first + 1);
-        std::map<std::string, std::set<int64_t>> seen;
-        for (size_t i = 0; i < filter.selection_count; ++i) {
-            const auto& selection = filter.selections[i];
-            if (!valid_text(selection.field, false) || selection.key < 0) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            const std::string key(selection.field.data, selection.field.length);
-            auto& keys = seen[key];
-            if (seen.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            if (keys.insert(selection.key).second) {
-                selections.push_back({ std::move(key), selection.key });
-            }
-        }
-        return MC_OK;
-    }
+
 }
 
 mc_result MC_CALL mc_library_create(const mc_library_options* options, mc_library** out_library) {
@@ -338,7 +310,7 @@ mc_result MC_CALL mc_library_get_related_categories_async(mc_context* context, c
         }
         std::string term;
         std::vector<query::CategorySelection> predicates;
-        const auto validation = validateAndCopyLibraryFilter(query->filter, term, predicates);
+        const auto validation = copyLibraryFilter(query->filter, term, predicates);
         if (validation != MC_OK) {
             return validation;
         }
@@ -503,7 +475,7 @@ mc_result MC_CALL mc_library_query_tracks_async(mc_context* context, const mc_li
         const auto fields = read_option(query, &mc_track_query::fields, offsetof(mc_track_query, fields));
         std::string term;
         std::vector<query::CategorySelection> selections;
-        const auto validation = validateAndCopyLibraryFilter(browse, term, selections);
+        const auto validation = copyLibraryFilter(browse, term, selections);
         if (validation != MC_OK) {
             return validation;
         }
@@ -551,12 +523,8 @@ mc_result MC_CALL mc_library_open_track_search_async(mc_context* context, const 
 
         const auto browse = read_option(search, &mc_track_search::filter, offsetof(mc_track_search, filter));
         const auto order = read_option(search, &mc_track_search::order, offsetof(mc_track_search, order));
-        if (order > MC_TRACK_SEARCH_DURATION) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        std::string term;
-        std::vector<query::CategorySelection> selections;
-        const auto validation = validateAndCopyLibraryFilter(browse, term, selections);
+        query::TrackSearchQuery command("", query::TrackMatchMode::Substring, query::TrackSortType::Album);
+        const auto validation = copyTrackSearch(browse, order, command);
         if (validation != MC_OK) {
             return validation;
         }
@@ -564,11 +532,6 @@ mc_result MC_CALL mc_library_open_track_search_async(mc_context* context, const 
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        query::TrackSearchQuery command(term,
-            browse.track_match_mode == MC_TRACK_SEARCH_REGEX ? query::TrackMatchMode::Regex
-                                                             : query::TrackMatchMode::Substring,
-            static_cast<query::TrackSortType>(order));
-        command.selections = std::move(selections);
         return Search(*instance, context, command, completion, user_data, out_request);
     });
 }
