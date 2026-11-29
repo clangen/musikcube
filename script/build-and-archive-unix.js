@@ -5,6 +5,7 @@ const {
   realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync,
 } = require('fs');
 const { join, resolve } = require('path');
+const archiveVersion = require('./archive-version');
 const {
   buildArchiveConfiguration, compilerNames, configureRpiArchive, configureZigArchive, takeOption,
 } = require('./unix-build-config');
@@ -173,15 +174,15 @@ function configuration(compiler) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (!args.length || args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: node script/build-and-archive.js --version=<version> [--clean] [--skip-archive] [--compiler=<name>] [--sysroot <path>]\n' +
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('Usage: node script/build-and-archive.js [--version=<version>] [--clean] [--skip-archive] [--compiler=<name>] [--sysroot <path>]\n' +
+      'The default archive version comes from version.h.\n' +
       `Linux compiler profiles: ${compilerNames.join(', ')}. Default uses Zig on Linux and the system compiler on macOS.`);
-    if (!args.length) process.exitCode = 1;
     return;
   }
   const compiler = takeOption(args, '--compiler');
   const sysrootOption = takeOption(args, '--sysroot');
-  const version = takeOption(args, '--version');
+  const versionOverride = takeOption(args, '--version');
   const takeFlag = (name) => {
     const index = args.indexOf(name);
     if (index === -1) return false;
@@ -191,8 +192,8 @@ async function main() {
   };
   const clean = takeFlag('--clean');
   const skipArchive = takeFlag('--skip-archive');
-  if (!version || args.length) throw new Error('Expected --version=<version> and no positional arguments.');
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/.test(version)) throw new Error('Invalid archive version: ' + version);
+  if (args.length) throw new Error('Unknown archive build argument: ' + args[0]);
+  const version = archiveVersion(versionOverride);
 
   const config = configuration(compiler);
   const sysroot = sysrootOption ? resolve(sysrootOption) : undefined;

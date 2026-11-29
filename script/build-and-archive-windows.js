@@ -2,6 +2,7 @@
 const { spawnSync } = require('node:child_process');
 const { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
+const archiveVersion = require('./archive-version');
 
 const APP_EXECUTABLES = ['musikcube.exe', 'musikcube-cmd.exe'];
 const ASSET_EXTENSIONS = { themes: '.json', locales: '.json', fonts: '.ttf' };
@@ -19,12 +20,13 @@ const MILKDROP_REQUIRED = [
 ];
 
 const args = process.argv.slice(2);
-const usage = 'Usage: node script/build-and-archive.js --version=<version> [--clean] [--skip-archive] [--with-milkdrop]';
+const usage = 'Usage: node script/build-and-archive.js [--version=<version>] [--clean] [--skip-archive] [--with-milkdrop]\n' +
+  'The default archive version comes from version.h.';
 if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
   console.log(usage);
   process.exit(0);
 }
-let version;
+let versionOverride;
 let withMilkdrop = false;
 let clean = false;
 let skipArchive = false;
@@ -32,10 +34,13 @@ let invalid = false;
 for (let index = 0; index < args.length; ++index) {
   const arg = args[index];
   if (arg === '--version' || arg.startsWith('--version=')) {
-    if (version !== undefined) {
+    if (versionOverride !== undefined) {
       invalid = true;
     }
-    version = arg === '--version' ? args[++index] : arg.slice('--version='.length);
+    versionOverride = arg === '--version' ? args[++index] : arg.slice('--version='.length);
+    if (versionOverride === undefined) {
+      invalid = true;
+    }
   } else if (arg === '--with-milkdrop' && !withMilkdrop) {
     withMilkdrop = true;
   } else if (arg === '--clean' && !clean) {
@@ -46,7 +51,7 @@ for (let index = 0; index < args.length; ++index) {
     invalid = true;
   }
 }
-if (invalid || !version || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/.test(version)) {
+if (invalid) {
   console.error(usage);
   process.exit(1);
 }
@@ -54,7 +59,6 @@ if (invalid || !version || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]*$/.test(version)) {
 const root = resolve(__dirname, '..');
 const build = join(root, 'build', 'windows-x64');
 const source = join(root, 'bin64', 'Release');
-const dist = join(root, 'dist', version);
 
 function run(command, args, cwd = root) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
@@ -89,13 +93,15 @@ function copyFiles(from, to, extension, include = () => true) {
 }
 
 function zip(stage, name) {
-  const archive = join(dist, `${name}.zip`);
+  const archive = join(stage, '..', `${name}.zip`);
   /* Recreating the ZIP prevents deleted files from surviving a repeat release. */
   rmSync(archive, { force: true });
   run('7z', ['a', '-tzip', archive, '.', '-mx=9'], stage);
 }
 
 try {
+  const version = archiveVersion(versionOverride);
+  const dist = join(root, 'dist', version);
   const milkdropSolution = join(root, '..', 'milkdrop2-musikcube', 'milkdrop2-musikcube.sln');
   if (withMilkdrop && !existsSync(milkdropSolution)) {
     throw new Error(`MilkDrop checkout not found: ${milkdropSolution}`);
