@@ -484,8 +484,11 @@ for an ended/unavailable session and throw for other errors, including a wrong
 thread. Destroy `Context` on its dispatcher thread outside callbacks.
 
 The wrapper is strictly header-only per ADR-0001; TrackView ownership and
-copy-cost tradeoffs are in ADR-0003. View-producing page accessors reject
-temporary owners. `Values` allocates a vector of views, not string copies.
+copy-cost tradeoffs are in ADR-0003. `TrackView::SameSnapshot()` compares retained
+page and row identity for any consumer, without friendship to native playback
+classes. It does not compare track IDs or metadata values. The result-window contract checks both shared and
+distinct storage. View-producing page accessors reject temporary owners. `Values`
+allocates a vector of views, not string copies.
 If shared-owner allocation fails during C page adoption, release the page and
 deliver one internal-error completion. Playlist wrappers copy callback-scoped
 names into owned strings so their returned vectors can be retained.

@@ -14,10 +14,6 @@
 #include <utility>
 #include <vector>
 
-namespace musik { namespace core { namespace audio {
-    class PlaybackService;
-}}}
-
 namespace musik { namespace core { namespace api {
     inline mc_result SetPlaylistChangedCallback(
         Context& context, mc_playlist_changed_fn callback, void* userData = nullptr) {
@@ -77,13 +73,14 @@ namespace musik { namespace core { namespace api {
             return result;
         }
 
+        /* true only for the same row in the same retained metadata page, not
+           merely matching IDs or values. use to recognize repeated delivery. */
+        bool SameSnapshot(const TrackView& other) const noexcept {
+            return this->page == other.page && this->rowIndex == other.rowIndex;
+        }
+
     private:
         friend class TrackPage;
-        friend class musik::core::audio::PlaybackService;
-
-        bool SameSnapshot(const TrackView& other) const noexcept {
-            return page == other.page && rowIndex == other.rowIndex;
-        }
 
         TrackView(std::shared_ptr<mc_track_page> page, size_t row) noexcept
         : page(std::move(page))

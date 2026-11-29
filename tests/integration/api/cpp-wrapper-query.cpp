@@ -220,7 +220,9 @@ namespace wrapper_tests {
 
         ReadTracks(context, tracks, TrackRange{ 0, 2, { MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_TITLE } }, receive_page);
         if (!dispatch() || page.Size() != 2 || page.Track(0).Title() != "Evening Flight" ||
-            page.Track(0).TrackNumber() != 2 || page.Track(1).Title() != "Morning Light") return false;
+            page.Track(0).TrackNumber() != 2 || page.Track(1).Title() != "Morning Light" ||
+            !page.Track(0).SameSnapshot(page.Track(0)) || page.Track(0).SameSnapshot(page.Track(1)) ||
+            page.Track(0).SameSnapshot(row)) return false;
 
         /* reordered snapshots reuse metadata by ID, including duplicate positions.
            different projections accumulate without turning unknown fields into empty values. */
