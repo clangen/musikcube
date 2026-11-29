@@ -2,11 +2,52 @@ name: Linux 4.0 build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - clangen/4.0.0
+    paths:
+      - .github/workflows/linux-4.0.yml
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  placeholder:
-    runs-on: ubuntu-latest
+  linux:
+    if: github.ref == 'refs/heads/clangen/4.0.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
     steps:
-      - run: echo 'Placeholder for CI builds.'
+      - name: Check out musikcube
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Ubuntu build tools
+        run: node script/prepare-ubuntu-ci.js
+
+      - name: Build Zig vendor libraries
+        run: |
+          cd "$GITHUB_WORKSPACE/.."
+          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler zig
+
+      - name: Build and package musikcube
+        run: node script/build-and-archive.js --compiler zig
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: musikcube-linux-x64
+          path: |
+            dist/*/*.tar.bz2
+            dist/*/*.deb
+            dist/*/*.rpm
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
