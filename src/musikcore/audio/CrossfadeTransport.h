@@ -61,7 +61,6 @@ namespace musik { namespace core { namespace audio {
             std::string Uri() override;
 
             void Stop() override;
-            void FadeForShutdown() override;
             void Destroy() override;
             mc_result Pause() override;
             mc_result Resume() override;
@@ -90,9 +89,7 @@ namespace musik { namespace core { namespace audio {
             enum class Intent { Prepare, Play, Pause };
 
             struct PlayerContext {
-                PlayerContext(
-                    CrossfadeTransport& transport,
-                    Crossfader& crossfader) noexcept;
+                explicit PlayerContext(CrossfadeTransport& transport) noexcept;
 
                 void Reset();
 
@@ -102,26 +99,24 @@ namespace musik { namespace core { namespace audio {
 
                 void TransferTo(PlayerContext& context) noexcept;
 
-                void Start(double transportVolume);
+                void Start();
                 void Stop();
                 void StopIf(Player const* player);
-                void Play(double transportVolume);
-                void SetVolume(double volume);
+                void Play();
                 bool IsEmpty() noexcept;
 
                 bool started;
                 bool canFade;
-                OutputPtr output;
                 Player::Shared player;
                 CrossfadeTransport& transport;
-                Crossfader& crossfader;
             };
 
             void RaiseStreamEvent(musik::core::audio::StreamState type, Player const* player);
             void SetPlaybackState(musik::core::audio::PlaybackState state);
 
-            void OnCrossfaderEmptied();
-            void StopImmediately();
+            void RetireActive(bool overlap);
+            void ClearTail();
+            void FadeWhileOpening(Player::Shared track);
 
             void OnPlayerBuffered(Player* player) override;
             void OnPlayerStarted(Player* player) override;
@@ -134,13 +129,16 @@ namespace musik { namespace core { namespace audio {
             musik::core::audio::PlaybackState playbackState;
             musik::core::audio::StreamState activePlayerState { musik::core::audio::StreamState::Stopped };
             std::recursive_mutex stateMutex;
-            Crossfader crossfader;
+            OutputPtr output;
+            std::shared_ptr<Crossfader> crossfader;
+            std::weak_ptr<Player> retiring;
+            std::jthread retirementDeadline;
             PlayerContext active;
             PlayerContext next;
             std::atomic<double> volume;
             std::atomic<bool> muted;
             std::atomic<bool> destroyed { false };
-            PlaybackWorkers playbackWorkers { *this };
+            PlaybackWorkers playbackWorkers;
     };
 
 } } }

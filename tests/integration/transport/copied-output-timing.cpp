@@ -120,10 +120,10 @@ int main(int argc, char** argv) {
         Listener listener(read);
         auto output = std::make_shared<Output>(
             musik::core::plugin::FindOutputFactory("test.copied.output"), "copied", "Copied output", argv[2]);
-        PlaybackWorkers workers(listener);
+        PlaybackWorkers workers;
         Require(output->Resume() == MC_OK, "resume output");
         const auto bytes = path.u8string();
-        auto player = workers.Start(std::string(bytes.begin(), bytes.end()), output, Player::Drain::Yes, {});
+        auto player = workers.Start(std::make_unique<Player>(std::string(bytes.begin(), bytes.end()), output, Player::Drain::Yes, listener, Player::Gain {}));
         {
             std::unique_lock lock(listener.mutex);
             Require(listener.changed.wait_for(lock, std::chrono::seconds(5),

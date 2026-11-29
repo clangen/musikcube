@@ -10,6 +10,9 @@ namespace playback_fixture {
 
     inline constexpr char stalledDecoderInput[] = "fixture://stalled-decoder.bytes";
 
+    inline constexpr char stalledDuringPlayback[] = "fixture://playing-stall.bytes";
+    inline constexpr char failedDuringPlayback[] = "fixture://playing-output-error.bytes";
+
     struct CapturedFrame {
         float left {};
         float right {};
@@ -17,14 +20,14 @@ namespace playback_fixture {
         bool interrupted {};
     };
 
-    enum class ControlFailure { None, Pause, Resume, PauseOutgoing };
+    enum class ControlFailure { None, Pause, Resume };
     using SetControlFailure = void (*)(ControlFailure);
 
     using ReadCapture = std::size_t (*)(CapturedFrame*, std::size_t);
 
     enum class CaptureEvent {
         HeldCompletion, Stop, Resumed, Balanced, Overlap, SourceOpening, SourceInterrupted,
-        SecondPrepared, HeldRetiredQueue, SourceReleased, BothOutputsPlaying, OnlyOneOutputPaused, Draining
+        SecondPrepared, HeldRetiredQueue, SourceReleased, OnlyOneOutputPaused, Draining, Preparing
     };
     using HoldCompletion = void (*)(bool);
     using WaitCapture = bool (*)(CaptureEvent, unsigned);

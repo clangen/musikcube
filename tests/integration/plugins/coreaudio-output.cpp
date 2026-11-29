@@ -32,7 +32,7 @@ static void require(bool condition, const char* message) {
 
 /* only the test/player thread consumes completions; cancellation also returns
 storage exactly once, while the hardware callback only publishes records. */
-struct Sink final : Output::CompletionSink {
+struct Sink final : Output::Writer::CompletionSink {
     void CompleteBuffer(musik::core::audio::Buffer*, mc_result result) override {
         require(result == MC_OK || result == MC_ERROR_CANCELLED, "meaningful completion outcome");
         ++count;

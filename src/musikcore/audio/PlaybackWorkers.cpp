@@ -6,11 +6,8 @@
 
 namespace musik { namespace core { namespace audio {
 
-    Player::Shared PlaybackWorkers::Start(const std::string& url, std::shared_ptr<Output> output,
-        Player::Drain drain, Player::Gain gain)
-    {
-        musik::contract::Assert(output != nullptr, "a playback worker requires an output");
-        auto player = Player::Shared(new Player(url, std::move(output), drain, this->listener, gain));
+    Player::Shared PlaybackWorkers::Start(std::unique_ptr<Player> track) {
+        Player::Shared player(std::move(track));
         std::lock_guard lock(this->mutex);
         if (this->closed) {
             return {};

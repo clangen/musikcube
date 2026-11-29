@@ -41,7 +41,7 @@ namespace musik { namespace core { namespace audio {
         const std::thread::id owner;
         std::shared_ptr<audio::Output> output;
         audio::Player::Shared track;
-        audio::PlaybackWorkers workers { *this };
+        audio::PlaybackWorkers workers;
         mc_player_state state = MC_PLAYER_STOPPED;
         std::atomic<bool> active { true };
         mutable std::mutex mutex;

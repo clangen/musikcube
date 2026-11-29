@@ -86,10 +86,8 @@ void GaplessTransport::PrepareNextTrack(const std::string& uri, Gain gain) {
 
     if (uri.size()) {
         musik::contract::Assert(!this->destroyed.load(), "preparing a destroyed transport");
-        this->nextPlayer = this->playbackWorkers.Start(
-            uri,
-            this->output, Player::Drain::No,
-            gain);
+        this->nextPlayer = this->playbackWorkers.Start(std::make_unique<Player>(
+            uri, this->output, Player::Drain::No, static_cast<Player::EventListener&>(*this), gain));
         if (this->nextCanStart) {
             this->StartWithPlayer(this->nextPlayer);
         }
@@ -102,11 +100,8 @@ void GaplessTransport::Start(const std::string& uri, Gain gain, StartMode mode) 
     musik::contract::Assert(!this->destroyed.load(), "starting a destroyed transport");
     musik::debug::info(TAG, "starting track at " + uri);
     this->RetireForReplacement();
-    auto newPlayer = this->playbackWorkers.Start(
-        uri,
-        this->output,
-        Player::Drain::No,
-        gain);
+    auto newPlayer = this->playbackWorkers.Start(std::make_unique<Player>(
+            uri, this->output, Player::Drain::No, static_cast<Player::EventListener&>(*this), gain));
     this->StartWithPlayer(newPlayer, mode);
 }
 

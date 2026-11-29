@@ -119,10 +119,6 @@ void MasterTransport::Stop() {
     this->transport->Stop();
 }
 
-void MasterTransport::FadeForShutdown() {
-    this->transport->FadeForShutdown();
-}
-
 void MasterTransport::Destroy() {
     this->transport->Destroy();
 }

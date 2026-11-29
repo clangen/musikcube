@@ -245,7 +245,22 @@ void PlaybackService::Shutdown() {
     this->messageQueue.Unregister(this);
     saveSettings(*this, *this->playbackPrefs);
     this->lastFm.Stop();
-    this->transport->FadeForShutdown();
+    /* the session already has the listener's volume and resume position.
+    lower the live output before closing it, including audio already queued. */
+    using namespace std::chrono_literals;
+    const double volume = this->transport->Volume();
+    if (volume > 0 && !this->transport->IsMuted() && this->GetPlaybackState() == PlaybackState::Playing) {
+        constexpr auto duration = 750ms;
+        const auto end = std::chrono::steady_clock::now() + duration;
+        auto now = std::chrono::steady_clock::now();
+        while (now < end && this->GetPlaybackState() == PlaybackState::Playing) {
+            std::this_thread::sleep_until(std::min(end, now + 10ms));
+            now = std::chrono::steady_clock::now();
+            const auto remaining = std::max(0.0, std::chrono::duration<double>(end - now).count() /
+                std::chrono::duration<double>(duration).count());
+            this->transport->SetVolume(volume * remaining * remaining);
+        }
+    }
     this->transport->Destroy();
 }
 

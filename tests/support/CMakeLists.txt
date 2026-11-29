@@ -337,8 +337,8 @@ if(BUILD_TESTING)
         endforeach()
       endif()
       foreach(mode IN ITEMS
-          replace_playing_gapless replace_paused_gapless gapless crossfade shutdown_fade teardown seek seek_eof seek_tail completion replace_next
-          paused_crossfade paused_runtime paused_short_runtime retired_crossfade failed_next_crossfade
+          replace_playing_gapless replace_paused_gapless gapless crossfade crossfade_format_change teardown seek seek_eof seek_tail completion replace_next
+          paused_crossfade paused_runtime paused_short_runtime retired_crossfade failed_next_crossfade slow_skip late_outgoing failed_outgoing replaced_write outgoing_seek shutdown_gapless shutdown_crossfade
           replace_paused_crossfade replace_stopped_crossfade replace_failed_crossfade seek_paused_crossfade
           cancel_open output_queue_failure output_callback_failure
           gapless_control_failure crossfade_control_failure uri_control_failure blocked_control)
@@ -351,7 +351,7 @@ if(BUILD_TESTING)
           LABELS "integration;musikcore;transport;playback" TIMEOUT 35)
       endforeach()
       add_dependencies(musikcore_playback_pcm_test musikcore_byte_decoder)
-      foreach(mode IN ITEMS decoder_contract decoder_drain)
+      foreach(mode IN ITEMS decoder_contract decoder_drain stalled_stop stalled_failure)
         add_test(NAME musikcore.integration.transport.${mode}_pcm COMMAND "${MUSIKCORE_TEST_NODE}"
           "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js" "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
           "$<TARGET_FILE:musikcore_playback_pcm_test>" --stage --plugin "$<TARGET_FILE:musikcore_byte_decoder>"
@@ -1014,12 +1014,6 @@ endif()
 
 # native hardware coverage also drives the public URI player through the
 # existing decoder. the isolated runner protects user catalogs/settings.
-# the older audible output need not be the first constructed output.
-if(TEST musikcore.integration.transport.paused_crossfade_pcm)
-  set_tests_properties(musikcore.integration.transport.paused_crossfade_pcm PROPERTIES
-    ENVIRONMENT "MUSIKCORE_TEST_NEWEST_CHANNEL_FIRST=1")
-endif()
-
 if(APPLE AND TARGET coreaudioout AND TARGET ffmpegdecoder)
   add_executable(musikcore_coreaudio_output_test ../integration/plugins/coreaudio-output.cpp host-wakeup.cpp)
   target_include_directories(musikcore_coreaudio_output_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")

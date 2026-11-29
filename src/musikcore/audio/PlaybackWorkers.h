@@ -17,12 +17,11 @@ namespace musik { namespace core { namespace audio {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(PlaybackWorkers);
 
-        explicit PlaybackWorkers(Player::EventListener& listener) : listener(listener) {}
+        PlaybackWorkers() = default;
 
         ~PlaybackWorkers() { this->Close(); }
 
-        Player::Shared Start(const std::string& url, std::shared_ptr<Output> output,
-            Player::Drain drain, Player::Gain gain);
+        Player::Shared Start(std::unique_ptr<Player> player);
 
         /* call outside the listener's selection lock so the workers' last
         callbacks can finish. once closed, Start cannot launch another track. */
@@ -37,7 +36,6 @@ namespace musik { namespace core { namespace audio {
             std::jthread thread;
         };
 
-        Player::EventListener& listener;
         std::mutex mutex;
         std::list<Worker> workers;
         bool closed = false;

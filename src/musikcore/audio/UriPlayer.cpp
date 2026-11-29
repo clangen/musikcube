@@ -143,7 +143,8 @@ namespace musik { namespace core { namespace audio {
         this->StopTrack();
         if (this->output->Resume() == MC_OK) {
             /* publish the selection before a fast open can report failure. */
-            this->track = this->workers.Start(uri, this->output, audio::Player::Drain::No, {});
+            this->track = this->workers.Start(std::make_unique<audio::Player>(
+                uri, this->output, audio::Player::Drain::No, static_cast<audio::Player::EventListener&>(*this), audio::Player::Gain {}));
             this->state = MC_PLAYER_BUFFERING;
             this->track->Play();
         }

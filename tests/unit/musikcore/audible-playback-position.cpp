@@ -6,6 +6,7 @@
 #include <limits>
 
 using musik::core::audio::AudiblePlaybackPosition;
+using musik::core::audio::TrackPlaybackPosition;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -42,49 +43,49 @@ namespace {
 
     void checkKnownTiming() {
         AudiblePlaybackPosition progress;
-        AudiblePlaybackPosition::TrackPosition track;
+        TrackPlaybackPosition track;
         CHECK(!progress.UpdateAudibleFrame(MC_OK, played(12000)));
-        CHECK(!progress.GetTrackSeconds(track, 12000));
-        const auto accepted = progress.RecordQueuedBuffer(track, audio(48000), 50.0);
+        CHECK(!track.GetSeconds(progress, 12000));
+        const auto accepted = track.RecordQueuedBuffer(progress, audio(48000), 50.0);
         auto timing = played(24000);
         timing.valid_flags |= MC_OUTPUT_TIMING_QUEUED | MC_OUTPUT_TIMING_DEVICE_LATENCY;
         timing.queued_seconds = 0.5;
         timing.device_latency_seconds = 0.1;
         const auto cursor = progress.UpdateAudibleFrame(MC_OK, timing);
         CHECK(cursor == 19200);
-        CHECK(near(progress.GetTrackSeconds(track, cursor), 50.4));
-        CHECK(near(progress.GetTrackSeconds(track, cursor), 50.4));
+        CHECK(near(track.GetSeconds(progress, cursor), 50.4));
+        CHECK(near(track.GetSeconds(progress, cursor), 50.4));
 
         /* returning storage does not supersede a measured audible cursor. */
         progress.RecordReturnedBuffer(accepted);
         CHECK(progress.UpdateAudibleFrame(MC_OK, timing) == 19200);
         CHECK(!progress.UpdateAudibleFrame(MC_ERROR_BUSY, timing));
-        CHECK(near(progress.GetTrackSeconds(track, std::nullopt), 50.4));
+        CHECK(near(track.GetSeconds(progress, std::nullopt), 50.4));
     }
 
     void checkFallbacks() {
         {
             AudiblePlaybackPosition progress;
-            AudiblePlaybackPosition::TrackPosition track;
-            const auto first = progress.RecordQueuedBuffer(track, audio(12000), 0.0);
-            progress.RecordQueuedBuffer(track, audio(12000), 0.25);
+            TrackPlaybackPosition track;
+            const auto first = track.RecordQueuedBuffer(progress, audio(12000), 0.0);
+            track.RecordQueuedBuffer(progress, audio(12000), 0.25);
             progress.RecordReturnedBuffer(first);
             auto unknown = mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
             unknown.queued_seconds = std::numeric_limits<double>::quiet_NaN();
             unknown.device_latency_seconds = std::numeric_limits<double>::quiet_NaN();
             CHECK(progress.UpdateAudibleFrame(MC_OK, unknown) == 12000);
-            CHECK(near(progress.GetTrackSeconds(track, progress.UpdateAudibleFrame(MC_ERROR_IO, played(24000))), 0.25));
+            CHECK(near(track.GetSeconds(progress, progress.UpdateAudibleFrame(MC_ERROR_IO, played(24000))), 0.25));
         }
         {
             AudiblePlaybackPosition progress;
-            AudiblePlaybackPosition::TrackPosition track;
-            progress.RecordQueuedBuffer(track, audio(48000), 0.0);
+            TrackPlaybackPosition track;
+            track.RecordQueuedBuffer(progress, audio(48000), 0.0);
             auto queued = mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
             queued.valid_flags = MC_OUTPUT_TIMING_QUEUED | MC_OUTPUT_TIMING_DEVICE_LATENCY;
             queued.queued_seconds = 0.25;
             queued.device_latency_seconds = 0.125;
             CHECK(progress.UpdateAudibleFrame(MC_OK, queued) == 30000);
-            CHECK(near(progress.GetTrackSeconds(track, progress.UpdateAudibleFrame(MC_OK, queued)), 0.625));
+            CHECK(near(track.GetSeconds(progress, progress.UpdateAudibleFrame(MC_OK, queued)), 0.625));
             queued.queued_seconds = 0.5;
             CHECK(progress.UpdateAudibleFrame(MC_OK, queued) == 30000);
         }
@@ -92,9 +93,9 @@ namespace {
 
     void checkNativeRestartAndSeek() {
         AudiblePlaybackPosition progress;
-        AudiblePlaybackPosition::TrackPosition track;
-        const auto first = progress.RecordQueuedBuffer(track, audio(12000), 0.0);
-        const auto last = progress.RecordQueuedBuffer(track, audio(36000), 0.25);
+        TrackPlaybackPosition track;
+        const auto first = track.RecordQueuedBuffer(progress, audio(12000), 0.0);
+        const auto last = track.RecordQueuedBuffer(progress, audio(36000), 0.25);
         progress.RecordReturnedBuffer(first);
         CHECK(progress.UpdateAudibleFrame(MC_OK, played(12000, 7)) == 12000);
         CHECK(progress.UpdateAudibleFrame(MC_OK, played(0, 8)) == 12000);
@@ -103,36 +104,36 @@ namespace {
         queued.valid_flags |= MC_OUTPUT_TIMING_QUEUED;
         queued.queued_seconds = 0.25;
         CHECK(progress.UpdateAudibleFrame(MC_OK, queued) == 36000);
-        CHECK(near(progress.GetTrackSeconds(track, 36000), 0.75));
+        CHECK(near(track.GetSeconds(progress, 36000), 0.75));
 
         progress.Reset();
-        CHECK(!progress.GetTrackSeconds(track, 36000));
+        CHECK(!track.GetSeconds(progress, 36000));
         CHECK(!progress.UpdateAudibleFrame(MC_OK, played(36000, 8)));
-        const auto fresh = progress.RecordQueuedBuffer(track, audio(44100, 44100), 3.0);
+        const auto fresh = track.RecordQueuedBuffer(progress, audio(44100, 44100), 3.0);
         CHECK(fresh.FirstFrame() == 0);
         CHECK(progress.UpdateAudibleFrame(MC_OK, played(22050, 9)) == 22050);
-        CHECK(near(progress.GetTrackSeconds(track, 22050), 3.5));
+        CHECK(near(track.GetSeconds(progress, 22050), 3.5));
         progress.RecordReturnedBuffer(last);
         CHECK(progress.UpdateAudibleFrame(MC_OK, mc_output_timing MC_OUTPUT_TIMING_DEFAULT) == 22050);
     }
 
     void checkGaplessTrackPositions() {
         AudiblePlaybackPosition progress;
-        AudiblePlaybackPosition::TrackPosition outgoing;
-        AudiblePlaybackPosition::TrackPosition incoming;
-        const auto first = progress.RecordQueuedBuffer(outgoing, audio(48000), 10.0);
-        const auto second = progress.RecordQueuedBuffer(incoming, audio(48000), 0.0);
+        TrackPlaybackPosition outgoing;
+        TrackPlaybackPosition incoming;
+        const auto first = outgoing.RecordQueuedBuffer(progress, audio(48000), 10.0);
+        const auto second = incoming.RecordQueuedBuffer(progress, audio(48000), 0.0);
         CHECK(first.FirstFrame() == 0 && second.FirstFrame() == 48000);
         auto cursor = progress.UpdateAudibleFrame(MC_OK, played(24000));
-        CHECK(near(progress.GetTrackSeconds(outgoing, cursor), 10.5));
-        CHECK(near(progress.GetTrackSeconds(incoming, cursor), 0.0));
+        CHECK(near(outgoing.GetSeconds(progress, cursor), 10.5));
+        CHECK(near(incoming.GetSeconds(progress, cursor), 0.0));
         cursor = progress.UpdateAudibleFrame(MC_OK, played(72000));
-        CHECK(near(progress.GetTrackSeconds(outgoing, cursor), 11.0));
-        CHECK(near(progress.GetTrackSeconds(incoming, cursor), 0.5));
+        CHECK(near(outgoing.GetSeconds(progress, cursor), 11.0));
+        CHECK(near(incoming.GetSeconds(progress, cursor), 0.5));
         cursor = progress.UpdateAudibleFrame(MC_OK, played(200000));
         CHECK(cursor == 96000);
-        CHECK(near(progress.GetTrackSeconds(outgoing, cursor), 11.0));
-        CHECK(near(progress.GetTrackSeconds(incoming, cursor), 1.0));
+        CHECK(near(outgoing.GetSeconds(progress, cursor), 11.0));
+        CHECK(near(incoming.GetSeconds(progress, cursor), 1.0));
     }
 }
 

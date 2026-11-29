@@ -61,7 +61,6 @@ namespace {
         bool stopped { true };
         size_t callbacksInFlight {};
         size_t admitted {};
-        uint64_t startOrder {};
     };
 
     class Capture {
@@ -107,13 +106,7 @@ namespace {
         void SetControlFailure(ControlFailure failure) {
             std::lock_guard lock(this->mutex);
             this->controlFailure = failure;
-            if (failure == ControlFailure::PauseOutgoing && environmentFlag("MUSIKCORE_TEST_NEWEST_CHANNEL_FIRST")) {
-                /* prefetch may construct the incoming output first. force that
-                order so failure injection cannot rely on vector position. */
-                std::ranges::sort(this->channels, [](const Channel* left, const Channel* right) {
-                    return left->startOrder > right->startOrder;
-                });
-            }
+
         }
 
         bool Wait(CaptureEvent event, unsigned timeoutMs) {
@@ -123,6 +116,7 @@ namespace {
             }
             return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
                 switch (event) {
+                    case CaptureEvent::Preparing: return this->preparing;
                     case CaptureEvent::Draining: return this->draining;
                     case CaptureEvent::HeldCompletion: return this->heldCompletion;
                     case CaptureEvent::Stop: return this->interrupted;
@@ -140,10 +134,7 @@ namespace {
                         }) == 1 && std::ranges::none_of(this->channels, [](const Channel* channel) {
                             return channel->playing && !channel->stopped;
                         });
-                    case CaptureEvent::BothOutputsPlaying:
-                        return std::ranges::count_if(this->channels, [](const Channel* channel) {
-                            return channel->playing && !channel->stopped;
-                        }) == 2;
+
                 }
                 return false;
             });
@@ -187,6 +178,12 @@ namespace {
                 [&] { return this->frameCount >= frames; });
         }
 
+        bool WaitAudibleFrames(std::size_t frames, unsigned timeoutMs) {
+            std::unique_lock lock(this->mutex);
+            return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                [&] { return this->audibleFrames >= frames; });
+        }
+
         void MarkStopped(bool started) {
             this->interrupted |= started;
             this->framesAtStop = this->frameCount;
@@ -197,6 +194,9 @@ namespace {
             {
                 std::lock_guard lock(this->mutex);
                 outcome = pending.owner->stopped ? MC_ERROR_CANCELLED : MC_OK;
+                if (outcome == MC_OK && this->failOnStall && this->sourceOpening) {
+                    outcome = MC_ERROR_IO;
+                }
             }
             if (outcome == MC_OK && environmentFlag("MUSIKCORE_TEST_OUTPUT_COMPLETION_ERROR")) {
                 outcome = MC_ERROR_IO;
@@ -221,7 +221,10 @@ namespace {
         std::vector<Channel*> channels;
         bool interrupted {};
         std::size_t submitted {};
+        bool failOnStall {};
         bool secondPrepared {};
+        bool holdPrepare {};
+        bool preparing {};
         bool draining {};
         bool gateRetiredQueue {};
         bool heldRetiredQueue {};
@@ -275,7 +278,6 @@ namespace {
                         continue;
                     }
                     channel->started = true;
-                    channel->startOrder = ++this->startedOutputs;
                 }
 
                 active = true;
@@ -337,7 +339,6 @@ namespace {
         std::size_t frameCount {};
         std::size_t audibleFrames {};
         std::size_t returned {};
-        uint64_t startedOutputs {};
         bool storeFrames { true };
         bool watchOverlap {};
         bool overlap {};
@@ -356,11 +357,21 @@ namespace {
 
     /* the URI chooses the cancellation boundary. one test holds open, while
     another lets the byte decoder open successfully and holds its first read. */
+    struct GatedSource {
+        bool playing = false;
+        size_t frames = 0;
+    };
+
     const mc_stream_vtable gatedMethods {
         .struct_size = sizeof(mc_stream_vtable),
-        .destroy = [](void*) { capture().ReleaseSource(); },
-        .open = [](void*, mc_string_view uri, mc_stream_open_flags, mc_error**) -> mc_result {
-            if (std::string_view(uri.data, uri.length) == stalledDecoderInput) {
+        .destroy = [](void* instance) { delete static_cast<GatedSource*>(instance); capture().ReleaseSource(); },
+        .open = [](void* instance, mc_string_view uri, mc_stream_open_flags, mc_error**) -> mc_result {
+            const std::string_view path(uri.data, uri.length);
+            auto& source = *static_cast<GatedSource*>(instance);
+            source.playing = path == stalledDuringPlayback || path == failedDuringPlayback;
+            if (source.playing || path == stalledDecoderInput) {
+                std::lock_guard lock(capture().mutex);
+                capture().failOnStall = path == failedDuringPlayback;
                 return MC_OK;
             }
             capture().GateSourceOpen();
@@ -368,15 +379,27 @@ namespace {
         },
         .close = [](void*) -> mc_result { return MC_OK; },
         .interrupt = [](void*) { capture().InterruptSource(); },
-        .get_info = [](void*, mc_stream_info* info) -> mc_result {
+        .get_info = [](void* instance, mc_stream_info* info) -> mc_result {
             *info = MC_STREAM_INFO_DEFAULT;
             info->flags = MC_STREAM_READABLE | MC_STREAM_LENGTH_KNOWN;
-            info->length_bytes = 4;
+            const bool playing = static_cast<GatedSource*>(instance)->playing;
+            if (playing) {
+                info->flags |= MC_STREAM_CAN_PREFETCH;
+            }
+            info->length_bytes = playing ? 20 * sampleRate : 4;
             info->uri = { stalledDecoderInput, sizeof(stalledDecoderInput) - 1 };
             info->extension = { "bytes", 5 };
             return MC_OK;
         },
-        .read = [](void*, void*, size_t, size_t* count, mc_read_state*, mc_error**) -> mc_result {
+        .read = [](void* instance, void* data, size_t size, size_t* count, mc_read_state* state, mc_error**) -> mc_result {
+            auto& source = *static_cast<GatedSource*>(instance);
+            if (source.playing && source.frames < 2 * sampleRate) {
+                std::fill_n(static_cast<unsigned char*>(data), size, 64);
+                source.frames += size;
+                *count = size;
+                *state = MC_READ_MORE;
+                return MC_OK;
+            }
             *count = 0;
             capture().GateSourceOpen();
             return MC_ERROR_CANCELLED;
@@ -392,11 +415,12 @@ namespace {
         .instance_api = &gatedMethods,
         .can_handle = [](void*, const mc_media_hint* hint, uint32_t* supported) -> mc_result {
             const std::string_view uri(hint->uri.data, hint->uri.length);
-            *supported = uri == stalledSource || uri == stalledDecoderInput;
+            *supported = uri == stalledSource || uri == stalledDecoderInput ||
+                uri == stalledDuringPlayback || uri == failedDuringPlayback;
             return MC_OK;
         },
         .create = [](void*, const mc_plugin_services*, void** instance, mc_error**) -> mc_result {
-            *instance = &capture();
+            *instance = new GatedSource();
             return environmentFlag("MUSIKCORE_TEST_EXPECT_ABORT") ? MC_ERROR_IO : MC_OK;
         },
     };
@@ -422,7 +446,12 @@ namespace {
             this->SetVolume(options.initial_volume);
             const auto result = this->Resume();
             auto& sink = capture();
-            std::lock_guard lock(sink.mutex);
+            std::unique_lock lock(sink.mutex);
+            if (sink.holdPrepare) {
+                sink.preparing = true;
+                sink.changed.notify_all();
+                sink.changed.wait(lock, [&] { return !sink.holdPrepare; });
+            }
             if (sink.channels.size() > 1 && sink.channels.front() != &this->channel) {
                 sink.secondPrepared = true;
                 sink.changed.notify_all();
@@ -433,19 +462,7 @@ namespace {
         mc_result Pause() {
             auto& sink = capture();
             std::lock_guard lock(sink.mutex);
-            Channel* outgoing = nullptr;
-            for (auto* candidate : sink.channels) {
-                if (candidate->started && !candidate->stopped &&
-                    (!outgoing || candidate->startOrder < outgoing->startOrder))
-                {
-                    outgoing = candidate;
-                }
-            }
-            /* decoder prefetch can create the selected output first. the
-            outgoing tail is the older audible output, regardless of that order. */
-            if (sink.controlFailure == ControlFailure::Pause ||
-                (sink.controlFailure == ControlFailure::PauseOutgoing && outgoing == &this->channel))
-            {
+            if (sink.controlFailure == ControlFailure::Pause) {
                 return MC_ERROR_IO;
             }
             this->channel.playing = false;
@@ -511,8 +528,7 @@ namespace {
             auto& sink = capture();
             std::unique_lock lock(sink.mutex);
             if (sink.gateRetiredQueue && sink.channels.front() == &this->channel) {
-                /* the old output is no longer active, but its producer still
-                owns Output's ordinary-call lock until Stop interrupts it. */
+                /* hold the shared device write until shutdown interrupts it. */
                 sink.heldRetiredQueue = true;
                 sink.changed.notify_all();
                 sink.changed.wait(lock, [&] { return this->channel.stopped; });
@@ -605,6 +621,13 @@ extern "C" MC_PLUGIN_API std::size_t ReadPcmCapture(CapturedFrame* destination, 
     return capture().Read(destination, capacity);
 }
 
+extern "C" MC_PLUGIN_API void HoldPcmPrepare(bool hold) {
+    auto& sink = capture();
+    std::lock_guard lock(sink.mutex);
+    sink.holdPrepare = hold;
+    sink.changed.notify_all();
+}
+
 extern "C" MC_PLUGIN_API void HoldPcmCompletion(bool hold) {
     capture().HoldCompletion(hold);
 }
@@ -619,6 +642,10 @@ extern "C" MC_PLUGIN_API std::size_t OutstandingPcmCapture() {
 
 extern "C" MC_PLUGIN_API bool WaitPcmCaptureFrames(std::size_t frames, unsigned timeoutMs) {
     return capture().WaitFrames(frames, timeoutMs);
+}
+
+extern "C" MC_PLUGIN_API bool WaitAudiblePcmFrames(std::size_t frames, unsigned timeoutMs) {
+    return capture().WaitAudibleFrames(frames, timeoutMs);
 }
 
 extern "C" MC_PLUGIN_API void StorePcmCapture(bool enabled) {

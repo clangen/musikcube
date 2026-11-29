@@ -18,8 +18,8 @@ and finding every output that could keep a worker blocked.
 
 Each transport or standalone URI player owns and joins its own track jobs.
 A job reports to the playback session that launched it. The receiver checks the
-sending track's identity before changing its selection. A crossfade holds a reference for as long
-as it needs to adjust the track's gain. The worker owns the decoder and buffer
+sending track's identity before changing its selection. A crossfade retains the
+outgoing player while its worker supplies the tail. The worker owns the decoder and buffer
 pool. Controls can interrupt a source and read published track information
 while that worker is blocked.
 
@@ -72,10 +72,20 @@ exchange for bounded work and timely pictures.
 ## Consequences
 
 The ownership decision allows either a retained-buffer output or a write that
-consumes PCM during the call. It also allows separate device outputs or a
-software mixer. Introducing a mixer would require an explicit format conversion,
-channel mapping, fade lookahead and playback timing policy. Those choices can
-be evaluated independently.
+consumes PCM during the call. Crossfade uses one device output. Each input
+accepts one copied PCM block at a time, so the decoder can immediately reuse
+its storage. The mixer exchanges the active input's block with an empty block
+from its four-buffer output pool. A device completion releases that block
+directly to the pool. During an overlap the mixer adds the outgoing samples
+before submitting the block. Equal-power gains follow rendered media time;
+the output clock reports audible track position. If outgoing audio is late,
+the mixer can wait while the device has buffered audio to spare. Once the
+current block is due, it plays with the outgoing samples available. The outgoing
+input can contribute again on the next block. A decoder failure retires that
+input. The transport stops the device if its selected player fails.
+
+An automatic format change finishes the outgoing track before
+reconfiguring the output.
 
 The [media and playback design](../design/musikcore-c-abi-design.md) owns the
 operation contracts and implementation details.
