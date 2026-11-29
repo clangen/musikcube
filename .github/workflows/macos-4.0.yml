@@ -12,6 +12,8 @@ jobs:
     runs-on: macos-15
     environment: macos-release
     timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
     steps:
       - name: Check out musikcube
