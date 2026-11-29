@@ -48,14 +48,26 @@ jobs:
       - name: Build and package musikcube
         run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER"
 
-      - name: Upload Linux packages
+      - name: Upload Linux tarball
         uses: actions/upload-artifact@v7
         with:
-          name: musikcube-linux-${{ matrix.target }}
-          path: |
-            dist/*/*.tar.bz2
-            dist/*/*.deb
-            dist/*/*.rpm
-          compression-level: 0
+          path: dist/*/*.tar.bz2
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload DEB package
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*/*.deb
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload RPM package
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*/*.rpm
+          archive: false
           if-no-files-found: error
           retention-days: 7
