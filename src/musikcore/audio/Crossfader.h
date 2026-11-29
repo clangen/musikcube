@@ -65,6 +65,7 @@ namespace musik { namespace core { namespace audio {
         /* a paused tail cannot finish its fade. stop remaining outputs and
         join the fade worker before releasing the transport. */
         void Shutdown();
+        void WaitForFades();
 
     private:
         using Clock = std::chrono::steady_clock;

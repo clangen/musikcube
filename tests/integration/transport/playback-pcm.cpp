@@ -1204,7 +1204,7 @@ int main(int argc, char** argv) {
     }
 
     const std::string_view mode(argv[1]);
-    const bool crossfade = mode == "crossfade";
+    const bool crossfade = mode == "crossfade" || mode == "shutdown_fade";
     const bool stress = mode == "teardown" || mode == "seek" || mode == "completion" ||
         mode == "replace_next";
     const bool benchmark = mode == "benchmark";
@@ -1331,6 +1331,31 @@ int main(int argc, char** argv) {
             action = PausedReplacement::FailedOpen;
         }
         return frames && replacePausedCrossfade(first, second, action, read, frames) ? 0 : 1;
+    }
+    if (mode == "shutdown_fade") {
+        const auto waitFrames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
+        CrossfadeTransport transport;
+        transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
+        if (!waitFrames || !waitFrames(2 * sampleRate, 4000)) {
+            return 1;
+        }
+        const auto start = read(nullptr, 0);
+        transport.FadeForShutdown();
+        transport.Destroy();
+
+        std::vector<CapturedFrame> frames(read(nullptr, 0));
+        read(frames.data(), frames.size());
+        if (frames.size() < start + sampleRate) {
+            std::fputs("Playback ended before the shutdown fade completed\n", stderr);
+            return 1;
+        }
+        const auto strong = std::abs(frames[start + sampleRate / 8].left);
+        const auto fading = std::abs(frames[start + sampleRate].left);
+        if (strong < 0.35f || fading >= strong * 0.6f || fading < 0.02f) {
+            std::fputs("Shutdown did not fade the captured PCM toward silence\n", stderr);
+            return 1;
+        }
+        return 0;
     }
     if (pausedSeek) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");

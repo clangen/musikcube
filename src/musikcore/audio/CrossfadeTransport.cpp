@@ -61,6 +61,19 @@ CrossfadeTransport::~CrossfadeTransport() {
     this->Destroy();
 }
 
+void CrossfadeTransport::FadeForShutdown() {
+    {
+        Lock lock(this->stateMutex);
+        if (this->playbackState != PlaybackState::Playing || this->destroyed.load()) {
+            return;
+        }
+        /* fading to silence does not need the mix point used between tracks. */
+        this->active.canFade = true;
+        this->Stop();
+    }
+    this->crossfader.WaitForFades();
+}
+
 void CrossfadeTransport::Destroy() {
     if (this->destroyed.exchange(true)) {
         return;

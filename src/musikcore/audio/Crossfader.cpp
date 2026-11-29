@@ -58,6 +58,13 @@ Crossfader::~Crossfader() {
     this->Shutdown();
 }
 
+void Crossfader::WaitForFades() {
+    std::unique_lock lock(this->mutex);
+    this->changed.wait(lock, [this] {
+        return this->fades.empty() || this->paused || this->quit;
+    });
+}
+
 void Crossfader::Shutdown() {
     if (!this->thread.joinable()) {
         return;
@@ -67,7 +74,7 @@ void Crossfader::Shutdown() {
         this->quit = true;
         this->StopFades();
     }
-    this->changed.notify_one();
+    this->changed.notify_all();
     this->thread.join();
 }
 
@@ -99,7 +106,7 @@ void Crossfader::Fade(Player::Shared player, std::shared_ptr<Output> output, Dir
         .elapsed = Duration::zero(),
         .started = Clock::now(),
     });
-    this->changed.notify_one();
+    this->changed.notify_all();
 }
 
 void Crossfader::Cancel(Player* player, Direction direction) {
@@ -107,7 +114,7 @@ void Crossfader::Cancel(Player* player, Direction direction) {
     this->fades.remove_if([&](const auto& fade) {
         return fade.player.get() == player && fade.direction == direction;
     });
-    this->changed.notify_one();
+    this->changed.notify_all();
 }
 
 bool Crossfader::Contains(Player* player) const {
@@ -131,7 +138,7 @@ bool Crossfader::StopPausedFades() {
     }
     this->StopFades();
     this->paused = false;
-    this->changed.notify_one();
+    this->changed.notify_all();
     return true;
 }
 
@@ -173,7 +180,7 @@ mc_result Crossfader::SetPaused(bool pause, Output& activeOutput) {
         ++fade;
     }
     this->paused = pause;
-    this->changed.notify_one();
+    this->changed.notify_all();
     return MC_OK;
 }
 
@@ -231,6 +238,7 @@ void Crossfader::ThreadLoop() {
             }
         }
         if (this->fades.empty()) {
+            this->changed.notify_all();
             /* transport callbacks may start another fade. */
             lock.unlock();
             this->onEmptied();

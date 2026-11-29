@@ -245,6 +245,7 @@ void PlaybackService::Shutdown() {
     this->messageQueue.Unregister(this);
     saveSettings(*this, *this->playbackPrefs);
     this->lastFm.Stop();
+    this->transport->FadeForShutdown();
     this->transport->Destroy();
 }
 
