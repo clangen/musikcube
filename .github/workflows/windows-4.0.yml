@@ -1,0 +1,12 @@
+﻿name: Windows 4.0 build
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  instructions:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Select clangen/4.0.0 when dispatching this workflow to run the Windows build.'
