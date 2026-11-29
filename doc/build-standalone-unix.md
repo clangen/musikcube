@@ -26,7 +26,9 @@ Regular build instructions can be found on the [Github project page, here](https
 
 ## Build host
 
-Native Linux x86-64 builds can run on a current Linux host. Install Node.js, CMake, Make, Perl, Git, wget, pkg-config, tar with gzip, bzip2 and xz support, binutils, patchelf, and RPM packaging tools.
+Native Linux x86-64 builds can run on a current Linux host. Install Node.js, CMake, Make, Perl, Git, wget, pkg-config, tar with gzip, bzip2 and xz support, binutils, patchelf, and RPM packaging tools. The Wayland scanner also needs the host C compiler and Expat development files (`libexpat1-dev` on Debian and Ubuntu). The scanner runs during the SDL build and links to the host's Expat.
+
+On an Ubuntu CI worker with Node.js installed, run `node script/prepare-ubuntu-ci.js` from the checkout as root or with passwordless sudo. If the worker image lacks Node.js, install it first with `sudo apt-get update && sudo apt-get install -y nodejs` (omit `sudo` when running as root). The setup script installs the host tools for the Zig vendor build and DEB/RPM packaging.
 
 ### Debian Buster setup for the legacy toolchain
 

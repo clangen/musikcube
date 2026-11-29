@@ -176,13 +176,14 @@ const vendorConfigurations = new Map([
   ['x86', configureX86],
 ]);
 
-async function configuration(out, compiler, sysroot) {
+async function configuration(out, compiler, sysroot, pkgConfig) {
   /* Vendor release flags also keep Zig from enabling UBSan at -O0. */
   const config = buildConfiguration(compiler, buildDirectory, {
     CFLAGS: '-fPIC -O2',
     CXXFLAGS: '-fPIC -O2 -std=c++17',
   });
   const { arch, env } = config;
+  env.PKG_CONFIG = pkgConfig;
   Object.assign(config, {
     prerequisites: [],
     auditDirectories: [],
@@ -306,6 +307,74 @@ function cleanLibraries(lib) {
   }
 }
 
+function configureProjectm(config) {
+  const { staticSysroot } = config;
+  if (config.rpi) {
+    return {
+      ...config,
+      cmake: [...config.cmake, '--toolchain', join(__dirname, '../.cmake/RaspberryPiToolchain.cmake'),
+        '-DMUSIKCUBE_XTOOLS_FILE=' + config.toolchain.cmake,
+        '-DMUSIKCUBE_DEPENDENCY_ROOT=' + staticSysroot,
+        '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,' +
+          join(staticSysroot, 'usr/lib/arm-linux-gnueabihf')],
+    };
+  }
+  if (config.compiler !== 'zig') {
+    return config;
+  }
+
+  const usr = join(staticSysroot, 'usr');
+  const lib = join(usr, 'lib');
+  const multiarchLib = join(lib, 'x86_64-linux-gnu');
+  return {
+    ...config,
+    env: {
+      ...config.env,
+      PKG_CONFIG_PATH: '',
+      PKG_CONFIG_LIBDIR: [join(multiarchLib, 'pkgconfig'), join(lib, 'pkgconfig'),
+        join(usr, 'share/pkgconfig')].join(':'),
+      PKG_CONFIG_SYSROOT_DIR: staticSysroot,
+    },
+    cmake: [...config.cmake,
+      '-DCMAKE_FIND_ROOT_PATH=' + staticSysroot,
+      '-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER',
+      '-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY',
+      '-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY',
+      '-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY',
+      '-DCMAKE_LIBRARY_PATH=' + [multiarchLib, lib].join(';'),
+      '-DCMAKE_INCLUDE_PATH=' + [join(usr, 'include/x86_64-linux-gnu'), join(usr, 'include')].join(';')],
+  };
+}
+
+function doctor() {
+  const works = (program) =>
+    spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0;
+  const pkgConfig = ['pkg-config', 'pkgconf'].find(works);
+  const missing = [];
+
+  if (!pkgConfig) {
+    missing.push('FFmpeg needs pkg-config or pkgconf on PATH to find the vendored codecs.');
+  }
+  if (!works('cmake')) {
+    missing.push('The vendor build needs cmake on PATH to build CMake-based dependencies.');
+  }
+  if (!mac && !works('patchelf')) {
+    missing.push('Linux standalone packaging needs patchelf on PATH to set ELF runtime library paths.');
+  }
+  if (!mac && !works('cc')) {
+    missing.push('The Wayland scanner needs a host cc on PATH.');
+  } else if (!mac && spawnSync('cc', [
+    '-fsyntax-only', '-include', 'expat.h', '-x', 'c', '/dev/null',
+  ], { stdio: 'ignore' }).status !== 0) {
+    missing.push('The Wayland scanner needs host Expat development files (libexpat1-dev on Debian/Ubuntu).');
+  }
+  if (missing.length) {
+    throw new Error(['Vendor build prerequisite check failed.', ...missing].join('\n'));
+  }
+
+  return pkgConfig;
+}
+
 async function main() {
   const args = process.argv.slice(2).filter((arg) => arg !== '--verbose');
 
@@ -322,7 +391,6 @@ async function main() {
 
   const selectedCompiler = takeOption(args, '--compiler');
   let sysroot = takeOption(args, '--sysroot');
-
   if (args.length) throw new Error('Unknown Unix vendor build argument: ' + args[0]);
   if (!mac && process.platform !== 'linux') throw new Error('Unix vendor builds require Linux or macOS.');
 
@@ -330,6 +398,8 @@ async function main() {
   const compiler = selectedCompiler ?? await ask(`Compiler (${compilerNames.join(', ')}) [default]: `, 'default');
   if (sysroot && compiler !== 'zig') throw new Error('--sysroot requires --compiler zig.');
   if (sysroot) sysroot = resolveZigSysroot(sysroot);
+  const pkgConfig = doctor();
+
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(buildDirectory, '.vendor-build-'));
 
@@ -337,7 +407,7 @@ async function main() {
     const vendor = join(work, 'vendor');
     const out = join(vendor, 'bin');
     const lib = join(out, 'lib');
-    const config = await configuration(out, compiler, sysroot);
+    const config = await configuration(out, compiler, sysroot, pkgConfig);
     const destination = join(buildDirectory, 'vendor-' + config.variant);
 
     mkdirSync(vendor);
@@ -348,9 +418,9 @@ async function main() {
 
     config.stageSysroot();
 
-    /* Build the static prerequisites before their consumers. */
     const recipes = [ffmpeg, ...config.prerequisites, ...commonRecipes];
     const sources = fetchPackages(vendor, recipes);
+    /* Build the static prerequisites before their consumers. */
     for (const recipe of recipes) {
       if (recipe !== projectm) recipe.build({ sources, out, config, run });
     }
@@ -371,15 +441,7 @@ async function main() {
     /* These linker inputs are supplied by the host at runtime. */
     config.stagePluginDependencies?.(work);
     /* projectM needs the staged X11 and Wayland headers and pkg-config files. */
-    const projectmConfig = config.rpi ? {
-      ...config,
-      cmake: [...config.cmake, '--toolchain', join(__dirname, '../.cmake/RaspberryPiToolchain.cmake'),
-        '-DMUSIKCUBE_XTOOLS_FILE=' + config.toolchain.cmake,
-        '-DMUSIKCUBE_DEPENDENCY_ROOT=' + config.staticSysroot,
-        '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,' +
-          join(config.staticSysroot, 'usr/lib/arm-linux-gnueabihf')],
-    } : config;
-    projectm.build({ sources, out, config: projectmConfig, run });
+    projectm.build({ sources, out, config: configureProjectm(config), run });
 
     /* Keep the previous vendor build until the replacement is in place. */
     const previous = join(work, 'previous');
