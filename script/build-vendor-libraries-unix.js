@@ -90,7 +90,7 @@ function configureStaticDependencies(config, out, sysroot) {
 
   /* Build zlib against the same glibc baseline as its consumers. */
   const zlib = join(out, '..', '..', 'static-zlib');
-  const destination = join(out, '..', 'sysroot');
+  const destination = config.staticSysroot;
   Object.assign(config, {
     stageSysroot: sysroot ? () => stageZigSysroot(sysroot, destination) : () => {},
     stagePluginDependencies: sysroot ? undefined : (work) => {
@@ -104,7 +104,6 @@ function configureStaticDependencies(config, out, sysroot) {
       relocateSysrootLinks(destination);
     },
     sourceSysroot: sysroot ? undefined : destination,
-    staticSysroot: destination,
     prerequisites: [zlibRecipe, ...staticSysrootRecipes],
     auditDirectories: sysroot ? [] : [join(destination, 'usr/lib')],
     zlib,
@@ -185,7 +184,8 @@ async function configuration(out, compiler, sysroot, pkgConfig) {
   const { arch, env } = config;
   env.PKG_CONFIG = pkgConfig;
   Object.assign(config, {
-    prerequisites: [],
+    prerequisites: staticSysrootRecipes,
+    staticSysroot: join(out, '..', 'sysroot'),
     auditDirectories: [],
     stageSysroot: () => {},
     configure: [],

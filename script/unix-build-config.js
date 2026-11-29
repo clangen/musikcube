@@ -8,7 +8,7 @@ const xTools = require('./install-crosscompile-toolkits');
 
 const mac = process.platform === 'darwin';
 const compilerNames = ['default', 'zig', 'rpi-armv6', 'rpi-armv8', 'x86'];
-const zigStaticLibraries = ['libncursesw.a', 'libpanelw.a', 'libtinfo.a', 'libev.a'];
+const zigStaticLibraries = ['libncursesw.a', 'libpanelw.a', 'libev.a'];
 const raspberryPi = {
   'rpi-armv6': {
     arch: 'armv6',
@@ -162,7 +162,6 @@ async function configureRpiArchive(config, { root, vendor, run }) {
     MUSIKCUBE_RUNTIME_LIB_DIRS: join(dependencies, 'usr/lib'),
     MUSIKCUBE_REQUIRED_RUNTIME_LIBS: 'libz.so.1',
     MUSIKCUBE_OPTIONAL_RUNTIME_LIBS: '',
-    MUSIKCUBE_TERMINFO_DIR: join(dependencies, 'usr/share/terminfo'),
   });
 }
 
@@ -239,7 +238,6 @@ async function configureZigArchive(config, { root, vendor, sysroot, run }) {
       .map((directory) => join(sysroot, directory)).join(':'),
     MUSIKCUBE_REQUIRED_RUNTIME_LIBS: 'libz.so.1',
     MUSIKCUBE_OPTIONAL_RUNTIME_LIBS: '',
-    MUSIKCUBE_TERMINFO_DIR: join(vendor, 'sysroot/usr/share/terminfo'),
   });
   config.cmake.push(
     '--toolchain', join(__dirname, '..', '.cmake', 'ZigLinuxToolchain.cmake'),

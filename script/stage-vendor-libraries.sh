@@ -26,9 +26,6 @@ if [[ "$PLATFORM" == 'Darwin' ]]; then
     cp "$VENDOR_DIR"/bin/lib/libgme.0.6.4.dylib ./bin/lib
     cp "$VENDOR_DIR"/bin/lib/libtag.2.3.2.dylib ./bin/lib
 
-    mkdir -p ./bin/share/terminfo
-    cp -rfp "$(brew --prefix ncurses)"/share/terminfo/* ./bin/share/terminfo
-
 elif [[ "$PLATFORM" == 'Linux' ]]; then
     echo "[stage-vendor-libraries] staging Linux .so files..."
 
@@ -75,9 +72,8 @@ elif [[ "$PLATFORM" == 'Linux' ]]; then
     }
 
     # Stage the target runtime libraries selected by the build profile.
-    read -r -a required_libraries <<< "${MUSIKCUBE_REQUIRED_RUNTIME_LIBS-libncursesw.so.6 libpanelw.so.6}"
-    # Some distributions fold tinfo into ncurses or link libev statically.
-    read -r -a optional_libraries <<< "${MUSIKCUBE_OPTIONAL_RUNTIME_LIBS-libtinfo.so.6 libev.so.4}"
+    read -r -a required_libraries <<< "${MUSIKCUBE_REQUIRED_RUNTIME_LIBS-}"
+    read -r -a optional_libraries <<< "${MUSIKCUBE_OPTIONAL_RUNTIME_LIBS-}"
     for name in "${required_libraries[@]}"; do
         stage_system_library "$name" required
     done
@@ -85,16 +81,8 @@ elif [[ "$PLATFORM" == 'Linux' ]]; then
         stage_system_library "$name" optional
     done
 
-    mkdir -p ./bin/share/terminfo
-
-    terminfo_dir=$MUSIKCUBE_TERMINFO_DIR
-    if [[ -z $terminfo_dir ]]; then
-        if [[ -d /lib/terminfo ]]; then
-            terminfo_dir=/lib/terminfo
-        else
-            terminfo_dir=/usr/share/terminfo
-        fi
-    fi
-    cp -rfp "$terminfo_dir"/. ./bin/share/terminfo/
-
 fi
+
+cmake -E remove_directory ./bin/share/terminfo
+mkdir -p ./bin/share/terminfo
+cp -Rp "$VENDOR_DIR/sysroot/usr/share/terminfo/." ./bin/share/terminfo/

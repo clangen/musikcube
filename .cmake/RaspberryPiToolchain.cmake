@@ -14,15 +14,7 @@ set(ENV{PKG_CONFIG_SYSROOT_DIR} "${MUSIKCUBE_DEPENDENCY_ROOT}")
 set(MUSIKCUBE_DEPENDENCY_INCLUDE_DIRS
   "${MUSIKCUBE_DEPENDENCY_ROOT}/usr/include/${target_multiarch}"
   "${MUSIKCUBE_DEPENDENCY_ROOT}/usr/include")
-list(APPEND VENDOR_INCLUDE_DIRECTORIES "${MUSIKCUBE_DEPENDENCY_ROOT}/usr/include")
-list(REMOVE_DUPLICATES VENDOR_INCLUDE_DIRECTORIES)
-set(MUSIKCUBE_FLAT_CURSES_HEADERS TRUE)
 set(MUSIKCUBE_CXX_OPTIONS -fvisibility-inlines-hidden)
 set(CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT} -static-libstdc++")
 
-set(LIBNCURSES "${target_lib}/libncursesw.a")
-set(LIBPANEL "${target_lib}/libpanelw.a")
-set(LIBTINFO "${target_lib}/libtinfo.a")
-set(EVLIB "${target_lib}/libev.a")
-set(MUSIKCUBE_REQUIRED_VENDOR_ARCHIVES "${LIBNCURSES}" "${LIBPANEL}" "${LIBTINFO}" "${EVLIB}")
 set(LIBZ "${target_lib}/libz.so.1")

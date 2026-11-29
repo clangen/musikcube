@@ -13,7 +13,7 @@ add_executable(musikcubed ${DAEMON_SRCS})
 target_include_directories(musikcubed BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
 
 if (${BUILD_STANDALONE} MATCHES "true")
-    find_library(EVLIB NAMES libev.a ev)
+  find_vendor_library(EVLIB libev.a)
 else()
   find_library(EVLIB NAMES ev)
 endif()

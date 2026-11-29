@@ -40,15 +40,5 @@ find_library(target_zlib NAMES libz.so.1 PATHS ${CMAKE_LIBRARY_PATH}
   NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
 set(LIBZ "${target_zlib}")
 
-get_filename_component(vendor_usr "${CMAKE_CURRENT_LIST_DIR}/../vendor/sysroot/usr" ABSOLUTE)
-set(MUSIKCUBE_FLAT_CURSES_HEADERS TRUE)
-list(APPEND VENDOR_INCLUDE_DIRECTORIES "${vendor_usr}/include")
-list(REMOVE_DUPLICATES VENDOR_INCLUDE_DIRECTORIES)
-set(LIBNCURSES "${vendor_usr}/lib/libncursesw.a")
-set(LIBPANEL "${vendor_usr}/lib/libpanelw.a")
-set(LIBTINFO "${vendor_usr}/lib/libtinfo.a")
-set(EVLIB "${vendor_usr}/lib/libev.a")
-set(MUSIKCUBE_REQUIRED_VENDOR_ARCHIVES "${LIBNCURSES}" "${LIBPANEL}" "${LIBTINFO}" "${EVLIB}")
-
 # Prevent inline functions from crossing binaries with separate static libc++ state.
 set(MUSIKCUBE_CXX_OPTIONS -fvisibility-inlines-hidden)
