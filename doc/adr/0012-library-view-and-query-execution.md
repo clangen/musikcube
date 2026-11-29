@@ -24,6 +24,9 @@ Managed submission queues it locally or sends it on the captured remote
 connection. Standalone catalogs execute their supported reads against SQLite.
 For example, all three paths use the same category paging query and conversion.
 
+Application and plugin boundaries share filter validation and native search
+construction. Their admission and completion rules remain separate; synchronous
+plugin-worker calls do not wait on public asynchronous request dispatch.
 Single-track playback reads, batch reads, and SDK projections use the same native
 projected metadata reader and owned-page adoption, preserving the existing remote
 wire operations. Playback pins its current/recent/prepared metadata independently

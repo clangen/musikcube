@@ -34,8 +34,8 @@
 
 #pragma once
 
-#include "TrackListQueryBase.h"
 #include "TrackReadQueries.h"
+#include "TrackListQueryBase.h"
 #include <musikcore/library/query/util/TrackSort.h>
 
 namespace musik { namespace core { namespace library { namespace query {
@@ -81,4 +81,16 @@ namespace musik { namespace core { namespace library { namespace query {
 
     };
 
+    /* use the same native search shape for plugin and managed remote requests. */
+    inline std::shared_ptr<SearchTrackListQuery> MakeTrackSearchQuery(const TrackSearchQuery& request) {
+        const auto match = request.matchMode == TrackMatchMode::Regex
+            ? SearchTrackListQuery::MatchType::Regex
+            : SearchTrackListQuery::MatchType::Substring;
+        auto query = std::make_shared<SearchTrackListQuery>(match, request.filter, request.order);
+        query->SetSelections(request.selections);
+        if (request.limit >= 0) {
+            query->SetLimitAndOffset(request.limit, request.offset);
+        }
+        return query;
+    }
 } } } }

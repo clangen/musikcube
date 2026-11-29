@@ -2555,6 +2555,34 @@ namespace {
         }
         mc_track_result_destroy(&searchResult);
 
+        /* invalid shared filters must be rejected before any catalog query runs. */
+        host.Dispatch();
+        unsigned submittedSearches = 0;
+        auto searchObserver = localLibrary->QueryCompleted.Subscribe([&](db::IQuery* query) {
+            submittedSearches += query->Name() == library::query::SearchTrackListQuery::kQueryName;
+        });
+        mc_category_selection invalidSelection {
+            .field = { "artist", 6 },
+            .key = -1,
+        };
+        search.filter.selections = &invalidSelection;
+        search.filter.selection_count = 1;
+        if (hiddenHost.search_tracks(hiddenHost.context, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
+            searchResult)
+        {
+            return failure(__LINE__);
+        }
+        invalidSelection.key = 0;
+        invalidSelection.field = { nullptr, 6 };
+        if (hiddenHost.search_tracks(hiddenHost.context, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
+            searchResult)
+        {
+            return failure(__LINE__);
+        }
+        host.Dispatch();
+        if (submittedSearches) return failure(__LINE__);
+        searchObserver.Reset();
+
         /* identical artwork IDs in different libraries must not silently use
         the host's local catalog for a remote track. */
         const auto thumbnailDir = std::filesystem::path(localLibrary->GetLibraryDirectory()) / "thumbs";
