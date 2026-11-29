@@ -123,12 +123,15 @@ int main(int argc, char* argv[]) {
 
     auto prefs = api::Settings { MC_SETTINGS_APPLICATION };
 
-#if defined(BUILD_STANDALONE) && !defined(__APPLE__)
-    /* when we build a standalone binary we make sure to also package the terminfo used
-    by the version of ncurses we compile against. if the target system has ncurses5, the
-    terminfo format will not be compatible and the app will not run */
-    const std::string terminfo = api::ReadPath(MC_PATH_APPLICATION) + "/share/terminfo/";
-    setenv("TERMINFO", terminfo.c_str(), 1);
+#ifdef BUILD_STANDALONE
+    /* terminals can supply their own entry through TERMINFO. for other entries,
+    search the packaged database, then any configured directories and the system defaults. */
+    std::string terminfoDirs = api::ReadPath(MC_PATH_APPLICATION) + "/share/terminfo:";
+    if (const char* configured = getenv("TERMINFO_DIRS"); configured && *configured) {
+        terminfoDirs += configured;
+        terminfoDirs += ':';
+    }
+    setenv("TERMINFO_DIRS", terminfoDirs.c_str(), 1);
 #endif
 
     {

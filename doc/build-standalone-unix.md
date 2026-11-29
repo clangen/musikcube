@@ -76,7 +76,7 @@ Before publishing the vendor directory, the builder checks the shared libraries 
 
 ### Build the Linux x86-64 vendor libraries with Zig
 
-From the build root, run `node ./musikcube/script/build-vendor-libraries.js --compiler zig`. This targets glibc 2.28 and builds ncurses, panel, tinfo, libev, and zlib from source into `vendor-x86_64-zig-glibc2.28/sysroot`. The standalone app links the vendored curses and libev archives statically and bundles the terminfo database. Pinned Debian packages provide the build inputs for ALSA, PipeWire, PortAudio, PulseAudio, sndio, and MPRIS. These plugins use the target system’s shared libraries at runtime. Use `--sysroot /path/to/sysroot` to stage a prepared sysroot with a different set of optional plugin dependencies.
+From the build root, run `node ./musikcube/script/build-vendor-libraries.js --compiler zig`. This targets glibc 2.28 and builds ncurses, panel, libev, and zlib from source into `vendor-x86_64-zig-glibc2.28/sysroot`. The standalone app links the vendored curses and libev archives statically and bundles the terminfo database. Terminfo functions are part of `libncursesw.a`. Rebuild older Linux vendor directories that used a separate `libtinfo.a`. Pinned Debian packages provide the build inputs for ALSA, PipeWire, PortAudio, PulseAudio, sndio, and MPRIS. These plugins use the target system’s shared libraries at runtime. Use `--sysroot /path/to/sysroot` to stage a prepared sysroot with a different set of optional plugin dependencies.
 
 The builder stages the pinned Zig release automatically. To stage it separately, run `node ./musikcube/script/stage-zig-toolchain.js .` from the build root. The script prints the directory containing the compiler wrappers. The toolchain, downloads, caches, and temporary files live in `.vendor-cache` under that root.
 
@@ -104,3 +104,5 @@ clean the SDK build before rebuilding it. The same command works on macOS and
 Windows with their respective vendor prerequisites.
 
 For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crosscompile-rpi.md).
+
+The macOS standalone build also compiles ncurses and libev into the vendor sysroot, links them statically, and packages the matching terminfo database. Rebuild the vendor directory when upgrading from a build that used the Homebrew copies.
