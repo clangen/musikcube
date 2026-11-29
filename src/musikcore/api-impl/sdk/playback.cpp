@@ -89,7 +89,7 @@ static mc_result controlPlayback(PlaybackService& service, mc_playback_command c
 }
 
 static mc_result readSnapshot(PlaybackService& service, mc_playback_snapshot& snapshot) {
-    const auto stream = service.GetTransport().GetStreamState();
+    const auto stream = service.GetStreamState();
     switch (service.GetPlaybackState()) {
         case PlaybackState::Stopped:
             snapshot.state = MC_PLAYBACK_STOPPED;

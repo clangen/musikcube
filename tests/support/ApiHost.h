@@ -21,7 +21,7 @@ inline mc_context_options TestHostOptions(musik::core::runtime::MessageQueue& qu
 /* Pump real host messages while waiting so remote completions can progress without arbitrary sleeps or
    deadlocking the dispatch thread. */
 template<typename Predicate>
-bool AwaitTestHost(musik::core::runtime::MessageQueue& queue, Predicate ready) {
+bool AwaitTestHost(musik::core::runtime::IMessageQueue& queue, Predicate ready) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!ready()) {
         const auto remaining = deadline - std::chrono::steady_clock::now();

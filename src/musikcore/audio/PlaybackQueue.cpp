@@ -59,10 +59,7 @@ mc_result PlaybackQueue::Snapshot(mc_play_queue& queue, const std::optional<api:
 
     auto tracks = std::make_shared<TrackResultData>();
     tracks->ids = this->rows;
-    tracks->library = this->trackLibrary;
-    if (!tracks->library && !tracks->ids.empty()) {
-        tracks->library = CaptureLibraryView();
-    }
+    tracks->library = TrackLibrary();
     queue.tracks = std::move(tracks);
     const auto row = this->currentRow;
     if (row < queue.tracks->ids.size()) {
@@ -176,7 +173,9 @@ mc_result PlaybackQueue::Insert(
         first = this->currentRow + 1;
     }
     editor.Insert(ids, first);
-    this->trackLibrary = trackLibrary;
+    if (!this->trackLibrary) {
+        this->trackLibrary = trackLibrary;
+    }
     return MC_OK;
 }
 
@@ -288,28 +287,6 @@ void PlaybackQueue::Editor::Insert(std::span<const int64_t> ids, size_t row) {
     this->edited = true;
 }
 
-bool PlaybackQueue::Editor::Swap(size_t index1, size_t index2) {
-    if (index1 < this->queue.rows.size() && index2 < this->queue.rows.size() && index1 != index2) {
-        std::swap(this->queue.rows[index1], this->queue.rows[index2]);
-        if (!this->queue.originalRows.empty()) {
-            std::swap(this->queue.originalRows[index1], this->queue.originalRows[index2]);
-        }
-        this->nextTrackInvalidated = true;
-        this->edited = true;
-        if (index1 == this->queue.currentRow) {
-            this->queue.currentRow = index2;
-            this->nextTrackInvalidated = true;
-        }
-        else if (index2 == this->queue.currentRow) {
-            this->queue.currentRow = index1;
-            this->nextTrackInvalidated = true;
-        }
-
-        return true;
-    }
-    return false;
-}
-
 bool PlaybackQueue::Editor::Move(size_t from, size_t to) {
     if (from < this->queue.rows.size() && to < this->queue.rows.size() && from != to) {
         const auto moveRow = [from, to](auto& values) {
@@ -368,8 +345,8 @@ bool PlaybackQueue::Editor::Delete(size_t index) {
     return false;
 }
 
-void PlaybackQueue::Editor::Add(int64_t id) {
-    Insert({ &id, 1 }, this->queue.rows.size());
+void PlaybackQueue::Clear() {
+    Edit().Clear();
 }
 
 void PlaybackQueue::Editor::Clear() {
@@ -480,7 +457,7 @@ std::optional<uint64_t> PlaybackQueue::RestoreRows(std::span<const int64_t> ids,
     if (this->revision != expectedRevision) {
         return {};
     }
-    Install(ids, {});
+    Install(ids, CaptureLibraryView());
     ClearMetadata();
     this->changed.Publish(Change::RowsEdited);
     return this->revision;
@@ -500,9 +477,14 @@ LibraryService::Shared PlaybackQueue::SelectedLibrary() const {
     return this->selectedLibrary;
 }
 
-library::LibraryView::Shared PlaybackQueue::TrackLibrary() const {
+library::LibraryView::Shared PlaybackQueue::TrackLibrary() {
     std::lock_guard lock(this->mutex);
-    return this->trackLibrary ? this->trackLibrary : CaptureLibraryView();
+    /* remote startup can restore IDs before connecting. bind them once, then keep
+    that connection identity so a later reconnect cannot retarget the queue. */
+    if (!this->trackLibrary && !this->rows.empty()) {
+        this->trackLibrary = CaptureLibraryView();
+    }
+    return this->trackLibrary;
 }
 
 void PlaybackQueue::SelectLibrary(LibraryService::Shared library) {
@@ -578,12 +560,13 @@ static size_t timeoutMs() {
 
 void PlaybackQueue::ProcessMessage(runtime::IMessage&) {
     CancelTrackLookup();
-    musik::debug::warning("PlaybackQueue", "remote playback metadata request timed out");
+    musik::debug::warning("PlaybackQueue", "playback metadata request timed out");
 }
 
 void PlaybackQueue::ClearMetadata() {
     std::lock_guard lock(this->mutex);
-    ++this->metadataGeneration;
+    /* a scan finishing must not discard a user's pending Play. that read may
+    finish with its captured metadata; edits and Stop cancel playback intent. */
     this->recentTracks.clear();
 }
 
@@ -602,9 +585,10 @@ void PlaybackQueue::CancelTrackLookup() {
 }
 
 void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::TrackView>& playing, TrackReady ready,
-    std::function<void()> onRemoteMiss, std::optional<uint64_t> expectedRevision) {
+    std::function<void()> onMiss, std::optional<uint64_t> expectedRevision) {
     const auto requestRevision = expectedRevision ? *expectedRevision : Revision();
     CancelTrackLookup();
+    TrackLibrary();
     if (auto track = FindTrack(index, playing, requestRevision)) {
         ready(*track);
         return;
@@ -612,15 +596,15 @@ void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::TrackVie
     std::unique_lock lock(this->mutex);
     const auto library = this->selectedLibrary;
     const auto id = TrackIdAt(index, requestRevision);
-    if (!id || library->GetType() == LibraryService::Type::Local) {
+    if (!id) {
         return;
     }
     this->messageQueue.Post(Message::Create(this, MetadataTimeout), timeoutMs());
     this->pendingMetadata = std::make_shared<TrackReady>(std::move(ready));
     std::weak_ptr<TrackReady> pending = this->pendingMetadata;
     lock.unlock();
-    if (onRemoteMiss) {
-        onRemoteMiss();
+    if (onMiss) {
+        onMiss();
     }
     auto query = std::make_shared<TrackMetadataQuery>(*id);
     if (library->Enqueue(query,
@@ -646,18 +630,18 @@ void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::TrackVie
                     (*resume)(*track);
                 }
                 else {
-                    musik::debug::warning("PlaybackQueue", "could not load remote playback metadata");
+                    musik::debug::warning("PlaybackQueue", "could not load playback metadata");
                 }
             }) < 0)
     {
         CancelTrackLookup();
-        musik::debug::warning("PlaybackQueue", "could not submit remote playback metadata request");
+        musik::debug::warning("PlaybackQueue", "could not submit playback metadata request");
     }
 }
 
 std::optional<api::TrackView> PlaybackQueue::FindTrack(
     size_t index, const std::optional<api::TrackView>& playing, std::optional<uint64_t> expectedRevision) {
-    std::unique_lock lock(this->mutex);
+    std::lock_guard lock(this->mutex);
     const auto id = TrackIdAt(index, expectedRevision);
     if (!id) {
         return {};
@@ -669,27 +653,6 @@ std::optional<api::TrackView> PlaybackQueue::FindTrack(
     }
     if (playing && playing->Id() == *id) {
         return playing;
-    }
-    /* remote metadata is loaded by ResolveTrack(), never by a UI-side getter. */
-    const auto library = this->selectedLibrary;
-    if (library->GetType() == LibraryService::Type::Remote) {
-        return {};
-    }
-    const auto generation = this->metadataGeneration;
-    const auto readRevision = this->revision;
-    lock.unlock();
-    auto query = std::make_shared<TrackMetadataQuery>(*id);
-    library->EnqueueAndWait(query, timeoutMs());
-    lock.lock();
-    if (readRevision != this->revision || generation != this->metadataGeneration || query->GetStatus() != db::IQuery::Finished ||
-        !TrackLibraryAvailable())
-    {
-        return {};
-    }
-    auto track = query->Result();
-    if (track && track->Id() == *id) {
-        RememberTrack(*track);
-        return track;
     }
     return {};
 }

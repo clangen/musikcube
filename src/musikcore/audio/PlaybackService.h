@@ -131,7 +131,7 @@ namespace musik { namespace core { namespace audio {
         void InvalidateDisconnectedLibrary();
         std::weak_ptr<PlaybackEvents> Events() const { return apiEvents; }
 
-        musik::core::audio::ITransport& GetTransport() noexcept { return *this->transport.get(); }
+        musik::core::audio::StreamState GetStreamState() { return this->transport->GetStreamState(); }
 
     private:
         void OnStreamEvent(musik::core::audio::StreamState eventType, std::string uri);

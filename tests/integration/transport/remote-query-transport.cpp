@@ -1808,7 +1808,9 @@ namespace {
         const auto editedTransport = std::make_shared<TestTransport>();
         audio::PlaybackService editedRestore(playbackMessages, appRemote, editedTransport);
         editedRestore.Initialize();
-        editedRestore.Queue().Edit().Delete(0);
+        auto editedPlayback = OpenFixturePlayback(editedRestore);
+        const auto editedQueue = editedPlayback.Queue();
+        if (!editedQueue || editedPlayback.Remove(*editedQueue, 0) != MC_OK) return failure(__LINE__);
 
         appRemote->Connect();
         std::shared_ptr<const Library> playbackLibrary;
@@ -1891,19 +1893,19 @@ namespace {
         }
         TrackResult startup(startupRaw);
         const auto setTrack = [](audio::PlaybackService& playback, int64_t id) {
-            auto editor = playback.Queue().Edit();
-            editor.Clear();
-            editor.Add(id);
+            playback.Queue().RestoreRows(std::span(&id, 1), playback.Queue().Revision());
         };
         /* local playback reads metadata through the service and caches the snapshot. */
         {
             auto localTransport = std::make_shared<TestTransport>();
-            runtime::MessageQueue localMessages;
+            auto& localMessages = library::DefaultLocalService()->GetMessageQueue();
             audio::PlaybackService localPlayback(localMessages, library::DefaultLocalService(), localTransport);
             setTrack(localPlayback, startupIds[0]);
-            const auto first = localPlayback.GetTrack(0);
+            std::optional<api::TrackView> first;
+            localPlayback.Queue().ResolveTrack(0, {}, [&](const api::TrackView& track) { first = track; });
+            if (!AwaitTestHost(host, [&] { return first.has_value(); })) return failure(__LINE__);
             const auto second = localPlayback.GetTrack(0);
-            if (!first || !second || first->Id() != startupIds[0] || first->Title().data() != second->Title().data() || !first->Title().data()) {
+            if (!first || !second || first->Id() != startupIds[0] || !first->SameSnapshot(*second) || !first->Title().data()) {
                 return failure(__LINE__);
             }
 
@@ -1924,16 +1926,22 @@ namespace {
                 }
                 return 0;
             }, &gate);
-            auto lookup = std::async(std::launch::async, [&] { return localPlayback.GetTrack(0); });
+            std::optional<api::TrackView> stale;
+            bool metadataCompleted = false;
+            auto observed = library::DefaultLocalService()->QueryCompleted.Subscribe([&](db::IQuery* query) {
+                metadataCompleted |= query->Name() == library::query::TrackMetadataQuery::kQueryName;
+            });
+            localPlayback.Queue().ResolveTrack(0, {}, [&](const api::TrackView& track) { stale = track; });
             const auto deadline = std::chrono::seconds(2);
             const bool entered = gate.entered.get_future().wait_for(deadline) == std::future_status::ready;
             auto editQueue = std::async(std::launch::async, [&] { setTrack(localPlayback, startupIds[0]); });
             const bool edited = editQueue.wait_for(deadline) == std::future_status::ready;
             gate.release.set_value();
             editQueue.get();
-            const auto stale = lookup.get();
+            const bool completed = AwaitTestHost(host, [&] { return metadataCompleted; });
             sqlite3_trace_v2(db, 0, nullptr, nullptr);
-            if (!entered || !edited || stale) return failure(__LINE__);
+            if (!entered || !edited || !completed || stale) return failure(__LINE__);
+            observed.Reset();
 
             /* An edit during Start must preserve the occurrence that actually started. */
             std::promise<void> starting, editing;
@@ -1942,8 +1950,8 @@ namespace {
             auto prepend = std::async(std::launch::async, [&] {
                 if (startingGate.wait_for(deadline) != std::future_status::ready) return;
                 editing.set_value();
-                auto editor = localPlayback.Queue().Edit();
-                editor.Insert(std::span(startupIds).subspan(1, 1), 0);
+                const auto origin = localPlayback.Queue().TrackLibrary();
+                localPlayback.Queue().Insert(origin, std::span(startupIds).subspan(1, 1), MC_PLAYBACK_TRACK_PREPEND);
             });
             localTransport->onStart = [&] {
                 starting.set_value();
@@ -1951,8 +1959,9 @@ namespace {
                 prepend.wait_for(std::chrono::milliseconds(100));
             };
             localPlayback.Play(0);
+            const bool started = AwaitTestHost(host, [&] { return localTransport->starts == 1; });
             prepend.get();
-            if (localPlayback.Queue().CurrentRow() != 1) return failure(__LINE__);
+            if (!started || localPlayback.Queue().CurrentRow() != 1) return failure(__LINE__);
         }
         const auto startupCount = transport->starts;
         if (playback.Play(startup, 0) != MC_OK ||

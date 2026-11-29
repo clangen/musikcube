@@ -694,7 +694,10 @@ double PlaybackService::GetDuration() {
         return duration;
     }
 
-    const auto track = GetTrack(this->playQueue.CurrentRow());
+    auto track = GetTrack(this->playQueue.CurrentRow());
+    if (!track) {
+        track = GetPlaying();
+    }
 
     if (track) {
         if (const auto stored = track->Duration()) {
@@ -790,7 +793,7 @@ void PlaybackService::InvalidateDisconnectedLibrary() {
         return;
     }
     /* Reconnecting does not make a prior connection's queue IDs valid. */
-    this->playQueue.Edit().Clear();
+    this->playQueue.Clear();
     Stop();
     /* A terminal stream event can be filtered once its library is disconnected. */
     this->OnTrackChanged(PlaybackQueue::NoPosition, {});

@@ -24,31 +24,7 @@ namespace musik { namespace core { namespace audio {
         static constexpr size_t NoPosition = SIZE_MAX;
         static constexpr size_t RestartFromBeginning = SIZE_MAX - 1;
 
-        /* use one editor for a group of changes, such as clearing the queue and adding the rows
-        from a saved session. it holds the queue lock and reports the edit when it goes out of scope. */
-        class Editor {
-        public:
-            explicit Editor(PlaybackQueue& queue);
-            ~Editor();
-            Editor(const Editor&) = delete;
-            Editor& operator=(const Editor&) = delete;
-
-            void Insert(std::span<const int64_t> ids, size_t row);
-            bool Swap(size_t first, size_t second);
-            bool Move(size_t from, size_t to);
-            bool Delete(size_t index);
-            void Add(int64_t id);
-            void Clear();
-
-        private:
-            PlaybackQueue& queue;
-            std::unique_lock<std::recursive_mutex> lock;
-            const size_t initialRow;
-            bool nextTrackInvalidated = false;
-            bool edited = false;
-        };
-
-        Editor Edit() { return Editor(*this); }
+        void Clear();
         std::vector<int64_t> Ids() const;
         size_t Count() const;
         size_t CurrentRow() const;
@@ -69,13 +45,13 @@ namespace musik { namespace core { namespace audio {
         ~PlaybackQueue() override;
         void Shutdown();
 
-        /* FindTrack checks the cache and can read a local row immediately. ResolveTrack also
-        fetches remote metadata and calls ready if the row still belongs to this queue. */
+        /* `FindTrack()` only returns already loaded metadata. `ResolveTrack()` reads missing
+        local or remote metadata asynchronously and calls ready while the row is still valid. */
         using TrackReady = std::function<void(const api::TrackView&)>;
         std::optional<api::TrackView> FindTrack(
             size_t index, const std::optional<api::TrackView>& playing, std::optional<uint64_t> expectedRevision = {});
         void ResolveTrack(size_t index, const std::optional<api::TrackView>& playing, TrackReady ready,
-            std::function<void()> onRemoteMiss = {}, std::optional<uint64_t> expectedRevision = {});
+            std::function<void()> onMiss = {}, std::optional<uint64_t> expectedRevision = {});
         void CancelTrackLookup();
 
         struct PlayingRow {
@@ -90,7 +66,7 @@ namespace musik { namespace core { namespace audio {
 
         LibraryService::Shared SelectedLibrary() const;
         void SelectLibrary(LibraryService::Shared library);
-        library::LibraryView::Shared TrackLibrary() const;
+        library::LibraryView::Shared TrackLibrary();
         bool TrackLibraryAvailable() const;
         uint64_t Revision() const;
         bool IsPreparedRow(size_t row) const;
@@ -106,6 +82,30 @@ namespace musik { namespace core { namespace audio {
         std::optional<uint64_t> RestoreRows(std::span<const int64_t> ids, uint64_t expectedRevision);
 
     private:
+        /* use one editor for a group of changes, such as clearing the queue and adding the rows
+        from a saved session. it holds the queue lock and reports the edit when it goes out of scope. */
+        class Editor {
+        public:
+            explicit Editor(PlaybackQueue& queue);
+            ~Editor();
+            Editor(const Editor&) = delete;
+            Editor& operator=(const Editor&) = delete;
+
+            void Insert(std::span<const int64_t> ids, size_t row);
+            bool Move(size_t from, size_t to);
+            bool Delete(size_t index);
+            void Clear();
+
+        private:
+            PlaybackQueue& queue;
+            std::unique_lock<std::recursive_mutex> lock;
+            const size_t initialRow;
+            bool nextTrackInvalidated = false;
+            bool edited = false;
+        };
+
+        Editor Edit() { return Editor(*this); }
+
         /* Called with the queue locked so the caller can also capture the matching library. */
         std::optional<int64_t> TrackIdAt(size_t index, std::optional<uint64_t> expectedRevision) const;
         void AdvanceRevision();
@@ -133,8 +133,6 @@ namespace musik { namespace core { namespace audio {
 
         runtime::IMessageQueue& messageQueue;
         std::deque<api::TrackView> recentTracks;
-        /* An indexer update can invalidate metadata without changing the queue order. */
-        uint64_t metadataGeneration = 0;
         std::shared_ptr<TrackReady> pendingMetadata;
         api::Subscriptions<int>::Connection indexFinished;
         api::Subscriptions<int>::Connection indexCancelled;
