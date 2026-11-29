@@ -53,11 +53,11 @@ function packageApps(sdk, tui, bindings, output) {
             const stage = join(scratch, app.name);
             mkdirSync(stage);
             copyContents(sdk, stage);
-            copyContents(crt, stage);
             for (const entry of app.files) {
                 cpSync(join(app.root, entry), join(stage, entry), { recursive: true });
             }
             if (app.name === 'dotnet') {
+                copyContents(crt, stage);
                 // The launcher starts a separate executable inside winui/.
                 copyContents(crt, join(stage, 'winui'));
             }
