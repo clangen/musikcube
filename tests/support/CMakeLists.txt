@@ -169,6 +169,17 @@ if(BUILD_TESTING)
     C_STANDARD 11 C_STANDARD_REQUIRED ON DISABLE_PRECOMPILE_HEADERS ON)
   add_dependencies(musikcube_tests musikcore_example_remote)
 
+  add_executable(musikcore_track_cache_benchmark track-cache-benchmark.cpp)
+  target_include_directories(musikcore_track_cache_benchmark PRIVATE
+    "${PROJECT_SOURCE_DIR}/src" ${VENDOR_INCLUDE_DIRECTORIES})
+  target_compile_features(musikcore_track_cache_benchmark PRIVATE cxx_std_20)
+  target_link_libraries(musikcore_track_cache_benchmark PRIVATE ${core_fixture_library} Threads::Threads)
+  set_target_properties(musikcore_track_cache_benchmark PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+  if(WIN32)
+    target_link_libraries(musikcore_track_cache_benchmark PRIVATE
+      musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
+  endif()
+
   add_executable(musikcore_remote_query_transport_test ../integration/transport/remote-query-transport.cpp fixture-library.cpp)
   target_include_directories(musikcore_remote_query_transport_test PRIVATE
     "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" ${VENDOR_INCLUDE_DIRECTORIES})
