@@ -1,0 +1,70 @@
+name: macOS 4.0 build
+
+on:
+  workflow_dispatch:
+    inputs:
+      notarize:
+        description: Sign with Developer ID and submit to Apple
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    if: github.ref == 'refs/heads/clangen/4.0.0'
+    runs-on: macos-15
+    environment: macos-release
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out musikcube
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install macOS build dependencies
+        run: brew install cmake pkgconf wget
+
+      - name: Build vendor libraries
+        run: |
+          cd "$GITHUB_WORKSPACE/.."
+          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler default
+
+      - name: Build and package musikcube
+        run: node script/build-and-archive.js
+
+      - name: Smoke-test the packaged daemon
+        run: |
+          package=$(mktemp -d "$RUNNER_TEMP/musikcube-package.XXXXXX")
+
+          # use the version that the packaging step used to name the staged directory.
+          version=$(node -p "require('./script/archive-version')()")
+          name="musikcube_${version}_macos_arm64"
+          tar -xjf "dist/$version/$name.tar.bz2" -C "$package"
+          "$package/$name/musikcubed" --version | grep -F 'musikcubed version:'
+
+      - name: Sign and notarize the release
+        if: inputs.notarize
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: node script/sign-macos-ci.js
+
+      - name: Upload macOS archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*/musikcube_*_macos_arm64.${{ inputs.notarize && 'zip' || 'tar.bz2' }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

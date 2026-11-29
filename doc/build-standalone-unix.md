@@ -106,3 +106,43 @@ Windows with their respective vendor prerequisites.
 For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crosscompile-rpi.md).
 
 The macOS standalone build also compiles ncurses and libev into the vendor sysroot, links them statically, and packages the matching terminfo database. Rebuild the vendor directory when upgrading from a build that used the Homebrew copies.
+
+### Signing and notarizing the macOS CI archive
+
+The manual **macOS 4.0 build** workflow builds an ad-hoc-signed archive by default
+and starts the packaged daemon with `--version`. This build needs no Apple
+credentials. Select **Sign with Developer ID and submit to Apple** for a
+notarized release on `clangen/4.0.0` using the `macos-release` environment. In repository Settings → Environments,
+create that environment and restrict its deployment branches to
+`clangen/4.0.0`. Add the environment variable `APPLE_TEAM_ID` and the four
+environment secrets below.
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12_BASE64` | Base64 of a password-protected PKCS#12 export containing the Developer ID Application certificate and its private key |
+| `MACOS_CERTIFICATE_PASSWORD` | Password chosen when exporting the identity |
+| `APPLE_ID` | Apple Account email authorized for notarization on the signing team |
+| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password generated for that Apple Account |
+
+On the Mac that owns the private key, open Keychain Access → My Certificates,
+select the **Developer ID Application** identity for the team, and export it as
+a password-protected `.p12`. Keep it outside the checkout. Generate a new
+app-specific password at [Apple Account](https://account.apple.com/) if needed.
+With GitHub CLI authenticated, upload the certificate through stdin and enter
+the other values at the hidden prompts:
+
+```sh
+repo=clangen/musikcube
+base64 -i "/path/to/signing-identity.p12" | gh secret set MACOS_CERTIFICATE_P12_BASE64 --repo "$repo" --env macos-release
+gh secret set MACOS_CERTIFICATE_PASSWORD --repo "$repo" --env macos-release
+gh secret set APPLE_ID --repo "$repo" --env macos-release
+gh secret set APPLE_APP_SPECIFIC_PASSWORD --repo "$repo" --env macos-release
+gh variable set APPLE_TEAM_ID --repo "$repo" --env macos-release --body 635V3B9CTU
+```
+
+For a notarized release, CI imports the identity into a temporary runner keychain, signs the staged
+executables and libraries, and submits a ZIP of that directory to Apple.
+GitHub uploads that exact ZIP after Apple returns `Accepted`. The standalone executables use Apple's online notarization
+ticket. For a local release with an existing keychain identity and notarytool
+profile, run `script/notarize-macos.sh <version> <identity> <profile>` after
+building the archive.
