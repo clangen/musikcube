@@ -337,7 +337,7 @@ if(BUILD_TESTING)
         endforeach()
       endif()
       foreach(mode IN ITEMS
-          replace_playing_gapless replace_paused_gapless gapless crossfade teardown seek seek_eof seek_tail completion replace_next
+          replace_playing_gapless replace_paused_gapless gapless crossfade shutdown_fade teardown seek seek_eof seek_tail completion replace_next
           paused_crossfade paused_runtime paused_short_runtime retired_crossfade failed_next_crossfade
           replace_paused_crossfade replace_stopped_crossfade replace_failed_crossfade seek_paused_crossfade
           cancel_open output_queue_failure output_callback_failure
