@@ -5,7 +5,7 @@ const zlib = 'zlib-1.4';
 const staticOptions = ['--static'];
 
 exports.packages = {
-  zlib: [zlib, zlib + '.tar.gz', `https://zlib.net/${zlib}.tar.gz`],
+  zlib: [zlib, zlib + '.tar.gz', `https://github.com/madler/zlib/releases/download/v1.4/${zlib}.tar.gz`],
 };
 
 exports.build = function({ sources, config, run }) {
