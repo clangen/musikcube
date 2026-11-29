@@ -67,41 +67,22 @@ TrackMetadataBatchQuery::TrackMetadataBatchQuery(std::unordered_set<int64_t> tra
 
 bool TrackMetadataBatchQuery::OnRun(Connection& db) {
     this->page = {};
-    if (!this->projection.empty()) {
-        /* Read selected fields directly. Going through full track objects loses
-           the difference between a missing value and an empty string. */
+    this->page.names = this->projection;
+    if (this->projection.empty()) {
+        this->page.names.assign(std::begin(tracks::kMetadataFields), std::end(tracks::kMetadataFields));
+    }
+    if (!this->trackIds.empty()) {
         const std::vector<int64_t> ids(this->trackIds.begin(), this->trackIds.end());
-        this->page.names = this->projection;
-        if (!ids.empty() && !TrackPageQuery("", this->projection, 0, ids.size(), ids.data(), false)
-            .Run(db.NativeHandle(), this->page)) return false;
-        this->page.total = this->page.rows.size();
-        return true;
-    }
-    this->page.names.assign(std::begin(tracks::kMetadataFields), std::end(tracks::kMetadataFields));
-    if (this->trackIds.empty()) return true;
-    std::string idList;
-    for (size_t i = 0; i < this->trackIds.size(); ++i) {
-        if (i != 0) {
-            idList += ",";
+        const auto visibility = this->projection.empty()
+            ? TrackVisibility::IncludeHidden
+            : TrackVisibility::VisibleOnly;
+        const TrackPageQuery query("", this->page.names, 0, ids.size(), ids.data(), false, visibility);
+        if (!query.Run(db.NativeHandle(), this->page)) {
+            return false;
         }
-        idList += "?";
     }
-
-    std::string query = tracks::kAllMetadataQueryByIdBatch;
-    sdk::str::ReplaceAll(query, "{{ids}}", idList.c_str());
-
-    Statement trackQuery(query.c_str(), db);
-    int parameter = 0;
-    for (const auto id : this->trackIds) trackQuery.BindInt64(parameter++, id);
-
-    int status;
-    while ((status = trackQuery.Step()) == Row) {
-        this->page.rows.push_back(tracks::ReadTrackRow(trackQuery));
-    }
-    std::sort(this->page.rows.begin(), this->page.rows.end(),
-        [](const auto& a, const auto& b) { return a.id < b.id; });
     this->page.total = this->page.rows.size();
-    return status == Done;
+    return true;
 }
 
 /* ISerializableQuery */
