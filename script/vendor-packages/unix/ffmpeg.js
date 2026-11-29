@@ -30,7 +30,6 @@ exports.packages = {
 };
 
 const ffmpegOptions = [
-  '--pkg-config=pkg-config',
   '--pkg-config-flags=--static',
   '--build-suffix=-musikcube',
   '--enable-rpath',
@@ -275,6 +274,7 @@ exports.build = function({ sources, out, config, run }) {
   const build = { cwd: sources.ffmpeg, env: ffmpegEnv };
   run('./configure', [
     '--prefix=' + out,
+    '--pkg-config=' + env.PKG_CONFIG,
     '--extra-ldflags=-L' + codecLib,
     ...ffmpegOptions,
     ...config.ffmpeg
