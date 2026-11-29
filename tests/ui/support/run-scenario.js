@@ -155,6 +155,12 @@ async function checkWorkflow(runtime, database, screenshots,
     allow startup time without weakening interaction deadlines or exit checks. */
     await terminal.expect(pilot ? 'Track Search Pilot' : 'playback is stopped', { timeoutMs: 60000 });
     const result = {};
+    if (!pilot && ['queue', 'playlists'].includes(scenario)) {
+      /* repeated workflows share their fixture profile. start queue-edit
+      checks from an empty queue rather than accumulating the previous run. */
+      terminal.send('nX');
+      await terminal.expect('play queue', { absent: FIRST_TRACK });
+    }
 
     if (pilot || scenario === 'search' || scenario === 'all') {
       Object.assign(result, await checkSearch(terminal, { pilot, windows, cache, openSearch, capture }));

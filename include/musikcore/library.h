@@ -593,6 +593,18 @@ MC_API uint64_t MC_CALL mc_track_result_get_album_duration(const mc_track_result
 MC_API mc_result MC_CALL mc_track_result_read_async(
     mc_context *context, const mc_track_result *tracks, const mc_track_range *range,
     mc_track_query_completion_fn completion, void *user_data, mc_request_id *out_request);
+/* return last-read metadata for a result row without disk or network I/O. the
+   bounded cache is shared by results from the same library handle/view; entries
+   may be stale or evicted. use mc_track_result_read_async() to refresh values.
+   fields follow the read projection rules; zero fields requests title. at most
+   MC_TRACK_QUERY_MAX_FIELDS fields are accepted. a hit transfers an owned one-row
+   page into an empty output slot. a missing row or field returns MC_ERROR_NOT_FOUND.
+   cached values remain available after disconnecting from the originating library.
+   thread-safe; not suitable for audio callbacks. */
+MC_API mc_result MC_CALL mc_track_result_get_cached_track(
+    const mc_track_result *tracks, size_t row, const mc_string_view *fields,
+    size_t field_count, mc_track_page **out_page);
+
 MC_API void MC_CALL mc_track_result_destroy(mc_track_result **tracks);
 
 /* Create an owned identity for a result row. The output slot must be empty. */

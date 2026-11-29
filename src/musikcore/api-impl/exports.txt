@@ -157,6 +157,7 @@ mc_track_result_get_id
 mc_track_result_get_playlist_track_id
 mc_track_result_get_ref
 mc_track_result_read_async
+mc_track_result_get_cached_track
 mc_track_result_starts_album
 mc_track_set_rating_async
 mc_visualizer_hide

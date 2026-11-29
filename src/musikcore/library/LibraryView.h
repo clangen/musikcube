@@ -2,6 +2,7 @@
 
 #include "LibraryService.h"
 #include "LibraryScopeState.h"
+#include "TrackMetadataCache.h"
 #include "query/SqliteTrackReader.h"
 
 namespace musik { namespace core { namespace library {
@@ -31,8 +32,10 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
         uint64_t RemoteGeneration() const { return this->generation; }
         bool Matches(const LibraryService* selected) const;
+        TrackMetadataCache& MetadataCache() const { return this->metadata; }
 
     private:
+        mutable TrackMetadataCache metadata;
         const std::string locator;
         const LibraryService::Type kind;
         const std::shared_ptr<LibraryService> service;

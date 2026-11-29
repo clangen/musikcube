@@ -15,11 +15,12 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         const auto command = std::make_shared<query::TrackProjectedPageQuery>(request);
         return submitManaged<mc_track_page>(
             *view, context, "Query track page", command,
-            [](auto& result, auto& output) -> mc_result {
+            [view](auto& result, auto& output) -> mc_result {
                 auto page = std::make_unique<mc_track_page>();
                 page->names = result.Page().names;
                 page->rows = result.Page().rows;
                 page->total = result.Page().total;
+                view->MetadataCache().Store(*page);
                 output = std::move(page);
                 return MC_OK;
             },
@@ -66,7 +67,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             std::unordered_set<int64_t>(ids.begin(), ids.end()), fields);
         return submitManaged<mc_track_page>(
             *view, context, "Read track details", command,
-            [ids = std::move(ids), fields = std::move(fields), keepMissing, total](
+            [view, ids = std::move(ids), fields = std::move(fields), keepMissing, total](
                 auto& batch, auto& output) -> mc_result {
                 if (!fields.empty() && batch.Page().names != fields) {
                     return MC_ERROR_IO;
@@ -92,6 +93,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                         page->rows.push_back(std::move(row));
                     }
                 }
+                view->MetadataCache().Store(*page);
                 output = std::move(page);
                 return MC_OK;
             },

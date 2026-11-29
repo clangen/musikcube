@@ -245,6 +245,27 @@ namespace musik { namespace core { namespace api {
         uint64_t AlbumDurationSeconds(size_t row) const noexcept {
             return mc_track_result_get_album_duration(Get(), row);
         }
+        /* reuse last-read metadata from this library without I/O. a miss returns
+           no value; use ReadTracks() to obtain current metadata asynchronously. */
+        std::optional<TrackView> CachedRow(size_t row, const std::vector<std::string_view>& names) const {
+            std::vector<mc_string_view> fields;
+            fields.reserve(names.size());
+            for (const auto name : names) {
+                fields.push_back({ name.data(), name.size() });
+            }
+            mc_track_page* cached = nullptr;
+            const auto status = mc_track_result_get_cached_track(
+                Get(), row, fields.data(), fields.size(), &cached);
+            if (status == MC_ERROR_NOT_FOUND) {
+                return std::nullopt;
+            }
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            TrackPage page(cached);
+            return page.Track(0);
+        }
+
         TrackRef Track(size_t row) const {
             mc_track_ref* track = nullptr;
             const auto status = mc_track_result_get_ref(Get(), row, &track);

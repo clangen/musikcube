@@ -30,6 +30,15 @@ using its views. The C++ TrackView retains shared page ownership, so storing a
 track view is safe across page moves or cache eviction without copying its
 metadata. Raw string views still require a live owner.
 
+Keep a bounded last-read metadata cache by track ID in the originating library
+view, shared by its result snapshots. Replacing an ordered snapshot can display
+already loaded values immediately, without retaining the old window or adding
+pending-result coordination to each frontend. Cached lookup is explicitly
+separate from asynchronous page reads: values may be stale or evicted, and page
+reads always fetch current metadata. Merge projections by field name so a narrow
+read does not discard other loaded fields. Independent library views, including
+new remote connection identities, do not share these cached values.
+
 Dispatch library operations as typed queries through the selected backend.
 The public operation should have the same semantics locally and remotely;
 ad-hoc SQL in the public boundary would create a second local implementation
@@ -55,6 +64,8 @@ when a concrete consumer needs additional behavior.
   calls, allocations, and copies in scrolling and display paths.
 - Expose unretained pointers into transient backend objects: lifetime hazards
   when a query, page, or view is replaced.
+- Retain a second result window and coordinate its installation after metadata
+  arrives: adds frontend state for a metadata reuse problem shared by consumers.
 - Resolve IDs through the current selection: stale results can silently refer
   to another catalog or connection generation.
 
@@ -64,6 +75,11 @@ A result freezes membership, not the whole database. A later page can show
 updated metadata. Missing, explicit empty, and hidden values need distinct
 representation and parity tests. Materialized pages remain readable after
 remote disconnect; future reads still honor connection validity.
+
+The cache-only C accessor returns an owned one-row copy. This costs allocations
+when a replacement window falls back to library-cached data; ordinary rendering
+continues to use views into the window's loaded pages. Clearing a window forces
+fresh reads without hiding the library's last-read values during the reload.
 
 Paging and a bounded cache control ordinary scrolling memory. A caller can
 intentionally retain more pages through TrackViews, so the cache budget does
