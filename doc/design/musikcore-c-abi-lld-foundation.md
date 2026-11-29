@@ -475,6 +475,15 @@ deferred engine notification, while its retained row remains available for
 selection and Play Next. Queue-change notifications must run outside engine
 signal locks and support safe replacement/unsubscription.
 
+Cache fallback measurement on macOS: `musikcore_track_cache_benchmark` draws 60
+rows from an unloaded result window against a full 1,024-track cache for 1,000
+frames. This measures the actual header-only/C accessor fallback, including page
+and string copies. The initial Release run measured 28.17 microseconds median,
+32.67 microseconds p95, 1,320 allocations and 88,320 allocated bytes per frame.
+These are synthetic timings and allocated bytes, not retained memory or an
+end-to-end remote benchmark. Keep the simple owned-copy accessor unless measured
+frontend latency warrants changing ownership or adding batch lookup.
+
 ### Header-only C++ ownership and errors
 
 Wrappers include only public C headers. Construction/admission failures throw
