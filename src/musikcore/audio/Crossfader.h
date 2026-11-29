@@ -34,64 +34,55 @@
 
 #pragma once
 
-#include <musikcore/audio/ITransport.h>
 #include <musikcore/audio/Player.h>
-#include <musikcore/audio/Output.h>
-
-#include <chrono>
 #include <condition_variable>
-#include <functional>
-#include <list>
 #include <thread>
-#include <mutex>
+#include <array>
 
 namespace musik { namespace core { namespace audio {
 
-    class Crossfader {
+    /* decoder workers feed independent inputs. one render worker combines the
+    inputs on a single frame timeline and owns all writes to the device. */
+    class Crossfader final : public Player::WriterFactory,
+                             public std::enable_shared_from_this<Crossfader>,
+                             private Writer::CompletionSink {
     public:
-        enum Direction { FadeIn, FadeOut };
-
-        Crossfader(ITransport& transport, std::function<void()> onEmptied);
-
+        explicit Crossfader(std::shared_ptr<Output> output);
         ~Crossfader();
 
-        void Fade(Player::Shared player, std::shared_ptr<Output> output, Direction direction, long durationMs);
-        void Cancel(Player* player, Direction direction);
-        bool Contains(Player* player) const;
-        bool Empty() const;
-        bool StopPausedFades();
-        mc_result SetPaused(bool pause, Output& activeOutput);
-
-        /* a paused tail cannot finish its fade. stop remaining outputs and
-        join the fade worker before releasing the transport. */
-        void Shutdown();
-        void WaitForFades();
+        std::unique_ptr<Writer> CreateInput(Player& player) override;
+        void StartTransition(Player& outgoing, Player& incoming);
+        void FadeIn(Player* player);
+        void FadeOut(Player& player);
+        void Clear();
+        static constexpr double Duration = 1.5;
 
     private:
-        using Clock = std::chrono::steady_clock;
-        using Duration = std::chrono::duration<double>;
+        class Input;
 
-        struct FadeContext {
-            std::shared_ptr<Output> output;
-            Player::Shared player;
-            Direction direction;
-            Duration duration;
-            Duration elapsed;
-            Clock::time_point started;
-        };
+        Input& Port(Player& player);
+        std::unique_ptr<Buffer>* FreeBuffer();
+        float CurrentGain() const;
+        void Wake();
+        void Run(std::stop_token stop);
+        void Mix(Buffer& block, std::unique_lock<std::mutex>& lock);
+        mc_result Submit(Buffer& block);
+        void CompleteBuffer(Buffer* buffer, mc_result status) override;
 
-        void StopFades();
-        void Finish(FadeContext& fade);
-        void ThreadLoop();
-
-        mutable std::mutex mutex;
+        std::shared_ptr<Output> output;
+        Output::Writer writer;
+        std::mutex mutex;
         std::condition_variable changed;
-        std::list<FadeContext> fades;
-        bool quit = false;
-        bool paused = false;
-        ITransport& transport;
-        const std::function<void()> onEmptied;
-        std::thread thread;
+        std::mutex submission;
+        Input* current = nullptr;
+        Input* outgoing = nullptr;
+        Input* deviceInput = nullptr;
+        enum class Fade { None, In, Out };
+        Fade fade = Fade::None;
+        double fadeElapsed = 0;
+        float initialGain = 1;
+        std::array<std::unique_ptr<Buffer>, 4> buffers;
+        std::jthread worker;
     };
 
 } } }

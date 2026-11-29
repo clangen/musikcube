@@ -54,7 +54,7 @@ static void require(bool condition, const char* message) {
 
 /* completion must be consumed by the player worker, including inline plugin
 completion. the backend callback may not invoke FFT or recycle PCM itself. */
-struct Sink final : Output::CompletionSink {
+struct Sink final : Output::Writer::CompletionSink {
     void CompleteBuffer(musik::core::audio::Buffer* buffer, mc_result outcome) override {
         require(outcome == MC_OK || outcome == MC_ERROR_CANCELLED || outcome == expectedFailure,
             "completion has the expected outcome");

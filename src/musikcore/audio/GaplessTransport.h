@@ -112,7 +112,7 @@ namespace musik { namespace core { namespace audio {
             std::shared_ptr<musik::core::audio::Output> output;
             Player::Shared activePlayer;
             Player::Shared nextPlayer;
-            PlaybackWorkers playbackWorkers { *this };
+            PlaybackWorkers playbackWorkers;
             std::atomic<double> volume;
             bool nextCanStart;
             std::atomic<bool> muted;

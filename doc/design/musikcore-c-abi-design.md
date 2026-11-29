@@ -782,16 +782,18 @@ session before acting. The default `PlaybackTrackQueryTimeoutMs` is 30 seconds;
 a delayed owner-queue message retires the continuation without blocking audio.
 A late successful preparation can start a successor after a short track ends.
 
-During a crossfade, the selected track determines whether Pause or Resume
-succeeded. If its device refuses, the outgoing audio keeps its prior state.
-Once it accepts, an outgoing device that cannot follow is stopped. Losing a
-short fade tail on a device error is preferable to rolling back a successful
-command on the track the listener selected.
+During a crossfade, one device plays both tracks. Pause and Resume apply to
+the mixed stream. Fade gains advance with rendered frames. A failed outgoing
+decoder loses its remaining tail. A failed device interrupts the selected
+source so the playback worker can report failure even during a blocked read.
+An explicit Stop immediately interrupts the reader and device.
+A manual skip to a source that is still opening lets the
+old track fade for up to 1.5 seconds. The transport interrupts the reader and
+device at that wall-clock deadline. A ready replacement takes over the same
+device after cancelling the pending stop.
 
 Volume changes keep only the latest requested gain. If the device is busy,
-the caller returns immediately and a later write applies that gain. This lets
-manual controls and fade ticks share one output operation. The crossfader
-stops the outgoing track if it cannot confirm silence at the end of a fade.
+the caller returns immediately and a later write applies that gain.
 
 ### Indexer
 

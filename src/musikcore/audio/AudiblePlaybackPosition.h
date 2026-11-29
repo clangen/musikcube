@@ -10,19 +10,9 @@ namespace musik { namespace core { namespace audio {
     speakers. decoded or queued audio can be further ahead because it is still
     waiting to play.
 
-    one PCM frame contains one sample for every channel. at 48 kHz, if a track
-    starts at output frame 48000 and the output reaches frame 72000, that track
-    is 0.5 seconds in. gapless tracks share the output's running frame count,
-    but each track has its own starting media seconds and audible end.
-
-    Output records which frames it queued and which buffers returned, then
-    supplies the device's timing reading. this class calculates one audible
-    frame count for both track position and visualization, accounting for device
-    delay once. it stores positions and counts, never audio samples.
-
-    Output owns this object. its lifecycle mutex guards every call, including
-    access to each Writer's TrackPosition. no device, thread, or mutex is owned
-    here. */
+    Output records queued and returned frames and supplies device timing.
+    the device frame count continues across track changes. Output's lifecycle
+    mutex guards this clock. */
     class AudiblePlaybackPosition {
     public:
         /* small metadata value kept beside an output buffer, not the buffer
@@ -39,6 +29,7 @@ namespace musik { namespace core { namespace audio {
 
         private:
             friend class AudiblePlaybackPosition;
+            friend class TrackPlaybackPosition;
 
             BufferPosition(uint64_t resetId, uint64_t firstFrame, uint64_t endFrame) noexcept
             : resetId(resetId)
@@ -50,39 +41,12 @@ namespace musik { namespace core { namespace audio {
             uint64_t endFrame = 0;
         };
 
-        /* remembers where one track begins in the output's frame count, so
-        an audible output frame count can become seconds within that track.
-        each Writer owns one value; the output clock is shared separately.
-        the remembered end caps an outgoing track before its successor, and
-        lastKnown keeps the previous seconds while a device reading is busy.
-        this value owns no audio samples, track object, or clock. */
-        class TrackPosition {
-        public:
-            MUSIK_DELETE_COPY_AND_MOVE(TrackPosition);
-
-            TrackPosition() = default;
-
-        private:
-            friend class AudiblePlaybackPosition;
-
-            uint64_t resetId = 0;
-            uint64_t firstFrame = 0;
-            uint64_t endFrame = 0;
-            double mediaStart = 0.0;
-            double lastKnown = 0.0;
-        };
-
         MUSIK_DELETE_COPY_AND_MOVE(AudiblePlaybackPosition);
 
         AudiblePlaybackPosition() = default;
 
-        /* Output's producer calls this after the plugin accepts a PCM buffer.
-        pcm has already been validated by Output; mediaStart is the media time
-        of the buffer's first frame, in seconds. remember this track's first
-        queued frame and extend its end, then return metadata for that buffer's
-        eventual storage-return notification. no PCM view or samples are kept. */
-        BufferPosition RecordQueuedBuffer(
-            TrackPosition& track, const mc_pcm_view& pcm, double mediaStart) noexcept;
+        /* record an accepted buffer's range on the device timeline. */
+        BufferPosition RecordQueuedBuffer(const mc_pcm_view& pcm) noexcept;
 
         /* the playback worker calls this when a successfully queued buffer's
         storage returns. returned storage is reusable, not necessarily audible;
@@ -103,14 +67,16 @@ namespace musik { namespace core { namespace audio {
         this is the same frame count for both track position and visualization. */
         std::optional<uint64_t> UpdateAudibleFrame(mc_result status, const mc_output_timing& timing) noexcept;
 
-        /* `Output::Writer::GetPosition()` calls this with its remembered track
-        position and the frame count from `UpdateAudibleFrame()`. return media seconds for
-        this track, capped at its queued end. keep the previous seconds for a
-        busy reading; return no value after reset until this track queues again. */
-        std::optional<double> GetTrackSeconds(
-            TrackPosition& track, std::optional<uint64_t> audibleFrame) const noexcept;
+        /* duration remaining between the audible frame and the last submission. */
+        double QueuedSeconds(uint64_t audibleFrame) const noexcept {
+            return this->sampleRate && this->submittedFrames > audibleFrame
+                ? static_cast<double>(this->submittedFrames - audibleFrame) / this->sampleRate
+                : 0.0;
+        }
 
     private:
+        friend class TrackPlaybackPosition;
+
         uint64_t resetId = 1;
         uint64_t submittedFrames = 0;
         uint64_t completedFrames = 0;
@@ -120,6 +86,24 @@ namespace musik { namespace core { namespace audio {
         without an Output seek/stop, so it must be checked separately. */
         std::optional<uint64_t> nativeResetId;
         bool nativeCounterRestarted = false;
+    };
+
+    /* each writer remembers where its track starts and ends on the shared
+    device timeline. a fresh value starts a new track on the same output. */
+    class TrackPlaybackPosition {
+    public:
+        AudiblePlaybackPosition::BufferPosition RecordQueuedBuffer(
+            AudiblePlaybackPosition& output, const mc_pcm_view& pcm, double mediaStart) noexcept;
+
+        std::optional<double> GetSeconds(
+            const AudiblePlaybackPosition& output, std::optional<uint64_t> audibleFrame) noexcept;
+
+    private:
+        uint64_t resetId = 0;
+        uint64_t firstFrame = 0;
+        uint64_t endFrame = 0;
+        double mediaStart = 0;
+        double lastKnown = 0;
     };
 
 } } }

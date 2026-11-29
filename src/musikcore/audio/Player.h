@@ -49,11 +49,15 @@ namespace musik { namespace core { namespace audio {
     /* decodes one track and sends its samples to an output. a URI player or
     catalog transport can select another track while this one returns its last
     buffers to the decoder. */
-    class Player : private Output::CompletionSink {
+    class Player : private Writer::CompletionSink {
     public:
         using Shared = std::shared_ptr<Player>;
 
         enum class Drain { No, Yes };
+
+        /* audible markers follow the device. a mixer needs its marker before
+        the decoder hands those samples to its writer. */
+        enum class MixPointPosition { Audible, Decoded };
 
         struct Gain {
             float preamp = 1.0f;
@@ -75,6 +79,14 @@ namespace musik { namespace core { namespace audio {
             virtual void OnPlayerMixPoint(Player*, int, double) {}
         };
 
+        /* a transport can give each player an input on a shared mixer. */
+        struct WriterFactory {
+            virtual ~WriterFactory() = default;
+            virtual std::unique_ptr<Writer> CreateInput(Player&) = 0;
+        };
+
+        Player(const std::string& url, std::shared_ptr<Output> output, Drain drain,
+            EventListener& listener, Gain gain, WriterFactory* destination = nullptr);
         ~Player();
 
         void Play();
@@ -86,7 +98,8 @@ namespace musik { namespace core { namespace audio {
         bool HasPendingSeek() const { return this->seekToPosition.load() >= 0; }
         double GetDuration() const { return this->duration.load(); }
 
-        void AddMixPoint(int id, double time);
+        bool CanMixWith(const Player& other) const;
+        void AddMixPoint(int id, double time, MixPointPosition position = MixPointPosition::Audible);
         bool HasCapability(musik::core::audio::Capability capability) const;
 
         const std::string& GetUrl() const { return this->url; }
@@ -94,28 +107,29 @@ namespace musik { namespace core { namespace audio {
 
     private:
         friend class PlaybackWorkers;
+        friend class Crossfader;
 
         enum class State { Idle, Playing, Quit };
 
         struct MixPoint {
             int id;
             double time;
+            MixPointPosition position;
         };
-
-        Player(const std::string& url, std::shared_ptr<Output> output, Drain drain, EventListener& listener, Gain gain);
 
         void Run();
         void WriteTrack();
+        void CheckMixPoint(double seconds, MixPointPosition position);
         bool WaitForBuffers(bool interruptForSeek = false);
         void ReturnUnusedBuffer(Buffer* buffer);
         void CompleteBuffer(Buffer* buffer, mc_result outcome) override;
-        void OnBufferProcessed(Buffer* buffer);
+        void OnOutputProgress();
         void FailPlayback(mc_result status, const char* operation = "output");
         bool Exited() const { return this->state.load() == State::Quit; }
 
         const std::shared_ptr<Output> output;
         const std::shared_ptr<Stream> stream;
-        Output::Writer writer;
+        std::unique_ptr<Writer> writer;
         EventListener& listener;
         const std::string url;
         const Gain gain;
@@ -124,6 +138,7 @@ namespace musik { namespace core { namespace audio {
         std::atomic<musik::core::audio::StreamState> streamState { musik::core::audio::StreamState::Buffering };
         std::atomic<Drain> drain;
         std::atomic<double> duration { -1.0 };
+        mc_audio_format bufferedFormat = MC_AUDIO_FORMAT_DEFAULT;
         std::atomic<int> capabilities { 0 };
         std::atomic<double> currentPosition { 0.0 };
         std::atomic<double> seekToPosition { -1.0 };

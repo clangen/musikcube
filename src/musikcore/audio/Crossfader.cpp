@@ -33,216 +33,385 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
-
 #include <musikcore/audio/Crossfader.h>
+#include <cmath>
+#include <numbers>
 
-#include <algorithm>
-#include <chrono>
+#include <musikcore/common/Contract.h>
+#include <cstring>
 
-using namespace musik::core::audio;
+namespace musik { namespace core { namespace audio {
 
-namespace {
-    constexpr auto TickInterval = std::chrono::milliseconds(1000 / 30);
-    constexpr size_t MaximumFades = 3;
-}
+    /* one copied block of lookahead per decoder. the decoder immediately
+    recycles its original buffer on its own worker. */
+    class Crossfader::Input final : public Writer {
+    public:
+        Input(std::shared_ptr<Crossfader> mixer, Player& player)
+        : mixer(std::move(mixer)), player(player) {}
 
-Crossfader::Crossfader(ITransport& transport, std::function<void()> onEmptied)
-: transport(transport)
-, onEmptied(std::move(onEmptied))
-, thread([this] {
-    this->ThreadLoop();
-}) {
-}
+        ~Input() override { this->Revoke(); }
 
-Crossfader::~Crossfader() {
-    this->Shutdown();
-}
+        mc_result TryQueueAudioBuffer(Buffer& source) override {
+            if (source.Channels() <= 0 || source.SampleRate() <= 0 || !source.BufferPointer() ||
+                source.Samples() <= 0 || source.Samples() > source.Capacity() ||
+                source.Samples() % source.Channels())
+            {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            {
+                std::lock_guard lock(this->mixer->mutex);
+                if (this->status != MC_OK) {
+                    return this->status;
+                }
+                if (this->next->Samples()) {
+                    return MC_ERROR_QUEUE_FULL;
+                }
+                this->next->SetSamples(source.Samples());
+                this->next->CopyFormat(&source);
+                this->next->SetPosition(source.Position());
+                std::copy_n(source.BufferPointer(), source.Samples(), this->next->BufferPointer());
+                if (!this->mixer->current) {
+                    this->mixer->current = this;
+                    this->mixer->fade = Fade::None;
+                }
+                this->mixer->Wake();
+            }
+            this->player.ReturnUnusedBuffer(&source);
+            return MC_OK;
+        }
 
-void Crossfader::WaitForFades() {
-    std::unique_lock lock(this->mutex);
-    this->changed.wait(lock, [this] {
-        return this->fades.empty() || this->paused || this->quit;
-    });
-}
+        void ProcessCompletions() override {
+            /* copying more PCM says nothing about what the listener can hear. */
+            if (const auto audible = this->GetPosition(); audible && *audible > this->player.currentPosition.load()) {
+                this->player.OnOutputProgress();
+            }
+        }
 
-void Crossfader::Shutdown() {
-    if (!this->thread.joinable()) {
-        return;
-    }
-    {
-        std::lock_guard lock(this->mutex);
-        this->quit = true;
-        this->StopFades();
-    }
-    this->changed.notify_all();
-    this->thread.join();
-}
+        void WaitForQueueSpace() noexcept override {
+            std::unique_lock lock(this->mixer->mutex);
+            this->mixer->changed.wait(lock, [&] {
+                return this->status != MC_OK || this->player.Exited() || this->player.HasPendingSeek() ||
+                    !this->next->Samples();
+            });
+        }
 
-void Crossfader::Fade(Player::Shared player, std::shared_ptr<Output> output, Direction direction, long durationMs) {
-    if (!player || !output) {
-        return;
-    }
-    std::lock_guard lock(this->mutex);
-    if (this->quit ||
-        std::any_of(this->fades.begin(), this->fades.end(),
-            [&](const auto& fade) {
-                return fade.player == player;
-            }))
-    {
-        return;
-    }
+        bool HasPending() const noexcept override {
+            std::lock_guard lock(this->mixer->mutex);
+            return this->Pending();
+        }
 
-    /* finish the oldest envelope before admitting another, so rapid skips
-    cannot leave an unbounded set of audible tails. */
-    if (this->fades.size() == MaximumFades) {
-        this->Finish(this->fades.front());
-        this->fades.pop_front();
-    }
-    this->fades.push_back({
-        .output = std::move(output),
-        .player = std::move(player),
-        .direction = direction,
-        .duration = std::chrono::milliseconds(std::max(0L, durationMs)),
-        .elapsed = Duration::zero(),
-        .started = Clock::now(),
-    });
-    this->changed.notify_all();
-}
+        void WaitForReturnedBuffer() noexcept override {
+            std::unique_lock lock(this->mixer->mutex);
+            this->mixer->changed.wait(lock, [&] {
+                return !this->Pending() || this->player.HasPendingSeek() ||
+                    (!this->player.notifiedStarted && this->mixer->deviceInput == this &&
+                        this->mixer->writer.GetPosition().value_or(0) > this->player.currentPosition.load());
+            });
+        }
 
-void Crossfader::Cancel(Player* player, Direction direction) {
-    std::lock_guard lock(this->mutex);
-    this->fades.remove_if([&](const auto& fade) {
-        return fade.player.get() == player && fade.direction == direction;
-    });
-    this->changed.notify_all();
-}
+        void Wake() noexcept override {
+            std::lock_guard lock(this->mixer->mutex);
+            this->mixer->Wake();
+        }
 
-bool Crossfader::Contains(Player* player) const {
-    std::lock_guard lock(this->mutex);
-    return std::any_of(this->fades.begin(), this->fades.end(), [&](const auto& fade) {
-        return fade.player.get() == player;
-    });
-}
+        void Revoke() noexcept override {
+            std::lock_guard lock(this->mixer->mutex);
+            this->Finish(MC_ERROR_CANCELLED);
+        }
 
-bool Crossfader::Empty() const {
-    std::lock_guard lock(this->mutex);
-    return this->fades.empty();
-}
+        /* called under the mixer lock. retiring an input releases its
+        unconsumed copy; the device owns any blocks already submitted. */
+        void Finish(mc_result result) {
+            this->status = result;
+            this->next->SetSamples(0);
+            if (this->mixer->current == this) {
+                this->mixer->current = nullptr;
+            }
+            if (this->mixer->outgoing == this) {
+                this->mixer->outgoing = nullptr;
+            }
+            if (this->mixer->deviceInput == this) {
+                this->mixer->deviceInput = nullptr;
+            }
+            this->mixer->Wake();
+        }
 
-/* a paused tail cannot fade to silence. stopping it now keeps the next
-track from waking an output the listener has already stopped. */
-bool Crossfader::StopPausedFades() {
-    std::lock_guard lock(this->mutex);
-    if (!this->paused) {
-        return false;
-    }
-    this->StopFades();
-    this->paused = false;
-    this->changed.notify_all();
-    return true;
-}
+        mc_result ResetForSeek() override {
+            std::lock_guard submit(this->mixer->submission);
+            {
+                std::lock_guard lock(this->mixer->mutex);
+                if (this->status != MC_OK) {
+                    return this->status;
+                }
+                if (this->mixer->outgoing == this) {
+                    return MC_ERROR_CANCELLED;
+                }
+                this->next->SetSamples(0);
+                /* a prepared track can seek its decoder before its first
+                write. only the selected input has device audio to flush. */
+                if (this->mixer->current != this) {
+                    this->mixer->Wake();
+                    return MC_OK;
+                }
+                this->mixer->deviceInput = nullptr;
+                this->mixer->Wake();
+            }
+            return this->mixer->writer.ResetForSeek();
+        }
 
-void Crossfader::StopFades() {
-    for (auto& fade : this->fades) {
-        fade.player->RequestStop();
-        fade.output->Stop();
-    }
-    this->fades.clear();
-}
+        std::optional<double> GetPosition() const override {
+            std::unique_lock lock(this->mixer->mutex, std::try_to_lock);
+            if (!lock || this->mixer->deviceInput != this) {
+                return {};
+            }
+            return this->mixer->writer.GetPosition();
+        }
+        mc_result PrewarmOutput(const mc_audio_format& format, size_t frames) override {
+            return this->mixer->writer.PrewarmOutput(format, frames);
+        }
+        mc_result Drain() override {
+            {
+                std::lock_guard lock(this->mixer->mutex);
+                if (this->status != MC_OK || this->mixer->current != this) {
+                    return this->status;
+                }
+            }
+            return this->mixer->writer.Drain();
+        }
+        mc_result StopAfterFailure() override {
+            std::lock_guard lock(this->mixer->mutex);
+            if (this->status == MC_ERROR_CANCELLED) {
+                return MC_ERROR_CANCELLED;
+            }
+            /* the transport stops the device if its selected player failed.
+            a failing outgoing player only releases its own input. */
+            this->Finish(MC_ERROR_IO);
+            return MC_OK;
+        }
 
-mc_result Crossfader::SetPaused(bool pause, Output& activeOutput) {
-    std::lock_guard lock(this->mutex);
-    const auto apply = [](Output& output, bool pause) {
-        return pause ? output.Pause() : output.Resume();
+        std::shared_ptr<Crossfader> mixer;
+        Player& player;
+        std::unique_ptr<Buffer> next = std::make_unique<Buffer>();
+        mc_result status = MC_OK;
+
+    private:
+        bool Pending() const {
+            return this->status == MC_OK && (this->next->Samples() || (this->mixer->current == this &&
+                std::ranges::any_of(this->mixer->buffers, [](const auto& b) { return b->Samples() > 0; })));
+        }
     };
 
-    const auto result = apply(activeOutput, pause);
-    if (result != MC_OK || this->paused == pause) {
-        return result;
+    Crossfader::Input& Crossfader::Port(Player& player) {
+        /* the transport selects players created with this mixer as their destination. */
+        auto* input = dynamic_cast<Input*>(player.writer.get());
+        musik::contract::Assert(input && input->mixer.get() == this, "crossfade player belongs to another destination");
+        return *input;
     }
 
-    /* the selected track owns the command. a tail that cannot follow it
-    must go silent, or the listener could still hear it after pausing. */
-    const auto now = Clock::now();
-    for (auto fade = this->fades.begin(); fade != this->fades.end();) {
-        if (fade->output.get() != &activeOutput && apply(*fade->output, pause) != MC_OK) {
-            fade->player->RequestStop();
-            fade->output->Stop();
-            fade = this->fades.erase(fade);
-            continue;
+    std::unique_ptr<Buffer>* Crossfader::FreeBuffer() {
+        for (auto& block : this->buffers) {
+            if (!block->Samples()) {
+                return &block;
+            }
         }
-        if (pause) {
-            fade->elapsed += now - fade->started;
-        }
-        else {
-            fade->started = now;
-        }
-        ++fade;
+        return nullptr;
     }
-    this->paused = pause;
-    this->changed.notify_all();
-    return MC_OK;
-}
 
-void Crossfader::Finish(FadeContext& fade) {
-    const auto volume = this->transport.IsMuted() || fade.direction == FadeOut ? 0.0 : this->transport.Volume();
-    const auto result = fade.output->SetVolume(volume);
-    if (fade.direction == FadeOut) {
-        if (this->paused || result != MC_OK) {
-            /* an evicted paused tail cannot resume here. a blocked or failed
-            gain change also means the tail could remain audible indefinitely. */
-            fade.player->RequestStop(Player::Drain::No);
-            fade.output->Stop();
-            return;
-        }
-        /* the job owns the buffered tail until it drains. */
-        fade.player->RequestStop(Player::Drain::Yes);
-    }
-}
-
-void Crossfader::ThreadLoop() {
-    std::unique_lock lock(this->mutex);
-    while (!this->quit) {
-        this->changed.wait(lock, [&] {
-            return this->quit || (!this->paused && !this->fades.empty());
-        });
-        if (this->quit) {
-            break;
-        }
-
-        /* one deadline owns each update. notifications cannot enqueue extra
-        ticks, and a slow backend cannot build a backlog of missed ticks. */
-        const auto deadline = Clock::now() + TickInterval;
-        if (this->changed.wait_until(lock, deadline,
-                [&] {
-                    return this->quit || this->paused || this->fades.empty();
-                }))
+    void Crossfader::CompleteBuffer(Buffer* block, mc_result status) {
+        Stream::Shared failedSource;
         {
-            continue;
-        }
-
-        const auto now = Clock::now();
-        const auto volume = this->transport.IsMuted() ? 0.0 : this->transport.Volume();
-        auto fade = this->fades.begin();
-        while (fade != this->fades.end()) {
-            const auto elapsed = fade->elapsed + (now - fade->started);
-            const auto fraction = fade->duration > Duration::zero() ? std::min(1.0, elapsed / fade->duration) : 1.0;
-            if (fraction >= 1.0) {
-                this->Finish(*fade);
-                fade = this->fades.erase(fade);
+            std::lock_guard lock(this->mutex);
+            block->SetSamples(0);
+            if (status != MC_OK && status != MC_ERROR_CANCELLED && this->current) {
+                failedSource = this->current->player.stream;
+                this->current->Finish(status);
             }
-            else {
-                const auto gain = fade->direction == FadeOut ? 1.0 - fraction : fraction;
-                fade->output->SetVolume(volume * gain);
-                ++fade;
-            }
+            this->Wake();
         }
-        if (this->fades.empty()) {
-            this->changed.notify_all();
-            /* transport callbacks may start another fade. */
-            lock.unlock();
-            this->onEmptied();
-            lock.lock();
+        /* the selected decoder may be waiting on a network read. interrupt
+        that source so its worker handles the device error and stops playback. */
+        if (failedSource) {
+            failedSource->Interrupt();
         }
     }
-}
+
+    void Crossfader::Run(std::stop_token stop) {
+        for (;;) {
+            this->writer.ProcessCompletions();
+            std::unique_lock lock(this->mutex);
+            if (stop.stop_requested() && !this->writer.HasPending()) {
+                return;
+            }
+            auto* slot = this->FreeBuffer();
+            if (!slot || !this->current || !this->current->next->Samples()) {
+                lock.unlock();
+                this->writer.WaitForReturnedBuffer();
+                continue;
+            }
+            if (this->deviceInput != this->current) {
+                this->writer.BeginTrack();
+                this->deviceInput = this->current;
+            }
+            /* exchange storage so the decoder gets an empty block immediately.
+            the rendered block stays in the pool until the device returns it. */
+            slot->swap(this->current->next);
+            Buffer* block = slot->get();
+            this->Wake();
+            this->Mix(*block, lock);
+            lock.unlock();
+            const auto status = this->Submit(*block);
+            if (status != MC_OK) {
+                this->CompleteBuffer(block, status);
+            }
+
+        }
+    }
+
+    void Crossfader::Mix(Buffer& block, std::unique_lock<std::mutex>& lock) {
+        const auto channels = block.Channels();
+        const size_t frames = block.Samples() / channels;
+        const double frameSeconds = 1.0 / block.SampleRate();
+        size_t pos = 0;
+        std::optional<std::chrono::steady_clock::time_point> deadline;
+        while (this->fade != Fade::None && pos < frames && this->deviceInput == this->current && this->current) {
+            if (this->outgoing && !this->outgoing->next->Samples()) {
+                /* leave one block of headroom for the write. a late tail
+                can rejoin on the next block while the fade is still running. */
+                if (!deadline) {
+                    const auto blockSeconds = frames * frameSeconds;
+                    const auto spare = std::clamp(this->writer.QueuedSeconds() - blockSeconds, 0.0, blockSeconds);
+                    deadline = std::chrono::steady_clock::now() +
+                        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                            std::chrono::duration<double>(spare));
+                }
+                if (std::chrono::steady_clock::now() < *deadline &&
+                    this->changed.wait_until(lock, *deadline, [&] {
+                        return !this->outgoing || this->outgoing->next->Samples() || this->deviceInput != this->current;
+                    }))
+                {
+                    continue;
+                }
+            }
+            Buffer* tail = this->outgoing && this->outgoing->next->Samples() ? this->outgoing->next.get() : nullptr;
+            const size_t count = tail ? std::min(frames - pos, size_t(tail->Samples() / tail->Channels())) : frames - pos;
+            const bool fadingIn = this->fade == Fade::In;
+            for (size_t i = 0; i < count; ++i, ++pos) {
+                const double angle = std::min(1.0, this->fadeElapsed / Duration) * std::numbers::pi / 2;
+                this->fadeElapsed += frameSeconds;
+                const float out = this->initialGain * std::cos(angle);
+                const float gain = fadingIn ? std::sin(angle) : out;
+                for (int ch = 0; ch < channels; ++ch) {
+                    auto& sample = block.BufferPointer()[pos * channels + ch];
+                    sample *= gain;
+                    if (tail && tail->Channels() == channels && tail->SampleRate() == block.SampleRate()) {
+                        sample += tail->BufferPointer()[i * channels + ch] * out;
+                    }
+                }
+            }
+            if (tail) {
+                const long used = count * tail->Channels();
+                const long left = tail->Samples() - used;
+                if (left) {
+                    std::memmove(tail->BufferPointer(), tail->BufferPointer() + used, left * sizeof(float));
+                }
+                tail->SetSamples(left);
+                if (!left) {
+                    this->Wake();
+                }
+            }
+            if (this->fadeElapsed >= Duration) {
+                if (this->outgoing) {
+                    this->outgoing->Finish(MC_ERROR_CANCELLED);
+                }
+                if (fadingIn) {
+                    this->fade = Fade::None;
+                }
+            }
+        }
+    }
+
+    mc_result Crossfader::Submit(Buffer& block) {
+        for (;;) {
+            this->writer.ProcessCompletions();
+            {
+                std::lock_guard submit(this->submission);
+                const auto status = this->writer.TryQueueAudioBuffer(block, [this] {
+                    std::lock_guard lock(this->mutex);
+                    return this->deviceInput && this->deviceInput == this->current;
+                });
+                if (status != MC_ERROR_QUEUE_FULL) {
+                    return status;
+                }
+            }
+            this->writer.WaitForQueueSpace();
+        }
+    }
+
+    Crossfader::Crossfader(std::shared_ptr<Output> output)
+    : output(std::move(output)), writer(*this->output, *this) {
+        for (auto& buffer : this->buffers) {
+            buffer = std::make_unique<Buffer>();
+        }
+        this->worker = std::jthread([this](std::stop_token stop) { this->Run(stop); });
+    }
+
+    Crossfader::~Crossfader() {
+        this->worker.request_stop();
+        this->Wake();
+        this->worker.join();
+    }
+
+    void Crossfader::Wake() {
+        this->writer.Wake();
+        this->changed.notify_all();
+    }
+
+    std::unique_ptr<Writer> Crossfader::CreateInput(Player& player) {
+        return std::make_unique<Input>(this->shared_from_this(), player);
+    }
+
+    void Crossfader::StartTransition(Player& outgoing, Player& incoming) {
+        std::lock_guard lock(this->mutex);
+        auto& tail = this->Port(outgoing);
+        this->outgoing = tail.status == MC_OK ? &tail : nullptr;
+        this->current = &this->Port(incoming);
+        this->initialGain = this->CurrentGain();
+        this->fade = Fade::In;
+        this->fadeElapsed = 0;
+        this->Wake();
+    }
+
+    void Crossfader::FadeIn(Player* player) {
+        std::lock_guard lock(this->mutex);
+        this->current = &this->Port(*player);
+        this->fade = Fade::In;
+        this->fadeElapsed = 0;
+        this->Wake();
+    }
+
+    void Crossfader::FadeOut(Player& player) {
+        std::lock_guard lock(this->mutex);
+        this->current = &this->Port(player);
+        this->initialGain = this->CurrentGain();
+        this->fade = Fade::Out;
+        this->fadeElapsed = 0;
+        this->Wake();
+    }
+
+    float Crossfader::CurrentGain() const {
+        const auto angle = std::min(1.0, this->fadeElapsed / Duration) * std::numbers::pi / 2;
+        switch (this->fade) {
+            case Fade::None: return 1;
+            case Fade::In: return std::sin(angle);
+            default: return this->initialGain * std::cos(angle);
+        }
+    }
+
+    void Crossfader::Clear() {
+        std::lock_guard lock(this->mutex);
+        this->outgoing = nullptr;
+        this->fade = Fade::None;
+        this->Wake();
+    }
+
+} } }

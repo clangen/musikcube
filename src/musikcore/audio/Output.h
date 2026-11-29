@@ -6,9 +6,11 @@
 #include <musikcore/audio/AudiblePlaybackPosition.h>
 #include <musikcore/audio/VisualizationAudioQueue.h>
 #include <musikcore/plugin/services.h>
+#include "Writer.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 
@@ -25,13 +27,6 @@ namespace musik { namespace core { namespace audio {
         static_assert(CompletionCapacity <= UINT8_MAX + 1u, "slot indices must fit in a byte");
 
     public:
-        /* the player gets each buffer back on its own worker. the outcome
-        tells it whether to process the samples or just recycle the buffer. */
-        struct CompletionSink {
-            virtual ~CompletionSink() = default;
-            virtual void CompleteBuffer(musik::core::audio::Buffer*, mc_result) = 0;
-        };
-
         struct Device {
             std::string id;
             std::string name;
@@ -47,44 +42,37 @@ namespace musik { namespace core { namespace audio {
         for example, gapless playback keeps the same device open for the next
         track. Revoke lets the old Player collect its last buffers while
         preventing a late write or seek from disturbing the new track. */
-        class Writer {
+        class Writer final : public musik::core::audio::Writer {
         public:
             MUSIK_DELETE_COPY_AND_MOVE(Writer);
 
             /* the track's worker owns this writer. output and sink must outlive it. */
             Writer(Output& output, CompletionSink& sink);
-            ~Writer();
+            ~Writer() override;
 
-            /* on MC_ERROR_QUEUE_FULL the worker keeps the buffer and can retry it. */
-            mc_result TryQueueAudioBuffer(musik::core::audio::Buffer& buffer);
-            /* after MC_ERROR_QUEUE_FULL, wait for another chance to queue the
-            same buffer. a seek or stop can interrupt the wait. */
-            void WaitForQueueSpace() noexcept { this->WaitForBufferChange(); }
+            mc_result TryQueueAudioBuffer(musik::core::audio::Buffer& buffer) override;
+            void WaitForQueueSpace() noexcept override { this->WaitForBufferChange(); }
 
-            /* deliver returned buffers to the sink. keep doing this until
-            HasPending is false before destroying the writer. */
-            void ProcessCompletions();
-            bool HasPending() const noexcept;
+            void ProcessCompletions() override;
+            bool HasPending() const noexcept override;
 
-            /* return this track's audible media time in seconds, even when
-            another track shares the output. return no position before its
-            first queued buffer, including after a seek, or while a device
-            control is busy. UI snapshots never wait for device work. */
-            std::optional<double> GetPosition() const;
+            std::optional<double> GetPosition() const override;
+            void BeginTrack();
+            double QueuedSeconds() const;
 
-            /* when the worker needs storage back, wait before checking
-            ProcessCompletions again. a playback command can also wake it. */
-            void WaitForReturnedBuffer() noexcept { this->WaitForBufferChange(); }
+            void WaitForReturnedBuffer() noexcept override { this->WaitForBufferChange(); }
 
-            mc_result ResetForSeek();
-            mc_result PrewarmOutput(const mc_audio_format& format, size_t frames);
-            mc_result Drain();
-            mc_result StopAfterFailure();
-            /* the transport can call this from another thread. calls already
-            in progress can finish. resuming the output never reopens this writer. */
-            void Revoke() noexcept;
+            mc_result ResetForSeek() override;
+            mc_result PrewarmOutput(const mc_audio_format& format, size_t frames) override;
+            mc_result Drain() override;
+            mc_result StopAfterFailure() override;
+            void Revoke() noexcept override;
+
+            void Wake() noexcept override { this->output.NotifyWriters(); }
 
         private:
+            friend class Crossfader;
+            mc_result TryQueueAudioBuffer(Buffer& buffer, const std::function<bool()>& stillSelected);
             void WaitForBufferChange() noexcept;
             bool PrioritizeFailedCompletion() noexcept;
 
@@ -98,7 +86,7 @@ namespace musik { namespace core { namespace audio {
             std::array<uint8_t, CompletionCapacity> pendingSlots;
             size_t firstPending = 0;
             size_t pendingCount = 0;
-            mutable AudiblePlaybackPosition::TrackPosition trackPosition;
+            mutable TrackPlaybackPosition trackPosition;
         };
 
         MUSIK_DELETE_COPY_AND_MOVE(Output);
@@ -107,6 +95,10 @@ namespace musik { namespace core { namespace audio {
         Output(ffi::PluginRegistry::Factory<mc_output_factory> factory, std::string id, std::string name,
             std::string device, mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT);
         ~Output();
+
+        std::unique_ptr<audio::Writer> CreateWriter(Writer::CompletionSink& sink) {
+            return std::make_unique<Writer>(*this, sink);
+        }
 
         static size_t InstanceCount() noexcept;
 
@@ -156,6 +148,7 @@ namespace musik { namespace core { namespace audio {
         keep the output locked while converting this reading to track seconds,
         so a seek cannot combine the old frame count with the new track position. */
         std::optional<uint64_t> ReadAudibleFrame();
+        mc_result ReadTiming(mc_output_timing& timing);
 
         ffi::PluginRegistry::Factory<mc_output_factory> factory;
         std::string id;

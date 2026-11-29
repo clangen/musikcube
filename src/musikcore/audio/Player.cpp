@@ -55,10 +55,10 @@ using std::min;
 using std::max;
 
 static std::string TAG = "Player";
-Player::Player(const std::string& url, std::shared_ptr<Output> output, Drain drain, EventListener& listener, Gain gain)
+Player::Player(const std::string& url, std::shared_ptr<Output> output, Drain drain, EventListener& listener, Gain gain, WriterFactory* destination)
 : output(std::move(output))
 , stream(Stream::Create())
-, writer(*this->output, *this)
+, writer(destination ? destination->CreateInput(*this) : this->output->CreateWriter(*this))
 , listener(listener)
 , url(url)
 , gain(gain)
@@ -77,17 +77,17 @@ void Player::Play() {
 void Player::RequestStop(Drain drain) {
     this->drain.store(drain);
     if (drain == Drain::No) {
-        this->writer.Revoke();
+        this->writer->Revoke();
     }
     this->state.store(State::Quit);
     this->state.notify_one();
-    this->output->NotifyWriters();
+    this->writer->Wake();
     this->stream->Interrupt();
 }
 
 double Player::GetPosition() const {
     const auto seek = this->seekToPosition.load();
-    const auto position = seek >= 0 ? seek : this->writer.GetPosition().value_or(this->currentPosition.load());
+    const auto position = seek >= 0 ? seek : this->writer->GetPosition().value_or(this->currentPosition.load());
     return std::max(0.0, round(position));
 }
 
@@ -104,15 +104,24 @@ bool Player::SetPosition(double seconds) {
         this->seekToPosition.store(std::max(0.0, seconds));
         this->pendingMixPoints.splice(this->pendingMixPoints.begin(), this->processedMixPoints);
     }
-    this->output->NotifyWriters();
+    this->writer->Wake();
     return true;
 }
 
-void Player::AddMixPoint(int id, double time) {
+/* both players have reported Buffered before the transport compares formats. */
+bool Player::CanMixWith(const Player& other) const {
+    return this->bufferedFormat.sample_rate &&
+        this->bufferedFormat.sample_rate == other.bufferedFormat.sample_rate &&
+        this->bufferedFormat.channels == other.bufferedFormat.channels &&
+        this->bufferedFormat.channel_layout == other.bufferedFormat.channel_layout;
+}
+
+void Player::AddMixPoint(int id, double time, MixPointPosition position) {
     std::lock_guard lock(this->mixPointMutex);
     this->pendingMixPoints.push_back({
         .id = id,
         .time = time,
+        .position = position,
     });
 }
 
@@ -122,14 +131,14 @@ bool Player::HasCapability(Capability capability) const {
 
 bool Player::WaitForBuffers(bool interruptForSeek) {
     for (;;) {
-        this->writer.ProcessCompletions();
+        this->writer->ProcessCompletions();
         if (interruptForSeek && !this->playbackFailed && !this->Exited() && this->HasPendingSeek()) {
             return false;
         }
-        if (!this->writer.HasPending()) {
+        if (!this->writer->HasPending()) {
             return true;
         }
-        this->writer.WaitForReturnedBuffer();
+        this->writer->WaitForReturnedBuffer();
     }
 }
 
@@ -141,7 +150,7 @@ void Player::Run() {
     auto prewarm = [this]() {
         mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
         if (this->stream->GetInitialFormat(format)) {
-            const auto result = this->writer.PrewarmOutput(format, 2048);
+            const auto result = this->writer->PrewarmOutput(format, 2048);
             if (result != MC_OK && result != MC_ERROR_CANCELLED) {
                 this->FailPlayback(result, "output preparation");
             }
@@ -157,6 +166,7 @@ void Player::Run() {
     }
     if (opened && !this->Exited() && !this->playbackFailed && this->stream->Prebuffer()) {
         /* controls read snapshots while the worker may be blocked in the decoder. */
+        this->stream->GetInitialFormat(this->bufferedFormat);
         this->duration.store(this->stream->GetDuration());
         this->capabilities.store(this->stream->GetCapabilities());
         if (!this->Exited()) {
@@ -180,7 +190,7 @@ void Player::Run() {
                 continue;
             }
             if (this->drain.load() == Drain::Yes) {
-                const auto result = this->writer.Drain();
+                const auto result = this->writer->Drain();
                 if (result != MC_OK && result != MC_ERROR_CANCELLED) {
                     this->FailPlayback(result);
                 }
@@ -222,7 +232,7 @@ void Player::WriteTrack() {
     Buffer* buffer = nullptr;
 
     while (!this->Exited()) {
-        this->writer.ProcessCompletions();
+        this->writer->ProcessCompletions();
         if (this->playbackFailed || this->Exited()) {
             break;
         }
@@ -233,7 +243,7 @@ void Player::WriteTrack() {
                 this->ReturnUnusedBuffer(buffer);
                 buffer = nullptr;
             }
-            const auto reset = this->writer.ResetForSeek();
+            const auto reset = this->writer->ResetForSeek();
             if (reset != MC_OK) {
                 this->FailPlayback(reset);
                 break;
@@ -272,9 +282,10 @@ void Player::WriteTrack() {
                 if (this->stream->Eof()) {
                     break;
                 }
-                this->writer.WaitForReturnedBuffer();
+                this->writer->WaitForReturnedBuffer();
                 continue;
             }
+            this->CheckMixPoint(buffer->Position(), MixPointPosition::Decoded);
             if (gain != 1.0f) {
                 float* samples = buffer->BufferPointer();
                 for (long i = 0; i < buffer->Samples(); ++i) {
@@ -288,12 +299,12 @@ void Player::WriteTrack() {
         if (this->Exited() || this->seekToPosition.load() >= 0) {
             continue;
         }
-        const auto result = this->writer.TryQueueAudioBuffer(*buffer);
+        const auto result = this->writer->TryQueueAudioBuffer(*buffer);
         if (result == MC_OK) {
             buffer = nullptr;
         }
         else if (result == MC_ERROR_QUEUE_FULL) {
-            this->writer.WaitForQueueSpace();
+            this->writer->WaitForQueueSpace();
         }
         else {
             this->FailPlayback(result);
@@ -313,11 +324,11 @@ void Player::ReturnUnusedBuffer(Buffer* buffer) {
 /* cancelled buffers return storage without advancing playback or showing
 visualizer frames that the output discarded. this runs on the player worker. */
 void Player::CompleteBuffer(Buffer* buffer, mc_result outcome) {
+    this->ReturnUnusedBuffer(buffer);
     if (outcome == MC_OK) {
-        this->OnBufferProcessed(buffer);
+        this->OnOutputProgress();
     }
     else {
-        this->ReturnUnusedBuffer(buffer);
         if (outcome != MC_ERROR_CANCELLED) {
             this->FailPlayback(outcome);
         }
@@ -331,7 +342,7 @@ void Player::FailPlayback(mc_result status, const char* operation) {
         return;
     }
     this->playbackFailed = true;
-    const auto stopped = this->writer.StopAfterFailure();
+    const auto stopped = this->writer->StopAfterFailure();
     if (stopped != MC_ERROR_CANCELLED && !this->Exited()) {
         musik::debug::error(TAG, std::string(operation) + " failed (" + std::to_string(status) + ")");
         this->streamState = StreamState::OpenFailed;
@@ -339,40 +350,38 @@ void Player::FailPlayback(mc_result status, const char* operation) {
     }
 }
 
-void Player::OnBufferProcessed(Buffer *buffer) {
-    std::list<MixPoint> mixPointsHit;
-
-    this->ReturnUnusedBuffer(buffer);
-    /* a busy device leaves the last audible position intact. the returned
-    buffer can still be ahead of the speakers and must not trigger mix points. */
-    const auto audible = this->writer.GetPosition().value_or(this->currentPosition.load());
-    {
-        std::lock_guard lock(this->mixPointMutex);
-        if (this->seekToPosition.load() < 0) {
-            this->currentPosition.store(audible);
-            /* display rounding can move a mix point up to half a second early.
-            compare the same audible cursor used for position, without rounding. */
-            auto point = this->pendingMixPoints.begin();
-            while (point != this->pendingMixPoints.end()) {
-                if (audible >= point->time) {
-                    mixPointsHit.push_back(*point);
-                    this->processedMixPoints.splice(this->processedMixPoints.end(), this->pendingMixPoints, point++);
-                }
-                else {
-                    ++point;
-                }
-            }
-        }
+void Player::OnOutputProgress() {
+    if (const auto audible = this->writer->GetPosition()) {
+        this->currentPosition.store(*audible);
     }
-
     if (!this->Exited()) {
         if (!this->notifiedStarted) {
             this->streamState = StreamState::Playing;
             this->notifiedStarted = true;
             this->listener.OnPlayerStarted(this);
         }
-        for (const auto& point : mixPointsHit) {
-            this->listener.OnPlayerMixPoint(this, point.id, point.time);
+        this->CheckMixPoint(this->currentPosition.load(), MixPointPosition::Audible);
+    }
+}
+
+void Player::CheckMixPoint(double seconds, MixPointPosition position) {
+    std::list<MixPoint> hit;
+    {
+        std::lock_guard lock(this->mixPointMutex);
+        if (this->Exited() || this->HasPendingSeek()) {
+            return;
         }
+        for (auto it = this->pendingMixPoints.begin(); it != this->pendingMixPoints.end();) {
+            if (it->position == position && seconds >= it->time) {
+                hit.push_back(*it);
+                this->processedMixPoints.splice(this->processedMixPoints.end(), this->pendingMixPoints, it++);
+            }
+            else {
+                ++it;
+            }
+        }
+    }
+    for (const auto& point : hit) {
+        this->listener.OnPlayerMixPoint(this, point.id, point.time);
     }
 }

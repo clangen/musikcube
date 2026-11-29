@@ -168,13 +168,38 @@ namespace musik { namespace core { namespace audio {
         return this->pendingCount != 0;
     }
 
+    double Output::Writer::QueuedSeconds() const {
+        std::unique_lock lock(this->output.lifecycle, std::try_to_lock);
+        if (!lock || !this->output.prepared.load() || this->output.stopped.load()) {
+            return 0;
+        }
+        mc_output_timing timing = MC_OUTPUT_TIMING_DEFAULT;
+        const auto result = this->output.ReadTiming(timing);
+        if (result == MC_OK && (timing.valid_flags & MC_OUTPUT_TIMING_QUEUED) &&
+            std::isfinite(timing.queued_seconds) && timing.queued_seconds >= 0)
+        {
+            return timing.queued_seconds;
+        }
+        const auto audible = this->output.playbackPosition.UpdateAudibleFrame(result, timing);
+        /* audio already on its way to the speakers buys no time for another write. */
+        const double latency = result == MC_OK && (timing.valid_flags & MC_OUTPUT_TIMING_DEVICE_LATENCY)
+            ? std::max(0.0, timing.device_latency_seconds)
+            : 0.0;
+        return audible ? std::max(0.0, this->output.playbackPosition.QueuedSeconds(*audible) - latency) : 0.0;
+    }
+
+    void Output::Writer::BeginTrack() {
+        std::lock_guard lock(this->output.lifecycle);
+        this->trackPosition = {};
+    }
+
     std::optional<double> Output::Writer::GetPosition() const {
         std::unique_lock lifecycle(this->output.lifecycle, std::try_to_lock);
         if (!lifecycle.owns_lock()) {
             /* UI snapshots must not wait for a device opening or stopping. */
             return std::nullopt;
         }
-        return this->output.playbackPosition.GetTrackSeconds(this->trackPosition, this->output.ReadAudibleFrame());
+        return this->trackPosition.GetSeconds(this->output.playbackPosition, this->output.ReadAudibleFrame());
     }
 
     mc_result Output::Writer::ResetForSeek() {
@@ -563,6 +588,10 @@ namespace musik { namespace core { namespace audio {
     }
 
     mc_result Output::Writer::TryQueueAudioBuffer(Buffer& buffer) {
+        return this->TryQueueAudioBuffer(buffer, {});
+    }
+
+    mc_result Output::Writer::TryQueueAudioBuffer(Buffer& buffer, const std::function<bool()>& stillSelected) {
         mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
         const auto valid = readPcmView(buffer, pcm);
         if (valid != MC_OK) {
@@ -573,7 +602,12 @@ namespace musik { namespace core { namespace audio {
             return MC_ERROR_QUEUE_FULL;
         }
         std::lock_guard ordinary(output.ordinary);
-        if (output.stopped.load() || this->revoked.load()) {
+        /* replacement flushes take ordinary too. discard a retired source
+        if the device changed hands while this write waited to enter. */
+        const auto cancelled = [&] {
+            return output.stopped.load() || this->revoked.load() || (stillSelected && !stillSelected());
+        };
+        if (cancelled()) {
             return MC_ERROR_CANCELLED;
         }
         if (output.paused) {
@@ -583,9 +617,6 @@ namespace musik { namespace core { namespace audio {
         if (ready != MC_OK) {
             return ready;
         }
-        if (this->revoked.load() || output.stopped.load()) {
-            return MC_ERROR_CANCELLED;
-        }
         /* a volume request can arrive during a blocked write. apply the most
         recent setting before sending more audio. */
         if (output.volume.load() != output.deviceVolume) {
@@ -594,6 +625,10 @@ namespace musik { namespace core { namespace audio {
             if (gain != MC_OK) {
                 return gain;
             }
+        }
+        /* opening a device can block long enough for the source to retire. */
+        if (cancelled()) {
+            return MC_ERROR_CANCELLED;
         }
         for (size_t i = 0; i < output.completions.size(); ++i) {
             auto& completion = output.completions[i];
@@ -621,7 +656,7 @@ namespace musik { namespace core { namespace audio {
                 std::lock_guard lifecycle(output.lifecycle);
                 if (!output.stopped.load() && output.prepared.load()) {
                     completion.bufferPosition =
-                        output.playbackPosition.RecordQueuedBuffer(this->trackPosition, pcm, buffer.Position());
+                        this->trackPosition.RecordQueuedBuffer(output.playbackPosition, pcm, buffer.Position());
                     output.visualization.Enqueue(pcm, completion.bufferPosition.FirstFrame());
                 }
             }
@@ -640,10 +675,14 @@ namespace musik { namespace core { namespace audio {
             return std::nullopt;
         }
         mc_output_timing timing = MC_OUTPUT_TIMING_DEFAULT;
-        const auto result = this->factory.Invoke([&](const auto&) {
+        const auto result = this->ReadTiming(timing);
+        return this->playbackPosition.UpdateAudibleFrame(result, timing);
+    }
+
+    mc_result Output::ReadTiming(mc_output_timing& timing) {
+        return this->factory.Invoke([&](const auto&) {
             return this->api->get_timing(this->instance, &timing);
         });
-        return this->playbackPosition.UpdateAudibleFrame(result, timing);
     }
 
     void MC_CALL Output::Completed(void* state, uint64_t token, mc_result outcome) noexcept {

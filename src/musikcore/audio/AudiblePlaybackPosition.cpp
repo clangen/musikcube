@@ -7,7 +7,7 @@
 namespace musik { namespace core { namespace audio {
 
     AudiblePlaybackPosition::BufferPosition AudiblePlaybackPosition::RecordQueuedBuffer(
-        TrackPosition& track, const mc_pcm_view& pcm, double mediaStart) noexcept
+        const mc_pcm_view& pcm) noexcept
     {
         musik::contract::Assert(!this->sampleRate || this->sampleRate == pcm.format.sample_rate,
             "output sample rate changed without resetting playback progress");
@@ -16,14 +16,21 @@ namespace musik { namespace core { namespace audio {
         this->sampleRate = pcm.format.sample_rate;
         const auto firstFrame = this->submittedFrames;
         this->submittedFrames += pcm.frame_count;
-        if (track.resetId != this->resetId) {
-            track.resetId = this->resetId;
-            track.firstFrame = firstFrame;
-            track.mediaStart = mediaStart;
-            track.lastKnown = mediaStart;
-        }
-        track.endFrame = this->submittedFrames;
         return BufferPosition(this->resetId, firstFrame, this->submittedFrames);
+    }
+
+    AudiblePlaybackPosition::BufferPosition TrackPlaybackPosition::RecordQueuedBuffer(
+        AudiblePlaybackPosition& output, const mc_pcm_view& pcm, double mediaStart) noexcept
+    {
+        const auto position = output.RecordQueuedBuffer(pcm);
+        if (this->resetId != position.resetId) {
+            this->resetId = position.resetId;
+            this->firstFrame = position.firstFrame;
+            this->mediaStart = mediaStart;
+            this->lastKnown = mediaStart;
+        }
+        this->endFrame = position.endFrame;
+        return position;
     }
 
     void AudiblePlaybackPosition::RecordReturnedBuffer(const BufferPosition& bufferPosition) noexcept {
@@ -82,17 +89,17 @@ namespace musik { namespace core { namespace audio {
         return this->lastAudibleFrame;
     }
 
-    std::optional<double> AudiblePlaybackPosition::GetTrackSeconds(
-        TrackPosition& track, std::optional<uint64_t> audibleFrame) const noexcept
+    std::optional<double> TrackPlaybackPosition::GetSeconds(
+        const AudiblePlaybackPosition& output, std::optional<uint64_t> audibleFrame) noexcept
     {
-        if (track.resetId != this->resetId || !this->sampleRate) {
+        if (this->resetId != output.resetId || !output.sampleRate) {
             return std::nullopt;
         }
         if (audibleFrame) {
-            const auto frames = std::clamp(*audibleFrame, track.firstFrame, track.endFrame) - track.firstFrame;
-            track.lastKnown = track.mediaStart + static_cast<double>(frames) / this->sampleRate;
+            const auto frames = std::clamp(*audibleFrame, this->firstFrame, this->endFrame) - this->firstFrame;
+            this->lastKnown = this->mediaStart + static_cast<double>(frames) / output.sampleRate;
         }
-        return track.lastKnown;
+        return this->lastKnown;
     }
 
 } } }

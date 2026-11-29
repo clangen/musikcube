@@ -141,11 +141,22 @@ int Stream::GetCapabilities() {
 
 bool Stream::GetInitialFormat(mc_audio_format& format) const {
     format = MC_AUDIO_FORMAT_DEFAULT;
-    return this->decoder.instance &&
+    if (this->decoder.instance &&
         this->decoder.api->struct_size >= offsetof(mc_decoder_vtable, get_format) + sizeof(this->decoder.api->get_format) &&
         this->decoder.api->get_format &&
         this->decoder.api->get_format(this->decoder.instance, &format) == MC_OK &&
-        format.sample_rate > 0 && format.channels > 0;
+        format.sample_rate && format.channels)
+    {
+        return true;
+    }
+    if (this->filledBuffers.empty()) {
+        return false;
+    }
+    const auto& first = *this->filledBuffers.front();
+    format = MC_AUDIO_FORMAT_DEFAULT;
+    format.sample_rate = first.SampleRate();
+    format.channels = first.Channels();
+    return true;
 }
 
 bool Stream::OpenStream(std::string uri, Output* output) {
