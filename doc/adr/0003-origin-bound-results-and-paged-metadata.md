@@ -88,6 +88,12 @@ small measured allocation when adopting a page; it does not promise a wholly
 allocation-free wrapper. Network serialization and initial page construction
 still copy data; the goal is to avoid redundant per-access metadata copies.
 
+A restored queue retains its originating view once the library becomes available,
+so replacing snapshots or appending from another matching view preserves its
+metadata cache. Remote restoration waits to bind until a connection is available;
+subsequent reconnects do not retarget that retained identity. Queue editors are
+private; callers use origin- and revision-validated operations.
+
 Playback edits validate origin and captured queue revision before mutating the
 live queue. The [LLD](../design/musikcore-c-abi-lld.md#library-result-and-playback-semantics)
 records backend limits and current commands; its baseline section owns measured

@@ -764,19 +764,20 @@ event for every timer tick.
 A playback snapshot groups related fields so wrappers do not observe a state,
 track, duration, and queue index from different transitions.
 
-#### Remote metadata and playback controls
+#### Metadata and playback controls
 
-Initial remote playback and next-track preparation fetch metadata asynchronously.
-Getters read cached metadata and never wait for remote I/O. A successful play
-submission may precede stream startup; observe playback events rather than
+Local and remote playback startup and next-track preparation fetch metadata
+asynchronously. Getters read retained metadata and never wait for library I/O.
+A successful play submission may precede stream startup; observe playback events rather than
 assuming audio started on return. Metadata and stream buffering are separate,
 so responsiveness does not guarantee gapless progress on a slow server.
 
 Playback keeps the queue order as track IDs and caches immutable SDK metadata rows.
-Each playback session owns one pending remote metadata lookup. Replacement,
-cancellation, cache clearing, or destruction suppresses late delivery and cache
-updates. Playback cancels on Stop, replacement selection, library change,
-disconnect, or shutdown. It checks queue revision, track ID, and originating
+Each playback session owns one pending metadata lookup. Replacement,
+cancellation, or destruction suppresses late delivery and cache updates. A scan
+finishing or being cancelled clears reusable metadata without dropping a pending
+Play; its admitted read may finish with the metadata it captured. Playback cancels
+on Stop, replacement selection, library change, disconnect, or shutdown. It checks queue revision, track ID, and originating
 session before acting. The default `PlaybackTrackQueryTimeoutMs` is 30 seconds;
 a delayed owner-queue message retires the continuation without blocking audio.
 A late successful preparation can start a successor after a short track ends.

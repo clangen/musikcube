@@ -462,12 +462,20 @@ service. Plugins use the C provider ABI and are built with the same release.
   repeated startup stream events do not repeat its track notification, and
   canceling startup clears the track before playback reaches Playing.
 - [x] **PUB-004** Add playback commands and ordered state events.
-  Remote startup and next-track preparation now fetch metadata asynchronously;
-  the [playback contract](musikcore-c-abi-design.md#remote-metadata-and-playback-controls)
-  records the owner-thread and cancellation rules. `musikcore.integration.api.backend_parity` holds a
-  metadata reply until the dispatcher returns and checks late replies after
-  Stop, another selection, deadline expiry, and destruction of the library
-  track list. Validation was run on macOS.
+  Local and remote startup and next-track preparation fetch metadata asynchronously;
+  metadata getters only return retained values, including duration fallback.
+  `musikcore.integration.api.production.playback_commands` gates the local catalog
+  worker to prove snapshot reads return without waiting, and checks cache continuity
+  after queue restoration, reorder, and append from another matching view.
+  Gated Finished/Cancelled scan events must also preserve a pending Play: clear
+  previously reusable metadata, but let an admitted read finish with its captured
+  values. Stop, queue edits and source changes still cancel playback intent.
+  The [playback contract](musikcore-c-abi-design.md#metadata-and-playback-controls)
+  records the owner-thread and cancellation rules.
+  `musikcore.integration.api.backend_parity` holds a metadata reply until the
+  dispatcher returns and checks late replies after
+  Stop, another selection, deadline expiry, and destruction of the playback
+  session. Validation was run on macOS.
   The app's transport keys and controls use `mc_playback_control`.
   Explicit pause and resume commands are idempotent: pause affects playing
   transport, resume affects paused or prepared transport, and stopped playback
