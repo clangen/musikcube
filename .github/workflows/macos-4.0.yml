@@ -2,11 +2,6 @@ name: macOS 4.0 build
 
 on:
   workflow_dispatch:
-    inputs:
-      notarize:
-        description: Sign with Developer ID and submit to Apple
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -52,7 +47,6 @@ jobs:
           "$package/$name/musikcubed" --version | grep -F 'musikcubed version:'
 
       - name: Sign and notarize the release
-        if: inputs.notarize
         env:
           P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -64,7 +58,7 @@ jobs:
       - name: Upload macOS archive
         uses: actions/upload-artifact@v7
         with:
-          path: dist/*/musikcube_*_macos_arm64.${{ inputs.notarize && 'zip' || 'tar.bz2' }}
+          path: dist/*/musikcube_*_macos_arm64.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

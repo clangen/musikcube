@@ -109,10 +109,11 @@ The macOS standalone build also compiles ncurses and libev into the vendor sysro
 
 ### Signing and notarizing the macOS CI archive
 
-The manual **macOS 4.0 build** workflow builds an ad-hoc-signed archive by default
-and starts the packaged daemon with `--version`. This build needs no Apple
-credentials. Select **Sign with Developer ID and submit to Apple** for a
-notarized release on `clangen/4.0.0` using the `macos-release` environment. In repository Settings → Environments,
+The manual **macOS 4.0 build** workflow on `clangen/4.0.0` smoke-tests the
+packaged daemon, signs the release with Developer ID, and submits it to Apple
+using credentials from the `macos-release` environment.
+
+In repository Settings → Environments,
 create that environment and restrict its deployment branches to
 `clangen/4.0.0`. Add the environment variable `APPLE_TEAM_ID` and the four
 environment secrets below.
@@ -140,7 +141,7 @@ gh secret set APPLE_APP_SPECIFIC_PASSWORD --repo "$repo" --env macos-release
 gh variable set APPLE_TEAM_ID --repo "$repo" --env macos-release --body 635V3B9CTU
 ```
 
-For a notarized release, CI imports the identity into a temporary runner keychain, signs the staged
+CI imports the identity into a temporary runner keychain, signs the staged
 executables and libraries, and submits a ZIP of that directory to Apple.
 GitHub uploads that exact ZIP after Apple returns `Accepted`. The standalone executables use Apple's online notarization
 ticket. For a local release with an existing keychain identity and notarytool
