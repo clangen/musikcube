@@ -2,20 +2,28 @@ name: Linux 4.0 build
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - clangen/4.0.0
-    paths:
-      - .github/workflows/linux-4.0.yml
 
 permissions:
   contents: read
 
 jobs:
   linux:
+    name: Linux ${{ matrix.target }}
     if: github.ref == 'refs/heads/clangen/4.0.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x64
+            compiler: zig
+          - target: armv6
+            compiler: rpi-armv6
+          - target: armv8
+            compiler: rpi-armv8
+    env:
+      MUSIKCUBE_CI_COMPILER: ${{ matrix.compiler }}
 
     steps:
       - name: Check out musikcube
@@ -32,18 +40,18 @@ jobs:
       - name: Install Ubuntu build tools
         run: node script/prepare-ubuntu-ci.js
 
-      - name: Build Zig vendor libraries
+      - name: Build vendor libraries
         run: |
           cd "$GITHUB_WORKSPACE/.."
-          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler zig
+          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler "$MUSIKCUBE_CI_COMPILER"
 
       - name: Build and package musikcube
-        run: node script/build-and-archive.js --compiler zig
+        run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER"
 
       - name: Upload Linux packages
         uses: actions/upload-artifact@v7
         with:
-          name: musikcube-linux-x64
+          name: musikcube-linux-${{ matrix.target }}
           path: |
             dist/*/*.tar.bz2
             dist/*/*.deb
