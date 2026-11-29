@@ -37,7 +37,6 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/api-impl/sdk/track-page.h>
-#include <musikcore/library/query/util/ReplayGain.h>
 #include <musikcore/library/query/util/TrackQueryFragments.h>
 #include <musikcore/plugin/metadata.h>
 
@@ -60,51 +59,32 @@ const std::string TrackMetadataQuery::kQueryName = "TrackMetadataQuery";
 TrackMetadataQuery::TrackMetadataQuery(int64_t id) noexcept : id(id) {
 }
 
-static ProjectedTrackPage::Row readFields(Statement& statement, size_t fieldCount) {
-    ProjectedTrackPage::Row row { statement.ColumnInt64(0), {} };
-    row.fields.resize(fieldCount);
-    for (size_t i = 0; i < fieldCount; ++i) {
-        const auto value = statement.ColumnTextView(static_cast<int>(i + 1));
-        if (value.data()) {
-            row.fields[i].emplace_back(value);
-        }
-    }
-    return row;
-}
-
-ProjectedTrackPage::Row tracks::ReadTrackRow(Statement& statement) {
-    auto row = readFields(statement, std::size(kMetadataFields));
-    row.replayGain = StoredReplayGain(ReadReplayGain(statement));
-    return row;
-}
-
 bool TrackMetadataQuery::OnRun(Connection& db) {
-    const bool byId = this->id != 0;
-    if (!byId && this->externalId.empty()) {
-        return false;
+    auto id = this->id;
+    if (!id) {
+        if (this->externalId.empty()) {
+            return false;
+        }
+        Statement identity("SELECT id FROM tracks WHERE external_id=? LIMIT 1", db);
+        identity.BindText(0, this->externalId);
+        if (identity.Step() != Row) {
+            return false;
+        }
+        id = identity.ColumnInt64(0);
     }
-    const auto& sql = this->type == Type::Full
-        ? (byId ? tracks::kAllMetadataQueryById : tracks::kAllMetadataQueryByExternalId)
-        : (byId ? tracks::kIdsOnlyQueryById : tracks::kIdsOnlyQueryByExternalId);
-    Statement row(sql.c_str(), db);
-    if (byId) {
-        row.BindInt64(0, this->id);
-    }
-    else {
-        row.BindText(0, this->externalId);
-    }
-    if (row.Step() != Row) {
-        return false;
-    }
-    const auto fields = this->type == Type::Full
+    const auto projection = this->type == Type::Full
         ? std::span<const char* const>(tracks::kMetadataFields)
         : std::span<const char* const>(tracks::kIdentityFields);
-    auto storage = std::make_unique<mc_track_page>();
-    storage->names.assign(fields.begin(), fields.end());
-    storage->rows.push_back(this->type == Type::Full ? tracks::ReadTrackRow(row) : readFields(row, fields.size()));
-    storage->total = 1;
-    api::TrackPage page(storage.release());
-    this->result = page.Track(0);
+    const std::vector<std::string> fields(projection.begin(), projection.end());
+    ProjectedTrackPage page;
+    /* playback and direct links can refer to hidden tracks. ordinary browsing
+    applies visibility before producing the same projected metadata rows. */
+    const TrackPageQuery query("", fields, 0, 1, &id, false, TrackVisibility::IncludeHidden);
+    if (!query.Run(db.NativeHandle(), page) || page.rows.empty()) {
+        return false;
+    }
+    auto metadata = AdoptTrackPage(std::move(page));
+    this->result = metadata.Track(0);
     return true;
 }
 

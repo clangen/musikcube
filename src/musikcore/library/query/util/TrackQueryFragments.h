@@ -56,24 +56,6 @@ namespace musik { namespace core { namespace library { namespace query {
             "LEFT JOIN " + kReplayGainJoin + " " +
             "WHERE t.id=? AND " + kPredicate;
 
-        static const std::string kAllMetadataQueryByIdBatch =
-            "SELECT DISTINCT " + kColumns + " " +
-            "FROM " + kTables + " " +
-            "LEFT JOIN " + kReplayGainJoin + " " +
-            "WHERE t.id IN ({{ids}}) AND " + kPredicate;
-
-        static const std::string kAllMetadataQueryByExternalId =
-            "SELECT DISTINCT " + kColumns + " " +
-            "FROM " + kTables + " " +
-            "LEFT JOIN " + kReplayGainJoin + " " +
-            "WHERE t.external_id=? AND " + kPredicate;
-
-        static const std::string kIdsOnlyQueryById =
-            "SELECT DISTINCT id, external_id, source_id FROM tracks WHERE tracks.id=?";
-
-        static const std::string kIdsOnlyQueryByExternalId =
-            "SELECT DISTINCT id, external_id, source_id FROM tracks WHERE tracks.external_id=?";
-
         /* in SELECT column order, immediately after the track id. */
         inline const char* const kMetadataFields[] = {
             constants::Track::TRACK_NUM,
@@ -123,7 +105,6 @@ namespace musik { namespace core { namespace library { namespace query {
             result.SetReplayGain(ReadReplayGain(trackQuery));
         }
 
-        ProjectedTrackPage::Row ReadTrackRow(db::Statement& row);
     }
 
 } } } }

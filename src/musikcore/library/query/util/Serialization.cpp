@@ -193,11 +193,11 @@ namespace musik { namespace core { namespace library { namespace query {
             const auto fields = onlyIds
                 ? std::span<const char* const>(tracks::kIdentityFields)
                 : std::span<const char* const>(tracks::kMetadataFields);
-            auto storage = std::make_unique<mc_track_page>();
-            storage->names.assign(fields.begin(), fields.end());
-            storage->rows.push_back(onlyIds ? readTrackRow(input, fields) : FullTrackRowFromJson(input));
-            storage->total = 1;
-            api::TrackPage page(storage.release());
+            ProjectedTrackPage rows;
+            rows.names.assign(fields.begin(), fields.end());
+            rows.rows.push_back(onlyIds ? readTrackRow(input, fields) : FullTrackRowFromJson(input));
+            rows.total = 1;
+            auto page = AdoptTrackPage(std::move(rows));
             return page.Track(0);
         }
 

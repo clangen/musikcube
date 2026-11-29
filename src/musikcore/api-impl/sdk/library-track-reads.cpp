@@ -12,8 +12,8 @@ using namespace musik::core::ffi;
 namespace {
     using musik::core::library::LibraryView;
 
-    /* the caller waits for the catalog worker to finish before releasing the
-    borrowed reader, query, output, or cancellation flag. */
+    /* the service serializes this read against other catalog operations. the
+    caller keeps the borrowed query and output alive until execution returns. */
     template<typename Query, typename Result> class TrackReadCommand final : public query::QueryBase {
     public:
         TrackReadCommand(
