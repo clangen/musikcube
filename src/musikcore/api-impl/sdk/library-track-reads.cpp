@@ -62,6 +62,7 @@ namespace {
                 return MC_ERROR_IO;
             }
         }
+        view.MetadataCache().Store(*page);
         output = std::move(page);
         return MC_OK;
     }

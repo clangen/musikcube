@@ -222,6 +222,27 @@ namespace wrapper_tests {
         if (!dispatch() || page.Size() != 2 || page.Track(0).Title() != "Evening Flight" ||
             page.Track(0).TrackNumber() != 2 || page.Track(1).Title() != "Morning Light") return false;
 
+        /* reordered snapshots reuse metadata by ID, including duplicate positions.
+           different projections accumulate without turning unknown fields into empty values. */
+        const int64_t reorderedIds[] = { tracks.Id(1), tracks.Id(0), tracks.Id(1) };
+        auto reordered = MakeTrackResult(*library, reorderedIds, 3);
+        const auto cached = reordered.CachedRow(0, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_TRACK });
+        if (!cached || cached->Title() != "Morning Light" || cached->TrackNumber() != 1 ||
+            !reordered.CachedRow(2, { MC_TRACK_FIELD_TITLE }) ||
+            reordered.CachedRow(3, { MC_TRACK_FIELD_TITLE }) ||
+            reordered.CachedRow(0, { "unread-field" })) return false;
+        auto otherLibrary = Library(directory);
+        auto isolated = MakeTrackResult(otherLibrary, reorderedIds, 3);
+        if (isolated.CachedRow(0, { MC_TRACK_FIELD_TITLE })) return false;
+        mc_track_page* invalid = nullptr;
+        if (mc_track_result_get_cached_track(reordered.Get(), 0, nullptr, 1, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_result_get_cached_track(nullptr, 0, nullptr, 0, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_result_get_cached_track(reordered.Get(), 0, nullptr, 0, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+            invalid) return false;
+        TrackResultWindow reorderedWindow(context, std::move(reordered), { MC_TRACK_FIELD_TITLE }, {});
+        if (!reorderedWindow.CachedRow(0) || reorderedWindow.CachedRow(0)->Title() != "Morning Light" ||
+            !reorderedWindow.CachedRow(1) || reorderedWindow.CachedRow(1)->Title() != "Evening Flight") return false;
+
         ReadTracks(context, tracks, TrackRange{ 2, 1, {} }, receive_page);
         if (!dispatch() || !page || page.Size()) return false;
 
@@ -249,11 +270,11 @@ namespace wrapper_tests {
         const auto visible = window.CachedRow(0);
         if (!visible || visible->Title() != "Evening Flight") return false;
 
-        /* Release a page already queued for dispatch after invalidating the window. */
+        /* cancel a queued page without hiding metadata retained by the library. */
         if (!query_test_wait_for_wakeup(++wakes)) return false;
         window.Clear();
         if (context.Dispatch() != MC_OK || changes != 1 || window.Pending() ||
-            window.CachedRow(0) || window.CachedRow(1)) return false;
+            !window.CachedRow(0) || !window.CachedRow(1)) return false;
 
         if (window.SetViewport(1, 1, 1) != Update::Changed || window.Load() != MC_OK || !dispatch() ||
             !window.CachedRow(1) || window.CachedRow(1)->Title() != "Morning Light") return false;

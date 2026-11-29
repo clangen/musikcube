@@ -57,12 +57,15 @@ namespace musik { namespace core { namespace api {
                 (offset >= this->first || count > this->first - offset);
         }
 
-        /* The returned view retains its page across cache eviction or window destruction.
-           External views may retain storage beyond this window's bounded cache. */
-        std::optional<TrackView> CachedRow(size_t row) const noexcept {
+        /* reuse this window's loaded page or the library's last-read metadata by ID.
+           the returned view retains its storage across eviction or window destruction. */
+        std::optional<TrackView> CachedRow(size_t row) const {
             const auto offset = this->PageOffset(row);
             const auto* page = this->pages.Find(offset);
-            if (!page || row - offset >= page->Size()) return std::nullopt;
+            if (!page || row - offset >= page->Size()) {
+                return this->result.CachedRow(
+                    row, std::vector<std::string_view>(this->fields.begin(), this->fields.end()));
+            }
             return page->Track(row - offset);
         }
 
@@ -85,7 +88,8 @@ namespace musik { namespace core { namespace api {
             return ViewportUpdate::Changed;
         }
 
-        /* Clear cached metadata and cancel work while retaining the viewport for a reload. */
+        /* discard this window's pages and cancel work so Load() fetches fresh values.
+           library-cached values remain available for display while the reload runs. */
         void Clear() {
             ++*this->generation;
             if (this->request) this->context.Cancel(std::exchange(this->request, 0));

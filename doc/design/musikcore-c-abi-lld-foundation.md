@@ -457,6 +457,14 @@ results/references. It rejects admission as unsupported. A bound empty range
 still validates projection support and connection generation, then returns an
 owned empty page without submitting an empty metadata query.
 
+- [x] Reuse loaded metadata by library-view identity and track ID across ordered
+  snapshots. `mc_track_result_get_cached_track()` is a cache-only, owned one-row
+  read; asynchronous reads still fetch current values. Verify duplicate positions,
+  projection coverage, origin isolation, and retained display data on reload in
+  `musikcore.integration.api.production.result_windows`; bound cache retention and
+  preserve missing/empty values in `musikcore.unit.track_metadata_cache`. Queue
+  and playlist PTY scenarios check that loaded rows remain visible during reorders.
+
 Remote batch queries support a lossless projection that preserves NULL and
 empty values. Projected requests require a projected response.
 

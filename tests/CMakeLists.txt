@@ -437,3 +437,15 @@ set_target_properties(musikcore_library_scope_test PROPERTIES RUNTIME_OUTPUT_DIR
 add_dependencies(musikcube_tests musikcore_library_scope_test)
 add_test(NAME musikcore.integration.api.library_scope COMMAND musikcore_library_scope_test "${CMAKE_CURRENT_BINARY_DIR}/bin/scope-fixtures")
 set_tests_properties(musikcore.integration.api.library_scope PROPERTIES LABELS "integration;musikcore;library;contract" TIMEOUT 15)
+
+add_executable(musikcore_track_metadata_cache_test unit/musikcore/track-metadata-cache.cpp)
+target_include_directories(musikcore_track_metadata_cache_test PRIVATE
+  "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
+target_compile_features(musikcore_track_metadata_cache_test PRIVATE cxx_std_20)
+target_link_libraries(musikcore_track_metadata_cache_test PRIVATE Threads::Threads)
+set_target_properties(musikcore_track_metadata_cache_test PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+add_dependencies(musikcube_tests musikcore_track_metadata_cache_test)
+add_dependencies(musikcube_unit_tests musikcore_track_metadata_cache_test)
+add_test(NAME musikcore.unit.track_metadata_cache COMMAND musikcore_track_metadata_cache_test)
+set_tests_properties(musikcore.unit.track_metadata_cache PROPERTIES LABELS "unit;musikcore;library")

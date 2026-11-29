@@ -1,6 +1,8 @@
 /* Save, extend, reload, rename, and delete a playlist. */
 const { FIRST_TRACK, DOWN, END, HOME } = require('../support/catalog');
 
+const { checkReorderContinuity } = require('../support/reorder');
+
 async function checkPlaylists(terminal, queuedTrack) {
   /* Save the queue, then add a track from Search. Reloading must show both
      writes in order, even though they came through different UI paths. */
@@ -36,6 +38,17 @@ async function checkPlaylists(terminal, queuedTrack) {
     const first = screen.indexOf(queuedTrack);
     return !screen.includes('load playlist') && first >= 0 && screen.indexOf(FIRST_TRACK) > first;
   }, 'both saved tracks in queue order');
+
+  /* The saved playlist editor has its own reorder path, separate from the queue. */
+  terminal.send('b5');
+  await terminal.expect('playlists');
+  terminal.send(END);
+  await terminal.expect(queuedTrack, { absent: 'Track 03' });
+  await terminal.expect(FIRST_TRACK);
+  terminal.send('\t');
+  await checkReorderContinuity(terminal, queuedTrack, FIRST_TRACK, 'Playlist');
+  terminal.send('n');
+  await terminal.expect('play queue', { absent: 'playlists' });
 
   /* Rename/delete exercise separate modal focus transitions; checking the
      resulting names prevents an unnoticed picker action on the wrong row. */

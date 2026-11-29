@@ -641,6 +641,30 @@ mc_result MC_CALL mc_track_result_read_async(mc_context* context, const mc_track
         context, tracks, range, completion, user_data, out_request, nullptr);
 }
 
+mc_result MC_CALL mc_track_result_get_cached_track(const mc_track_result* tracks, size_t row,
+    const mc_string_view* fields, size_t field_count, mc_track_page** out_page)
+{
+    return exception_barrier(nullptr, [&]() -> mc_result {
+        if (!tracks || !out_page || *out_page) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        std::vector<std::string> names;
+        if (!copyFields(fields, field_count, MC_TRACK_QUERY_MAX_FIELDS, names)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        const auto& library = tracks->data->library;
+        if (row >= tracks->data->ids.size()) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        auto page = std::make_unique<mc_track_page>();
+        if (!library->MetadataCache().Read(tracks->data->ids[row], names, *page)) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        *out_page = page.release();
+        return MC_OK;
+    });
+}
+
 void MC_CALL mc_track_result_destroy(mc_track_result** tracks) {
     if (!tracks) {
         return;
