@@ -74,6 +74,19 @@ jobs:
       - name: Build, test, and package musikcube
         run: node script/build-and-archive.js --tests
 
+      - name: Preserve test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-test-diagnostics
+          path: |
+            Testing/Temporary/LastTest.log
+            tests/**/library-fixtures/**/log.txt
+            tests/**/isolated/**/log.txt
+            tests/**/isolated/**/uri-player.sample.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Smoke-test the packaged daemon
         run: |
           package=$(mktemp -d "$RUNNER_TEMP/musikcube-package.XXXXXX")

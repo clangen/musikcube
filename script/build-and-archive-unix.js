@@ -71,7 +71,7 @@ function buildApp(config, vendor, clean, tests) {
   }
   run('cmake', [...args, '-S', source, '-B', buildDirectory], env);
   const build = ['--build', buildDirectory, '--parallel', config.jobs.slice(2)];
-  const ctest = ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error', '--output-on-failure', '--stop-on-failure'];
+  const ctest = ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error', '--output-on-failure'];
 
   /* these macOS playback tests only need the core, fixture binaries, and their
   plugins. run them before building the frontends and the rest of the suite. */
@@ -87,7 +87,7 @@ function buildApp(config, vendor, clean, tests) {
   run('sh', [join(__dirname, 'patch-rpath.sh'), buildDirectory], env, false, buildDirectory);
   if (tests) {
     run('cmake', [...build, '--target', 'musikcube_tests'], env);
-    run('ctest', earlyPlayback ? [...ctest, '-E', playbackCases] : ctest, env);
+    run('ctest', [...ctest, '--stop-on-failure', ...(earlyPlayback ? ['-E', playbackCases] : [])], env);
   }
 }
 

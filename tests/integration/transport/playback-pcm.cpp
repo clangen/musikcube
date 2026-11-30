@@ -521,16 +521,27 @@ namespace {
         CrossfadeTransport transport;
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
         if (!waitFrames(sampleRate / 4, 3000)) {
+            std::fprintf(stderr, "First track did not reach %d capture frames (captured %zu)\n",
+                sampleRate / 4, read(nullptr, 0));
             return false;
         }
         transport.Start(second.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::Overlap, 3000) || transport.Pause() != MC_OK) {
+        if (!wait(CaptureEvent::Overlap, 3000)) {
+            std::fprintf(stderr, "No crossfade overlap after starting second track (captured %zu frames)\n", read(nullptr, 0));
+            return false;
+        }
+        const auto paused = transport.Pause();
+        if (paused != MC_OK) {
+            std::fprintf(stderr, "Pause during overlap returned %d\n", static_cast<int>(paused));
             return false;
         }
         const auto start = read(nullptr, 0);
         transport.SetPosition(2.0);
         if (!waitFrames(start + 2 * sampleRate, 4500)) {
-            std::fputs("Paused crossfade did not play after a seek\n", stderr);
+            std::fprintf(stderr, "Seek to 2s: capture frames before=%zu now=%zu target=%zu, "
+                "playback state=%d stream state=%d position=%.3fs\n", start, read(nullptr, 0), start + 2 * sampleRate,
+                static_cast<int>(transport.GetPlaybackState()), static_cast<int>(transport.GetStreamState()),
+                transport.Position());
             return false;
         }
         std::vector<CapturedFrame> frames(read(nullptr, 0));
@@ -539,7 +550,9 @@ namespace {
             return frame.right > 0.475f && std::abs(frame.left) < sampleTolerance;
         });
         if (!reachedFullGain || transport.GetPlaybackState() != musik::core::audio::PlaybackState::Playing) {
-            std::fputs("Seek left the selected track at its paused fade gain\n", stderr);
+            std::fprintf(stderr, "After seek: reached full gain=%d, playback state=%d, stream state=%d, "
+                "last sample=(%.6f, %.6f)\n", reachedFullGain, static_cast<int>(transport.GetPlaybackState()),
+                static_cast<int>(transport.GetStreamState()), frames.back().left, frames.back().right);
             return false;
         }
         return true;
@@ -1025,7 +1038,12 @@ namespace {
         if (frames.end() - onset <= sampleRate / 2 ||
             onset[sampleRate / 8].left < 0.20f || onset[sampleRate / 2].left > 0.14f)
         {
-            std::fputs("Captured PCM did not follow the shutdown fade timing\n", stderr);
+            const auto remaining = frames.end() - onset;
+            std::fprintf(stderr, "Shutdown fade: %zu frames after shutdown, %zu from first gain decrease; "
+                "left sample at 125ms=%.6f, 500ms=%.6f (-1 means missing)\n",
+                frames.size() - start, static_cast<size_t>(remaining),
+                remaining > sampleRate / 8 ? onset[sampleRate / 8].left : -1.0,
+                remaining > sampleRate / 2 ? onset[sampleRate / 2].left : -1.0);
             return false;
         }
         float previous = 0.401f;
@@ -1044,7 +1062,8 @@ namespace {
             previous = gain;
         }
         if (!middle || previous > 0.025f) {
-            std::fputs("Playback shutdown cut the signal before it faded to silence\n", stderr);
+            std::fprintf(stderr, "Shutdown fade missed silence: crossed middle gain=%d, final left sample=%.6f\n",
+                middle, previous);
             return false;
         }
         return true;

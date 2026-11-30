@@ -43,6 +43,7 @@ async function main() {
   const shortWave = wave(0.125);
   let client;
   const server = createServer((request, response) => {
+    console.error('URI fixture received', request.method, request.url);
     /* two players can download the same uncached URL. hold the first partial
     response until Stop. the second player receives all bytes and caches them. */
     if (request.url === '/overlap.wav') {
@@ -114,7 +115,16 @@ async function main() {
       env: { ...process.env, XDG_CONFIG_HOME: root, APPDATA: root },
       stdio: ['pipe', 'inherit', 'inherit'],
     });
-    const timer = setTimeout(() => client.kill('SIGKILL'), 30000);
+    /* sample the native threads shortly before the watchdog kills a hung client. */
+    const sampleTimer = process.platform === 'darwin' && setTimeout(() => {
+      const sampler = spawn('/usr/bin/sample', [String(client.pid), '1', '10', '-file', join(root, 'uri-player.sample.txt')],
+        { stdio: 'ignore' });
+      sampler.on('error', error => console.error('Could not sample URI player:', error.message));
+    }, 27000);
+    const timer = setTimeout(() => {
+      console.error('URI player exceeded its 30-second watchdog');
+      client.kill('SIGKILL');
+    }, 30000);
     try {
       const [status, signal] = await once(client, 'close');
       assert.equal(status, 0, `URI player failed (${signal ?? 'exit'})`);
@@ -126,6 +136,7 @@ async function main() {
       }
     } finally {
       clearTimeout(timer);
+      clearTimeout(sampleTimer);
     }
     passed = true;
   } finally {
