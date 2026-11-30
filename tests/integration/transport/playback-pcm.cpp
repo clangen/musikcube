@@ -998,6 +998,15 @@ namespace {
         transport->SetVolume(0.8);
         transport->Start(file.string(), {}, ITransport::StartMode::Immediate);
         if (!wait(2 * sampleRate, 4000)) {
+            std::vector<CapturedFrame> frames(read(nullptr, 0));
+            read(frames.data(), frames.size());
+            const auto audible = std::count_if(frames.begin(), frames.end(), [](const auto& frame) {
+                return !frame.underrun;
+            });
+            std::fprintf(stderr, "Shutdown fade never started: captured %zu of %d required audio frames "
+                "in 4 seconds (%zu total frames, playback state=%d, stream state=%d)\n",
+                static_cast<size_t>(audible), 2 * sampleRate, frames.size(),
+                static_cast<int>(transport->GetPlaybackState()), static_cast<int>(transport->GetStreamState()));
             return false;
         }
         const auto start = read(nullptr, 0);
@@ -1027,6 +1036,8 @@ namespace {
             }
             const float gain = frames[i].left;
             if (gain > previous + sampleTolerance) {
+                std::fprintf(stderr, "Shutdown fade rose from %.6f to %.6f at frame %zu after shutdown began\n",
+                    previous, gain, i - start);
                 return false;
             }
             middle |= gain > 0.12f && gain < 0.28f;
@@ -1470,7 +1481,11 @@ int main(int argc, char** argv) {
     }
     if (shutdownFade) {
         const auto wait = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
-        return wait && checkShutdownFade(runtime, first, mode == "shutdown_crossfade", wait, read) ? 0 : 1;
+        if (!wait) {
+            std::fputs("Capture output is missing WaitAudiblePcmFrames\n", stderr);
+            return 1;
+        }
+        return checkShutdownFade(runtime, first, mode == "shutdown_crossfade", wait, read) ? 0 : 1;
     }
     if (outgoingInput) {
         const auto wait = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
