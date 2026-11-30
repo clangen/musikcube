@@ -1,4 +1,4 @@
-set (server_SOURCES
+musikcube_add_c_plugin(server
   BlockingTranscoder.cpp
   HttpServer.cpp
   main.cpp
@@ -9,9 +9,6 @@ set (server_SOURCES
   TranscodingAudioDataStream.cpp
   Util.cpp
   WebSocketServer.cpp)
-
-add_library(server SHARED ${server_SOURCES})
-musikcube_configure_c_plugin(server)
 
 target_include_directories(server BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/include")
 target_include_directories(server BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})

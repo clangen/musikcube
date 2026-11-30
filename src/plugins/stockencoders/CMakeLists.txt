@@ -1,10 +1,4 @@
-set (stockencoders_SOURCES
-  main.cpp
-  LameEncoder.cpp
-  FfmpegEncoder.cpp)
-
-add_library(stockencoders SHARED ${stockencoders_SOURCES})
-musikcube_configure_c_plugin(stockencoders)
+musikcube_add_c_plugin(stockencoders main.cpp LameEncoder.cpp FfmpegEncoder.cpp)
 
 if (${BUILD_STANDALONE} MATCHES "true")
   include_directories(BEFORE ${VENDOR_INCLUDE_DIRECTORIES})

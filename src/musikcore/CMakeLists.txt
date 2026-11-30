@@ -39,7 +39,4 @@ if(BUILD_TESTING)
     target_link_libraries(musikcore_internal PUBLIC ${musikcube_LINK_LIBS} Threads::Threads)
 endif()
 
-if (ENABLE_PCH MATCHES "true")
-    message(STATUS "[musikcore] enabling precompiled headers")
-    include(./pch.cmake)
-endif()
+musikcube_precompile_headers(musikcore_objects src/musikcore/pch.hpp)

@@ -1,10 +1,4 @@
-set (taglibreader_SOURCES
-  taglib_plugin.cpp
-  TaglibMetadataReader.cpp
-)
-
-add_library(taglibreader SHARED ${taglibreader_SOURCES})
-musikcube_configure_c_plugin(taglibreader)
+musikcube_add_c_plugin(taglibreader taglib_plugin.cpp TaglibMetadataReader.cpp)
 
 find_library(LIBZ z)
 

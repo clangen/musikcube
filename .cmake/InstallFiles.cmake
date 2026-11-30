@@ -18,14 +18,28 @@ if(TARGET projectm_helper)
 endif()
 file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/CMakeFiles/runtime-plugins-$<CONFIG>.txt" CONTENT "${plugin_manifest}")
 
-# resources
-file(GLOB themes "src/musikcube/data/themes/*.json")
-file(COPY ${themes} DESTINATION bin/themes)
-install(FILES ${themes} DESTINATION share/musikcube/themes)
+# stage resources beside the selected runtime, including out-of-tree test builds.
+set(asset_outputs)
+foreach(kind IN ITEMS themes locales)
+  file(GLOB assets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/musikcube/data/${kind}/*.json")
+  set(destination "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/${kind}")
+  foreach(asset IN LISTS assets)
+    get_filename_component(name "${asset}" NAME)
+    add_custom_command(OUTPUT "${destination}/${name}"
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${destination}"
+      COMMAND "${CMAKE_COMMAND}" -E copy "${asset}" "${destination}/${name}"
+      DEPENDS "${asset}" VERBATIM)
+    list(APPEND asset_outputs "${destination}/${name}")
+  endforeach()
+  install(FILES ${assets} DESTINATION share/musikcube/${kind})
+endforeach()
+add_custom_target(musikcube_assets DEPENDS ${asset_outputs})
+add_dependencies(musikcube musikcube_assets)
+add_dependencies(musikcubed musikcube_assets)
 
-file(GLOB locales "src/musikcube/data/locales/*.json")
-file(COPY ${locales} DESTINATION bin/locales)
-install(FILES ${locales} DESTINATION share/musikcube/locales)
+if(APPLE)
+  set_property(TARGET musikcube musikcubed APPEND PROPERTY BUILD_RPATH "@executable_path/" "@executable_path/lib")
+endif()
 
 # linux desktop shortcuts
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")

@@ -1,0 +1,6 @@
+add_executable(musikcore_api_baseline integration/performance/core-api.cpp support/host-wakeup.cpp)
+target_include_directories(musikcore_api_baseline PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+target_link_libraries(musikcore_api_baseline PRIVATE musikcore_cpp_abi0 musikcore_abi0_sqlite Threads::Threads)
+set_target_properties(musikcore_api_baseline PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF RUNTIME_OUTPUT_DIRECTORY "${MUSIKCORE_ABI0_OUTPUT_DIR}")
+add_dependencies(musikcube_integration_tests musikcore_api_baseline)

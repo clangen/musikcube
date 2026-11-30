@@ -1,10 +1,4 @@
-set (httpdatastream_SOURCES
-  httpdatastream_plugin.cpp
-  HttpDataStream.cpp
-  LruDiskCache.cpp)
-
-add_library(httpdatastream SHARED ${httpdatastream_SOURCES})
-musikcube_configure_c_plugin(httpdatastream)
+musikcube_add_c_plugin(httpdatastream httpdatastream_plugin.cpp HttpDataStream.cpp LruDiskCache.cpp)
 target_compile_features(httpdatastream PRIVATE cxx_std_20)
 
 if (${BUILD_STANDALONE} MATCHES "true")

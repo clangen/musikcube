@@ -3,12 +3,16 @@
 #cmake -DGENERATE_DEB=true -DPACKAGE_ARCHITECTURE=i386|amd64|armhf -DDEB_PLATFORM=ubuntu -DDEB_DISTRO=eoan -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release .
 #cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_STANDALONE=true .
 
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.21)
 
-if(POLICY CMP0091)
-  cmake_policy(SET CMP0091 NEW)
-endif()
 project(musikcube)
+
+option(ENABLE_PCH "Precompile C++ headers for musikcore and the TUI" ON)
+function(musikcube_precompile_headers target header)
+  if(ENABLE_PCH)
+    target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${PROJECT_SOURCE_DIR}/${header}>")
+  endif()
+endfunction()
 
 if(WIN32)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -49,6 +53,7 @@ if(MUSIKCORE_ABI_ONLY)
 endif()
 
 include(.cmake/MusikcoreSources.cmake)
+include(.cmake/MusikcubeSources.cmake)
 
 if(WIN32)
   include("${CMAKE_CURRENT_SOURCE_DIR}/.cmake/BuildWindows.cmake")
@@ -174,17 +179,17 @@ add_dependencies(musikcubed musikcore)
 # tag readers
 add_plugin("src/plugins/taglib_plugin" "taglibreader")
 # outputs
-add_plugin("src/plugins/alsaout" "alsaout" GetAudioOutput SetSettings)
+add_plugin("src/plugins/alsaout" "alsaout")
 add_plugin("src/plugins/coreaudioout" "coreaudioout")
 add_plugin("src/plugins/nullout" "nullout")
-add_plugin("src/plugins/pipewireout" "pipewireout" GetAudioOutput GetSchema SetDebug SetSettings)
+add_plugin("src/plugins/pipewireout" "pipewireout")
 add_plugin("src/plugins/portaudioout" "portaudioout")
-add_plugin("src/plugins/pulseout" "pulseout" GetAudioOutput SetSettings)
+add_plugin("src/plugins/pulseout" "pulseout")
 add_plugin("src/plugins/sndioout" "sndioout")
 # remotes
 add_plugin("src/plugins/macosmediakeys" "macosmediakeys")
-add_plugin("src/plugins/mpris" "mpris" GetPlaybackRemote SetEnvironment)
-add_plugin("src/plugins/server" "server" GetPlaybackRemote SetDebug SetEnvironment SetMetadataProxy SetSettings)
+add_plugin("src/plugins/mpris" "mpris")
+add_plugin("src/plugins/server" "server")
 # streams
 add_plugin("src/plugins/httpdatastream" "httpdatastream")
 # decoders
@@ -198,17 +203,6 @@ add_plugin("src/plugins/supereqdsp" "supereqdsp")
 add_plugin("src/plugins/projectm" "projectm")
 
 add_subdirectory(tests/support EXCLUDE_FROM_ALL)
-
-add_custom_target(postbuild ALL DEPENDS musikcube musikcubed)
-add_custom_command(
-  TARGET postbuild
-  POST_BUILD
-  COMMAND
-  "${CMAKE_CURRENT_SOURCE_DIR}/script/post-build.sh"
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${CMAKE_SYSTEM_NAME}
-  ${CMAKE_BUILD_TYPE}
-  ${BUILD_STANDALONE})
 
 include(InstallFiles)
 include(GeneratePackage)

@@ -1,3 +1,9 @@
+add_test(NAME musikcore.integration.plugins.retired_sdk_boundary
+  COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${PROJECT_SOURCE_DIR}"
+    -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-retired-plugin-sdk.cmake")
+set_tests_properties(musikcore.integration.plugins.retired_sdk_boundary PROPERTIES
+  LABELS "integration;musikcore;plugins;contract" TIMEOUT 20)
+
 # in-source builds must also keep generated DLLs outside the source fixtures.
 # bin is the shared ignored test-output directory used by the other helpers.
 set(provider_output_directory "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/providers")
@@ -29,7 +35,6 @@ foreach(variant IN LISTS provider_variants)
   endif()
   list(APPEND provider_arguments "$<TARGET_FILE:${target}>")
   list(APPEND provider_targets ${target})
-  add_dependencies(musikcube_tests ${target})
   add_dependencies(musikcube_integration_tests ${target})
 endforeach()
 
@@ -62,7 +67,6 @@ if(WIN32)
   set_target_properties(musikcore_decoder_stream_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:musikcore>")
 endif()
 add_dependencies(musikcore_decoder_stream_test musikcore_byte_decoder)
-add_dependencies(musikcube_tests musikcore_decoder_stream_test)
 add_dependencies(musikcube_integration_tests musikcore_decoder_stream_test)
 add_test(NAME musikcore.integration.plugins.decoder_stream
   COMMAND musikcore_decoder_stream_test "$<TARGET_FILE:musikcore_byte_decoder>")
@@ -80,7 +84,6 @@ target_link_libraries(musikcore_plugin_registry_test PRIVATE Threads::Threads ${
 set_target_properties(musikcore_plugin_registry_test PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 add_dependencies(musikcore_plugin_registry_test ${provider_targets})
-add_dependencies(musikcube_tests musikcore_plugin_registry_test)
 add_dependencies(musikcube_integration_tests musikcore_plugin_registry_test)
 add_test(NAME musikcore.integration.plugins.lifecycle
   COMMAND musikcore_plugin_registry_test ${provider_arguments})
@@ -110,7 +113,6 @@ set_target_properties(musikcore_plugin_discovery_test PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 add_dependencies(musikcore_plugin_discovery_test
   musikcore_provider_valid musikcore_provider_init_fail musikcore_provider_no_entry)
-add_dependencies(musikcube_tests musikcore_plugin_discovery_test)
 add_dependencies(musikcube_integration_tests musikcore_plugin_discovery_test)
 add_test(NAME musikcore.integration.plugins.discovery
   COMMAND musikcore_plugin_discovery_test
@@ -119,42 +121,6 @@ add_test(NAME musikcore.integration.plugins.discovery
     $<TARGET_FILE:musikcore_provider_no_entry>)
 set_tests_properties(musikcore.integration.plugins.discovery PROPERTIES
   LABELS "integration;musikcore;plugins;abi;contract" TIMEOUT 30)
-
-add_executable(musikcore_local_file_source_test unit/musikcore/local-file-source.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp")
-target_include_directories(musikcore_local_file_source_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
-target_compile_features(musikcore_local_file_source_test PRIVATE cxx_std_20)
-set_target_properties(musikcore_local_file_source_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_local_file_source_test)
-add_dependencies(musikcube_unit_tests musikcore_local_file_source_test)
-add_test(NAME musikcore.unit.plugins.local_file_source COMMAND musikcore_local_file_source_test
-  "${CMAKE_CURRENT_BINARY_DIR}/bin/local-source-runs")
-set_tests_properties(musikcore.unit.plugins.local_file_source PROPERTIES LABELS "unit;musikcore;plugins;audio;contract")
-
-add_executable(musikcore_audio_buffers_test unit/musikcore/audio-buffers.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
-target_include_directories(musikcore_audio_buffers_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
-target_compile_features(musikcore_audio_buffers_test PRIVATE cxx_std_20)
-set_target_properties(musikcore_audio_buffers_test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_audio_buffers_test)
-add_dependencies(musikcube_unit_tests musikcore_audio_buffers_test)
-add_test(NAME musikcore.unit.plugins.audio_buffers COMMAND musikcore_audio_buffers_test)
-set_tests_properties(musikcore.unit.plugins.audio_buffers PROPERTIES
-  LABELS "unit;musikcore;plugins;audio;contract")
-
-add_executable(musikcore_plugin_contract_headers_test unit/musikcore/plugin-contract-headers.c)
-target_include_directories(musikcore_plugin_contract_headers_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
-set_target_properties(musikcore_plugin_contract_headers_test PROPERTIES
-  C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_plugin_contract_headers_test)
-add_dependencies(musikcube_unit_tests musikcore_plugin_contract_headers_test)
-add_test(NAME musikcore.unit.plugins.contract_headers COMMAND musikcore_plugin_contract_headers_test)
-set_tests_properties(musikcore.unit.plugins.contract_headers PROPERTIES
-  LABELS "unit;musikcore;plugins;abi;contract")
 
 # use the production DLL as the test subject; the host compiles only loader code.
 # this helper also keeps API-only builds independent of the application targets.
@@ -170,7 +136,6 @@ function(musikcore_add_null_output_contract_test)
   set_target_properties(musikcore_null_output_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
   add_dependencies(musikcore_null_output_test nullout)
-  add_dependencies(musikcube_tests musikcore_null_output_test)
   add_dependencies(musikcube_integration_tests musikcore_null_output_test)
   add_test(NAME musikcore.integration.plugins.null_output
     COMMAND musikcore_null_output_test "$<TARGET_FILE:nullout>")
@@ -226,43 +191,6 @@ foreach(stage IN ITEMS entry initialize shutdown)
     LABELS "integration;musikcore;plugins;contract" TIMEOUT 15)
 endforeach()
 
-# this executable has only public include paths and no core linkage: the C++
-# plugin adapter must remain independently usable and strictly header-only.
-add_executable(musikcore_output_adapter_test unit/musikcore/output-adapter.cpp)
-target_include_directories(musikcore_output_adapter_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_compile_features(musikcore_output_adapter_test PRIVATE cxx_std_17)
-set_target_properties(musikcore_output_adapter_test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_output_adapter_test)
-add_dependencies(musikcube_unit_tests musikcore_output_adapter_test)
-add_test(NAME musikcore.unit.plugins.output_adapter COMMAND musikcore_output_adapter_test)
-set_tests_properties(musikcore.unit.plugins.output_adapter PROPERTIES
-  LABELS "unit;musikcore;plugins;contract" TIMEOUT 15)
-
-# separate sessions must not share the bootstrap host captured by an indexer source.
-add_executable(musikcore_indexer_adapter_test unit/musikcore/indexer-adapter.cpp)
-target_include_directories(musikcore_indexer_adapter_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_compile_features(musikcore_indexer_adapter_test PRIVATE cxx_std_17)
-set_target_properties(musikcore_indexer_adapter_test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_indexer_adapter_test)
-add_dependencies(musikcube_unit_tests musikcore_indexer_adapter_test)
-add_test(NAME musikcore.unit.plugins.indexer_adapter COMMAND musikcore_indexer_adapter_test)
-set_tests_properties(musikcore.unit.plugins.indexer_adapter PROPERTIES
-  LABELS "unit;musikcore;plugins;contract" TIMEOUT 15)
-
-# verify the public C++ remote helper without linking private core code.
-add_executable(musikcore_playback_remote_adapter_test unit/musikcore/playback-remote-adapter.cpp)
-target_include_directories(musikcore_playback_remote_adapter_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_compile_features(musikcore_playback_remote_adapter_test PRIVATE cxx_std_17)
-set_target_properties(musikcore_playback_remote_adapter_test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_playback_remote_adapter_test)
-add_dependencies(musikcube_unit_tests musikcore_playback_remote_adapter_test)
-add_test(NAME musikcore.unit.plugins.playback_remote_adapter COMMAND musikcore_playback_remote_adapter_test)
-set_tests_properties(musikcore.unit.plugins.playback_remote_adapter PROPERTIES
-  LABELS "unit;musikcore;plugins" TIMEOUT 15)
-
 # a recording DLL proves validation and lifecycle order at the actual engine
 # output boundary; it uses the same C++ helper available to external plugins.
 add_library(musikcore_output_recording MODULE support/plugins/output-recording.cpp support/plugins/unload-probe.c)
@@ -288,7 +216,6 @@ target_compile_features(musikcore_output_host_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_output_host_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(musikcore_output_host_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 add_dependencies(musikcore_output_host_test musikcore_output_recording)
-add_dependencies(musikcube_tests musikcore_output_host_test)
 add_dependencies(musikcube_integration_tests musikcore_output_host_test)
 add_test(NAME musikcore.integration.plugins.output_host
   COMMAND musikcore_output_host_test "$<TARGET_FILE:musikcore_output_recording>")
@@ -332,31 +259,17 @@ target_compile_features(musikcore_encoder_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_encoder_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(musikcore_encoder_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 add_dependencies(musikcore_encoder_test musikcore_byte_encoder)
-add_dependencies(musikcube_tests musikcore_encoder_test)
 add_dependencies(musikcube_integration_tests musikcore_encoder_test)
 add_test(NAME musikcore.integration.plugins.encoder
   COMMAND musikcore_encoder_test "$<TARGET_FILE:musikcore_byte_encoder>")
 set_tests_properties(musikcore.integration.plugins.encoder PROPERTIES
   LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 15)
 
-# metadata callbacks cross the C boundary, including on allocation failure.
-add_executable(musikcore_metadata_writer_test unit/musikcore/metadata-writer.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
-target_include_directories(musikcore_metadata_writer_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
-target_compile_features(musikcore_metadata_writer_test PRIVATE cxx_std_20)
-set_target_properties(musikcore_metadata_writer_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_metadata_writer_test)
-add_dependencies(musikcube_unit_tests musikcore_metadata_writer_test)
-add_test(NAME musikcore.unit.plugins.metadata_writer COMMAND musikcore_metadata_writer_test)
-set_tests_properties(musikcore.unit.plugins.metadata_writer PROPERTIES LABELS "unit;musikcore;plugins;contract" TIMEOUT 15)
-
 add_executable(musikcore_empty_plugin_session_test integration/plugins/empty-session.cpp)
 target_link_libraries(musikcore_empty_plugin_session_test PRIVATE musikcore)
 target_compile_features(musikcore_empty_plugin_session_test PRIVATE cxx_std_17)
 set_target_properties(musikcore_empty_plugin_session_test PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:musikcore>")
-add_dependencies(musikcube_tests musikcore_empty_plugin_session_test)
 add_dependencies(musikcube_integration_tests musikcore_empty_plugin_session_test)
 add_test(NAME musikcore.integration.plugins.empty_session
   COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
@@ -374,39 +287,3 @@ set_target_properties(musikcore_application_media_fixture PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${provider_output_directory}" RUNTIME_OUTPUT_DIRECTORY "${provider_output_directory}"
   SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
 musikcube_restrict_exports(musikcore_application_media_fixture mc_plugin_get_api test_media_control)
-
-# delayed visualization owns its PCM and follows the audible cursor across pause/reset.
-add_executable(musikcore_visualization_audio_queue_test unit/musikcore/visualization-audio-queue.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/audio/VisualizationAudioQueue.cpp")
-target_include_directories(musikcore_visualization_audio_queue_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
-target_compile_features(musikcore_visualization_audio_queue_test PRIVATE cxx_std_20)
-target_link_libraries(musikcore_visualization_audio_queue_test PRIVATE Threads::Threads)
-set_target_properties(musikcore_visualization_audio_queue_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_visualization_audio_queue_test)
-add_dependencies(musikcube_unit_tests musikcore_visualization_audio_queue_test)
-add_test(NAME musikcore.unit.audio.visualization_audio_queue COMMAND musikcore_visualization_audio_queue_test)
-set_tests_properties(musikcore.unit.audio.visualization_audio_queue PROPERTIES LABELS "unit;musikcore;audio;contract" TIMEOUT 10)
-
-# tests/plugins.cmake (always available; no backend or hardware dependency).
-add_executable(musikcore_output_timing_estimator_test unit/musikcore/output-timing-estimator.cpp)
-target_include_directories(musikcore_output_timing_estimator_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
-target_compile_features(musikcore_output_timing_estimator_test PRIVATE cxx_std_20)
-set_target_properties(musikcore_output_timing_estimator_test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_output_timing_estimator_test)
-add_dependencies(musikcube_unit_tests musikcore_output_timing_estimator_test)
-add_test(NAME musikcore.unit.plugins.output_timing_estimator COMMAND musikcore_output_timing_estimator_test)
-set_tests_properties(musikcore.unit.plugins.output_timing_estimator PROPERTIES
-  LABELS "unit;musikcore;plugins;audio;contract" TIMEOUT 10)
-
-# one normalized audible cursor drives track position and visualization.
-add_executable(musikcore_audible_playback_position_test unit/musikcore/audible-playback-position.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/audio/AudiblePlaybackPosition.cpp")
-target_include_directories(musikcore_audible_playback_position_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
-target_compile_features(musikcore_audible_playback_position_test PRIVATE cxx_std_20)
-set_target_properties(musikcore_audible_playback_position_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-add_dependencies(musikcube_tests musikcore_audible_playback_position_test)
-add_dependencies(musikcube_unit_tests musikcore_audible_playback_position_test)
-add_test(NAME musikcore.unit.audio.audible_playback_position COMMAND musikcore_audible_playback_position_test)
-set_tests_properties(musikcore.unit.audio.audible_playback_position PROPERTIES LABELS "unit;musikcore;audio;contract" TIMEOUT 10)
