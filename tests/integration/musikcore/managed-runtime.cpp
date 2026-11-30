@@ -1088,7 +1088,17 @@ namespace {
         transitions may need the host to dispatch a playback notification. */
         const auto checkControl = [&](const char* step, mc_playback_command command,
             mc_playback_state expected, bool dispatch) {
-            const auto result = playback.Control(command);
+            auto result = playback.Control(command);
+            /* pause and resume can yield to an output write. there is no host
+            notification for that lock becoming available, so retry only that
+            transient result for up to five seconds. */
+            if (command == MC_PLAYBACK_PAUSE || command == MC_PLAYBACK_RESUME) {
+                const auto deadline = std::chrono::steady_clock::now() + 5s;
+                while (result == MC_ERROR_IN_FLIGHT && std::chrono::steady_clock::now() < deadline) {
+                    std::this_thread::sleep_for(10ms);
+                    result = playback.Control(command);
+                }
+            }
             auto observed = playback.Snapshot();
             const auto ready = [&] {
                 observed = playback.Snapshot();
