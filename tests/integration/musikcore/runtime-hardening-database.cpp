@@ -188,8 +188,12 @@ namespace runtime_tests {
         if (!TEST_CHECK(sqlite3_exec(writer,
             "PRAGMA journal_mode=WAL;"
             "CREATE TABLE IF NOT EXISTS replay_gain(track_id INTEGER PRIMARY KEY, track_gain REAL, track_peak REAL, album_gain REAL, album_peak REAL);"
-            "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, visible INTEGER);"
-            "INSERT INTO tracks VALUES(1, 'committed', 1);"
+            "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, visible INTEGER, album_id INTEGER, "
+            "visual_artist_id INTEGER, visual_genre_id INTEGER);"
+            "CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT);"
+            "CREATE TABLE artists(id INTEGER PRIMARY KEY, name TEXT);"
+            "CREATE TABLE genres(id INTEGER PRIMARY KEY, name TEXT);"
+            "INSERT INTO tracks(id,title,visible) VALUES(1, 'committed', 1);"
             "BEGIN IMMEDIATE; UPDATE tracks SET title='uncommitted' WHERE id=1;",
             nullptr, nullptr, nullptr) == SQLITE_OK))
         {

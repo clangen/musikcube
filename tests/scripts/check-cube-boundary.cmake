@@ -41,6 +41,12 @@ foreach(unit IN LISTS units)
   file(STRINGS "${unit}" includes REGEX "^[ \t]*#[ \t]*include[ \t]+[<\"]([.][.]/)*musikcore/")
   foreach(include IN LISTS includes)
     string(REGEX REPLACE "^.*[<\"]([.][.]/)*musikcore/([^>\"]+)[>\"].*$" "\\2" header "${include}")
+    # common helpers are shared source compiled into each host. the import check
+    # above still rejects calls into the private core binary.
+    if(header MATCHES "^common/([A-Za-z0-9_]+/)*[A-Za-z0-9_]+[.]h$" AND
+        EXISTS "${SOURCE}/src/musikcore/${header}")
+      continue()
+    endif()
     if(NOT EXISTS "${SOURCE}/include/musikcore/${header}")
       file(RELATIVE_PATH unit_name "${SOURCE}" "${unit}")
       message(FATAL_ERROR "${unit_name} includes a private header: musikcore/${header}")

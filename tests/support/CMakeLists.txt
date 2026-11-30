@@ -1555,6 +1555,7 @@ if(WIN32)
   target_link_libraries(musikcore_plugin_settings_test PRIVATE musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
 endif()
 set_target_properties(musikcore_plugin_settings_test PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+add_dependencies(musikcube_tests musikcore_plugin_settings_test)
 add_dependencies(musikcube_integration_tests musikcore_plugin_settings_test)
 add_test(NAME musikcore.integration.plugins.settings
   COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
