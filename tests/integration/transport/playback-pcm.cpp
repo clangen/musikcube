@@ -1433,7 +1433,8 @@ int main(int argc, char** argv) {
     /* these cases control progress through held buffers, decoder gates, or
     injected failures. they do not need a device clock to pace the producer. */
     if (mode == "teardown" || mode == "seek" || mode == "completion" ||
-        mode == "decoder_drain" || sourceOpen || outputFailure || stalledPlayback)
+        mode == "decoder_drain" || mode == "decoder_contract" || seekTail || blockedControl ||
+        outgoingInput || controlFailure || sourceOpen || outputFailure || stalledPlayback)
     {
 #ifdef _WIN32
         SetEnvironmentVariableA("MUSIKCORE_TEST_UNPACED_OUTPUT", "1");
