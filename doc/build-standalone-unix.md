@@ -107,6 +107,14 @@ For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crossco
 
 The macOS standalone build also compiles ncurses and libev into the vendor sysroot, links them statically, and packages the matching terminfo database. Rebuild the vendor directory when upgrading from a build that used the Homebrew copies.
 
+### Running all release builds on GitHub
+
+Under **Actions → Build all platforms (4.0) → Run workflow**, select
+`clangen/4.0.0`. The Linux, Windows, and macOS builds run in parallel under
+one workflow run. Each platform workflow can also be started individually.
+GitHub requires the manual workflow to be present on the default branch
+before it appears in the Actions UI.
+
 ### Signing and notarizing the macOS CI archive
 
 The manual **macOS 4.0 build** workflow on `clangen/4.0.0` smoke-tests the

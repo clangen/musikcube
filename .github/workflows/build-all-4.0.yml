@@ -1,0 +1,17 @@
+name: Build all platforms (4.0)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/linux-4.0.yml
+
+  windows:
+    uses: ./.github/workflows/windows-4.0.yml
+
+  macos:
+    uses: ./.github/workflows/macos-4.0.yml
