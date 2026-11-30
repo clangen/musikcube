@@ -17,6 +17,22 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
 
     steps:
+      - name: Check signing settings
+        env: &signing-settings
+          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          for setting in P12_BASE64 P12_PASSWORD APPLE_ID APPLE_PASSWORD TEAM_ID; do
+            if [[ -z ${!setting} ]]; then
+              echo "::error::Missing signing setting $setting"
+              exit 1
+            fi
+          done
+
       - name: Check out musikcube
         uses: actions/checkout@v5
         with:
@@ -50,12 +66,7 @@ jobs:
           "$package/$name/musikcubed" --version | grep -F 'musikcubed version:'
 
       - name: Sign and notarize the release
-        env:
-          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
-          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        env: *signing-settings
         run: node script/sign-macos-ci.js
 
       - name: Upload macOS archive
