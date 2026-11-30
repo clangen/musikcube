@@ -118,6 +118,8 @@ if(UNIX AND TARGET sndioout)
     "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
   target_compile_features(musikcore_sndio_timing_test PRIVATE cxx_std_20)
   target_compile_definitions(musikcore_sndio_timing_test PRIVATE MUSIKCUBE_SNDIO_HAS_FLUSH=1)
+  target_compile_options(musikcore_sndio_timing_test PRIVATE
+    -include "${PROJECT_SOURCE_DIR}/tests/support/plugins/sndio-flush-fixture.h")
   target_link_libraries(musikcore_sndio_timing_test PRIVATE Threads::Threads)
   set_target_properties(musikcore_sndio_timing_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
