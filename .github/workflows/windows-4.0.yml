@@ -52,8 +52,28 @@ jobs:
           }
           "LIBCLANG_PATH=$clang" >> $env:GITHUB_ENV
 
+      - name: Compute vendor cache key
+        id: vendor-key
+        shell: pwsh
+        run: node script/vendor-cache-key.js windows msvc >> $env:GITHUB_OUTPUT
+
+      - name: Restore vendor libraries
+        id: vendor-cache
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ steps.vendor-key.outputs.key }}
+          path: ${{ steps.vendor-key.outputs.paths }}
+
       - name: Build native dependencies
-        run: node script/build-vendor-libraries.js
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        run: node script/build-vendor-libraries.js --no-debug-info
+
+      - name: Archive and save vendor libraries
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.vendor-key.outputs.key }}
+          path: ${{ steps.vendor-key.outputs.paths }}
 
       - name: Build and stage musikcore SDK
         run: node script/build-and-stage-sdk.js

@@ -83,10 +83,10 @@ function findVisualStudio() {
   const native = join(root, 'VC', 'Tools', 'MSVC', version, 'bin', 'Hostx64', 'x64');
   const cmake = join(root, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'CMake', 'bin');
 
-  return { auxiliary, native, cmake, dumpbin: join(native, 'dumpbin.exe') };
+  return { version, auxiliary, native, cmake, dumpbin: join(native, 'dumpbin.exe') };
 }
 
-function loadMsvcEnvironment(tools) {
+function loadMsvcEnvironment(tools, omitDebugInfo) {
   const output = runBatch('call vcvars64.bat >nul && set', { cwd: tools.auxiliary, capture: true });
 
   const entries = output.split(/\r?\n/).flatMap(line => {
@@ -97,7 +97,7 @@ function loadMsvcEnvironment(tools) {
   const env = Object.fromEntries(entries);
   if (existsSync(join(tools.cmake, 'cmake.exe'))) env.PATH = tools.cmake + delimiter + env.PATH;
   env.VCPKG_DISABLE_METRICS = '1';
-  env.VCPKG_DEFAULT_BINARY_CACHE = join(work, 'binary-cache');
+  env.VCPKG_DEFAULT_BINARY_CACHE = join(work, omitDebugInfo ? 'binary-cache-no-debug-info' : 'binary-cache');
   mkdirSync(env.VCPKG_DEFAULT_BINARY_CACHE, { recursive: true });
 
   return env;
@@ -184,9 +184,28 @@ function cloneTag(url, tag, destination) {
   }
 }
 
-function buildPackages(packages, env, targetTriplet = triplet) {
-  const root = join(work, 'vcpkg-' + vcpkgTag);
+function omitEmbeddedDebugInfo(root) {
+  const toolchain = join(root, 'scripts', 'toolchains', 'windows.cmake');
+  const original = readFileSync(toolchain, 'utf8');
+  const withoutDebugInfo = original.replace(
+    /^(\s*set\(CMAKE_(?:C|CXX)_FLAGS_(?:DEBUG|RELEASE) "[^"\r\n]*?) \/Z7(?= )/gm,
+    '$1',
+  );
+  if (original !== withoutDebugInfo) writeFileSync(toolchain, withoutDebugInfo);
+
+  const targets = join(root, 'ports', 'vcpkg-msbuild', 'vcpkg_msbuild.targets.in');
+  const msbuild = readFileSync(targets, 'utf8');
+  const setting = '<DebugInformationFormat>None</DebugInformationFormat>';
+  if (!msbuild.includes(setting)) {
+    writeFileSync(targets, msbuild.replace(/(<ClCompile>)(\r?\n)/, '$1$2        ' + setting + '$2'));
+  }
+}
+
+function buildPackages(packages, env, omitDebugInfo, targetTriplet = triplet) {
+  const root = join(work, 'vcpkg-' + vcpkgTag + (omitDebugInfo ? '-no-debug-info' : ''));
   cloneTag('https://github.com/microsoft/vcpkg.git', vcpkgTag, root);
+  // The pinned Windows toolchain enables /Z7 even for Release.
+  if (omitDebugInfo) omitEmbeddedDebugInfo(root);
 
   const vcpkg = join(root, 'vcpkg.exe');
   if (!existsSync(vcpkg)) {
@@ -434,6 +453,7 @@ function main() {
       preflight: { type: 'boolean' },
       'audit-directory': { type: 'string' },
       'clean-work': { type: 'boolean' },
+      'no-debug-info': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -447,6 +467,7 @@ function main() {
       '  --preflight              Check tools without downloading or building',
       '  --audit-directory <path> Check an existing set of Windows binaries',
       '  --clean-work             Remove vendor/.build/ after publishing',
+      '  --no-debug-info          Omit embedded debug information from vcpkg libraries',
     ].join('\n'));
     return;
   }
@@ -481,7 +502,8 @@ function main() {
     return;
   }
 
-  const env = loadMsvcEnvironment(tools);
+  const omitDebugInfo = values['no-debug-info'];
+  const env = loadMsvcEnvironment(tools, omitDebugInfo);
   if (needsFfmpeg && !reuse) provisionMsys2(msys, portable);
 
   /* Build the selected packages and any codecs FFmpeg needs. */
@@ -489,9 +511,10 @@ function main() {
     : library === 'static' ? [...staticPackages] : sharedPackages[library] ? [sharedPackages[library]] : [];
   if (needsFfmpeg && !reuse) packages.push('opus', 'libvorbis');
 
-  const installed = packages.length ? buildPackages(packages, env) : null;
+  const installed = packages.length ? buildPackages(packages, env, omitDebugInfo) : null;
   const debugPackages = packages.filter(name => name === 'libopenmpt' || name === 'mp3lame');
-  const debugCodecs = debugPackages.length ? buildPackages(debugPackages, env, 'musikcube-x64-codec-debug') : null;
+  const debugCodecs = debugPackages.length
+    ? buildPackages(debugPackages, env, omitDebugInfo, 'musikcube-x64-codec-debug') : null;
   const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(msys, installed, tools, env) : null;
 
   /* Audit the staged DLLs before publishing the vendor bundle. */
@@ -502,9 +525,13 @@ function main() {
   if (values['clean-work']) cleanWorkDirectory();
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+module.exports = { findVisualStudio };
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
