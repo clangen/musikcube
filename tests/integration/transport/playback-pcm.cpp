@@ -1030,27 +1030,26 @@ namespace {
         }
         std::vector<CapturedFrame> frames(read(nullptr, 0));
         read(frames.data(), frames.size());
-        /* session saving can precede the ramp. measure from its first
-        audible decrease, allowing for device scheduling at both samples. */
-        const auto onset = std::find_if(frames.begin() + start, frames.end(), [](const auto& frame) {
-            return !frame.underrun && frame.left > 0 && frame.left < 0.395f;
+        /* the output may first observe a gain change several ticks into the fade.
+        compare two audible gains using their capture times. on the 750 ms
+        quadratic ramp, sqrt(sample / fullVolumeSample) is the fraction left. */
+        constexpr double fullVolumeSample = 0.4;
+        const auto early = std::find_if(frames.begin() + start, frames.end(), [](const auto& frame) {
+            return !frame.underrun && frame.left > 0 && frame.left <= 0.30f;
         });
-        if (onset == frames.end()) {
-            std::fputs("Shutdown never lowered the captured gain\n", stderr);
+        const auto late = std::find_if(early, frames.end(), [](const auto& frame) {
+            return !frame.underrun && frame.left <= 0.05f;
+        });
+        if (early == frames.end() || early->left < 0.18f || late == frames.end()) {
+            std::fputs("Shutdown fade missed its upper or lower audible range\n", stderr);
             return false;
         }
-        /* shutdown ramps on wall time. a delayed capture tick produces fewer
-        frames, so a frame index cannot tell us when a gain was heard. */
-        const auto at = [&](auto elapsed) {
-            return std::find_if(onset, frames.end(), [&](const auto& frame) {
-                return !frame.underrun && frame.capturedAt >= onset->capturedAt + elapsed;
-            });
-        };
-        const auto early = at(125ms);
-        const auto late = at(500ms);
-        if (early == frames.end() || late == frames.end() || early->left < 0.20f || late->left > 0.14f) {
-            std::fprintf(stderr, "Shutdown fade: left sample at 125ms=%.6f, 500ms=%.6f (-1 means missing)\n",
-                early == frames.end() ? -1.0 : early->left, late == frames.end() ? -1.0 : late->left);
+        const auto elapsed = std::chrono::duration<double, std::milli>(late->capturedAt - early->capturedAt).count();
+        const auto expected = 750.0 * (std::sqrt(early->left / fullVolumeSample) -
+            std::sqrt(std::max(0.0f, late->left) / fullVolumeSample));
+        if (std::abs(elapsed - expected) > 75.0) {
+            std::fprintf(stderr, "Shutdown fade from %.6f to %.6f took %.1f ms, expected %.1f ms\n",
+                early->left, late->left, elapsed, expected);
             return false;
         }
         float previous = 0.401f;
