@@ -202,9 +202,24 @@ function buildPackages(packages, env, targetTriplet = triplet) {
     }
   }
 
+  const overlayPorts = join(work, 'overlay-ports');
+  if (packages.includes('projectm')) {
+    const port = join(overlayPorts, 'projectm');
+    cpSync(join(support, 'ports', 'projectm'), port, { recursive: true });
+    const patches = join(script, 'vendor-packages', 'unix', 'patches');
+    for (const name of readdirSync(patches).filter(name => name.startsWith('projectm-4.1.8-'))) {
+      copyFileSync(join(patches, name), join(port, name));
+    }
+    const header = join(root, 'installed', targetTriplet, 'include', 'projectM-4', 'render_opengl.h');
+    if (existsSync(header) && !readFileSync(header, 'utf8').includes('PROJECTM_HAS_FROZEN_OUTGOING_TRANSITION')) {
+      run(vcpkg, ['remove', '--classic', '--vcpkg-root=' + root, 'projectm:' + targetTriplet], { cwd: root, env });
+    }
+  }
+
   run(vcpkg, [
     'install', '--classic', '--triplet=' + targetTriplet, '--host-triplet=x64-windows',
-    '--vcpkg-root=' + root, '--overlay-triplets=' + join(support, 'triplets'), ...packages,
+    '--vcpkg-root=' + root, '--overlay-triplets=' + join(support, 'triplets'),
+    ...(packages.includes('projectm') ? ['--overlay-ports=' + overlayPorts] : []), ...packages,
   ], { cwd: root, env });
 
   return join(root, 'installed', targetTriplet);
