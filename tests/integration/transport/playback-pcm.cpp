@@ -1364,6 +1364,13 @@ int main(int argc, char** argv) {
     const std::string_view mode(argv[1]);
     const bool formatChange = mode == "crossfade_format_change";
     const bool crossfade = mode == "crossfade" || formatChange;
+    if (crossfade || mode == "gapless") {
+#ifdef _WIN32
+        SetEnvironmentVariableA("MUSIKCORE_TEST_FAST_OUTPUT", "1");
+#else
+        setenv("MUSIKCORE_TEST_FAST_OUTPUT", "1", 1);
+#endif
+    }
     const bool stress = mode == "teardown" || mode == "seek" || mode == "completion" ||
         mode == "replace_next";
     const bool benchmark = mode == "benchmark";
