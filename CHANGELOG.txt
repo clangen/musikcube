@@ -1,8 +1,16 @@
-Unreleased
+4.0.0
 
-* remove Piggy remote diagnostics and its settings
-* bump the plugin SDK to 22 for explicit streaming and blocking encoder queries
-* fix FFmpeg channel layout and sample-rate selection for FLAC transcoding
+* rebuilt musikcore's application and plugin SDKs around separate C APIs, with
+  header-only C++ wrappers. this breaks compatibility with older SDKs and
+  plugins. external plugins need to be ported and rebuilt.
+* moved the terminal app onto the public SDK.
+* added browsing and playlists by library source, including audio cds, tracker
+  modules, and game music.
+* improved responsiveness when browsing large local and remote libraries with
+  paged category and track queries and concurrent catalog reads.
+* Added the projectM visualizer on Windows, macOS, and Linux.
+* updated standalone packaging and automated builds for Windows x64, macOS
+  arm64, and Linux x64 and ARM.
 
 --------------------------------------------------------------------------------
 
