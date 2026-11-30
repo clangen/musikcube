@@ -14,12 +14,12 @@ using namespace wrapper_tests;
 /* Select one independently reported contract for CTest, or retain the full
    legacy flow when no case is specified. Every invocation owns fresh services. */
 int main(int argc, char** argv) {
-    if (argc != 2 && (argc != 4 || std::strcmp(argv[2], "--case") != 0)) {
-        std::fputs("Expected catalog directory [--case name]\n", stderr);
+    if (argc != 2 && ((argc != 4 && argc != 5) || std::strcmp(argv[2], "--case") != 0)) {
+        std::fputs("Expected catalog directory [--case name [media directory]]\n", stderr);
         return 1;
     }
 
-    const char* selected = argc == 4 ? argv[3] : nullptr;
+    const char* selected = argc >= 4 ? argv[3] : nullptr;
     /* Only query deliberately blocks the producer hook. Other cases must run
        independently instead of relying on query having released it first. */
     if (selected && std::strcmp(selected, "query") != 0) {
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
             { "message_cleanup", [] { return checkMessageCleanup(); } },
             { "playback_commands", [] { return checkPlaybackCommands(); } },
             { "remote_payloads", [] { return checkRemoteQueryPayloads(); } },
-            { "browse_reads", [&] { return checkBrowseReads(argv[1]); } },
+            { "browse_reads", [&] { return checkBrowseReads(argv[1], argc == 5 ? argv[4] : nullptr); } },
             { "selected_backend", [] { return checkSelectedBackend(); } },
 #endif
         };
