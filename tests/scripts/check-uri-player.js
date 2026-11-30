@@ -1,4 +1,4 @@
-/* stage only the real decoder, headless output, and optional HTTP provider.
+/* stage only the real decoder, accelerated capture output, and optional HTTP provider.
 no catalog/indexer is involved. drive a dynamic loopback server for normal and
 interrupted opens while the native client checks public API lifetime contracts. */
 const assert = require('node:assert/strict');
@@ -112,13 +112,11 @@ async function main() {
     const args = [filename];
     if (httpPlugin) args.push(`http://127.0.0.1:${server.address().port}`);
     client = spawn(staged, args, {
-      env: { ...process.env, XDG_CONFIG_HOME: root, APPDATA: root },
+      env: { ...process.env, XDG_CONFIG_HOME: root, APPDATA: root, MUSIKCORE_TEST_FAST_OUTPUT: '1' },
       stdio: ['pipe', 'inherit', 'inherit'],
     });
+    const watchdogMs = 30000;
     /* sample the native threads shortly before the watchdog kills a hung client. */
-    /* allow the sequential playback scenarios to finish on a paced CI output.
-    individual readiness and cancellation checks have their own deadlines. */
-    const watchdogMs = 60000;
     const sampleTimer = process.platform === 'darwin' && setTimeout(() => {
       const sampler = spawn('/usr/bin/sample', [String(client.pid), '1', '10', '-file', join(root, 'uri-player.sample.txt')],
         { stdio: 'ignore' });
