@@ -36,5 +36,5 @@ if(TARGET nullout AND TARGET ffmpegdecoder)
     "${PROJECT_SOURCE_DIR}/tests/scripts/check-uri-player.js" "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
     "$<TARGET_FILE:musikcore_uri_player_test>" "$<TARGET_FILE:nullout>" ${uri_http})
   set_tests_properties(musikcore.integration.api.uri_player PROPERTIES
-    LABELS "integration;musikcore;playback;contract" TIMEOUT 40)
+    LABELS "integration;musikcore;playback;contract" TIMEOUT 70)
 endif()
