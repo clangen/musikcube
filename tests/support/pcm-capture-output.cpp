@@ -232,6 +232,10 @@ namespace {
 
     private:
         void Consume(std::stop_token stop) {
+            /* PCM-content tests consume the same frames on a faster device clock.
+            tests of wall-clock behavior leave the fixture at normal speed. */
+            constexpr auto normalPeriod = std::chrono::duration_cast<std::chrono::microseconds>(period);
+            const auto tickPeriod = environmentFlag("MUSIKCORE_TEST_FAST_OUTPUT") ? normalPeriod / 10 : normalPeriod;
             std::unique_lock lock(this->mutex);
             while (!stop.stop_requested()) {
                 this->changed.wait(lock, [&] {
@@ -246,9 +250,9 @@ namespace {
                 while (!stop.stop_requested() && this->Tick(lock, stop)) {
                     /* Keep the PCM clock on cadence across short scheduler delays.
                        Rebase after a stall so the fixture cannot issue an unbounded burst. */
-                    next += period;
+                    next += tickPeriod;
                     const auto now = Clock::now();
-                    if (now - next > 4 * period) {
+                    if (now - next > 4 * tickPeriod) {
                         next = now;
                     }
                     this->changed.wait_until(lock, next, [&] { return stop.stop_requested(); });
