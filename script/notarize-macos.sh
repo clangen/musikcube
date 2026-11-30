@@ -42,7 +42,8 @@ for file in "${binaries[@]}"; do
   echo "Signing $file"
   codesign --force --timestamp --options runtime --sign "$identity" "$file"
   echo "Verifying $file"
-  codesign --verify --strict -R "$developer_id_requirement" "$file"
+  # the leading equals tells codesign the requirement is inline text.
+  codesign --verify --strict -R "=$developer_id_requirement" "$file"
 done
 
 # submit the same zip that users will download, including its top-level directory.
