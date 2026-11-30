@@ -112,7 +112,7 @@ async function main() {
     const args = [filename];
     if (httpPlugin) args.push(`http://127.0.0.1:${server.address().port}`);
     client = spawn(staged, args, {
-      env: { ...process.env, XDG_CONFIG_HOME: root, APPDATA: root, MUSIKCORE_TEST_FAST_OUTPUT: '1' },
+      env: { ...process.env, XDG_CONFIG_HOME: root, APPDATA: root, MUSIKCORE_TEST_UNPACED_OUTPUT: '1' },
       stdio: ['pipe', 'inherit', 'inherit'],
     });
     const watchdogMs = 30000;
