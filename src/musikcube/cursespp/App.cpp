@@ -291,6 +291,9 @@ void App::InitCurses() {
     int termError = 0;
     if (setupterm(nullptr, fileno(stdout), &termError) == ERR) {
         setenv("TERM", "xterm-256color", 1);
+    } else {
+        // initscr creates its own terminal, so release the capability probe.
+        del_curterm(cur_term);
     }
 #endif
 
