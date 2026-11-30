@@ -233,6 +233,7 @@ void PlaybackService::Shutdown() {
     if (this->stopped) {
         return;
     }
+
     this->restoreOnConnect.Reset();
     this->queueChanges.Reset();
     this->stopped = true;
@@ -244,8 +245,11 @@ void PlaybackService::Shutdown() {
     this->messageQueue.Unregister(this);
     saveSettings(*this, *this->playbackPrefs);
     this->lastFm.Stop();
-    /* the session already has the listener's volume and resume position.
-    lower the live output before closing it, including audio already queued. */
+    this->FadeOutOnShutdown();
+    this->transport->Destroy();
+}
+
+void PlaybackService::FadeOutOnShutdown() {
     using namespace std::chrono_literals;
     const double volume = this->transport->Volume();
     if (volume > 0 && !this->transport->IsMuted() && this->GetPlaybackState() == PlaybackState::Playing) {
@@ -260,7 +264,6 @@ void PlaybackService::Shutdown() {
             this->transport->SetVolume(volume * remaining * remaining);
         }
     }
-    this->transport->Destroy();
 }
 
 void PlaybackService::Stop() {
