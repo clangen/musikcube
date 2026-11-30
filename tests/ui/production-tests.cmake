@@ -1,0 +1,59 @@
+# Keep small production UI checks in the ordinary suite; catalog/latency
+# benchmarks remain explicit commands instead of machine-dependent assertions.
+if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET taglib_plugin))
+  set(ui_frontend musikcube)
+  set(ui_tag_reader taglibreader)
+  set(ui_platform_arguments)
+  if(WIN32)
+    set(ui_frontend musikcube-cmd)
+    set(ui_tag_reader taglib_plugin)
+    set(ui_platform_arguments --conpty-host "$<TARGET_FILE:musikcube_conpty_host>")
+    add_dependencies(musikcube_ui_tests musikcube_conpty_host)
+  endif()
+  add_dependencies(musikcube_ui_tests ${ui_frontend} musikcube_seed_library ${ui_tag_reader} ffmpegdecoder)
+  foreach(plugin IN ITEMS nullout supereqdsp)
+    if(TARGET ${plugin})
+      add_dependencies(musikcube_ui_tests ${plugin})
+    endif()
+  endforeach()
+  foreach(scenario IN ITEMS search queue playlists browse settings locale)
+    set(script "${scenario}")
+    set(arguments)
+    if(scenario STREQUAL "search")
+      set(script "track-search")
+      set(arguments --windows)
+    endif()
+    add_test(NAME musikcube.ui.${scenario} COMMAND "${MUSIKCORE_TEST_NODE}"
+      "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/${script}.js"
+      --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>"
+      --tracks 1000 ${ui_platform_arguments} ${arguments})
+    set_tests_properties(musikcube.ui.${scenario} PROPERTIES
+      LABELS "ui;musikcube;${scenario}" TIMEOUT 90)
+  endforeach()
+  if(UNIX)
+    add_test(NAME musikcube.ui.term COMMAND "${MUSIKCORE_TEST_NODE}"
+      "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/term.js"
+      --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>" --tracks 20)
+    set_tests_properties(musikcube.ui.term PROPERTIES LABELS "ui;musikcube;terminal;contract" TIMEOUT 90)
+  endif()
+  if(TARGET nullout)
+    add_test(NAME musikcube.ui.lyrics COMMAND "${MUSIKCORE_TEST_NODE}"
+      "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/lyrics.js"
+      --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>"
+      --tracks 20 ${ui_platform_arguments})
+    set_tests_properties(musikcube.ui.lyrics PROPERTIES
+      LABELS "ui;musikcube;lyrics" TIMEOUT 30)
+  endif()
+  if(TARGET musikcore_pcm_capture_output)
+    add_dependencies(musikcube_ui_tests musikcore_pcm_capture_output)
+    foreach(mode IN ITEMS gapless crossfade)
+      add_test(NAME musikcube.ui.transport.${mode} COMMAND "${MUSIKCORE_TEST_NODE}"
+        "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/transport.js"
+        --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>"
+        --tracks 1000 --playback-mode "${mode}"
+        --capture-output "$<TARGET_FILE:musikcore_pcm_capture_output>" ${ui_platform_arguments})
+      set_tests_properties(musikcube.ui.transport.${mode} PROPERTIES
+        LABELS "ui;musikcube;transport" TIMEOUT 90)
+    endforeach()
+  endif()
+endif()

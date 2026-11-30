@@ -1,0 +1,53 @@
+add_executable(musikcore_abi_header_test
+  unit/musikcore/api-impl/sdk/header.c
+  unit/musikcore/api-impl/sdk/header.cpp
+  unit/musikcore/api-impl/sdk/error.cpp
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/string.cpp"
+)
+target_include_directories(musikcore_abi_header_test PRIVATE
+  "${PROJECT_SOURCE_DIR}/include"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common"
+)
+set_target_properties(musikcore_abi_header_test PROPERTIES
+  C_STANDARD 11
+  C_STANDARD_REQUIRED ON
+  C_EXTENSIONS OFF
+  CXX_STANDARD 11
+  CXX_STANDARD_REQUIRED ON
+  CXX_EXTENSIONS OFF
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+)
+
+add_test(NAME musikcore.abi.header COMMAND musikcore_abi_header_test)
+set_tests_properties(musikcore.abi.header PROPERTIES LABELS "unit;musikcore;abi;contract")
+
+add_test(NAME musikcore.abi.inventory COMMAND "${MUSIKCORE_TEST_NODE}"
+  "${PROJECT_SOURCE_DIR}/tests/scripts/audit-core-api.js" --check)
+set_tests_properties(musikcore.abi.inventory PROPERTIES LABELS "unit;musikcore;abi;contract")
+
+# Compile each public header in its own translation unit using public includes only.
+set(public_c_headers plugin/library plugin/playback-remote plugin/indexer plugin/tag plugin/metadata plugin/analyzer plugin/dsp plugin/encoder plugin/settings plugin/audio plugin/services plugin/media plugin/stream plugin/decoder plugin/output abi context subscriptions library playback player media output equalizer indexer visualizer settings plugins plugin paths locale log online musikcore)
+set(public_cpp_headers plugin/playback-remote plugin/registration plugin/indexer plugin/encoder plugin/dsp plugin/decoder plugin/output plugin/stream plugin/subtrack-source context subscriptions library playback player media output equalizer indexer visualizer settings plugins paths locale log online musikcore track-result-window detail/async detail/track-page-cache)
+set(header_sources)
+foreach(header IN LISTS public_c_headers)
+  foreach(language IN ITEMS c cpp)
+    set(unit "${CMAKE_CURRENT_BINARY_DIR}/bin/headers/${header}.h.${language}")
+    file(GENERATE OUTPUT "${unit}" CONTENT "#include <musikcore/${header}.h>\n")
+    list(APPEND header_sources "${unit}")
+  endforeach()
+endforeach()
+
+foreach(header IN LISTS public_cpp_headers)
+  set(unit "${CMAKE_CURRENT_BINARY_DIR}/bin/headers/${header}.hpp.cpp")
+  file(GENERATE OUTPUT "${unit}" CONTENT "#include <musikcore/${header}.hpp>\n")
+  list(APPEND header_sources "${unit}")
+endforeach()
+add_library(musikcore_public_headers OBJECT ${header_sources})
+target_include_directories(musikcore_public_headers PRIVATE "${PROJECT_SOURCE_DIR}/include")
+set_target_properties(musikcore_public_headers PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+  C_EXTENSIONS OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+add_dependencies(musikcube_unit_tests musikcore_public_headers)
+
+add_dependencies(musikcube_unit_tests musikcore_abi_header_test)

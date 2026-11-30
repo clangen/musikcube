@@ -1,0 +1,120 @@
+# exercise the real virtual-URI providers when their optional codec libraries are installed.
+if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
+  add_executable(musikcore_codec_providers_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/codec-providers.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
+  target_include_directories(musikcore_codec_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+  target_compile_features(musikcore_codec_providers_test PRIVATE cxx_std_20)
+  target_link_libraries(musikcore_codec_providers_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  add_dependencies(musikcube_integration_tests musikcore_codec_providers_test)
+  foreach(provider IN ITEMS taglibreader taglib_plugin ffmpegdecoder gmedecoder openmptdecoder libopenmptdecoder)
+    if(TARGET ${provider})
+      if(provider STREQUAL taglibreader OR provider STREQUAL taglib_plugin)
+        set(family taglib)
+        set(scenario taglib_metadata)
+      elseif(provider STREQUAL ffmpegdecoder)
+        set(family ffmpeg)
+        set(scenario ffmpeg_resample)
+      elseif(provider STREQUAL gmedecoder)
+        set(scenario subsong_gme)
+        set(family gme)
+      else()
+        set(family openmpt)
+        set(scenario subsong_openmpt)
+      endif()
+      add_dependencies(musikcore_codec_providers_test ${provider})
+      add_test(NAME musikcore.integration.plugins.${scenario}
+        COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>" --stage
+        --plugin "$<TARGET_FILE:${provider}>" @origin "${family}")
+      set_tests_properties(musikcore.integration.plugins.${scenario} PROPERTIES
+        LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
+    endif()
+  endforeach()
+endif()
+
+# exercise the real nested sources through the runtime when their optional libraries are installed.
+add_library(musikcore_indexer_gate MODULE "${CMAKE_CURRENT_LIST_DIR}/indexer-gate-plugin.cpp")
+target_include_directories(musikcore_indexer_gate PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_features(musikcore_indexer_gate PRIVATE cxx_std_20)
+musikcube_configure_c_plugin(musikcore_indexer_gate)
+set_target_properties(musikcore_indexer_gate PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/indexer-gate"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/indexer-gate")
+if(APPLE)
+  set_target_properties(musikcore_indexer_gate PROPERTIES SUFFIX ".dylib")
+endif()
+add_executable(musikcore_indexer_gate_test "${CMAKE_CURRENT_LIST_DIR}/indexer-gate.cpp" host-wakeup.cpp)
+target_include_directories(musikcore_indexer_gate_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite")
+target_link_libraries(musikcore_indexer_gate_test PRIVATE ${core_fixture_library} Threads::Threads)
+target_compile_features(musikcore_indexer_gate_test PRIVATE cxx_std_20)
+if(WIN32)
+  target_link_libraries(musikcore_indexer_gate_test PRIVATE
+    musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
+endif()
+add_dependencies(musikcore_indexer_gate_test musikcore_indexer_gate)
+add_dependencies(musikcube_integration_tests musikcore_indexer_gate_test)
+foreach(mode IN ITEMS cancel fail database ignore playlist playlist-validation)
+  add_test(NAME musikcore.integration.plugins.indexer_${mode}
+    COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_indexer_gate_test>" --stage
+    --plugin "$<TARGET_FILE:musikcore_indexer_gate>" "${mode}")
+  set_tests_properties(musikcore.integration.plugins.indexer_${mode} PROPERTIES
+    LABELS "integration;musikcore;plugins;indexer;contract" TIMEOUT 30)
+endforeach()
+
+# a source that fails to initialize must stop before a scan can remove its tracks.
+add_test(NAME musikcore.integration.plugins.indexer_create-fail
+  COMMAND "${CMAKE_COMMAND}"
+    "-DNODE=${MUSIKCORE_TEST_NODE}"
+    "-DRUNNER=${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
+    "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
+    "-DTEST_BINARY=$<TARGET_FILE:musikcore_indexer_gate_test>"
+    "-DPLUGIN=$<TARGET_FILE:musikcore_indexer_gate>"
+    -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-indexer-source-fatal.cmake")
+set_tests_properties(musikcore.integration.plugins.indexer_create-fail PROPERTIES
+  LABELS "integration;musikcore;plugins;indexer;contract" TIMEOUT 30)
+
+foreach(mode IN ITEMS label-empty label-invalid label-long)
+  add_test(NAME musikcore.integration.plugins.indexer_${mode}
+    COMMAND "${CMAKE_COMMAND}"
+      "-DNODE=${MUSIKCORE_TEST_NODE}"
+      "-DRUNNER=${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
+      "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
+      "-DTEST_BINARY=$<TARGET_FILE:musikcore_indexer_gate_test>"
+      "-DPLUGIN=$<TARGET_FILE:musikcore_indexer_gate>"
+      "-DMODE=${mode}"
+      -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-indexer-source-fatal.cmake")
+  set_tests_properties(musikcore.integration.plugins.indexer_${mode} PROPERTIES
+    LABELS "integration;musikcore;plugins;indexer;contract" TIMEOUT 30)
+endforeach()
+
+if(TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
+  add_executable(musikcore_indexer_providers_test
+    "${CMAKE_CURRENT_LIST_DIR}/indexer-providers.cpp" host-wakeup.cpp)
+  target_include_directories(musikcore_indexer_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite")
+  target_link_libraries(musikcore_indexer_providers_test PRIVATE ${core_fixture_library} Threads::Threads)
+  target_compile_features(musikcore_indexer_providers_test PRIVATE cxx_std_20)
+  if(WIN32)
+    target_link_libraries(musikcore_indexer_providers_test PRIVATE
+      musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
+  endif()
+  add_dependencies(musikcube_integration_tests musikcore_indexer_providers_test)
+  foreach(provider IN ITEMS gme openmpt)
+    set(indexer_target ${provider}decoder)
+    if(provider STREQUAL "openmpt" AND TARGET libopenmptdecoder)
+      set(indexer_target libopenmptdecoder)
+    endif()
+    if(TARGET ${indexer_target})
+      add_dependencies(musikcore_indexer_providers_test ${indexer_target})
+      add_test(NAME musikcore.integration.plugins.indexer_${provider}
+        COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_indexer_providers_test>" --stage
+        --plugin "$<TARGET_FILE:${indexer_target}>" @origin "${provider}")
+      set_tests_properties(musikcore.integration.plugins.indexer_${provider} PROPERTIES
+        LABELS "integration;musikcore;plugins;indexer;contract" TIMEOUT 60)
+    endif()
+  endforeach()
+endif()

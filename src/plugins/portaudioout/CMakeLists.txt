@@ -5,12 +5,10 @@ if(LIBPORTAUDIO)
 endif()
 
 if(NOT LIBPORTAUDIO OR NOT PORTAUDIO_INCLUDE_DIR)
-  disable_plugin(portaudioout)
   return()
 endif()
 
-add_library(portaudioout SHARED portaudioout_plugin.cpp PortAudioOut.cpp)
-musikcube_configure_c_plugin(portaudioout)
+musikcube_add_c_plugin(portaudioout portaudioout_plugin.cpp PortAudioOut.cpp)
 target_compile_features(portaudioout PRIVATE cxx_std_20)
 target_include_directories(portaudioout PRIVATE "${PORTAUDIO_INCLUDE_DIR}")
 target_link_libraries(portaudioout PRIVATE ${LIBPORTAUDIO} Threads::Threads)

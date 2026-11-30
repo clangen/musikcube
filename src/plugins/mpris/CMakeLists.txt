@@ -1,10 +1,3 @@
-set (mpris_SOURCES
-  mpris.cpp
-  dbus.cpp
-  metadata.cpp
-  playback.cpp
-  plugin.cpp)
-
 if (USE_ELOGIND)
   set(SDBUS "libelogind >= 239.3")
   set(SDBUS_HEADER "<elogind/sd-bus.h>")
@@ -20,12 +13,11 @@ find_package(PkgConfig)
 pkg_check_modules(SDBUS IMPORTED_TARGET ${SDBUS})
 
 if (NOT DEFINED SDBUS_LINK_LIBRARIES)
-  disable_plugin(mpris)
-else()
-  message(STATUS "[mpris] plugin enabled. using " ${SDBUS_LINK_LIBRARIES})
-  add_library(mpris SHARED ${mpris_SOURCES})
-  musikcube_configure_c_plugin(mpris)
-  target_compile_features(mpris PRIVATE cxx_std_20)
-  target_compile_definitions(mpris PUBLIC SDBUS_HEADER=${SDBUS_HEADER})
-  target_link_libraries(mpris musikcore PkgConfig::SDBUS Threads::Threads)
+  return()
 endif()
+
+message(STATUS "[mpris] plugin enabled. using " ${SDBUS_LINK_LIBRARIES})
+musikcube_add_c_plugin(mpris mpris.cpp dbus.cpp metadata.cpp playback.cpp plugin.cpp)
+target_compile_features(mpris PRIVATE cxx_std_20)
+target_compile_definitions(mpris PUBLIC SDBUS_HEADER=${SDBUS_HEADER})
+target_link_libraries(mpris musikcore PkgConfig::SDBUS Threads::Threads)

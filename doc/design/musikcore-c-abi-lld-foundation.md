@@ -315,8 +315,8 @@ shutdown order keeps their code and scoped services alive until cleanup finishes
 
 The strategy and alternatives are recorded in
 [ADR-0004](../adr/0004-test-the-public-boundary-first.md). The roles below
-describe target responsibilities; current executable names and registration
-live in `tests/CMakeLists.txt` and `tests/support/CMakeLists.txt`.
+describe target responsibilities; the suite files under `tests/unit/`,
+`tests/integration/`, and `tests/ui/` register the executables.
 
 ### API contract executable
 

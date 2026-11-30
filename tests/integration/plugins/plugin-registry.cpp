@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
         return checkException(std::string(argv[1]).substr(sizeof("--exception-") - 1), argv[2]);
     }
     checkGuardNesting();
-    /* matches the fixture order in tests/plugins.cmake; the external installed
+    /* matches the fixture order in contracts.cmake; the external installed
     provider check supplies only Valid. */
     enum Fixture {
         Executable,

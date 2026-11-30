@@ -1,0 +1,80 @@
+add_executable(musikcore_example_remote
+  "${PROJECT_SOURCE_DIR}/src/examples/core-remote.c" host-wakeup.cpp)
+target_include_directories(musikcore_example_remote PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(musikcore_example_remote PRIVATE musikcore Threads::Threads)
+set_target_properties(musikcore_example_remote PROPERTIES
+  C_STANDARD 11 C_STANDARD_REQUIRED ON)
+add_dependencies(musikcube_integration_tests musikcore_example_remote)
+
+add_executable(musikcore_production_api_test
+  "${CMAKE_CURRENT_LIST_DIR}/cpp-wrapper.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/cpp-wrapper-query.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/cpp-wrapper-playback.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/cpp-wrapper-production.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/query-support.cpp"
+  fixture-library.cpp)
+target_compile_definitions(musikcore_production_api_test PRIVATE MUSIKCORE_TEST_PRODUCTION_RUNTIME)
+target_include_directories(musikcore_production_api_test PRIVATE
+  "${PROJECT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}" ${VENDOR_INCLUDE_DIRECTORIES})
+target_compile_features(musikcore_production_api_test PRIVATE cxx_std_20)
+target_link_libraries(musikcore_production_api_test PRIVATE ${core_fixture_library} Threads::Threads)
+if(WIN32)
+  target_link_libraries(musikcore_production_api_test PRIVATE musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
+endif()
+add_dependencies(musikcube_integration_tests musikcube_seed_library musikcore_production_api_test)
+set(indexed_arguments
+  "-DCONSUMER_SANITIZERS=${sanitizers_flags}"
+  "-DNODE=${MUSIKCORE_TEST_NODE}"
+  "-DSEED_SCRIPT=${PROJECT_SOURCE_DIR}/tests/scripts/seed-test-library.js"
+  "-DISOLATED_RUNNER=${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
+  "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
+  "-DINDEXER=$<TARGET_FILE:musikcube_seed_library>"
+  "-DQUERY_TEST=$<TARGET_FILE:musikcore_abi_query_test>"
+  "-DCPP_TEST=$<TARGET_FILE:musikcore_abi_cpp_test>"
+  "-DPRODUCTION_TEST=$<TARGET_FILE:musikcore_production_api_test>"
+  "-DC_EXAMPLE=$<TARGET_FILE:musikcore_example_c>"
+  "-DCPP_EXAMPLE=$<TARGET_FILE:musikcore_example_cpp>"
+  "-DREMOTE_TEST=$<TARGET_FILE:musikcore_remote_query_transport_test>")
+set(indexed_script "${PROJECT_SOURCE_DIR}/tests/scripts/check-indexed-library.cmake")
+add_test(NAME musikcore.abi.indexed_query COMMAND "${CMAKE_COMMAND}"
+  ${indexed_arguments} -P "${indexed_script}")
+set_tests_properties(musikcore.abi.indexed_query PROPERTIES
+  LABELS "integration;musikcore;api;contract" TIMEOUT 90)
+
+if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME AND
+    CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR)
+  set(installed_plugin_args)
+  if(TARGET nullout)
+    list(APPEND installed_plugin_args "-DINSTALLED_TEST_PLUGIN=$<TARGET_FILE_NAME:nullout>")
+    add_dependencies(musikcube_integration_tests nullout)
+  endif()
+  add_test(NAME musikcore.integration.api.installed_sdk COMMAND "${CMAKE_COMMAND}"
+    ${indexed_arguments} "-DINSTALLED_SDK_SOURCE=${PROJECT_SOURCE_DIR}" "-DTEST_CONFIG=$<CONFIG>"
+    ${installed_plugin_args} -P "${indexed_script}")
+  set_tests_properties(musikcore.integration.api.installed_sdk PROPERTIES
+    LABELS "integration;musikcore;api;packaging;contract" TIMEOUT 90)
+endif()
+
+# Preserve the public-only consumer and production adapter as separate
+# processes while reporting each behavior independently through CTest.
+foreach(mode IN ITEMS cpp production)
+  if(mode STREQUAL "production")
+    set(cases query search result_windows message_cleanup playback_commands
+      remote_payloads browse_reads selected_backend)
+    set(production ON)
+  else()
+    set(cases query search result_windows)
+    set(production OFF)
+  endif()
+  foreach(case IN LISTS cases)
+    set(name "musikcore.integration.api.${mode}.${case}")
+    add_test(NAME "${name}" COMMAND "${CMAKE_COMMAND}" ${indexed_arguments}
+      "-DWRAPPER_CASE=${case}" "-DWRAPPER_PRODUCTION=${production}" -P "${indexed_script}")
+    set_tests_properties("${name}" PROPERTIES
+      LABELS "integration;musikcore;api;contract" TIMEOUT 90)
+  endforeach()
+endforeach()
+add_test(NAME musikcore.integration.api.backend_parity COMMAND "${CMAKE_COMMAND}"
+  ${indexed_arguments} -DBACKEND_PARITY=ON -P "${indexed_script}")
+set_tests_properties(musikcore.integration.api.backend_parity PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" TIMEOUT 90)

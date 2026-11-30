@@ -1,9 +1,4 @@
-set (ffmpegdecoder_SOURCES
-    plugin.cpp
-    FfmpegDecoder.cpp)
-
-add_library(ffmpegdecoder SHARED ${ffmpegdecoder_SOURCES})
-musikcube_configure_c_plugin(ffmpegdecoder)
+musikcube_add_c_plugin(ffmpegdecoder plugin.cpp FfmpegDecoder.cpp)
 
 if (${BUILD_STANDALONE} MATCHES "true")
     target_include_directories(ffmpegdecoder BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
