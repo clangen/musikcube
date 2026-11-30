@@ -9,7 +9,7 @@ if(TARGET nullout AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET ta
   add_dependencies(musikcore_plugin_playback_test nullout musikcube_seed_library)
   add_dependencies(musikcube_integration_tests musikcore_plugin_playback_test)
   add_test(NAME musikcore.integration.plugin.playback_reload COMMAND "${CMAKE_COMMAND}"
-    ${indexed_arguments} "${indexed_seed}" "-DPLUGIN_PLAYBACK_TEST=$<TARGET_FILE:musikcore_plugin_playback_test>"
+    ${indexed_fixture_arguments} "${indexed_seed}" "-DPLUGIN_PLAYBACK_TEST=$<TARGET_FILE:musikcore_plugin_playback_test>"
     "-DNULL_OUTPUT=$<TARGET_FILE:nullout>" -P "${indexed_script}")
   set_tests_properties(musikcore.integration.plugin.playback_reload PROPERTIES
     LABELS "integration;musikcore;plugin;playback" FIXTURES_REQUIRED indexed_catalog TIMEOUT 30)
@@ -33,13 +33,13 @@ if(TARGET nullout AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET ta
     list(APPEND managed_runtime_plugins "-DSERVER_PLUGIN=$<TARGET_FILE:server>")
   endif()
   add_test(NAME musikcore.integration.api.managed_runtime COMMAND "${CMAKE_COMMAND}"
-    ${indexed_arguments} "${indexed_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
+    ${indexed_fixture_arguments} "${indexed_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
     ${managed_runtime_plugins}
     "-DNULL_OUTPUT=$<TARGET_FILE:nullout>" -P "${indexed_script}")
   set_tests_properties(musikcore.integration.api.managed_runtime PROPERTIES
     LABELS "integration;musikcore;runtime;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 30)
   add_test(NAME musikcore.integration.api.playback_without_indexer COMMAND "${CMAKE_COMMAND}"
-    ${indexed_arguments} "${indexed_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
+    ${indexed_fixture_arguments} "${indexed_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
     ${managed_runtime_plugins} -DPLAYBACK_ONLY=ON
     "-DNULL_OUTPUT=$<TARGET_FILE:nullout>" -P "${indexed_script}")
   set_tests_properties(musikcore.integration.api.playback_without_indexer PROPERTIES
@@ -48,7 +48,7 @@ if(TARGET nullout AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET ta
     add_indexed_seed(indexed_remote_catalog 4 indexed_remote_seed)
     add_dependencies(musikcore_managed_runtime_test httpdatastream)
     add_test(NAME musikcore.integration.api.remote_audio COMMAND "${CMAKE_COMMAND}"
-      ${indexed_arguments} "${indexed_remote_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
+      ${indexed_fixture_arguments} "${indexed_remote_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
       "-DSERVER_PLUGIN=$<TARGET_FILE:server>" "-DHTTP_DATASTREAM_PLUGIN=$<TARGET_FILE:httpdatastream>"
       "-DNULL_OUTPUT=$<TARGET_FILE:nullout>" -P "${indexed_script}")
     set_tests_properties(musikcore.integration.api.remote_audio PROPERTIES
@@ -71,7 +71,7 @@ if(TARGET nullout AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET ta
           set(no_cache ON)
         endif()
         add_test(NAME musikcore.integration.api.remote_transcode.${mode} COMMAND "${CMAKE_COMMAND}"
-          ${indexed_arguments} "${indexed_remote_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
+          ${indexed_fixture_arguments} "${indexed_remote_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
           "-DSERVER_PLUGIN=$<TARGET_FILE:server>" "-DHTTP_DATASTREAM_PLUGIN=$<TARGET_FILE:httpdatastream>"
           "-DNULL_OUTPUT=$<TARGET_FILE:nullout>" "-DENCODER_PLUGIN=$<TARGET_FILE:stockencoders>"
           "-DTRANSCODE_FORMAT=${format}" "-DSYNCHRONOUS_TRANSCODE=${sync}"
