@@ -116,15 +116,18 @@ async function main() {
       stdio: ['pipe', 'inherit', 'inherit'],
     });
     /* sample the native threads shortly before the watchdog kills a hung client. */
+    /* allow the sequential playback scenarios to finish on a paced CI output.
+    individual readiness and cancellation checks have their own deadlines. */
+    const watchdogMs = 60000;
     const sampleTimer = process.platform === 'darwin' && setTimeout(() => {
       const sampler = spawn('/usr/bin/sample', [String(client.pid), '1', '10', '-file', join(root, 'uri-player.sample.txt')],
         { stdio: 'ignore' });
       sampler.on('error', error => console.error('Could not sample URI player:', error.message));
-    }, 27000);
+    }, watchdogMs - 3000);
     const timer = setTimeout(() => {
-      console.error('URI player exceeded its 30-second watchdog');
+      console.error(`URI player exceeded its ${watchdogMs / 1000}-second watchdog`);
       client.kill('SIGKILL');
-    }, 30000);
+    }, watchdogMs);
     try {
       const [status, signal] = await once(client, 'close');
       assert.equal(status, 0, `URI player failed (${signal ?? 'exit'})`);
