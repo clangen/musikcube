@@ -32,8 +32,6 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "pch.hpp"
-
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/SqliteExtensions.h>
 

@@ -32,8 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "pch.hpp"
-
+#include <iterator>
 #include <musikcore/db/Statement.h>
 #include <musikcore/db/Connection.h>
 
