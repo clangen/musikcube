@@ -32,7 +32,7 @@ function stageRuntime(runtime, binaryDir, { settings, lyrics }) {
   };
   if (isWindows) copyRuntimeLibraries(binaryDir, runtime);
   for (const name of fs.readdirSync(binaryDir)) {
-    if (['lib', 'locales', 'share', 'themes'].includes(name) || name.startsWith('libmusikcore')) {
+    if (['lib', 'locales', 'share', 'themes', 'resources'].includes(name) || name.startsWith('libmusikcore')) {
       stage(join(binaryDir, name), join(runtime, name));
     }
   }

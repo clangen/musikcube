@@ -39,31 +39,36 @@ function packageApps(sdk, tui, bindings, output) {
     const crt = cppRuntime();
     const archiver = join(process.env.ProgramFiles || 'C:/Program Files', '7-Zip', '7z.exe');
     const zip = existsSync(archiver) ? archiver : '7z';
-    const apps = [
-        { name: 'tui', root: tui, files: ['musikcube.exe', 'musikcube-cmd.exe', 'fonts', 'locales', 'themes'] },
-        { name: 'rust', root: bindings, files: ['musikcube-rust.exe'] },
-        { name: 'wtl', root: bindings, files: ['musikcube-wtl.exe', 'icons', 'locales'] },
-        { name: 'dotnet', root: bindings, files: ['musikcube-winui.exe', 'musikcore-dotnet.dll', 'winui'] },
-    ];
+    const terminal = { root: tui, files: ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui'] };
+    const wtl = { root: bindings, files: ['musikcube-wtl.exe', 'resources/wtl'] };
+    const apps = {
+        tui: [terminal],
+        wtl: [wtl],
+        'tui-wtl': [terminal, wtl],
+        rust: [{ root: bindings, files: ['musikcube-rust.exe'] }],
+        dotnet: [{ root: bindings, files: ['musikcube-winui.exe', 'musikcore-dotnet.dll', 'winui'] }],
+    };
 
     mkdirSync(output, { recursive: true });
     const scratch = mkdtempSync(join(output, '.stage-'));
     try {
-        for (const app of apps) {
-            const stage = join(scratch, app.name);
+        for (const [app, sources] of Object.entries(apps)) {
+            const stage = join(scratch, app);
             mkdirSync(stage);
             copyContents(sdk, stage);
-            for (const entry of app.files) {
-                cpSync(join(app.root, entry), join(stage, entry), { recursive: true });
+            for (const { root, files } of sources) {
+                for (const entry of files) {
+                    cpSync(join(root, entry), join(stage, entry), { recursive: true });
+                }
             }
-            if (app.name === 'dotnet') {
+            if (app === 'dotnet') {
                 copyContents(crt, stage);
                 // The launcher starts a separate executable inside winui/.
                 copyContents(crt, join(stage, 'winui'));
             } else {
                 run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), stage]);
             }
-            const name = 'musikcube-' + app.name + '-windows-x64.zip';
+            const name = 'musikcube-' + app + '-windows-x64.zip';
             const temporary = join(scratch, name);
             run(zip, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', temporary, '.'], { cwd: stage });
             const archive = join(output, name);

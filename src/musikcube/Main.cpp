@@ -102,15 +102,15 @@ int main(int argc, char* argv[]) {
 
     srand((unsigned int) time(0));
 
-    /* ensure we have the correct locale loaded */
-    api::LoadLocales(api::ReadPath(MC_PATH_APPLICATION) + "/locales/");
-
 #ifdef WIN32
+    api::LoadLocales(api::ReadPath(MC_PATH_APPLICATION) + "/resources/tui/locale/");
     AddDllDirectory(u8to16(api::ReadPath(MC_PATH_PLUGINS)).c_str());
     #ifdef __PDCURSES__
         PDC_set_resize_limits(MIN_HEIGHT, 1000, MIN_WIDTH, 1000);
         resize_term(26, 100); /* must be before app init */
     #endif
+#else
+    api::LoadLocales(api::ReadPath(MC_PATH_APPLICATION) + "/locales/");
 #endif
 
     std::string errorFn = api::ReadPath(MC_PATH_DATA) + "stderr.txt";
@@ -150,7 +150,7 @@ int main(int argc, char* argv[]) {
         Window::SetNavigationKeys(Hotkeys::NavigationKeys());
 
 #ifdef WIN32
-        auto font = api::ReadPath(MC_PATH_APPLICATION) + "fonts/SourceCodePro-Medium.ttf";
+        auto font = api::ReadPath(MC_PATH_APPLICATION) + "/resources/tui/fonts/SourceCodePro-Medium.ttf";
         if (App::RegisterFont(font)) {
             App::SetDefaultFontface("Source Code Pro Medium");
             App::SetDefaultMenuVisibility(false);

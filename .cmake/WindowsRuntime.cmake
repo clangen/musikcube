@@ -46,18 +46,18 @@ endif()
 # run a frontend from the build tree (for example, with F5 in Visual Studio).
 # the linker places the executables and musikcore.dll in bin64/<config>/ by
 # default. this target copies vendor DLLs there, FFmpeg DLLs into plugins/, and
-# UI assets into themes/, locales/ and fonts/. the plugin targets build directly
+# TUI assets into resources/tui/. the plugin targets build directly
 # into plugins/ and projectM stages its presets in plugins/projectM/.
 add_custom_target(musikcube_runtime
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/plugins"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${windows_ffmpeg_dlls}
           "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/plugins"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
-          "${windows_assets}/themes" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/themes"
+          "${windows_assets}/themes" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/themes"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
-          "${windows_assets}/locales" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/locales"
+          "${windows_assets}/locales" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/locale"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
-          "${windows_assets}/fonts" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/fonts"
+          "${windows_assets}/fonts" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/fonts"
   DEPENDS ${windows_dlls} ${windows_ffmpeg_dlls}
   VERBATIM)
 

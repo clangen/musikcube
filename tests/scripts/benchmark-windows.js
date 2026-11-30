@@ -28,7 +28,8 @@ async function main() {
     const fixture = fs.mkdtempSync(join(root, variant.name + '-'));
     return withRuntime(fixture, async () => {
       const runtime = dirname(stageTestRuntime(join(variant.path, 'musikcube-cmd.exe'), fixture));
-      for (const directory of ['locales', 'themes']) {
+      const resources = fs.existsSync(join(variant.path, 'resources', 'tui')) ? ['resources/tui'] : ['locales', 'themes'];
+      for (const directory of resources) {
         fs.cpSync(join(variant.path, directory), join(runtime, directory), { recursive: true });
       }
       fs.copyFileSync(join(variant.path, 'plugins', 'nullout.dll'), join(runtime, 'plugins', 'nullout.dll'));

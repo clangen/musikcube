@@ -73,7 +73,7 @@ jobs:
         working-directory: build/bindings
         run: ctest --test-dir cpp/wtl/build -C Release --output-on-failure
 
-      - name: Package the four applications
+      - name: Package the applications
         run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/bindings/bin build/windows-archives
 
       - name: Stamp download filenames
@@ -99,6 +99,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: build/windows-archives/musikcube-wtl-windows-x64-*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the combined TUI and WTL archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/windows-archives/musikcube-tui-wtl-windows-x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
