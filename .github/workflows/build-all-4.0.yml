@@ -1,0 +1,12 @@
+name: Build all platforms (4.0)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Placeholder for CI builds.'
