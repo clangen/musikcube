@@ -71,23 +71,13 @@ function buildApp(config, vendor, clean, tests) {
   }
   run('cmake', [...args, '-S', source, '-B', buildDirectory], env);
   const build = ['--build', buildDirectory, '--parallel', config.jobs.slice(2)];
-  const ctest = ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error', '--output-on-failure'];
-
-  /* these macOS playback tests only need the core, fixture binaries, and their
-  plugins. run them before building the frontends and the rest of the suite. */
-  const earlyPlayback = tests && process.platform === 'darwin';
-  const playbackCases = '^musikcore\\.integration\\.(api\\.(remote_transcode\\..*|uri_player)|transport\\.seek_paused_crossfade_pcm)$';
-  if (earlyPlayback) {
-    run('cmake', [...build, '--target', 'musikcore_managed_runtime_test', 'musikcore_playback_pcm_test',
-      'musikcore_uri_player_test'], env);
-    run('ctest', [...ctest, '-R', playbackCases], env);
-  }
   run('cmake', build, env);
 
   run('sh', [join(__dirname, 'patch-rpath.sh'), buildDirectory], env, false, buildDirectory);
   if (tests) {
     run('cmake', [...build, '--target', 'musikcube_tests'], env);
-    run('ctest', [...ctest, '--stop-on-failure', ...(earlyPlayback ? ['-E', playbackCases] : [])], env);
+    run('ctest', ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error',
+      '--output-on-failure', '--stop-on-failure'], env);
   }
 }
 
