@@ -19,9 +19,7 @@ async function main() {
   const root = fs.mkdtempSync(join(artifacts, 'console-'));
   await withRuntime(root, async () => {
     const runtime = dirname(stageTestRuntime(executable, root));
-    for (const directory of ['locales', 'themes']) {
-      fs.cpSync(join(dirname(executable), directory), join(runtime, directory), { recursive: true });
-    }
+    fs.cpSync(join(dirname(executable), 'resources', 'tui'), join(runtime, 'resources', 'tui'), { recursive: true });
     const output = execFileSync(process.execPath, [
       join(__dirname, '../../scripts/seed-test-library.js'), '--tracks', '25', '--seconds', '1',
       '--indexer', seeder, '--fixture-dir', root, build,

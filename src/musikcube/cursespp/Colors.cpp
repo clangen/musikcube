@@ -609,7 +609,11 @@ static void indexThemes() {
     if (!::themes.size()) {
         ::themes.push_back(Theme()); /* default */
 
+#ifdef WIN32
+        indexThemes(musik::core::api::ReadPath(MC_PATH_APPLICATION) + "/resources/tui/themes/");
+#else
         indexThemes(musik::core::api::ReadPath(MC_PATH_APPLICATION) + "/themes/");
+#endif
         indexThemes(musik::core::api::ReadPath(MC_PATH_DATA) + "/themes/");
 
         std::sort(

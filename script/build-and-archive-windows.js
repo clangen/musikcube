@@ -5,7 +5,7 @@ const { join, resolve } = require('node:path');
 const archiveVersion = require('./archive-version');
 
 const APP_EXECUTABLES = ['musikcube.exe', 'musikcube-cmd.exe'];
-const ASSET_EXTENSIONS = { themes: '.json', locales: '.json', fonts: '.ttf' };
+const ASSET_EXTENSIONS = { 'resources/tui/themes': '.json', 'resources/tui/locale': '.json', 'resources/tui/fonts': '.ttf' };
 const CURL_DLLS = ['libcurl.dll'];
 const OPENSSL_DLLS = ['libssl-3-x64.dll', 'libcrypto-3-x64.dll'];
 const MILKDROP_DLLS = ['D3DX9_43.dll', 'D3DCompiler_43.dll'];
