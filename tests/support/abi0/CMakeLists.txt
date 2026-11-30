@@ -25,7 +25,6 @@ set_target_properties(musikcore_abi0_sqlite PROPERTIES
 add_library(musikcore_abi0 SHARED
   playback.cpp
   library-operations.cpp
-  uri-player.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/SqliteExtensions.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/Connection.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/Statement.cpp"
