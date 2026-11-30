@@ -2,6 +2,7 @@ name: Linux 4.0 build
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

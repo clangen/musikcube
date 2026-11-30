@@ -3,10 +3,15 @@ name: Build all platforms (4.0)
 on:
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  placeholder:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo 'Placeholder for CI builds.'
+  linux:
+    uses: ./.github/workflows/linux-4.0.yml
+
+  windows:
+    uses: ./.github/workflows/windows-4.0.yml
+
+  macos:
+    uses: ./.github/workflows/macos-4.0.yml
