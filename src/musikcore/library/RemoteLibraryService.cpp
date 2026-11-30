@@ -41,7 +41,7 @@
 #include <musikcore/library/IQuery.h>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/QueryRegistry.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/common/NarrowCast.h>
 #include <musikcore/debug.h>
 #include <musikcore/common/HttpClient.h>

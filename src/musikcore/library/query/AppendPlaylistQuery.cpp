@@ -37,7 +37,7 @@
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/support/Messages.h>
 #include <musikcore/db/Statement.h>
 

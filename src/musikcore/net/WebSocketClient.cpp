@@ -36,7 +36,7 @@
 
 #include <musikcore/net/WebSocketClient.h>
 #include <musikcore/common/String.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/common/version.h>
 
 #ifdef _MSC_VER

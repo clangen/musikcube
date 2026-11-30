@@ -67,11 +67,7 @@
 #pragma warning(pop)
 
 #include <app/util/Locale.h>
-#include <musikcore/common/runtime/IMessage.h>
-#include <musikcore/common/runtime/IMessageQueue.h>
-#include <musikcore/common/runtime/IMessageTarget.h>
-#include <musikcore/common/runtime/Message.h>
-#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/message-queue.hpp>
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/common/String.h>
 #include <musikcore/common/DeleteDefaults.h>

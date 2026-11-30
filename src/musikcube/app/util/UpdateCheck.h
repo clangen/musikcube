@@ -37,7 +37,7 @@
 #include <functional>
 #include <string>
 #include <thread>
-#include <musikcore/common/runtime/IMessageTarget.h>
+#include <musikcore/message.hpp>
 
 namespace musik { namespace cube {
     /* non-copyable and non-movable. the UI message queue registers this object's address. */

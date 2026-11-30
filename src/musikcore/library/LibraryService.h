@@ -41,7 +41,7 @@
 
 #include <musikcore/library/IQuery.h>
 #include <musikcore/subscriptions.hpp>
-#include <musikcore/common/runtime/IMessageQueue.h>
+#include <musikcore/message.hpp>
 
 namespace musik { namespace core {
 

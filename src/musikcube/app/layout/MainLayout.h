@@ -43,7 +43,7 @@
 
 #include <musikcore/playback.hpp>
 #include <musikcore/settings.hpp>
-#include <musikcore/common/runtime/IMessageTarget.h>
+#include <musikcore/message.hpp>
 #include <musikcore/indexer.hpp>
 
 #include <app/util/ConsoleLogger.h>

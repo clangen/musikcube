@@ -38,7 +38,7 @@
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/support/Messages.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)

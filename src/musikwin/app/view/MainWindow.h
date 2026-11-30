@@ -35,7 +35,7 @@
 #pragma once
 
 #include <win32cpp/TopLevelWindow.hpp>
-#include <musikcore/common/runtime/IMessageQueue.h>
+#include <musikcore/message.hpp>
 
 namespace musik { namespace win {
     class MainWindow : public win32cpp::TopLevelWindow {

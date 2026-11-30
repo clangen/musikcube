@@ -2,7 +2,7 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/api-impl/sdk/playback-handles.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/debug.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/query/TrackMetadataQuery.h>

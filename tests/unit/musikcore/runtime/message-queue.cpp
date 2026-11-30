@@ -1,8 +1,7 @@
 /* Direct tests of the production message queue. No library, plugins, audio,
    or shared runtime is started, so queue failures have a small reproducible fixture. */
 
-#include <musikcore/common/runtime/Message.h>
-#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/message-queue.hpp>
 
 #include <algorithm>
 #include <chrono>

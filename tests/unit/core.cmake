@@ -27,14 +27,9 @@ foreach(mode IN ITEMS debug ndebug)
     LABELS "unit;common;contract" TIMEOUT 20)
 endforeach()
 
-# Compile the queue on its own: these tests should not need audio, plugins,
-# global library services, or the production precompiled header.
-add_executable(musikcore_message_queue_test
-  unit/musikcore/runtime/message-queue.cpp
-  "${PROJECT_SOURCE_DIR}/src/musikcore/common/runtime/MessageQueue.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/common/runtime/Message.cpp")
-target_include_directories(musikcore_message_queue_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
+# compile against installed-shape SDK headers without linking musikcore.
+add_executable(musikcore_message_queue_test unit/musikcore/runtime/message-queue.cpp)
+target_include_directories(musikcore_message_queue_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(musikcore_message_queue_test PRIVATE Threads::Threads)
 set_target_properties(musikcore_message_queue_test PROPERTIES
   CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF

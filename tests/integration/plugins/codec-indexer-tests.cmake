@@ -39,7 +39,7 @@ endif()
 add_library(musikcore_indexer_gate MODULE "${CMAKE_CURRENT_LIST_DIR}/indexer-gate-plugin.cpp")
 target_include_directories(musikcore_indexer_gate PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_indexer_gate PRIVATE cxx_std_20)
-musikcube_configure_c_plugin(musikcore_indexer_gate)
+musikcube_apply_plugin_abi(musikcore_indexer_gate)
 set_target_properties(musikcore_indexer_gate PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/indexer-gate"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/indexer-gate")

@@ -64,7 +64,7 @@
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/library/LibraryServices.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/support/Messages.h>
 
 using namespace musik;

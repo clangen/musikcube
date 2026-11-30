@@ -44,7 +44,7 @@
 
 #include <musikcore/common/Duration.h>
 
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>

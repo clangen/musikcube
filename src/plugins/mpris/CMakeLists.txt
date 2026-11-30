@@ -17,7 +17,15 @@ if (NOT DEFINED SDBUS_LINK_LIBRARIES)
 endif()
 
 message(STATUS "[mpris] plugin enabled. using " ${SDBUS_LINK_LIBRARIES})
-musikcube_add_c_plugin(mpris mpris.cpp dbus.cpp metadata.cpp playback.cpp plugin.cpp)
+
+musikcube_add_plugin(mpris
+  mpris.cpp
+  dbus.cpp
+  metadata.cpp
+  playback.cpp
+  plugin.cpp
+)
+
 target_compile_features(mpris PRIVATE cxx_std_20)
 target_compile_definitions(mpris PUBLIC SDBUS_HEADER=${SDBUS_HEADER})
 target_link_libraries(mpris musikcore PkgConfig::SDBUS Threads::Threads)

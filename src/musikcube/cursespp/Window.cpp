@@ -41,8 +41,7 @@
 #include <cursespp/Screen.h>
 #include <cursespp/Text.h>
 
-#include <musikcore/common/runtime/Message.h>
-#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/message-queue.hpp>
 
 #include <cassert>
 #include <climits>

@@ -38,7 +38,7 @@
 #include <cursespp/Window.h>
 #include <cursespp/IKeyHandler.h>
 #include <app/util/AsyncCallbackScope.h>
-#include <musikcore/common/runtime/IMessage.h>
+#include <musikcore/message.hpp>
 #include <musikcore/playback.hpp>
 
 namespace musik {

@@ -6,14 +6,14 @@ target_include_directories(musikcore_playback_remote_peer PRIVATE "${PROJECT_SOU
 target_compile_features(musikcore_playback_remote_peer PRIVATE cxx_std_17)
 target_compile_definitions(musikcore_playback_remote_peer PRIVATE MUSIKCORE_TEST_REMOTE_PEER)
 target_link_libraries(musikcore_playback_remote_peer PRIVATE musikcore Threads::Threads)
-musikcube_configure_c_plugin(musikcore_playback_remote_peer)
+musikcube_apply_plugin_abi(musikcore_playback_remote_peer)
 set_target_properties(musikcore_playback_remote_peer PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote-peer"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote-peer")
 target_include_directories(musikcore_playback_remote_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_playback_remote_fixture PRIVATE cxx_std_17)
 target_link_libraries(musikcore_playback_remote_fixture PRIVATE musikcore Threads::Threads)
-musikcube_configure_c_plugin(musikcore_playback_remote_fixture)
+musikcube_apply_plugin_abi(musikcore_playback_remote_fixture)
 set_target_properties(musikcore_playback_remote_fixture PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote")
@@ -104,7 +104,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET mpris)
     target_compile_definitions(musikcore_mpris_stall PRIVATE "$<TARGET_PROPERTY:mpris,INTERFACE_COMPILE_DEFINITIONS>")
     target_compile_features(musikcore_mpris_stall PRIVATE cxx_std_20)
     target_link_libraries(musikcore_mpris_stall PRIVATE musikcore PkgConfig::MUSIKCORE_TEST_SDBUS Threads::Threads)
-    musikcube_configure_c_plugin(musikcore_mpris_stall)
+    musikcube_apply_plugin_abi(musikcore_mpris_stall)
     set_target_properties(musikcore_mpris_stall PROPERTIES
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/mpris-stall"
       BUILD_RPATH "$<TARGET_FILE_DIR:musikcore>")

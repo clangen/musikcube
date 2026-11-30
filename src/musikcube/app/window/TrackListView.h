@@ -45,7 +45,7 @@
 #include <cursespp/SingleLineEntry.h>
 
 
-#include <musikcore/common/runtime/IMessage.h>
+#include <musikcore/message.hpp>
 
 #include <app/util/TrackRowRenderers.h>
 #include <app/util/AsyncCallbackScope.h>

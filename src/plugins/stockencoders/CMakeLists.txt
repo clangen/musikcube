@@ -1,21 +1,20 @@
-musikcube_add_c_plugin(stockencoders main.cpp LameEncoder.cpp FfmpegEncoder.cpp)
+musikcube_add_plugin(stockencoders
+  main.cpp
+  LameEncoder.cpp
+  FfmpegEncoder.cpp
+)
 
-if (${BUILD_STANDALONE} MATCHES "true")
-  include_directories(BEFORE ${VENDOR_INCLUDE_DIRECTORIES})
-  find_vendor_library(AVCODEC avcodec-musikcube)
-  find_vendor_library(AVUTIL avutil-musikcube)
-  find_vendor_library(AVFORMAT avformat-musikcube)
-  find_vendor_library(SWRESAMPLE  swresample-musikcube)
+if(WIN32)
+  set(MP3LAME vendor::lame vendor::mpghip)
+elseif(BUILD_STANDALONE)
   find_vendor_library(MP3LAME mp3lame)
 else()
-  # fedora (and probably other RPM-based distros) put ffmpeg includes here...
-  include_directories("/usr/include/ffmpeg")
-  include_directories("/usr/local/include/ffmpeg")
-  find_library(AVCODEC NAMES avcodec)
-  find_library(AVUTIL NAMES avutil)
-  find_library(AVFORMAT NAMES avformat)
-  find_library(SWRESAMPLE NAMES swresample)
   find_library(MP3LAME NAMES mp3lame)
 endif()
 
-target_link_libraries(stockencoders ${AVCODEC} ${AVUTIL} ${AVFORMAT} ${SWRESAMPLE} ${MP3LAME})
+target_link_libraries(stockencoders PRIVATE musikcube_ffmpeg ${MP3LAME})
+
+if(MSVC)
+  target_compile_definitions(stockencoders PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+  target_compile_options(stockencoders PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/sdl>")
+endif()

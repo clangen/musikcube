@@ -37,7 +37,7 @@
 #include <cursespp/curses_config.h>
 #include <cursespp/IWindow.h>
 #include <cursespp/INavigationKeys.h>
-#include <musikcore/common/runtime/IMessageQueue.h>
+#include <musikcore/message.hpp>
 #include <sigslot/sigslot.h>
 
 #ifdef WIN32

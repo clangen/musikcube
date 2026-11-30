@@ -45,7 +45,7 @@
 #include <musikcore/support/Settings.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IndexerSourceId.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/debug.h>
 
 #include <initializer_list>

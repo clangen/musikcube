@@ -30,6 +30,10 @@ cmake --build --preset windows-debug
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin64\Release` and `bin64\Debug`.
 
+Windows and Unix use the same component CMake files. Add shared plugin sources and dependencies under `src/plugins/<plugin>/`. Windows dependency setup lives in `.cmake/BuildWindows.cmake` and runtime staging and SDK installation in `.cmake/WindowsRuntime.cmake`.
+
+All repository C and C++ targets use the multithreaded static MSVC runtime (`/MTd` for Debug and `/MT` for Release). The Windows vendor triplets select the static CRT as well. The `musikcube.integration.windows_static_runtime` test audits the staged executables and DLLs for dynamic runtime imports.
+
 Both frontends import the C API from the same `musikcore.dll` in their configuration's runtime directory. The corresponding import library is `build/windows-x64/lib/<configuration>/musikcore.lib`.
 
 To build and stage the SDK and runtime plugins for another application, run

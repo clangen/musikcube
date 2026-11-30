@@ -10,7 +10,7 @@ platform validation, and follow-up work remain tracked in the other LLDs.
 - Unix-like builds currently define `musikcore` as a shared CMake target.
 - Windows builds `musikcore.dll` and shares it between the GUI and console frontends.
 - Windows and Unix build the engine from the shared source list in
-  `.cmake/MusikcoreSources.cmake`.
+  `src/musikcore/Sources.cmake`.
 - The retired legacy C boundary (`c_context.cpp`, `c_interface_wrappers.cpp`,
   and `musikcore_c.h`) has been removed. The new consumer boundary lives in
   `src/musikcore/api-impl/sdk`.
@@ -95,7 +95,7 @@ separation is:
 ### Current build topology
 
 Unix production builds compile the shared engine sources from
-`.cmake/MusikcoreSources.cmake` into position-independent `musikcore_objects`.
+`src/musikcore/Sources.cmake` into position-independent `musikcore_objects`.
 Those objects supply the shared, C-export-only production `musikcore`. With
 `BUILD_TESTING`, they also supply private static `musikcore_internal` for tests
 that need implementation access. The normal musikcube and musikcubed targets

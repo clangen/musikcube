@@ -1,20 +1,10 @@
-musikcube_add_c_plugin(ffmpegdecoder plugin.cpp FfmpegDecoder.cpp)
+musikcube_add_plugin(ffmpegdecoder
+  plugin.cpp
+  FfmpegDecoder.cpp
+)
 
-if (${BUILD_STANDALONE} MATCHES "true")
-    target_include_directories(ffmpegdecoder BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
-    message(STATUS "[ffmpegdecoder] using include dirs: ${VENDOR_INCLUDE_DIRECTORIES}")
-    find_vendor_library(AVCODEC avcodec-musikcube)
-    find_vendor_library(AVUTIL avutil-musikcube)
-    find_vendor_library(AVFORMAT avformat-musikcube)
-    find_vendor_library(SWRESAMPLE swresample-musikcube)
-else()
-    # fedora (and probably other RPM-based distros) put ffmpeg includes here...
-    include_directories("/usr/include/ffmpeg")
-    include_directories("/usr/local/include/ffmpeg")
-    find_library(AVCODEC NAMES avcodec)
-    find_library(AVUTIL NAMES avutil)
-    find_library(AVFORMAT NAMES avformat)
-    find_library(SWRESAMPLE NAMES swresample)
+target_link_libraries(ffmpegdecoder PRIVATE musikcube_ffmpeg)
+
+if(MSVC)
+  target_compile_definitions(ffmpegdecoder PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 endif()
-
-target_link_libraries(ffmpegdecoder ${AVCODEC} ${AVUTIL} ${AVFORMAT} ${SWRESAMPLE})

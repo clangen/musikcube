@@ -2,8 +2,7 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/audio/Outputs.h>
 #include <musikcore/audio/PlaybackWorkers.h>
-#include <musikcore/common/runtime/MessageQueue.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message-queue.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
