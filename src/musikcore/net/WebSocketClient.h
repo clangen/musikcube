@@ -45,105 +45,105 @@
 
 namespace musik { namespace core { namespace net {
 
-    class WebSocketClient: public musik::core::runtime::IMessageTarget {
+    class WebSocketClient : public musik::core::runtime::IMessageTarget {
+    public:
+        using ClientMessage = websocketpp::config::asio_client::message_type::ptr;
+        using Connection = websocketpp::connection_hdl;
+        using Query = std::shared_ptr<musik::core::db::ISerializableQuery>;
+
+        enum class State : int {
+            Disconnected = 0,
+            Connecting = 1,
+            Authenticating = 2,
+            Connected = 3,
+            Disconnecting = 4,
+        };
+
+        enum class QueryError : int {
+            QueryFailed = 1,
+            Disconnected = 2,
+            AuthFailed = 3,
+            QueryNotFound = 4,
+            ParseFailed = 5,
+        };
+
+        enum class ConnectionError : int {
+            None = 0,
+            InvalidPassword = 1,
+            IncompatibleVersion = 2,
+            ConnectionFailed = 3,
+            ClosedByServer = 4,
+        };
+
+        class Listener {
         public:
-            using ClientPtr = std::unique_ptr<RawWebSocketClient>;
-            using ClientMessage = websocketpp::config::asio_client::message_type::ptr;
-            using Connection = websocketpp::connection_hdl;
-            using Query = std::shared_ptr<musik::core::db::ISerializableQuery>;
+            using Client = WebSocketClient;
+            using State = Client::State;
+            using QueryError = Client::QueryError;
+            virtual void OnClientInvalidPassword(Client* client) = 0;
+            virtual void OnClientStateChanged(Client* client, State newState, State oldState) = 0;
+            virtual void OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) = 0;
+            virtual void OnClientQueryFailed(
+                Client* client, const std::string& messageId, Query query, QueryError result) = 0;
+        };
 
-            enum class State: int {
-                Disconnected = 0,
-                Connecting = 1,
-                Authenticating = 2,
-                Connected = 3,
-                Disconnecting = 4,
-            };
+        WebSocketClient(musik::core::runtime::IMessageQueue* messageQueue, Listener* listener);
 
-            enum class QueryError: int {
-                QueryFailed = 1,
-                Disconnected = 2,
-                AuthFailed = 3,
-                QueryNotFound = 4,
-                ParseFailed = 5,
-            };
+        WebSocketClient(const WebSocketClient&) = delete;
+        virtual ~WebSocketClient();
 
-            enum class ConnectionError : int {
-                None = 0,
-                InvalidPassword = 1,
-                IncompatibleVersion = 2,
-                ConnectionFailed = 3,
-                ClosedByServer = 4,
-            };
+        static constexpr int DefaultLatencyTimeoutMs = 5000;
 
-            class Listener {
-                public:
-                    using Client = WebSocketClient;
-                    using State = Client::State;
-                    using QueryError = Client::QueryError;
-                    virtual void OnClientInvalidPassword(Client* client) = 0;
-                    virtual void OnClientStateChanged(Client* client, State newState, State oldState) = 0;
-                    virtual void OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) = 0;
-                    virtual void OnClientQueryFailed(Client* client, const std::string& messageId, Query query, QueryError result) = 0;
-            };
+        void Connect(const std::string& host, unsigned short port, const std::string& password, bool useTls,
+            int latencyTimeoutMs = DefaultLatencyTimeoutMs, bool ignoreVersionMismatch = false);
 
-            WebSocketClient(
-                musik::core::runtime::IMessageQueue* messageQueue,
-                Listener* listener);
+        void Reconnect();
+        void Disconnect();
 
-            WebSocketClient(const WebSocketClient&) = delete;
-            virtual ~WebSocketClient();
+        State ConnectionState() const;
+        ConnectionError LastConnectionError() const;
+        std::string LastServerVersion() const;
+        std::string Uri() const;
 
-            static constexpr int DefaultLatencyTimeoutMs = 5000;
+        uint64_t ConnectionGeneration() const;
+        std::string EnqueueQuery(Query query, uint64_t generation = 0);
+        void DiscardQuery(const std::string& messageId);
 
-            void Connect(
-                const std::string& host,
-                unsigned short port,
-                const std::string& password,
-                bool useTls,
-                int latencyTimeoutMs = DefaultLatencyTimeoutMs,
-                bool ignoreVersionMismatch = false);
+        void SetMessageQueue(musik::core::runtime::IMessageQueue* messageQueue);
 
-            void Reconnect();
-            void Disconnect();
+        /* IMessageTarget */
+        void ProcessMessage(musik::core::runtime::IMessage& message) override;
 
-            State ConnectionState() const;
-            ConnectionError LastConnectionError() const;
-            std::string LastServerVersion() const;
-            std::string Uri() const;
+    private:
+        void SetState(State state, ConnectionError error = ConnectionError::None);
+        void SendPendingQueries();
+        void SetDisconnected(ConnectionError errorCode);
+        void CreateSocket();
 
-            uint64_t ConnectionGeneration() const;
-            std::string EnqueueQuery(Query query, uint64_t generation = 0);
-            void DiscardQuery(const std::string& messageId);
+        struct SocketContext {
+            explicit SocketContext(uint64_t id)
+            : id(id) {}
 
-            void SetMessageQueue(musik::core::runtime::IMessageQueue* messageQueue);
-
-            /* IMessageTarget */
-            void ProcessMessage(musik::core::runtime::IMessage& message) override;
-
-        private:
-            void SetState(State state, ConnectionError error = ConnectionError::None);
-            void SendPendingQueries();
-            void SetDisconnected(ConnectionError errorCode);
-
-            ClientPtr rawClient;
-            Connection connection;
+            const uint64_t id;
             asio::io_context io;
-            std::unique_ptr<std::thread> thread;
-            mutable std::recursive_mutex mutex;
-            bool useTls{ false };
-            int latencyTimeoutMs = DefaultLatencyTimeoutMs;
-            bool ignoreVersionMismatch = false;
-            std::string uri, password;
-            std::unordered_map<std::string, Query> messageIdToQuery;
-            std::atomic<bool> quit{ false };
-            ConnectionError connectionError{ ConnectionError::None };
-            std::string serverVersion;
-            State state{ State::Disconnected };
-            uint64_t generation = 0;
-            Listener* listener{ nullptr };
-            musik::core::runtime::IMessageQueue* messageQueue;
+            RawWebSocketClient client { io };
+        };
+
+        std::unique_ptr<SocketContext> socket;
+        Connection connection;
+        std::unique_ptr<std::thread> thread;
+        mutable std::recursive_mutex mutex;
+        bool useTls { false };
+        int latencyTimeoutMs = DefaultLatencyTimeoutMs;
+        bool ignoreVersionMismatch = false;
+        std::string uri, password;
+        std::unordered_map<std::string, Query> messageIdToQuery;
+        std::atomic<bool> quit { false };
+        ConnectionError connectionError { ConnectionError::None };
+        std::string serverVersion;
+        State state { State::Disconnected };
+        Listener* listener { nullptr };
+        musik::core::runtime::IMessageQueue* messageQueue;
     };
 
-} } }
-
+}}}

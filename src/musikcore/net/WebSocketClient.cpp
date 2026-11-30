@@ -52,7 +52,6 @@ using namespace musik::core::sdk;
 using namespace musik::core::net;
 using namespace musik::core::runtime;
 
-using ClientPtr = WebSocketClient::ClientPtr;
 using ClientMessage = WebSocketClient::ClientMessage;
 using Connection = WebSocketClient::Connection;
 
@@ -70,7 +69,7 @@ static inline std::string generateMessageId() {
 static inline std::string createPingRequest() {
     const nlohmann::json authRequestJson = {
         { "name", "ping" },
-        { "type" , "request" },
+        { "type", "request" },
         { "id", generateMessageId() },
         { "device_id", "remote-random-device" },
         { "options", nlohmann::json() }
@@ -81,12 +80,12 @@ static inline std::string createPingRequest() {
 static inline std::string createAuthenticateRequest(const std::string& password) {
     const nlohmann::json authRequestJson = {
         { "name", "authenticate" },
-        { "type" , "request" },
+        { "type", "request" },
         { "id", generateMessageId() },
         { "device_id", "remote-random-device" },
         { "options", {
             { "password", password }
-        }}
+        } }
     };
     return authRequestJson.dump();
 }
@@ -94,45 +93,43 @@ static inline std::string createAuthenticateRequest(const std::string& password)
 static inline std::string createSendRawQueryRequest(const std::string& rawQuery, const std::string& messageId) {
     nlohmann::json rawQueryJson = {
         { "name", "send_raw_query" },
-        { "type" , "request" },
+        { "type", "request" },
         { "id", messageId },
         { "device_id", "integrated-websocket-client" },
         { "options", {
             { "raw_query_data", rawQuery }
-        }}
+        } }
     };
     return rawQueryJson.dump();
 }
 
 static inline bool isVersionCompatible(const std::string& str) {
     auto parts = str::Split(str, ".");
-    return
-        parts.size() == 3 &&
-        parts[0] == std::to_string(MUSIKCUBE_VERSION_MAJOR) &&
+    return parts.size() == 3 && parts[0] == std::to_string(MUSIKCUBE_VERSION_MAJOR) &&
         parts[1] == std::to_string(MUSIKCUBE_VERSION_MINOR);
 }
 
 WebSocketClient::WebSocketClient(IMessageQueue* messageQueue, Listener* listener)
-: messageQueue(nullptr) {
+: listener(listener)
+, messageQueue(nullptr) {
     this->SetMessageQueue(messageQueue);
+}
 
-    rawClient = std::make_unique<RawWebSocketClient>(io);
+void WebSocketClient::CreateSocket() {
+    const auto id = this->socket ? this->socket->id + 1 : 1;
+    this->socket = std::make_unique<SocketContext>(id);
+    auto& client = this->socket->client;
 
-    this->listener = listener;
-
-    rawClient->SetMode(RawWebSocketClient::Mode::TLS);
-
-    rawClient->SetOpenHandler([this](Connection connection) {
+    client.SetOpenHandler([this](Connection connection) {
         this->SetState(State::Authenticating);
-        this->rawClient->Send(
-            connection, createAuthenticateRequest(this->password));
+        this->socket->client.Send(connection, createAuthenticateRequest(this->password));
     });
 
-    rawClient->SetFailHandler([this](Connection connection) {
+    client.SetFailHandler([this](Connection connection) {
         this->SetDisconnected(ConnectionError::ConnectionFailed);
     });
 
-    rawClient->SetMessageHandler([this](Connection connection, ClientMessage message) {
+    client.SetMessageHandler([this](Connection connection, ClientMessage message) {
         nlohmann::json responseJson = nlohmann::json::parse(message->get_payload());
         auto name = responseJson["name"].get<std::string>();
         auto messageId = responseJson["id"].get<std::string>();
@@ -155,7 +152,9 @@ WebSocketClient::WebSocketClient(IMessageQueue* messageQueue, Listener* listener
             {
                 std::unique_lock<decltype(this->mutex)> lock(this->mutex);
                 const auto pending = this->messageIdToQuery.find(messageId);
-                if (pending == this->messageIdToQuery.end()) return;
+                if (pending == this->messageIdToQuery.end()) {
+                    return;
+                }
 
                 /* Claim the reply before deserializing or notifying the library. */
                 query = std::move(pending->second);
@@ -186,7 +185,7 @@ WebSocketClient::WebSocketClient(IMessageQueue* messageQueue, Listener* listener
         }
     });
 
-    rawClient->SetCloseHandler([this](Connection connection) {
+    client.SetCloseHandler([this](Connection connection) {
         if (this->state == State::Authenticating) {
             this->SetDisconnected(ConnectionError::InvalidPassword);
             this->listener->OnClientInvalidPassword(this);
@@ -199,9 +198,6 @@ WebSocketClient::WebSocketClient(IMessageQueue* messageQueue, Listener* listener
 
 WebSocketClient::~WebSocketClient() {
     this->Disconnect();
-    /* need to ensure this is destroyed before the io_service, hence
-    wrapping it in a unique_ptr and explicitly resetting it here. */
-    this->rawClient.reset();
     if (this->messageQueue) {
         this->messageQueue->Unregister(this);
     }
@@ -233,13 +229,17 @@ void WebSocketClient::SetDisconnected(ConnectionError errorCode) {
 
 uint64_t WebSocketClient::ConnectionGeneration() const {
     std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-    return this->state == State::Connected ? this->generation : 0;
+    return this->state == State::Connected ? this->socket->id : 0;
 }
 
 std::string WebSocketClient::EnqueueQuery(Query query, uint64_t generation) {
     std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-    if (!query) return "";
-    if (generation && (this->state != State::Connected || generation != this->generation)) return "";
+    if (!query) {
+        return "";
+    }
+    if (generation && (this->state != State::Connected || generation != this->socket->id)) {
+        return "";
+    }
 
     if (kDisableOfflineQueue && this->state != State::Connected) {
         query->Invalidate(); /* mark it as failed */
@@ -248,9 +248,7 @@ std::string WebSocketClient::EnqueueQuery(Query query, uint64_t generation) {
     auto messageId = generateMessageId();
     messageIdToQuery[messageId] = query;
     if (this->state == State::Connected) {
-        this->rawClient->Send(
-            this->connection,
-            createSendRawQueryRequest(query->SerializeQuery(), messageId));
+        this->socket->client.Send(this->connection, createSendRawQueryRequest(query->SerializeQuery(), messageId));
     }
     return messageId;
 }
@@ -260,20 +258,11 @@ void WebSocketClient::DiscardQuery(const std::string& messageId) {
     this->messageIdToQuery.erase(messageId);
 }
 
-void WebSocketClient::Connect(
-    const std::string& host,
-    unsigned short port,
-    const std::string& password,
-    bool useTls,
-    int latencyTimeoutMs,
-    bool ignoreVersionMismatch)
-{
+void WebSocketClient::Connect(const std::string& host, unsigned short port, const std::string& password, bool useTls,
+    int latencyTimeoutMs, bool ignoreVersionMismatch) {
     auto newUri = "ws://" + host + ":" + std::to_string(port);
-    if (newUri != this->uri ||
-        password != this->password ||
-        useTls != this->useTls ||
-        latencyTimeoutMs != this->latencyTimeoutMs ||
-        ignoreVersionMismatch != this->ignoreVersionMismatch ||
+    if (newUri != this->uri || password != this->password || useTls != this->useTls ||
+        latencyTimeoutMs != this->latencyTimeoutMs || ignoreVersionMismatch != this->ignoreVersionMismatch ||
         this->state != State::Connected)
     {
         this->Disconnect();
@@ -294,7 +283,9 @@ void WebSocketClient::Reconnect() {
     std::unique_lock<decltype(this->mutex)> lock(this->mutex);
     this->serverVersion = "";
 
-    io.restart();
+    // A stopped Asio loop still owns pending callbacks from its old socket.
+    // Give each attempt a fresh loop so those callbacks cannot affect it.
+    this->CreateSocket();
 
     const auto timeout = this->latencyTimeoutMs;
     this->connectionError = ConnectionError::None;
@@ -310,13 +301,12 @@ void WebSocketClient::Reconnect() {
         }
 
         if (uri.size()) {
-            const auto mode = this->useTls
-                ? RawWebSocketClient::Mode::TLS
-                : RawWebSocketClient::Mode::PlainText;
-            rawClient->SetMode(mode);
-            rawClient->SetPongTimeout(timeout);
-            rawClient->Connect(uri);
-            rawClient->Run();
+            const auto mode = this->useTls ? RawWebSocketClient::Mode::TLS : RawWebSocketClient::Mode::PlainText;
+            auto& client = this->socket->client;
+            client.SetMode(mode);
+            client.SetPongTimeout(timeout);
+            client.Connect(uri);
+            client.Run();
         }
 
         this->SetState(State::Disconnected);
@@ -332,7 +322,7 @@ void WebSocketClient::Disconnect() {
     }
 
     if (oldThread) {
-        io.stop();
+        this->socket->io.stop();
         oldThread->join();
     }
 }
@@ -344,9 +334,7 @@ void WebSocketClient::SendPendingQueries() {
         auto messageId = kv.first;
         auto query = kv.second;
         if (query) {
-            this->rawClient->Send(
-                this->connection,
-                createSendRawQueryRequest(query->SerializeQuery(), messageId));
+            this->socket->client.Send(this->connection, createSendRawQueryRequest(query->SerializeQuery(), messageId));
         }
     }
 }
@@ -372,7 +360,6 @@ void WebSocketClient::SetState(State state, ConnectionError error) {
             disconnected.swap(this->messageIdToQuery);
         }
         else if (state == State::Connected) {
-            ++this->generation;
             this->connectionError = ConnectionError::None;
             this->SendPendingQueries();
         }
@@ -404,7 +391,7 @@ void WebSocketClient::ProcessMessage(IMessage& message) {
     if (message.Type() == kPingMessage) {
         std::unique_lock<decltype(this->mutex)> lock(this->mutex);
         if (this->state == State::Connected) {
-            this->rawClient->Send(this->connection, createPingRequest());
+            this->socket->client.Send(this->connection, createPingRequest());
         }
         this->messageQueue->Post(Message::Create(this, kPingMessage), kPingIntervalMs);
     }
