@@ -42,7 +42,6 @@
 #include <charconv>
 #include <cstring>
 #include <limits>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,8 +66,15 @@ namespace {
     };
 
     void initializePipeWire() {
-        static std::once_flag once;
-        std::call_once(once, [] { pw_init(nullptr, nullptr); });
+        static const struct PipeWireLibrary {
+            PipeWireLibrary() { pw_init(nullptr, nullptr); }
+            ~PipeWireLibrary() {
+#if PW_CHECK_VERSION(0, 3, 49)
+                /* Earlier releases cannot be initialized again after pw_deinit(). */
+                pw_deinit();
+#endif
+            }
+        } library;
     }
 
     struct Discovery {

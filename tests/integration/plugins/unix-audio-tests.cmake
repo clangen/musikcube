@@ -31,8 +31,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET alsaout)
   set_tests_properties(musikcore.integration.plugins.alsa_output PROPERTIES
     LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
   add_test(NAME musikcore.integration.plugins.alsa_output_cancel
-    COMMAND "${CMAKE_COMMAND}" -E env "LD_PRELOAD=$<TARGET_FILE:musikcore_alsa_stall>"
-      "$<TARGET_FILE:musikcore_alsa_output_test>" "$<TARGET_FILE:alsaout>" stalled)
+    COMMAND musikcore_alsa_output_test "$<TARGET_FILE:alsaout>" "$<TARGET_FILE:musikcore_alsa_stall>")
   set_tests_properties(musikcore.integration.plugins.alsa_output_cancel PROPERTIES
     LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
   if(TARGET musikcore_linux_output_runtime_test)
@@ -71,8 +70,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET pipewireout)
       target_link_libraries(musikcore_pulse_nowait PRIVATE ${CMAKE_DL_LIBS})
       add_dependencies(musikcore_pulse_output_test musikcore_pulse_nowait pulseout)
       add_test(NAME musikcore.integration.plugins.pulse_control_nowait
-        COMMAND "${MUSIKCORE_DBUS_RUN_SESSION}" -- "${MUSIKCORE_TEST_NODE}"
-          "${PROJECT_SOURCE_DIR}/tests/scripts/run-pipewire-output.js" "${PROJECT_BINARY_DIR}"
+        COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-pipewire-output.js"
+          "${MUSIKCORE_DBUS_RUN_SESSION}" "${PROJECT_BINARY_DIR}"
           "$<TARGET_FILE:musikcore_pulse_output_test>" "$<TARGET_FILE:pulseout>" ""
           "$<TARGET_FILE:musikcore_pulse_nowait>")
       set_tests_properties(musikcore.integration.plugins.pulse_control_nowait PROPERTIES
@@ -86,8 +85,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET pipewireout)
     add_dependencies(musikcore_pipewire_output_test pipewireout)
     add_dependencies(musikcube_integration_tests musikcore_pipewire_output_test)
     add_test(NAME musikcore.integration.plugins.pipewire_output
-      COMMAND "${MUSIKCORE_DBUS_RUN_SESSION}" -- "${MUSIKCORE_TEST_NODE}"
-        "${PROJECT_SOURCE_DIR}/tests/scripts/run-pipewire-output.js" "${PROJECT_BINARY_DIR}"
+      COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-pipewire-output.js"
+        "${MUSIKCORE_DBUS_RUN_SESSION}" "${PROJECT_BINARY_DIR}"
         "$<TARGET_FILE:musikcore_pipewire_output_test>" "$<TARGET_FILE:pipewireout>")
     set_tests_properties(musikcore.integration.plugins.pipewire_output PROPERTIES
       LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 45 RESOURCE_LOCK isolated_pipewire)
@@ -100,8 +99,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET pipewireout)
             set(driver_name "PulseAudio")
           endif()
           add_test(NAME musikcore.integration.plugins.${driver}_output_runtime
-            COMMAND "${MUSIKCORE_DBUS_RUN_SESSION}" -- "${MUSIKCORE_TEST_NODE}"
-              "${PROJECT_SOURCE_DIR}/tests/scripts/run-pipewire-output.js" "${PROJECT_BINARY_DIR}"
+            COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-pipewire-output.js"
+              "${MUSIKCORE_DBUS_RUN_SESSION}" "${PROJECT_BINARY_DIR}"
               "$<TARGET_FILE:musikcore_linux_output_runtime_test>" "$<TARGET_FILE:${driver}out>" "${driver_name}")
           set_tests_properties(musikcore.integration.plugins.${driver}_output_runtime PROPERTIES
             LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 45 RESOURCE_LOCK isolated_pipewire)
