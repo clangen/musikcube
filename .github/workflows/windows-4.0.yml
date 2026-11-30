@@ -79,14 +79,17 @@ jobs:
         run: node script/build-and-stage-sdk.js
 
       - name: Build the Windows terminal app
-        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 6
+        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
 
-      - name: Run musikcube unit, integration, and UI tests
+      - name: Build musikcube test binaries
         run: |
           cmake -S . -B build/sdk-windows -DBUILD_TESTING=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/sdk-windows --config Release --target musikcube_tests --parallel 6
+          cmake --build build/sdk-windows --config Release --target musikcube_tests --parallel 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run musikcube tests with CTest
+        run: |
           ctest --test-dir build/sdk-windows -C Release --no-tests=error --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
