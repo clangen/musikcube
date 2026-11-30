@@ -41,10 +41,29 @@ jobs:
       - name: Install Ubuntu build tools
         run: node script/prepare-ubuntu-ci.js
 
+      - name: Compute vendor cache key
+        id: vendor-key
+        run: node script/vendor-cache-key.js linux "$MUSIKCUBE_CI_COMPILER" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vendor libraries
+        id: vendor-cache
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ steps.vendor-key.outputs.key }}
+          path: ${{ steps.vendor-key.outputs.paths }}
+
       - name: Build vendor libraries
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
         run: |
           cd "$GITHUB_WORKSPACE/.."
           node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler "$MUSIKCUBE_CI_COMPILER"
+
+      - name: Archive and save vendor libraries
+        if: steps.vendor-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.vendor-key.outputs.key }}
+          path: ${{ steps.vendor-key.outputs.paths }}
 
       - name: Build, test, and package musikcube on x64
         if: matrix.target == 'x64'
