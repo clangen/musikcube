@@ -64,6 +64,28 @@ function macosProfile(source, compiler) {
   return profile;
 }
 
+function windowsProfile(source, compiler) {
+  if (process.platform !== 'win32' || process.arch !== 'x64' || compiler !== 'msvc') {
+    throw new Error('The Windows profile requires x64 Windows and the msvc compiler.');
+  }
+  const { findVisualStudio } = require('./build-vendor-libraries-windows');
+  const { version } = findVisualStudio();
+  return {
+    keyParts: [process.env.ImageOS || process.platform, 'x64', 'msvc-' + version],
+    inputFiles: [
+      '.github/workflows/windows-4.0.yml',
+      'script/build-vendor-libraries.js',
+      'script/build-vendor-libraries-windows.js',
+      'script/vendor-packages/unix/sanitize-projectm-presets.js',
+      ...filesIn(source, 'script/vendor-packages/unix/patches')
+        .filter(path => path.split('/').pop().startsWith('projectm-4.1.8-')),
+    ],
+    inputDirectories: ['script/vendor-packages/windows'],
+    outputRoot: join(source, 'vendor'),
+    outputPaths: ['include', 'win64/lib', 'win64/dll', 'share/projectM'],
+  };
+}
+
 function filesIn(source, directory) {
   return readdirSync(join(source, directory), { withFileTypes: true }).flatMap(entry => {
     const path = directory + '/' + entry.name;
@@ -88,11 +110,11 @@ function cacheOutputs(source, profile) {
   return ['key=' + key, 'paths<<EOF', ...paths, 'EOF'].join('\n');
 }
 
-const profiles = new Map([['linux', linuxProfile], ['macos', macosProfile]]);
+const profiles = new Map([['linux', linuxProfile], ['macos', macosProfile], ['windows', windowsProfile]]);
 const [platform, compiler] = process.argv.slice(2);
 const makeProfile = profiles.get(platform);
 if (!makeProfile) {
-  throw new Error('Usage: node script/vendor-cache-key.js <linux|macos> <compiler>');
+  throw new Error('Usage: node script/vendor-cache-key.js <linux|macos|windows> <compiler>');
 }
 const source = dirname(__dirname);
 console.log(cacheOutputs(source, makeProfile(source, compiler)));
