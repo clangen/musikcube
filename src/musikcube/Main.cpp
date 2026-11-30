@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
     srand((unsigned int) time(0));
 
 #ifdef WIN32
-    api::LoadLocales(api::ReadPath(MC_PATH_APPLICATION) + "/resources/tui/locale/");
+    api::LoadLocales(api::ReadPath(MC_PATH_APPLICATION) + "/resources/tui/locales/");
     AddDllDirectory(u8to16(api::ReadPath(MC_PATH_PLUGINS)).c_str());
     #ifdef __PDCURSES__
         PDC_set_resize_limits(MIN_HEIGHT, 1000, MIN_WIDTH, 1000);
