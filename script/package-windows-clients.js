@@ -60,6 +60,8 @@ function packageApps(sdk, tui, bindings, output) {
                 copyContents(crt, stage);
                 // The launcher starts a separate executable inside winui/.
                 copyContents(crt, join(stage, 'winui'));
+            } else {
+                run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), stage]);
             }
             const name = 'musikcube-' + app.name + '-windows-x64.zip';
             const temporary = join(scratch, name);

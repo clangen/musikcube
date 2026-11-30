@@ -151,6 +151,7 @@ try {
   for (const [directory, extension] of Object.entries(ASSET_EXTENSIONS)) {
     copyFiles(join(source, directory), join(app, directory), extension);
   }
+  run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), app]);
   zip(app, appName);
 
   const sdkName = `musikcore_sdk_${version}_win64`;
