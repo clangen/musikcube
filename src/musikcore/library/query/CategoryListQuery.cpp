@@ -32,8 +32,11 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <cctype>
 #include <iterator>
-#include "pch.hpp"
+#include <stdexcept>
+#include <utility>
 #include "CategoryListQuery.h"
 #include <musikcore/plugin/library_query_names.h>
 #include "util/SourcePredicate.h"

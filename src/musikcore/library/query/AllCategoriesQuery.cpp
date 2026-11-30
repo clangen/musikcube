@@ -32,9 +32,9 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "pch.hpp"
-
 #include "AllCategoriesQuery.h"
+#include <algorithm>
+#include <utility>
 
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/db/Statement.h>

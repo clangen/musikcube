@@ -32,9 +32,9 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "pch.hpp"
 #include "CategoryQueryUtil.h"
 
+#include <functional>
 #include <mutex>
 #include <map>
 
