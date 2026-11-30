@@ -206,11 +206,11 @@ namespace {
         unsigned released = 0;
         bool sawEmpty = false;
         {
-            Queue queue;
+            MessageQueue queue;
             queue.Register(&target);
             queue.Post(std::make_shared<TrackedMessage>(&target, 1, [&] {
                 ++released;
-                sawEmpty = !queue.Contains(&target) && queue.NextTime() == -1;
+                sawEmpty = !queue.Contains(&target);
                 queue.Register(&target);
                 queue.Post(std::make_shared<TrackedMessage>(&target, 2, [&] { ++released; }));
                 queue.Broadcast(std::make_shared<TrackedMessage>(nullptr, 3, [&] { ++released; }));

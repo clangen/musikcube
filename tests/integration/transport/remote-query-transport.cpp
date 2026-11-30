@@ -1785,7 +1785,9 @@ namespace {
             musik::core::library::DefaultRemoteService());
         const auto transport = std::make_shared<TestTransport>();
         transport->state = musik::core::audio::PlaybackState::Stopped;
-        runtime::MessageQueue playbackMessages;
+        /* playback and library completions share the runtime queue in the
+        app. wait on that same queue for both instead of pumping a second one. */
+        auto& playbackMessages = host;
         /* A remote selection still restores the saved queue from the local catalog, before dispatch. */
         const std::vector<int64_t> savedIds { ids.front(), ids.front() };
         auto save = std::shared_ptr<library::query::PersistedPlayQueueQuery>(
@@ -1964,13 +1966,15 @@ namespace {
             if (!started || localPlayback.Queue().CurrentRow() != 1) return failure(__LINE__);
         }
         const auto startupCount = transport->starts;
-        if (playback.Play(startup, 0) != MC_OK ||
-            !AwaitTestHost(host,
-                [&] {
-                    playbackMessages.Dispatch();
-                    return transport->starts == startupCount + 1;
-                }))
-        {
+        const auto startupStatus = playback.Play(startup, 0);
+        if (startupStatus != MC_OK) {
+            std::fprintf(stderr, "Remote startup playback rejected track %lld: %d\n",
+                static_cast<long long>(startupIds[0]), static_cast<int>(startupStatus));
+            return failure(__LINE__);
+        }
+        if (!AwaitTestHost(host, [&] { return transport->starts == startupCount + 1; })) {
+            std::fprintf(stderr, "Remote startup playback did not start track %lld: expected %u starts, got %u\n",
+                static_cast<long long>(startupIds[0]), startupCount + 1, transport->starts);
             return failure(__LINE__);
         }
         server.HoldMetadata(startupIds[1]);

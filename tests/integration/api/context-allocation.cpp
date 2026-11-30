@@ -21,8 +21,11 @@ void* operator new(std::size_t size) {
 void* operator new[](std::size_t size) { return ::operator new(size); }
 /* Release storage obtained by the test's malloc-backed allocation override. */
 void operator delete(void* memory) noexcept { std::free(memory); }
-/* Release array storage obtained through the same malloc-backed override. */
-void operator delete[](void* memory) noexcept { std::free(memory); }
+void operator delete[](void* memory) noexcept { ::operator delete(memory); }
+/* the compiler can emit sized deletes even with an unsized override. keep
+   those calls on the same malloc/free path under ASan. */
+void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
+void operator delete[](void* memory, std::size_t) noexcept { ::operator delete[](memory); }
 
 /* Fail each initialization allocation in turn and verify no handle or singleton slot leaks. */
 bool context_test_allocation_failures() {
