@@ -52,8 +52,8 @@ jobs:
           cd "$GITHUB_WORKSPACE/.."
           node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler default
 
-      - name: Build and package musikcube
-        run: node script/build-and-archive.js
+      - name: Build, test, and package musikcube
+        run: node script/build-and-archive.js --tests
 
       - name: Smoke-test the packaged daemon
         run: |
