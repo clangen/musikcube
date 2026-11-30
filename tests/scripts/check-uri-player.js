@@ -58,13 +58,14 @@ async function main() {
     }
 
     /* an interrupted chunked response lacks a Content-Length, but its missing
-    chunk terminator is still a transfer error. retry supplies the whole file. */
+    chunk terminator is still a transfer error. send enough bytes to get past
+    the native HTTP read buffer before disconnecting. retry supplies a full file. */
     if (request.url === '/truncated.wav') {
       const attempt = (cacheRequests.get(request.url) || 0) + 1;
       cacheRequests.set(request.url, attempt);
       response.writeHead(200, { 'Content-Type': 'audio/wav', 'Transfer-Encoding': 'chunked' });
       if (attempt === 1) {
-        response.write(shortWave.subarray(0, 128), () => response.destroy());
+        response.write(liveMedia.subarray(0, 64 * 1024), () => response.destroy());
       } else {
         response.end(shortWave);
       }
