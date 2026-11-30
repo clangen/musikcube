@@ -10,7 +10,7 @@ version=$1
 identity=$2
 profile=$3
 
-# local runs use the normal keychain search list. CI supplies its temporary keychain.
+# CI stores its notary profile in the temporary keychain it added to the search list.
 keychain_args=()
 if [[ $# -eq 4 ]]; then
   keychain_args=(--keychain "$4")
@@ -39,7 +39,9 @@ fi
 # verify each signature before spending time on the submission.
 developer_id_requirement='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 for file in "${binaries[@]}"; do
-  codesign --force --timestamp --options runtime --sign "$identity" "${keychain_args[@]}" "$file"
+  echo "Signing $file"
+  codesign --force --timestamp --options runtime --sign "$identity" "$file"
+  echo "Verifying $file"
   codesign --verify --strict -R "$developer_id_requirement" "$file"
 done
 
