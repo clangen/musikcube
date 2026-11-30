@@ -49,6 +49,9 @@ jobs:
       - name: Build and package musikcube
         run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER"
 
+      - name: Stamp download filenames
+        run: node script/stamp-ci-artifacts.js linux
+
       - name: Upload Linux tarball
         uses: actions/upload-artifact@v7
         with:
