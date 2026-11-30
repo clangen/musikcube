@@ -90,6 +90,9 @@ endif()
 
 # share the indexed fixture, but isolate settings and load only null output.
 get_filename_component(config_directory "${CATALOG}/../.." ABSOLUTE)
+if(NOT DEFINED MEDIA_DIRECTORY)
+  set(MEDIA_DIRECTORY "${config_directory}/media")
+endif()
 foreach(language IN ITEMS c cpp)
   run("${CMAKE_COMMAND}" -E env "HOME=${config_directory}" "XDG_CONFIG_HOME=${config_directory}" "APPDATA=${config_directory}"
     "${consumer_bin}/engine_${language}${exe}" "${plugins}")
@@ -105,7 +108,7 @@ if(INSTALLED_TEST_PLUGIN)
   file(COPY ${installed_decoders} DESTINATION "${plugins}")
   foreach(language IN ITEMS c cpp)
     run("${CMAKE_COMMAND}" -E env "XDG_CONFIG_HOME=${root}/player-${language}" "APPDATA=${root}/player-${language}"
-      "${consumer_bin}/player_${language}${exe}" "${config_directory}/media/01-morning.wav"
+      "${consumer_bin}/player_${language}${exe}" "${MEDIA_DIRECTORY}/01-morning.wav"
       "${plugins}")
   endforeach()
 else()

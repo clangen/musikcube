@@ -17,7 +17,7 @@ namespace wrapper_tests {
     bool checkMessageCleanup();
     bool checkPlaybackCommands();
     bool checkRemoteQueryPayloads();
-    bool checkBrowseReads(const char* directory);
+    bool checkBrowseReads(const char* directory, const char* mediaDirectory);
     bool checkSelectedBackend();
 #endif
 }

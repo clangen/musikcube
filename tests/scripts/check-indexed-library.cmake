@@ -1,7 +1,7 @@
 # Index generated media so these cases cover production tag readers and schema,
 # rather than only the small hand-written databases in API tests.
-if(DEFINED HTTP_DATASTREAM_PLUGIN)
-  set(seed_duration --seconds 4)
+if(DEFINED SEED_SECONDS)
+  set(seed_duration --seconds "${SEED_SECONDS}")
 endif()
 if(DEFINED MPRIS_RUNTIME_TEST)
   set(seed_duration --seconds 30)
@@ -10,25 +10,47 @@ endif()
 if(BACKEND_PARITY)
   set(seed_metadata --embedded-lyrics)
 endif()
-execute_process(COMMAND "${NODE}" "${SEED_SCRIPT}" ${seed_duration} ${seed_metadata} --indexer "${INDEXER}" "${BUILD_DIR}"
-  RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
-  OUTPUT_STRIP_TRAILING_WHITESPACE)
-if(NOT status STREQUAL "0")
-  message(FATAL_ERROR "Could not seed the test library (${status})\n${output}\n${error}")
+if(DEFINED READ_SEED)
+  file(READ "${READ_SEED}" database)
+else()
+  execute_process(COMMAND "${NODE}" "${SEED_SCRIPT}" ${seed_duration} ${seed_metadata} --indexer "${INDEXER}" "${BUILD_DIR}"
+    RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "Could not seed the test library (${status})\n${output}\n${error}")
+  endif()
+  string(REGEX MATCH "[^\r\n]+$" database "${output}")
 endif()
 
-string(REGEX MATCH "[^\r\n]+$" database "${output}")
 if(NOT EXISTS "${database}")
   message(FATAL_ERROR "Fixture database missing: ${database}")
 endif()
 get_filename_component(directory "${database}" DIRECTORY)
 get_filename_component(config_directory "${directory}/../.." ABSOLUTE)
+set(media_directory "${config_directory}/media")
+
+if(DEFINED WRITE_SEED)
+  file(WRITE "${WRITE_SEED}" "${database}")
+  return()
+endif()
+if(DEFINED READ_SEED)
+  # Copy settings and SQLite files for each process. The indexed media paths
+  # still point to the original fixture's read-only WAV files.
+  file(RELATIVE_PATH relative_database "${config_directory}" "${database}")
+  string(RANDOM LENGTH 16 suffix)
+  set(case_directory "${BUILD_DIR}/tests/bin/library-fixtures/catalog-${suffix}")
+  file(MAKE_DIRECTORY "${case_directory}")
+  file(COPY "${config_directory}/musikcube" DESTINATION "${case_directory}")
+  set(config_directory "${case_directory}")
+  set(database "${config_directory}/${relative_database}")
+  get_filename_component(directory "${database}" DIRECTORY)
+endif()
 
 # Each selected case gets its own catalog and process so an earlier assertion
 # cannot hide a later contract or leak settings into another test.
 if(DEFINED INSTALLED_SDK_SOURCE)
   execute_process(COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${BUILD_DIR}" "-DSOURCE=${INSTALLED_SDK_SOURCE}"
-    "-DCATALOG=${directory}" "-DINSTALLED_TEST_PLUGIN=${INSTALLED_TEST_PLUGIN}"
+    "-DCATALOG=${directory}" "-DMEDIA_DIRECTORY=${media_directory}" "-DINSTALLED_TEST_PLUGIN=${INSTALLED_TEST_PLUGIN}"
     "-DTEST_CONFIG=${TEST_CONFIG}"
     "-DNODE=${NODE}" "-DREMOTE_TEST=${REMOTE_TEST}" "-DCONSUMER_SANITIZERS=${CONSUMER_SANITIZERS}"
     -P "${CMAKE_CURRENT_LIST_DIR}/check-installed-core.cmake"
@@ -88,7 +110,7 @@ elseif(DEFINED MPRIS_RUNTIME_TEST)
 elseif(DEFINED PLUGIN_PLAYBACK_TEST)
   execute_process(COMMAND "${NODE}" "${ISOLATED_RUNNER}"
     "${BUILD_DIR}/tests/bin/isolated" "${PLUGIN_PLAYBACK_TEST}" --stage
-    --headless-output "${NULL_OUTPUT}" "${config_directory}/media/01-morning.wav"
+    --headless-output "${NULL_OUTPUT}" "${media_directory}/01-morning.wav"
     RESULT_VARIABLE status)
   if(NOT status STREQUAL "0")
     message(FATAL_ERROR "Plugin playback failed (${status}); fixture: ${directory}")
@@ -97,7 +119,7 @@ elseif(DEFINED WRAPPER_CASE)
   if(WRAPPER_PRODUCTION)
     execute_process(COMMAND "${NODE}" "${ISOLATED_RUNNER}"
       "${BUILD_DIR}/tests/bin/isolated" "${PRODUCTION_TEST}" --stage
-      --config-root "${config_directory}" "${directory}" --case "${WRAPPER_CASE}"
+      --config-root "${config_directory}" "${directory}" --case "${WRAPPER_CASE}" "${media_directory}"
       RESULT_VARIABLE status)
   else()
     execute_process(COMMAND "${CPP_TEST}" "${directory}" --case "${WRAPPER_CASE}"

@@ -36,10 +36,21 @@ set(indexed_arguments
   "-DCPP_EXAMPLE=$<TARGET_FILE:musikcore_example_cpp>"
   "-DREMOTE_TEST=$<TARGET_FILE:musikcore_remote_query_transport_test>")
 set(indexed_script "${PROJECT_SOURCE_DIR}/tests/scripts/check-indexed-library.cmake")
+function(add_indexed_seed fixture seconds output)
+  set(seed "${PROJECT_BINARY_DIR}/tests/bin/${fixture}-$<CONFIG>.txt")
+  set(test "musikcore.integration.api.${fixture}_seed")
+  add_test(NAME "${test}" COMMAND "${CMAKE_COMMAND}" ${indexed_arguments}
+    "-DWRITE_SEED=${seed}" "-DSEED_SECONDS=${seconds}" -P "${indexed_script}")
+  set_tests_properties("${test}" PROPERTIES LABELS "integration;musikcore;api"
+    FIXTURES_SETUP "${fixture}" TIMEOUT 90)
+  set(${output} "-DREAD_SEED=${seed}" PARENT_SCOPE)
+endfunction()
+
+add_indexed_seed(indexed_catalog 1 indexed_seed)
 add_test(NAME musikcore.abi.indexed_query COMMAND "${CMAKE_COMMAND}"
-  ${indexed_arguments} -P "${indexed_script}")
+  ${indexed_arguments} "${indexed_seed}" -P "${indexed_script}")
 set_tests_properties(musikcore.abi.indexed_query PROPERTIES
-  LABELS "integration;musikcore;api;contract" TIMEOUT 90)
+  LABELS "integration;musikcore;api;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)
 
 if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME AND
     CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR)
@@ -49,10 +60,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME AND
     add_dependencies(musikcube_integration_tests nullout)
   endif()
   add_test(NAME musikcore.integration.api.installed_sdk COMMAND "${CMAKE_COMMAND}"
-    ${indexed_arguments} "-DINSTALLED_SDK_SOURCE=${PROJECT_SOURCE_DIR}" "-DTEST_CONFIG=$<CONFIG>"
+    ${indexed_arguments} "${indexed_seed}" "-DINSTALLED_SDK_SOURCE=${PROJECT_SOURCE_DIR}" "-DTEST_CONFIG=$<CONFIG>"
     ${installed_plugin_args} -P "${indexed_script}")
   set_tests_properties(musikcore.integration.api.installed_sdk PROPERTIES
-    LABELS "integration;musikcore;api;packaging;contract" TIMEOUT 90)
+    LABELS "integration;musikcore;api;packaging;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)
 endif()
 
 # Preserve the public-only consumer and production adapter as separate
@@ -69,9 +80,11 @@ foreach(mode IN ITEMS cpp production)
   foreach(case IN LISTS cases)
     set(name "musikcore.integration.api.${mode}.${case}")
     add_test(NAME "${name}" COMMAND "${CMAKE_COMMAND}" ${indexed_arguments}
+      "${indexed_seed}"
       "-DWRAPPER_CASE=${case}" "-DWRAPPER_PRODUCTION=${production}" -P "${indexed_script}")
     set_tests_properties("${name}" PROPERTIES
-      LABELS "integration;musikcore;api;contract" TIMEOUT 90)
+      LABELS "integration;musikcore;api;contract"
+      FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)
   endforeach()
 endforeach()
 add_test(NAME musikcore.integration.api.backend_parity COMMAND "${CMAKE_COMMAND}"

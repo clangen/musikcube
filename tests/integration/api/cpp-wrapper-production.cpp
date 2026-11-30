@@ -159,7 +159,7 @@ namespace wrapper_tests {
     }
 
     /* Compare category/directory selections and read reordered duplicate IDs through the selected backend. */
-    bool checkBrowseReads(const char* directory) {
+    bool checkBrowseReads(const char* directory, const char* mediaDirectory) {
         using namespace musik::core;
         const auto selected = musik::core::library::DefaultLocalService();
         const auto source = OpenFixtureLibrary();
@@ -189,7 +189,9 @@ namespace wrapper_tests {
                 result->Size() != 2 || !result->StartsAlbum(0) || result->StartsAlbum(1) ||
                 result->AlbumDurationSeconds(0) != 2) return false;
         }
-        const auto path = (std::filesystem::path(directory) / ".." / ".." / "media").lexically_normal();
+        const auto path = (mediaDirectory
+            ? std::filesystem::path(mediaDirectory)
+            : std::filesystem::path(directory) / ".." / ".." / "media").lexically_normal();
         context.SetLibrary(*source);
         bool fieldsListed = false;
         api::ListCategoryFields(context, [&](mc_result status, std::vector<std::string> fields, std::string_view) {
