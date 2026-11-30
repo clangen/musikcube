@@ -6,12 +6,24 @@
 using musik::core::ffi::exception_barrier;
 using musik::core::audio::PlayerCommand;
 
+template<typename Operation>
+static mc_result withSession(const mc_player& player, Operation operation) {
+#ifdef MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK
+    /* the ABI-only runtime validates arguments but cannot create a session. */
+    return MC_ERROR_UNSUPPORTED;
+#else
+    return exception_barrier(nullptr, [&] {
+        return operation(*player.session);
+    });
+#endif
+}
+
 mc_result MC_CALL mc_player_play_uri(mc_player* player, mc_string_view uri) {
     if (!player || !musik::core::ffi::valid_text(uri, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return exception_barrier(nullptr, [&] {
-        return player->session->Play(uri);
+    return withSession(*player, [&](auto& session) {
+        return session.Play(uri);
     });
 }
 
@@ -20,8 +32,8 @@ static mc_result control(mc_player* player, PlayerCommand command, double value 
     if (!player) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return exception_barrier(nullptr, [&] {
-        return player->session->Control(command, value);
+    return withSession(*player, [&](auto& session) {
+        return session.Control(command, value);
     });
 }
 mc_result MC_CALL mc_player_pause(mc_player* player) {
@@ -49,9 +61,9 @@ mc_result MC_CALL mc_player_get_snapshot(const mc_player* player, mc_player_snap
     if (!player || !snapshot || snapshot->struct_size < sizeof(*snapshot)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return exception_barrier(nullptr, [&] {
+    return withSession(*player, [&](auto& session) {
         mc_player_snapshot result = MC_PLAYER_SNAPSHOT_DEFAULT;
-        const auto status = player->session->Snapshot(result);
+        const auto status = session.Snapshot(result);
         if (status == MC_OK) {
             result.struct_size = snapshot->struct_size;
             *snapshot = result;
@@ -63,16 +75,16 @@ mc_result MC_CALL mc_player_set_callback(mc_player* player, mc_player_changed_fn
     if (!player) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return exception_barrier(nullptr, [&] {
-        return player->session->SetCallback(callback, data);
+    return withSession(*player, [&](auto& session) {
+        return session.SetCallback(callback, data);
     });
 }
 mc_result MC_CALL mc_player_destroy(mc_player** player) {
     if (!player || !*player) {
         return MC_OK;
     }
-    return exception_barrier(nullptr, [&] {
-        const auto status = (*player)->session->Close();
+    return withSession(**player, [&](auto& session) {
+        const auto status = session.Close();
         if (status == MC_OK) {
             delete *player;
             *player = nullptr;
