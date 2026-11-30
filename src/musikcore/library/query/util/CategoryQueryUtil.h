@@ -38,6 +38,7 @@
 #include <musikcore/db/Statement.h>
 #include <musikcore/db/Connection.h>
 #include <memory>
+#include <vector>
 
 namespace musik { namespace core { namespace library { namespace query {
 
