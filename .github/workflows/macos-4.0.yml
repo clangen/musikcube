@@ -69,10 +69,13 @@ jobs:
         env: *signing-settings
         run: node script/sign-macos-ci.js
 
+      - name: Stamp download filename
+        run: node script/stamp-ci-artifacts.js macos
+
       - name: Upload macOS archive
         uses: actions/upload-artifact@v7
         with:
-          path: dist/*/musikcube_*_macos_arm64.zip
+          path: dist/*/musikcube_*_macos_arm64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

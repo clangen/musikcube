@@ -76,10 +76,13 @@ jobs:
       - name: Package the four applications
         run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/bindings/bin build/windows-archives
 
+      - name: Stamp download filenames
+        run: node script/stamp-ci-artifacts.js windows
+
       - name: Upload the TUI archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-tui-windows-x64.zip
+          path: build/windows-archives/musikcube-tui-windows-x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -87,7 +90,7 @@ jobs:
       - name: Upload the Rust archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-rust-windows-x64.zip
+          path: build/windows-archives/musikcube-rust-windows-x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -95,7 +98,7 @@ jobs:
       - name: Upload the WTL archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-wtl-windows-x64.zip
+          path: build/windows-archives/musikcube-wtl-windows-x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -103,7 +106,7 @@ jobs:
       - name: Upload the .NET / WinUI archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-dotnet-windows-x64.zip
+          path: build/windows-archives/musikcube-dotnet-windows-x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
