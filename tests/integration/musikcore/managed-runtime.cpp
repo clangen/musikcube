@@ -1084,31 +1084,36 @@ namespace {
             std::fputs("Managed playback did not start\n", stderr);
             return false;
         }
-        constexpr mc_playback_command pauseCommand = MC_PLAYBACK_PAUSE;
-        constexpr mc_playback_command resumeCommand = MC_PLAYBACK_RESUME;
-        if (playback.Control(pauseCommand) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PAUSED); }) ||
-            playback.Control(pauseCommand) != MC_OK || !inState(MC_PLAYBACK_PAUSED) ||
-            playback.Control(resumeCommand) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PLAYING); }) ||
-            playback.Control(resumeCommand) != MC_OK || !inState(MC_PLAYBACK_PLAYING) ||
-            playback.Control(pauseCommand) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PAUSED); }) ||
-            playback.Control(MC_PLAYBACK_RELOAD_OUTPUT) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PREPARED); }))
-        {
-            std::fputs("Managed playback did not apply explicit pause/resume and output reload\n", stderr);
+        /* repeated commands must preserve the current state immediately. actual
+        transitions may need the host to dispatch a playback notification. */
+        const auto checkControl = [&](const char* step, mc_playback_command command,
+            mc_playback_state expected, bool dispatch) {
+            const auto result = playback.Control(command);
+            auto observed = playback.Snapshot();
+            const auto ready = [&] {
+                observed = playback.Snapshot();
+                return observed && observed->state == expected;
+            };
+            if (result == MC_OK && (dispatch ? waitFor(context, host, ready) : observed && observed->state == expected)) {
+                return true;
+            }
+            std::fprintf(stderr, "%s: command result=%d, expected state=%u, observed state=%d "
+                "(stream=%d, position=%.3fs, duration=%.3fs)\n", step, static_cast<int>(result), expected,
+                observed ? static_cast<int>(observed->state) : -1, observed ? static_cast<int>(observed->stream) : -1,
+                observed ? observed->position : 0.0, observed ? observed->duration : 0.0);
             return false;
-        }
-        if (playback.Control(MC_PLAYBACK_PAUSE) != MC_OK || !inState(MC_PLAYBACK_PREPARED) ||
-            playback.Control(MC_PLAYBACK_RESUME) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PLAYING); }) ||
-            playback.Control(MC_PLAYBACK_PAUSE) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PAUSED); }) ||
-            playback.Control(MC_PLAYBACK_RELOAD_OUTPUT) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PREPARED); }))
+        };
+        if (!checkControl("pause playing track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
+            !checkControl("pause already paused track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, false) ||
+            !checkControl("resume paused track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, true) ||
+            !checkControl("resume already playing track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, false) ||
+            !checkControl("pause before reload", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
+            !checkControl("reload paused output", MC_PLAYBACK_RELOAD_OUTPUT, MC_PLAYBACK_PREPARED, true) ||
+            !checkControl("pause prepared track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PREPARED, false) ||
+            !checkControl("resume prepared track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, true) ||
+            !checkControl("pause after prepared resume", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
+            !checkControl("reload output after prepared resume", MC_PLAYBACK_RELOAD_OUTPUT, MC_PLAYBACK_PREPARED, true))
         {
-            std::fputs("Explicit pause/resume did not preserve prepared playback semantics\n", stderr);
             return false;
         }
 
