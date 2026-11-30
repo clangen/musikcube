@@ -76,7 +76,7 @@ function buildApp(config, vendor, clean, tests) {
   /* these macOS playback tests only need the core, fixture binaries, and their
   plugins. run them before building the frontends and the rest of the suite. */
   const earlyPlayback = tests && process.platform === 'darwin';
-  const playbackCases = '^musikcore\\.integration\\.(api\\.(remote_transcode\\..*|uri_player)|transport\\.(shutdown_crossfade_pcm|seek_paused_crossfade_pcm))$';
+  const playbackCases = '^musikcore\\.integration\\.(api\\.(remote_transcode\\..*|uri_player)|transport\\.seek_paused_crossfade_pcm)$';
   if (earlyPlayback) {
     run('cmake', [...build, '--target', 'musikcore_managed_runtime_test', 'musikcore_playback_pcm_test',
       'musikcore_uri_player_test'], env);
