@@ -19,6 +19,7 @@ namespace {
     so repeated unrelated events cannot hide a hung open or missed completion. */
     template<typename Ready>
     bool await(api::Context& context, test_host_event* event, Ready ready, const char* phase) {
+        std::cerr << "URI player waiting for " << phase << '\n';
         const auto deadline = Clock::now() + std::chrono::seconds(8);
         while (!ready()) {
             const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
@@ -30,6 +31,12 @@ namespace {
             }
         }
         return true;
+    }
+
+    bool waitForRequest(const std::string& route) {
+        std::cerr << "URI player waiting for HTTP fixture signal " << route << '\n';
+        std::string received;
+        return std::getline(std::cin, received) && received == route;
     }
 
     /* sampling is separate from notifications, so tests assert observable state
@@ -262,9 +269,8 @@ namespace {
         Players peer;
         const auto url = http + "/overlap.wav";
         const mc_string_view uri { url.data(), url.size() };
-        std::string ready;
         if (!TEST_CHECK(mc_player_play_uri(first, uri) == MC_OK) ||
-            !TEST_CHECK(bool(std::getline(std::cin, ready)) && ready == "/overlap.wav") ||
+            !TEST_CHECK(waitForRequest("/overlap.wav")) ||
             !TEST_CHECK(mc_player_create(context.Get(), &peer.first) == MC_OK) ||
             !TEST_CHECK(mc_player_play_uri(peer.first, uri) == MC_OK) ||
             !await(context, event, [&] { return state(peer.first) == MC_PLAYER_FINISHED; }, "concurrent HTTP EOF") ||
@@ -280,9 +286,8 @@ namespace {
         mc_player* stalled, const std::string& path, const std::string& http)
     {
         const auto blocked = http + "/blocked-independent.wav";
-        std::string ready;
         if (!TEST_CHECK(mc_player_play_uri(stalled, { blocked.data(), blocked.size() }) == MC_OK) ||
-            !TEST_CHECK(bool(std::getline(std::cin, ready)) && ready == "/blocked-independent.wav") ||
+            !TEST_CHECK(waitForRequest("/blocked-independent.wav")) ||
             !TEST_CHECK(state(stalled) == MC_PLAYER_BUFFERING)) {
             return false;
         }
@@ -318,9 +323,8 @@ namespace {
         /* Gate on a request whose response body the server never sends. */
         auto openBlocked = [&](const std::string& route) {
             const auto url = http + route;
-            std::string ready;
             return TEST_CHECK(mc_player_play_uri(player, { url.data(), url.size() }) == MC_OK) &&
-                TEST_CHECK(bool(std::getline(std::cin, ready)) && ready == route) &&
+                TEST_CHECK(waitForRequest(route)) &&
                 TEST_CHECK(state(player) == MC_PLAYER_BUFFERING) &&
                 TEST_CHECK(mc_player_seek(player, 0.1) == MC_ERROR_BUSY);
         };
@@ -475,10 +479,9 @@ namespace {
 
             /* Exercise teardown after the server has rejected an open with 429. */
             const auto retry = http + "/retry.wav";
-            std::string ready;
             if (!TEST_CHECK(mc_player_create(context.Get(), &players.second) == MC_OK) ||
                 !TEST_CHECK(mc_player_play_uri(players.second, { retry.data(), retry.size() }) == MC_OK) ||
-                !TEST_CHECK(bool(std::getline(std::cin, ready)) && ready == "/retry.wav")) {
+                !TEST_CHECK(waitForRequest("/retry.wav"))) {
                 return false;
             }
 
@@ -535,7 +538,7 @@ namespace {
             }
             /* the parent signals only after the blocked request reaches its
             loopback server; closing must interrupt the decoder's blocked read. */
-            if (!TEST_CHECK(bool(std::getline(std::cin, ready)) && ready == "/blocked.wav")) {
+            if (!TEST_CHECK(waitForRequest("/blocked.wav"))) {
                 return false;
             }
             before = Clock::now();
@@ -566,8 +569,7 @@ namespace {
             return false;
         }
         if (!http.empty()) {
-            std::string ready;
-            if (!TEST_CHECK(bool(std::getline(std::cin, ready)) && ready == "/blocked-context.wav")) {
+            if (!TEST_CHECK(waitForRequest("/blocked-context.wav"))) {
                 return false;
             }
         }
