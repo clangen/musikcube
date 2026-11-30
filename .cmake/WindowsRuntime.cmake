@@ -55,7 +55,7 @@ add_custom_target(musikcube_runtime
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
           "${windows_assets}/themes" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/themes"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
-          "${windows_assets}/locales" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/locale"
+          "${windows_assets}/locales" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/locales"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
           "${windows_assets}/fonts" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/resources/tui/fonts"
   DEPENDS ${windows_dlls} ${windows_ffmpeg_dlls}

@@ -7,7 +7,7 @@ const SORT_OVERLAY_WIDTH = 60;
 
 function stageLocale(runtime) {
   /* Override the width in the isolated runtime. */
-  const locales = process.platform === 'win32' ? join(runtime, 'resources', 'tui', 'locale') : join(runtime, 'locales');
+  const locales = process.platform === 'win32' ? join(runtime, 'resources', 'tui', 'locales') : join(runtime, 'locales');
   const resource = JSON.parse(fs.readFileSync(join(locales, 'en_US.json'), 'utf8'));
   resource.integers.track_search_sort_order_width = SORT_OVERLAY_WIDTH;
   if (fs.lstatSync(locales).isSymbolicLink()) {
