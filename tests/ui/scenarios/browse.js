@@ -67,7 +67,12 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
   terminal.send('\x1bn');
   await terminal.expect('new playlist name');
   terminal.send('Browse fixture\r');
-  await terminal.expect('Browse fixture', { absent: 'new playlist name' });
+  /* the dialog can disappear while its input text is still being repainted.
+  wait for the saved name in the playlist column before opening rename. */
+  await terminal.waitFor(() => {
+    const screen = terminal.screen.text();
+    return !screen.includes('new playlist name') && /^[│|] *Browse fixture *[│|]/m.test(screen);
+  }, 'the saved Browse fixture row');
   terminal.send('\x06');
   await terminal.expect('search');
   terminal.send('\r' + HOME);
