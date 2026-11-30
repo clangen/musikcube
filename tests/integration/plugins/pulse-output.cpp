@@ -30,6 +30,9 @@ static mc_result MC_CALL createError(void*, mc_result, mc_string_view, mc_error*
 static void MC_CALL destroyError(void*, mc_error**) {}
 int main(int argc, char** argv) {
     require(argc == 2 || argc == 3, "plugin path supplied");
+    // Load the interposer before the plugin, after the sanitizer runtime has initialized.
+    void* fixture = argc == 3 ? dlopen(argv[2], RTLD_NOW | RTLD_GLOBAL) : nullptr;
+    require(argc == 2 || fixture, "load PulseAudio no-wait fixture");
     void* library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     require(library != nullptr, "plugin loads");
     auto entry = reinterpret_cast<mc_plugin_get_api_fn>(dlsym(library, "mc_plugin_get_api"));
@@ -144,4 +147,5 @@ int main(int argc, char** argv) {
     output_contract::Check(*factory, &services, options);
     plugin.shutdown(state);
     dlclose(library);
+    if (fixture) dlclose(fixture);
 }
