@@ -62,7 +62,7 @@
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/QueryRegistry.h>
 #include <nlohmann/json.hpp>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/support/Messages.h>
 #include <musikcore/support/Common.h>
 #include <vector>

@@ -42,7 +42,7 @@
 #include <cursespp/Colors.h>
 #include <cursespp/Screen.h>
 
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 
 #include <app/overlay/BrowseOverlays.h>
 #include <app/overlay/PlayQueueOverlays.h>

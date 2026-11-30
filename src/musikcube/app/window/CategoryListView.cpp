@@ -42,7 +42,7 @@
 #include <cursespp/MultiLineEntry.h>
 #include <cursespp/Text.h>
 
-#include <musikcore/common/runtime/IMessage.h>
+#include <musikcore/message.hpp>
 
 #include <app/util/Hotkeys.h>
 #include <app/overlay/PlayQueueOverlays.h>

@@ -44,7 +44,7 @@
 #include <cursespp/Window.h>
 #include <cursespp/DialogOverlay.h>
 
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/common/HttpClient.h>
 #include <musikcore/common/version.h>
 

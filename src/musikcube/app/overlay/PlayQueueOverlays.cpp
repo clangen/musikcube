@@ -42,7 +42,7 @@
 #include "PlayQueueOverlays.h"
 
 
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 
 #include <app/util/Messages.h>
 #include <app/util/MagicConstants.h>

@@ -49,7 +49,7 @@ if(NOT WIN32)
   add_executable(musikcore_http_client_curl_test "${CMAKE_CURRENT_LIST_DIR}/http-client.cpp")
   target_include_directories(musikcore_http_client_curl_test PRIVATE "${PROJECT_SOURCE_DIR}/src" ${VENDOR_INCLUDE_DIRECTORIES})
   target_compile_features(musikcore_http_client_curl_test PRIVATE cxx_std_20)
-  target_link_libraries(musikcore_http_client_curl_test PRIVATE ${musikcube_LINK_LIBS} Threads::Threads)
+  target_link_libraries(musikcore_http_client_curl_test PRIVATE ${MUSIKCORE_PLATFORM_LIBRARIES} Threads::Threads)
   add_dependencies(musikcube_integration_tests musikcore_http_client_curl_test)
   add_test(NAME musikcore.integration.transport.http_client_curl COMMAND "${MUSIKCORE_TEST_NODE}"
     "${PROJECT_SOURCE_DIR}/tests/scripts/check-http-client.js" "$<TARGET_FILE:musikcore_http_client_curl_test>"

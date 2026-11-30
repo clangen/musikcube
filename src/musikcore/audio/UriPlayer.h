@@ -1,7 +1,7 @@
 #pragma once
 
 #include "PlaybackWorkers.h"
-#include <musikcore/common/runtime/IMessageTarget.h>
+#include <musikcore/message.hpp>
 #include <musikcore/player.h>
 
 namespace musik { namespace core { namespace runtime {

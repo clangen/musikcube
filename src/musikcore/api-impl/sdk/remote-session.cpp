@@ -8,7 +8,7 @@
 
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/common/version.h>
-#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/message-queue.hpp>
 
 #include <atomic>
 #include <mutex>

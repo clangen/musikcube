@@ -34,7 +34,7 @@
 
 #include "MainController.h"
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/api-impl/sdk/library-handles.h>

@@ -1,3 +1,15 @@
+# during `cmake --install`, populate the selected prefix with the Unix applications, SDK, plugins and runtime data.
+#
+# Unix install layout under CMAKE_INSTALL_PREFIX:
+#   bin/                       shell launchers for musikcube and musikcubed
+#   share/musikcube/           both executables and the musikcore shared library
+#     plugins/                 plugin libraries, projectM presets in projectM/, and the macOS projectM helper when built
+#     themes/, locales/        theme and translation files
+#     lib/, share/             bundled libraries and data for standalone builds
+#   ${CMAKE_INSTALL_INCLUDEDIR}/musikcore/   public C and C++ headers
+#   ${CMAKE_INSTALL_LIBDIR}/cmake/musikcore/ CMake package and version files
+#   share/applications/ and share/icons/hicolor/ hold the Linux desktop entry and icons.
+
 if (${BUILD_STANDALONE} MATCHES "true")
   install(DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/lib/"
     DESTINATION share/musikcube/lib COMPONENT musikcoreSDK OPTIONAL)

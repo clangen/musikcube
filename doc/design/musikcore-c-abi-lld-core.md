@@ -128,9 +128,9 @@ recorded before the experimental shared façade is introduced.
 ### Phase 2: source manifest and experimental shared façade
 
 - [x] **BLD-001** Move the common core source manifest out of duplicated Unix
-  and Windows lists into a shared CMake include. Both `src/musikcore/CMakeLists.txt`
-  and `.cmake/BuildWindows.cmake` use `musikcore_sources` from
-  `.cmake/MusikcoreSources.cmake`. Native Windows revalidation is separate.
+  and Windows lists into a shared CMake include. All platforms use `src/musikcore/CMakeLists.txt`
+  and its common `musikcore_sources` from
+  `src/musikcore/Sources.cmake`. Native Windows revalidation is separate.
 - [x] **BLD-002** Remove the retired C boundary and keep consumer ABI sources
   separate through `.cmake/MusikcoreApiImpl.cmake`. Source-manifest
   consolidation across production platforms remains BLD-001.

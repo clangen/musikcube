@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../.cmake/StaticMsvcRuntime.cmake")
 project(musikcore_installed_consumers LANGUAGES C CXX)
 
 find_package(musikcore CONFIG REQUIRED)

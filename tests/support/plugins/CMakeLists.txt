@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../.cmake/StaticMsvcRuntime.cmake")
 project(musikcore_external_provider LANGUAGES C CXX)
 
 # obtain public include paths from the relocated package, without linking it.
@@ -23,6 +24,7 @@ target_compile_features(output_fixture PRIVATE cxx_std_17)
 target_link_libraries(output_fixture PRIVATE Threads::Threads)
 set_target_properties(output_fixture PROPERTIES CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/output-artifact-$<CONFIG>.txt"
   CONTENT "$<TARGET_FILE:output_fixture>")
 
@@ -36,6 +38,7 @@ endif()
 set_target_properties(decoder_fixture PROPERTIES
   C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
   C_VISIBILITY_PRESET hidden SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/decoder-artifact-$<CONFIG>.txt"
   CONTENT "$<TARGET_FILE:decoder_fixture>")
 
@@ -46,6 +49,7 @@ if(CONSUMER_SANITIZERS)
   target_link_options(decoder_consumer PRIVATE "$<$<CONFIG:Debug>:-fsanitize=${CONSUMER_SANITIZERS}>")
 endif()
 target_link_libraries(decoder_consumer PRIVATE musikcore::musikcore Threads::Threads)
+
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/decoder-consumer-$<CONFIG>.txt"
   CONTENT "$<TARGET_FILE:decoder_consumer>")
 
@@ -57,6 +61,7 @@ foreach(kind IN ITEMS encoder application_media)
   else()
     set(fixture_source application-media.cpp)
   endif()
+
   add_library(${kind}_fixture MODULE "${fixture_source}")
   target_include_directories(${kind}_fixture PRIVATE ${public_headers})
   target_compile_definitions(${kind}_fixture PRIVATE MC_BUILDING_PLUGIN)
@@ -66,9 +71,11 @@ foreach(kind IN ITEMS encoder application_media)
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
     C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+
   file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${kind}-artifact-$<CONFIG>.txt"
     CONTENT "$<TARGET_FILE:${kind}_fixture>")
 endforeach()
+
 add_executable(media_consumer ../../integration/binary/consumer/media.c
   ../../integration/binary/consumer/media.cpp ../media-test.cpp)
 target_include_directories(media_consumer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")

@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../.cmake/StaticMsvcRuntime.cmake")
 project(musikcore_testing_disabled LANGUAGES C CXX)
 
 # Exercise the real support directory without vendor or production dependencies.

@@ -63,7 +63,7 @@ if(WIN32)
   target_link_libraries(musikcore_decoder_stream_test PRIVATE ws2_32 mswsock)
 endif()
 set_target_properties(musikcore_decoder_stream_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-if(WIN32)
+if(WIN32 AND NOT MUSIKCORE_ABI_ONLY)
   set_target_properties(musikcore_decoder_stream_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:musikcore>")
 endif()
 add_dependencies(musikcore_decoder_stream_test musikcore_byte_decoder)
@@ -165,7 +165,10 @@ endfunction()
 if(MUSIKCORE_ABI_ONLY)
   # the plugin uses only installed-shape C headers and system threads, so its
   # real load/unload contract can run without building the application engine.
-  add_subdirectory("${PROJECT_SOURCE_DIR}/src/plugins/nullout" fixtures/nullout)
+  add_library(nullout SHARED "${PROJECT_SOURCE_DIR}/src/plugins/nullout/plugin.cpp")
+  musikcube_apply_plugin_abi(nullout)
+  target_compile_features(nullout PRIVATE cxx_std_17)
+  target_link_libraries(nullout PRIVATE Threads::Threads)
   musikcore_add_null_output_contract_test()
 endif()
 
@@ -265,18 +268,20 @@ add_test(NAME musikcore.integration.plugins.encoder
 set_tests_properties(musikcore.integration.plugins.encoder PROPERTIES
   LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 15)
 
-add_executable(musikcore_empty_plugin_session_test integration/plugins/empty-session.cpp)
-target_link_libraries(musikcore_empty_plugin_session_test PRIVATE musikcore)
-target_compile_features(musikcore_empty_plugin_session_test PRIVATE cxx_std_17)
-set_target_properties(musikcore_empty_plugin_session_test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:musikcore>")
-add_dependencies(musikcube_integration_tests musikcore_empty_plugin_session_test)
-add_test(NAME musikcore.integration.plugins.empty_session
-  COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
-    "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated" "$<TARGET_FILE:musikcore_empty_plugin_session_test>"
-    --stage @origin)
-set_tests_properties(musikcore.integration.plugins.empty_session PROPERTIES
-  LABELS "integration;musikcore;plugins;contract" TIMEOUT 30)
+if(NOT MUSIKCORE_ABI_ONLY)
+  add_executable(musikcore_empty_plugin_session_test integration/plugins/empty-session.cpp)
+  target_link_libraries(musikcore_empty_plugin_session_test PRIVATE musikcore)
+  target_compile_features(musikcore_empty_plugin_session_test PRIVATE cxx_std_17)
+  set_target_properties(musikcore_empty_plugin_session_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:musikcore>")
+  add_dependencies(musikcube_integration_tests musikcore_empty_plugin_session_test)
+  add_test(NAME musikcore.integration.plugins.empty_session
+    COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
+      "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated" "$<TARGET_FILE:musikcore_empty_plugin_session_test>"
+      --stage @origin)
+  set_tests_properties(musikcore.integration.plugins.empty_session PROPERTIES
+    LABELS "integration;musikcore;plugins;contract" TIMEOUT 30)
+endif()
 
 add_library(musikcore_application_media_fixture MODULE support/plugins/application-media.cpp)
 target_include_directories(musikcore_application_media_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")

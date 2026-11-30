@@ -115,7 +115,7 @@ function buildArchiveConfiguration(root, compiler = 'default') {
 
   if (config.generatePackages) {
     const debArch = config.rpi ? 'armhf' : arch === 'x86_64' ? 'amd64' : arch;
-    config.packageCmake.push('-DGENERATE_DEB=true', '-DPACKAGE_ARCHITECTURE=' + debArch,
+    config.packageCmake.push('-DGENERATE_LINUX_PACKAGES=ON', '-DPACKAGE_ARCHITECTURE=' + debArch,
       '-DFRIENDLY_ARCHITECTURE_NAME=' + config.osArch, '-DCMAKE_INSTALL_PREFIX=/usr');
     if (config.rpi) {
       const debRuntime = [`libc6 (>= ${xTools.glibcVersion})`, 'libgcc-s1', ...config.rpi.debRuntime];

@@ -41,7 +41,7 @@
 #include <cursespp/Colors.h>
 #include <cursespp/ToastOverlay.h>
 
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/common/version.h>
 
 #include <app/util/Messages.h>

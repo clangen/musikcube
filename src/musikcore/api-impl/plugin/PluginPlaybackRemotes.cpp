@@ -3,8 +3,7 @@
 
 #include "Plugins.h"
 #include <musikcore/common/Contract.h>
-#include <musikcore/common/runtime/IMessageQueue.h>
-#include <musikcore/common/runtime/Message.h>
+#include <musikcore/message.hpp>
 #include <musikcore/audio/PlaybackService.h>
 #include <musikcore/library.hpp>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>

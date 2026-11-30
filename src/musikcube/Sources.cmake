@@ -68,4 +68,3 @@ set(musikcube_sources
   cursespp/ToastOverlay.cpp
   cursespp/Window.cpp
 )
-list(TRANSFORM musikcube_sources PREPEND "${PROJECT_SOURCE_DIR}/src/musikcube/")

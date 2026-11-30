@@ -108,11 +108,7 @@
 #include <musikcore/net/RawWebSocketClient.h>
 #include <musikcore/net/WebSocketClient.h>
 #include <musikcore/api-impl/plugin/Plugins.h>
-#include <musikcore/common/runtime/IMessage.h>
-#include <musikcore/common/runtime/IMessageQueue.h>
-#include <musikcore/common/runtime/IMessageTarget.h>
-#include <musikcore/common/runtime/Message.h>
-#include <musikcore/common/runtime/MessageQueue.h>
+#include <musikcore/message-queue.hpp>
 #include <musikcore/audio/PlaybackTypes.h>
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/plugin/metadata.h>

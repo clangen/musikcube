@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.15)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../.cmake/StaticMsvcRuntime.cmake")
 project(core_boundary C)
 include("${GUARD}")
 add_library(musikcore INTERFACE)
