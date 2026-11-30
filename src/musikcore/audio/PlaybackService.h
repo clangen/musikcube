@@ -141,6 +141,7 @@ namespace musik { namespace core { namespace audio {
         void OnTimeChanged(double time);
 
         void SavePlaybackContext();
+        void FadeOutOnShutdown();
         void PrepareNextTrack();
         void PrepareTrack(size_t index);
         void MarkTrackAsPlayed(int64_t trackId);
