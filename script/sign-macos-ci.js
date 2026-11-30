@@ -22,7 +22,8 @@ function run(program, args, stdout = 'inherit') {
     encoding: 'utf8',
   });
   if (result.error || result.status !== 0) {
-    throw new Error(program + ' failed during ' + args[0]);
+    const operation = program === 'security' || program === 'xcrun' ? program + ' ' + args[0] : program;
+    throw new Error(operation + ' failed: ' + (result.error?.message || result.signal || 'exit ' + result.status));
   }
   return result.stdout;
 }
@@ -35,6 +36,10 @@ const team = takeSetting('TEAM_ID');
 const version = archiveVersion();
 const profile = 'musikcube-ci';
 const password = randomBytes(32).toString('hex');
+/* codesign also consults the user's keychain search list. preserve the runner's
+existing keychains so certificate-chain lookup continues to work. */
+const searchList = run('security', ['list-keychains', '-d', 'user'], 'pipe')
+  .split('\n').map(line => line.trim()).filter(Boolean).map(line => JSON.parse(line));
 process.umask(0o077);
 const temp = mkdtempSync(join(process.env.RUNNER_TEMP, 'musikcube-signing.'));
 const keychain = join(temp, 'signing.keychain-db');
@@ -43,6 +48,7 @@ const p12 = join(temp, 'identity.p12');
 try {
   run('security', ['create-keychain', '-p', password, keychain]);
   try {
+    run('security', ['list-keychains', '-d', 'user', '-s', keychain, ...searchList]);
     /* allow unattended signing for the duration of the CI job. */
     run('security', ['set-keychain-settings', '-lut', '10800', keychain]);
     run('security', ['unlock-keychain', '-p', password, keychain]);
@@ -63,7 +69,11 @@ try {
       '--apple-id', appleId, '--team-id', team, '--password', applePassword]);
     run(join(__dirname, 'notarize-macos.sh'), [version, matches[0][1], profile, keychain]);
   } finally {
-    run('security', ['delete-keychain', keychain]);
+    try {
+      run('security', ['list-keychains', '-d', 'user', '-s', ...searchList]);
+    } finally {
+      run('security', ['delete-keychain', keychain]);
+    }
   }
 } finally {
   rmSync(temp, { recursive: true, force: true });
