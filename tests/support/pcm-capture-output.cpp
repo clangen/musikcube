@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -231,6 +232,11 @@ namespace {
         bool sourceReleased {};
 
     private:
+        bool DeferredCompletionReady() const {
+            return this->deferredCompletion &&
+                (this->sourceOpening || this->deferredCompletion->owner->stopped);
+        }
+
         void Consume(std::stop_token stop) {
             const bool unpaced = environmentFlag("MUSIKCORE_TEST_UNPACED_OUTPUT") &&
                 !environmentFlag("MUSIKCORE_TEST_OUTPUT_DELAY_MS");
@@ -241,7 +247,7 @@ namespace {
             std::unique_lock lock(this->mutex);
             while (!stop.stop_requested()) {
                 this->changed.wait(lock, [&] {
-                    return stop.stop_requested() || std::ranges::any_of(this->channels,
+                    return stop.stop_requested() || this->DeferredCompletionReady() || std::ranges::any_of(this->channels,
                         [](const auto* channel) { return channel->playing && !channel->buffers.empty(); });
                 });
                 if (stop.stop_requested()) {
@@ -272,6 +278,10 @@ namespace {
         bool Tick(std::unique_lock<std::mutex>& lock, std::stop_token stop, bool paced) {
             std::array<CapturedFrame, framesPerPeriod> mixed {};
             std::vector<PendingBuffer> complete;
+            if (this->DeferredCompletionReady()) {
+                complete.push_back(*this->deferredCompletion);
+                this->deferredCompletion.reset();
+            }
             bool active = false;
             bool waiting = false;
             std::size_t framesWritten = 0;
@@ -307,7 +317,17 @@ namespace {
                     pending.offset += count;
                     if (pending.offset == pending.pcm.frame_count * count) {
                         ++channel->callbacksInFlight;
-                        complete.push_back(pending);
+                        // Hold the latest token for fault injection at the read gate.
+                        // Return older tokens in order so the writer keeps making progress.
+                        if (this->failOnStall && !this->sourceOpening) {
+                            if (this->deferredCompletion) {
+                                complete.push_back(*this->deferredCompletion);
+                            }
+                            this->deferredCompletion = pending;
+                        }
+                        else {
+                            complete.push_back(pending);
+                        }
                         channel->buffers.pop_front();
                     }
                 }
@@ -349,6 +369,7 @@ namespace {
         }
 
         std::vector<CapturedFrame> frames;
+        std::optional<PendingBuffer> deferredCompletion;
         std::size_t framesAtStop {};
         std::size_t frameCount {};
         std::size_t audibleFrames {};
