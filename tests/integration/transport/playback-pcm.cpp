@@ -1393,6 +1393,17 @@ int main(int argc, char** argv) {
         mode == "outgoing_seek" || mode == "replaced_write";
     const bool shutdownFade = mode == "shutdown_crossfade" || mode == "shutdown_gapless";
     const bool stalledPlayback = mode == "stalled_stop" || mode == "stalled_failure";
+    /* these cases control progress through held buffers, decoder gates, or
+    injected failures. they do not need a device clock to pace the producer. */
+    if (mode == "teardown" || mode == "seek" || mode == "completion" ||
+        mode == "decoder_drain" || sourceOpen || outputFailure || stalledPlayback)
+    {
+#ifdef _WIN32
+        SetEnvironmentVariableA("MUSIKCORE_TEST_UNPACED_OUTPUT", "1");
+#else
+        setenv("MUSIKCORE_TEST_UNPACED_OUTPUT", "1", 1);
+#endif
+    }
     if (!stalledPlayback && !shutdownFade && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
         !seekEof && !seekTail && !stress && !benchmark && !pausedFade && !sourceOpen && !outputFailure && !retiredFade && !failedNextFade &&
         !controlFailure && !blockedControl && !pausedReplacement && !pausedSeek)

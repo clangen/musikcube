@@ -232,6 +232,8 @@ namespace {
 
     private:
         void Consume(std::stop_token stop) {
+            const bool unpaced = environmentFlag("MUSIKCORE_TEST_UNPACED_OUTPUT") &&
+                !environmentFlag("MUSIKCORE_TEST_OUTPUT_DELAY_MS");
             /* PCM-content tests consume the same frames on a faster device clock.
             tests of wall-clock behavior leave the fixture at normal speed. */
             constexpr auto normalPeriod = std::chrono::duration_cast<std::chrono::microseconds>(period);
@@ -246,8 +248,15 @@ namespace {
                     break;
                 }
 
+                if (unpaced) {
+                    /* Event-gated tests need completions as soon as PCM arrives.
+                    return to the queue wait when there is nothing to consume. */
+                    this->Tick(lock, stop, false);
+                    continue;
+                }
+
                 auto next = Clock::now();
-                while (!stop.stop_requested() && this->Tick(lock, stop)) {
+                while (!stop.stop_requested() && this->Tick(lock, stop, true)) {
                     /* Keep the PCM clock on cadence across short scheduler delays.
                        Rebase after a stall so the fixture cannot issue an unbounded burst. */
                     next += tickPeriod;
@@ -260,7 +269,7 @@ namespace {
             }
         }
 
-        bool Tick(std::unique_lock<std::mutex>& lock, std::stop_token stop) {
+        bool Tick(std::unique_lock<std::mutex>& lock, std::stop_token stop, bool paced) {
             std::array<CapturedFrame, framesPerPeriod> mixed {};
             std::vector<PendingBuffer> complete;
             bool active = false;
@@ -308,17 +317,18 @@ namespace {
             if (active) {
                 /* Preserve missing clock time so concatenation cannot hide an underrun. */
                 mixed.front().interrupted = std::exchange(this->interrupted, false);
-                for (std::size_t i = framesWritten; i < mixed.size(); ++i) {
+                const auto captured = paced ? mixed.size() : framesWritten;
+                for (std::size_t i = framesWritten; i < captured; ++i) {
                     mixed[i].underrun = true;
                 }
-                this->frameCount += mixed.size();
+                this->frameCount += captured;
                 this->audibleFrames += framesWritten;
                 if (this->watchOverlap && !this->overlap) {
                     this->overlap = std::ranges::any_of(mixed,
                         [](const auto& frame) { return frame.left > 0.01f && frame.right > 0.01f; });
                 }
                 if (this->storeFrames) {
-                    this->frames.insert(this->frames.end(), mixed.begin(), mixed.end());
+                    this->frames.insert(this->frames.end(), mixed.begin(), mixed.begin() + captured);
                 }
             }
 
