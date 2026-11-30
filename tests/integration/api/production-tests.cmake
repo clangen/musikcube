@@ -22,13 +22,16 @@ if(WIN32)
   target_link_libraries(musikcore_production_api_test PRIVATE musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
 endif()
 add_dependencies(musikcube_integration_tests musikcube_seed_library musikcore_production_api_test)
-set(indexed_arguments
-  "-DCONSUMER_SANITIZERS=${sanitizers_flags}"
+set(indexed_fixture_arguments
   "-DNODE=${MUSIKCORE_TEST_NODE}"
   "-DSEED_SCRIPT=${PROJECT_SOURCE_DIR}/tests/scripts/seed-test-library.js"
   "-DISOLATED_RUNNER=${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
   "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
-  "-DINDEXER=$<TARGET_FILE:musikcube_seed_library>"
+  "-DINDEXER=$<TARGET_FILE:musikcube_seed_library>")
+
+set(indexed_arguments
+  ${indexed_fixture_arguments}
+  "-DCONSUMER_SANITIZERS=${sanitizers_flags}"
   "-DQUERY_TEST=$<TARGET_FILE:musikcore_abi_query_test>"
   "-DCPP_TEST=$<TARGET_FILE:musikcore_abi_cpp_test>"
   "-DPRODUCTION_TEST=$<TARGET_FILE:musikcore_production_api_test>"
@@ -39,7 +42,7 @@ set(indexed_script "${PROJECT_SOURCE_DIR}/tests/scripts/check-indexed-library.cm
 function(add_indexed_seed fixture seconds output)
   set(seed "${PROJECT_BINARY_DIR}/tests/bin/${fixture}-$<CONFIG>.txt")
   set(test "musikcore.integration.api.${fixture}_seed")
-  add_test(NAME "${test}" COMMAND "${CMAKE_COMMAND}" ${indexed_arguments}
+  add_test(NAME "${test}" COMMAND "${CMAKE_COMMAND}" ${indexed_fixture_arguments}
     "-DWRITE_SEED=${seed}" "-DSEED_SECONDS=${seconds}" -P "${indexed_script}")
   set_tests_properties("${test}" PROPERTIES LABELS "integration;musikcore;api"
     FIXTURES_SETUP "${fixture}" TIMEOUT 90)
