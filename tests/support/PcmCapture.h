@@ -1,6 +1,5 @@
 #pragma once
 
-#include <chrono>
 #include <cstddef>
 
 namespace playback_fixture {
@@ -19,7 +18,6 @@ namespace playback_fixture {
         float right {};
         bool underrun {};
         bool interrupted {};
-        std::chrono::steady_clock::time_point capturedAt {};
     };
 
     enum class ControlFailure { None, Pause, Resume };

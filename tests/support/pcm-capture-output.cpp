@@ -348,9 +348,6 @@ namespace {
                         [](const auto& frame) { return frame.left > 0.01f && frame.right > 0.01f; });
                 }
                 if (this->storeFrames) {
-                    for (std::size_t i = 0; i < captured; ++i) {
-                        mixed[i].capturedAt = now;
-                    }
                     this->frames.insert(this->frames.end(), mixed.begin(), mixed.begin() + captured);
                 }
             }

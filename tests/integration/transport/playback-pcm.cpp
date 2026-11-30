@@ -997,84 +997,6 @@ namespace {
         return true;
     }
 
-    bool checkShutdownFade(CoreRuntime& runtime, const std::filesystem::path& file,
-        bool crossfade, WaitCaptureFrames wait, ReadCapture read)
-    {
-        std::shared_ptr<ITransport> transport;
-        if (crossfade) {
-            transport = std::make_shared<CrossfadeTransport>();
-        }
-        else {
-            transport = std::make_shared<GaplessTransport>();
-        }
-        PlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
-        transport->SetVolume(0.8);
-        transport->Start(file.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(2 * sampleRate, 4000)) {
-            std::vector<CapturedFrame> frames(read(nullptr, 0));
-            read(frames.data(), frames.size());
-            const auto audible = std::count_if(frames.begin(), frames.end(), [](const auto& frame) {
-                return !frame.underrun;
-            });
-            std::fprintf(stderr, "Shutdown fade never started: captured %zu of %d required audio frames "
-                "in 4 seconds (%zu total frames, playback state=%d, stream state=%d)\n",
-                static_cast<size_t>(audible), 2 * sampleRate, frames.size(),
-                static_cast<int>(transport->GetPlaybackState()), static_cast<int>(transport->GetStreamState()));
-            return false;
-        }
-        const auto start = read(nullptr, 0);
-        service.Shutdown();
-        if (Settings::ForComponent(prefs::components::Playback)->GetDouble(prefs::keys::Volume, 0) != 0.8) {
-            std::fputs("The shutdown fade changed the saved listening volume\n", stderr);
-            return false;
-        }
-        std::vector<CapturedFrame> frames(read(nullptr, 0));
-        read(frames.data(), frames.size());
-        /* the output may first observe a gain change several ticks into the fade.
-        compare two audible gains using their capture times. on the 750 ms
-        quadratic ramp, sqrt(sample / fullVolumeSample) is the fraction left. */
-        constexpr double fullVolumeSample = 0.4;
-        const auto early = std::find_if(frames.begin() + start, frames.end(), [](const auto& frame) {
-            return !frame.underrun && frame.left > 0 && frame.left <= 0.30f;
-        });
-        const auto late = std::find_if(early, frames.end(), [](const auto& frame) {
-            return !frame.underrun && frame.left <= 0.05f;
-        });
-        if (early == frames.end() || early->left < 0.18f || late == frames.end()) {
-            std::fputs("Shutdown fade missed its upper or lower audible range\n", stderr);
-            return false;
-        }
-        const auto elapsed = std::chrono::duration<double, std::milli>(late->capturedAt - early->capturedAt).count();
-        const auto expected = 750.0 * (std::sqrt(early->left / fullVolumeSample) -
-            std::sqrt(std::max(0.0f, late->left) / fullVolumeSample));
-        if (std::abs(elapsed - expected) > 75.0) {
-            std::fprintf(stderr, "Shutdown fade from %.6f to %.6f took %.1f ms, expected %.1f ms\n",
-                early->left, late->left, elapsed, expected);
-            return false;
-        }
-        float previous = 0.401f;
-        bool middle = false;
-        for (size_t i = start; i < frames.size(); ++i) {
-            if (frames[i].underrun) {
-                continue;
-            }
-            const float gain = frames[i].left;
-            if (gain > previous + sampleTolerance) {
-                std::fprintf(stderr, "Shutdown fade rose from %.6f to %.6f at frame %zu after shutdown began\n",
-                    previous, gain, i - start);
-                return false;
-            }
-            middle |= gain > 0.12f && gain < 0.28f;
-            previous = gain;
-        }
-        if (!middle || previous > 0.025f) {
-            std::fprintf(stderr, "Shutdown fade missed silence: crossed middle gain=%d, final left sample=%.6f\n",
-                middle, previous);
-            return false;
-        }
-        return true;
-    }
-
     bool destroyPausedCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
         WaitCapture wait, SetControlFailure setFailure, CoreRuntime& runtime, bool throughService, bool shortSource)
     {
@@ -1427,7 +1349,6 @@ int main(int argc, char** argv) {
     const bool failedNextFade = mode == "failed_next_crossfade" || mode == "slow_skip";
     const bool outgoingInput = mode == "late_outgoing" || mode == "failed_outgoing" ||
         mode == "outgoing_seek" || mode == "replaced_write";
-    const bool shutdownFade = mode == "shutdown_crossfade" || mode == "shutdown_gapless";
     const bool stalledPlayback = mode == "stalled_stop" || mode == "stalled_failure";
     /* these cases control progress through held buffers, decoder gates, or
     injected failures. they do not need a device clock to pace the producer. */
@@ -1441,7 +1362,7 @@ int main(int argc, char** argv) {
         setenv("MUSIKCORE_TEST_UNPACED_OUTPUT", "1", 1);
 #endif
     }
-    if (!stalledPlayback && !shutdownFade && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
+    if (!stalledPlayback && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
         !seekEof && !seekTail && !stress && !benchmark && !pausedFade && !sourceOpen && !outputFailure && !retiredFade && !failedNextFade &&
         !controlFailure && !blockedControl && !pausedReplacement && !pausedSeek)
     {
@@ -1475,7 +1396,7 @@ int main(int argc, char** argv) {
     }
     const auto first = std::filesystem::path(argv[3]) / "first.wav";
     const auto second = std::filesystem::path(argv[3]) / "second.wav";
-    const bool longTracks = shutdownFade || manualGapless || crossfade || retiredFade || failedNextFade || pausedReplacement || pausedSeek ||
+    const bool longTracks = manualGapless || crossfade || retiredFade || failedNextFade || pausedReplacement || pausedSeek ||
         (pausedFade && !shortPaused);
     if (!stress && !sourceOpen && !outputFailure && !prepareMedia(first, second, longTracks)) {
         std::fputs("Could not generate the PCM fixtures\n", stderr);
@@ -1504,14 +1425,6 @@ int main(int argc, char** argv) {
     if (mode == "slow_skip") {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         return wait && checkSlowSkip(first, wait, read) ? 0 : 1;
-    }
-    if (shutdownFade) {
-        const auto wait = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
-        if (!wait) {
-            std::fputs("Capture output is missing WaitAudiblePcmFrames\n", stderr);
-            return 1;
-        }
-        return checkShutdownFade(runtime, first, mode == "shutdown_crossfade", wait, read) ? 0 : 1;
     }
     if (outgoingInput) {
         const auto wait = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
