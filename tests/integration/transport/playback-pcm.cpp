@@ -1035,15 +1035,22 @@ namespace {
         const auto onset = std::find_if(frames.begin() + start, frames.end(), [](const auto& frame) {
             return !frame.underrun && frame.left > 0 && frame.left < 0.395f;
         });
-        if (frames.end() - onset <= sampleRate / 2 ||
-            onset[sampleRate / 8].left < 0.20f || onset[sampleRate / 2].left > 0.14f)
-        {
-            const auto remaining = frames.end() - onset;
-            std::fprintf(stderr, "Shutdown fade: %zu frames after shutdown, %zu from first gain decrease; "
-                "left sample at 125ms=%.6f, 500ms=%.6f (-1 means missing)\n",
-                frames.size() - start, static_cast<size_t>(remaining),
-                remaining > sampleRate / 8 ? onset[sampleRate / 8].left : -1.0,
-                remaining > sampleRate / 2 ? onset[sampleRate / 2].left : -1.0);
+        if (onset == frames.end()) {
+            std::fputs("Shutdown never lowered the captured gain\n", stderr);
+            return false;
+        }
+        /* shutdown ramps on wall time. a delayed capture tick produces fewer
+        frames, so a frame index cannot tell us when a gain was heard. */
+        const auto at = [&](auto elapsed) {
+            return std::find_if(onset, frames.end(), [&](const auto& frame) {
+                return !frame.underrun && frame.capturedAt >= onset->capturedAt + elapsed;
+            });
+        };
+        const auto early = at(125ms);
+        const auto late = at(500ms);
+        if (early == frames.end() || late == frames.end() || early->left < 0.20f || late->left > 0.14f) {
+            std::fprintf(stderr, "Shutdown fade: left sample at 125ms=%.6f, 500ms=%.6f (-1 means missing)\n",
+                early == frames.end() ? -1.0 : early->left, late == frames.end() ? -1.0 : late->left);
             return false;
         }
         float previous = 0.401f;
