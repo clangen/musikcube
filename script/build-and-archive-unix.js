@@ -38,7 +38,7 @@ function linkVendor(vendor) {
   symlinkSync(vendor, link);
 }
 
-function buildApp(config, vendor, clean) {
+function buildApp(config, vendor, clean, tests) {
   const { env, buildDirectory } = config;
   if (clean) {
     console.log('Cleaning the application build');
@@ -62,7 +62,7 @@ function buildApp(config, vendor, clean) {
     '-DCMAKE_BUILD_TYPE=Release',
     '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
     '-DBUILD_STANDALONE=true',
-    '-DBUILD_TESTING=OFF',
+    '-DBUILD_TESTING=' + (tests ? 'ON' : 'OFF'),
     '-DENABLE_PCH=true',
     ...config.packageCmake,
   ];
@@ -73,6 +73,10 @@ function buildApp(config, vendor, clean) {
   run('cmake', ['--build', buildDirectory, '--parallel', config.jobs.slice(2)], env);
 
   run('sh', [join(__dirname, 'patch-rpath.sh'), buildDirectory], env, false, buildDirectory);
+  if (tests) {
+    run('cmake', ['--build', buildDirectory, '--target', 'musikcube_tests', '--parallel', config.jobs.slice(2)], env);
+    run('ctest', ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error', '--output-on-failure'], env);
+  }
 }
 
 function stageArchive(config, output) {
@@ -175,7 +179,7 @@ function configuration(compiler) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: node script/build-and-archive.js [--version=<version>] [--clean] [--skip-archive] [--compiler=<name>] [--sysroot <path>]\n' +
+    console.log('Usage: node script/build-and-archive.js [--version=<version>] [--clean] [--skip-archive] [--tests] [--compiler=<name>] [--sysroot <path>]\n' +
       'The default archive version comes from version.h.\n' +
       `Linux compiler profiles: ${compilerNames.join(', ')}. Default uses Zig on Linux and the system compiler on macOS.`);
     return;
@@ -192,10 +196,14 @@ async function main() {
   };
   const clean = takeFlag('--clean');
   const skipArchive = takeFlag('--skip-archive');
+  const tests = takeFlag('--tests');
   if (args.length) throw new Error('Unknown archive build argument: ' + args[0]);
   const version = archiveVersion(versionOverride);
 
   const config = configuration(compiler);
+  if (tests && (config.compiler === 'rpi-armv6' || config.compiler === 'rpi-armv8' || config.compiler === 'x86')) {
+    throw new Error('--tests requires a build executable on the host architecture.');
+  }
   const sysroot = sysrootOption ? resolve(sysrootOption) : undefined;
   if (sysroot && !config.acceptsSysroot) throw new Error('--sysroot is supported for native Linux builds.');
   const vendor = join(root, 'vendor-' + config.variant);
@@ -208,7 +216,7 @@ async function main() {
   mkdirSync(config.env.TMPDIR, { recursive: true });
 
   if (config.buildDirectory === source) linkVendor(vendor);
-  buildApp(config, vendor, clean);
+  buildApp(config, vendor, clean, tests);
   if (skipArchive) {
     console.log('Build complete; skipping archives.');
     return;

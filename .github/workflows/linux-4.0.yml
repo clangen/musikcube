@@ -46,7 +46,12 @@ jobs:
           cd "$GITHUB_WORKSPACE/.."
           node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --compiler "$MUSIKCUBE_CI_COMPILER"
 
-      - name: Build and package musikcube
+      - name: Build, test, and package musikcube on x64
+        if: matrix.target == 'x64'
+        run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
+
+      - name: Cross-build and package musikcube on ARM
+        if: matrix.target != 'x64'
         run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER"
 
       - name: Stamp download filenames

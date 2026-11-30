@@ -61,6 +61,15 @@ jobs:
       - name: Build the Windows terminal app
         run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 6
 
+      - name: Run musikcube unit, integration, and UI tests
+        run: |
+          cmake -S . -B build/sdk-windows -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/sdk-windows --config Release --target musikcube_tests --parallel 6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/sdk-windows -C Release --no-tests=error --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Enable WTL tests
         working-directory: build/bindings
         run: cmake -S cpp/wtl -B cpp/wtl/build -A x64 "-DMUSIKCORE_SDK=$env:GITHUB_WORKSPACE/build/sdk" "-DWTL_ROOT=$env:GITHUB_WORKSPACE/build/bindings/cpp/wtl/build-deps/wtl" -DMUSIKCUBE_WTL_TESTS=ON
