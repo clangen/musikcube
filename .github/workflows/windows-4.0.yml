@@ -81,7 +81,7 @@ jobs:
         run: node script/build-and-stage-sdk.js
 
       - name: Build the Windows terminal app
-        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
+        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd
 
       - name: Configure musikcube tests
         run: |
@@ -95,7 +95,7 @@ jobs:
           $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\Pages Input/sec" "\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"'
           $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/sdk-windows/test-build-resources.csv" -PassThru -NoNewWindow
           try {
-            cmake --build build/sdk-windows --config Release --target musikcube_tests --parallel 3 -- "-clp:PerformanceSummary" -fl "-flp:logfile=$env:GITHUB_WORKSPACE/build/sdk-windows/test-build.log;verbosity=normal;PerformanceSummary"
+            cmake --build build/sdk-windows --config Release --target musikcube_tests -- "-clp:PerformanceSummary" -fl "-flp:logfile=$env:GITHUB_WORKSPACE/build/sdk-windows/test-build.log;verbosity=normal;PerformanceSummary"
             $buildStatus = $LASTEXITCODE
           } finally {
             if (!$monitor.HasExited) { $monitor.Kill() }
