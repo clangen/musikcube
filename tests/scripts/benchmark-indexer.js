@@ -98,7 +98,7 @@ function mod(index) {
 
 run('cmake', ['-S', source, '-B', build]);
 run('cmake', ['--build', build, '--config', 'Release', '--target', 'musikcube_indexer_benchmark']);
-const executable = readFileSync(join(build, 'indexer-benchmark-Release.txt'), 'utf8').trim();
+const executable = readFileSync(join(build, 'tests', 'bin', 'indexer-benchmark-Release.txt'), 'utf8').trim();
 const artifacts = join(build, 'indexer-benchmark');
 mkdirSync(artifacts, { recursive: true });
 const fixture = mkdtempSync(join(artifacts, 'run-'));
