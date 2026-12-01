@@ -336,7 +336,9 @@ namespace musik { namespace core { namespace net {
         return false;
     }
 
-    bool RemotePlayback::AcceptOverview(WebSocketClient& client, const Json& data, std::vector<mc_playback_event>& events) {
+    bool RemotePlayback::AcceptOverview(WebSocketClient& client, const Json& data,
+        std::vector<mc_playback_event>& events, bool& queueChanged)
+    {
         mc_playback_snapshot sample = MC_PLAYBACK_SNAPSHOT_DEFAULT;
         const auto& state = data.at(wire::field::playback_state);
         if (state == wire::state::playing) {
@@ -422,9 +424,12 @@ namespace musik { namespace core { namespace net {
         if (this->queue.tracks && this->queue.revision == revision &&
             static_cast<bool>(this->queue.tracks->library) == localLibrary)
         {
-            return this->UpdateQueuePosition();
+            queueChanged = this->UpdateQueuePosition();
         }
-        return this->pageId.empty() && this->ContinueQueueRead(client);
+        else {
+            queueChanged = this->pageId.empty() && this->ContinueQueueRead(client);
+        }
+        return true;
     }
 
     bool RemotePlayback::AcceptPage(WebSocketClient& client, const Json& data) {
@@ -598,17 +603,19 @@ namespace musik { namespace core { namespace net {
             const auto& id = msg[wire::field::id];
             try {
                 const auto& data = msg.at(wire::field::options);
-                if (!data.is_object()) {
-                    return;
-                }
                 const bool overviewReply = reply && name == wire::request::get_playback_overview && id == this->overviewId;
                 if (overviewReply || (broadcast && name == wire::broadcast::playback_overview_changed)) {
                     /* a full broadcast supersedes an outstanding overview reply. */
                     this->overviewId.clear();
-                    queueChanged = this->AcceptOverview(client, data, events);
+                    if (!this->AcceptOverview(client, data, events, queueChanged)) {
+                        this->status = MC_ERROR_IO;
+                    }
                     if (std::exchange(this->refreshAfterReply, false)) {
                         this->Refresh(client);
                     }
+                }
+                else if (!data.is_object()) {
+                    return;
                 }
                 else if (reply && name == wire::request::query_play_queue_tracks) {
                     const auto waiting = this->metadataReplies.find(id.get_ref<const std::string&>());

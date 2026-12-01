@@ -65,7 +65,8 @@ namespace musik { namespace core { namespace net {
 
         RemotePlayback(const std::shared_ptr<library::RemoteLibraryService>& service,
             std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged);
-        bool AcceptOverview(WebSocketClient& client, const nlohmann::json& data, std::vector<mc_playback_event>& events);
+        bool AcceptOverview(WebSocketClient& client, const nlohmann::json& data,
+            std::vector<mc_playback_event>& events, bool& queueChanged);
         bool AcceptPage(WebSocketClient& client, const nlohmann::json& data);
         void Refresh(WebSocketClient& client);
         bool ContinueQueueRead(WebSocketClient& client);

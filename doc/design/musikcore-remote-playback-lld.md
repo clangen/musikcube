@@ -114,10 +114,10 @@ Use the established `mc_track_list_read_async()` paging path for accessible libr
 
 ### Remaining acceptance
 
-- [ ] Recover from a malformed overview while paused. The audit found that invalid input and a valid update with unchanged queue entries can produce the same outcome. Exercise a valid paused snapshot, a malformed update, and recovery on the same connection. [Correctness review](../remote-playback-review.md)
-- [ ] Pass the current TUI remote playback scenario through selection, persisted restart, queue edit and disconnect. The latest macOS run timed out waiting for the library selection menu. Typed track queries, playback mode transport, controller selection, backend parity, the remote catalog fixture and remote audio passed in the same run.
+- [x] Recover from a malformed overview while paused. The transport test withholds the corrective reply until the SDK reports the snapshot unavailable, then verifies recovery on the same connection with the same queue entries.
+- [x] Pass the TUI remote playback scenario through selection, persisted restart, queue edit and disconnect on macOS.
 - [ ] Record Linux, FreeBSD and Windows acceptance, or a scoped maintainer-approved exception. The native playback and queue tests below have recorded macOS evidence.
-- [ ] Reconcile remaining coverage from the original plan before closure: concurrent controllers, switching during connection setup, shutdown during reads, idle versus playing request counts, and the installed C and C++ consumer checks on the final SDK. The manual two-process check provides evidence for ordinary controls; automated two-process parity remains unverified.
+- [ ] Reconcile remaining coverage from the original plan before closure: concurrent controllers, switching before authentication, shutdown during reads, idle versus playing request counts, and the installed C and C++ consumer checks on the final SDK. The manual two-process check provides evidence for ordinary controls; automated two-process parity remains unverified.
 
 Android version gating is tracked in its [separate LLD](android-remote-playback-lld.md).
 
@@ -146,7 +146,7 @@ A previous macOS Release run passed all 266 tests then registered. The loopback 
 exercise the following paths:
 
 - `musikcore.integration.api.controller_selection` connects two loopback servers
-  and checks that an explicit server choice survives browser changes and a
+  and switches destinations with the first overview outstanding. It checks that an explicit server choice survives browser changes and a
   disconnect on the other connection.
 - `musikcore.integration.api.production.playback_commands` checks that moving
   between adjacent copies of the same song notifies a queue observer.
