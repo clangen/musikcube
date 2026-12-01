@@ -646,16 +646,15 @@ bool TaglibMetadataReader::ReadID3V2(TagLib::ID3v2::Tag *id3v2, MetadataWriter *
                 const TagLib::ID3v2::CommentsFrame *comment
                     = dynamic_cast<TagLib::ID3v2::CommentsFrame*> (*it);
 
-                TagLib::String temp = comment->description();
-                std::string description(temp.begin(), temp.end());
+                const auto description = comment->description();
 
-                if (description.empty()) {
+                if (description.isEmpty()) {
                     this->SetTagValue("comment", comment->toString(), track);
                 }
-                else if (description.compare("MusicMatch_Mood") == 0) {
+                else if (description == "MusicMatch_Mood") {
                     this->SetTagValue("mood", comment->toString(), track);
                 }
-                else if (description.compare("MusicMatch_Setting") == 0) {
+                else if (description == "MusicMatch_Setting") {
                     this->SetTagValue("textrating", comment->toString(), track);
                 }
             }
