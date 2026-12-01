@@ -87,7 +87,7 @@ function main(args) {
       missing.push('Missing ' + path + '. Run git submodule update --init --recursive.');
     }
   }
-  for (const program of ['ninja', 'sccache']) {
+  for (const program of ['ninja', 'ccache']) {
     const version = probe(program);
     if (version) check(program, version);
     else console.log(color(program + ': recommended, unavailable', 33));

@@ -32,7 +32,7 @@ Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake
 
 ### Build with Ninja
 
-From the same x64 Developer PowerShell, put `ninja` on `PATH`. CMake also uses `sccache` when it is available on `PATH`.
+From the same x64 Developer PowerShell, put `ninja` on `PATH`. CMake also uses `ccache` when it is available on `PATH`.
 
 ```powershell
 cmake --preset windows-x64-ninja
