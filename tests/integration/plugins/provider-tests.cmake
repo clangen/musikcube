@@ -1,7 +1,7 @@
 # exercise provider discovery through the shared public application boundary.
 add_executable(musikcore_provider_runtime_test "${CMAKE_CURRENT_LIST_DIR}/runtime.cpp" host-wakeup.cpp)
 target_include_directories(musikcore_provider_runtime_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(musikcore_provider_runtime_test PRIVATE musikcore)
+target_link_libraries(musikcore_provider_runtime_test PRIVATE musikcore Threads::Threads)
 target_compile_features(musikcore_provider_runtime_test PRIVATE cxx_std_17)
 add_dependencies(musikcube_integration_tests musikcore_provider_runtime_test musikcore_provider_valid)
 add_test(NAME musikcore.integration.plugins.runtime COMMAND ${isolated_test_command}
