@@ -41,8 +41,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Install sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
+      - name: Set up runner-local ccache
+        run: |
+          choco install ccache --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "CCACHE_DIR=$env:RUNNER_TEMP/ccache" >> $env:GITHUB_ENV
 
       - name: Check Windows build tools
         shell: pwsh
@@ -94,23 +97,22 @@ jobs:
       - name: Configure musikcube tests
         run: |
           # Whole-program optimization repeats core code generation at each test link and substantially increases build time. Release /O2 is sufficient for these tests.
-          # sccache bypasses MSVC compilations that use precompiled headers.
+          # Disabling precompiled headers makes these MSVC compilations cacheable.
           cmake --preset windows-tests-ninja
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build musikcube test binaries
         id: test-build
-        env:
-          SCCACHE_GHA_ENABLED: "true"
         run: |
           # Sample CPU, memory pressure, and disk latency during the build.
           $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\Pages Input/sec" "\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"'
           $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/tests-windows-ninja/test-build-resources.csv" -PassThru -NoNewWindow
           try {
+            ccache --zero-stats
             cmake --build --preset windows-tests-ninja --parallel 3 -- -d stats 2>&1 |
               Tee-Object -FilePath build/tests-windows-ninja/test-build.log
             $buildStatus = $LASTEXITCODE
-            sccache --show-stats | Tee-Object -FilePath build/tests-windows-ninja/test-build.log -Append
+            ccache --show-stats --verbose | Tee-Object -FilePath build/tests-windows-ninja/test-build.log -Append
           } finally {
             if (!$monitor.HasExited) { $monitor.Kill() }
           }
