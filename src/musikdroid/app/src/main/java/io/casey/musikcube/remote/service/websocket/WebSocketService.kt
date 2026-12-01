@@ -221,7 +221,7 @@ class WebSocketService constructor(private val context: Context) {
     }
 
     fun shouldUpgrade(): Boolean {
-        return environment.apiVersion > MINIMUM_SUPPORTED_API_VERSION
+        return environment.apiVersion > SUPPORTED_API_VERSION
     }
 
     private fun scheduleRemoveStaleCallbacks() {
@@ -612,7 +612,7 @@ class WebSocketService constructor(private val context: Context) {
         private const val AUTO_DISCONNECT_DELAY_MILLIS = 10000L
         private const val FLAG_AUTHENTICATION_FAILED = 0xbeef
         private const val WEBSOCKET_FLAG_POLICY_VIOLATION = 1008
-        private const val MINIMUM_SUPPORTED_API_VERSION = 20
+        private const val SUPPORTED_API_VERSION = 21
 
         private const val MESSAGE_BASE = 0xcafedead.toInt()
         private const val MESSAGE_CONNECT_THREAD_FINISHED = MESSAGE_BASE + 0
