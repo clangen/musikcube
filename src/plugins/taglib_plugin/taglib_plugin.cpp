@@ -9,6 +9,17 @@
 #include <string>
 
 namespace {
+    constexpr char splitGenresKey[] = "split_genres_on_semicolon";
+    constexpr mc_boolean_setting splitGenres {
+        .key = { splitGenresKey, sizeof(splitGenresKey) - 1 },
+        .default_value = false,
+    };
+    constexpr mc_configuration_api configuration {
+        .struct_size = sizeof(mc_configuration_api),
+        .booleans = &splitGenres,
+        .boolean_count = 1,
+    };
+
     mc_result MC_CALL canRead(void*, mc_string_view extension, uint32_t* supported) {
         try {
             const std::string text(extension.data ? extension.data : "", extension.length);
@@ -21,10 +32,18 @@ namespace {
         }
     }
 
-    mc_result MC_CALL create(void*, const mc_plugin_services*, void** instance, mc_error**) {
+    mc_result MC_CALL create(void*, const mc_plugin_services* services, void** instance, mc_error**) {
         *instance = nullptr;
         try {
-            *instance = new (std::nothrow) TaglibMetadataReader();
+            bool split = splitGenres.default_value;
+            if (services && services->settings && services->settings->read_boolean) {
+                const auto* settings = services->settings;
+                const auto status = settings->read_boolean(settings->context, splitGenres.key, split, &split);
+                if (status != MC_OK) {
+                    return status;
+                }
+            }
+            *instance = new (std::nothrow) TaglibMetadataReader(split);
             return *instance ? MC_OK : MC_ERROR_INTERNAL;
         }
         catch (...) {
@@ -64,7 +83,8 @@ namespace {
             .can_read = canRead,
             .create = create,
         };
-        return musik::core::plugin::RegisterTagReader(*host, factory);
+        const auto result = musik::core::plugin::RegisterTagReader(*host, factory);
+        return result == MC_OK ? musik::core::plugin::RegisterConfiguration(*host, configuration) : result;
     }
 
     void MC_CALL shutdown(void*) {}

@@ -34,6 +34,7 @@ namespace {
             "CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT)",
             "CREATE TABLE artists(id INTEGER PRIMARY KEY, name TEXT)",
             "CREATE TABLE genres(id INTEGER PRIMARY KEY, name TEXT, sort_order INTEGER)",
+            "CREATE TABLE track_genres(track_id INTEGER, genre_id INTEGER)",
             "ALTER TABLE tracks ADD COLUMN rating INTEGER DEFAULT 0",
             "CREATE TABLE meta_keys(id INTEGER PRIMARY KEY, name TEXT)",
             "CREATE TABLE meta_values(id INTEGER PRIMARY KEY, meta_key_id INTEGER, content TEXT)",
@@ -89,6 +90,18 @@ namespace {
         query::CategoryListQuery categories(query::CategoryListQuery::MatchType::Substring, "genre", selections);
         const auto decodedCategories = query::CategoryListQuery::DeserializeQuery(categories.SerializeQuery());
         if (!decodedCategories->Run(db) || decodedCategories->GetResult()->size() != 3) {
+            return false;
+        }
+        /* a genre stored only in the junction must appear in the browser and return its track. */
+        if (db.Execute("INSERT INTO genres VALUES(6,'Drone',6)") != db::Okay ||
+            db.Execute("INSERT INTO track_genres VALUES(42,6)") != db::Okay) {
+            return false;
+        }
+        query::CategoryListQuery genres(query::CategoryListQuery::MatchType::Substring, "genre", selections);
+        query::CategoryTrackListQuery byGenre({ { "genre", 6 } }, "", query::TrackSortType::Album);
+        if (!genres.Run(db) || genres.GetResult()->size() != 4 || genres.GetResult()->back().id != 6 ||
+            !byGenre.Run(db) || byGenre.GetResult().ids != std::vector<int64_t> { 42 } ||
+            db.Execute("DELETE FROM track_genres WHERE genre_id=6") != db::Okay) {
             return false;
         }
         if (db.Execute("INSERT INTO genres VALUES(4,'   ',2)") != db::Okay ||

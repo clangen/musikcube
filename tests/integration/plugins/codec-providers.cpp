@@ -1,3 +1,4 @@
+#include <set>
 #include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 #include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
@@ -19,12 +20,16 @@ using musik::core::ffi::PluginRegistry;
 namespace {
     struct CapturedTags {
         std::map<std::string, std::string> values;
+        std::set<std::string> genres;
         std::vector<uint8_t> artwork;
         mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
     };
 
     /* capture the fields that the real reader writes for a tagged WAV file. */
     mc_result MC_CALL captureTag(void* context, mc_string_view key, mc_string_view value) {
+        if (std::string_view(key.data, key.length) == "genre") {
+            static_cast<CapturedTags*>(context)->genres.emplace(value.data, value.length);
+        }
         auto& tags = static_cast<CapturedTags*>(context)->values;
         tags[std::string(key.data, key.length)] = std::string(value.data, value.length);
         return MC_OK;
@@ -138,6 +143,7 @@ namespace {
         gain.push_back('\0');
         gain += "+1.0 dB";
         frame("TXXX", gain);
+        frame("TCON", std::string(1, '\0') + "Drone;  Ambient;;");
         std::string picture(1, '\0');
         picture.append("image/png", 9);
         picture.push_back('\0');
@@ -442,6 +448,13 @@ int main(int argc, char** argv) {
               }) == MC_OK,
         "start registry");
     if (taglib) {
+        const auto settings = registry.Find<mc_configuration_api>(plugin);
+        check(settings.Invoke([](const auto& schema) {
+            check(schema.boolean_count == 1 && !schema.booleans[0].default_value &&
+                std::string_view(schema.booleans[0].key.data, schema.booleans[0].key.length) == "split_genres_on_semicolon",
+                "publish the genre splitting option");
+            return MC_OK;
+        }) == MC_OK, "tag reader settings");
         /* exercise the shipped plugin with actual tags, not a fake reader. */
         writeWave(file);
         addWaveTags(file);
@@ -463,7 +476,7 @@ int main(int argc, char** argv) {
             return MC_OK;
         };
         const auto factory = registry.Find<mc_tag_reader_factory>(plugin);
-        check(factory.Invoke([&](const auto& api) {
+        const auto readTags = [&](const auto& api) {
             uint32_t supported = 0;
             check(api.can_read(api.context, { "wav", 3 }, &supported) == MC_OK && supported, "accept WAV tags");
             void* instance = nullptr;
@@ -471,7 +484,17 @@ int main(int argc, char** argv) {
             const auto status = api.instance_api->read(instance, { path.data(), path.size() }, &writer, nullptr);
             api.instance_api->destroy(instance);
             return status;
-        }) == MC_OK, "read WAV tags");
+        };
+        check(factory.Invoke(readTags) == MC_OK, "read WAV tags");
+        check(tags.genres == std::set<std::string> { "Drone;  Ambient;;" }, "preserve original genre by default");
+        prefs.read_boolean = [](void*, mc_string_view key, bool fallback, bool* value) -> mc_result {
+            check(std::string_view(key.data, key.length) == "split_genres_on_semicolon" && !fallback, "genre setting");
+            *value = true;
+            return MC_OK;
+        };
+        tags = {};
+        check(factory.Invoke(readTags) == MC_OK && tags.genres == std::set<std::string> { "Drone", "Ambient" },
+            "index each nonempty genre");
         check(tags.values["title"] == "Test title" && tags.values["artist"] == "Artist", "preserve title and artist");
         check(std::string(tags.artwork.begin(), tags.artwork.end()) == std::string(40, 'a'), "preserve cover art");
         check(tags.gain.track_gain.present && tags.gain.track_gain.value == 1.0f &&

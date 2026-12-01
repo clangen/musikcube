@@ -123,8 +123,9 @@ namespace musik { namespace core { namespace library { namespace query { namespa
             if (!result.empty()) {
                 result += " AND ";
             }
-            result += "tracks." + PREDICATE_TO_COLUMN_MAP.at(field) +
-                " IN (SELECT value FROM json_each(?))";
+            result += field == "genre"
+                ? GenreSelection("tracks", "?")
+                : "tracks." + PREDICATE_TO_COLUMN_MAP.at(field) + " IN (SELECT value FROM json_each(?))";
             args.push_back(StringArgument(SelectionArray(keys)));
         }
         return result.empty() ? result : prefix + result;
