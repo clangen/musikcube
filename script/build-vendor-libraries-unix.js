@@ -19,6 +19,7 @@ const {
   writeFileSync,
 } = require('fs');
 const { basename, dirname, isAbsolute, join, relative, resolve } = require('path');
+const { checkUnixVendor } = require('./doctor');
 const {
   ask, buildConfiguration, compilerNames, glibcVersion, resolveZigSysroot,
   stageRpiCompiler, stageZigCompiler, takeOption,
@@ -346,35 +347,6 @@ function configureProjectm(config) {
   };
 }
 
-function doctor() {
-  const works = (program) =>
-    spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0;
-  const pkgConfig = ['pkg-config', 'pkgconf'].find(works);
-  const missing = [];
-
-  if (!pkgConfig) {
-    missing.push('FFmpeg needs pkg-config or pkgconf on PATH to find the vendored codecs.');
-  }
-  if (!works('cmake')) {
-    missing.push('The vendor build needs cmake on PATH to build CMake-based dependencies.');
-  }
-  if (!mac && !works('patchelf')) {
-    missing.push('Linux standalone packaging needs patchelf on PATH to set ELF runtime library paths.');
-  }
-  if (!mac && !works('cc')) {
-    missing.push('The Wayland scanner needs a host cc on PATH.');
-  } else if (!mac && spawnSync('cc', [
-    '-fsyntax-only', '-include', 'expat.h', '-x', 'c', '/dev/null',
-  ], { stdio: 'ignore' }).status !== 0) {
-    missing.push('The Wayland scanner needs host Expat development files (libexpat1-dev on Debian/Ubuntu).');
-  }
-  if (missing.length) {
-    throw new Error(['Vendor build prerequisite check failed.', ...missing].join('\n'));
-  }
-
-  return pkgConfig;
-}
-
 async function main() {
   const args = process.argv.slice(2).filter((arg) => arg !== '--verbose');
 
@@ -398,7 +370,8 @@ async function main() {
   const compiler = selectedCompiler ?? await ask(`Compiler (${compilerNames.join(', ')}) [default]: `, 'default');
   if (sysroot && compiler !== 'zig') throw new Error('--sysroot requires --compiler zig.');
   if (sysroot) sysroot = resolveZigSysroot(sysroot);
-  const pkgConfig = doctor();
+  const { pkgConfig, missing } = checkUnixVendor();
+  if (missing.length) throw new Error(['Vendor build prerequisite check failed.', ...missing].join('\n'));
 
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(buildDirectory, '.vendor-build-'));
