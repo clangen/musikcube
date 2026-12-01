@@ -9,10 +9,12 @@ const { join } = require('node:path');
 const { Screen } = require('./screen');
 const { windowsProcessStats } = require('./benchmark');
 
-/* macOS script accepts ordinary pipes but rejects Node's socket-backed stdin.
+const usesBsdScript = ['darwin', 'freebsd'].includes(process.platform);
+
+/* BSD script accepts ordinary pipes but rejects Node's socket-backed stdin.
    Bash process substitution gives it a real pipe through cat. Stop that feeder
    when script exits so Node can observe closure while its input is still open. */
-const MACOS_LAUNCHER = [
+const BSD_LAUNCHER = [
   'exec 3<&0', /* Keep Node's original stdin open as descriptor 3. */
   'exec 4< <(exec cat <&3)', /* Start cat reading descriptor 3; open its real pipe output as descriptor 4. */
   'feeder=$!', /* Save the background cat process ID so cleanup can stop it. */
@@ -32,23 +34,20 @@ class Terminal {
     this.transcript = Buffer.alloc(0);
     this.pidFile = join(runtime, '.tui-pid');
     this.ttyFile = join(runtime, '.tui-tty');
-    this.isProcessGroup = process.platform === 'darwin';
     this.isConpty = process.platform === 'win32';
 
     /* Keep stdin open for keystrokes and return the PTY child's exit status. */
     const command = `stty rows ${rows} cols ${columns} && tty > .tui-tty && echo $$ > .tui-pid && exec ./musikcube`;
     if (this.isConpty && !windowsHost) throw new Error('A Windows ConPTY launcher is required.');
     const args = this.isConpty ? [join(runtime, 'musikcube-cmd.exe'), String(columns), String(rows)]
-      : process.platform === 'darwin'
-      ? ['-c', MACOS_LAUNCHER, 'musikcube-tui', command]
-      : process.platform === 'freebsd'
-      ? ['-q', '/dev/null', '/bin/sh', '-c', command]
+      : usesBsdScript
+      ? ['-c', BSD_LAUNCHER, 'musikcube-tui', command]
       : ['--quiet', '--flush', '--return', '--command', command, '/dev/null'];
-    const host = this.isConpty ? windowsHost : process.platform === 'darwin' ? '/bin/bash' : 'script';
+    const host = this.isConpty ? windowsHost : usesBsdScript ? 'bash' : 'script';
     this.child = spawn(host, args, {
       cwd: runtime,
       env: { ...env, SHELL: '/bin/sh' },
-      detached: this.isProcessGroup,
+      detached: usesBsdScript,
       windowsHide: this.isConpty,
     });
 
@@ -115,7 +114,7 @@ class Terminal {
       return;
     }
     const tty = fs.readFileSync(this.ttyFile, 'utf8').trim();
-    const deviceFlag = ['darwin', 'freebsd'].includes(process.platform) ? '-f' : '-F';
+    const deviceFlag = usesBsdScript ? '-f' : '-F';
     await new Promise((resolve, reject) => {
       execFile('stty', [deviceFlag, tty, 'rows', String(rows), 'cols', String(columns)], error => {
         if (error) {
@@ -210,7 +209,7 @@ class Terminal {
       /* A failed scenario must stop the shell, feeder, and script together;
          leaving a feeder alive would keep Node's captured streams open. */
       try {
-        if (this.isProcessGroup) process.kill(-this.child.pid, 'SIGTERM');
+        if (usesBsdScript) process.kill(-this.child.pid, 'SIGTERM');
         else this.child.kill();
       } catch (error) {
         if (error.code !== 'ESRCH') throw error;
