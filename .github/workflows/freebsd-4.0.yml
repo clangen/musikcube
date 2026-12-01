@@ -1,0 +1,41 @@
+name: FreeBSD 4.0 build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  freebsd:
+    name: FreeBSD 14.5 x64
+    if: github.ref == 'refs/heads/clangen/4.0.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out musikcube
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build and test inside FreeBSD
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: '14.5'
+          cpu: 4
+          mem: 8192
+          copyback: false
+          prepare: |
+            pkg install -y bash cmake ninja pkgconf node24 ncurses curl libev \
+              libogg libvorbis libmicrohttpd ffmpeg lame alsa-lib sndio taglib libopenmpt libgme
+          run: |
+            set -eu
+            freebsd-version
+            cmake -S . -B build/freebsd -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_TESTING=ON -DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build/freebsd/bin"
+            cmake --build build/freebsd --parallel 4
+            cmake --build build/freebsd --target musikcube_tests --parallel 4
+            ctest --test-dir build/freebsd --no-tests=error --output-on-failure
