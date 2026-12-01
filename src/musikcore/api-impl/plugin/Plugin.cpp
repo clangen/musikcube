@@ -12,7 +12,6 @@
 
 #include <climits>
 #include <cstring>
-#include <exception>
 #include <unordered_set>
 #ifdef _WIN32
 #include <windows.h>
@@ -244,16 +243,6 @@ namespace musik { namespace core { namespace ffi {
             PluginCallState::Scope scope(calls);
             try {
                 return work();
-            }
-            catch (const std::exception& exception) {
-                mc_error_destroy(error);
-                try {
-                    const std::string message = std::string(operation) + ": " + exception.what();
-                    return fail(MC_ERROR_PLUGIN, message.c_str(), error);
-                }
-                catch (...) {
-                    return fail(MC_ERROR_PLUGIN, operation, error);
-                }
             }
             catch (...) {
                 mc_error_destroy(error);

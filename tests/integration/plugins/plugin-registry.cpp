@@ -251,9 +251,11 @@ static int checkException(const std::string& stage, const char* path) {
     require(result == MC_ERROR_PLUGIN, "plugin exception becomes plugin error");
     const auto message = mc_error_get_message(error);
     const std::string text(message.data ? message.data : "", message.length);
-    require(text.find(stage == "entry" ? "entry" : "initialization") != std::string::npos &&
-            text.find("threw an exception") != std::string::npos && text.find("fixture") != std::string::npos,
-        "error identifies the failing plugin operation and exception detail");
+    const std::string operation = stage == "entry" ? "entry" : "initialization";
+    if (text != "Plugin " + operation + " threw an exception") {
+        std::fprintf(stderr, "Unexpected diagnostic for plugin %s: '%s'\n", operation.c_str(), text.c_str());
+        require(false, "exception diagnostic identifies the failing operation");
+    }
     mc_error_destroy(&error);
     require(plugin->Stop() == MC_OK && !mapped(path), "failed plugin cleans up safely");
     return 0;
