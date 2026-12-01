@@ -16,3 +16,6 @@ jobs:
   macos:
     uses: ./.github/workflows/macos-4.0.yml
     secrets: inherit
+
+  freebsd:
+    uses: ./.github/workflows/freebsd-4.0.yml
