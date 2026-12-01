@@ -92,6 +92,7 @@ namespace musik { namespace cube {
 
             void OnCheckboxChanged(cursespp::Checkbox* checkbox, bool checked);
 
+            void OnRemoteConnectionActivated(cursespp::TextLabel* label);
             void OnLibraryTypeDropdownActivated(cursespp::TextLabel* label);
             void OnOutputDriverDropdownActivated(cursespp::TextLabel* label);
             void OnOutputDeviceDropdownActivated(cursespp::TextLabel* label);
@@ -108,12 +109,12 @@ namespace musik { namespace cube {
 
             cursespp::App& app;
             musik::core::api::Context& musikcore;
-            musik::core::api::Playback playback;
 
             musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
 
             using Text = std::shared_ptr<cursespp::TextLabel>;
             Text libraryTypeDropdown;
+            Text remoteConnectionDropdown;
             Text localeDropdown;
             Text outputDriverDropdown;
             Text outputDeviceDropdown;
@@ -137,7 +138,6 @@ namespace musik { namespace cube {
             Check saveSessionCheckbox;
 
             std::shared_ptr<LocalLibrarySettingsLayout> localLibraryLayout;
-            std::shared_ptr<RemoteLibrarySettingsLayout> remoteLibraryLayout;
 
             UpdateCheck updateCheck;
             bool serverAvailable = false;

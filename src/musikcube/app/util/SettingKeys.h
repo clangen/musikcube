@@ -49,6 +49,7 @@ namespace musik { namespace cube { namespace prefs {
         extern const std::string AutoUpdateCheck;
         extern const std::string LastAcknowledgedUpdateVersion;
         extern const std::string LastLibraryView;
+        extern const std::string ControlPlaybackOnServer;
         extern const std::string LastBrowseCategoryType;
         extern const std::string LastBrowseCategoryId;
         extern const std::string LastBrowseDirectoryRoot;

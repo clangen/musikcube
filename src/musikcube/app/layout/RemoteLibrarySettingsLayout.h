@@ -34,7 +34,7 @@
 
 #pragma once
 
-#include <cursespp/LayoutBase.h>
+#include <cursespp/OverlayBase.h>
 #include <cursespp/TextLabel.h>
 #include <cursespp/TextInput.h>
 #include <cursespp/Checkbox.h>
@@ -42,23 +42,25 @@
 #include <musikcore/settings.hpp>
 
 namespace musik { namespace cube {
-    class RemoteLibrarySettingsLayout: public cursespp::LayoutBase, public sigslot::has_slots<>  {
+    class RemoteLibrarySettingsLayout: public cursespp::OverlayBase, public sigslot::has_slots<>  {
         public:
             DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(RemoteLibrarySettingsLayout)
 
             explicit RemoteLibrarySettingsLayout(musik::core::api::Context& musikcore);
-            virtual ~RemoteLibrarySettingsLayout();
+            void Layout() override;
+            bool KeyPress(const std::string& key) override;
 
             void LoadSettings();
             void SaveSettings();
 
-            /* IWindow */
-            void OnLayout() override;
 
         private:
+            void OnPlaybackModeActivated(cursespp::TextLabel* label);
+            void UpdatePlaybackModeLabel();
             void InitializeWindows();
             void SyncSettingsAndLayout();
 
+            void OnLocalConnectionChanged(cursespp::Checkbox*, bool local);
             void OnTlsCheckboxChanged(cursespp::Checkbox* cb, bool checked);
             void OnActivateTranscoderFormat(cursespp::TextLabel* tl);
             void OnActivateTranscoderBitrate(cursespp::TextLabel* tl);
@@ -68,7 +70,7 @@ namespace musik { namespace cube {
             musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
             std::shared_ptr<cursespp::TextLabel> httpPortLabel, wssPortLabel, hostLabel, pwLabel;
             std::shared_ptr<cursespp::TextInput> httpPortInput, wssPortInput, hostInput, pwInput;
-            std::shared_ptr<cursespp::Checkbox> wssTlsCheckbox, httpTlsCheckbox, untrustedHttpCheckbox, transcoderCheckbox;
-            std::shared_ptr<cursespp::TextLabel> transcoderFormatDropdown, transcoderBitrateDropdown;
+            std::shared_ptr<cursespp::Checkbox> localCheckbox, tlsCheckbox, untrustedHttpCheckbox, transcoderCheckbox;
+            std::shared_ptr<cursespp::TextLabel> transcoderFormatDropdown, transcoderBitrateDropdown, playbackModeDropdown;
     };
 } }

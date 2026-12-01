@@ -55,6 +55,7 @@
 #include <musikcore/message.hpp>
 #include <app/util/Locale.h>
 #include <musikcore/indexer.hpp>
+#include <musikcore/log.hpp>
 
 #ifdef WIN32
 #include <cursespp/Win32Util.h>
@@ -75,7 +76,7 @@ namespace keys = musik::cube::prefs::keys;
 
 #ifdef WIN32
 static const std::string& instanceId() {
-    /* isolated data directories can run independently without sharing a catalog or settings. */
+    /* isolated data directories can run independently without sharing a library or settings. */
     static const auto id = [] {
         const std::filesystem::path path(u8to16(api::ReadPath(MC_PATH_DATA)));
         std::error_code error;
@@ -147,6 +148,11 @@ int main(int argc, char* argv[]) {
             queue.Broadcast(runtime::Message::Create(nullptr, cube::message::DispatchCoreRequests));
         };
         api::Context musikcore(apiOptions);
+        if (prefs.GetBool(keys::ControlPlaybackOnServer, false) &&
+            musikcore.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK)
+        {
+            api::WriteLog(MC_LOG_WARNING, "musikcube", "could not restore server playback. check the remote library settings.");
+        }
         Window::SetNavigationKeys(Hotkeys::NavigationKeys());
 
 #ifdef WIN32

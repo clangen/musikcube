@@ -81,13 +81,17 @@ void Checkbox::SetChecked(bool checked) {
     if (checked != this->checked) {
         this->checked = checked;
         TextLabel::SetText(decorate(this->originalText, checked));
-        this->CheckChanged(this, checked);
     }
+}
+
+void Checkbox::Toggle() {
+    this->SetChecked(!this->checked);
+    this->CheckChanged(this, this->checked);
 }
 
 bool Checkbox::KeyPress(const std::string& key) {
     if (key == " " || key == "KEY_ENTER") {
-        this->SetChecked(!this->checked);
+        this->Toggle();
         return true;
     }
     return false;
@@ -96,7 +100,7 @@ bool Checkbox::KeyPress(const std::string& key) {
 bool Checkbox::ProcessMouseEvent(const IMouseHandler::Event& event) {
     if (event.Button1Clicked()) {
         this->FocusInParent();
-        this->SetChecked(!this->checked);
+        this->Toggle();
         return true;
     }
     return TextLabel::ProcessMouseEvent(event);
