@@ -41,6 +41,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
       - name: Check Windows build tools
         shell: pwsh
         run: |
@@ -83,21 +86,31 @@ jobs:
       - name: Build the Windows terminal app
         run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
 
+      - name: Set up the x64 MSVC environment for Ninja
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Configure musikcube tests
         run: |
-          cmake --preset windows-x64 -S . -B build/tests-windows -DBUILD_TESTING=ON "-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=$env:GITHUB_WORKSPACE/build/tests-windows/runtime"
+          # Whole-program optimization repeats core code generation at each test link and substantially increases build time. Release /O2 is sufficient for these tests.
+          # sccache bypasses MSVC compilations that use precompiled headers.
+          cmake --preset windows-tests-ninja
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build musikcube test binaries
         id: test-build
+        env:
+          SCCACHE_GHA_ENABLED: "true"
         run: |
-          # sample CPU, memory pressure, and disk latency while MSBuild runs.
+          # Sample CPU, memory pressure, and disk latency during the build.
           $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\Pages Input/sec" "\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"'
-          $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/tests-windows/test-build-resources.csv" -PassThru -NoNewWindow
+          $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/tests-windows-ninja/test-build-resources.csv" -PassThru -NoNewWindow
           try {
-            # Whole-program optimization repeats core code generation at each test link and substantially increases build time. Release /O2 is sufficient for these tests.
-            cmake --build build/tests-windows --config Release --target musikcube_tests --parallel 3 -- "/p:WholeProgramOptimization=false" "-clp:PerformanceSummary" -fl "-flp:logfile=$env:GITHUB_WORKSPACE/build/tests-windows/test-build.log;verbosity=normal;PerformanceSummary"
+            cmake --build --preset windows-tests-ninja --parallel 3 -- -d stats 2>&1 |
+              Tee-Object -FilePath build/tests-windows-ninja/test-build.log
             $buildStatus = $LASTEXITCODE
+            sccache --show-stats | Tee-Object -FilePath build/tests-windows-ninja/test-build.log -Append
           } finally {
             if (!$monitor.HasExited) { $monitor.Kill() }
           }
@@ -105,7 +118,7 @@ jobs:
 
       - name: Run musikcube tests with CTest
         run: |
-          ctest --test-dir build/tests-windows -C Release --no-tests=error --output-on-failure --output-junit "$env:GITHUB_WORKSPACE/build/tests-windows/test-results.xml"
+          ctest --preset windows-tests-ninja --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/tests-windows-ninja/test-results.xml"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Save Windows test diagnostics
@@ -114,10 +127,10 @@ jobs:
         with:
           name: windows-test-diagnostics
           path: |
-            build/tests-windows/test-build.log
-            build/tests-windows/test-build-resources.csv
-            build/tests-windows/test-results.xml
-            build/tests-windows/Testing/Temporary/LastTest.log
+            build/tests-windows-ninja/test-build.log
+            build/tests-windows-ninja/test-build-resources.csv
+            build/tests-windows-ninja/test-results.xml
+            build/tests-windows-ninja/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 7
 

@@ -31,6 +31,12 @@ include(CTest)
 option(GENERATE_LINUX_PACKAGES "Generate CPack configuration for Debian and RPM packages" OFF)
 option(MUSIKCORE_ABI_ONLY "Build the standalone experimental C API and its contract tests" OFF)
 
+find_program(MUSIKCUBE_SCCACHE sccache)
+if (MUSIKCUBE_SCCACHE)
+  set(CMAKE_C_COMPILER_LAUNCHER "${MUSIKCUBE_SCCACHE}")
+  set(CMAKE_CXX_COMPILER_LAUNCHER "${MUSIKCUBE_SCCACHE}")
+endif()
+
 if(MUSIKCORE_ABI_ONLY)
   add_subdirectory(tests/support/abi0)
 else()

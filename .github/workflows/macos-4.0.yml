@@ -45,7 +45,7 @@ jobs:
           node-version: '24'
 
       - name: Install macOS build dependencies
-        run: brew install cmake pkgconf wget
+        run: brew install cmake pkgconf sccache wget
 
       - name: Compute vendor cache key
         id: vendor-key

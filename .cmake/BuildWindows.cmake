@@ -2,7 +2,7 @@
 # configuration-specific directory. component directories create the targets.
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
-  message(FATAL_ERROR "Use cmake --preset windows-x64 to generate into a separate build directory.")
+  message(FATAL_ERROR "Use cmake --preset windows-x64-msvc to generate into a separate build directory.")
 endif()
 
 # the vendor binaries are built for the x64 MSVC toolchain.
@@ -22,11 +22,13 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/$<CONF
 set(MUSIKCUBE_PLUGIN_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/plugins")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<CONFIG>")
 
-# check toolchain support before enabling whole-program optimization for release builds.
-cmake_policy(SET CMP0069 NEW)
-include(CheckIPOSupported)
-check_ipo_supported(LANGUAGES C CXX)
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+# Release packaging uses whole-program optimization by default.
+if(NOT DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+  cmake_policy(SET CMP0069 NEW)
+  include(CheckIPOSupported)
+  check_ipo_supported(LANGUAGES C CXX)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
 
 set(windows_vendor "${PROJECT_SOURCE_DIR}/vendor")
 set(windows_vendor_lib "${windows_vendor}/win64/lib")

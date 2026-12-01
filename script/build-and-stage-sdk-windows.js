@@ -19,7 +19,7 @@ if (process.env.MUSIKCORE_SDK_CLEAN === '1') {
   }
   rmSync(join(build, 'runtime'), { recursive: true, force: true });
 }
-run(['--preset', 'windows-x64', '-S', root, '-B', build, '-DBUILD_TESTING=OFF',
+run(['--preset', 'windows-x64-msvc', '-S', root, '-B', build, '-DBUILD_TESTING=OFF',
   `-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=${join(build, 'runtime')}`]);
 run(['--build', build, '--config', 'Release', '--target', 'musikcore', 'musikcube_runtime', '--parallel', '6']);
 for (const component of ['musikcoreSDK', 'musikcorePlugins']) {

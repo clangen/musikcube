@@ -2,7 +2,7 @@
   "version": 3,
   "configurePresets": [
     {
-      "name": "windows-x64",
+      "name": "windows-x64-msvc",
       "displayName": "Windows x64 (Visual Studio 2026)",
       "generator": "Visual Studio 18 2026",
       "architecture": "x64",
@@ -16,18 +16,64 @@
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
       }
+    },
+    {
+      "name": "windows-x64-ninja",
+      "displayName": "Windows x64 Release (Ninja)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/windows-x64-ninja",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF",
+        "MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/build/windows-x64-ninja/runtime"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-tests-ninja",
+      "inherits": "windows-x64-ninja",
+      "displayName": "Windows x64 Release tests (Ninja)",
+      "binaryDir": "${sourceDir}/build/tests-windows-ninja",
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE": "OFF",
+        "ENABLE_PCH": "OFF",
+        "MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/build/tests-windows-ninja/runtime"
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "windows-release",
-      "configurePreset": "windows-x64",
+      "configurePreset": "windows-x64-msvc",
       "configuration": "Release"
     },
     {
       "name": "windows-debug",
-      "configurePreset": "windows-x64",
+      "configurePreset": "windows-x64-msvc",
       "configuration": "Debug"
+    },
+    {
+      "name": "windows-x64-ninja",
+      "configurePreset": "windows-x64-ninja"
+    },
+    {
+      "name": "windows-tests-ninja",
+      "configurePreset": "windows-tests-ninja",
+      "targets": ["musikcube_tests"]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-tests-ninja",
+      "configurePreset": "windows-tests-ninja",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
