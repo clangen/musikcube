@@ -18,7 +18,7 @@ Pass `--clean-work` to remove `vendor/.build/` after the script publishes the he
 
 ### Generate the Visual Studio solution with CMake
 
-Use CMake 4.2 or later from an x64 Developer PowerShell for Visual Studio 2026. The `windows-x64` preset generates a Visual Studio 2026 solution with the v145 toolset.
+Use CMake 4.2 or later from an x64 Developer PowerShell for Visual Studio 2026. The `windows-x64-msvc` preset generates a Visual Studio 2026 solution with the v145 toolset.
 
 If you previously configured with Visual Studio 2022, move `build/windows-x64` aside before generating the solution so CMake creates a fresh cache.
 
@@ -29,6 +29,23 @@ cmake --build --preset windows-debug
 ```
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin64\Release` and `bin64\Debug`.
+
+### Build with Ninja
+
+From the same x64 Developer PowerShell, put `ninja` on `PATH`. CMake also uses `sccache` when it is available on `PATH`.
+
+```powershell
+cmake --preset windows-x64-ninja
+cmake --build --preset windows-x64-ninja
+```
+
+The Windows CI test preset uses a separate Release build directory and disables whole-program optimization and precompiled headers.
+
+```powershell
+cmake --preset windows-tests-ninja
+cmake --build --preset windows-tests-ninja
+ctest --preset windows-tests-ninja
+```
 
 Windows and Unix use the same component CMake files. Add shared plugin sources and dependencies under `src/plugins/<plugin>/`. Windows dependency setup lives in `.cmake/BuildWindows.cmake` and runtime staging and SDK installation in `.cmake/WindowsRuntime.cmake`.
 

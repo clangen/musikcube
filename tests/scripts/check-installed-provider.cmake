@@ -39,7 +39,10 @@ endif()
 set(external "${root}/external provider")
 set(generator)
 if(WIN32)
-  set(generator -G "${TEST_GENERATOR}" -A "${TEST_PLATFORM}")
+  set(generator -G "${TEST_GENERATOR}")
+  if(TEST_PLATFORM)
+    list(APPEND generator -A "${TEST_PLATFORM}")
+  endif()
 endif()
 run("${CMAKE_COMMAND}" -S "${SOURCE}/tests/support/plugins" -B "${external}"
   ${generator} "-DCMAKE_PREFIX_PATH=${relocated}" "-DCMAKE_BUILD_TYPE=${TEST_CONFIG}"

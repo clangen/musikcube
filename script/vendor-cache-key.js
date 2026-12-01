@@ -47,7 +47,6 @@ function linuxProfile(source, compiler) {
     '.github/workflows/linux-4.0.yml',
     '.cmake/RaspberryPiToolchain.cmake',
     '.cmake/ZigLinuxToolchain.cmake',
-    'script/prepare-ubuntu-ci.js',
   );
   profile.outputPaths.push('sysroot/lib');
   return profile;

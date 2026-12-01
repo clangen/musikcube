@@ -63,7 +63,7 @@ function main() {
 
   /* Keep Debug/Release selection and runtime placement consistent across
      configure, build, and CTest; ABI-only mode avoids production dependencies. */
-  const preset = process.platform === 'win32' ? ['--preset', 'windows-x64'] : [];
+  const preset = process.platform === 'win32' ? ['--preset', 'windows-x64-msvc'] : [];
   const configure = [...preset, '-S', source, '-B', build, '-DBUILD_TESTING=ON',
     `-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=${resolve(build, 'bin')}`,
     `-DCMAKE_BUILD_TYPE=${values.config}`, `-DMUSIKCORE_ABI_ONLY=${values['abi-only'] ? 'ON' : 'OFF'}`];
