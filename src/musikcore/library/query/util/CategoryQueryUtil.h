@@ -130,7 +130,7 @@ namespace musik { namespace core { namespace library { namespace query {
             "SELECT DISTINCT {{table}}.id, {{table}}.name "
             "FROM {{table}}, tracks "
             "{{extended_predicates}} "
-            "WHERE {{table}}.id=tracks.{{fk_id}} AND tracks.visible=1 "
+            "WHERE {{category_match}} AND tracks.visible=1 "
             "{{regular_predicates}} "
             "{{regular_filter}} "
             "{{track_filter}} "
@@ -283,6 +283,16 @@ namespace musik { namespace core { namespace library { namespace query {
             const PredicateList& input,
             PredicateList& regular,
             PredicateList& extended);
+
+        /* include the display genre for older catalogs and the individual indexed genres. */
+        inline std::string GenreIdsForTrack(const std::string& alias) {
+            return "SELECT " + alias + ".visual_genre_id UNION ALL SELECT genre_id FROM track_genres WHERE track_id=" +
+                alias + ".id";
+        }
+
+        inline std::string GenreSelection(const std::string& alias, const std::string& parameter) {
+            return "EXISTS (SELECT 1 FROM json_each(" + parameter + ") WHERE value IN (" + GenreIdsForTrack(alias) + "))";
+        }
 
         extern std::string JoinRegular(
             const PredicateList& pred,

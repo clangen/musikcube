@@ -52,6 +52,9 @@ namespace musik { namespace core { namespace library { namespace query {
 
         std::string selectionPredicate(const std::string& fieldName, const char* alias, size_t index, size_t first) {
             const auto values = "?" + std::to_string(first + index * 2 + 1);
+            if (fieldName == "genre") {
+                return " AND " + category::GenreSelection(alias, values);
+            }
             const auto column = category::PREDICATE_TO_COLUMN_MAP.find(fieldName);
             if (column != category::PREDICATE_TO_COLUMN_MAP.end()) {
                 return " AND " + std::string(alias) + "." + column->second +

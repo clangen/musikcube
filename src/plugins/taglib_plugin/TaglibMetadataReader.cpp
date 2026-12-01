@@ -190,7 +190,7 @@ static inline void processAlbumArt(TagLib::List<TagLib::FLAC::Picture*> pictures
     }
 }
 
-TaglibMetadataReader::TaglibMetadataReader() {
+TaglibMetadataReader::TaglibMetadataReader(bool splitGenres) : splitGenres(splitGenres) {
 }
 
 TaglibMetadataReader::~TaglibMetadataReader() {
@@ -388,13 +388,31 @@ void TaglibMetadataReader::ReadFromMap(const T& map, MetadataWriter *target) {
     ExtractValueForKey(map, "RATING", "rating", target);
 }
 
+void TaglibMetadataReader::WriteSplitGenres(
+    const TagLib::PropertyMap& properties, const TagLib::String& fallback, MetadataWriter* target)
+{
+    /* keep native multi-value fields separate before interpreting literal semicolons. */
+    const auto genres = properties.contains("GENRE") ? properties["GENRE"] : TagLib::StringList(fallback);
+    for (const auto& genre : genres) {
+        for (const auto& part : genre.split(";")) {
+            this->SetTagValue("genre", part.stripWhiteSpace(), target);
+        }
+    }
+}
+
 template<typename T>
 void TaglibMetadataReader::ReadBasicData(const T* tag, const char* uri, MetadataWriter *target) {
     if (tag) {
         this->SetTagValue("title", tag->title(), target);
         this->SetTagValue("album", tag->album(), target);
         this->SetTagValue("artist", tag->artist(), target);
-        this->SetTagValue("genre", tag->genre(), target);
+        const auto properties = tag->properties();
+        if (this->splitGenres) {
+            this->WriteSplitGenres(properties, tag->genre(), target);
+        }
+        else {
+            this->SetTagValue("genre", tag->genre(), target);
+        }
         this->SetTagValue("comment", tag->comment(), target);
 
         if (tag->track()) {
@@ -406,7 +424,7 @@ void TaglibMetadataReader::ReadBasicData(const T* tag, const char* uri, Metadata
         }
 
         /* read some generic key/value pairs that don't have direct accessors */
-        this->ReadFromMap(tag->properties(), target);
+        this->ReadFromMap(properties, target);
     }
 }
 
@@ -581,7 +599,10 @@ bool TaglibMetadataReader::ReadID3V2(TagLib::ID3v2::Tag *id3v2, MetadataWriter *
 
             /* genre. note that multiple genres may be present */
 
-            if (!allTags["TCON"].isEmpty()) {
+            if (this->splitGenres) {
+                this->WriteSplitGenres(id3v2->properties(), id3v2->genre(), track);
+            }
+            else if (!allTags["TCON"].isEmpty()) {
                 TagLib::ID3v2::FrameList genres = allTags["TCON"];
 
                 TagLib::ID3v2::FrameList::ConstIterator it = genres.begin();

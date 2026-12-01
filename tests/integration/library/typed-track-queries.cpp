@@ -29,7 +29,9 @@ namespace {
         "CREATE TABLE track_meta (track_id INTEGER, meta_value_id INTEGER);"
         "INSERT INTO albums VALUES (1,'Blue'),(2,'Green');"
         "INSERT INTO artists VALUES (1,'Fixture Artist');"
-        "INSERT INTO genres VALUES (1,'Ambient');"
+        "INSERT INTO genres VALUES (1,'Ambient'),(2,'Drone');"
+        "CREATE TABLE track_genres(track_id INTEGER, genre_id INTEGER);"
+        "INSERT INTO track_genres VALUES (30,2),(4,2);"
         "INSERT INTO tracks VALUES (30,'Ocean',1,7,1,1,1,1,1,0),(12,'Harbor',1,3,1,1,1,1,2,7),"
         "(50,'Forest',1,11,2,1,1,1,1,7),(4,'Hidden',0,4,2,1,1,1,2,7);"
         "INSERT INTO meta_keys VALUES (1,'composer'),(2,'empty');"
@@ -39,6 +41,11 @@ namespace {
     /* Verify typed SQL search ordering, album boundaries, pagination, and bound injection-like filter text. */
     bool checkSearch(sqlite3 *database) {
         TrackSearchRows rows;
+        TrackSearchQuery genre("", TrackMatchMode::Substring, TrackSortType::Title);
+        genre.selections = {{ "genre", 2 }};
+        if (!genre.Run(database, rows) || rows.ids != std::vector<int64_t> { firstTrack }) {
+            return false;
+        }
         const TrackSearchQuery artist("  fixture artist  ", TrackMatchMode::Substring, TrackSortType::Album);
         if (!artist.Run(database, rows) ||
             rows.ids != std::vector<int64_t>{ firstTrack, secondTrack, thirdTrack } ||

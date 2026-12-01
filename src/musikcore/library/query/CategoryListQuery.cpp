@@ -218,7 +218,10 @@ void CategoryListQuery::QueryRegular(musik::core::db::Connection &db) {
     }
 
     category::ReplaceAll(query, "{{table}}", prop.first);
-    category::ReplaceAll(query, "{{fk_id}}", prop.second);
+    const auto categoryMatch = this->trackField == "genre"
+        ? "genres.id IN (" + category::GenreIdsForTrack("tracks") + ")"
+        : prop.first + ".id=tracks." + prop.second;
+    category::ReplaceAll(query, "{{category_match}}", categoryMatch);
     category::ReplaceAll(query, "{{extended_predicates}}", extended);
     category::ReplaceAll(query, "{{regular_predicates}}", regular);
     category::ReplaceAll(query, "{{regular_filter}}", regularFilter);

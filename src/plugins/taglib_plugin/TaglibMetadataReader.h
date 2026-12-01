@@ -52,13 +52,15 @@
 
 class TaglibMetadataReader {
     public:
-        TaglibMetadataReader();
+        explicit TaglibMetadataReader(bool splitGenres = false);
         ~TaglibMetadataReader();
 
         bool Read(const char *uri, MetadataWriter *target);
         bool CanRead(const char *extension);
 
     private:
+        void WriteSplitGenres(const TagLib::PropertyMap& properties, const TagLib::String& fallback, MetadataWriter* target);
+
         template <typename T> void ReadFromMap(
             const T& map,
             MetadataWriter *target);
@@ -149,4 +151,5 @@ class TaglibMetadataReader {
             const char* uri,
             const std::string& extension,
             MetadataWriter *target);
+        bool splitGenres;
 };
