@@ -1,0 +1,12 @@
+name: FreeBSD 4.0 build
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Placeholder for CI builds.'
