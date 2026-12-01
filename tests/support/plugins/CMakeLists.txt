@@ -1,11 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
 include("${CMAKE_CURRENT_LIST_DIR}/../../../.cmake/StaticMsvcRuntime.cmake")
 project(musikcore_external_provider LANGUAGES C CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../.cmake/RestrictExports.cmake")
 
 # obtain public include paths from the relocated package, without linking it.
 find_package(musikcore CONFIG REQUIRED)
 get_target_property(public_headers musikcore::musikcore INTERFACE_INCLUDE_DIRECTORIES)
 add_library(provider_fixture MODULE provider.c)
+musikcube_restrict_exports(provider_fixture mc_plugin_get_api)
 target_include_directories(provider_fixture PRIVATE ${public_headers})
 target_compile_definitions(provider_fixture PRIVATE MC_BUILDING_PLUGIN)
 set_target_properties(provider_fixture PROPERTIES
@@ -18,6 +20,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/artifact-$<CONFIG>.txt"
 # generated C tables must not need private includes or link to musikcore.
 find_package(Threads REQUIRED)
 add_library(output_fixture MODULE "${OUTPUT_SOURCE}")
+musikcube_restrict_exports(output_fixture mc_plugin_get_api)
 target_include_directories(output_fixture PRIVATE ${public_headers})
 target_compile_definitions(output_fixture PRIVATE MC_BUILDING_PLUGIN)
 target_compile_features(output_fixture PRIVATE cxx_std_17)
@@ -30,6 +33,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/output-artifact-$<CONFIG>.txt"
 
 # compile the media fixture as an external C decoder against installed headers.
 add_library(decoder_fixture MODULE byte-decoder.c)
+musikcube_restrict_exports(decoder_fixture mc_plugin_get_api)
 target_include_directories(decoder_fixture PRIVATE ${public_headers})
 target_compile_definitions(decoder_fixture PRIVATE MC_BUILDING_PLUGIN)
 if(MSVC)
