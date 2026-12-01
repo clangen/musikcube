@@ -81,11 +81,11 @@ jobs:
         run: node script/build-and-stage-sdk.js
 
       - name: Build the Windows terminal app
-        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd
+        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
 
       - name: Configure musikcube tests
         run: |
-          cmake -S . -B build/sdk-windows -DBUILD_TESTING=ON
+          cmake --preset windows-x64 -S . -B build/tests-windows -DBUILD_TESTING=ON "-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=$env:GITHUB_WORKSPACE/build/tests-windows/runtime"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build musikcube test binaries
@@ -93,9 +93,10 @@ jobs:
         run: |
           # sample CPU, memory pressure, and disk latency while MSBuild runs.
           $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\Pages Input/sec" "\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"'
-          $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/sdk-windows/test-build-resources.csv" -PassThru -NoNewWindow
+          $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/tests-windows/test-build-resources.csv" -PassThru -NoNewWindow
           try {
-            cmake --build build/sdk-windows --config Release --target musikcube_tests -- "-clp:PerformanceSummary" -fl "-flp:logfile=$env:GITHUB_WORKSPACE/build/sdk-windows/test-build.log;verbosity=normal;PerformanceSummary"
+            # Whole-program optimization repeats core code generation at each test link and substantially increases build time. Release /O2 is sufficient for these tests.
+            cmake --build build/tests-windows --config Release --target musikcube_tests --parallel 3 -- "/p:WholeProgramOptimization=false" "-clp:PerformanceSummary" -fl "-flp:logfile=$env:GITHUB_WORKSPACE/build/tests-windows/test-build.log;verbosity=normal;PerformanceSummary"
             $buildStatus = $LASTEXITCODE
           } finally {
             if (!$monitor.HasExited) { $monitor.Kill() }
@@ -104,7 +105,7 @@ jobs:
 
       - name: Run musikcube tests with CTest
         run: |
-          ctest --test-dir build/sdk-windows -C Release --no-tests=error --output-on-failure --output-junit test-results.xml
+          ctest --test-dir build/tests-windows -C Release --no-tests=error --output-on-failure --output-junit "$env:GITHUB_WORKSPACE/build/tests-windows/test-results.xml"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Save Windows test diagnostics
@@ -113,10 +114,10 @@ jobs:
         with:
           name: windows-test-diagnostics
           path: |
-            build/sdk-windows/test-build.log
-            build/sdk-windows/test-build-resources.csv
-            build/sdk-windows/test-results.xml
-            build/sdk-windows/Testing/Temporary/LastTest.log
+            build/tests-windows/test-build.log
+            build/tests-windows/test-build-resources.csv
+            build/tests-windows/test-results.xml
+            build/tests-windows/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 7
 
