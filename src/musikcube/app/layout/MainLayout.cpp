@@ -83,11 +83,15 @@ static inline void updateSyncingText(TextLabel* label, int updates) {
     }
 }
 
-static inline void updateRemoteLibraryConnectedText(TextLabel* label, const api::LibraryStatus& library) {
+static void updateRemoteLibraryConnectedText(
+    TextLabel* label, const api::LibraryStatus& library, mc_playback_destination destination)
+{
     auto host = library.endpoint;
     if (!host.empty()) {
         if (host.find("ws://") == 0) { host = host.substr(5); }
         auto value = u8fmt(_TSTR("library_remote_connected_banner"), host.c_str());
+        value += " (" + _TSTR(destination == MC_PLAYBACK_DESTINATION_REMOTE
+            ? "library_remote_control" : "library_streaming_audio") + ")";
         label->SetText(value, cursespp::text::AlignCenter);
     }
 }
@@ -142,7 +146,7 @@ void MainLayout::UpdateTopBannerText() {
         updateSyncingText(this->topBanner.get(), this->syncUpdateCount);
     }
     else if (status.kind == MC_LIBRARY_REMOTE) {
-        updateRemoteLibraryConnectedText(this->topBanner.get(), status);
+        updateRemoteLibraryConnectedText(this->topBanner.get(), status, this->playback.Status().destination);
     }
 }
 
@@ -206,9 +210,15 @@ void MainLayout::Start() {
             layout.libraryLayout->OnPlaylistChanged(event, id);
         }
     }, this);
-    this->playback.SetChangedCallback([](void* data, mc_playback_event) {
-        static_cast<MainLayout*>(data)->UpdateWindowTitle();
-    }, this, { MC_PLAYBACK_CHANGED_TRACK });
+    this->playback.SetChangedCallback([](void* data, mc_playback_event event) {
+        auto& layout = *static_cast<MainLayout*>(data);
+        if (event == MC_PLAYBACK_CHANGED_TARGET) {
+            layout.UpdateTopBannerText();
+        }
+        else {
+            layout.UpdateWindowTitle();
+        }
+    }, this, { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_TARGET });
     api::Indexer(this->musikcore).SetCallback([](void* data, mc_indexer_event event, int updates) {
         static_cast<MainLayout*>(data)->OnIndexerEvent(event, updates);
     }, this);

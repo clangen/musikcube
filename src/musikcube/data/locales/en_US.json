@@ -85,6 +85,8 @@
     "library_error_unknown": "???",
     "library_not_connected": "could not connect to the musikcube library",
     "library_not_connected_with_hostname": "could not connect to %s",
+    "library_streaming_audio": "streaming audio",
+    "library_remote_control": "remote control",
     "library_remote_connected_banner": "connected to %s",
     "locale_overlay_select_title": "select locale",
     "lyrics_list_title": "lyrics for '%s' by '%s'",
