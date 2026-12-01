@@ -109,3 +109,10 @@ test('resize preserves intersecting content and clamps cursor state', () => {
   assert.equal(screen.scrollBottom, 3);
   assert.throws(() => screen.resize(0, 10), RangeError);
 });
+
+test('deleting lines shifts only the cursor row through the bottom margin', () => {
+  const screen = new Screen(6, 8);
+  feedChunks(screen, 'header\x1b[2;1Hone\x1b[3;1Htwo\x1b[4;1Hthree\x1b[5;1Hfour\x1b[6;1Hfooter');
+  feedChunks(screen, '\x1b[2;5r\x1b[3;1H\x1b[2M');
+  assert.equal(screen.text(), 'header\none\nfour\n\n\nfooter');
+});

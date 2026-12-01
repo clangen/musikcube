@@ -212,9 +212,9 @@ class Screen {
   }
 
   /* Scroll only the active terminal region so fixed headers and input rows remain intact. */
-  scrollUp(count) {
+  scrollUp(count, top = this.scrollTop) {
     /* Curses scrolls the list independently of the input and transport. */
-    for (let row = this.scrollTop; row <= this.scrollBottom; ++row) {
+    for (let row = top; row <= this.scrollBottom; ++row) {
       if (row + count <= this.scrollBottom) {
         this.cells[row] = this.cells[row + count];
         this.styles[row] = this.styles[row + count];
@@ -257,6 +257,12 @@ class Screen {
         this.column = 0;
         break;
       case 'S': this.scrollUp(count); break;
+      case 'M':
+        if (this.row >= this.scrollTop && this.row <= this.scrollBottom) {
+          this.scrollUp(count, this.row);
+          this.column = 0;
+        }
+        break;
 
       case 'J':
         if (first === 2) {
