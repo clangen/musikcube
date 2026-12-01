@@ -12,6 +12,8 @@ jobs:
     if: github.ref == 'refs/heads/clangen/4.0.0'
     runs-on: windows-2025-vs2026
     timeout-minutes: 180
+    env:
+      VENDOR_BUILD_OPTION: --no-debug-info
 
     steps:
       - name: Check out musikcube
@@ -55,7 +57,7 @@ jobs:
       - name: Compute vendor cache key
         id: vendor-key
         shell: pwsh
-        run: node script/vendor-cache-key.js windows msvc >> $env:GITHUB_OUTPUT
+        run: node script/vendor-cache-key.js windows msvc $env:VENDOR_BUILD_OPTION >> $env:GITHUB_OUTPUT
 
       - name: Restore vendor libraries
         id: vendor-cache
@@ -66,7 +68,7 @@ jobs:
 
       - name: Build native dependencies
         if: steps.vendor-cache.outputs.cache-hit != 'true'
-        run: node script/build-vendor-libraries.js --no-debug-info
+        run: node script/build-vendor-libraries.js $env:VENDOR_BUILD_OPTION
 
       - name: Archive and save vendor libraries
         if: steps.vendor-cache.outputs.cache-hit != 'true'
@@ -81,17 +83,42 @@ jobs:
       - name: Build the Windows terminal app
         run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
 
-      - name: Build musikcube test binaries
+      - name: Configure musikcube tests
         run: |
           cmake -S . -B build/sdk-windows -DBUILD_TESTING=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/sdk-windows --config Release --target musikcube_tests --parallel 3
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build musikcube test binaries
+        id: test-build
+        run: |
+          # sample CPU, memory pressure, and disk latency while MSBuild runs.
+          $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\Pages Input/sec" "\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"'
+          $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/sdk-windows/test-build-resources.csv" -PassThru -NoNewWindow
+          try {
+            cmake --build build/sdk-windows --config Release --target musikcube_tests --parallel 3 -- "-clp:PerformanceSummary" -fl "-flp:logfile=$env:GITHUB_WORKSPACE/build/sdk-windows/test-build.log;verbosity=normal;PerformanceSummary"
+            $buildStatus = $LASTEXITCODE
+          } finally {
+            if (!$monitor.HasExited) { $monitor.Kill() }
+          }
+          exit $buildStatus
 
       - name: Run musikcube tests with CTest
         run: |
-          ctest --test-dir build/sdk-windows -C Release --no-tests=error --output-on-failure
+          ctest --test-dir build/sdk-windows -C Release --no-tests=error --output-on-failure --output-junit test-results.xml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save Windows test diagnostics
+        if: ${{ !cancelled() && steps.test-build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-test-diagnostics
+          path: |
+            build/sdk-windows/test-build.log
+            build/sdk-windows/test-build-resources.csv
+            build/sdk-windows/test-results.xml
+            build/sdk-windows/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Enable WTL tests
         working-directory: build/bindings
