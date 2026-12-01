@@ -102,39 +102,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build musikcube test binaries
-        id: test-build
-        run: |
-          # Sample CPU, memory pressure, and disk latency during the build.
-          $counters = '"\Processor(_Total)\% Processor Time" "\Memory\Available MBytes" "\Memory\Pages Input/sec" "\PhysicalDisk(_Total)\Avg. Disk sec/Transfer"'
-          $monitor = Start-Process typeperf -ArgumentList "$counters -si 5 -f CSV -o build/tests-windows-ninja/test-build-resources.csv" -PassThru -NoNewWindow
-          try {
-            ccache --zero-stats
-            cmake --build --preset windows-tests-ninja --parallel 3 -- -d stats 2>&1 |
-              Tee-Object -FilePath build/tests-windows-ninja/test-build.log
-            $buildStatus = $LASTEXITCODE
-            ccache --show-stats --verbose | Tee-Object -FilePath build/tests-windows-ninja/test-build.log -Append
-          } finally {
-            if (!$monitor.HasExited) { $monitor.Kill() }
-          }
-          exit $buildStatus
+        run: cmake --build --preset windows-tests-ninja --parallel 3
 
       - name: Run musikcube tests with CTest
-        run: |
-          ctest --preset windows-tests-ninja --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/tests-windows-ninja/test-results.xml"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Save Windows test diagnostics
-        if: ${{ !cancelled() && steps.test-build.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-test-diagnostics
-          path: |
-            build/tests-windows-ninja/test-build.log
-            build/tests-windows-ninja/test-build-resources.csv
-            build/tests-windows-ninja/test-results.xml
-            build/tests-windows-ninja/Testing/Temporary/LastTest.log
-          if-no-files-found: warn
-          retention-days: 7
+        run: ctest --preset windows-tests-ninja --no-tests=error
 
       - name: Enable WTL tests
         working-directory: build/bindings
