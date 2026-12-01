@@ -100,7 +100,7 @@ namespace musik {
                     void Reset();
                     size_t Columns(const std::string& str);
                     std::string CurrentTime(int secondsCurrent);
-                    void SetTrack(const musik::core::api::TrackView& track);
+                    void SetTrack(const musik::core::api::Track& track);
                     void Update(double duration);
 
                     int trackDuration = 0;

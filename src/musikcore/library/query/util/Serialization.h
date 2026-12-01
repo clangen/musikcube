@@ -74,9 +74,9 @@ namespace musik { namespace core { namespace library { namespace query {
             const nlohmann::json& input,
             musik::core::library::query::CategoryValues& output);
 
-        nlohmann::json TrackToJson(const api::TrackView& track, bool onlyIds);
+        nlohmann::json TrackToJson(const api::Track& track, bool onlyIds);
 
-        api::TrackView TrackFromJson(const nlohmann::json& input, bool onlyIds);
+        api::Track TrackFromJson(const nlohmann::json& input, bool onlyIds);
 
         nlohmann::json FullTrackRowToJson(const ProjectedTrackPage::Row& row);
 

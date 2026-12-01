@@ -1,0 +1,657 @@
+#include "pch.hpp"
+#include <musikcore/net/RemotePlayback.h>
+#include <musikcore/library/RemoteLibraryService.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
+#include <musikcore/api-impl/sdk/playback-handles.h>
+#include <musikcore/library/query/util/Serialization.h>
+#include <musikcore/net/ServerWebSocketProtocol.h>
+#include <musikcore/debug.h>
+#include <algorithm>
+
+namespace musik { namespace core { namespace net {
+    using Json = nlohmann::json;
+    using namespace std::chrono_literals;
+
+    namespace wire = server_websocket;
+    /* leave room for decimal 64-bit IDs inside the server's WebSocket frame. */
+    constexpr size_t maxCommandIds = 100000;
+
+    constexpr char playbackRequestPrefix[] = "playback-";
+
+    static mc_result sendPlaybackRequest(WebSocketClient& client, const char* name, Json options,
+        uint64_t generation, std::string* sentId = nullptr, std::optional<std::vector<int64_t>> trackIds = std::nullopt)
+    {
+        static std::atomic<uint64_t> nextId { 0 };
+        auto id = playbackRequestPrefix + std::to_string(nextId.fetch_add(1));
+        /* allow for the envelope and up to 20 decimal characters and a comma per track. */
+        const size_t bytes = 256 + options.dump().size() + (trackIds ? trackIds->size() * 21 : 0);
+        const auto status = client.SendRequest(name, id, generation, bytes,
+            [options = std::move(options), trackIds = std::move(trackIds)]() mutable {
+                if (trackIds) {
+                    options[wire::field::ids] = std::move(*trackIds);
+                }
+                return std::move(options);
+            });
+        if (sentId && status == MC_OK) {
+            *sentId = std::move(id);
+        }
+        return status;
+    }
+
+    RemotePlayback::RemotePlayback(const std::shared_ptr<library::RemoteLibraryService>& service,
+        std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
+    : service(service)
+    , changed(std::move(changed))
+    , queueChanged(std::move(queueChanged)) {
+    }
+
+    std::shared_ptr<RemotePlayback> RemotePlayback::Open(const std::shared_ptr<library::RemoteLibraryService>& service,
+        std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
+    {
+        auto playback = std::shared_ptr<RemotePlayback>(new RemotePlayback(service, std::move(changed), std::move(queueChanged)));
+        service->ObservePlayback(playback);
+        return playback;
+    }
+
+    void RemotePlayback::Retire() {
+        std::lock_guard lock(this->mutex);
+        this->status = MC_ERROR_STALE_SNAPSHOT;
+        /* release the queue's library on the owner thread while the selection
+        still owns its connection. an already running socket callback may outlive us here. */
+        this->queue = {};
+        this->metadataChanged.notify_all();
+    }
+
+    mc_playback_status RemotePlayback::GetStatus() const {
+        std::lock_guard lock(this->mutex);
+        mc_playback_status sampled = MC_PLAYBACK_STATUS_DEFAULT;
+        sampled.destination = MC_PLAYBACK_DESTINATION_REMOTE;
+        sampled.result = this->status;
+        sampled.availability = this->status == MC_OK ? MC_PLAYBACK_READY :
+            this->status == MC_ERROR_BUSY ? MC_PLAYBACK_CONNECTING : MC_PLAYBACK_UNAVAILABLE;
+        return sampled;
+    }
+
+    mc_result RemotePlayback::GetSnapshot(mc_playback_snapshot& output) {
+        std::lock_guard lock(this->mutex);
+        if (this->status != MC_OK) {
+            return this->status;
+        }
+        output = this->snapshot;
+        if (output.state == MC_PLAYBACK_PLAYING) {
+            output.position += std::chrono::duration<double>(Clock::now() - this->received).count();
+            if (output.duration > 0) {
+                output.position = std::min(output.position, output.duration);
+            }
+        }
+        return MC_OK;
+    }
+
+    mc_result RemotePlayback::CurrentTrack(mc_track_ref& track) {
+        std::lock_guard lock(this->mutex);
+        if (this->status != MC_OK) {
+            return this->status;
+        }
+        if (!this->track.is_object() || this->track.at(wire::field::id) == 0) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        const auto library = this->service.lock();
+        if (!library) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        track.id = this->track.at(wire::field::id).get<int64_t>();
+        track.library = std::make_shared<library::Library>(library, this->generation);
+        return MC_OK;
+    }
+
+    mc_result RemotePlayback::CurrentMetadata(mc_track_page& page) {
+        std::lock_guard lock(this->mutex);
+        if (this->status != MC_OK) {
+            return this->status;
+        }
+        if (!this->track.is_object()) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        library::query::ProjectedTrackPage result;
+        auto& row = result.rows.emplace_back();
+        const bool localLibrary = this->track.at(wire::field::id) != 0;
+        row.id = localLibrary ? this->track.at(wire::field::id).get<int64_t>() : 0;
+        for (const auto& [name, value] : this->track.items()) {
+            if ((localLibrary || wire::IsDisplayField(name)) && (value.is_string() || value.is_number())) {
+                result.names.push_back(name == "track_num" ? MC_TRACK_FIELD_TRACK : name);
+                row.fields.push_back({ value.is_string() ? value.get<std::string>() : value.dump() });
+            }
+        }
+        result.total = 1;
+        static_cast<library::query::ProjectedTrackPage&>(page) = std::move(result);
+        return MC_OK;
+    }
+
+    mc_result RemotePlayback::GetQueueSnapshot(mc_play_queue& output) {
+        std::lock_guard lock(this->mutex);
+        if (this->status != MC_OK) {
+            return this->status;
+        }
+        if (!this->queue.tracks) {
+            return MC_ERROR_BUSY;
+        }
+        output = this->queue;
+        return MC_OK;
+    }
+
+    mc_result RemotePlayback::Send(const char* name, Json options, uint64_t expected, uint64_t revision,
+        std::optional<std::vector<int64_t>> trackIds)
+    {
+        auto owner = this->service.lock();
+        if (!owner) {
+            return MC_ERROR_IO;
+        }
+        std::lock_guard lock(this->mutex);
+        if (this->status != MC_OK) {
+            return this->status;
+        }
+        if ((expected && expected != this->generation) || (revision && revision != this->pending.revision)) {
+            return MC_ERROR_STALE_SNAPSHOT;
+        }
+        return sendPlaybackRequest(owner->WebSocketClient(),
+            name, std::move(options), this->generation, nullptr, std::move(trackIds));
+    }
+
+    mc_result RemotePlayback::Control(mc_playback_command command, double value) {
+        switch (command) {
+            case MC_PLAYBACK_TOGGLE_PAUSE:
+                return this->Send(wire::request::pause_or_resume, Json::object(), 0);
+            case MC_PLAYBACK_STOP:
+                return this->Send(wire::request::stop, Json::object(), 0);
+            case MC_PLAYBACK_NEXT:
+                return this->Send(wire::request::next, Json::object(), 0);
+            case MC_PLAYBACK_PREVIOUS:
+                return this->Send(wire::request::previous, Json::object(), 0);
+            case MC_PLAYBACK_PAUSE:
+                return this->Send(wire::request::pause, Json::object(), 0);
+            case MC_PLAYBACK_RESUME:
+                return this->Send(wire::request::resume, Json::object(), 0);
+            case MC_PLAYBACK_TOGGLE_REPEAT:
+                return this->Send(wire::request::toggle_repeat, Json::object(), 0);
+            case MC_PLAYBACK_TOGGLE_SHUFFLE:
+                return this->Send(wire::request::toggle_shuffle, Json::object(), 0);
+            case MC_PLAYBACK_TOGGLE_MUTE:
+                return this->Send(wire::request::toggle_mute, Json::object(), 0);
+            case MC_PLAYBACK_SET_VOLUME:
+                return this->Send(wire::request::set_volume, { { wire::field::volume, value } }, 0);
+            case MC_PLAYBACK_SET_POSITION:
+                return this->Send(wire::request::seek_to, { { wire::field::position, value } }, 0);
+            case MC_PLAYBACK_VOLUME_UP:
+                return this->Send(wire::request::set_volume, { { wire::field::relative, "up" } }, 0);
+            case MC_PLAYBACK_VOLUME_DOWN:
+                return this->Send(wire::request::set_volume, { { wire::field::relative, "down" } }, 0);
+            case MC_PLAYBACK_SEEK_FORWARD:
+                return this->Send(wire::request::seek_relative, { { wire::field::delta, 10.0 } }, 0);
+            case MC_PLAYBACK_SEEK_BACK:
+                return this->Send(wire::request::seek_relative, { { wire::field::delta, -10.0 } }, 0);
+            case MC_PLAYBACK_SEEK_FORWARD_PROPORTIONAL:
+                return this->Send(wire::request::seek_relative, { { wire::field::fraction, 0.05 } }, 0);
+            case MC_PLAYBACK_SEEK_BACK_PROPORTIONAL:
+                return this->Send(wire::request::seek_relative, { { wire::field::fraction, -0.05 } }, 0);
+            default:
+                return MC_ERROR_INVALID_ARGUMENT;
+        }
+    }
+
+    mc_result RemotePlayback::SendTracks(const char* name, const TrackListData& tracks, Json options) {
+        if (!tracks.library) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        if (!tracks.library->Matches(this->service.lock().get())) {
+            return MC_ERROR_STALE_SNAPSHOT;
+        }
+        if (tracks.ids.size() > maxCommandIds) {
+            return MC_ERROR_REQUEST_TOO_LARGE;
+        }
+        return this->Send(name, std::move(options),
+            tracks.library->RemoteGeneration(), 0, tracks.ids);
+    }
+
+    mc_result RemotePlayback::Play(const TrackListData& tracks, size_t index) {
+        return this->SendTracks(wire::request::play_tracks, tracks, { { wire::field::index, index } });
+    }
+
+    mc_result RemotePlayback::Insert(const TrackListData& tracks, mc_playback_track_action placement) {
+        switch (placement) {
+            case MC_PLAYBACK_TRACK_PLAY_NEXT:
+                return this->SendTracks(wire::request::add_queue_tracks, tracks, { { wire::field::position, wire::placement::after_current } });
+            case MC_PLAYBACK_TRACK_APPEND:
+                return this->SendTracks(wire::request::add_queue_tracks, tracks, { { wire::field::position, wire::placement::end } });
+            case MC_PLAYBACK_TRACK_PREPEND:
+                return this->SendTracks(wire::request::add_queue_tracks, tracks, { { wire::field::position, wire::placement::start } });
+            default:
+                return MC_ERROR_INVALID_ARGUMENT;
+        }
+    }
+
+    mc_result RemotePlayback::ReplaceQueue(const TrackListData& tracks) {
+        return this->SendTracks(wire::request::replace_queue_tracks, tracks, Json::object());
+    }
+
+    mc_result RemotePlayback::HotSwapQueue(const TrackListData& tracks, size_t index) {
+        return this->SendTracks(wire::request::replace_queue_tracks, tracks, { { wire::field::current_queue_index, index } });
+    }
+
+    mc_result RemotePlayback::ClearQueue() {
+        return this->Send(wire::request::clear_queue, Json::object(), 0);
+    }
+
+    mc_result RemotePlayback::SendQueueEdit(const char* action, const mc_play_queue& queue, size_t from, size_t to) {
+        if (queue.lifetime.lock().get() != this) {
+            return MC_ERROR_STALE_SNAPSHOT;
+        }
+        if (!queue.tracks || std::max(from, to) >= queue.tracks->Size()) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        Json options = { { wire::field::queue_revision, queue.revision }, { wire::field::index, from } };
+        if (std::string_view(action) == wire::request::move_queue_entry) {
+            options[wire::field::to] = to;
+        }
+        return this->Send(action, std::move(options), queue.remoteGeneration, queue.revision);
+    }
+
+    mc_result RemotePlayback::PlayQueueEntry(const mc_play_queue& queue, size_t index) {
+        return this->SendQueueEdit(wire::request::play_at_index, queue, index, 0);
+    }
+
+    mc_result RemotePlayback::MoveQueueEntry(const mc_play_queue& queue, size_t from, size_t to) {
+        return this->SendQueueEdit(wire::request::move_queue_entry, queue, from, to);
+    }
+
+    mc_result RemotePlayback::RemoveQueueEntry(const mc_play_queue& queue, size_t index) {
+        return this->SendQueueEdit(wire::request::remove_queue_entry, queue, index, 0);
+    }
+
+    void RemotePlayback::Refresh(WebSocketClient& client) {
+        if (this->overviewId.empty()) {
+            if (sendPlaybackRequest(client,
+                    wire::request::get_playback_overview, Json::object(), this->generation, &this->overviewId) != MC_OK)
+            {
+                this->status = MC_ERROR_IO;
+            }
+            this->overviewSent = Clock::now();
+        }
+    }
+
+    bool RemotePlayback::UpdateQueuePosition() {
+        const auto current = this->pending.current < 0 ? SIZE_MAX : static_cast<size_t>(this->pending.current);
+        const auto retained = this->pending.retained < 0 ? SIZE_MAX : static_cast<size_t>(this->pending.retained);
+        const bool changed = this->queue.currentIndex != current || this->queue.retainedIndex != retained ||
+            this->queue.shuffled != this->pending.shuffled;
+        this->queue.currentIndex = current;
+        this->queue.retainedIndex = retained;
+        this->queue.shuffled = this->pending.shuffled;
+        return changed;
+    }
+
+    bool RemotePlayback::ContinueQueueRead(WebSocketClient& client) {
+        if (!this->pending.localLibrary || this->pending.ids.size() == this->pending.count) {
+            /* each revision owns one immutable result. a position update can
+            publish new row numbers while older snapshots keep using these IDs. */
+            if (this->pending.localLibrary) {
+                const auto library = this->service.lock();
+                if (!library) {
+                    this->status = MC_ERROR_IO;
+                    return false;
+                }
+                this->queue.tracks = std::make_shared<TrackListData>(std::move(this->pending.ids),
+                    std::make_shared<library::Library>(library, this->generation));
+            }
+            else {
+                /* foreign rows have positions and display metadata, but no usable library IDs. */
+                auto readPage = [weak = weak_from_this(), generation = this->generation,
+                    revision = this->pending.revision](size_t offset, size_t count, const auto& fields,
+                    const auto& cancelled, auto& page) -> mc_result
+                {
+                    if (const auto player = weak.lock()) {
+                        return player->ReadQueueMetadata(generation, revision, offset, count, fields, cancelled, page);
+                    }
+                    return MC_ERROR_STALE_SNAPSHOT;
+                };
+                this->queue.tracks = std::make_shared<TrackListData>(this->pending.count, std::move(readPage));
+            }
+            this->queue.lifetime = weak_from_this();
+            this->queue.revision = this->pending.revision;
+            this->queue.remoteGeneration = this->generation;
+            this->UpdateQueuePosition();
+            return true;
+        }
+        const auto limit = std::min(wire::MaxPageSize, this->pending.count - this->pending.ids.size());
+        if (sendPlaybackRequest(client, wire::request::query_play_queue_track_ids,
+                {
+                    { wire::field::queue_revision, this->pending.revision },
+                    { wire::field::offset, this->pending.ids.size() },
+                    { wire::field::limit, limit },
+                },
+                this->generation, &this->pageId) != MC_OK)
+        {
+            this->status = MC_ERROR_IO;
+        }
+        this->pageSent = Clock::now();
+        return false;
+    }
+
+    bool RemotePlayback::AcceptOverview(WebSocketClient& client, const Json& data, std::vector<mc_playback_event>& events) {
+        mc_playback_snapshot sample = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+        const auto& state = data.at(wire::field::playback_state);
+        if (state == wire::state::playing) {
+            sample.state = MC_PLAYBACK_PLAYING;
+        }
+        else if (state == wire::state::paused) {
+            sample.state = MC_PLAYBACK_PAUSED;
+        }
+        else if (state == wire::state::prepared) {
+            sample.state = MC_PLAYBACK_PREPARED;
+        }
+        else if (state != wire::state::stopped) {
+            return false;
+        }
+        const auto& repeat = data.at(wire::field::repeat_mode);
+        if (repeat == wire::repeat::track) {
+            sample.repeat = MC_PLAYBACK_REPEAT_TRACK;
+        }
+        else if (repeat == wire::repeat::list) {
+            sample.repeat = MC_PLAYBACK_REPEAT_LIST;
+        }
+        else if (repeat != wire::repeat::none) {
+            return false;
+        }
+        sample.position = data.at(wire::field::playing_current_time).get<double>();
+        sample.duration = data.at(wire::field::playing_duration).get<double>();
+        sample.volume = data.at(wire::field::volume).get<double>();
+        sample.stream = data.at(wire::field::stream_state).get<uint32_t>();
+        sample.has_replay_gain = data.at(wire::field::has_replay_gain).get<bool>();
+        sample.shuffled = data.at(wire::field::shuffled).get<bool>();
+        sample.muted = data.at(wire::field::muted).get<bool>();
+        const auto revision = data.at(wire::field::queue_revision).get<uint64_t>();
+        const auto count = data.at(wire::field::track_count).get<int64_t>();
+        const auto current = data.at(wire::field::play_queue_position).get<int64_t>();
+        const auto retained = data.at(wire::field::current_queue_index).get<int64_t>();
+        const bool localLibrary = data.at(wire::field::queue_uses_server_library).get<bool>();
+        if (!revision || count < 0 || static_cast<uint64_t>(count) > SIZE_MAX ||
+            (revision == this->pending.revision && static_cast<uint64_t>(count) != this->pending.count) ||
+            current < -1 || current >= count || retained < -1 || retained >= count ||
+            sample.stream > MC_PLAYBACK_STREAM_OPEN_FAILED || sample.volume < 0 || sample.volume > 1)
+        {
+            return false;
+        }
+        auto track = data.value(wire::field::playing_track, Json(nullptr));
+        if (!track.is_object() || !track.contains(wire::field::id) || !track.at(wire::field::id).is_number_integer()) {
+            track = nullptr;
+        }
+        const auto& old = this->snapshot;
+        if (this->track != track || old.has_replay_gain != sample.has_replay_gain || this->pending.current != current ||
+            this->pending.localLibrary != localLibrary)
+        {
+            events.push_back(MC_PLAYBACK_CHANGED_TRACK);
+        }
+        if (old.state != sample.state) {
+            events.push_back(MC_PLAYBACK_CHANGED_STATE);
+        }
+        if (old.stream != sample.stream) {
+            events.push_back(MC_PLAYBACK_CHANGED_STREAM);
+        }
+        if (old.position != sample.position || old.duration != sample.duration) {
+            events.push_back(MC_PLAYBACK_CHANGED_POSITION);
+        }
+        if (old.volume != sample.volume || old.muted != sample.muted) {
+            events.push_back(MC_PLAYBACK_CHANGED_VOLUME);
+        }
+        if (old.repeat != sample.repeat || old.shuffled != sample.shuffled) {
+            events.push_back(MC_PLAYBACK_CHANGED_MODE);
+        }
+        this->track = std::move(track);
+        this->status = MC_OK;
+        this->snapshot = sample;
+        this->received = Clock::now();
+        if (this->pending.revision != revision || this->pending.localLibrary != localLibrary) {
+            this->pending = {};
+            this->pending.revision = revision;
+            this->pageId.clear();
+        }
+        this->pending.count = static_cast<size_t>(count);
+        this->pending.current = current;
+        this->pending.retained = retained;
+        this->pending.shuffled = sample.shuffled;
+        this->pending.localLibrary = localLibrary;
+        if (this->queue.tracks && this->queue.revision == revision &&
+            static_cast<bool>(this->queue.tracks->library) == localLibrary)
+        {
+            return this->UpdateQueuePosition();
+        }
+        return this->pageId.empty() && this->ContinueQueueRead(client);
+    }
+
+    bool RemotePlayback::AcceptPage(WebSocketClient& client, const Json& data) {
+        this->pageId.clear();
+        if (data.value(wire::field::success, true) && data.at(wire::field::queue_revision) == this->pending.revision &&
+            data.at(wire::field::offset) == this->pending.ids.size())
+        {
+            const auto& ids = data.at(wire::field::data);
+            if (ids.is_array() && !ids.empty() && ids.size() <= wire::MaxPageSize &&
+                ids.size() <= this->pending.count - this->pending.ids.size())
+            {
+                auto part = ids.get<std::vector<int64_t>>();
+                this->pending.ids.insert(this->pending.ids.end(), part.begin(), part.end());
+                return this->ContinueQueueRead(client);
+            }
+        }
+        this->Refresh(client);
+        return false;
+    }
+
+    mc_result RemotePlayback::ReadQueueMetadata(uint64_t generation, uint64_t revision, size_t offset, size_t count,
+        const std::vector<std::string>& fields, const std::atomic_bool& cancelled, library::query::ProjectedTrackPage& out)
+    {
+        auto owner = this->service.lock();
+        if (!owner) {
+            return MC_ERROR_IO;
+        }
+
+        library::query::ProjectedTrackPage page;
+        page.names = fields;
+        const auto deadline = Clock::now() + 8s;
+        std::unique_lock lock(this->mutex);
+        const auto status = [&]() -> mc_result {
+            if (cancelled.load()) {
+                return MC_ERROR_CANCELLED;
+            }
+            if (this->generation != generation || this->pending.revision != revision) {
+                return MC_ERROR_STALE_SNAPSHOT;
+            }
+            return this->status;
+        };
+        if (const auto state = status(); state != MC_OK) {
+            return state;
+        }
+        page.total = this->pending.count;
+        const auto length = std::min(count, page.total - std::min(offset, page.total));
+        while (page.rows.size() < length) {
+            const auto start = offset + page.rows.size();
+            const auto limit = std::min(wire::MaxPageSize, length - page.rows.size());
+            const Json options {
+                { wire::field::queue_revision, revision }, { wire::field::offset, start }, { wire::field::limit, limit }, { wire::field::fields, fields },
+            };
+            if (this->metadataReplies.size() >= library::RemoteLibraryService::DefaultMaxPendingQueries) {
+                return MC_ERROR_QUEUE_FULL;
+            }
+            std::string id;
+            const auto sent = sendPlaybackRequest(owner->WebSocketClient(),
+                wire::request::query_play_queue_tracks, options, generation, &id);
+            if (sent != MC_OK) {
+                return sent;
+            }
+            auto slot = this->metadataReplies.try_emplace(id).first;
+            /* only this SDK read worker waits. the SDK cancellation flag has no
+            wakeup hook, so check it periodically even when the server is silent. */
+            while (slot->second.is_null() && status() == MC_OK && Clock::now() < deadline) {
+                this->metadataChanged.wait_until(lock, std::min(deadline, Clock::now() + 50ms));
+            }
+            auto reply = std::move(slot->second);
+            this->metadataReplies.erase(slot);
+            if (const auto state = status(); state != MC_OK) {
+                return state;
+            }
+            if (reply.is_null()) {
+                return MC_ERROR_IO;
+            }
+
+            lock.unlock();
+            try {
+                if (!reply.value(wire::field::success, true)) {
+                    return reply.value(wire::field::error_code, static_cast<mc_result>(MC_ERROR_IO));
+                }
+                const auto& rows = reply.at(wire::field::data);
+                if (reply.at(wire::field::queue_revision) != revision || reply.at(wire::field::offset) != start ||
+                    reply.at(wire::field::total) != page.total || reply.at(wire::field::fields) != fields ||
+                    !rows.is_array() || rows.size() != limit)
+                {
+                    return MC_ERROR_IO;
+                }
+                for (const auto& row : rows) {
+                    auto display = library::query::serialization::ProjectedRowFromJson(row);
+                    if (display.id != 0 || display.fields.size() != fields.size()) {
+                        return MC_ERROR_IO;
+                    }
+                    page.rows.push_back(std::move(display));
+                }
+            }
+            catch (const Json::exception&) {
+                return MC_ERROR_IO;
+            }
+            lock.lock();
+            if (const auto state = status(); state != MC_OK) {
+                return state;
+            }
+        }
+        out = std::move(page);
+        return MC_OK;
+    }
+
+    bool RemotePlayback::IsPlaybackMessage(const Json& message) {
+        const auto& type = message.at(wire::field::type);
+        if (type == wire::type::broadcast) {
+            const auto& name = message.at(wire::field::name);
+            return name == wire::broadcast::playback_overview_changed || name == wire::broadcast::play_queue_changed;
+        }
+        return type == wire::type::response &&
+            message.at(wire::field::id).get_ref<const std::string&>().starts_with(playbackRequestPrefix);
+    }
+
+    void RemotePlayback::Update(WebSocketClient& client, const Json* message) {
+        std::unique_lock lock(this->mutex);
+        if (this->status == MC_ERROR_STALE_SNAPSHOT) {
+            return;
+        }
+        const auto info = client.GetConnectionInfo();
+        /* the destination can be selected before its first connection attempt starts. */
+        if (!info.attempt) {
+            return;
+        }
+        const uint64_t connection = info.state == WebSocketClient::State::Connected ? info.attempt : 0;
+        const auto previous = this->status;
+        const auto now = Clock::now();
+        std::vector<mc_playback_event> events;
+        bool queueChanged = false;
+        const bool reconnected = this->generation != connection;
+        if (reconnected) {
+            this->generation = connection;
+            this->queue = {};
+            this->pending = {};
+            this->track = {};
+            this->overviewId.clear();
+            this->refreshAfterReply = false;
+            this->pageId.clear();
+            this->status = MC_ERROR_BUSY;
+        }
+        if (!connection) {
+            this->status =
+                info.state == WebSocketClient::State::Disconnected ? MC_ERROR_IO : MC_ERROR_BUSY;
+        }
+        else if (info.apiVersion < wire::MinimumPlaybackApiVersion) {
+            this->status = MC_ERROR_UNSUPPORTED;
+        }
+        else if (!message) {
+            if ((!this->overviewId.empty() && now - this->overviewSent > 8s) ||
+                (!this->pageId.empty() && now - this->pageSent > 8s))
+            {
+                this->status = MC_ERROR_IO;
+                this->overviewId.clear();
+                this->pageId.clear();
+                this->pending.revision = 0;
+            }
+            if (this->status != MC_OK || (this->snapshot.state == MC_PLAYBACK_PLAYING && now - this->received >= 5s))
+            {
+                this->Refresh(client);
+            }
+        }
+        else {
+            const auto& msg = *message;
+            const bool broadcast = msg[wire::field::type] == wire::type::broadcast;
+            const bool reply = msg[wire::field::type] == wire::type::response;
+            const auto& name = msg[wire::field::name];
+            const auto& id = msg[wire::field::id];
+            try {
+                const auto& data = msg.at(wire::field::options);
+                if (!data.is_object()) {
+                    return;
+                }
+                const bool overviewReply = reply && name == wire::request::get_playback_overview && id == this->overviewId;
+                if (overviewReply || (broadcast && name == wire::broadcast::playback_overview_changed)) {
+                    /* a full broadcast supersedes an outstanding overview reply. */
+                    this->overviewId.clear();
+                    queueChanged = this->AcceptOverview(client, data, events);
+                    if (std::exchange(this->refreshAfterReply, false)) {
+                        this->Refresh(client);
+                    }
+                }
+                else if (reply && name == wire::request::query_play_queue_tracks) {
+                    const auto waiting = this->metadataReplies.find(id.get_ref<const std::string&>());
+                    if (waiting != this->metadataReplies.end()) {
+                        waiting->second = data;
+                        this->metadataChanged.notify_all();
+                    }
+                }
+                else if (reply && name == wire::request::query_play_queue_track_ids && !this->pageId.empty() && id == this->pageId) {
+                    queueChanged = this->AcceptPage(client, data);
+                }
+                else if ((broadcast && name == wire::broadcast::play_queue_changed) ||
+                    (reply && name != wire::request::get_playback_overview && name != wire::request::query_play_queue_track_ids))
+                {
+                    if (reply && !data.value(wire::field::success, true)) {
+                        musik::debug::warning("remote playback", "server rejected " + name.get<std::string>());
+                    }
+                    if (this->overviewId.empty()) {
+                        this->Refresh(client);
+                    }
+                    else {
+                        this->refreshAfterReply = true;
+                    }
+                }
+            }
+            catch (const Json::exception&) {
+                this->status = MC_ERROR_IO;
+            }
+        }
+        const bool refreshAll = reconnected || this->status != previous;
+        if (!this->metadataReplies.empty() && (refreshAll || queueChanged || !events.empty())) {
+            this->metadataChanged.notify_all();
+        }
+        lock.unlock();
+        if (refreshAll) {
+            this->changed(MC_PLAYBACK_CHANGED_TARGET);
+            return;
+        }
+        for (const auto event : events) {
+            this->changed(event);
+        }
+        if (queueChanged) {
+            this->queueChanged();
+        }
+    }
+} } }

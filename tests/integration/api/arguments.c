@@ -18,8 +18,8 @@ static void MC_CALL page_done(mc_result status, mc_track_page* page, const mc_er
     (void)status; (void)error; (void)data; ++callbacks; mc_track_page_destroy(&page);
 }
 /* Record any unexpected result completion and release its transferred payload. */
-static void MC_CALL result_done(mc_result status, mc_track_result* result, const mc_error* error, void* data) {
-    (void)status; (void)error; (void)data; ++callbacks; mc_track_result_destroy(&result);
+static void MC_CALL result_done(mc_result status, mc_track_list* result, const mc_error* error, void* data) {
+    (void)status; (void)error; (void)data; ++callbacks; mc_track_list_destroy(&result);
 }
 /* Count list completions; rejected submissions must never reach this callback. */
 static void MC_CALL list_done(mc_result status, const mc_playlist_entry* entries, size_t count,
@@ -37,8 +37,8 @@ int main(void) {
     mc_context* context = NULL;
     mc_library* library = NULL;
     mc_library* remote = NULL;
-    mc_track_result* tracks = NULL;
-    mc_track_result* remote_tracks = NULL;
+    mc_track_list* tracks = NULL;
+    mc_track_list* remote_tracks = NULL;
     mc_track_ref* track = NULL;
     mc_request_id request = 0;
     mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
@@ -146,9 +146,9 @@ int main(void) {
     CHECK(mc_library_create(&options, &remote) == MC_OK);
     /* Construct identities without opening a database: malformed admission
        should be rejected independently of filesystem/backend availability. */
-    CHECK(mc_library_make_track_result(library, ids, 3, &tracks) == MC_OK);
-    CHECK(mc_track_result_get_ref(tracks, 0, &track) == MC_OK);
-    CHECK(mc_library_make_track_result(remote, ids, 3, &remote_tracks) == MC_OK);
+    CHECK(mc_library_make_track_list(library, ids, 3, &tracks) == MC_OK);
+    CHECK(mc_track_list_get_ref(tracks, 0, &track) == MC_OK);
+    CHECK(mc_library_make_track_list(remote, ids, 3, &remote_tracks) == MC_OK);
 
     /* Each required input is checked independently. Rejection must reset an
        existing request value so callers cannot accidentally cancel older work. */
@@ -205,13 +205,13 @@ int main(void) {
     /* A remote identity alone does not establish a readable session. Result
        and reference reads must return UNSUPPORTED instead of dereferencing a
        nonexistent backend, even when the requested fields use defaults. */
-    REJECT(mc_track_result_read_async(context, tracks, NULL, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_track_list_read_async(context, tracks, NULL, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     range.fields = &malformed; range.field_count = 1;
-    REJECT(mc_track_result_read_async(context, tracks, &range, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_track_list_read_async(context, tracks, &range, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     range.fields = NULL; range.field_count = 0;
-    REJECT(mc_track_result_read_async(context, remote_tracks, &range, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);
+    REJECT(mc_track_list_read_async(context, remote_tracks, &range, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);
     mc_track_ref_destroy(&track);
-    CHECK(mc_track_result_get_ref(remote_tracks, 0, &track) == MC_OK);
+    CHECK(mc_track_list_get_ref(remote_tracks, 0, &track) == MC_OK);
     REJECT(mc_track_ref_read_async(context, track, NULL, 0, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);
 
     /* Standalone consumers may have no playback session. Every command must
@@ -225,7 +225,7 @@ int main(void) {
     CHECK(mc_playback_play_result(NULL, tracks, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_use_track(NULL, track, MC_PLAYBACK_TRACK_APPEND) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_replace_queue(NULL, tracks) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_playback_play_queue_row(NULL, NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playback_play_queue_entry(NULL, NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_queue_move(NULL, NULL, 0, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_queue_remove(NULL, NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_queue_clear(NULL) == MC_ERROR_INVALID_ARGUMENT);
@@ -233,7 +233,7 @@ int main(void) {
     /* Read-only accessors deliberately support null handles with consistent
        empty sentinels, allowing bindings to inspect absent owned values safely. */
     CHECK(!mc_play_queue_get_ids(NULL, &count) && count == 0);
-    CHECK(mc_play_queue_get_current_row(NULL) == SIZE_MAX && mc_play_queue_get_retained_row(NULL) == SIZE_MAX);
+    CHECK(mc_play_queue_get_current_index(NULL) == SIZE_MAX && mc_play_queue_get_retained_index(NULL) == SIZE_MAX);
     CHECK(mc_track_page_get_replay_gain(NULL, 0, &gain) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(!mc_track_page_get_count(NULL) && !mc_track_page_get_id(NULL, 0) && !mc_track_page_get_field_count(NULL));
     CHECK(!mc_track_page_get_field_name(NULL, 0).data && !mc_track_page_get_string(NULL, 0, 0).data);
@@ -245,8 +245,8 @@ int main(void) {
 cleanup:
     mc_context_destroy(&context);
     mc_track_ref_destroy(&track);
-    mc_track_result_destroy(&tracks);
-    mc_track_result_destroy(&remote_tracks);
+    mc_track_list_destroy(&tracks);
+    mc_track_list_destroy(&remote_tracks);
     mc_library_destroy(&library);
     mc_library_destroy(&remote);
     return passed ? 0 : 1;

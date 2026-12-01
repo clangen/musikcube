@@ -107,7 +107,7 @@ void CategoryTrackListQuery::PlaylistQuery(musik::core::db::Connection &db) {
     delegate to that. */
     GetPlaylistQuery query(this->extended.at(0).second);
     query.Run(db);
-    this->result = query.GetResult();
+    this->result = std::make_shared<TrackListData>(query.GetResult());
 }
 
 void CategoryTrackListQuery::RegularQuery(musik::core::db::Connection &db) {
@@ -143,6 +143,9 @@ void CategoryTrackListQuery::RegularQuery(musik::core::db::Connection &db) {
 }
 
 void CategoryTrackListQuery::ProcessResult(musik::core::db::Statement& trackQuery) {
+    std::vector<int64_t> ids;
+    std::vector<bool> albumStarts;
+    std::map<size_t, uint64_t> albumDurations;
     std::string lastAlbum;
     size_t index = 0;
     size_t lastHeaderIndex = 0;
@@ -157,32 +160,35 @@ void CategoryTrackListQuery::ProcessResult(musik::core::db::Statement& trackQuer
 
         if (this->parseHeaders && album != lastAlbum) {
             if (haveHeader) {
-                result.albumDurations[lastHeaderIndex] = runningDuration;
+                albumDurations[lastHeaderIndex] = runningDuration;
                 lastHeaderIndex = index;
                 runningDuration = 0;
             }
 
-            if (result.albumStarts.size() <= index) { result.albumStarts.resize(index + 1); }
-            result.albumStarts[index] = true;
+            if (albumStarts.size() <= index) { albumStarts.resize(index + 1); }
+            albumStarts[index] = true;
             haveHeader = true;
             lastAlbum = album;
         }
 
         runningDuration += trackDuration;
 
-        result.ids.push_back(id);
-        result.albumStarts.resize(result.ids.size());
+        ids.push_back(id);
+        albumStarts.resize(ids.size());
         ++index;
     }
 
     if (this->parseHeaders && haveHeader) {
-        result.albumDurations[lastHeaderIndex] = runningDuration;
+        albumDurations[lastHeaderIndex] = runningDuration;
     }
+    this->result = std::make_shared<TrackListData>(std::move(ids), nullptr, std::move(albumStarts), std::move(albumDurations));
 }
 
 bool CategoryTrackListQuery::OnRun(Connection& db) {
-    result = {};
-    if (this->scope.MatchesNoTracks() && this->type != Type::Playlist) { return true; }
+    if (this->scope.MatchesNoTracks() && this->type != Type::Playlist) {
+        this->result.reset();
+        return true;
+    }
 
     switch (this->type) {
         case Type::Playlist: this->PlaylistQuery(db); break;

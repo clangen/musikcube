@@ -40,37 +40,37 @@ namespace {
 
     /* Verify typed SQL search ordering, album boundaries, pagination, and bound injection-like filter text. */
     bool checkSearch(sqlite3 *database) {
-        TrackSearchRows rows;
+        std::shared_ptr<const TrackListData> rows;
         TrackSearchQuery genre("", TrackMatchMode::Substring, TrackSortType::Title);
         genre.selections = {{ "genre", 2 }};
-        if (!genre.Run(database, rows) || rows.ids != std::vector<int64_t> { firstTrack }) {
+        if (!genre.Run(database, rows) || rows->ids != std::vector<int64_t> { firstTrack }) {
             return false;
         }
         const TrackSearchQuery artist("  fixture artist  ", TrackMatchMode::Substring, TrackSortType::Album);
         if (!artist.Run(database, rows) ||
-            rows.ids != std::vector<int64_t>{ firstTrack, secondTrack, thirdTrack } ||
-            rows.albumStarts != std::vector<bool>{ true, false, true } ||
-            rows.albumDurations != std::map<size_t, uint64_t>{ { 0, 10 }, { 2, 11 } }) return false;
+            rows->ids != std::vector<int64_t>{ firstTrack, secondTrack, thirdTrack } ||
+            rows->albumStarts != std::vector<bool>{ true, false, true } ||
+            rows->albumDurations != std::map<size_t, uint64_t>{ { 0, 10 }, { 2, 11 } }) return false;
 
         /* Regex title sort has no album boundaries. Empty-search pagination still binds the range. */
         const TrackSearchQuery regex("Ocean|Forest", TrackMatchMode::Regex, TrackSortType::Title);
-        if (!regex.Run(database, rows) || rows.ids != std::vector<int64_t>{ thirdTrack, firstTrack } ||
-            !rows.albumStarts.empty() || !rows.albumDurations.empty()) return false;
+        if (!regex.Run(database, rows) || rows->ids != std::vector<int64_t>{ thirdTrack, firstTrack } ||
+            !rows->albumStarts.empty() || !rows->albumDurations.empty()) return false;
 
         const TrackSearchQuery window("", TrackMatchMode::Substring, TrackSortType::Album, 1, 1);
-        if (!window.Run(database, rows) || rows.ids != std::vector<int64_t>{ secondTrack } ||
-            rows.albumDurations != std::map<size_t, uint64_t>{ { 0, 3 } }) return false;
+        if (!window.Run(database, rows) || rows->ids != std::vector<int64_t>{ secondTrack } ||
+            rows->albumDurations != std::map<size_t, uint64_t>{ { 0, 3 } }) return false;
 
         return TrackSearchQuery("' OR 1=1 --", TrackMatchMode::Substring, TrackSortType::Album).Run(database, rows) &&
-            rows.ids.empty();
+            rows->ids.empty();
     }
 
     bool checkSourceSearch(sqlite3* database) {
-        TrackSearchRows rows;
+        std::shared_ptr<const TrackListData> rows;
         TrackSearchQuery query("", TrackMatchMode::Substring, TrackSortType::Album);
         query.scope = LibraryQueryScope::ForSources({ 0 });
-        if (!query.Run(database, rows) || rows.ids != std::vector<int64_t> { firstTrack } ||
-            rows.albumDurations != std::map<size_t, uint64_t> { { 0, 7 } })
+        if (!query.Run(database, rows) || rows->ids != std::vector<int64_t> { firstTrack } ||
+            rows->albumDurations != std::map<size_t, uint64_t> { { 0, 7 } })
         {
             return false;
         }
@@ -82,7 +82,7 @@ namespace {
         selected.clear();
         currentScope = LibraryQueryScope::ForSources({});
         if (query.scope.IsUnrestricted() || *query.scope.SourceIds() != std::vector<int32_t> { 0, 7 } ||
-            !query.Run(database, rows) || rows.ids != std::vector<int64_t> { firstTrack, secondTrack, thirdTrack })
+            !query.Run(database, rows) || rows->ids != std::vector<int64_t> { firstTrack, secondTrack, thirdTrack })
         {
             return false;
         }
@@ -94,14 +94,14 @@ namespace {
         catch (const std::invalid_argument&) {
             rejected = true;
         }
-        if (!rejected || !query.Run(database, rows) || rows.ids.size() != 3) {
+        if (!rejected || !query.Run(database, rows) || rows->ids.size() != 3) {
             return false;
         }
 
         query.scope = LibraryQueryScope::ForSources({ 7, 7 });
-        if (!query.Run(database, rows) || rows.ids != std::vector<int64_t> { secondTrack, thirdTrack } ||
-            rows.albumStarts != std::vector<bool> { true, true } ||
-            rows.albumDurations != std::map<size_t, uint64_t> { { 0, 3 }, { 1, 11 } })
+        if (!query.Run(database, rows) || rows->ids != std::vector<int64_t> { secondTrack, thirdTrack } ||
+            rows->albumStarts != std::vector<bool> { true, true } ||
+            rows->albumDurations != std::map<size_t, uint64_t> { { 0, 3 }, { 1, 11 } })
         {
             return false;
         }
@@ -109,12 +109,12 @@ namespace {
         /* filtering must happen before offset, not after taking a catalog page. */
         query.limit = 1;
         query.offset = 1;
-        if (!query.Run(database, rows) || rows.ids != std::vector<int64_t> { thirdTrack }) {
+        if (!query.Run(database, rows) || rows->ids != std::vector<int64_t> { thirdTrack }) {
             return false;
         }
 
         query.scope = LibraryQueryScope::ForSources({});
-        if (!query.Run(database, rows) || !rows.ids.empty() || !rows.albumDurations.empty()) {
+        if (!query.Run(database, rows) || !rows->ids.empty() || !rows->albumDurations.empty()) {
             return false;
         }
 
@@ -122,19 +122,19 @@ namespace {
         query.limit = -1;
         query.offset = 0;
         query.filter = "Harbor";
-        if (!query.Run(database, rows) || rows.ids != std::vector<int64_t> { secondTrack }) {
+        if (!query.Run(database, rows) || rows->ids != std::vector<int64_t> { secondTrack }) {
             return false;
         }
 
         query.scope = LibraryQueryScope::ForSources({ 99 });
-        if (!query.Run(database, rows) || !rows.ids.empty()) {
+        if (!query.Run(database, rows) || !rows->ids.empty()) {
             return false;
         }
 
         query.scope = LibraryQueryScope {};
         query.filter.clear();
         return query.scope.IsUnrestricted() && query.Run(database, rows) &&
-            rows.ids == std::vector<int64_t> { firstTrack, secondTrack, thirdTrack };
+            rows->ids == std::vector<int64_t> { firstTrack, secondTrack, thirdTrack };
     }
 
     bool checkAlbumIdentity(sqlite3* database) {
@@ -147,17 +147,17 @@ namespace {
         if (sqlite3_exec(database, albums, nullptr, nullptr, nullptr) != SQLITE_OK) {
             return false;
         }
-        TrackSearchRows rows;
+        std::shared_ptr<const TrackListData> rows;
         if (!TrackSearchQuery("Blue", TrackMatchMode::Substring, TrackSortType::Album).Run(database, rows) ||
-            rows.ids != std::vector<int64_t> { firstTrack, secondTrack, 70, 71 } ||
-            rows.albumStarts != std::vector<bool> { true, false, true, false } ||
-            rows.albumDurations != std::map<size_t, uint64_t> { { 0, 10 }, { 2, 11 } })
+            rows->ids != std::vector<int64_t> { firstTrack, secondTrack, 70, 71 } ||
+            rows->albumStarts != std::vector<bool> { true, false, true, false } ||
+            rows->albumDurations != std::map<size_t, uint64_t> { { 0, 10 }, { 2, 11 } })
         {
             return false;
         }
         return TrackSearchQuery("Untitled", TrackMatchMode::Substring, TrackSortType::Album).Run(database, rows) &&
-            rows.ids == std::vector<int64_t> { 80, 81 } && rows.albumStarts == std::vector<bool> { true, true } &&
-            rows.albumDurations == std::map<size_t, uint64_t> { { 0, 2 }, { 1, 3 } };
+            rows->ids == std::vector<int64_t> { 80, 81 } && rows->albumStarts == std::vector<bool> { true, true } &&
+            rows->albumDurations == std::map<size_t, uint64_t> { { 0, 2 }, { 1, 3 } };
     }
 
     /* a canceled read must interrupt CPU work and stop waiting for a writer. */

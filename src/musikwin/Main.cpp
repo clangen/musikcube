@@ -42,7 +42,7 @@ processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #include <win32cpp/Application.hpp>
 
 #include <musikcore/library/LibraryServices.h>
-#include <musikcore/audio/PlaybackService.h>
+#include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/audio/Visualizer.h>
 
@@ -70,7 +70,7 @@ int APIENTRY _tWinMain(HINSTANCE instance, HINSTANCE previousInstance, LPTSTR co
     auto local = library::DefaultLocalService();
 
     {
-        PlaybackService playback(mainWindow.Queue(), local);
+        LocalPlaybackService playback(mainWindow.Queue(), local);
         MainController mainController(mainWindow, playback, local);
 
         app.Run(mainWindow);

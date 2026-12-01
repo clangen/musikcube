@@ -7,7 +7,7 @@
 #include <vector>
 #include <musikcore/abi.h>
 
-namespace musik { namespace core { namespace audio { class PlaybackService; } } }
+namespace musik { namespace core { namespace audio { class LocalPlaybackService; } } }
 namespace musik { namespace core { namespace runtime { class IMessageQueue; } } }
 namespace musik { namespace core { class LibraryService; } }
 struct mc_context;
@@ -20,7 +20,7 @@ namespace musik { namespace core { namespace plugin {
         MUSIK_DELETE_COPY_AND_MOVE(PluginPlaybackRemotes);
 
         PluginPlaybackRemotes(mc_context& context, std::shared_ptr<LibraryService> local,
-            audio::PlaybackService& playback, runtime::IMessageQueue& queue);
+            audio::LocalPlaybackService& playback, runtime::IMessageQueue& queue);
         ~PluginPlaybackRemotes();
 
         void Stop();
@@ -33,7 +33,7 @@ namespace musik { namespace core { namespace plugin {
 
         mc_context& context;
         std::shared_ptr<LibraryService> local;
-        audio::PlaybackService& playback;
+        audio::LocalPlaybackService& playback;
         runtime::IMessageQueue& queue;
         std::thread::id owner;
         std::vector<std::unique_ptr<Remote>> remotes;

@@ -68,16 +68,12 @@ SearchTrackListQuery::SearchTrackListQuery(
 }
 
 bool SearchTrackListQuery::OnRun(Connection& db) {
-    TrackSearchRows rows;
     TrackSearchQuery query(this->filter,
         this->matchType == MatchType::Regex ? TrackMatchMode::Regex : TrackMatchMode::Substring, this->sortType,
         this->GetLimit(), this->GetOffset());
     query.scope = this->scope;
     query.selections = this->selections;
-    if (!query.Run(db.NativeHandle(), rows)) return false;
-
-    this->result = std::move(rows);
-    return true;
+    return query.Run(db.NativeHandle(), this->result);
 }
 
 /* ISerializableQuery */

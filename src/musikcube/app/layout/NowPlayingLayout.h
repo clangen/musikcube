@@ -76,11 +76,10 @@ namespace musik { namespace cube {
 
             /* callbacks */
             cursespp::Color RowDecorator(size_t index);
-            void OnPlaylistSelected(int64_t playlistId);
+            void OnPlaylistSelected(const musik::core::api::Library& library, int64_t playlistId);
             void ShowPlaylistPicker(PlaylistAction action);
-            void SaveQueueToPlaylist(const musik::core::api::PlaylistEntry& playlist);
-            void RenamePlaylist(const musik::core::api::PlaylistEntry& playlist);
-            void DeletePlaylist(const musik::core::api::PlaylistEntry& playlist);
+            void SaveQueueToPlaylist(std::shared_ptr<const musik::core::api::Library> library,
+                const musik::core::api::PlaylistEntry& playlist);
 
             musik::core::api::Playback apiPlayback;
             std::shared_ptr<TrackListView> trackListView;

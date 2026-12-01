@@ -54,6 +54,9 @@ MC_API mc_result MC_CALL mc_output_select_driver(mc_string_view driver);
 MC_API mc_result MC_CALL mc_output_select_device(mc_string_view driver, mc_string_view device_id);
 /* Configure the next output reload. Unsupported driver combinations are rejected. */
 MC_API mc_result MC_CALL mc_output_set_transport(mc_output_transport transport);
+/* reapply local audio settings to running local playback engines. each engine
+   coalesces repeated requests and restores the current track and position. */
+MC_API mc_result MC_CALL mc_output_reload(void);
 
 #ifdef __cplusplus
 }

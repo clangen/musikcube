@@ -68,10 +68,9 @@ namespace musik {
                     this->categoryList->CancelQuery();
                     this->trackList->CancelTrackRequests();
                 }
-                void SetAddToPlaylistCallbacks(TrackListView::AddTrackToPlaylist track,
-                    TrackListView::AddCategoryToPlaylist category) {
-                    this->categoryList->SetAddToPlaylistCallback(category);
-                    this->trackList->SetAddToPlaylistCallbacks(std::move(track), std::move(category));
+                void SetAddToPlaylistCallback(TrackListView::AddToPlaylist callback) {
+                    this->categoryList->SetAddToPlaylistCallback(callback);
+                    this->trackList->SetAddToPlaylistCallback(std::move(callback));
                 }
 
                 /* IWindow */

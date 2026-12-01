@@ -231,8 +231,9 @@ namespace {
             this->socket.init_asio(&this->io);
             this->socket.set_message_handler([this](auto connection, auto message) {
                 const Json request = Json::parse(message->get_payload());
-                Json reply { { "id", request.at("id") }, { "name", request.at("name") } };
+                Json reply { { "id", request.at("id") }, { "name", request.at("name") }, { "type", "response" } };
                 if (request.at("name") == "authenticate") {
+                        reply["options"]["authenticated"] = true;
                     reply["options"]["environment"]["app_version"] =
                         std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." + std::to_string(MUSIKCUBE_VERSION_MINOR) + ".0";
                 }

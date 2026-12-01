@@ -2,13 +2,15 @@ musikcube_add_plugin(server
   BlockingTranscoder.cpp
   HttpServer.cpp
   main.cpp
-  ServerControls.cpp
+  WebSocketJson.cpp
   ServerMedia.cpp
   Snapshots.cpp
   Transcoder.cpp
   TranscodingAudioDataStream.cpp
   Util.cpp
   WebSocketServer.cpp
+  WebSocketServerLibrary.cpp
+  WebSocketServerPlayback.cpp
 )
 
 target_include_directories(server BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/include")

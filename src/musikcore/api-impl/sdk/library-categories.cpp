@@ -1,5 +1,5 @@
 #include "library-operations.h"
-#include "library-catalog-request.h"
+#include "async-library-read.h"
 #include "managed-query-submit.h"
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/ScopedQueryCancellation.h>
@@ -8,7 +8,7 @@
 
 using namespace musik::core;
 using namespace musik::core::ffi;
-using musik::core::library::LibraryView;
+using musik::core::library::Library;
 namespace query = musik::core::library::query;
 
 namespace {
@@ -18,7 +18,7 @@ namespace {
     }
 
     template<typename Result, typename Command, typename Convert, typename Completion>
-    mc_result submitCategoryRead(const LibraryView& view, mc_context* context, const char* operation,
+    mc_result submitCategoryRead(const Library& view, mc_context* context, const char* operation,
         std::shared_ptr<Command> command, Convert convert, Completion completion, void* data, mc_request_id* request,
         std::shared_ptr<musik::core::library::LibraryScopeState> scope = {})
     {
@@ -34,7 +34,7 @@ namespace {
         if (snapshot) {
             command->SetScope(*snapshot);
         }
-        return detail::submitLibraryRequest<Result>(
+        return detail::submitAsyncLibraryRead<Result>(
             context, operation,
             [path = view.Locator() + "/musik.db", command, convert](
                 auto& output, const std::atomic_bool& canceled) -> mc_result {
@@ -62,7 +62,7 @@ namespace {
 }
 
 namespace musik { namespace core { namespace library {
-    mc_result ListCategoryFields(const LibraryView& view, mc_context* context,
+    mc_result ListCategoryFields(const Library& view, mc_context* context,
         mc_category_fields_completion_fn completion, void* data, mc_request_id* request)
     {
         using Fields = CategoryResult<mc_string_view>;
@@ -88,7 +88,7 @@ namespace musik { namespace core { namespace library {
             data, request);
     }
 
-    mc_result QueryCategories(const LibraryView& view, mc_context* context, std::string field, std::string filter,
+    mc_result QueryCategories(const Library& view, mc_context* context, std::string field, std::string filter,
         mc_track_search_mode mode, std::string search, mc_track_search_mode trackMode,
         query::category::PredicateList selections, int64_t anchor, size_t offset, size_t limit,
         mc_category_page_completion_fn completion, void* data, mc_request_id* request)

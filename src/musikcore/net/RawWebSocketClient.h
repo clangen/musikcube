@@ -88,7 +88,8 @@ namespace musik { namespace core { namespace net {
             void SetMessageHandler(MessageHandler messageHandler);
             void SetCloseHandler(CloseHandler closeHandler);
             void SetSendMessageErrorHandler(SendMessageErrorHandler errorHandler);
-            void Send(Connection connection, const std::string& message);
+            size_t BufferedBytes(Connection connection) const;
+            bool Send(Connection connection, const std::string& message);
             void SetPongTimeout(long timeoutMs);
             void Connect(const std::string& uri);
             void Run();

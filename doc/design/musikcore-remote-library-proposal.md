@@ -79,18 +79,18 @@ cache fetches metadata by ID, so deleting a track cannot shift later
 rows. The view checks that a query completion belongs to its current
 query. On a library switch, the app stops playback and rebuilds the
 library view.
-[Playback metadata lookup](../../src/musikcore/audio/PlaybackService.cpp)
+[Playback metadata lookup](../../src/musikcore/audio/LocalPlaybackService.cpp)
 [Library switching](../../src/musikcube/app/layout/MainLayout.cpp)
 
 The new API makes those guarantees hold for callers that retain a result
 or track reference across a library switch. Legacy playback resolves
 media through the active library. An API track reference resolves media
 through its originating library.
-[Legacy playback](../../src/musikcore/audio/PlaybackService.cpp)
+[Legacy playback](../../src/musikcore/audio/LocalPlaybackService.cpp)
 
 ## Routing by operation
 
-Catalog reads, library edits, and indexing target the library handle.
+Library reads, library edits, and indexing target the library handle.
 The first remote search path reuses the existing server query protocol.
 
 Playback uses the client queue, decoder, output, and DSP. A remote track

@@ -62,7 +62,10 @@ DirectoryTrackListQuery::DirectoryTrackListQuery(
 
 bool DirectoryTrackListQuery::OnRun(Connection& db) {
 
-    if (this->scope.MatchesNoTracks()) { return true; }
+    if (this->scope.MatchesNoTracks()) {
+        this->result.reset();
+        return true;
+    }
 
     std::string query =
         " SELECT t.id, t.duration, al.name "
@@ -79,6 +82,9 @@ bool DirectoryTrackListQuery::OnRun(Connection& db) {
     Statement select(query.c_str(), db);
     category::Apply(select, args);
 
+    std::vector<int64_t> ids;
+    std::vector<bool> albumStarts;
+    std::map<size_t, uint64_t> albumDurations;
     std::string lastAlbum;
     size_t lastHeaderIndex = 0;
     size_t trackDuration = 0;
@@ -97,26 +103,27 @@ bool DirectoryTrackListQuery::OnRun(Connection& db) {
 
         if (album != lastAlbum) {
             if (haveHeader) {
-                result.albumDurations[lastHeaderIndex] = runningDuration;
+                albumDurations[lastHeaderIndex] = runningDuration;
                 lastHeaderIndex = index;
                 runningDuration = 0;
             }
-            if (result.albumStarts.size() <= index) { result.albumStarts.resize(index + 1); }
-            result.albumStarts[index] = true;
+            if (albumStarts.size() <= index) { albumStarts.resize(index + 1); }
+            albumStarts[index] = true;
             haveHeader = true;
             lastAlbum = album;
         }
 
         runningDuration += trackDuration;
 
-        result.ids.push_back(id);
-        result.albumStarts.resize(result.ids.size());
+        ids.push_back(id);
+        albumStarts.resize(ids.size());
         ++index;
     }
 
     if (haveHeader) {
-        result.albumDurations[lastHeaderIndex] = runningDuration;
+        albumDurations[lastHeaderIndex] = runningDuration;
     }
+    this->result = std::make_shared<TrackListData>(std::move(ids), nullptr, std::move(albumStarts), std::move(albumDurations));
 
     return true;
 }

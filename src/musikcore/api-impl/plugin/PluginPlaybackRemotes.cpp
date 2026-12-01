@@ -4,7 +4,7 @@
 #include "Plugins.h"
 #include <musikcore/common/Contract.h>
 #include <musikcore/message.hpp>
-#include <musikcore/audio/PlaybackService.h>
+#include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/library.hpp>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/plugin/indexer.h>
@@ -24,7 +24,7 @@ namespace musik { namespace core { namespace plugin {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(Remote);
 
-        Remote(mc_context& context, LibraryService::Shared local, audio::PlaybackService& playback, runtime::IMessageQueue& queue,
+        Remote(mc_context& context, LibraryService::Shared local, audio::LocalPlaybackService& playback, runtime::IMessageQueue& queue,
             ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory, const std::string& name,
             const std::string& id)
         : factory(std::move(factory))
@@ -395,7 +395,7 @@ namespace musik { namespace core { namespace plugin {
         mc_plugin_settings_service settings;
         std::string directory;
         runtime::IMessageQueue& queue;
-        audio::PlaybackService& service;
+        audio::LocalPlaybackService& service;
         mc_context& context;
         plugin::PluginLibraryService libraryService;
         mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
@@ -412,7 +412,7 @@ namespace musik { namespace core { namespace plugin {
     };
 
     PluginPlaybackRemotes::PluginPlaybackRemotes(mc_context& context, LibraryService::Shared local,
-        audio::PlaybackService& playback, runtime::IMessageQueue& queue)
+        audio::LocalPlaybackService& playback, runtime::IMessageQueue& queue)
     : context(context)
     , local(std::move(local))
     , playback(playback)

@@ -63,7 +63,7 @@
 #include <musikcore/audio/ITransport.h>
 #include <musikcore/audio/MasterTransport.h>
 #include <musikcore/audio/Outputs.h>
-#include <musikcore/audio/PlaybackService.h>
+#include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Player.h>
 #include <musikcore/audio/Stream.h>
 #include <musikcore/audio/Dsp.h>

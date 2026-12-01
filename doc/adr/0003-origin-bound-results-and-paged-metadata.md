@@ -26,7 +26,7 @@ a direct missing-track read reports not-found.
 
 Return metadata in owned, immutable pages. Views refer to explicit page storage
 rather than independently allocated strings. C callers retain the page while
-using its views. The C++ TrackView retains shared page ownership, so storing a
+using its views. The C++ Track retains shared page ownership, so storing a
 track view is safe across page moves or cache eviction without copying its
 metadata. Raw string views still require a live owner.
 
@@ -82,7 +82,7 @@ continues to use views into the window's loaded pages. Clearing a window forces
 fresh reads without hiding the library's last-read values during the reload.
 
 Paging and a bounded cache control ordinary scrolling memory. A caller can
-intentionally retain more pages through TrackViews, so the cache budget does
+intentionally retain more pages through Tracks, so the cache budget does
 not bound every object retained by application code. Shared ownership adds a
 small measured allocation when adopting a page; it does not promise a wholly
 allocation-free wrapper. Network serialization and initial page construction

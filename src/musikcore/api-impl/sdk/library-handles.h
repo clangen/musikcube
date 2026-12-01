@@ -1,24 +1,22 @@
 #pragma once
 
 #include "track-page.h"
-#include <musikcore/library/LibraryView.h>
+#include <musikcore/library/Library.h>
 #include <musikcore/library.h>
+#include <atomic>
+#include <musikcore/library/TrackListData.h>
 #include <stop_token>
 
 struct mc_library {
-    musik::core::library::LibraryView::Shared instance;
+    musik::core::library::Library::Shared instance;
 };
 
-struct TrackResultData : musik::core::library::query::TrackSearchRows {
-    musik::core::library::LibraryView::Shared library;
-};
-
-struct mc_track_result {
-    std::shared_ptr<const TrackResultData> data;
+struct mc_track_list {
+    std::shared_ptr<const TrackListData> data;
 };
 
 struct mc_track_ref {
-    musik::core::library::LibraryView::Shared library;
+    musik::core::library::Library::Shared library;
     int64_t id;
 };
 
@@ -41,7 +39,7 @@ namespace musik { namespace core { namespace ffi {
 
     /* create the shared state behind a handle, choosing local or remote execution.
     existing results retain this instance when the app selects another library. */
-    library::LibraryView::Shared CreateLibraryView(const std::shared_ptr<LibraryService>& library);
+    library::Library::Shared CreateLibrary(const std::shared_ptr<LibraryService>& library);
 
     /* read the selected library's current connection and configuration status. */
     LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library);

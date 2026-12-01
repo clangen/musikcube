@@ -29,23 +29,21 @@ namespace musik { namespace core { namespace api {
         }
         const int64_t* Ids(size_t& count) const && = delete;
         size_t Size() const noexcept {
-            size_t count = 0;
-            this->Ids(count);
-            return count;
+            return mc_play_queue_get_count(this->queue.get());
         }
-        bool SameRows(const PlayQueue& previous) const noexcept {
-            return mc_play_queue_same_rows(this->queue.get(), previous.queue.get());
+        bool SameEntries(const PlayQueue& previous) const noexcept {
+            return mc_play_queue_same_entries(this->queue.get(), previous.queue.get());
         }
-        TrackResult Tracks() const {
-            mc_track_result* tracks = nullptr;
+        TrackList Tracks() const {
+            mc_track_list* tracks = nullptr;
             const auto status = mc_play_queue_get_tracks(this->queue.get(), &tracks);
             if (status != MC_OK && status != MC_ERROR_NOT_FOUND) {
                 throw Error(status);
             }
-            return TrackResult(tracks);
+            return TrackList(tracks);
         }
-        size_t CurrentRow() const noexcept { return mc_play_queue_get_current_row(this->queue.get()); }
-        size_t RetainedRow() const noexcept { return mc_play_queue_get_retained_row(this->queue.get()); }
+        size_t CurrentIndex() const noexcept { return mc_play_queue_get_current_index(this->queue.get()); }
+        size_t RetainedIndex() const noexcept { return mc_play_queue_get_retained_index(this->queue.get()); }
         bool IsShuffled() const noexcept { return mc_play_queue_is_shuffled(this->queue.get()); }
 
     private:
@@ -80,10 +78,21 @@ namespace musik { namespace core { namespace api {
             return mc_playback_control(this->handle.get(), command, value);
         }
 
+        mc_playback_status Status() const {
+            mc_playback_status status = MC_PLAYBACK_STATUS_DEFAULT;
+            const auto result = mc_playback_get_status(this->handle.get(), &status);
+            if (result != MC_OK) {
+                throw Error(result);
+            }
+            return status;
+        }
+
         std::optional<mc_playback_snapshot> Snapshot() const {
             mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
             const auto status = mc_playback_get_snapshot(this->handle.get(), &snapshot);
-            if (status == MC_ERROR_NOT_FOUND) return std::nullopt;
+            if (Unavailable(status)) {
+                return std::nullopt;
+            }
             if (status != MC_OK) throw Error(status);
             return snapshot;
         }
@@ -91,7 +100,9 @@ namespace musik { namespace core { namespace api {
         std::optional<PlayQueue> Queue() const {
             mc_play_queue* queue = nullptr;
             const auto status = mc_playback_get_queue(this->handle.get(), &queue);
-            if (status == MC_ERROR_NOT_FOUND) return std::nullopt;
+            if (Unavailable(status)) {
+                return std::nullopt;
+            }
             if (status != MC_OK) throw Error(status);
             return PlayQueue(queue);
         }
@@ -99,7 +110,7 @@ namespace musik { namespace core { namespace api {
         std::optional<TrackRef> CurrentTrack() const {
             mc_track_ref* track = nullptr;
             const auto status = mc_playback_get_current_track(this->handle.get(), &track);
-            if (status == MC_ERROR_NOT_FOUND) {
+            if (Unavailable(status)) {
                 return std::nullopt;
             }
             if (status != MC_OK) {
@@ -108,10 +119,10 @@ namespace musik { namespace core { namespace api {
             return TrackRef(track);
         }
 
-        std::optional<TrackView> CurrentTrackMetadata() const {
+        std::optional<Track> CurrentTrackMetadata() const {
             mc_track_page* page = nullptr;
             const auto status = mc_playback_get_current_track_metadata(this->handle.get(), &page);
-            if (status == MC_ERROR_NOT_FOUND) {
+            if (Unavailable(status)) {
                 return std::nullopt;
             }
             if (status != MC_OK) {
@@ -131,21 +142,21 @@ namespace musik { namespace core { namespace api {
             return mc_playback_set_changed_callback(this->handle.get(), callback, data, events.data(), events.size());
         }
 
-        mc_result Play(const TrackResult& result, size_t row) {
-            return mc_playback_play_result(this->handle.get(), result.Get(), row);
+        mc_result Play(const TrackList& result, size_t index) {
+            return mc_playback_play_result(this->handle.get(), result.Get(), index);
         }
-        mc_result PlayQueueRow(const PlayQueue& queue, size_t row) {
-            return mc_playback_play_queue_row(this->handle.get(), queue.queue.get(), row);
+        mc_result PlayQueueEntry(const PlayQueue& queue, size_t index) {
+            return mc_playback_play_queue_entry(this->handle.get(), queue.queue.get(), index);
         }
-        mc_result ReplaceQueue(const TrackResult& result) {
+        mc_result ReplaceQueue(const TrackList& result) {
             return mc_playback_replace_queue(this->handle.get(), result.Get());
         }
 
-        mc_result HotSwapQueue(const TrackResult& result, size_t row) {
-            return mc_playback_hot_swap_queue(this->handle.get(), result.Get(), row);
+        mc_result HotSwapQueue(const TrackList& result, size_t index) {
+            return mc_playback_hot_swap_queue(this->handle.get(), result.Get(), index);
         }
 
-        mc_result InsertResult(const TrackResult& result, mc_playback_track_action action) {
+        mc_result InsertResult(const TrackList& result, mc_playback_track_action action) {
             return mc_playback_insert_result(this->handle.get(), result.Get(), action);
         }
 
@@ -155,12 +166,17 @@ namespace musik { namespace core { namespace api {
         mc_result UseTrack(const TrackRef& track, mc_playback_track_action action) {
             return mc_playback_use_track(this->handle.get(), track.Get(), action);
         }
-        mc_result Remove(const PlayQueue& queue, size_t row) {
-            return mc_playback_queue_remove(this->handle.get(), queue.queue.get(), row);
+        mc_result Remove(const PlayQueue& queue, size_t index) {
+            return mc_playback_queue_remove(this->handle.get(), queue.queue.get(), index);
         }
         mc_result ClearQueue() { return mc_playback_queue_clear(this->handle.get()); }
 
     private:
+        static bool Unavailable(mc_result result) noexcept {
+            return result == MC_ERROR_NOT_FOUND || result == MC_ERROR_BUSY ||
+                result == MC_ERROR_IO || result == MC_ERROR_UNSUPPORTED;
+        }
+
         /* Releases the C handle and its subscription, leaving playback active.
            Stateless; copying or moving it does not affect handle ownership. */
         struct Deleter {

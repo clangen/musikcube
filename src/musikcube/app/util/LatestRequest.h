@@ -16,12 +16,12 @@ namespace musik { namespace cube {
        with its own sequencing, such as reading a tag before opening a dialog.
 
        Query::Open(context, completion) submits the read. For example, a view
-       can own a LatestRequest<AlbumQuery, TrackResult>:
+       can own a LatestRequest<AlbumQuery, TrackList>:
 
-           LatestRequest<AlbumQuery, TrackResult> request(
+           LatestRequest<AlbumQuery, TrackList> request(
                context,
                [&] { ScheduleRetry(); },
-               [&](const AlbumQuery&, mc_result status, TrackResult tracks, std::string_view) {
+               [&](const AlbumQuery&, mc_result status, TrackList tracks, std::string_view) {
                    if (status == MC_OK) {
                        ShowTracks(std::move(tracks));
                    }

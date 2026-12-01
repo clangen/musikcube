@@ -10,10 +10,10 @@ namespace musik { namespace core { namespace library { namespace query {
     : path(std::move(path))
     , database(nullptr, sqlite3_close) {}
 
-    bool SqliteTrackReader::Run(const TrackSearchQuery& query, TrackSearchRows& rows,
+    bool SqliteTrackReader::Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> origin,
         const std::atomic_bool& canceled) const
     {
-        return this->Read(query, rows, canceled);
+        return this->Read(query, rows, canceled, std::move(origin));
     }
 
     bool SqliteTrackReader::Run(const TrackPageQuery& query, ProjectedTrackPage& page,
@@ -22,14 +22,14 @@ namespace musik { namespace core { namespace library { namespace query {
         return this->Read(query, page, canceled);
     }
 
-    template<class Query, class Result>
-    bool SqliteTrackReader::Read(const Query& query, Result& result, const std::atomic_bool& canceled) const {
+    template<class Query, class Result, class... Args>
+    bool SqliteTrackReader::Read(const Query& query, Result& result, const std::atomic_bool& canceled, Args&&... args) const {
         std::lock_guard<std::mutex> lock(this->mutex);
         if (canceled.load() || (!this->database && !this->Open(canceled))) {
             return false;
         }
         db::ScopedQueryCancellation control { this->database.get(), canceled };
-        return query.Run(this->database.get(), result);
+        return query.Run(this->database.get(), result, std::forward<Args>(args)...);
     }
 
     bool SqliteTrackReader::Open(const std::atomic_bool& canceled) const {

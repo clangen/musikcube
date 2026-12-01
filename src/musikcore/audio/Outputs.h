@@ -36,10 +36,13 @@
 
 #include <musikcore/audio/Output.h>
 #include <musikcore/output.h>
+#include <musikcore/subscriptions.hpp>
 #include <memory>
 #include <vector>
 
 namespace musik { namespace core { namespace audio { namespace outputs {
+
+    api::Subscriptions<>::Connection OnReload(std::function<void()> reload);
 
     std::vector<std::shared_ptr<Output>> GetAllOutputs();
     std::shared_ptr<Output> SelectedOutput();

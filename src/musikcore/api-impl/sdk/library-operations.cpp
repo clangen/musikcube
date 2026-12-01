@@ -163,8 +163,8 @@ namespace {
 }
 
 namespace musik { namespace core { namespace ffi { namespace detail {
-    mc_result MakeOrderedResult(query::TrackListQueryBase& command, const library::LibraryView::Shared& instance,
-        std::unique_ptr<mc_track_result>& output)
+    mc_result MakeOrderedResult(query::TrackListQueryBase& command, const library::Library::Shared& instance,
+        std::unique_ptr<mc_track_list>& output)
     {
         const auto& rows = command.GetResult();
         if (!valid_ids(rows.ids.data(), rows.ids.size()) || rows.albumStarts.size() != rows.ids.size() ||
@@ -174,20 +174,18 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         for (const auto& album : rows.albumDurations) {
             if (album.first >= rows.ids.size()) { return MC_ERROR_IO; }
         }
-        auto result = std::make_shared<TrackResultData>();
-        static_cast<query::TrackSearchRows&>(*result) = rows;
-        result->library = instance;
-        output.reset(new mc_track_result { std::move(result) });
+        auto result = std::make_shared<TrackListData>(rows.ids, instance, rows.albumStarts, rows.albumDurations, rows.playlistTrackIds);
+        output.reset(new mc_track_list { std::move(result) });
         return MC_OK;
     }
 } } } }
 
 namespace musik { namespace core { namespace library {
-    mc_result OpenPlaylist(const LibraryView& view, mc_context* context, int64_t id,
+    mc_result OpenPlaylist(const Library& view, mc_context* context, int64_t id,
         mc_track_search_completion_fn completion, void* data, mc_request_id* request)
     {
         const auto instance = view.shared_from_this();
-        return ffi::detail::submitManaged<mc_track_result>(
+        return ffi::detail::submitManaged<mc_track_list>(
             view, context, "Open playlist", std::make_shared<query::GetPlaylistQuery>(id),
             [instance](auto& command, auto& output) {
                 return ffi::detail::MakeOrderedResult(command, instance, output);
@@ -195,13 +193,13 @@ namespace musik { namespace core { namespace library {
             completion, data, request);
     }
 
-    mc_result OpenSelection(const LibraryView& view, mc_context* context, std::string category, std::string directory,
+    mc_result OpenSelection(const Library& view, mc_context* context, std::string category, std::string directory,
         int64_t id, query::TrackSortType order, mc_track_search_completion_fn completion, void* data,
         mc_request_id* request)
     {
         const auto instance = view.shared_from_this();
         const auto command = selectionCommand(view.Service(), category, directory, id, order);
-        return ffi::detail::submitManaged<mc_track_result>(
+        return ffi::detail::submitManaged<mc_track_list>(
             view, context, category.empty() ? "Open folder" : "Open category", command,
             [instance](auto& query, auto& output) {
                 return ffi::detail::MakeOrderedResult(query, instance, output);
@@ -209,7 +207,7 @@ namespace musik { namespace core { namespace library {
             completion, data, request, RequestEffect::Read, instance->GetScopeState());
     }
 
-    mc_result ListAlbums(const LibraryView& view, mc_context* context, std::string filter,
+    mc_result ListAlbums(const Library& view, mc_context* context, std::string filter,
         mc_album_list_completion_fn completion, void* data, mc_request_id* request)
     {
         const auto scopeState = view.GetScopeState();
@@ -218,7 +216,7 @@ namespace musik { namespace core { namespace library {
             data, request, RequestEffect::Read, scopeState);
     }
 
-    mc_result ListSources(const LibraryView& view, mc_context* context, mc_library_sources_completion_fn completion,
+    mc_result ListSources(const Library& view, mc_context* context, mc_library_sources_completion_fn completion,
         void* data, mc_request_id* request)
     {
         return ffi::detail::submitManaged<SourceEntries>(view, context, "List sources",
@@ -226,7 +224,7 @@ namespace musik { namespace core { namespace library {
             deliverEntries<SourceEntries>(completion), data, request);
     }
 
-    mc_result ListPlaylists(const LibraryView& view, mc_context* context, mc_playlist_list_completion_fn completion,
+    mc_result ListPlaylists(const Library& view, mc_context* context, mc_playlist_list_completion_fn completion,
         void* data, mc_request_id* request)
     {
         const auto scopeState = view.GetScopeState();
@@ -235,7 +233,7 @@ namespace musik { namespace core { namespace library {
             scopeState);
     }
 
-    mc_result SavePlaylist(const LibraryView& view, mc_context* context, int64_t id, std::string name,
+    mc_result SavePlaylist(const Library& view, mc_context* context, int64_t id, std::string name,
         std::vector<int64_t> ids, bool append, mc_playlist_write_completion_fn completion, void* data,
         mc_request_id* request, std::optional<int32_t> owner)
     {
@@ -244,7 +242,7 @@ namespace musik { namespace core { namespace library {
             deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
     }
 
-    mc_result MovePlaylistRows(const LibraryView& view, mc_context* context, int64_t id, std::vector<size_t> rows,
+    mc_result MovePlaylistRows(const Library& view, mc_context* context, int64_t id, std::vector<size_t> rows,
         size_t destination, mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
     {
         auto command =
@@ -261,7 +259,7 @@ namespace musik { namespace core { namespace library {
             deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
     }
 
-    mc_result RemovePlaylistRows(const LibraryView& view, mc_context* context, int64_t id, std::vector<size_t> rows,
+    mc_result RemovePlaylistRows(const Library& view, mc_context* context, int64_t id, std::vector<size_t> rows,
         mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
     {
         auto command = std::make_shared<query::RemovePlaylistRowsQuery>(view.Service(), id, std::move(rows));
@@ -277,7 +275,7 @@ namespace musik { namespace core { namespace library {
             deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
     }
 
-    mc_result RenamePlaylist(const LibraryView& view, mc_context* context, int64_t id, std::string name,
+    mc_result RenamePlaylist(const Library& view, mc_context* context, int64_t id, std::string name,
         mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
     {
         return ffi::detail::submitManaged<int64_t>(view, context, "Rename playlist",
@@ -285,7 +283,7 @@ namespace musik { namespace core { namespace library {
             deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
     }
 
-    mc_result DeletePlaylist(const LibraryView& view, mc_context* context, int64_t id,
+    mc_result DeletePlaylist(const Library& view, mc_context* context, int64_t id,
         mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
     {
         return ffi::detail::submitManaged<int64_t>(view, context, "Delete playlist",
@@ -293,7 +291,7 @@ namespace musik { namespace core { namespace library {
             deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
     }
 
-    mc_result SetTrackRating(const LibraryView& view, mc_context* context, int64_t id, uint32_t rating,
+    mc_result SetTrackRating(const Library& view, mc_context* context, int64_t id, uint32_t rating,
         mc_library_completion_fn completion, void* data, mc_request_id* request)
     {
         return ffi::detail::submitManaged<bool>(view, context, "Change track rating",

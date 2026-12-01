@@ -8,7 +8,7 @@
 namespace musik { namespace core { namespace library {
 
     mc_result ReadThumbnail(
-        const LibraryView& view, int64_t id, std::vector<uint8_t>& bytes, std::stop_token canceled)
+        const Library& view, int64_t id, std::vector<uint8_t>& bytes, std::stop_token canceled)
     {
         if (!view.Service()) {
             return MC_ERROR_UNSUPPORTED;
@@ -41,7 +41,7 @@ namespace musik { namespace core { namespace library {
         return stream ? MC_OK : MC_ERROR_IO;
     }
 
-    mc_result ReadThumbnailAsync(const LibraryView& view, mc_context* context, int64_t id,
+    mc_result ReadThumbnailAsync(const Library& view, mc_context* context, int64_t id,
         mc_thumbnail_completion_fn completion, void* data, mc_request_id* request)
     {
         if (!view.Service()) {

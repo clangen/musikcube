@@ -1,6 +1,7 @@
 #include <musikcore/library.h>
 
 #include "library-operations.h"
+#include "async-library-read.h"
 #include "../common/subscription-handle.h"
 
 #include "request.h"
@@ -55,7 +56,7 @@ mc_result MC_CALL mc_library_create(const mc_library_options* options, mc_librar
         }
 
         std::string target(locator.data, locator.length);
-        auto instance = std::make_shared<musik::core::library::LibraryView>(std::move(target),
+        auto instance = std::make_shared<musik::core::library::Library>(std::move(target),
             kind == MC_LIBRARY_LOCAL ? musik::core::LibraryService::Type::Local : musik::core::LibraryService::Type::Remote);
         *out_library = new mc_library { std::move(instance) };
         return MC_OK;
@@ -211,8 +212,8 @@ mc_result MC_CALL mc_library_open_directory_async(mc_context* context, const mc_
     return openSelection(context, library, {}, directory, 0, MC_TRACK_SEARCH_ALBUM, completion, data, request);
 }
 
-mc_result MC_CALL mc_library_make_track_result(
-    const mc_library* library, const int64_t* ids, size_t count, mc_track_result** out_result) {
+mc_result MC_CALL mc_library_make_track_list(
+    const mc_library* library, const int64_t* ids, size_t count, mc_track_list** out_result) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!out_result || *out_result) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -220,12 +221,11 @@ mc_result MC_CALL mc_library_make_track_result(
         if (!library || !valid_ids(ids, count)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        auto result = std::make_shared<TrackResultData>();
-        result->library = library->instance;
+        std::vector<int64_t> trackIds;
         if (count) {
-            result->ids.assign(ids, ids + count);
+            trackIds.assign(ids, ids + count);
         }
-        *out_result = new mc_track_result { std::move(result) };
+        *out_result = new mc_track_list { std::make_shared<TrackListData>(std::move(trackIds), library->instance) };
         return MC_OK;
     });
 }
@@ -393,6 +393,39 @@ mc_result MC_CALL mc_library_append_playlist_async(mc_context* context, const mc
     });
 }
 
+static mc_result writePlaylistTracks(mc_context* context, const mc_library* library, int64_t id,
+    mc_string_view name, const mc_track_list* tracks, bool append, mc_playlist_write_completion_fn completion,
+    void* data, mc_request_id* request)
+{
+    if (!request) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    *request = 0;
+    if (!context || !library || !tracks || !completion) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    if (!tracks->data || !tracks->data->library || !tracks->data->library->SameLibrary(*library->instance)) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    const auto& ids = tracks->data->ids;
+    return append
+        ? mc_library_append_playlist_async(context, library, id, ids.data(), ids.size(), completion, data, request)
+        : mc_library_save_playlist_async(context, library, id, name, ids.data(), ids.size(), completion, data, request);
+}
+
+mc_result MC_CALL mc_library_save_playlist_from_tracks_async(mc_context* context, const mc_library* library, int64_t id,
+    mc_string_view name, const mc_track_list* tracks, mc_playlist_write_completion_fn completion,
+    void* data, mc_request_id* request)
+{
+    return writePlaylistTracks(context, library, id, name, tracks, false, completion, data, request);
+}
+
+mc_result MC_CALL mc_library_append_tracks_to_playlist_async(mc_context* context, const mc_library* library, int64_t id,
+    const mc_track_list* tracks, mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
+{
+    return writePlaylistTracks(context, library, id, {}, tracks, true, completion, data, request);
+}
+
 mc_result MC_CALL mc_library_move_playlist_rows_async(mc_context* context, const mc_library* library,
     int64_t playlistId, const size_t* rows, size_t count, size_t destination,
     mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) {
@@ -536,33 +569,33 @@ mc_result MC_CALL mc_library_open_track_search_async(mc_context* context, const 
     });
 }
 
-size_t MC_CALL mc_track_result_get_count(const mc_track_result* tracks) {
-    return tracks ? tracks->data->ids.size() : 0;
+size_t MC_CALL mc_track_list_get_count(const mc_track_list* tracks) {
+    return tracks ? tracks->data->Size() : 0;
 }
 
-int64_t MC_CALL mc_track_result_get_id(const mc_track_result* tracks, size_t row) {
-    return row < mc_track_result_get_count(tracks) ? tracks->data->ids[row] : 0;
+int64_t MC_CALL mc_track_list_get_id(const mc_track_list* tracks, size_t trackIndex) {
+    return tracks && trackIndex < tracks->data->ids.size() ? tracks->data->ids[trackIndex] : 0;
 }
 
-int64_t MC_CALL mc_track_result_get_playlist_track_id(const mc_track_result* tracks, size_t row) {
-    return tracks && tracks->data && row < tracks->data->playlistTrackIds.size()
-        ? tracks->data->playlistTrackIds[row] : 0;
+int64_t MC_CALL mc_track_list_get_playlist_track_id(const mc_track_list* tracks, size_t trackIndex) {
+    return tracks && tracks->data && trackIndex < tracks->data->playlistTrackIds.size()
+        ? tracks->data->playlistTrackIds[trackIndex] : 0;
 }
 
-bool MC_CALL mc_track_result_starts_album(const mc_track_result* tracks, size_t row) {
-    return tracks && row < tracks->data->albumStarts.size() && tracks->data->albumStarts[row];
+bool MC_CALL mc_track_list_starts_album(const mc_track_list* tracks, size_t trackIndex) {
+    return tracks && trackIndex < tracks->data->albumStarts.size() && tracks->data->albumStarts[trackIndex];
 }
 
-uint64_t MC_CALL mc_track_result_get_album_duration(const mc_track_result* tracks, size_t row) {
+uint64_t MC_CALL mc_track_list_get_album_duration(const mc_track_list* tracks, size_t trackIndex) {
     if (!tracks) {
         return 0;
     }
     const auto& durations = tracks->data->albumDurations;
-    const auto album = durations.find(row);
+    const auto album = durations.find(trackIndex);
     return album == durations.end() ? 0 : album->second;
 }
 
-mc_result musik::core::ffi::read_track_result_scoped(mc_context* context, const mc_track_result* tracks,
+mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc_track_list* tracks,
     const mc_track_range* range, mc_track_query_completion_fn completion, void* user_data, mc_request_id* out_request,
     const void* owner) {
     return exception_barrier(nullptr, [&]() -> mc_result {
@@ -591,20 +624,28 @@ mc_result musik::core::ffi::read_track_result_scoped(mc_context* context, const 
 
         /* Keep the snapshot alive even when the caller releases its handle. */
         const auto data = tracks->data;
-        const auto start = std::min(offset, data->ids.size());
-        const auto size = std::min(limit ? limit : limits.default_limit, data->ids.size() - start);
+        const auto start = std::min(offset, data->Size());
+        const auto size = std::min(limit ? limit : limits.default_limit, data->Size() - start);
+        if (data->readDisplayPage) {
+            return detail::submitAsyncLibraryRead<mc_track_page>(context, "Read queue metadata",
+                [data, start, size, fields = std::move(names)](auto& output, const auto& cancelled) {
+                    output = std::make_unique<mc_track_page>();
+                    return data->readDisplayPage(start, size, fields, cancelled, *output);
+                },
+                completion, user_data, out_request, owner);
+        }
         return ReadPage(*data->library, context, { data->ids.begin() + start, data->ids.begin() + start + size },
             std::move(names), true, completion, user_data, out_request, owner, data->ids.size());
     });
 }
 
-mc_result MC_CALL mc_track_result_read_async(mc_context* context, const mc_track_result* tracks,
+mc_result MC_CALL mc_track_list_read_async(mc_context* context, const mc_track_list* tracks,
     const mc_track_range* range, mc_track_query_completion_fn completion, void* user_data, mc_request_id* out_request) {
-    return musik::core::ffi::read_track_result_scoped(
+    return musik::core::ffi::read_track_list_scoped(
         context, tracks, range, completion, user_data, out_request, nullptr);
 }
 
-mc_result MC_CALL mc_track_result_get_cached_track(const mc_track_result* tracks, size_t row,
+mc_result MC_CALL mc_track_list_get_cached_track(const mc_track_list* tracks, size_t trackIndex,
     const mc_string_view* fields, size_t field_count, mc_track_page** out_page)
 {
     return exception_barrier(nullptr, [&]() -> mc_result {
@@ -616,11 +657,11 @@ mc_result MC_CALL mc_track_result_get_cached_track(const mc_track_result* tracks
             return MC_ERROR_INVALID_ARGUMENT;
         }
         const auto& library = tracks->data->library;
-        if (row >= tracks->data->ids.size()) {
+        if (!library || trackIndex >= tracks->data->ids.size()) {
             return MC_ERROR_NOT_FOUND;
         }
         auto page = std::make_unique<mc_track_page>();
-        if (!library->MetadataCache().Read(tracks->data->ids[row], names, *page)) {
+        if (!library->MetadataCache().Read(tracks->data->ids[trackIndex], names, *page)) {
             return MC_ERROR_NOT_FOUND;
         }
         *out_page = page.release();
@@ -628,7 +669,7 @@ mc_result MC_CALL mc_track_result_get_cached_track(const mc_track_result* tracks
     });
 }
 
-void MC_CALL mc_track_result_destroy(mc_track_result** tracks) {
+void MC_CALL mc_track_list_destroy(mc_track_list** tracks) {
     if (!tracks) {
         return;
     }
@@ -636,15 +677,15 @@ void MC_CALL mc_track_result_destroy(mc_track_result** tracks) {
     *tracks = nullptr;
 }
 
-mc_result MC_CALL mc_track_result_get_ref(const mc_track_result* tracks, size_t row, mc_track_ref** out_track) {
+mc_result MC_CALL mc_track_list_get_ref(const mc_track_list* tracks, size_t trackIndex, mc_track_ref** out_track) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!out_track || *out_track || !tracks) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (row >= tracks->data->ids.size()) {
+        if (!tracks->data->library || trackIndex >= tracks->data->ids.size()) {
             return MC_ERROR_NOT_FOUND;
         }
-        *out_track = new mc_track_ref { tracks->data->library, tracks->data->ids[row] };
+        *out_track = new mc_track_ref { tracks->data->library, tracks->data->ids[trackIndex] };
         return MC_OK;
     });
 }
@@ -690,8 +731,8 @@ size_t MC_CALL mc_track_page_get_total(const mc_track_page* page) {
     return page ? page->total : 0;
 }
 
-int64_t MC_CALL mc_track_page_get_id(const mc_track_page* page, size_t row) {
-    return row < mc_track_page_get_count(page) ? page->rows[row].id : 0;
+int64_t MC_CALL mc_track_page_get_id(const mc_track_page* page, size_t trackIndex) {
+    return trackIndex < mc_track_page_get_count(page) ? page->rows[trackIndex].id : 0;
 }
 
 size_t MC_CALL mc_track_page_get_field_count(const mc_track_page* page) {
@@ -706,34 +747,34 @@ mc_string_view MC_CALL mc_track_page_get_field_name(const mc_track_page* page, s
     return { name.c_str(), name.size() };
 }
 
-size_t MC_CALL mc_track_page_get_value_count(const mc_track_page* page, size_t row, size_t field) {
-    if (row >= mc_track_page_get_count(page) || field >= mc_track_page_get_field_count(page)) {
+size_t MC_CALL mc_track_page_get_value_count(const mc_track_page* page, size_t trackIndex, size_t field) {
+    if (trackIndex >= mc_track_page_get_count(page) || field >= mc_track_page_get_field_count(page)) {
         return 0;
     }
-    return page->rows[row].fields[field].size();
+    return page->rows[trackIndex].fields[field].size();
 }
 
-mc_string_view MC_CALL mc_track_page_get_string_at(const mc_track_page* page, size_t row, size_t field, size_t value) {
-    if (value >= mc_track_page_get_value_count(page, row, field)) {
+mc_string_view MC_CALL mc_track_page_get_string_at(const mc_track_page* page, size_t trackIndex, size_t field, size_t value) {
+    if (value >= mc_track_page_get_value_count(page, trackIndex, field)) {
         return {};
     }
-    const auto& text = page->rows[row].fields[field][value];
+    const auto& text = page->rows[trackIndex].fields[field][value];
     return { text.c_str(), text.size() };
 }
 
-mc_string_view MC_CALL mc_track_page_get_string(const mc_track_page* page, size_t row, size_t field) {
-    return mc_track_page_get_string_at(page, row, field, 0);
+mc_string_view MC_CALL mc_track_page_get_string(const mc_track_page* page, size_t trackIndex, size_t field) {
+    return mc_track_page_get_string_at(page, trackIndex, field, 0);
 }
 
-mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t row, mc_replay_gain_values* out_gain) {
+mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t trackIndex, mc_replay_gain_values* out_gain) {
     if (!page || !out_gain || out_gain->struct_size < sizeof(*out_gain)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    if (row >= page->rows.size() || !page->rows[row].replayGain) {
+    if (trackIndex >= page->rows.size() || !page->rows[trackIndex].replayGain) {
         return MC_ERROR_NOT_FOUND;
     }
     const auto size = out_gain->struct_size;
-    *out_gain = *page->rows[row].replayGain;
+    *out_gain = *page->rows[trackIndex].replayGain;
     out_gain->struct_size = size;
     return MC_OK;
 }

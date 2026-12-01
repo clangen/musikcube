@@ -233,7 +233,7 @@ recorded before the experimental shared façade is introduced.
 - [x] **LIB-003** Implement row identity, projected string/multivalue, missing,
   and explicit-empty accessors, verified by `musikcore.abi.result_contracts`.
   Track rows also expose typed replay gain through `mc_track_page_get_replay_gain()` and
-  `TrackView::ReplayGain()`. Coverage includes the C output contract in
+  `Track::ReplayGain()`. Coverage includes the C output contract in
   `musikcore.abi.query`, duplicates and missing rows in `musikcore.abi.result_contracts`,
   and both remote page formats in the transport integration tests.
   Search results expose numeric album durations; generic numeric metadata
@@ -281,7 +281,7 @@ recorded before the experimental shared façade is introduced.
   play-from-result. `remote_audio` and `remote_transcode.*` separately exercise
   actual remote media streaming through the production server and decoder.
 - [x] **CPP-001** Supply owning public-only Context, Library, TrackPage,
-  TrackResult, and TrackRef wrappers plus async request submission/cancellation.
+  TrackList, and TrackRef wrappers plus async request submission/cancellation.
   `public_headers`, `result_contracts`, and `installed_sdk` validate these
   consumers. Requests use IDs; polled-event wrappers are outside current scope.
 - [x] **CPP-002** Add C++ wrapper tests that use no private core headers.
@@ -297,10 +297,10 @@ recorded before the experimental shared façade is introduced.
 #### Track Search migration
 
 Production `TrackSearchLayout` uses the public context and the same
-`TrackResultWindow` for local and remote search. An owned result freezes row
+`TrackListWindow` for local and remote search. An owned result freezes row
 order and album boundaries; visible-range reads preserve positions when rows
 are removed. Generation checks discard obsolete callbacks, and bounded cached
-pages retain metadata only for the working viewport. Retained TrackViews can
+pages retain metadata only for the working viewport. Retained Tracks can
 extend individual page lifetimes explicitly.
 
 Playback and playlist actions use origin-bound results/references through the
@@ -832,7 +832,7 @@ production startup failure was established.
 The [HLD](musikcore-c-abi-hld.md#library-routing-and-identity) owns library
 boundaries; this checklist records compatibility changes and their validation.
 
-- [x] **LIBLAY-001** Share origin and scope through the concrete `LibraryView`. Keep query
+- [x] **LIBLAY-001** Share origin and scope through the concrete `Library`. Keep query
   construction and result conversion in the corresponding operation. Remove `LibraryInstance`, `PlaybackOrigin`,
   `AsyncTrackReader` and `LibraryQueries`; preserve scope, retained results,
   copied query inputs, connection generations and cancellation. Local catalog,

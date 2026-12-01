@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 typedef struct mc_track_page mc_track_page;
-typedef struct mc_track_result mc_track_result;
+typedef struct mc_track_list mc_track_list;
 typedef struct mc_track_ref mc_track_ref;
 typedef struct mc_remote_session mc_remote_session;
 
@@ -42,11 +42,11 @@ enum { MC_TRACK_RATING_MAX = 5 };
 
 enum { MC_LIBRARY_SCOPE_MAX_SOURCES = 256 };
 
-/* restrict browsing to any of the selected catalog sources. */
+/* restrict browsing to any of the selected library sources. */
 typedef struct mc_library_source_filter {
     /* supplied bytes; all fields must be present. */
     uint32_t struct_size;
-    /* nonnegative catalog IDs, copied on update; zero identifies Files. */
+    /* nonnegative library IDs, copied on update; zero identifies Files. */
     const int32_t* ids;
     /* at most MC_LIBRARY_SCOPE_MAX_SOURCES; zero matches no sources.
        ids may be NULL only when count is zero. duplicates are normalized. */
@@ -102,9 +102,9 @@ MC_API void MC_CALL mc_library_scope_destroy(mc_library_scope_snapshot** scope);
 MC_API mc_result MC_CALL mc_library_subscribe_scope(const mc_library* library, mc_event_fn callback,
     void* user_data, mc_subscription** out_subscription);
 
-/* a catalog source available for selection, including sources with no tracks. */
+/* a library source available for selection, including sources with no tracks. */
 typedef struct mc_library_source {
-    /* catalog-scoped nonnegative ID; zero identifies ordinary files. */
+    /* library-scoped nonnegative ID; zero identifies ordinary files. */
     int32_t id;
     /* UTF-8 display label borrowed until the callback returns. */
     mc_string_view label;
@@ -113,7 +113,7 @@ typedef struct mc_library_source {
 typedef void (MC_CALL *mc_library_sources_completion_fn)(mc_result status,
     const mc_library_source* sources, size_t count, const mc_error* error, void* user_data);
 
-/* enumerate the complete catalog independently of its active scope. entries and
+/* enumerate the complete library independently of its active scope. entries and
    labels are callback-borrowed; failure supplies NULL entries and zero count. */
 MC_API mc_result MC_CALL mc_library_list_sources_async(mc_context* context, const mc_library* library,
     mc_library_sources_completion_fn completion, void* user_data, mc_request_id* out_request);
@@ -202,7 +202,7 @@ MC_API mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc
     mc_remote_connect_fn completion, void *user_data, mc_request_id *out_request);
 /* Disconnect and invalidate previously opened library handles for future requests. */
 MC_API mc_result MC_CALL mc_remote_session_disconnect(mc_remote_session *session);
-/* Open the currently connected library. Use the same library APIs as for a local catalog. */
+/* Open the currently connected library. Use the same library APIs as for a local library. */
 MC_API mc_result MC_CALL mc_remote_session_open_library(const mc_remote_session *session, mc_library **out_library);
 
 typedef uint32_t mc_track_search_mode;
@@ -286,7 +286,7 @@ typedef struct mc_track_range {
 
 /* Success transfers the result handle. Errors are valid only during the callback. */
 typedef void (MC_CALL *mc_track_search_completion_fn)(
-    mc_result result, mc_track_result *tracks, const mc_error *error, void *user_data);
+    mc_result result, mc_track_list *tracks, const mc_error *error, void *user_data);
 
 /* Built-in metadata keys. Queries also accept keys from the library tag tables. */
 #define MC_TRACK_FIELD_ID "id"
@@ -351,14 +351,14 @@ MC_API mc_result MC_CALL mc_library_open_track_search_async(
     mc_context *context, const mc_library *library, const mc_track_search *search, mc_track_search_completion_fn completion,
     void *user_data, mc_request_id *out_request);
 
-/* Read the saved playlist in queue order, preserving duplicates. Uses the track-result completion contract.
+/* Read the saved playlist in queue order, preserving duplicates. Uses the track-list completion contract.
    Returns MC_ERROR_UNSUPPORTED when the library has no playlist backend. */
 MC_API mc_result MC_CALL mc_library_open_playlist_async(
     mc_context *context, const mc_library *library, int64_t playlist_id,
     mc_track_search_completion_fn completion, void *user_data, mc_request_id *out_request);
 
 /* Open a Browse category, including categories defined by metadata keys.
-   id is a signed backend catalog ID; zero can identify an uncategorized group. */
+   id is a signed backend library ID; zero can identify an uncategorized group. */
 MC_API mc_result MC_CALL mc_library_open_category_async(
     mc_context *context, const mc_library *library, mc_string_view category, int64_t id,
     mc_track_search_order order, mc_track_search_completion_fn completion, void *user_data, mc_request_id *out_request);
@@ -367,8 +367,8 @@ MC_API mc_result MC_CALL mc_library_open_directory_async(
     mc_context *context, const mc_library *library, mc_string_view directory,
     mc_track_search_completion_fn completion, void *user_data, mc_request_id *out_request);
 /* Copy library-scoped IDs into a result. The caller owns the returned result. */
-MC_API mc_result MC_CALL mc_library_make_track_result(
-    const mc_library *library, const int64_t *ids, size_t count, mc_track_result **out_result);
+MC_API mc_result MC_CALL mc_library_make_track_list(
+    const mc_library *library, const int64_t *ids, size_t count, mc_track_list **out_result);
 
 enum { MC_PLAYLIST_GLOBAL = 0, MC_PLAYLIST_SOURCE = 1 };
 
@@ -380,7 +380,7 @@ typedef struct mc_playlist_create_options {
     mc_string_view name;
     /* MC_PLAYLIST_GLOBAL by default, or MC_PLAYLIST_SOURCE. */
     uint32_t ownership;
-    /* nonnegative catalog source ID when ownership is SOURCE; zero means Files. */
+    /* nonnegative library source ID when ownership is SOURCE; zero means Files. */
     int32_t source_id;
 } mc_playlist_create_options;
 
@@ -393,7 +393,7 @@ typedef struct mc_playlist_entry {
     mc_string_view name;
     /* GLOBAL or SOURCE ownership; source zero is distinct from global. */
     uint32_t ownership;
-    /* owning catalog source ID when ownership is SOURCE; otherwise zero. */
+    /* owning library source ID when ownership is SOURCE; otherwise zero. */
     int32_t source_id;
 } mc_playlist_entry;
 
@@ -493,7 +493,7 @@ typedef struct mc_related_categories_query {
 
 /* Pages contain exact total and anchor index; absent anchors use SIZE_MAX.
    anchor_key is optional, copied during submission, and may point to zero.
-   Each page is a fresh snapshot and offsets can shift after catalog changes. */
+   Each page is a fresh snapshot and offsets can shift after library changes. */
 MC_API mc_result MC_CALL mc_library_filter_categories_by_name_async(mc_context* context, const mc_library* library,
     const mc_category_name_query* query, mc_category_page_completion_fn completion, void* user_data,
     mc_request_id* out_request);
@@ -502,13 +502,13 @@ MC_API mc_result MC_CALL mc_library_get_related_categories_async(mc_context* con
     mc_request_id* out_request);
 
 typedef struct mc_album_entry {
-    /* ID scoped to the catalog. */
+    /* ID scoped to the library. */
     int64_t id;
     /* Album name borrowed until the callback returns. */
     mc_string_view title;
     /* Album artist borrowed until the callback returns. */
     mc_string_view artist;
-    /* Catalog-scoped cover ID. Zero means no artwork. */
+    /* Library-scoped cover ID. Zero means no artwork. */
     int64_t thumbnail_id;
 } mc_album_entry;
 
@@ -517,10 +517,10 @@ typedef void (MC_CALL *mc_album_list_completion_fn)(mc_result status, const mc_a
 typedef void (MC_CALL *mc_thumbnail_completion_fn)(mc_result status, mc_byte_view image,
     const mc_error* error, void* user_data);
 
-/* List albums and their cover IDs. The catalog and substring filter are captured at submission. */
+/* List albums and their cover IDs. The library and substring filter are captured at submission. */
 MC_API mc_result MC_CALL mc_library_list_albums_async(mc_context* context, const mc_library* library,
     mc_string_view filter, mc_album_list_completion_fn completion, void* user_data, mc_request_id* out_request);
-/* Read encoded artwork by positive cover ID from the supplied catalog. Bytes
+/* Read encoded artwork by positive cover ID from the supplied library. Bytes
    are valid only during completion. Missing artwork returns MC_ERROR_NOT_FOUND. */
 MC_API mc_result MC_CALL mc_library_read_thumbnail_async(mc_context* context, const mc_library* library,
     int64_t thumbnail_id, mc_thumbnail_completion_fn completion, void* user_data, mc_request_id* out_request);
@@ -563,6 +563,21 @@ MC_API mc_result MC_CALL mc_library_append_playlist_async(
     mc_context *context, const mc_library *library, int64_t playlist_id,
     const int64_t *track_ids, size_t track_count, mc_playlist_write_completion_fn completion,
     void *user_data, mc_request_id *out_request);
+/* save the selected tracks in order. a zero playlist ID creates a playlist with the
+supplied name. a positive ID replaces its tracks. an empty selection clears it.
+the tracks must belong to the supplied library or the call returns MC_ERROR_NOT_FOUND. */
+MC_API mc_result MC_CALL mc_library_save_playlist_from_tracks_async(
+    mc_context* context, const mc_library* library, int64_t playlist_id, mc_string_view name,
+    const mc_track_list* tracks, mc_playlist_write_completion_fn completion,
+    void* user_data, mc_request_id* out_request);
+
+/* append the selected tracks in order, preserving duplicates. the tracks must
+belong to the supplied library or the call returns MC_ERROR_NOT_FOUND. */
+MC_API mc_result MC_CALL mc_library_append_tracks_to_playlist_async(
+    mc_context* context, const mc_library* library, int64_t playlist_id,
+    const mc_track_list* tracks, mc_playlist_write_completion_fn completion,
+    void* user_data, mc_request_id* out_request);
+
 /* Move disjoint zero-based rows to a gap in the original visible playlist.
    destination ranges from zero through the original row count. Moved entries
    retain their original relative order. Rows are copied before return.
@@ -576,40 +591,42 @@ MC_API mc_result MC_CALL mc_library_remove_playlist_rows_async(
     mc_context *context, const mc_library *library, int64_t playlist_id,
     const size_t *rows, size_t row_count,
     mc_playlist_write_completion_fn completion, void *user_data, mc_request_id *out_request);
-MC_API size_t MC_CALL mc_track_result_get_count(const mc_track_result *tracks);
-/* Zero for an invalid row. */
-MC_API int64_t MC_CALL mc_track_result_get_id(const mc_track_result *tracks, size_t row);
-/* Stable playlist-entry ID for a playlist result row; zero for other results,
-   an invalid row, or a remote server that does not provide entry IDs. Replacing
+MC_API size_t MC_CALL mc_track_list_get_count(const mc_track_list *tracks);
+
+/* zero for an invalid index or a queue occurrence without an accessible library. */
+MC_API int64_t MC_CALL mc_track_list_get_id(const mc_track_list *tracks, size_t track_index);
+/* stable ID of this entry when the tracks came from opening a playlist. zero for other results,
+   an invalid index, or a remote server that does not provide entry IDs. Replacing
    a playlist removes its existing entries and creates new IDs. */
-MC_API int64_t MC_CALL mc_track_result_get_playlist_track_id(const mc_track_result *tracks, size_t row);
+MC_API int64_t MC_CALL mc_track_list_get_playlist_track_id(const mc_track_list *tracks, size_t track_index);
 /* True when a grouped sort starts a new album at this track position. */
-MC_API bool MC_CALL mc_track_result_starts_album(const mc_track_result *tracks, size_t row);
-/* Total seconds for the album group starting at row. Other positions return zero. */
-MC_API uint64_t MC_CALL mc_track_result_get_album_duration(const mc_track_result *tracks, size_t row);
+MC_API bool MC_CALL mc_track_list_starts_album(const mc_track_list *tracks, size_t track_index);
+/* Total seconds for the album group starting at this index. Other positions return zero. */
+MC_API uint64_t MC_CALL mc_track_list_get_album_duration(const mc_track_list *tracks, size_t track_index);
 /* Read current metadata. Removed tracks retain their IDs and have no values.
    Local and remote reads preserve missing and empty values through a typed projection.
    The submitted request retains the result data after the caller releases the handle. */
-MC_API mc_result MC_CALL mc_track_result_read_async(
-    mc_context *context, const mc_track_result *tracks, const mc_track_range *range,
+MC_API mc_result MC_CALL mc_track_list_read_async(
+    mc_context *context, const mc_track_list *tracks, const mc_track_range *range,
     mc_track_query_completion_fn completion, void *user_data, mc_request_id *out_request);
-/* return last-read metadata for a result row without disk or network I/O. the
+/* return last-read metadata for a list entry without disk or network I/O. the
    bounded cache is shared by results from the same library handle/view; entries
-   may be stale or evicted. use mc_track_result_read_async() to refresh values.
+   may be stale or evicted. use mc_track_list_read_async() to refresh values.
    fields follow the read projection rules; zero fields requests title. at most
-   MC_TRACK_QUERY_MAX_FIELDS fields are accepted. a hit transfers an owned one-row
-   page into an empty output slot. a missing row or field returns MC_ERROR_NOT_FOUND.
+   MC_TRACK_QUERY_MAX_FIELDS fields are accepted. a hit transfers an owned single-track
+   page into an empty output slot. a missing track or field returns MC_ERROR_NOT_FOUND.
    cached values remain available after disconnecting from the originating library.
    thread-safe; not suitable for audio callbacks. */
-MC_API mc_result MC_CALL mc_track_result_get_cached_track(
-    const mc_track_result *tracks, size_t row, const mc_string_view *fields,
+MC_API mc_result MC_CALL mc_track_list_get_cached_track(
+    const mc_track_list *tracks, size_t track_index, const mc_string_view *fields,
     size_t field_count, mc_track_page **out_page);
 
-MC_API void MC_CALL mc_track_result_destroy(mc_track_result **tracks);
+MC_API void MC_CALL mc_track_list_destroy(mc_track_list **tracks);
 
-/* Create an owned identity for a result row. The output slot must be empty. */
-MC_API mc_result MC_CALL mc_track_result_get_ref(
-    const mc_track_result *tracks, size_t row, mc_track_ref **out_track);
+/* create an owned identity for a list entry. the output slot must be empty.
+   display-only queue rows have no identity and return MC_ERROR_NOT_FOUND. */
+MC_API mc_result MC_CALL mc_track_list_get_ref(
+    const mc_track_list *tracks, size_t track_index, mc_track_ref **out_track);
 /* The ID is scoped to the originating library. Null returns zero. */
 MC_API int64_t MC_CALL mc_track_ref_get_id(const mc_track_ref *track);
 /* Return an owned handle to the track's originating library in an empty output slot. */
@@ -630,23 +647,23 @@ MC_API mc_result MC_CALL mc_library_query_tracks_async(
 MC_API size_t MC_CALL mc_track_page_get_count(const mc_track_page *page);
 /* Read the total number of matching rows or the size of the originating result. */
 MC_API size_t MC_CALL mc_track_page_get_total(const mc_track_page* page);
-/* Returns zero for a missing row. */
-MC_API int64_t MC_CALL mc_track_page_get_id(const mc_track_page *page, size_t row);
+/* zero for a missing track or display-only metadata from a server queue. */
+MC_API int64_t MC_CALL mc_track_page_get_id(const mc_track_page *page, size_t track_index);
 /* Returns a view into page-owned storage, valid until page destruction. Null data means missing. */
-MC_API mc_string_view MC_CALL mc_track_page_get_string(const mc_track_page *page, size_t row, size_t field);
+MC_API mc_string_view MC_CALL mc_track_page_get_string(const mc_track_page *page, size_t track_index, size_t field);
 /* Counts fields in the original request order. Null pages return zero. */
 MC_API size_t MC_CALL mc_track_page_get_field_count(const mc_track_page *page);
 /* Returns a page-owned field name, valid until page destruction. Invalid indices return a null view. */
 MC_API mc_string_view MC_CALL mc_track_page_get_field_name(const mc_track_page *page, size_t field);
 /* Returns zero for missing values and invalid indices. */
-MC_API size_t MC_CALL mc_track_page_get_value_count(const mc_track_page *page, size_t row, size_t field);
+MC_API size_t MC_CALL mc_track_page_get_value_count(const mc_track_page *page, size_t track_index, size_t field);
 /* Returns a page-owned value, valid until page destruction. Invalid indices return a null view. */
 MC_API mc_string_view MC_CALL mc_track_page_get_string_at(
-    const mc_track_page *page, size_t row, size_t field, size_t value);
+    const mc_track_page *page, size_t track_index, size_t field, size_t value);
 
-/* copy this row's stored gain and peaks. initialize out_gain with MC_REPLAY_GAIN_VALUES_DEFAULT.
-returns MC_ERROR_NOT_FOUND for a missing row or absent values. only writes output on success. */
-MC_API mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t row,
+/* copy this track's stored gain and peaks. initialize out_gain with MC_REPLAY_GAIN_VALUES_DEFAULT.
+returns MC_ERROR_NOT_FOUND for a missing track or absent values. only writes output on success. */
+MC_API mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t track_index,
     mc_replay_gain_values* out_gain);
 
 /* Consumes the page and clears the slot. Null is accepted. */

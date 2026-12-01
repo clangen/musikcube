@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
     wait(context, *event, [&] { return events.terminal && events.rollback; });
     mc_result status = MC_ERROR_BUSY;
     size_t count = 0;
-    OpenTrackSearch(context, TrackSearch {}, [&](mc_result result, TrackResult tracks, std::string_view) {
+    OpenTrackSearch(context, TrackSearch {}, [&](mc_result result, TrackList tracks, std::string_view) {
         status = result;
         count = tracks.Size();
     });

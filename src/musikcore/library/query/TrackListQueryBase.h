@@ -61,7 +61,10 @@ namespace musik { namespace core { namespace library { namespace query {
                 this->offset = 0;
             }
 
-            const TrackSearchRows& GetResult() const noexcept { return this->result; }
+            const TrackListData& GetResult() const noexcept {
+                static const TrackListData empty(std::vector<int64_t> {}, nullptr);
+                return this->result ? *this->result : empty;
+            }
 
             virtual void SetLimitAndOffset(int limit, int offset = 0) noexcept {
                 this->limit = limit;
@@ -94,44 +97,47 @@ namespace musik { namespace core { namespace library { namespace query {
             }
 
             nlohmann::json EncodeResult() const {
+                const auto& rows = this->GetResult();
                 std::vector<size_t> headers;
-                for (size_t i = 0; i < result.albumStarts.size(); ++i) {
-                    if (result.albumStarts[i]) {
+                for (size_t i = 0; i < rows.albumStarts.size(); ++i) {
+                    if (rows.albumStarts[i]) {
                         headers.push_back(i);
                     }
                 }
                 return { { "result", {
                     { "headers", headers },
-                    { "durations", serialization::DurationMapToJsonMap(result.albumDurations) },
-                    { "trackList", result.ids },
-                    { "playlistTrackIds", result.playlistTrackIds },
+                    { "durations", serialization::DurationMapToJsonMap(rows.albumDurations) },
+                    { "trackList", rows.ids },
+                    { "playlistTrackIds", rows.playlistTrackIds },
                 } } };
             }
 
             void DecodeResult(const nlohmann::json& input) {
-                result = {};
-                result.ids = input.at("trackList").get<std::vector<int64_t>>();
-                result.albumStarts.resize(result.ids.size());
+                auto ids = input.at("trackList").get<std::vector<int64_t>>();
+                std::vector<bool> albumStarts(ids.size());
+                std::map<size_t, uint64_t> albumDurations;
                 /* older remote playlists can omit grouping and durations. */
                 if (const auto headers = input.find("headers"); headers != input.end()) {
                     for (const auto& header : *headers) {
                         const auto index = header.get<size_t>();
-                        if (index >= result.ids.size()) {
+                        if (index >= ids.size()) {
                             throw std::invalid_argument("invalid album header index");
                         }
-                        result.albumStarts[index] = true;
+                        albumStarts[index] = true;
                     }
                 }
                 if (const auto durations = input.find("durations"); durations != input.end()) {
-                    serialization::JsonMapToDuration(*durations, result.albumDurations);
+                    serialization::JsonMapToDuration(*durations, albumDurations);
                 }
-                result.playlistTrackIds = input.value("playlistTrackIds", std::vector<int64_t> {});
-                if (!result.playlistTrackIds.empty() && result.playlistTrackIds.size() != result.ids.size()) {
+                auto playlistTrackIds = input.value("playlistTrackIds", std::vector<int64_t> {});
+                if (!playlistTrackIds.empty() && playlistTrackIds.size() != ids.size()) {
                     throw std::invalid_argument("invalid playlist occurrence count");
                 }
+                this->result = std::make_shared<TrackListData>(std::move(ids), nullptr, std::move(albumStarts),
+                    std::move(albumDurations), std::move(playlistTrackIds));
             }
 
-            TrackSearchRows result;
+            std::shared_ptr<const TrackListData> result;
 
         private:
             int limit, offset;

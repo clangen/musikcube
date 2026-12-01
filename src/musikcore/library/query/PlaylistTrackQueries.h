@@ -44,16 +44,17 @@ class ExternalIdListToTrackListQuery : public TrackListQueryBase {
                 records[query.ColumnText(1)] = query.ColumnInt64(0);
             }
 
-            this->result = {};
+            std::vector<int64_t> ids;
             auto end = records.end();
             for (size_t i = 0; i < this->externalIds.size(); i++) {
                 auto r = records.find(externalIds[i]);
                 if (r != end) {
-                    this->result.ids.push_back(r->second);
+                    ids.push_back(r->second);
                 }
             }
 
-            result.albumStarts.resize(result.ids.size());
+            std::vector<bool> albumStarts(ids.size());
+            this->result = std::make_shared<TrackListData>(std::move(ids), nullptr, std::move(albumStarts));
             return true;
         }
 

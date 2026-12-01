@@ -628,12 +628,12 @@ returns the first value for common single-value reads.
 `mc_track_page_get_string_at` reads additional tag values in stored sort order,
 with value ID breaking ties. Missing values return a null view. A present
 empty string has non-null data and zero length. Current-playback metadata preserves this distinction as well.
-The C++ accessor `TrackView::Duration()` returns finite, nonnegative seconds, including fractional seconds.
+The C++ accessor `Track::Duration()` returns finite, nonnegative seconds, including fractional seconds.
 
 Each row also carries its stored replay gain independently of the requested text fields.
 `mc_track_page_get_replay_gain()` copies four independently optional tags. Each tag has a numeric value and a presence flag, so +1.0 dB gain and unity peak survive indexing and lookup. The call returns
 `MC_ERROR_NOT_FOUND` for an untagged or missing row. The header-only
-`TrackView::ReplayGain()` returns an optional value. Older remote servers can
+`Track::ReplayGain()` returns an optional value. Older remote servers can
 omit replay gain from projected rows. Catalogs and remote servers predating explicit presence used 1.0 for absence. Historical unity values require reindexing to recover the original tags.
 
 ```c
@@ -897,7 +897,9 @@ context and exposes dispatch, cancellation, and shutdown. `library.hpp`
 provides track queries and owns returned pages. The caller keeps captured
 callback state valid through shutdown, which drains pending callbacks.
 
-`TrackPage::Track(row)` returns a read-only `TrackView` with named accessors
+`TrackList::Ref(index)` returns a `TrackRef` identifying a track in its library.
+Use it for playback, rating changes, or a later metadata lookup.
+`TrackPage::Track(index)` returns a read-only `Track` with named accessors
 such as `Title()`, `Artist()`, `Album()`, and `Duration()`. Text accessors
 return `std::string_view` valid while the page storage is owned. Copy it
 to a `std::string` to keep it independently. Numeric accessors return
@@ -1984,34 +1986,34 @@ struct mc_catalog_host_api {
         void *user_data,
         mc_request_id *out_request);
 
-    mc_result (MC_CALL *make_track_result)(
+    mc_result (MC_CALL *make_track_list)(
         const mc_library *library,
         const int64_t *ids,
         size_t count,
-        mc_track_result **out_result);
+        mc_track_list **out_result);
 
-    size_t (MC_CALL *track_result_get_count)(const mc_track_result *tracks);
+    size_t (MC_CALL *track_list_get_count)(const mc_track_list *tracks);
 
-    int64_t (MC_CALL *track_result_get_id)(const mc_track_result *tracks, size_t row);
+    int64_t (MC_CALL *track_list_get_id)(const mc_track_list *tracks, size_t row);
 
-    bool (MC_CALL *track_result_starts_album)(const mc_track_result *tracks, size_t row);
+    bool (MC_CALL *track_list_starts_album)(const mc_track_list *tracks, size_t row);
 
-    uint64_t (MC_CALL *track_result_get_album_duration)(const mc_track_result *tracks, size_t row);
+    uint64_t (MC_CALL *track_list_get_album_duration)(const mc_track_list *tracks, size_t row);
 
-    mc_result (MC_CALL *track_result_get_ref)(
-        const mc_track_result *tracks,
+    mc_result (MC_CALL *track_list_get_ref)(
+        const mc_track_list *tracks,
         size_t row,
         mc_track_ref **out_track);
 
-    mc_result (MC_CALL *track_result_read_async)(
+    mc_result (MC_CALL *track_list_read_async)(
         void *context,
-        const mc_track_result *tracks,
+        const mc_track_list *tracks,
         const mc_track_range *range,
         mc_track_query_completion_fn completion,
         void *user_data,
         mc_request_id *out_request);
 
-    void (MC_CALL *track_result_destroy)(mc_track_result **tracks);
+    void (MC_CALL *track_list_destroy)(mc_track_list **tracks);
 
     size_t (MC_CALL *track_page_get_count)(const mc_track_page *page);
 
@@ -2087,15 +2089,15 @@ struct mc_playback_host_api {
     mc_result (MC_CALL *get_current_track)(void *, mc_track_ref **);
     mc_result (MC_CALL *get_queue)(void *, mc_play_queue **);
     void (MC_CALL *destroy_queue)(mc_play_queue **);
-    mc_result (MC_CALL *queue_get_tracks)(const mc_play_queue *, mc_track_result **);
+    mc_result (MC_CALL *queue_get_tracks)(const mc_play_queue *, mc_track_list **);
     size_t (MC_CALL *queue_get_current_row)(const mc_play_queue *);
     mc_result (MC_CALL *control_async)(void *, mc_playback_command, double value,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);
     mc_result (MC_CALL *use_track_async)(void *, const mc_track_ref *, mc_playback_track_action action,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);
-    mc_result (MC_CALL *replace_queue_async)(void *, const mc_track_result *,
+    mc_result (MC_CALL *replace_queue_async)(void *, const mc_track_list *,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);
-    mc_result (MC_CALL *insert_queue_async)(void *, const mc_track_result *, mc_playback_track_action action,
+    mc_result (MC_CALL *insert_queue_async)(void *, const mc_track_list *, mc_playback_track_action action,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);
     mc_result (MC_CALL *move_queue_row_async)(void *, const mc_play_queue *, size_t from, size_t to,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);

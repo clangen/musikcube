@@ -59,12 +59,12 @@ namespace musik { namespace core { namespace lastfm {
     public:
         ~PlaybackReports();
 
-        void Scrobble(const api::TrackView& track);
-        void UpdateNowPlaying(const api::TrackView& track);
+        void Scrobble(const api::Track& track);
+        void UpdateNowPlaying(const api::Track& track);
         void Stop();
 
     private:
-        void Submit(const api::TrackView& track, bool scrobble);
+        void Submit(const api::Track& track, bool scrobble);
 
         std::mutex mutex;
         std::stop_source cancelled;

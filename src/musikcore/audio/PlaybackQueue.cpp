@@ -38,9 +38,10 @@ void PlaybackQueue::Shutdown() {
     this->messageQueue.Unregister(this);
 }
 
-/* A pending playback command refers to the row order before this edit. */
+/* A pending playback command refers to the index order before this edit. */
 void PlaybackQueue::AdvanceRevision() {
     ++this->revision;
+    this->cachedTrackList.reset();
     CancelTrackLookup();
 }
 
@@ -49,7 +50,7 @@ uint64_t PlaybackQueue::Revision() const {
     return this->revision;
 }
 
-mc_result PlaybackQueue::Snapshot(mc_play_queue& queue, const std::optional<api::TrackView>& playing) {
+mc_result PlaybackQueue::Snapshot(mc_play_queue& queue, const std::optional<api::Track>& playing) {
     std::lock_guard lock(this->mutex);
     queue.lifetime = this->session;
     queue.revision = this->revision;
@@ -57,22 +58,25 @@ mc_result PlaybackQueue::Snapshot(mc_play_queue& queue, const std::optional<api:
         return MC_OK;
     }
 
-    auto tracks = std::make_shared<TrackResultData>();
-    tracks->ids = this->rows;
-    tracks->library = TrackLibrary();
-    queue.tracks = std::move(tracks);
-    const auto row = this->currentRow;
-    if (row < queue.tracks->ids.size()) {
-        queue.retainedRow = row;
+    /* position changes reuse the same ordered tracks. an initially disconnected
+    queue can acquire a library later, even when its order has not changed. */
+    const auto library = this->TrackLibrary();
+    if (!this->cachedTrackList || this->cachedTrackList->library != library) {
+        this->cachedTrackList = std::make_shared<TrackListData>(this->trackIds, library);
     }
-    if (playing && row < queue.tracks->ids.size() && queue.tracks->ids[row] == playing->Id()) {
-        queue.currentRow = row;
+    queue.tracks = this->cachedTrackList;
+    const auto index = this->currentIndex;
+    if (index < queue.tracks->ids.size()) {
+        queue.retainedIndex = index;
     }
-    queue.shuffled = !this->originalRows.empty();
+    if (playing && index < queue.tracks->ids.size() && queue.tracks->ids[index] == playing->Id()) {
+        queue.currentIndex = index;
+    }
+    queue.shuffled = !this->originalIndices.empty();
     return MC_OK;
 }
 
-mc_result PlaybackQueue::Replace(const TrackResultData& result, const std::optional<api::TrackView>& playing) {
+mc_result PlaybackQueue::Replace(const TrackListData& result, const std::optional<api::Track>& playing) {
     if (!result.library || !result.library->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
@@ -87,59 +91,61 @@ mc_result PlaybackQueue::Replace(const TrackResultData& result, const std::optio
     ClearMetadata();
 
     if (playing) {
-        const auto found = std::find(this->rows.begin(), this->rows.end(), playing->Id());
-        this->currentRow = found == this->rows.end() ? NoPosition : static_cast<size_t>(found - this->rows.begin());
+        const auto found = std::find(this->trackIds.begin(), this->trackIds.end(), playing->Id());
+        this->currentIndex = found == this->trackIds.end() ? NoPosition : static_cast<size_t>(found - this->trackIds.begin());
         this->changed.Publish(Change::PrepareNextTrack);
     }
 
-    this->changed.Publish(Change::RowsEdited);
+    this->changed.Publish(Change::EntriesChanged);
     return MC_OK;
 }
 
 mc_result PlaybackQueue::HotSwap(
-    const TrackResultData& result, size_t row, const std::optional<api::TrackView>& playing) {
+    const TrackListData& result, size_t index, const std::optional<api::Track>& playing) {
     if (!result.library || !result.library->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
 
     std::lock_guard lock(this->mutex);
-    if (row >= result.ids.size() || !result.library->Matches(this->selectedLibrary.get())) {
+    if (index >= result.ids.size() || !result.library->Matches(this->selectedLibrary.get())) {
         return MC_ERROR_NOT_FOUND;
     }
 
     Install(result.ids, result.library);
     if (playing) {
         const auto id = playing->Id();
-        if (this->rows[row] == id) {
-            this->currentRow = row;
+        if (this->trackIds[index] == id) {
+            this->currentIndex = index;
         }
         else {
-            /* a hot swap historically chooses the last match when the row hint misses. */
-            const auto found = std::find(this->rows.rbegin(), this->rows.rend(), id);
-            if (found != this->rows.rend()) {
-                this->currentRow = static_cast<size_t>(found.base() - this->rows.begin() - 1);
+            const auto found = std::find(this->trackIds.begin(), this->trackIds.end(), id);
+            if (found != this->trackIds.end()) {
+                this->currentIndex = static_cast<size_t>(found - this->trackIds.begin());
             }
         }
     }
-    this->nextRow = NoPosition;
-    if (this->currentRow != NoPosition) {
+    this->nextIndex = NoPosition;
+    if (this->currentIndex != NoPosition) {
         this->changed.Publish(Change::PrepareNextTrack);
     }
-    this->changed.Publish(Change::RowsEdited);
+    this->changed.Publish(Change::EntriesChanged);
     return MC_OK;
 }
 
-mc_result PlaybackQueue::ApplyEdit(QueueEdit edit, const mc_play_queue* queue, size_t from, size_t to) {
+mc_result PlaybackQueue::Move(const mc_play_queue& snapshot, size_t from, size_t to) {
     auto editor = this->Edit();
-    if (edit == QueueEdit::Clear) {
-        editor.Clear();
-        return MC_OK;
-    }
-    if (!this->IsCurrent(*queue)) {
+    if (!this->IsCurrent(snapshot)) {
         return MC_ERROR_STALE_SNAPSHOT;
     }
-    const bool changed = edit == QueueEdit::Move ? editor.Move(from, to) : editor.Delete(from);
-    return changed ? MC_OK : MC_ERROR_NOT_FOUND;
+    return editor.Move(from, to) ? MC_OK : MC_ERROR_NOT_FOUND;
+}
+
+mc_result PlaybackQueue::Remove(const mc_play_queue& snapshot, size_t index) {
+    auto editor = this->Edit();
+    if (!this->IsCurrent(snapshot)) {
+        return MC_ERROR_STALE_SNAPSHOT;
+    }
+    return editor.Delete(index) ? MC_OK : MC_ERROR_NOT_FOUND;
 }
 
 bool PlaybackQueue::TrackLibraryAvailable() const {
@@ -153,7 +159,7 @@ bool PlaybackQueue::IsCurrent(const mc_play_queue& queue) const {
 }
 
 mc_result PlaybackQueue::Insert(
-    const library::LibraryView::Shared& trackLibrary, std::span<const int64_t> ids, mc_playback_track_action action) {
+    const library::Library::Shared& trackLibrary, std::span<const int64_t> ids, mc_playback_track_action action) {
     if (!trackLibrary || !trackLibrary->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
@@ -165,12 +171,12 @@ mc_result PlaybackQueue::Insert(
         return MC_OK;
     }
 
-    size_t first = this->rows.size();
+    size_t first = this->trackIds.size();
     if (action == MC_PLAYBACK_TRACK_PREPEND) {
         first = 0;
     }
-    else if (action == MC_PLAYBACK_TRACK_PLAY_NEXT && this->currentRow < this->rows.size()) {
-        first = this->currentRow + 1;
+    else if (action == MC_PLAYBACK_TRACK_PLAY_NEXT && this->currentIndex < this->trackIds.size()) {
+        first = this->currentIndex + 1;
     }
     editor.Insert(ids, first);
     if (!this->trackLibrary) {
@@ -181,15 +187,15 @@ mc_result PlaybackQueue::Insert(
 
 std::vector<int64_t> PlaybackQueue::Ids() const {
     std::lock_guard lock(this->mutex);
-    return this->rows;
+    return this->trackIds;
 }
 
-/* callers hold the queue lock while installing rows and choosing the new playing position. */
-void PlaybackQueue::Install(std::span<const int64_t> ids, library::LibraryView::Shared trackLibrary) {
-    this->rows.assign(ids.begin(), ids.end());
-    const bool wasShuffled = !this->originalRows.empty();
-    this->originalRows.clear();
-    this->currentRow = this->nextRow = NoPosition;
+/* callers hold the queue lock while installing trackIds and choosing the new playing position. */
+void PlaybackQueue::Install(std::span<const int64_t> ids, library::Library::Shared trackLibrary) {
+    this->trackIds.assign(ids.begin(), ids.end());
+    const bool wasShuffled = !this->originalIndices.empty();
+    this->originalIndices.clear();
+    this->currentIndex = this->nextIndex = NoPosition;
     this->trackLibrary = std::move(trackLibrary);
     AdvanceRevision();
     if (wasShuffled) {
@@ -199,114 +205,114 @@ void PlaybackQueue::Install(std::span<const int64_t> ids, library::LibraryView::
 
 void PlaybackQueue::ToggleShuffle() {
     std::lock_guard lock(this->mutex);
-    if (this->rows.empty()) {
+    if (this->trackIds.empty()) {
         return;
     }
 
-    std::vector<int64_t> reordered(this->rows.size());
-    if (this->originalRows.empty()) {
-        this->originalRows.resize(this->rows.size());
-        std::iota(this->originalRows.begin(), this->originalRows.end(), size_t { 0 });
+    std::vector<int64_t> reordered(this->trackIds.size());
+    if (this->originalIndices.empty()) {
+        this->originalIndices.resize(this->trackIds.size());
+        std::iota(this->originalIndices.begin(), this->originalIndices.end(), size_t { 0 });
         std::mt19937 random(std::random_device {}());
-        std::shuffle(this->originalRows.begin(), this->originalRows.end(), random);
-        for (size_t i = 0; i < this->rows.size(); ++i) {
-            reordered[i] = this->rows[this->originalRows[i]];
+        std::shuffle(this->originalIndices.begin(), this->originalIndices.end(), random);
+        for (size_t i = 0; i < this->trackIds.size(); ++i) {
+            reordered[i] = this->trackIds[this->originalIndices[i]];
         }
-        if (this->currentRow < this->rows.size()) {
-            this->currentRow = std::find(this->originalRows.begin(), this->originalRows.end(), this->currentRow) - this->originalRows.begin();
+        if (this->currentIndex < this->trackIds.size()) {
+            this->currentIndex = std::find(this->originalIndices.begin(), this->originalIndices.end(), this->currentIndex) - this->originalIndices.begin();
         }
     }
     else {
-        for (size_t i = 0; i < this->rows.size(); ++i) {
-            reordered[this->originalRows[i]] = this->rows[i];
+        for (size_t i = 0; i < this->trackIds.size(); ++i) {
+            reordered[this->originalIndices[i]] = this->trackIds[i];
         }
-        if (this->currentRow < this->rows.size()) {
-            this->currentRow = this->originalRows[this->currentRow];
+        if (this->currentIndex < this->trackIds.size()) {
+            this->currentIndex = this->originalIndices[this->currentIndex];
         }
-        this->originalRows.clear();
+        this->originalIndices.clear();
     }
-    this->rows.swap(reordered);
-    this->nextRow = NoPosition;
+    this->trackIds.swap(reordered);
+    this->nextIndex = NoPosition;
     AdvanceRevision();
     this->changed.Publish(Change::PrepareNextTrack);
     this->changed.Publish(Change::ShuffleChanged);
-    this->changed.Publish(Change::RowsEdited);
+    this->changed.Publish(Change::EntriesChanged);
 }
 
 bool PlaybackQueue::IsShuffled() const {
     std::lock_guard lock(this->mutex);
-    return !this->originalRows.empty();
+    return !this->originalIndices.empty();
 }
 
 size_t PlaybackQueue::Count() const {
     std::lock_guard lock(this->mutex);
-    return this->rows.size();
+    return this->trackIds.size();
 }
 
 PlaybackQueue::Editor::Editor(PlaybackQueue& queue)
 : queue(queue)
 , lock(queue.mutex)
-, initialRow(queue.currentRow) {
+, initialIndex(queue.currentIndex) {
 }
 
 PlaybackQueue::Editor::~Editor() {
     if (this->edited) {
         this->queue.AdvanceRevision();
-        if (this->initialRow != this->queue.currentRow || this->nextTrackInvalidated) {
-            this->queue.nextRow = NoPosition;
-            this->queue.changed.Publish(Change::NextRowEdited);
+        if (this->initialIndex != this->queue.currentIndex || this->nextTrackInvalidated) {
+            this->queue.nextIndex = NoPosition;
+            this->queue.changed.Publish(Change::NextEntryChanged);
         }
-        this->queue.changed.Publish(Change::RowsEdited);
+        this->queue.changed.Publish(Change::EntriesChanged);
     }
 }
 
-void PlaybackQueue::Editor::Insert(std::span<const int64_t> ids, size_t row) {
+void PlaybackQueue::Editor::Insert(std::span<const int64_t> ids, size_t index) {
     if (ids.empty()) {
         return;
     }
-    row = std::min(row, this->queue.rows.size());
-    if (!this->queue.originalRows.empty()) {
-        const auto original = row == this->queue.rows.size() ? row : this->queue.originalRows[row];
-        this->queue.rows.reserve(this->queue.rows.size() + ids.size());
-        this->queue.originalRows.reserve(this->queue.rows.size() + ids.size());
-        for (auto& index : this->queue.originalRows) {
+    index = std::min(index, this->queue.trackIds.size());
+    if (!this->queue.originalIndices.empty()) {
+        const auto original = index == this->queue.trackIds.size() ? index : this->queue.originalIndices[index];
+        this->queue.trackIds.reserve(this->queue.trackIds.size() + ids.size());
+        this->queue.originalIndices.reserve(this->queue.trackIds.size() + ids.size());
+        for (auto& index : this->queue.originalIndices) {
             if (index >= original) {
                 index += ids.size();
             }
         }
-        this->queue.originalRows.insert(this->queue.originalRows.begin() + row, ids.size(), 0);
-        std::iota(this->queue.originalRows.begin() + row, this->queue.originalRows.begin() + row + ids.size(), original);
+        this->queue.originalIndices.insert(this->queue.originalIndices.begin() + index, ids.size(), 0);
+        std::iota(this->queue.originalIndices.begin() + index, this->queue.originalIndices.begin() + index + ids.size(), original);
     }
-    this->queue.rows.insert(this->queue.rows.begin() + row, ids.begin(), ids.end());
-    if (this->queue.currentRow < RestartFromBeginning && row <= this->queue.currentRow) {
-        this->queue.currentRow += ids.size();
+    this->queue.trackIds.insert(this->queue.trackIds.begin() + index, ids.begin(), ids.end());
+    if (this->queue.currentIndex < RestartFromBeginning && index <= this->queue.currentIndex) {
+        this->queue.currentIndex += ids.size();
     }
-    else if (row == this->queue.currentRow + 1) {
+    else if (index == this->queue.currentIndex + 1) {
         this->nextTrackInvalidated = true;
     }
     this->edited = true;
 }
 
 bool PlaybackQueue::Editor::Move(size_t from, size_t to) {
-    if (from < this->queue.rows.size() && to < this->queue.rows.size() && from != to) {
-        const auto moveRow = [from, to](auto& values) {
+    if (from < this->queue.trackIds.size() && to < this->queue.trackIds.size() && from != to) {
+        const auto moveEntry = [from, to](auto& values) {
             const auto first = std::min(from, to);
             const auto last = std::max(from, to);
             std::rotate(
                 values.begin() + first, values.begin() + (from < to ? first + 1 : last), values.begin() + last + 1);
         };
-        moveRow(this->queue.rows);
-        if (!this->queue.originalRows.empty()) {
-            moveRow(this->queue.originalRows);
+        moveEntry(this->queue.trackIds);
+        if (!this->queue.originalIndices.empty()) {
+            moveEntry(this->queue.originalIndices);
         }
-        if (this->queue.currentRow == from) {
-            this->queue.currentRow = to;
+        if (this->queue.currentIndex == from) {
+            this->queue.currentIndex = to;
         }
-        else if (from < this->queue.currentRow && this->queue.currentRow <= to) {
-            --this->queue.currentRow;
+        else if (from < this->queue.currentIndex && this->queue.currentIndex <= to) {
+            --this->queue.currentIndex;
         }
-        else if (to <= this->queue.currentRow && this->queue.currentRow < from) {
-            ++this->queue.currentRow;
+        else if (to <= this->queue.currentIndex && this->queue.currentIndex < from) {
+            ++this->queue.currentIndex;
         }
         this->nextTrackInvalidated = true;
         this->edited = true;
@@ -316,29 +322,29 @@ bool PlaybackQueue::Editor::Move(size_t from, size_t to) {
 }
 
 bool PlaybackQueue::Editor::Delete(size_t index) {
-    if (index < this->queue.rows.size()) {
-        if (!this->queue.originalRows.empty()) {
-            const auto removed = this->queue.originalRows[index];
-            this->queue.originalRows.erase(this->queue.originalRows.begin() + index);
-            for (auto& original : this->queue.originalRows) {
+    if (index < this->queue.trackIds.size()) {
+        if (!this->queue.originalIndices.empty()) {
+            const auto removed = this->queue.originalIndices[index];
+            this->queue.originalIndices.erase(this->queue.originalIndices.begin() + index);
+            for (auto& original : this->queue.originalIndices) {
                 if (original > removed) {
                     --original;
                 }
             }
         }
-        this->queue.rows.erase(this->queue.rows.begin() + index);
+        this->queue.trackIds.erase(this->queue.trackIds.begin() + index);
         this->edited = true;
-        if (this->queue.rows.empty()) {
-            this->queue.currentRow = NoPosition;
+        if (this->queue.trackIds.empty()) {
+            this->queue.currentIndex = NoPosition;
         }
-        else if (index == this->queue.currentRow) {
-            this->queue.currentRow = RestartFromBeginning;
+        else if (index == this->queue.currentIndex) {
+            this->queue.currentIndex = RestartFromBeginning;
         }
-        else if (index == this->queue.currentRow + 1) {
+        else if (index == this->queue.currentIndex + 1) {
             this->nextTrackInvalidated = true;
         }
-        else if (this->queue.currentRow < RestartFromBeginning && index < this->queue.currentRow) {
-            --this->queue.currentRow;
+        else if (this->queue.currentIndex < RestartFromBeginning && index < this->queue.currentIndex) {
+            --this->queue.currentIndex;
         }
         return true;
     }
@@ -351,122 +357,122 @@ void PlaybackQueue::Clear() {
 
 void PlaybackQueue::Editor::Clear() {
     this->queue.ClearMetadata();
-    this->queue.rows.clear();
-    this->queue.originalRows.clear();
+    this->queue.trackIds.clear();
+    this->queue.originalIndices.clear();
     this->queue.trackLibrary.reset();
-    this->queue.currentRow = NoPosition;
+    this->queue.currentIndex = NoPosition;
     this->nextTrackInvalidated = true;
     this->edited = true;
 }
 
-size_t PlaybackQueue::CurrentRow() const {
+size_t PlaybackQueue::CurrentIndex() const {
     std::lock_guard lock(this->mutex);
-    return this->currentRow;
+    return this->currentIndex;
 }
 
-static size_t nextQueueRow(size_t row, size_t count, RepeatMode repeat) {
+static size_t nextQueueIndex(size_t index, size_t count, RepeatMode repeat) {
     if (!count) {
         return SIZE_MAX;
     }
-    if (row >= count) {
+    if (index >= count) {
         return 0;
     }
     if (repeat == RepeatMode::Track) {
-        return row;
+        return index;
     }
-    if (row + 1 < count) {
-        return row + 1;
+    if (index + 1 < count) {
+        return index + 1;
     }
     return repeat == RepeatMode::List ? 0 : SIZE_MAX;
 }
 
-std::optional<size_t> PlaybackQueue::PrepareNextRow(RepeatMode repeatMode) {
+std::optional<size_t> PlaybackQueue::PrepareNextEntry(RepeatMode repeatMode) {
     std::lock_guard lock(this->mutex);
-    const auto target = nextQueueRow(this->currentRow, this->rows.size(), repeatMode);
-    if (this->currentRow == RestartFromBeginning) {
-        this->currentRow = NoPosition;
+    const auto target = nextQueueIndex(this->currentIndex, this->trackIds.size(), repeatMode);
+    if (this->currentIndex == RestartFromBeginning) {
+        this->currentIndex = NoPosition;
     }
-    else if (target != NoPosition && target == this->nextRow && repeatMode != RepeatMode::Track) {
+    else if (target != NoPosition && target == this->nextIndex && repeatMode != RepeatMode::Track) {
         return {};
     }
-    this->nextRow = target;
+    this->nextIndex = target;
     return target;
 }
 
-size_t PlaybackQueue::NextRow(RepeatMode repeat) const {
+size_t PlaybackQueue::NextIndex(RepeatMode repeat) const {
     std::lock_guard lock(this->mutex);
-    return nextQueueRow(this->currentRow, this->rows.size(), repeat == RepeatMode::List ? repeat : RepeatMode::None);
+    return nextQueueIndex(this->currentIndex, this->trackIds.size(), repeat == RepeatMode::List ? repeat : RepeatMode::None);
 }
 
-size_t PlaybackQueue::PreviousRow(RepeatMode repeat) const {
+size_t PlaybackQueue::PreviousIndex(RepeatMode repeat) const {
     std::lock_guard lock(this->mutex);
-    if (this->currentRow >= this->rows.size()) {
+    if (this->currentIndex >= this->trackIds.size()) {
         return NoPosition;
     }
-    if (this->currentRow > 0) {
-        return this->currentRow - 1;
+    if (this->currentIndex > 0) {
+        return this->currentIndex - 1;
     }
-    return repeat == RepeatMode::List ? this->rows.size() - 1 : NoPosition;
+    return repeat == RepeatMode::List ? this->trackIds.size() - 1 : NoPosition;
 }
 
-std::optional<PlaybackQueue::PlayingRow> PlaybackQueue::ConfirmStream(
-    const std::string& uri, const std::optional<api::TrackView>& playing) {
+std::optional<PlaybackQueue::PlayingEntry> PlaybackQueue::ConfirmStream(
+    const std::string& uri, const std::optional<api::Track>& playing) {
     std::unique_lock lock(this->mutex);
-    const auto current = this->currentRow;
-    const auto next = this->nextRow;
+    const auto current = this->currentIndex;
+    const auto next = this->nextIndex;
     const auto expected = this->revision;
     const auto library = this->selectedLibrary;
     lock.unlock();
 
     /* Stream events carry a URI. Match the prepared successor before falling back to the
     current occurrence. Metadata I/O can overlap an edit, so verify both positions afterward. */
-    for (auto row : { next, current }) {
-        if (row == NoPosition) {
+    for (auto index : { next, current }) {
+        if (index == NoPosition) {
             continue;
         }
-        auto track = FindTrack(row, playing, expected);
+        auto track = FindTrack(index, playing, expected);
         if (!track || library->GetResourceLocator().GetTrackUri(track->Id(), std::string(track->Filename())) != uri) {
             continue;
         }
         lock.lock();
-        if (expected != this->revision || current != this->currentRow || next != this->nextRow) {
+        if (expected != this->revision || current != this->currentIndex || next != this->nextIndex) {
             return {};
         }
-        if (row == next) {
-            this->currentRow = next;
-            this->nextRow = NoPosition;
+        if (index == next) {
+            this->currentIndex = next;
+            this->nextIndex = NoPosition;
         }
-        return PlayingRow { row, *track };
+        return PlayingEntry { index, *track };
     }
     return {};
 }
 
-bool PlaybackQueue::StartRow(size_t row, uint64_t expectedRevision, const std::function<bool(LibraryService&)>& start) {
+bool PlaybackQueue::StartAt(size_t index, uint64_t expectedRevision, const std::function<bool(LibraryService&)>& start) {
     std::lock_guard lock(this->mutex);
-    /* Queries run unlocked. Serialize the transport start and its row commit with queue edits. */
-    if (!TrackIdAt(row, expectedRevision) || !start(*this->selectedLibrary)) {
+    /* Queries run unlocked. Serialize the transport start and its index commit with queue edits. */
+    if (!TrackIdAt(index, expectedRevision) || !start(*this->selectedLibrary)) {
         return false;
     }
-    this->currentRow = row;
-    this->nextRow = NoPosition;
+    this->currentIndex = index;
+    this->nextIndex = NoPosition;
     return true;
 }
 
-std::optional<uint64_t> PlaybackQueue::RestoreRows(std::span<const int64_t> ids, uint64_t expectedRevision) {
+std::optional<uint64_t> PlaybackQueue::RestoreEntries(std::span<const int64_t> ids, uint64_t expectedRevision) {
     std::lock_guard lock(this->mutex);
     if (this->revision != expectedRevision) {
         return {};
     }
-    Install(ids, CaptureLibraryView());
+    Install(ids, CaptureLibrary());
     ClearMetadata();
-    this->changed.Publish(Change::RowsEdited);
+    this->changed.Publish(Change::EntriesChanged);
     return this->revision;
 }
 
-library::LibraryView::Shared PlaybackQueue::CaptureLibraryView() const {
-    library::LibraryView::Shared trackLibrary;
+library::Library::Shared PlaybackQueue::CaptureLibrary() const {
+    library::Library::Shared trackLibrary;
     ffi::exception_barrier(nullptr, [&] {
-        trackLibrary = ffi::CreateLibraryView(this->selectedLibrary);
+        trackLibrary = ffi::CreateLibrary(this->selectedLibrary);
         return MC_OK;
     });
     return trackLibrary;
@@ -477,12 +483,12 @@ LibraryService::Shared PlaybackQueue::SelectedLibrary() const {
     return this->selectedLibrary;
 }
 
-library::LibraryView::Shared PlaybackQueue::TrackLibrary() {
+library::Library::Shared PlaybackQueue::TrackLibrary() {
     std::lock_guard lock(this->mutex);
     /* remote startup can restore IDs before connecting. bind them once, then keep
     that connection identity so a later reconnect cannot retarget the queue. */
-    if (!this->trackLibrary && !this->rows.empty()) {
-        this->trackLibrary = CaptureLibraryView();
+    if (!this->trackLibrary && !this->trackIds.empty()) {
+        this->trackLibrary = CaptureLibrary();
     }
     return this->trackLibrary;
 }
@@ -498,30 +504,30 @@ void PlaybackQueue::SelectLibrary(LibraryService::Shared library) {
     ObserveIndexer(library->Indexer());
 }
 
-bool PlaybackQueue::IsPreparedRow(size_t row) const {
+bool PlaybackQueue::IsPreparedIndex(size_t index) const {
     std::lock_guard lock(this->mutex);
-    return row == this->nextRow;
+    return index == this->nextIndex;
 }
 
 std::optional<int64_t> PlaybackQueue::TrackIdAt(size_t index, std::optional<uint64_t> expectedRevision) const {
-    if ((expectedRevision && *expectedRevision != this->revision) || index >= this->rows.size() || !TrackLibraryAvailable() ||
+    if ((expectedRevision && *expectedRevision != this->revision) || index >= this->trackIds.size() || !TrackLibraryAvailable() ||
         this->selectedLibrary->GetConnectionState() != LibraryService::ConnectionState::Connected)
     {
         return {};
     }
-    return this->rows[index];
+    return this->trackIds[index];
 }
 
-mc_result PlaybackQueue::ValidateRow(const mc_play_queue& snapshot, size_t row) const {
+mc_result PlaybackQueue::ValidateIndex(const mc_play_queue& snapshot, size_t index) const {
     std::lock_guard lock(this->mutex);
     if (!IsCurrent(snapshot)) {
         return MC_ERROR_STALE_SNAPSHOT;
     }
-    return snapshot.tracks && row < snapshot.tracks->ids.size() ? MC_OK : MC_ERROR_NOT_FOUND;
+    return snapshot.tracks && index < snapshot.tracks->ids.size() ? MC_OK : MC_ERROR_NOT_FOUND;
 }
 
 mc_result PlaybackQueue::ReplaceForPlayback(
-    std::span<const int64_t> ids, const library::LibraryView::Shared& library, uint64_t& newRevision) {
+    std::span<const int64_t> ids, const library::Library::Shared& library, uint64_t& newRevision) {
     if (!library || !library->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
@@ -535,9 +541,9 @@ mc_result PlaybackQueue::ReplaceForPlayback(
     return MC_OK;
 }
 
-void PlaybackQueue::CancelNextRow() {
+void PlaybackQueue::CancelNextEntry() {
     std::lock_guard lock(this->mutex);
-    this->nextRow = NoPosition;
+    this->nextIndex = NoPosition;
 }
 
 void PlaybackQueue::ObserveIndexer(Indexer* indexer) {
@@ -571,7 +577,7 @@ void PlaybackQueue::ClearMetadata() {
 }
 
 /* Keep the previous, current and prefetched tracks available for remote navigation. */
-void PlaybackQueue::RememberTrack(const api::TrackView& track) {
+void PlaybackQueue::RememberTrack(const api::Track& track) {
     this->recentTracks.push_front(track);
     if (this->recentTracks.size() > 3) {
         this->recentTracks.pop_back();
@@ -584,7 +590,7 @@ void PlaybackQueue::CancelTrackLookup() {
     this->messageQueue.Remove(this, MetadataTimeout);
 }
 
-void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::TrackView>& playing, TrackReady ready,
+void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::Track>& playing, TrackReady ready,
     std::function<void()> onMiss, std::optional<uint64_t> expectedRevision) {
     const auto requestRevision = expectedRevision ? *expectedRevision : Revision();
     CancelTrackLookup();
@@ -639,8 +645,8 @@ void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::TrackVie
     }
 }
 
-std::optional<api::TrackView> PlaybackQueue::FindTrack(
-    size_t index, const std::optional<api::TrackView>& playing, std::optional<uint64_t> expectedRevision) {
+std::optional<api::Track> PlaybackQueue::FindTrack(
+    size_t index, const std::optional<api::Track>& playing, std::optional<uint64_t> expectedRevision) {
     std::lock_guard lock(this->mutex);
     const auto id = TrackIdAt(index, expectedRevision);
     if (!id) {

@@ -57,7 +57,7 @@ constexpr int kDurationColWidth = 5; /* 00:00 */
 constexpr int kRatingBreakpointWidth = 90;
 static const std::string kSkeletonChar = "-";
 
-static inline std::string getRatingForTrack(const api::TrackView& track, size_t width) {
+static inline std::string getRatingForTrack(const api::Track& track, size_t width) {
     if (width <= kRatingBreakpointWidth) {
         return "";
     }
@@ -77,7 +77,7 @@ static std::string placeholder(int width) {
     return result;
 }
 
-static std::string displayDuration(const musik::core::api::TrackView& track) {
+static std::string displayDuration(const musik::core::api::Track& track) {
     const auto duration = track.Duration();
     const auto seconds = duration && duration->count() < static_cast<double>(SIZE_MAX)
         ? static_cast<size_t>(duration->count())
@@ -119,7 +119,7 @@ namespace AlbumSort {
             artist.c_str());
     }
 
-    static const Renderer renderer = [](const musik::core::api::TrackView* track, int64_t id,
+    static const Renderer renderer = [](const musik::core::api::Track* track, int64_t id,
         size_t index, size_t width, TrackNumType type) -> std::string
     {
         if (!track) {
@@ -217,7 +217,7 @@ namespace NowPlaying {
             artist.c_str());
     }
 
-    static const Renderer renderer = [](const musik::core::api::TrackView* track, int64_t id,
+    static const Renderer renderer = [](const musik::core::api::Track* track, int64_t id,
         size_t index, size_t width, TrackNumType type) -> std::string
     {
         if (!track) {

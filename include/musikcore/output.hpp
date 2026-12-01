@@ -57,6 +57,10 @@ namespace musik { namespace core { namespace api {
         return mc_output_select_device({ driver.data(), driver.size() }, { id.data(), id.size() });
     }
 
+    inline mc_result ReloadOutput() {
+        return mc_output_reload();
+    }
+
     inline mc_result SetOutputTransport(mc_output_transport transport) {
         return mc_output_set_transport(transport);
     }

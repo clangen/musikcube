@@ -51,7 +51,7 @@ namespace musik { namespace core { namespace api {
 
     /* owns engine services, request processing, and callback dispatch. select a
     fixed subset through mc_context_options::services, or MC_SERVICE_NONE for
-    caller-owned catalogs. keep a Context in the host event loop and call
+    caller-owned libraries. keep a Context in the host event loop and call
     Dispatch after wakeups; it must outlive its users. neither copyable nor
     movable. dispatch, shutdown, and destruction use the dispatcher thread.
     destruction drains callbacks, so their state must still be alive. */
@@ -109,6 +109,15 @@ namespace musik { namespace core { namespace api {
         mc_result SetLibraryChangedCallback(mc_library_changed_fn callback, void* data = nullptr) {
             return mc_context_set_library_changed_callback(this->context, callback, data);
         }
+
+        /* remote selects the currently attached server or the host-configured server. */
+        mc_result ConfigurePlaybackDestination(mc_playback_destination destination) {
+            return mc_context_configure_playback_destination(this->context, destination, nullptr);
+        }
+
+        /* select a specific connected server for remote playback while browsing any library. */
+        mc_result ConfigurePlaybackDestination(const Library& serverLibrary);
+
         Playback GetPlayback() const;
 
     private:

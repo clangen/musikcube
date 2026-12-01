@@ -84,7 +84,7 @@ capture, pending-request registration and invalidation must agree on that orderi
 so a concurrent submission cannot escape invalidation. Callers need not manage
 public scope revisions; an internal generation may enforce this contract.
 
-Each `mc_library` retains a concrete `LibraryView` that owns its source selection
+Each `mc_library` retains a concrete `Library` that owns its source selection
 and catalog origin. Track references and results share the originating view. Operations using the context's
 selected library observe that instance's scope. Different library instances and
 catalogs must not share scope state accidentally.
@@ -155,8 +155,8 @@ The operation classifications below apply to both local and remote backends.
 | Direct page query | title browsing filtered; explicit ID projection catalog-wide | `TrackPageQuery` / `AsyncTrackReader::ReadPage()` |
 | Playlist listing | global plus selected source owners | `LibraryQueries::ListPlaylists()` |
 | Playlist contents and writes | contents unfiltered; source-owned writes enforce matching sources | `LibraryQueries` playlist operations |
-| Existing result pages and derived references | retain original membership/snapshot; playlist pages remain catalog-wide | `mc_track_result_read_async()`, `mc_track_result_get_ref()` |
-| Caller-supplied result IDs | catalog-wide explicit selection | `mc_library_make_track_result()` |
+| Existing result pages and derived references | retain original membership/snapshot; playlist pages remain catalog-wide | `mc_track_list_read_async()`, `mc_track_list_get_ref()` |
+| Caller-supplied result IDs | catalog-wide explicit selection | `mc_library_make_track_list()` |
 | Track metadata reads and rating writes | catalog-wide explicit identity operations | `mc_track_ref_read_async()`, `mc_track_set_rating_async()` |
 | Artwork by cover ID | catalog-wide explicit identity | `LibraryQueries::ReadThumbnail()` |
 

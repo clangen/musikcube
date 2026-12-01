@@ -6,15 +6,15 @@
 
 using musik::core::LibraryService;
 
-musik::core::library::LibraryView::Shared musik::core::ffi::CreateLibraryView(
+musik::core::library::Library::Shared musik::core::ffi::CreateLibrary(
     const LibraryService::Shared& selected) {
     if (const auto local = std::dynamic_pointer_cast<library::LocalLibraryService>(selected)) {
-        return std::make_shared<library::LibraryView>(local);
+        return std::make_shared<library::Library>(local);
     }
     if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(selected)) {
         const auto generation = remote->WebSocketClient().ConnectionGeneration();
         if (generation) {
-            return std::make_shared<library::LibraryView>(remote, generation);
+            return std::make_shared<library::Library>(remote, generation);
         }
     }
     return {};
@@ -25,7 +25,7 @@ mc_result musik::core::ffi::OpenLibraryHandle(const LibraryService::Shared& libr
         if (!library || !out || *out) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        auto instance = CreateLibraryView(library);
+        auto instance = CreateLibrary(library);
         if (!instance) {
             return MC_ERROR_IO;
         }

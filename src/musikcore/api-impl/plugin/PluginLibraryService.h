@@ -34,15 +34,12 @@
 
 #pragma once
 
-#include <musikcore/library/LibraryService.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/plugin/library.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <mutex>
 #include <stop_token>
 
-namespace musik { namespace core { namespace library {
-    class LibraryView;
-} } }
 namespace musik { namespace core { namespace plugin {
 
     /* implements the plugin library C service table. it guards plugin callback
@@ -59,25 +56,30 @@ namespace musik { namespace core { namespace plugin {
         void CancelReads() noexcept;
 
     private:
+        static int64_t MC_CALL GetTrackId(void* context, const mc_track_ref* track);
+
+        static mc_result MC_CALL GetTrackIds(void* context, const mc_track_list* tracks,
+            const int64_t** ids, size_t* count);
+
         static mc_result MC_CALL SearchTracks(
-            void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_result** result);
+            void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_list** result);
 
         static mc_result MC_CALL TracksByExternalIds(
-            void* context, const mc_string_view* ids, size_t count, mc_track_result** result);
+            void* context, const mc_string_view* ids, size_t count, mc_track_list** result);
 
-        static mc_result MC_CALL TracksByIds(void* context, const int64_t* ids, size_t count, mc_track_result** result);
+        static mc_result MC_CALL TracksByIds(void* context, const int64_t* ids, size_t count, mc_track_list** result);
 
         static mc_result MC_CALL TracksByCategory(void* context, mc_string_view field, int64_t id,
-            mc_string_view filter, int32_t limit, int32_t offset, mc_track_result** result);
+            mc_string_view filter, int32_t limit, int32_t offset, mc_track_list** result);
 
         static mc_result MC_CALL TracksByCategories(void* context, const mc_library_category_selection* selections,
             size_t selectionCount, mc_string_view filter, mc_track_search_order order, int32_t limit, int32_t offset,
-            mc_track_result** result);
+            mc_track_list** result);
 
         static mc_result MC_CALL ReadTracks(
-            void* context, const mc_track_result* tracks, const mc_track_range* range, mc_track_page** page);
+            void* context, const mc_track_list* tracks, const mc_track_range* range, mc_track_page** page);
 
-        static mc_result MC_CALL ReadTracksAsync(void* context, const mc_track_result* tracks,
+        static mc_result MC_CALL ReadTracksAsync(void* context, const mc_track_list* tracks,
             const mc_track_range* range, mc_track_query_completion_fn completion, void* userData);
 
         static mc_result MC_CALL RunQuery(
@@ -118,7 +120,7 @@ namespace musik { namespace core { namespace plugin {
         static mc_result MC_CALL DeletePlaylistHost(void* context, int64_t playlistId);
 
         mc_context& context;
-        std::shared_ptr<const musik::core::library::LibraryView> instance;
+        std::shared_ptr<const musik::core::library::Library> instance;
         musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory;
         std::mutex admissionMutex;
         bool stopping { false };

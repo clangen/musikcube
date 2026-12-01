@@ -11,7 +11,7 @@ owned the queues and connections that executed the query.
 
 ## Decision
 
-An opaque `mc_library` retains a concrete `LibraryView`. A view identifies the
+An opaque `mc_library` retains a concrete `Library`. A view identifies the
 catalog and owns its source selection. Results retain their originating view.
 A managed remote view records its connection generation when opened.
 

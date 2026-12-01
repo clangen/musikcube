@@ -3,6 +3,7 @@
 #include <string>
 
 namespace musik { namespace core { namespace serverprefs {
+    inline constexpr char PluginName[] = "musikcube Server (wss, http)";
     inline constexpr char PluginGuid[] = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
 
     inline const std::string MetadataEnabled = "websocket_server_enabled";

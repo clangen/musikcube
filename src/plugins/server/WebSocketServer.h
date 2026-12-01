@@ -110,6 +110,12 @@ class WebSocketServer {
         using ConnectionList = std::map<connection_hdl, Session, std::owner_less<connection_hdl>>;
         using json = nlohmann::json;
 
+        static constexpr const char* TAG = "WebSocketServer";
+        static std::string NextMessageId();
+        void RespondWithLibraryScope(connection_hdl connection, json& request);
+        void RespondWithPlaybackCommand(connection_hdl connection, json& request);
+        void RespondWithSeek(connection_hdl connection, json& request);
+
         struct QueueResponse;
 
         void DispatchPlayback(std::function<mc_result(mc_playback*)> operation,
@@ -131,7 +137,6 @@ class WebSocketServer {
         Snapshots snapshots;
         volatile bool running;
 
-        /* gross extra state */
         std::string lastPlaybackOverview;
 
         void ThreadProc();
@@ -145,22 +150,28 @@ class WebSocketServer {
         void RespondWithOptions(connection_hdl connection, json& request, json&& options = json({}));
         void RespondWithInvalidRequest(connection_hdl connection, const std::string& name, const std::string& id);
         void RespondWithSuccess(connection_hdl connection, json& request);
-        void RespondWithFailure(connection_hdl connection, json& request);
+        void RespondWithFailure(connection_hdl connection, json& request, std::optional<mc_result> result = {});
         void RespondWithSuccess(connection_hdl connection, const std::string& name, const std::string& id);
 
         std::optional<json> RunLibraryQuery(const json& query);
-        mc_track_result* QueryTrackResult(json query);
+        mc_track_list* QueryTrackList(json query);
         void RespondWithLibraryQuery(connection_hdl connection, json& request);
         void RespondWithSetVolume(connection_hdl connection, json& request);
+        mc_result BuildPlaybackOverview(mc_playback* playback, json& options) const;
+        static mc_result EditQueue(mc_playback* playback, const std::string& name, const json& options);
+
         void RespondWithPlaybackOverview(connection_hdl connection, json& request);
-        bool RespondWithTracks(connection_hdl connection, json& request, mc_track_result* tracks, int limit, int offset);
+        bool RespondWithTracks(connection_hdl connection, json& request, mc_track_list* tracks, int limit, int offset);
         void RespondWithQueryTracks(connection_hdl connection, json& request);
         void RespondWithQueryTracksByExternalIds(connection_hdl connection, json& request);
+        void ReadQueueMetadata(connection_hdl connection, json& request, const mc_track_list* tracks,
+            const mc_track_range& range, bool idsOnly, bool serverIds, uint64_t revision);
+
         void RespondWithPlayQueueTracks(connection_hdl connection, json& request);
         void SendQueueTracks(connection_hdl connection, json& request, const mc_play_queue* queue);
         void RespondWithQueryAlbums(connection_hdl connection, json& request);
         void RespondWithPlayTracks(connection_hdl connection, json& request);
-        void DispatchPlayTracks(connection_hdl connection, json request, mc_track_result* tracks,
+        void DispatchPlayTracks(connection_hdl connection, json request, mc_track_list* tracks,
             size_t index, double time);
         void RespondWithQueryTracksByCategory(connection_hdl connection, json& request);
         void RespondWithListCategories(connection_hdl connection, json& request);
@@ -170,13 +181,13 @@ class WebSocketServer {
         void RespondWithPlayTracksByCategory(connection_hdl connection, json& request);
         void RespondWithEnvironment(connection_hdl connection, json& request);
         void RespondWithCurrentTime(connection_hdl connection, json& request);
-        mc_track_result* ResolvePlaylistTracks(json& options);
+        mc_track_list* ResolvePlaylistTracks(json& options);
         void RespondWithSavePlaylist(connection_hdl connection, json& request);
         void RespondWithRenamePlaylist(connection_hdl connection, json& request);
         void RespondWithDeletePlaylist(connection_hdl connection, json& request);
         void RespondWithAppendToPlaylist(connection_hdl connection, json& request);
         void RespondWithRemoveTracksFromPlaylist(connection_hdl connection, json& request);
-        void RespondWithControl(connection_hdl connection, json& request, std::string_view operation, bool includeOptions);
+        void RespondWithControl(connection_hdl connection, json& request, bool (*operation)(const json&, json&));
         void RespondWithRunIndexer(connection_hdl connection, json& request);
         void RespondWithListOutputDrivers(connection_hdl connection, json& request);
         void RespondWithSetDefaultOutputDriver(connection_hdl connection, json& request);
@@ -192,9 +203,10 @@ class WebSocketServer {
         void BroadcastPlayQueueChanged();
 
         void GetLimitAndOffset(json& options, int& limit, int& offset);
-        mc_track_result* QueryTracksByCategory(json& request, int& limit, int& offset);
-        mc_track_result* QueryTracks(json& request, int& limit, int& offset);
-        void BuildPlaybackOverview(json& options, mc_playback* playback);
+        mc_track_list* QueryTracksByCategory(json& request, int& limit, int& offset);
+        mc_track_list* QueryTracks(json& request, int& limit, int& offset);
+        void DispatchPlaybackRead(connection_hdl connection, json request,
+            std::function<mc_result(mc_playback*, json&)> operation);
 
         void OnOpen(connection_hdl connection);
         void OnClose(connection_hdl connection);

@@ -83,9 +83,9 @@ TrackListView::TrackListView(
     [this] { this->Debounce(RetryTrackRequestMessage, 0, 0, kTrackPageRetryMs); },
 
     /* Receives the selected source's result or its terminal error. */
-    [this](const TrackQuery& query, mc_result status, api::TrackResult result, std::string_view error) {
+    [this](const TrackQuery& query, mc_result status, api::TrackList result, std::string_view error) {
         if (status == MC_OK) {
-            this->InstallTrackResult(std::move(result), query.source);
+            this->InstallTrackList(std::move(result), query.source);
         }
         else if (status != MC_ERROR_CANCELLED) {
             api::WriteLog(MC_LOG_ERROR, "TrackListView", error);
@@ -153,7 +153,7 @@ void TrackListView::Refresh(TrackSource source) {
         this->CancelTrackRequest();
     }
 
-    /* Keep retries bound to the catalog selected when the query was made. */
+    /* Keep retries bound to the library selected when the query was made. */
     try {
         if (auto library = this->musikcore.GetLibrary()) {
             this->trackQuery.Replace({ std::move(source), std::move(*library) });
@@ -170,21 +170,21 @@ void TrackListView::SetEditedTrackIds(const std::vector<int64_t>& ids) {
         this->Reset();
         return;
     }
-    const auto origin = this->resultWindow->Result().Track(0).Origin();
-    this->InstallTrackResult(api::MakeTrackResult(origin, ids.data(), ids.size()), this->lastQuery);
+    const auto origin = this->resultWindow->Result().Ref(0).Origin();
+    this->InstallTrackList(api::MakeTrackList(origin, ids.data(), ids.size()), this->lastQuery);
 }
 
-void TrackListView::SetTrackResult(api::TrackResult result) {
+void TrackListView::SetTrackList(api::TrackList result) {
     this->CancelTrackRequest();
-    this->InstallTrackResult(std::move(result), std::monostate {});
+    this->InstallTrackList(std::move(result), std::monostate {});
 }
 
-void TrackListView::SetSearchResult(api::TrackResult result, std::string filter) {
+void TrackListView::SetSearchResult(api::TrackList result, std::string filter) {
     this->CancelTrackRequest();
-    this->InstallTrackResult(std::move(result), std::move(filter));
+    this->InstallTrackList(std::move(result), std::move(filter));
 }
 
-void TrackListView::InstallTrackResult(api::TrackResult result, QueryKey key) {
+void TrackListView::InstallTrackList(api::TrackList result, QueryKey key) {
     this->ratingDialogWork.Invalidate();
     const bool hadTracks = this->TrackCount() > 0;
     auto headers = std::make_shared<std::set<size_t>>();
@@ -199,14 +199,14 @@ void TrackListView::InstallTrackResult(api::TrackResult result, QueryKey key) {
     this->UpdatePagePolling(false);
     this->remoteRows = this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_REMOTE;
     this->DelayRemoteSkeleton();
-    this->resultWindow = std::make_unique<api::TrackResultWindow>(this->musikcore,
+    this->resultWindow = std::make_unique<api::TrackListWindow>(this->musikcore,
         std::move(result), std::vector<std::string>{ MC_TRACK_FIELD_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST,
             MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_DURATION, MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_RATING },
         [this](size_t offset, size_t count, mc_result status) {
             this->UpdatePagePolling(this->resultWindow->Pending() && this->IsParentVisible());
             if (this->resultWindow->IntersectsViewport(offset, count)) this->Redraw();
             this->HandlePageStatus(status);
-        }, api::TrackResultWindow::Options { kTrackPageCapacity, 1 });
+        }, api::TrackListWindow::Options { kTrackPageCapacity, 1 });
 
     this->ApplyQueryResult(std::move(headers), std::move(durations), std::move(key), hadTracks);
 
@@ -431,28 +431,32 @@ bool TrackListView::OnEntryContextMenu(size_t index) {
 void TrackListView::ShowContextMenu() {
     this->ratingDialogWork.Invalidate();
     const auto row = this->GetSelectedTrackIndex();
-    if (row == ListWindow::NO_SELECTION) return;
+    if (row == ListWindow::NO_SELECTION || !this->resultWindow->Result().Id(row)) {
+        return;
+    }
     const auto token = this->resultActionWork.CurrentToken();
     if (headers.HeaderAt(this->GetSelectedIndex())) {
         /* A confirmed album action can finish after the user opens the queue view. */
         PlayQueueOverlays::ShowAlbumDividerOverlay(
             MessageQueue(), this->musikcore, this->albumActionWork.CurrentToken(),
-            this->resultWindow->Result().Track(row), this->addCategoryToPlaylist);
+            this->resultWindow->Result().Ref(row), this->addToPlaylist);
     }
     else {
         PlayQueueOverlays::ShowAddTrackOverlay(MessageQueue(), this->musikcore, token,
-            this->resultWindow->Result().Track(row), !this->activateQueueRow, this->addTrackToPlaylist);
+            this->resultWindow->Result().Ref(row), !this->activateQueueRow, this->addToPlaylist);
     }
 }
 
 void TrackListView::ShowRatingOverlay() {
     const auto selectedIndex = this->GetSelectedIndex();
     const auto row = this->GetSelectedTrackIndex();
-    if (row == ListWindow::NO_SELECTION || this->headers.HeaderAt(selectedIndex)) {
+    if (row == ListWindow::NO_SELECTION || this->headers.HeaderAt(selectedIndex) ||
+        !this->resultWindow->Result().Id(row))
+    {
         return;
     }
 
-    auto track = std::make_shared<api::TrackRef>(this->resultWindow->Result().Track(row));
+    auto track = std::make_shared<api::TrackRef>(this->resultWindow->Result().Ref(row));
     const auto token = this->resultActionWork.CurrentToken();
     const auto dialogToken = this->ratingDialogWork.Begin();
     try {
@@ -699,7 +703,7 @@ void TrackListView::Adapter::DrawPage(ScrollableWindow* window, size_t index, Sc
         const auto first = result.firstVisibleEntryIndex;
         const auto update = parent.resultWindow->SetViewport(parent.RowIndex(first),
             parent.RowIndex(first + result.visibleEntryCount - 1), kTrackPageSize);
-        if (update == api::TrackResultWindow::ViewportUpdate::Changed) {
+        if (update == api::TrackListWindow::ViewportUpdate::Changed) {
             parent.UpdatePagePolling(parent.IsParentVisible());
             parent.Post(LoadTrackPageMessage);
         }
@@ -715,7 +719,7 @@ IScrollAdapter::EntryPtr TrackListView::Adapter::GetEntry(cursespp::ScrollableWi
         tracks we're interesetd in. */
         auto const trackIndex = this->parent.headers.AdapterToTrackListIndex(rawIndex + 1);
         if (trackIndex < parent.TrackCount()) {
-            const auto track = parent.resultWindow->CachedRow(trackIndex);
+            const auto track = parent.resultWindow->CachedTrack(trackIndex);
             std::string album = track && track->Value(MC_TRACK_FIELD_ID).data()
                 ? std::string(track->Album())
                 : "-";
@@ -754,8 +758,9 @@ IScrollAdapter::EntryPtr TrackListView::Adapter::GetEntry(cursespp::ScrollableWi
     }
 
     const auto id = parent.resultWindow->Result().Id(trackIndex);
-    const auto track = parent.resultWindow->CachedRow(trackIndex);
-    const bool loaded = track && track->Value(MC_TRACK_FIELD_ID).data();
+    const auto track = parent.resultWindow->CachedTrack(trackIndex);
+    /* a row from a third library has display metadata but no usable track ID. */
+    const bool loaded = track && (id == 0 || track->Value(MC_TRACK_FIELD_ID).data());
     Color attrs = Color::Default;
 
     if (parent.decorator) {

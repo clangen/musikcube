@@ -64,7 +64,7 @@ GetPlaylistQuery::GetPlaylistQuery(int64_t playlistId) {
 }
 
 bool GetPlaylistQuery::OnRun(Connection& db) {
-    result = {};
+    std::vector<int64_t> ids, playlistTrackIds;
 
     std::string query =
         "SELECT tracks.id, playlist_tracks.id "
@@ -77,11 +77,13 @@ bool GetPlaylistQuery::OnRun(Connection& db) {
     trackQuery.BindInt64(0, this->playlistId);
 
     while (trackQuery.Step() == Row) {
-        result.ids.push_back(trackQuery.ColumnInt64(0));
-        result.playlistTrackIds.push_back(trackQuery.ColumnInt64(1));
+        ids.push_back(trackQuery.ColumnInt64(0));
+        playlistTrackIds.push_back(trackQuery.ColumnInt64(1));
     }
 
-    result.albumStarts.resize(result.ids.size());
+    std::vector<bool> albumStarts(ids.size());
+    this->result = std::make_shared<TrackListData>(std::move(ids), nullptr, std::move(albumStarts),
+        std::map<size_t, uint64_t> {}, std::move(playlistTrackIds));
     return true;
 }
 
