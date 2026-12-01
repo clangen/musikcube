@@ -1,7 +1,8 @@
-# ensure the binaries can find libmusikcore.so, which lives in the same directory.
-if (NOT CMAKE_SYSTEM_NAME MATCHES "Darwin")
-  # in Linux/BSD distributions we can specify the magic "$ORIGIN" value for
-  # the rpath for the dymamic linker to search the executable's directory
-  set(CMAKE_INSTALL_RPATH "$ORIGIN:$ORIGIN/lib/")
+# use paths relative to the loaded binary on platforms whose loader expands $ORIGIN.
+if(CMAKE_SHARED_LIBRARY_RPATH_ORIGIN_TOKEN STREQUAL "$ORIGIN")
+  set(CMAKE_INSTALL_RPATH "$ORIGIN;$ORIGIN/lib/")
   set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+
+  # plugins live beside their private libraries and one directory below the core.
+  set(MUSIKCUBE_PLUGIN_RPATH "$ORIGIN;$ORIGIN/..;$ORIGIN/../lib")
 endif()

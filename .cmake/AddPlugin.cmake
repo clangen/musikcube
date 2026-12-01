@@ -49,8 +49,8 @@ function(musikcube_add_plugin target)
 
     # $ORIGIN is the installed plugin directory. the core lives one level up,
     # and standalone builds place bundled dependencies in lib/ beside the core.
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN:$ORIGIN/..:$ORIGIN/../lib")
+    if(MUSIKCUBE_PLUGIN_RPATH)
+        set_target_properties(${target} PROPERTIES INSTALL_RPATH "${MUSIKCUBE_PLUGIN_RPATH}")
     endif()
 
     # building either frontend must also build its plugins. the Windows frontends

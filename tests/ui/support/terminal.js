@@ -41,6 +41,8 @@ class Terminal {
     const args = this.isConpty ? [join(runtime, 'musikcube-cmd.exe'), String(columns), String(rows)]
       : process.platform === 'darwin'
       ? ['-c', MACOS_LAUNCHER, 'musikcube-tui', command]
+      : process.platform === 'freebsd'
+      ? ['-q', '/dev/null', '/bin/sh', '-c', command]
       : ['--quiet', '--flush', '--return', '--command', command, '/dev/null'];
     const host = this.isConpty ? windowsHost : process.platform === 'darwin' ? '/bin/bash' : 'script';
     this.child = spawn(host, args, {
@@ -113,7 +115,7 @@ class Terminal {
       return;
     }
     const tty = fs.readFileSync(this.ttyFile, 'utf8').trim();
-    const deviceFlag = process.platform === 'darwin' ? '-f' : '-F';
+    const deviceFlag = ['darwin', 'freebsd'].includes(process.platform) ? '-f' : '-F';
     await new Promise((resolve, reject) => {
       execFile('stty', [deviceFlag, tty, 'rows', String(rows), 'cols', String(columns)], error => {
         if (error) {

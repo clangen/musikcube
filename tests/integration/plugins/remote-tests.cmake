@@ -18,9 +18,9 @@ set_target_properties(musikcore_playback_remote_fixture PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote")
 # fixtures load both from the build tree and from staged runtime/plugins.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(MUSIKCUBE_PLUGIN_RPATH)
   set_target_properties(musikcore_playback_remote_fixture musikcore_playback_remote_peer PROPERTIES
-    INSTALL_RPATH "$ORIGIN:$ORIGIN/..:$ORIGIN/../lib:$ORIGIN/../../../../../bin")
+    INSTALL_RPATH "${MUSIKCUBE_PLUGIN_RPATH};$ORIGIN/../../../../../bin")
 endif()
 if(APPLE)
   set_target_properties(musikcore_playback_remote_fixture PROPERTIES SUFFIX ".dylib")
