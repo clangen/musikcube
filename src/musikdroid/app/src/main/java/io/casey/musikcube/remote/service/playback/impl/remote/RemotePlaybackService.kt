@@ -22,7 +22,7 @@ import javax.inject.Inject
 class RemotePlaybackService : IPlaybackService {
     private interface Key {
         companion object {
-            const val STATE = "state"
+            const val PLAYBACK_STATE = "playback_state"
             const val REPEAT_MODE = "repeat_mode"
             const val VOLUME = "volume"
             const val SHUFFLED = "shuffled"
@@ -333,7 +333,7 @@ class RemotePlaybackService : IPlaybackService {
             throw IllegalArgumentException("invalid message!")
         }
 
-        state = PlaybackState.from(message.getStringOption(Key.STATE))
+        state = PlaybackState.from(message.getStringOption(Key.PLAYBACK_STATE))
 
         when (state) {
             PlaybackState.Paused -> estimatedTime.pause()
