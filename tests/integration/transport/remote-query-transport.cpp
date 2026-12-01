@@ -2908,8 +2908,8 @@ namespace {
             else if (request.at("name") != "get_playback_overview") {
                 return;
             }
-            reply["options"] = playerOverview(volume, commands != 0,
-                false);
+            reply["options"] = playerOverview(volume, commands != 0, false);
+            reply["options"]["playing_current_time"] = commands.load();
             send(reply);
         };
     }
@@ -2979,7 +2979,14 @@ namespace {
         using Json = nlohmann::json;
 
         std::atomic<unsigned> firstCommands = 0, secondCommands = 0;
-        Server firstServer(observingPlayer(0.25, firstCommands));
+        std::atomic<bool> holdFirstOverview = true;
+        Server firstServer(Server::PlaybackScript(
+            [player = observingPlayer(0.25, firstCommands), &holdFirstOverview](
+                const Json& request, Json reply, const Server::Reply& send, const Server::Reply& hold)
+            {
+                const bool delay = request.at("name") == "get_playback_overview" && holdFirstOverview.exchange(false);
+                player(request, std::move(reply), delay ? hold : send, hold);
+            }));
         Server secondServer(observingPlayer(0.75, secondCommands));
         runtime::MessageQueue host;
         Context context(TestHostOptions(host));
@@ -3011,23 +3018,38 @@ namespace {
             const auto sample = playback.Snapshot();
             return sample && sample->volume == volume && sample->state == state;
         };
-        if (!wait([&] { return observed(0.25, MC_PLAYBACK_PAUSED); })) {
+        /* switch servers while the first is still preparing its initial snapshot. */
+        if (!firstServer.WaitForHeldReply() || playback.Status().availability != MC_PLAYBACK_CONNECTING ||
+            playback.Control(MC_PLAYBACK_NEXT) != MC_ERROR_BUSY ||
+            context.ConfigurePlaybackDestination(secondLibrary) != MC_OK ||
+            !wait([&] { return observed(0.75, MC_PLAYBACK_PAUSED); }) || !firstServer.ReleaseHeld(false) ||
+            playback.Control(MC_PLAYBACK_NEXT) != MC_OK || !wait([&] { return observed(0.75, MC_PLAYBACK_PLAYING); }) ||
+            firstCommands != 0 || secondCommands != 1)
+        {
+            return failure(__LINE__);
+        }
+        if (context.ConfigurePlaybackDestination(firstLibrary) != MC_OK ||
+            !wait([&] { return observed(0.25, MC_PLAYBACK_PAUSED); }))
+        {
             return failure(__LINE__);
         }
         context.SetLibrary(secondLibrary);
         if (playback.Control(MC_PLAYBACK_NEXT) != MC_OK || !wait([&] { return observed(0.25, MC_PLAYBACK_PLAYING); }) ||
-            firstCommands != 1 || secondCommands != 0)
+            firstCommands != 1 || secondCommands != 1)
         {
             return failure(__LINE__);
         }
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
-            !wait([&] { return observed(0.75, MC_PLAYBACK_PAUSED); }))
+            !wait([&] { return observed(0.75, MC_PLAYBACK_PLAYING); }))
         {
             return failure(__LINE__);
         }
         if (first.Disconnect() != MC_OK || !connect(first) || !context.GetLibrary() ||
             context.GetLibraryStatus().state != MC_LIBRARY_CONNECTED || playback.Control(MC_PLAYBACK_NEXT) != MC_OK ||
-            !wait([&] { return observed(0.75, MC_PLAYBACK_PLAYING); }) || firstCommands != 1 || secondCommands != 1)
+            !wait([&] {
+                const auto snapshot = playback.Snapshot();
+                return snapshot && snapshot->volume == 0.75 && snapshot->position >= 2 && secondCommands == 2;
+            }) || firstCommands != 1)
         {
             return failure(__LINE__);
         }
@@ -3074,6 +3096,7 @@ namespace {
         using Json = nlohmann::json;
         constexpr size_t queueLength = 10001;
         std::atomic<unsigned> commands = 0;
+        std::atomic<bool> awaitingRecovery = false;
         std::atomic<unsigned> displayReads = 0;
         std::atomic<unsigned> playTracks = 0;
         std::atomic<unsigned> foreignIdPages = 0;
@@ -3094,6 +3117,12 @@ namespace {
             const Server::Reply& send, const Server::Reply& hold)
         {
             if (request.at("name") == "get_playback_overview") {
+                if (awaitingRecovery.exchange(false)) {
+                    reply["options"] = overview(1, false);
+                    reply["options"]["playing_current_time"] = 8;
+                    hold(reply);
+                    return;
+                }
                 auto broadcast = reply;
                 broadcast["type"] = "broadcast";
                 broadcast["name"] = "playback_overview_changed";
@@ -3119,6 +3148,14 @@ namespace {
                 else {
                     send(reply);
                 }
+            }
+            else if (request.at("name") == "seek_to") {
+                awaitingRecovery = true;
+                reply["type"] = "broadcast";
+                reply["name"] = "playback_overview_changed";
+                reply["options"] = overview(1, false);
+                reply["options"]["volume"] = 2;
+                send(reply);
             }
             else if (request.at("name") == "play_tracks") {
                 ++playTracks;
@@ -3189,6 +3226,23 @@ namespace {
             return failure(__LINE__);
         }
         const auto before = playback.Queue();
+        /* a malformed update while paused must trigger a fresh read even though
+        the queue revision has not changed and the server sends no further events. */
+        if (playback.Control(MC_PLAYBACK_SET_POSITION, 8) != MC_OK ||
+            !wait([&] { return playback.Status().result == MC_ERROR_IO; }) ||
+            playback.Snapshot() || !wait([&] { return !awaitingRecovery.load(); }) || !server.ReleaseHeld(false) ||
+            !wait([&] { return playback.Status().availability == MC_PLAYBACK_READY; }))
+        {
+            std::fputs("paused playback failed to recover from an invalid overview\n", stderr);
+            return failure(__LINE__);
+        }
+        const auto recovered = playback.Snapshot();
+        const auto recoveredQueue = playback.Queue();
+        if (!recovered || recovered->state != MC_PLAYBACK_PAUSED || recovered->position != 8 ||
+            !recoveredQueue || !before->SameEntries(*recoveredQueue))
+        {
+            return failure(__LINE__);
+        }
         size_t count = 0;
         const auto* ids = before->Ids(count);
         if (!ids || playback.PlayQueueEntry(*before, queueLength - 1) != MC_OK ||
