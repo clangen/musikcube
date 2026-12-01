@@ -179,6 +179,11 @@ foreach(stage IN ITEMS entry initialize shutdown)
   target_compile_definitions(${target} PRIVATE MC_BUILDING_PLUGIN ${definition})
   target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/include")
   target_compile_features(${target} PRIVATE cxx_std_17)
+  if(MSVC AND stage STREQUAL "entry")
+    # this fixture deliberately throws from an extern "C" entry point.
+    # disable MSVC's assumption that C functions cannot throw.
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/EHsc->")
+  endif()
   set_target_properties(${target} PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${provider_output_directory}"
     LIBRARY_OUTPUT_DIRECTORY "${provider_output_directory}"
