@@ -998,9 +998,9 @@ namespace {
                 remoteTrack = std::move(result);
             });
         if (!waitFor(context, host, [&] { return opened.has_value(); }) ||
-            opened != MC_OK || remoteTrack.Size() != 1 || playback.Play(remoteTrack, 0) != MC_OK)
+            opened != MC_OK || remoteTrack.Size() != 1)
         {
-            std::fputs("Could not start the remote track\n", stderr);
+            std::fputs("Could not open the remote track\n", stderr);
             return false;
         }
 
@@ -1008,7 +1008,13 @@ namespace {
             return false;
         }
 
-        /* Position advances only when decoded audio reaches the Null output. */
+        /* finish the blocking HTTP checks before starting this short track so we can
+        observe playback as soon as decoded audio reaches the null output. */
+        if (playback.Play(remoteTrack, 0) != MC_OK) {
+            std::fputs("Could not start the remote track\n", stderr);
+            return false;
+        }
+
         if (!waitFor(context, host, [&] {
             const auto snapshot = playback.Snapshot();
             return snapshot && snapshot->state == MC_PLAYBACK_PLAYING && snapshot->position > 0;
