@@ -4,7 +4,10 @@ if(APPLE)
     C_VISIBILITY_PRESET hidden LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
   target_compile_options(musikcore_test_profile PRIVATE -fno-builtin-memcpy -fno-builtin-memmove)
   add_dependencies(musikcube_integration_tests musikcore_test_profile)
-  # Exercise the real macOS script launcher so socket-input failures and feeder
+endif()
+
+if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+  # Exercise the real BSD script launcher so socket-input failures and feeder
   # cleanup regressions are caught without building the full application.
   add_test(NAME musikcube.ui.terminal_driver COMMAND "${MUSIKCORE_TEST_NODE}" --test
     "${PROJECT_SOURCE_DIR}/tests/ui/driver/terminal.test.js")
@@ -22,7 +25,7 @@ set_tests_properties(musikcube.unit.ui_artifacts PROPERTIES
   LABELS "unit;musikcube;terminal" TIMEOUT 20)
 
 set(driver_tests musikcube.unit.terminal_screen musikcube.unit.ui_artifacts)
-if(APPLE)
+if(TEST musikcube.ui.terminal_driver)
   list(APPEND driver_tests musikcube.ui.terminal_driver)
 endif()
 set_tests_properties(${driver_tests} PROPERTIES

@@ -1,4 +1,4 @@
-/* Exercise the macOS PTY launcher with a small shell fixture. These cases catch
+/* Exercise the BSD PTY launcher with a small shell fixture. These cases catch
    the socket-stdin failure and feeder hangs without building or indexing musikcube. */
 
 const assert = require('node:assert/strict');
@@ -7,6 +7,8 @@ const { join, resolve } = require('node:path');
 const { test } = require('node:test');
 const { Terminal } = require('../support/terminal');
 const { withRuntime } = require('../support/artifacts');
+
+const bsdPty = { skip: !['darwin', 'freebsd'].includes(process.platform), timeout: 15000 };
 
 /* Keep each fake app and its terminal private so process/stream cleanup can be
    checked without using a real library, audio device, or user configuration. */
@@ -31,9 +33,7 @@ async function withTerminal(script, run) {
 
 /* Keep Node's input open after the fake app exits. A plain cat | script pipeline
    can hang here, even though it accepts keystrokes and renders output correctly. */
-test('macOS PTY accepts input and exits without closing Node stdin', {
-  skip: process.platform !== 'darwin', timeout: 15000,
-}, async () => {
+test('BSD PTY accepts input and exits without closing Node stdin', bsdPty, async () => {
   await withTerminal('printf "READY\\n"\nread value\nprintf "RECEIVED:%s\\n" "$value"\n', async terminal => {
     await terminal.expect('READY');
     terminal.send('hello\n');
@@ -45,9 +45,7 @@ test('macOS PTY accepts input and exits without closing Node stdin', {
 
 /* Feeder cleanup must preserve the app's failure status; a successful shell or
    cleanup command must not make a crashing/failing UI scenario appear to pass. */
-test('macOS PTY preserves the application exit status', {
-  skip: process.platform !== 'darwin', timeout: 15000,
-}, async () => {
+test('BSD PTY preserves the application exit status', bsdPty, async () => {
   await withTerminal('exit 7\n', async terminal => {
     await assert.rejects(terminal.expectExit(), /musikcube exited with 7/);
     assert.equal(terminal.result.code, 7);
@@ -56,9 +54,7 @@ test('macOS PTY preserves the application exit status', {
 
 /* Changing only the model would hide resize failures. Ask the child itself
    for its actual PTY dimensions after the driver updates the window size. */
-test('macOS PTY resize reaches the child and updates the screen model', {
-  skip: process.platform !== 'darwin', timeout: 15000,
-}, async () => {
+test('BSD PTY resize reaches the child and updates the screen model', bsdPty, async () => {
   await withTerminal('printf "READY\\n"\nread value\nstty size\n', async terminal => {
     await terminal.expect('READY');
     await terminal.resize(24, 100);
@@ -72,9 +68,7 @@ test('macOS PTY resize reaches the child and updates the screen model', {
 
 /* A failed assertion closes a still-running app. Its shell/feeder must not keep
    captured streams open and prevent the test process from finishing. */
-test('macOS PTY cleanup stops a running scenario', {
-  skip: process.platform !== 'darwin', timeout: 15000,
-}, async () => {
+test('BSD PTY cleanup stops a running scenario', bsdPty, async () => {
   await withTerminal('printf "READY\\n"\nexec sleep 60\n', async terminal => {
     await terminal.expect('READY');
     await terminal.close();
