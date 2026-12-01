@@ -10,6 +10,7 @@ const packages = [
   'pkg-config',
   'patchelf',
   'libexpat1-dev',
+  'libsndio7.0',
   'perl',
   'patch',
   'git',
