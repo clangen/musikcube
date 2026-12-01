@@ -1,0 +1,31 @@
+--- a/src/video/cocoa/SDL_cocoaopengl.m
++++ b/src/video/cocoa/SDL_cocoaopengl.m
+@@ -478,19 +478,26 @@
+     SDL_VideoData *videodata = (__bridge SDL_VideoData *) _this->driverdata;
+     const int setting = SDL_AtomicGet(&nscontext->swapIntervalSetting);
+ 
++    /* A locked or sleeping display can stop delivering display-link callbacks.
++       Keep processing frames and window events until the display wakes up. */
++    const Uint32 displayLinkTimeoutMs = 100;
+     if (setting == 0) {
+         /* nothing to do if vsync is disabled, don't even lock */
+     } else if (setting < 0) {  /* late swap tearing */
+         SDL_LockMutex(nscontext->swapIntervalMutex);
+         while (SDL_AtomicGet(&nscontext->swapIntervalsPassed) == 0) {
+-            SDL_CondWait(nscontext->swapIntervalCond, nscontext->swapIntervalMutex);
++            if (SDL_CondWaitTimeout(nscontext->swapIntervalCond, nscontext->swapIntervalMutex, displayLinkTimeoutMs) != 0) {
++                break;
++            }
+         }
+         SDL_AtomicSet(&nscontext->swapIntervalsPassed, 0);
+         SDL_UnlockMutex(nscontext->swapIntervalMutex);
+     } else {
+         SDL_LockMutex(nscontext->swapIntervalMutex);
+         do {  /* always wait here so we know we just hit a swap interval. */
+-            SDL_CondWait(nscontext->swapIntervalCond, nscontext->swapIntervalMutex);
++            if (SDL_CondWaitTimeout(nscontext->swapIntervalCond, nscontext->swapIntervalMutex, displayLinkTimeoutMs) != 0) {
++                break;
++            }
+         } while ((SDL_AtomicGet(&nscontext->swapIntervalsPassed) % setting) != 0);
+         SDL_AtomicSet(&nscontext->swapIntervalsPassed, 0);
+         SDL_UnlockMutex(nscontext->swapIntervalMutex);

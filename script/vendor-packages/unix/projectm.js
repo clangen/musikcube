@@ -146,6 +146,12 @@ exports.build = function(context) {
   ], { cwd: imgui, env: config.env });
 
   const sdlSource = sources.projectm_sdl_headers;
+  /* Cocoa can stop delivering vsync when a Mac locks. keep the visualizer
+  responsive to audio and shutdown while its display link is suspended. */
+  if (process.platform === 'darwin') {
+    run('patch', ['--batch', '-p1', '-i', join(__dirname, 'patches/sdl2-2.30.11-cocoa-swap-timeout.patch')],
+      { cwd: sdlSource, env: config.env });
+  }
   const sdlBuild = join(sdlSource, 'build');
   mkdirSync(sdlBuild, { recursive: true });
 
