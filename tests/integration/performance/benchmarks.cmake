@@ -2,7 +2,7 @@ add_executable(musikcube_indexer_benchmark indexer-benchmark.cpp)
 target_compile_features(musikcube_indexer_benchmark PRIVATE cxx_std_20)
 target_link_libraries(musikcube_indexer_benchmark PRIVATE musikcore Threads::Threads)
 add_dependencies(musikcube_integration_tests musikcube_indexer_benchmark)
-file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/indexer-benchmark-$<CONFIG>.txt"
+file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/tests/bin/indexer-benchmark-$<CONFIG>.txt"
   CONTENT "$<TARGET_FILE:musikcube_indexer_benchmark>")
 if(WIN32)
   target_link_libraries(musikcube_indexer_benchmark PRIVATE musikcube_windows)
