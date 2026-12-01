@@ -50,6 +50,7 @@ namespace cursespp {
 
             virtual ~Checkbox();
 
+            /* display the supplied state. user input emits CheckChanged when toggled. */
             virtual void SetChecked(bool checked);
             virtual bool IsChecked() { return this->checked; }
 
@@ -62,6 +63,8 @@ namespace cursespp {
             bool ProcessMouseEvent(const IMouseHandler::Event& event) override;
 
         private:
+            void Toggle();
+
             bool checked;
             std::string originalText;
     };

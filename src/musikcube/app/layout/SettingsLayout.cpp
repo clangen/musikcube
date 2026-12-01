@@ -37,6 +37,8 @@
 #include <cursespp/App.h>
 #include <cursespp/Colors.h>
 #include <cursespp/DialogOverlay.h>
+#include <cursespp/ListOverlay.h>
+#include <cursespp/SimpleScrollAdapter.h>
 #include <cursespp/InputOverlay.h>
 #include <cursespp/Screen.h>
 #include <cursespp/SingleLineEntry.h>
@@ -145,8 +147,7 @@ SettingsLayout::SettingsLayout(
     api::Context& musikcore)
 : LayoutBase()
 , app(app)
-, musikcore(musikcore)
-, playback(musikcore.GetPlayback()) {
+, musikcore(musikcore) {
     this->UpdateServerAvailability();
     this->InitializeWindows();
 }
@@ -191,8 +192,15 @@ void SettingsLayout::OnLibraryTypeDropdownActivated(cursespp::TextLabel* label) 
         [this](mc_library_kind kind) {
             if (this->musikcore.SelectLibrary(kind) == MC_OK) {
                 this->LoadSettings();
+                if (kind == MC_LIBRARY_REMOTE) {
+                    this->OnRemoteConnectionActivated(nullptr);
+                }
             }
         });
+}
+
+void SettingsLayout::OnRemoteConnectionActivated(TextLabel*) {
+    App::Overlays().Push(std::make_shared<RemoteLibrarySettingsLayout>(this->musikcore));
 }
 
 void SettingsLayout::OnLocaleDropdownActivate(cursespp::TextLabel* label) {
@@ -208,7 +216,7 @@ void SettingsLayout::OnOutputDriverDropdownActivated(cursespp::TextLabel* label)
 
             if (currentName != newName) {
                 this->LoadSettings();
-                this->playback.Control(MC_PLAYBACK_RELOAD_OUTPUT);
+                api::ReloadOutput();
             }
         });
 }
@@ -219,18 +227,18 @@ void SettingsLayout::OnOutputDeviceDropdownActivated(cursespp::TextLabel* label)
         const auto selected = api::ReadOutputConfiguration().selectedDevice;
         if (currentDevice.id != selected.id) {
             this->LoadSettings();
-            this->playback.Control(MC_PLAYBACK_RELOAD_OUTPUT);
+            api::ReloadOutput();
         }
     });
 }
 
 void SettingsLayout::OnReplayGainDropdownActivated(cursespp::TextLabel* label) {
-    PreampOverlay::Show(this->musikcore.GetPlayback(), [this]() { this->LoadSettings(); });
+    PreampOverlay::Show([this]() { this->LoadSettings(); });
 }
 
 void SettingsLayout::OnTransportDropdownActivate(cursespp::TextLabel* label) {
     PlaybackOverlays::ShowTransportOverlay([this] {
-        this->playback.Control(MC_PLAYBACK_RELOAD_OUTPUT);
+        api::ReloadOutput();
         this->LoadSettings();
     });
 }
@@ -296,36 +304,27 @@ void SettingsLayout::OnLayout() {
     const int cx = this->GetWidth(), cy = this->GetHeight();
 
     /* top row (library config) */
-    this->libraryTypeDropdown->MoveAndResize(1, 1, cx - 1, kLabelHeight);
-    std::shared_ptr<LayoutBase> libraryLayout;
-    static const int kLibraryTypePadding = 3;
+    this->libraryTypeDropdown->MoveAndResize(1, 1, cx / 2 - 1, kLabelHeight);
+    int optionsY;
     if (this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) {
-        const int libraryLayoutHeight = std::min(10, cy / 2);
-        this->localLibraryLayout->MoveAndResize(
-            kLibraryTypePadding,
-            2,
-            cx - (kLibraryTypePadding * 2),
-            libraryLayoutHeight);
-        this->remoteLibraryLayout->Hide();
-        libraryLayout = this->localLibraryLayout;
+        this->remoteConnectionDropdown->Hide();
+        this->localLibraryLayout->MoveAndResize(3, 2, cx - 6, std::min(10, cy / 2));
+        this->localLibraryLayout->Show();
+        optionsY = BOTTOM(this->localLibraryLayout) + 1;
     }
     else {
         this->localLibraryLayout->Hide();
-        this->remoteLibraryLayout->MoveAndResize(
-            kLibraryTypePadding,
-            3,
-            cx - (kLibraryTypePadding * 2),
-            6);
-        libraryLayout = this->remoteLibraryLayout;
+        this->remoteConnectionDropdown->MoveAndResize(3, BOTTOM(this->libraryTypeDropdown), cx - 4, kLabelHeight);
+        this->remoteConnectionDropdown->Show();
+        optionsY = BOTTOM(this->remoteConnectionDropdown) + 1;
     }
-    libraryLayout->Show();
 
     /* bottom row (dropdowns, checkboxes) */
     const int columnCx = (cx - 5) / 2; /* 3 = left + right + middle padding */
     const int column1 = 1;
     const int column2 = columnCx + 3;
 
-    y = BOTTOM(libraryLayout) + 1;
+    y = optionsY;
     this->localeDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
     this->outputDriverDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
     this->outputDeviceDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
@@ -341,7 +340,7 @@ void SettingsLayout::OnLayout() {
         this->serverDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
     }
 
-    y = BOTTOM(libraryLayout) + 1;
+    y = optionsY;
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->paletteCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
     this->enableTransparencyCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
@@ -367,11 +366,14 @@ void SettingsLayout::CreateCheckbox(std::shared_ptr<Checkbox>& cb, const std::st
 void SettingsLayout::InitializeWindows() {
     this->SetFrameVisible(false);
 
+    this->remoteConnectionDropdown = std::make_shared<TextLabel>();
+    this->remoteConnectionDropdown->SetText(arrow + _TSTR("settings_configure_remote_connection"));
+    this->remoteConnectionDropdown->Activated.connect(this, &SettingsLayout::OnRemoteConnectionActivated);
+
     this->libraryTypeDropdown = std::make_shared<TextLabel>();
     this->libraryTypeDropdown->Activated.connect(this, &SettingsLayout::OnLibraryTypeDropdownActivated);
 
     this->localLibraryLayout = std::make_shared<LocalLibrarySettingsLayout>(this->musikcore);
-    this->remoteLibraryLayout = std::make_shared<RemoteLibrarySettingsLayout>(this->musikcore);
 
     this->localeDropdown = std::make_shared<TextLabel>();
     this->localeDropdown->Activated.connect(this, &SettingsLayout::OnLocaleDropdownActivate);
@@ -438,8 +440,8 @@ void SettingsLayout::InitializeWindows() {
 
     int order = 0;
     this->libraryTypeDropdown->SetFocusOrder(order++);
+    this->remoteConnectionDropdown->SetFocusOrder(order++);
     this->localLibraryLayout->SetFocusOrder(order++);
-    this->remoteLibraryLayout->SetFocusOrder(order++);
     this->localeDropdown->SetFocusOrder(order++);
     this->outputDriverDropdown->SetFocusOrder(order++);
     this->outputDeviceDropdown->SetFocusOrder(order++);
@@ -470,8 +472,8 @@ void SettingsLayout::InitializeWindows() {
 #endif
 
     this->AddWindow(this->libraryTypeDropdown);
+    this->AddWindow(this->remoteConnectionDropdown);
     this->AddWindow(this->localLibraryLayout);
-    this->AddWindow(this->remoteLibraryLayout);
     this->AddWindow(this->localeDropdown);
     this->AddWindow(this->outputDriverDropdown);
     this->AddWindow(this->outputDeviceDropdown);
@@ -536,9 +538,6 @@ void SettingsLayout::OnVisibilityChanged(bool visible) {
         this->LoadSettings();
         SettingsOverlays::CheckShowFirstRunDialog();
     }
-    else {
-        this->remoteLibraryLayout->SaveSettings();
-    }
 }
 
 void SettingsLayout::OnAddedToParent(IWindow* parent) {
@@ -550,6 +549,7 @@ void SettingsLayout::OnRemovedFromParent(IWindow* parent) {
 }
 
 void SettingsLayout::LoadSettings() {
+
     this->syncOnStartupCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, true));
     this->removeCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_REMOVE_MISSING_FILES, true));
 
@@ -572,12 +572,9 @@ void SettingsLayout::LoadSettings() {
 #endif
 
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
-    this->paletteCheckbox->CheckChanged.disconnect(this);
     this->paletteCheckbox->SetChecked(this->prefs.GetBool(cube::prefs::keys::UsePaletteColors, true));
-    this->paletteCheckbox->CheckChanged.connect(this, &SettingsLayout::OnCheckboxChanged);
 
     this->enableTransparencyCheckbox->SetChecked(this->prefs.GetBool(cube::prefs::keys::InheritBackgroundColor, false));
-    this->enableTransparencyCheckbox->CheckChanged.connect(this, &SettingsLayout::OnCheckboxChanged);
 #endif
 
     this->saveSessionCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true));
@@ -611,7 +608,6 @@ void SettingsLayout::LoadSettings() {
     this->libraryTypeDropdown->SetText(arrow + _TSTR("settings_library_type") + libraryTypeLabel);
 
     this->localLibraryLayout->LoadSettings();
-    this->remoteLibraryLayout->LoadSettings();
 
     /* version, status */
     std::string version = u8fmt("%s %s", MUSIKCUBE_VERSION, MUSIKCUBE_VERSION_COMMIT_HASH);

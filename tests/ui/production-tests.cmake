@@ -1,4 +1,4 @@
-# Keep small production UI checks in the ordinary suite; catalog/latency
+# Keep small production UI checks in the ordinary suite; library/latency
 # benchmarks remain explicit commands instead of machine-dependent assertions.
 if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET taglib_plugin))
   set(ui_frontend musikcube)
@@ -16,7 +16,7 @@ if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET tagli
       add_dependencies(musikcube_ui_tests ${plugin})
     endif()
   endforeach()
-  foreach(scenario IN ITEMS search queue playlists browse settings locale)
+  foreach(scenario IN ITEMS search queue playlists browse settings playback-mode locale)
     set(script "${scenario}")
     set(arguments)
     if(scenario STREQUAL "search")
@@ -30,6 +30,13 @@ if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET tagli
     set_tests_properties(musikcube.ui.${scenario} PROPERTIES
       LABELS "ui;musikcube;${scenario}" TIMEOUT 90)
   endforeach()
+  add_dependencies(musikcube_ui_tests musikcore_remote_query_transport_test)
+  add_test(NAME musikcube.ui.playback_mode.remote COMMAND "${MUSIKCORE_TEST_NODE}"
+    "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/playback-mode.js"
+    --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>"
+    --remote-player "$<TARGET_FILE:musikcore_remote_query_transport_test>" --tracks 20 ${ui_platform_arguments})
+  set_tests_properties(musikcube.ui.playback_mode.remote PROPERTIES LABELS "ui;musikcube;playback;transport" TIMEOUT 90)
+
   if(UNIX)
     add_test(NAME musikcube.ui.term COMMAND "${MUSIKCORE_TEST_NODE}"
       "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/term.js"
