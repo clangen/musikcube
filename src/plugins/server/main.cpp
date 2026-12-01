@@ -174,7 +174,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = text(serverprefs::PluginGuid);
-    plugin->name = text("musikcube Server (wss, http)");
+    plugin->name = text(serverprefs::PluginName);
     plugin->version = text(MUSIKCUBE_VERSION_WITH_COMMIT_HASH);
     plugin->author = text("clangen");
     plugin->initialize = initialize;

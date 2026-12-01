@@ -201,14 +201,16 @@ namespace musik { namespace core { namespace library { namespace query {
         };
     }
 
-    bool TrackSearchQuery::Run(sqlite3* database, TrackSearchRows& result) const {
+    bool TrackSearchQuery::Run(sqlite3* database, std::shared_ptr<const TrackListData>& result,
+        std::shared_ptr<const Library> origin) const
+    {
         /* Both library backends use the same matching, ordering and grouping rules. */
         const auto sort = kTrackListSortOrderBy.find(order);
         if (sort == kTrackListSortOrderBy.end()) {
             return false;
         }
         if (this->scope.MatchesNoTracks()) {
-            result = {};
+            result = std::make_shared<TrackListData>(std::vector<int64_t> {}, std::move(origin));
             return true;
         }
         std::string sql =
@@ -278,18 +280,20 @@ namespace musik { namespace core { namespace library { namespace query {
             return false;
         }
 
-        TrackSearchRows rows;
+        std::vector<int64_t> ids;
+        std::vector<bool> albumStarts;
+        std::map<size_t, uint64_t> albumDurations;
         const bool grouped = kTrackSortTypeWithAlbumGrouping.count(order) != 0;
         int64_t previousAlbum = 0;
-        auto currentAlbum = rows.albumDurations.end();
+        auto currentAlbum = albumDurations.end();
         int status;
         while ((status = sqlite3_step(statement.get())) == SQLITE_ROW) {
             if (grouped) {
                 const auto album = sqlite3_column_int64(statement.get(), searchAlbumColumn);
-                const bool startsAlbum = rows.ids.empty() || album != previousAlbum;
-                rows.albumStarts.push_back(startsAlbum);
+                const bool startsAlbum = ids.empty() || album != previousAlbum;
+                albumStarts.push_back(startsAlbum);
                 if (startsAlbum) {
-                    currentAlbum = rows.albumDurations.emplace(rows.ids.size(), 0).first;
+                    currentAlbum = albumDurations.emplace(ids.size(), 0).first;
                 }
                 previousAlbum = album;
                 const auto seconds = sqlite3_column_int64(statement.get(), searchDurationColumn);
@@ -297,12 +301,12 @@ namespace musik { namespace core { namespace library { namespace query {
                     currentAlbum->second += static_cast<uint64_t>(seconds);
                 }
             }
-            rows.ids.push_back(sqlite3_column_int64(statement.get(), trackIdColumn));
+            ids.push_back(sqlite3_column_int64(statement.get(), trackIdColumn));
         }
         if (status != SQLITE_DONE) {
             return false;
         }
-        result = std::move(rows);
+        result = std::make_shared<TrackListData>(std::move(ids), std::move(origin), std::move(albumStarts), std::move(albumDurations));
         return true;
     }
 

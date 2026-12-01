@@ -99,7 +99,7 @@ namespace {
         }
 
         /* Read the committed catalog through the same typed search used by Cube. */
-        OpenTrackSearch(context, TrackSearch {}, [&](mc_result status, TrackResult tracks, std::string_view) {
+        OpenTrackSearch(context, TrackSearch {}, [&](mc_result status, TrackList tracks, std::string_view) {
             result = status;
             count = tracks.Size();
         });

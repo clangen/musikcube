@@ -15,7 +15,7 @@ namespace musik { namespace core { namespace api {
      * Neither copyable nor movable. Use on the dispatcher thread with a
      * longer-lived context.
      */
-    class TrackResultWindow {
+    class TrackListWindow {
     public:
         /* Set the memory/latency tradeoff when constructing a window: capacity
            bounds cached pages and prefetch limits read-ahead. Copyable and
@@ -33,23 +33,23 @@ namespace musik { namespace core { namespace api {
            rejected input without discarding the previous valid viewport. */
         enum class ViewportUpdate { Changed, Unchanged, InvalidRange, ExceedsCapacity };
 
-        TrackResultWindow(Context& context, TrackResult result, std::vector<std::string> fields, Changed changed)
-            : TrackResultWindow(context, std::move(result), std::move(fields), std::move(changed), Options{}) {}
+        TrackListWindow(Context& context, TrackList result, std::vector<std::string> fields, Changed changed)
+            : TrackListWindow(context, std::move(result), std::move(fields), std::move(changed), Options{}) {}
 
-        TrackResultWindow(Context& context, TrackResult result, std::vector<std::string> fields,
+        TrackListWindow(Context& context, TrackList result, std::vector<std::string> fields,
             Changed changed, Options options)
             : context(context), result(std::move(result)), fields(std::move(fields)),
               changed(std::move(changed)), options(options), pages(options.capacity) {
             if (!options.capacity) throw Error(MC_ERROR_INVALID_ARGUMENT);
         }
 
-        ~TrackResultWindow() { this->Clear(); }
-        TrackResultWindow(const TrackResultWindow& other) = delete;
-        TrackResultWindow& operator=(const TrackResultWindow& other) = delete;
-        TrackResultWindow(TrackResultWindow&& other) = delete;
-        TrackResultWindow& operator=(TrackResultWindow&& other) = delete;
+        ~TrackListWindow() { this->Clear(); }
+        TrackListWindow(const TrackListWindow& other) = delete;
+        TrackListWindow& operator=(const TrackListWindow& other) = delete;
+        TrackListWindow(TrackListWindow&& other) = delete;
+        TrackListWindow& operator=(TrackListWindow&& other) = delete;
 
-        const TrackResult& Result() const noexcept { return this->result; }
+        const TrackList& Result() const noexcept { return this->result; }
         bool Pending() const noexcept { return this->request != 0; }
 
         bool IntersectsViewport(size_t offset, size_t count) const noexcept {
@@ -59,14 +59,14 @@ namespace musik { namespace core { namespace api {
 
         /* reuse this window's loaded page or the library's last-read metadata by ID.
            the returned view retains its storage across eviction or window destruction. */
-        std::optional<TrackView> CachedRow(size_t row) const {
-            const auto offset = this->PageOffset(row);
+        std::optional<Track> CachedTrack(size_t trackIndex) const {
+            const auto offset = this->PageOffset(trackIndex);
             const auto* page = this->pages.Find(offset);
-            if (!page || row - offset >= page->Size()) {
-                return this->result.CachedRow(
-                    row, std::vector<std::string_view>(this->fields.begin(), this->fields.end()));
+            if (!page || trackIndex - offset >= page->Size()) {
+                return this->result.CachedTrack(
+                    trackIndex, std::vector<std::string_view>(this->fields.begin(), this->fields.end()));
             }
-            return page->Track(row - offset);
+            return page->Track(trackIndex - offset);
         }
 
         /* The inclusive range must fit the cache. Rejected updates leave the viewport intact. */
@@ -150,7 +150,7 @@ namespace musik { namespace core { namespace api {
         }
 
     private:
-        size_t PageOffset(size_t row) const noexcept { return row / this->pageSize * this->pageSize; }
+        size_t PageOffset(size_t trackIndex) const noexcept { return trackIndex / this->pageSize * this->pageSize; }
 
         size_t PrefetchCount(size_t firstPage, size_t lastPage) const noexcept {
             const auto visible = (lastPage - firstPage) / this->pageSize + 1;
@@ -180,7 +180,7 @@ namespace musik { namespace core { namespace api {
         }
 
         Context& context;
-        TrackResult result;
+        TrackList result;
         const std::vector<std::string> fields;
         const Changed changed;
         const Options options;

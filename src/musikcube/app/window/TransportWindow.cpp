@@ -190,7 +190,7 @@ std::string TransportWindow::DisplayCache::CurrentTime(int secondsCurrent) {
     return musik::duration::Duration(secondsCurrent);
 }
 
-void TransportWindow::DisplayCache::SetTrack(const api::TrackView& track) {
+void TransportWindow::DisplayCache::SetTrack(const api::Track& track) {
     title = track.Title().empty() ? Strings.EMPTY_SONG : std::string(track.Title());
     album = track.Album().empty() ? Strings.EMPTY_ALBUM : std::string(track.Album());
     artist = track.Artist().empty() ? Strings.EMPTY_ARTIST : std::string(track.Artist());
@@ -520,7 +520,7 @@ void TransportWindow::ProcessMessage(IMessage &message) {
 }
 
 void TransportWindow::OnPlaybackChanged(mc_playback_event event) {
-    if (event == MC_PLAYBACK_CHANGED_TRACK) {
+    if (event == MC_PLAYBACK_CHANGED_TRACK || event == MC_PLAYBACK_CHANGED_TARGET) {
         this->RefreshTrack();
         this->lastTime = DEFAULT_TIME;
     }
@@ -568,6 +568,13 @@ void TransportWindow::Update(TimeMode timeMode) {
 
     const auto snapshot = this->apiPlayback.Snapshot();
     if (!snapshot) {
+        const auto status = this->apiPlayback.Status();
+        if (status.destination == MC_PLAYBACK_DESTINATION_REMOTE) {
+            const auto label = status.availability == MC_PLAYBACK_CONNECTING
+                ? _TSTR("settings_remote_playback_connecting")
+                : _TSTR("settings_remote_playback_unavailable");
+            checked_wprintw(c, "%s", label.c_str());
+        }
         return;
     }
 

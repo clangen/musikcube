@@ -59,38 +59,38 @@ typedef struct mc_plugin_library_service {
     void* context;
 
     /* search visible tracks; limit -1 returns all matches. the caller owns the
-    result and releases it with mc_track_result_destroy. */
+    result and releases it with mc_track_list_destroy. */
     mc_result (MC_CALL* search_tracks)(void* context, const mc_track_search* search,
-        int32_t limit, int32_t offset, mc_track_result** result);
+        int32_t limit, int32_t offset, mc_track_list** result);
 
     /* resolve external IDs in input order, omitting IDs absent from the library. */
     mc_result (MC_CALL* tracks_by_external_ids)(void* context, const mc_string_view* ids,
-        size_t count, mc_track_result** result);
+        size_t count, mc_track_list** result);
 
     /* create a result from local track IDs in the supplied order. */
     mc_result (MC_CALL* tracks_by_ids)(void* context, const int64_t* ids,
-        size_t count, mc_track_result** result);
+        size_t count, mc_track_list** result);
 
     /* search within one category or a playlist. a zero ID selects all tracks. */
     mc_result (MC_CALL* tracks_by_category)(void* context, mc_string_view field, int64_t id,
-        mc_string_view filter, int32_t limit, int32_t offset, mc_track_result** result);
+        mc_string_view filter, int32_t limit, int32_t offset, mc_track_list** result);
 
     /* find tracks matching every category selection. */
     mc_result (MC_CALL* tracks_by_categories)(void* context,
         const mc_library_category_selection* selections, size_t selection_count,
         mc_string_view filter, mc_track_search_order order, int32_t limit, int32_t offset,
-        mc_track_result** result);
+        mc_track_list** result);
 
     /* read a page from this host's local library. the caller owns the page and
     releases it with mc_track_page_destroy. */
-    mc_result (MC_CALL* read_tracks)(void* context, const mc_track_result* tracks,
+    mc_result (MC_CALL* read_tracks)(void* context, const mc_track_list* tracks,
         const mc_track_range* range, mc_track_page** page);
 
     /* read a page from the result's original library. inputs are copied before
     return. accepted requests complete once on the runtime owner thread, even
     during shutdown; rejected requests have no callback. a worker submission
     may complete before this function returns. success transfers the page. */
-    mc_result (MC_CALL* read_tracks_async)(void* context, const mc_track_result* tracks,
+    mc_result (MC_CALL* read_tracks_async)(void* context, const mc_track_list* tracks,
         const mc_track_range* range, mc_track_query_completion_fn completion, void* user_data);
 
     /* run a registered named JSON query against the local library. arbitrary
@@ -151,11 +151,18 @@ typedef struct mc_plugin_library_service {
     return. IDs are scoped to that library. */
     mc_result (MC_CALL* read_library_thumbnail)(void* context, const mc_library* library,
         int64_t thumbnail_id, mc_thumbnail_completion_fn completion, void* user_data);
+    /* return the track ID if it belongs to this library, or zero otherwise. */
+    int64_t (MC_CALL* get_track_id)(void* context, const mc_track_ref* track);
+
+    /* borrow ordered IDs usable in this library while tracks is alive. an empty selection
+    succeeds with zero IDs. a foreign selection returns MC_ERROR_NOT_FOUND and no IDs. */
+    mc_result (MC_CALL* get_track_ids)(void* context, const mc_track_list* tracks,
+        const int64_t** ids, size_t* count);
 } mc_plugin_library_service;
 
 #define MC_PLUGIN_LIBRARY_SERVICE_DEFAULT                                                                              \
     { sizeof(mc_plugin_library_service), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
-        NULL, NULL, NULL, NULL, NULL, NULL, NULL }
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 
 #ifdef __cplusplus
 }

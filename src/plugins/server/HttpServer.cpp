@@ -476,7 +476,7 @@ int HttpServer::HandleAudioTrackRequest(
     int status = MHD_HTTP_OK;
 
     bool byExternalId = (pathParts.at(1) == fragment::external_id);
-    mc_track_result* rawTracks = nullptr;
+    mc_track_list* rawTracks = nullptr;
     const auto& library = *server->context.library;
     if (byExternalId) {
         std::string externalId = urlDecode(pathParts.at(2));
@@ -488,7 +488,7 @@ int HttpServer::HandleAudioTrackRequest(
         library.tracks_by_ids(library.context, &id, 1, &rawTracks);
     }
 
-    musik::core::api::TrackResult tracks(rawTracks);
+    musik::core::api::TrackList tracks(rawTracks);
     enum TrackField : size_t { Duration, Filename, Title, ExternalId };
     const mc_string_view fields[] {
         { .data = MC_TRACK_FIELD_DURATION, .length = sizeof(MC_TRACK_FIELD_DURATION) - 1 },

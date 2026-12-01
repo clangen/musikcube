@@ -68,7 +68,7 @@ namespace {
 
         std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> event(test_host_event_create(), test_host_event_destroy);
         if (!event) return false;
-        api::TrackResult search, ordered;
+        api::TrackList search, ordered;
         api::TrackPage page;
         api::TrackRef reference;
         unsigned calls = 0;
@@ -146,7 +146,7 @@ namespace {
 
         /* Album boundaries/durations belong to the result snapshot, rather
            than being recomputed from each later page of current metadata. */
-        api::OpenTrackSearch(context, library, {}, [&](mc_result result, api::TrackResult value, std::string_view) {
+        api::OpenTrackSearch(context, library, {}, [&](mc_result result, api::TrackList value, std::string_view) {
             ++calls;
             status = result;
             search = std::move(value);
@@ -156,9 +156,9 @@ namespace {
             search.AlbumDurationSeconds(0) != 3 || search.AlbumDurationSeconds(2) != 3) return false;
         /* Reordered duplicates and a nonexistent positive ID detect SQL order
            leaking through the public result's saved membership. */
-        api::TrackResult byDuration;
+        api::TrackList byDuration;
         api::OpenTrackSearch(context, library, { {}, MC_TRACK_SEARCH_DURATION },
-            [&](mc_result result, api::TrackResult value, std::string_view) {
+            [&](mc_result result, api::TrackList value, std::string_view) {
                 ++calls;
                 status = result;
                 byDuration = std::move(value);
@@ -169,9 +169,9 @@ namespace {
             return false;
         }
 
-        reference = search.Track(0);
+        reference = search.Ref(0);
         const int64_t ids[] = {2, 1, 2, 999, 3};
-        ordered = api::MakeTrackResult(library, ids, 5);
+        ordered = api::MakeTrackList(library, ids, 5);
         for (const auto offset : {size_t{0}, size_t{3}, size_t{5}, SIZE_MAX}) {
             const auto expected = calls + 1;
             api::ReadTracks(context, ordered, {offset, 3, {MC_TRACK_FIELD_TITLE}}, receive);
@@ -194,7 +194,7 @@ namespace {
 
         /* Empty reads still describe their projection, allowing callers to
            inspect a successful page uniformly without a special null result. */
-        const auto empty = api::MakeTrackResult(library, nullptr, 0);
+        const auto empty = api::MakeTrackList(library, nullptr, 0);
         auto expected = calls + 1;
         api::ReadTracks(context, empty, {0, 0, {MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ALBUM}}, receive);
         if (!dispatch(expected) || status != MC_OK || page.Size() || page.Total() != 0 || page.FieldCount() != 2) {
@@ -258,10 +258,10 @@ namespace {
             return false;
         }
         expected = calls + 1;
-        api::TrackResult matching;
+        api::TrackList matching;
         api::TrackSearch filteredSearch { browse, MC_TRACK_SEARCH_ALBUM };
         api::OpenTrackSearch(
-            context, reopened, filteredSearch, [&](mc_result result, api::TrackResult value, std::string_view) {
+            context, reopened, filteredSearch, [&](mc_result result, api::TrackList value, std::string_view) {
                 ++calls;
                 status = result;
                 matching = std::move(value);
@@ -273,9 +273,9 @@ namespace {
                  MC_TRACK_SEARCH_PLAY_COUNT_ASC, MC_TRACK_SEARCH_PLAY_COUNT_DESC,
                  MC_TRACK_SEARCH_LAST_PLAYED_ASC, MC_TRACK_SEARCH_LAST_PLAYED_DESC }) {
             api::TrackSearch orderedSearch { {}, static_cast<mc_track_search_order>(order) };
-            api::TrackResult orderedValues;
+            api::TrackList orderedValues;
             expected = calls + 1;
-            api::OpenTrackSearch(context, reopened, orderedSearch, [&](mc_result result, api::TrackResult value, std::string_view) {
+            api::OpenTrackSearch(context, reopened, orderedSearch, [&](mc_result result, api::TrackList value, std::string_view) {
                 ++calls; status = result; orderedValues = std::move(value);
             });
             if (!dispatch(expected) || status != MC_OK || orderedValues.Size() != 2 ||

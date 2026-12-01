@@ -50,9 +50,9 @@ namespace {
         }
 
         auto generation = std::make_unique<musik::cube::AsyncCallbackScope>();
-        TrackResult initial;
+        TrackList initial;
         TrackRef reference;
-        TrackResult visible;
+        TrackList visible;
         TrackPage resolved;
         unsigned stale = 0;
         unsigned rendered = 0;
@@ -73,7 +73,7 @@ namespace {
         query_test_release_wakeup();
 
         OpenTrackSearch(context, TrackSearch{ { originTitle } },
-            [&](mc_result status, TrackResult result, std::string_view) {
+            [&](mc_result status, TrackList result, std::string_view) {
                 if (status == MC_OK) {
                     initial = std::move(result);
                 }
@@ -81,12 +81,12 @@ namespace {
         if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK || initial.Size() != 1) {
             return false;
         }
-        reference = initial.Track(0);
+        reference = initial.Ref(0);
 
         const auto search = [&](std::string_view title) {
             const auto token = generation->CurrentToken();
             return OpenTrackSearch(context, TrackSearch{ { title } },
-                [&, token](mc_result status, TrackResult result, std::string_view) {
+                [&, token](mc_result status, TrackList result, std::string_view) {
                     if (!token.IsCurrent()) {
                         if (status == MC_OK) {
                             ++stale;

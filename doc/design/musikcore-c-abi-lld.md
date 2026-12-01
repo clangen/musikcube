@@ -24,6 +24,8 @@ No old plugin compatibility path is planned.
   acceptance criteria.
 - [Library query scope adendum](musikcore-c-abi-lld-library-scope.md): reusable
   source filtering and its required acceptance before application ABI v1 freeze.
+- [Remote playback acceptance](musikcore-remote-playback-lld.md) covers the
+  context's playback selector, local and remote controls, and platform verification.
 - [Release and cleanup gates](musikcore-c-abi-lld-release.md): phases 9–10,
   historical next steps, and progress reporting rules.
 - [SDK removal design](musikcore-sdk-removal-design.md): inventory, intended

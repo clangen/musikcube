@@ -37,7 +37,7 @@
 #include <app/view/MainWindow.h>
 
 #include <musikcore/message.hpp>
-#include <musikcore/audio/PlaybackService.h>
+#include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/library/LibraryService.h>
 
 #include <musikcore/library/query/TrackListQueryBase.h>
@@ -54,7 +54,7 @@ namespace musik { namespace win {
         public:
             MainController(
                 MainWindow& mainWindow,
-                musik::core::audio::PlaybackService& playback,
+                musik::core::audio::LocalPlaybackService& playback,
                 musik::core::LibraryService::Shared library);
 
             virtual ~MainController();
@@ -73,7 +73,7 @@ namespace musik { namespace win {
 
             void Layout();
 
-            musik::core::audio::PlaybackService& playback;
+            musik::core::audio::LocalPlaybackService& playback;
             musik::core::LibraryService::Shared library;
 
             MainWindow& mainWindow;
@@ -88,8 +88,8 @@ namespace musik { namespace win {
             win32cpp::Button* nextButton;
             win32cpp::Button* pauseButton;
 
-            musik::core::library::LibraryView::Shared trackListLibrary;
-            musik::core::library::LibraryView::Shared queryLibrary;
+            musik::core::library::Library::Shared trackListLibrary;
+            musik::core::library::Library::Shared queryLibrary;
             bool trackListDirty;
             musik::core::api::Subscriptions<musik::core::audio::PlaybackState>::Connection playbackStateChanged;
             musik::core::api::Subscriptions<musik::core::db::IQuery*>::Connection queryCompleted;

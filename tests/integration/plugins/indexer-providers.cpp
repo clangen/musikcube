@@ -116,8 +116,8 @@ namespace {
     {
         mc_result status = MC_ERROR_BUSY;
         std::vector<int64_t> ids;
-        TrackResult result;
-        OpenTrackSearch(context, TrackSearch {}, [&](mc_result resultStatus, TrackResult tracks, std::string_view) {
+        TrackList result;
+        OpenTrackSearch(context, TrackSearch {}, [&](mc_result resultStatus, TrackList tracks, std::string_view) {
             status = resultStatus;
             for (size_t row = 0; row < tracks.Size(); ++row) {
                 ids.push_back(tracks.Id(row));

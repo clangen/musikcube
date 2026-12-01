@@ -56,7 +56,7 @@ src/musikcore/
             PluginLibraryService.h/.cpp
             PluginMediaService.h/.cpp
     library/
-        LibraryView.h/.cpp      catalog identity and source selection
+        Library.h/.cpp      catalog identity and source selection
         LibraryScopeState.h
         query/                  native reads and mutations
 
@@ -458,7 +458,7 @@ still validates projection support and connection generation, then returns an
 owned empty page without submitting an empty metadata query.
 
 - [x] Reuse loaded metadata by library-view identity and track ID across ordered
-  snapshots. `mc_track_result_get_cached_track()` is a cache-only, owned one-row
+  snapshots. `mc_track_list_get_cached_track()` is a cache-only, owned one-row
   read; asynchronous reads still fetch current values. Verify duplicate positions,
   projection coverage, origin isolation, and retained display data on reload in
   `musikcore.integration.api.production.result_windows`; bound cache retention and
@@ -492,8 +492,8 @@ message. Synchronous commands return C status. Snapshot getters use `nullopt`
 for an ended/unavailable session and throw for other errors, including a wrong
 thread. Destroy `Context` on its dispatcher thread outside callbacks.
 
-The wrapper is strictly header-only per ADR-0001; TrackView ownership and
-copy-cost tradeoffs are in ADR-0003. `TrackView::SameSnapshot()` compares retained
+The wrapper is strictly header-only per ADR-0001; Track ownership and
+copy-cost tradeoffs are in ADR-0003. `Track::SameSnapshot()` compares retained
 page and row identity for any consumer, without friendship to native playback
 classes. It does not compare track IDs or metadata values. The result-window contract checks both shared and
 distinct storage. View-producing page accessors reject temporary owners. `Values`
@@ -559,7 +559,7 @@ Test names have the `musikcore.abi.` prefix unless fully qualified.
 | Context, request, dispatch, shutdown | `dispatch`, `remote_query_transport`; transactional/fault-injected creation, binding/reentrancy, exactly-once races, wakeup rearming, admission limits, late replies, repeated teardown |
 | Library/results and backend parity | `query`, `result_contracts`, `library_switch`, `typed_track_queries`, `indexed_query`, `remote_query_transport`; ordering/duplicates/origin, range limits, NULL/empty/Unicode/long/multivalue data, missing/hidden rows, reconnects, playlists |
 | Playback and queues | Production wrapper checks in `indexed_query`; owner threads, units/output preservation, stale revisions/origins, edits/duplicates/shuffle, stopped/retained/prepared/paused/playing rows, notifications |
-| Strictly header-only C++ | Public-only consumers, `result_contracts`, window/cache tests; owning copy/move, retained TrackViews, raw view lifetimes, adoption failure and callback cleanup |
+| Strictly header-only C++ | Public-only consumers, `result_contracts`, window/cache tests; owning copy/move, retained Tracks, raw view lifetimes, adoption failure and callback cleanup |
 | Hermetic deterministic tests | Isolated config/database/plugin/runtime roots, deadline predicates, deterministic WAV bytes, fake output, dynamic loopback ports, `CoreRuntime`; no user data, hardware or internet |
 | Shared-library boundary | `shared_c`, `exports`, `link_boundary`; independent C consumer, version rejection, isolated ABI0 outputs, Mach-O install names/RPATH/dependencies, no duplicate core linkage |
 | Performance and allocations | Stored instrumented and uninstrumented baselines, C/C++ submission budgets, bounded cache, local/loopback parity; commands and limits below |
@@ -753,7 +753,7 @@ separate.
   nothing.
 - The three-page cache has a fixed 512 KiB peak allowance and at most 64 KiB
   growth after warmup while scrolling all 100 fixture pages. Externally retained
-  TrackViews can keep evicted pages alive; the budget covers cache-owned pages.
+  Tracks can keep evicted pages alive; the budget covers cache-owned pages.
 - Baseline comparison permits median ×1.5 + 50 microseconds, p95 ×2 + 100
   microseconds, and nonzero allocation/copy counters ×1.5 + 64. Zero counters
   stay zero. Missing measurements fail. Investigate repeated failures rather

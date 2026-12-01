@@ -85,7 +85,17 @@ void RawWebSocketClient::SetSendMessageErrorHandler(SendMessageErrorHandler erro
     this->sendMessageErrorHandler = errorHandler;
 }
 
-void RawWebSocketClient::Send(Connection connection, const std::string& message) {
+size_t RawWebSocketClient::BufferedBytes(Connection connection) const {
+    std::error_code ec;
+    if (this->mode == Mode::PlainText) {
+        auto socket = this->plainTextClient->get_con_from_hdl(connection, ec);
+        return socket ? socket->get_buffered_amount() : 0;
+    }
+    auto socket = this->tlsClient->get_con_from_hdl(connection, ec);
+    return socket ? socket->get_buffered_amount() : 0;
+}
+
+bool RawWebSocketClient::Send(Connection connection, const std::string& message) {
     std::error_code ec;
     if (mode == Mode::PlainText) {
         this->plainTextClient->send(connection, message, websocketpp::frame::opcode::text, ec);
@@ -96,6 +106,7 @@ void RawWebSocketClient::Send(Connection connection, const std::string& message)
     if (ec && sendMessageErrorHandler) {
         sendMessageErrorHandler(ec);
     }
+    return !ec;
 }
 
 void RawWebSocketClient::SetPongTimeout(long timeoutMs) {

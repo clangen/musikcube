@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/net/RemotePlayback.h>
 
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/config.h>
@@ -384,6 +385,7 @@ void RemoteLibraryService::SetMessageQueue(musik::core::runtime::IMessageQueue& 
     this->messageQueue = &queue;
     this->messageQueue->Register(this);
     this->wsc.SetMessageQueue(messageQueue);
+    this->SchedulePlaybackCheck();
 }
 
 musik::core::Indexer* RemoteLibraryService::Indexer() {
@@ -398,6 +400,10 @@ void RemoteLibraryService::ProcessMessage(musik::core::runtime::IMessage &messag
         if (context) {
             this->NotifyQueryCompleted(context);
         }
+    }
+    else if (message.Type() == PlaybackCheckMessage) {
+        this->NotifyPlayback();
+        this->SchedulePlaybackCheck();
     }
     else if (message.Type() == MESSAGE_RECONNECT_SOCKET) {
         if (this->wsc.ConnectionState() == Client::State::Disconnected) {
@@ -444,6 +450,53 @@ void RemoteLibraryService::OnClientStateChanged(Client* client, State newState, 
             this,
             MESSAGE_UPDATE_CONNECTION_STATE,
             static_cast<int>(reported)));
+    }
+    if (newState == State::Connecting || newState == State::Connected || newState == State::Disconnected) {
+        this->NotifyPlayback();
+    }
+}
+
+void RemoteLibraryService::OnClientMessage(const nlohmann::json& message) {
+    if (RemotePlayback::IsPlaybackMessage(message)) {
+        this->NotifyPlayback(&message);
+    }
+}
+
+void RemoteLibraryService::SchedulePlaybackCheck() {
+    /* a silent server can leave an overview or queue request unanswered. wake
+    active playback observers periodically so they can retry. */
+    constexpr int playbackCheckIntervalMs = 3500;
+    std::lock_guard lock(this->playbackMutex);
+    if (!this->exit && !this->playbackObservers.empty() && this->messageQueue &&
+        !this->messageQueue->Contains(this, PlaybackCheckMessage))
+    {
+        this->messageQueue->Post(Message::Create(this, PlaybackCheckMessage), playbackCheckIntervalMs);
+    }
+}
+
+void RemoteLibraryService::ObservePlayback(const std::shared_ptr<net::RemotePlayback>& observer) {
+    {
+        std::lock_guard lock(this->playbackMutex);
+        this->playbackObservers.emplace_back(observer);
+    }
+    this->SchedulePlaybackCheck();
+    observer->Update(this->wsc, nullptr);
+}
+
+void RemoteLibraryService::NotifyPlayback(const nlohmann::json* message) {
+    std::vector<std::shared_ptr<RemotePlayback>> observers;
+    {
+        std::lock_guard lock(this->playbackMutex);
+        std::erase_if(this->playbackObservers, [&](const auto& weak) {
+            if (auto observer = weak.lock()) {
+                observers.push_back(std::move(observer));
+                return false;
+            }
+            return true;
+        });
+    }
+    for (const auto& observer : observers) {
+        observer->Update(this->wsc, message);
     }
 }
 

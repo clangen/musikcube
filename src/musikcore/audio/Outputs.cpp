@@ -47,6 +47,8 @@ using namespace musik::core::prefs;
 
 namespace musik { namespace core { namespace audio { namespace outputs {
     namespace {
+        api::Subscriptions<> reloadRequested;
+
 #if defined(__APPLE__)
         constexpr char DefaultOutput[] = "CoreAudio";
 #elif defined(WIN32)
@@ -186,6 +188,17 @@ mc_result MC_CALL mc_output_read_driver_configuration(
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return outputs::ReadConfiguration(driver, read, data);
+}
+
+api::Subscriptions<>::Connection outputs::OnReload(std::function<void()> reload) {
+    return reloadRequested.Subscribe(std::move(reload));
+}
+
+mc_result MC_CALL mc_output_reload(void) {
+    return ffi::exception_barrier(nullptr, [] {
+        outputs::reloadRequested.Publish();
+        return MC_OK;
+    });
 }
 
 mc_result MC_CALL mc_output_configure(mc_string_view driver, mc_string_view deviceId) {

@@ -100,10 +100,10 @@ static int equals(mc_string_view view, const char *value) {
 }
 
 /* Transfer the search result into the caller's output slot for later range/reference checks. */
-static void MC_CALL search_completed(mc_result result, mc_track_result *tracks, const mc_error *error, void *data) {
+static void MC_CALL search_completed(mc_result result, mc_track_list *tracks, const mc_error *error, void *data) {
     (void)result;
     (void)error;
-    *(mc_track_result **)data = tracks;
+    *(mc_track_list **)data = tracks;
 }
 
 /* Hide one bound track ID after search to test stable membership against changing metadata. */
@@ -135,7 +135,7 @@ static mc_library *open_local_library(const char *directory) {
 static int check_stable_range(mc_context *context, const mc_library *library, const char *directory) {
     mc_track_search search = MC_TRACK_SEARCH_DEFAULT;
     search.filter.track_filter = (mc_string_view) STRING_VIEW("The Band");
-    mc_track_result *tracks = NULL;
+    mc_track_list *tracks = NULL;
     mc_track_ref *track = NULL;
     struct completion range = { 0 };
     struct completion resolved = { 0 };
@@ -145,13 +145,13 @@ static int check_stable_range(mc_context *context, const mc_library *library, co
 
     if (mc_library_open_track_search_async(context, library, &search, search_completed, &tracks, &request) != MC_OK ||
         !query_test_wait_for_wakeup(3) || mc_context_dispatch(context) != MC_OK ||
-        mc_track_result_get_count(tracks) != 1 || mc_track_result_get_id(tracks, 0) != fixture_band_track ||
-        !mc_track_result_starts_album(tracks, 0) ||
-        mc_track_result_get_ref(tracks, 0, &track) != MC_OK ||
+        mc_track_list_get_count(tracks) != 1 || mc_track_list_get_id(tracks, 0) != fixture_band_track ||
+        !mc_track_list_starts_album(tracks, 0) ||
+        mc_track_list_get_ref(tracks, 0, &track) != MC_OK ||
         mc_track_ref_get_id(track) != fixture_band_track || !hide_fixture_track(directory)) goto cleanup;
 
     /* An index update removes metadata without shifting the old result's positions. */
-    if (mc_track_result_read_async(context, tracks, &options, completed, &range, &request) != MC_OK ||
+    if (mc_track_list_read_async(context, tracks, &options, completed, &range, &request) != MC_OK ||
         !query_test_wait_for_wakeup(4) || mc_context_dispatch(context) != MC_OK) goto cleanup;
     if (mc_track_ref_read_async(context, track, NULL, 0, completed, &resolved, &request) != MC_OK ||
         !query_test_wait_for_wakeup(5) || mc_context_dispatch(context) != MC_OK) goto cleanup;
@@ -162,7 +162,7 @@ static int check_stable_range(mc_context *context, const mc_library *library, co
 
 cleanup:
     mc_context_shutdown(context);
-    mc_track_result_destroy(&tracks);
+    mc_track_list_destroy(&tracks);
     mc_track_ref_destroy(&track);
     mc_track_page_destroy(&range.page);
     mc_track_page_destroy(&resolved.page);

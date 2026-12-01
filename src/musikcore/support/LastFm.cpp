@@ -234,15 +234,15 @@ namespace musik { namespace core { namespace lastfm {
         /* Destruction of the saved futures joins the transfers outside the lock. */
     }
 
-    void PlaybackReports::Scrobble(const api::TrackView& track) {
+    void PlaybackReports::Scrobble(const api::Track& track) {
         this->Submit(track, true);
     }
 
-    void PlaybackReports::UpdateNowPlaying(const api::TrackView& track) {
+    void PlaybackReports::UpdateNowPlaying(const api::Track& track) {
         this->Submit(track, false);
     }
 
-    void PlaybackReports::Submit(const api::TrackView& track, bool scrobble) {
+    void PlaybackReports::Submit(const api::Track& track, bool scrobble) {
         if (this->cancelled.stop_requested()) {
             return;
         }

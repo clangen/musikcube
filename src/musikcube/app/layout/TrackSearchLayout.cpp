@@ -76,7 +76,7 @@ TrackSearchLayout::TrackSearchLayout(
     [this] { this->Debounce(RetrySearchMessage, 0, 0, kRequeryIntervalMs); },
 
     /* Receives the latest search result or its terminal error. */
-    [this](const SearchQuery& query, mc_result status, api::TrackResult result, std::string_view error) {
+    [this](const SearchQuery& query, mc_result status, api::TrackList result, std::string_view error) {
         if (status == MC_OK) {
             this->trackList->SetSearchResult(std::move(result), query.filter);
             this->SetSearchTitle(TrackOverlays::TrackSortName(query.order));

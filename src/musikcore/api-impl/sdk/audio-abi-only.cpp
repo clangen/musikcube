@@ -91,6 +91,10 @@ mc_result MC_CALL mc_output_select_device(mc_string_view driver, mc_string_view 
         : MC_ERROR_INVALID_ARGUMENT;
 }
 
+mc_result MC_CALL mc_output_reload(void) {
+    return MC_ERROR_UNSUPPORTED;
+}
+
 mc_result MC_CALL mc_output_set_transport(mc_output_transport transport) {
     return (transport == MC_OUTPUT_GAPLESS || transport == MC_OUTPUT_CROSSFADE)
         ? MC_ERROR_UNSUPPORTED

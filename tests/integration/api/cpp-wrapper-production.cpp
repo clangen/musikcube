@@ -169,12 +169,12 @@ namespace wrapper_tests {
         options.services = MC_SERVICE_NONE;
         options.wakeup = query_test_wakeup;
         api::Context context(options);
-        api::TrackResult album;
-        api::TrackResult artist;
-        api::TrackResult folder;
+        api::TrackList album;
+        api::TrackList artist;
+        api::TrackList folder;
         auto wake = query_test_wakeup_count();
-        const auto receive = [](api::TrackResult& result) {
-            return [&result](mc_result status, api::TrackResult tracks, std::string_view) {
+        const auto receive = [](api::TrackList& result) {
+            return [&result](mc_result status, api::TrackList tracks, std::string_view) {
                 if (status == MC_OK) result = std::move(tracks);
             };
         };
@@ -209,7 +209,7 @@ namespace wrapper_tests {
             artist.Id(0) != album.Id(0) || artist.Id(1) != album.Id(1)) return false;
 
         const std::array ids{album.Id(1), album.Id(0), album.Id(1)};
-        const auto queue = api::MakeTrackResult(*source, ids.data(), ids.size());
+        const auto queue = api::MakeTrackList(*source, ids.data(), ids.size());
         api::TrackPage page;
         api::ReadTracks(context, queue, {0, ids.size(), {MC_TRACK_FIELD_TITLE}},
             [&](mc_result status, api::TrackPage tracks, std::string_view) {
@@ -230,7 +230,7 @@ namespace wrapper_tests {
         const auto library = OpenFixtureLibrary();
         if (!library) return false;
         mc_result completed = MC_OK;
-        TrackResult tracks;
+        TrackList tracks;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
         options.wakeup = query_test_wakeup;
@@ -244,7 +244,7 @@ namespace wrapper_tests {
         }
 
         OpenTrackSearch(context, *library, TrackSearch{ { "Fixture Artist" } },
-            [&](mc_result status, TrackResult result, std::string_view) {
+            [&](mc_result status, TrackList result, std::string_view) {
                 if (status == MC_OK) tracks = std::move(result);
             });
         if (!query_test_wait_for_wakeup(wakes + 1) || context.Dispatch() != MC_OK || tracks.Size() != 2) return false;
@@ -252,7 +252,7 @@ namespace wrapper_tests {
         /* Closing the origin rejects reads even while its database file is present. */
         musik::core::library::DefaultLocalService()->Close();
         OpenTrackSearch(context, *library, TrackSearch{ { "Fixture Artist" } },
-            [&](mc_result status, TrackResult, std::string_view) { completed = status; });
+            [&](mc_result status, TrackList, std::string_view) { completed = status; });
         return query_test_wait_for_wakeup(wakes + 2) && context.Dispatch() == MC_OK && completed == MC_ERROR_IO;
     }
 }

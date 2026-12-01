@@ -8,7 +8,7 @@
 namespace musik { namespace core { namespace ffi { namespace detail {
     namespace query = library::query;
 
-    mc_result QueryRemoteTracks(library::LibraryView::Shared view, mc_context* context,
+    mc_result QueryRemoteTracks(library::Library::Shared view, mc_context* context,
         const query::TrackPageQuery& request, mc_track_query_completion_fn completion, void* data,
         mc_request_id* outRequest)
     {
@@ -27,12 +27,12 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             completion, data, outRequest, RequestEffect::Read, view->GetScopeState());
     }
 
-    mc_result SearchRemoteTracks(library::LibraryView::Shared view, mc_context* context,
+    mc_result SearchRemoteTracks(library::Library::Shared view, mc_context* context,
         const query::TrackSearchQuery& request, mc_track_search_completion_fn completion, void* data,
         mc_request_id* outRequest)
     {
         const auto command = query::MakeTrackSearchQuery(request);
-        return submitManaged<mc_track_result>(
+        return submitManaged<mc_track_list>(
             *view, context, "Search library", command,
             [view](auto& search, auto& output) {
                 return MakeOrderedResult(search, view, output);
@@ -40,7 +40,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             completion, data, outRequest, RequestEffect::Read, view->GetScopeState());
     }
 
-    mc_result ReadRemotePage(library::LibraryView::Shared view, mc_context* context, std::vector<int64_t> ids,
+    mc_result ReadRemotePage(library::Library::Shared view, mc_context* context, std::vector<int64_t> ids,
         std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn completion, void* data,
         mc_request_id* request, const void* owner, size_t total)
     {

@@ -57,7 +57,7 @@ static int check_owned_outputs(void) {
     mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
     options.locator = (mc_string_view){ ".", 1 };
     mc_library* library = NULL;
-    mc_track_result* tracks = NULL;
+    mc_track_list* tracks = NULL;
     mc_track_ref* track = NULL;
     const int64_t ids[] = { 42, 17, 42 };
     const int64_t invalid[] = { 0 };
@@ -67,21 +67,21 @@ static int check_owned_outputs(void) {
     if (mc_library_create(&options, &library) != MC_OK) goto cleanup;
     mc_library* original_library = library;
     if (mc_library_create(&options, &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) goto cleanup;
-    if (mc_library_make_track_result(library, invalid, 1, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks) goto cleanup;
-    if (mc_library_make_track_result(library, ids, 3, &tracks) != MC_OK) goto cleanup;
-    mc_track_result* original_tracks = tracks;
-    if (mc_library_make_track_result(library, ids, 3, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks != original_tracks) goto cleanup;
-    if (mc_track_result_get_ref(tracks, 0, &track) != MC_OK) goto cleanup;
+    if (mc_library_make_track_list(library, invalid, 1, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks) goto cleanup;
+    if (mc_library_make_track_list(library, ids, 3, &tracks) != MC_OK) goto cleanup;
+    mc_track_list* original_tracks = tracks;
+    if (mc_library_make_track_list(library, ids, 3, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks != original_tracks) goto cleanup;
+    if (mc_track_list_get_ref(tracks, 0, &track) != MC_OK) goto cleanup;
     mc_track_ref* original_track = track;
-    if (mc_track_result_get_ref(tracks, 1, &track) != MC_ERROR_INVALID_ARGUMENT || track != original_track) goto cleanup;
+    if (mc_track_list_get_ref(tracks, 1, &track) != MC_ERROR_INVALID_ARGUMENT || track != original_track) goto cleanup;
     /* Derived identities must retain their origin rather than reference the caller's
        library wrapper, which can disappear before playback or another read. */
     mc_library_destroy(&library);
-    passed = mc_track_result_get_count(tracks) == 3 && mc_track_result_get_id(tracks, 2) == 42 &&
-        mc_track_ref_get_id(track) == 42 && mc_track_result_get_id(tracks, SIZE_MAX) == 0;
+    passed = mc_track_list_get_count(tracks) == 3 && mc_track_list_get_id(tracks, 2) == 42 &&
+        mc_track_ref_get_id(track) == 42 && mc_track_list_get_id(tracks, SIZE_MAX) == 0;
 cleanup:
     mc_track_ref_destroy(&track);
-    mc_track_result_destroy(&tracks);
+    mc_track_list_destroy(&tracks);
     mc_library_destroy(&library);
     return passed;
 }

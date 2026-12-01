@@ -29,7 +29,7 @@ set_tests_properties(musikcore.abi.inventory PROPERTIES LABELS "unit;musikcore;a
 
 # Compile each public header in its own translation unit using public includes only.
 set(public_c_headers plugin/library plugin/playback-remote plugin/indexer plugin/tag plugin/metadata plugin/analyzer plugin/dsp plugin/encoder plugin/settings plugin/audio plugin/services plugin/media plugin/stream plugin/decoder plugin/output abi context subscriptions library playback player media output equalizer indexer visualizer settings plugins plugin paths locale log online musikcore)
-set(public_cpp_headers message message-queue plugin/playback-remote plugin/registration plugin/indexer plugin/encoder plugin/dsp plugin/decoder plugin/output plugin/stream plugin/subtrack-source context subscriptions library playback player media output equalizer indexer visualizer settings plugins paths locale log online musikcore track-result-window detail/async detail/track-page-cache)
+set(public_cpp_headers message message-queue plugin/playback-remote plugin/registration plugin/indexer plugin/encoder plugin/dsp plugin/decoder plugin/output plugin/stream plugin/subtrack-source context subscriptions library playback player media output equalizer indexer visualizer settings plugins paths locale log online musikcore track-list-window detail/async detail/track-page-cache)
 set(header_sources)
 foreach(header IN LISTS public_c_headers)
   foreach(language IN ITEMS c cpp)

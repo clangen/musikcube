@@ -61,13 +61,13 @@ namespace {
             if (mc_playback_get_snapshot(playback, &snapshot) == MC_OK) {
                 if (snapshot.state == MC_PLAYBACK_STOPPED) {
                     mc_play_queue* queue = nullptr;
-                    mc_track_result* tracks = nullptr;
+                    mc_track_list* tracks = nullptr;
                     if (mc_playback_get_queue(playback, &queue) == MC_OK && queue &&
                         mc_play_queue_get_tracks(queue, &tracks) == MC_OK && tracks)
                     {
                         (void) mc_playback_play_result(playback, tracks, 0);
                     }
-                    mc_track_result_destroy(&tracks);
+                    mc_track_list_destroy(&tracks);
                     mc_play_queue_destroy(&queue);
                 }
                 else {

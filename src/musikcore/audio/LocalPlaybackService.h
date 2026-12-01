@@ -42,7 +42,7 @@
 #include <musikcore/audio/MasterTransport.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/message.hpp>
-#include <musikcore/playback.h>
+#include "IPlaybackService.h"
 
 #include <mutex>
 #include <span>
@@ -53,9 +53,8 @@ namespace musik { namespace core { namespace audio {
 
     class PlaybackEvents;
 
-    /* runs one playback session. when a caller plays a queue row, the service resolves its track
-    in the selected library, starts the transport and reports playback changes to listeners. */
-    class PlaybackService : public musik::core::runtime::IMessageTarget {
+    /* plays audio on this machine. the queue supplies the tracks and the transport drives the output device. */
+    class LocalPlaybackService final : public IPlaybackService, public musik::core::runtime::IMessageTarget {
         enum MessageType {
             MESSAGE_STREAM_EVENT = 1000,
             MESSAGE_PLAYBACK_EVENT = 1001,
@@ -77,19 +76,34 @@ namespace musik { namespace core { namespace audio {
         class StreamMessage;
 
     public:
+        mc_playback_status GetStatus() const override;
+        mc_result GetSnapshot(mc_playback_snapshot& snapshot) override;
+        mc_result CurrentTrack(mc_track_ref& track) override;
+        mc_result CurrentMetadata(mc_track_page& page) override;
+        mc_result GetQueueSnapshot(mc_play_queue& queue) override;
+        mc_result Control(mc_playback_command command, double value) override;
+        mc_result Play(const TrackListData& tracks, size_t index) override;
+        mc_result Insert(const TrackListData& tracks, mc_playback_track_action placement) override;
+        mc_result ReplaceQueue(const TrackListData& tracks) override;
+        mc_result HotSwapQueue(const TrackListData& tracks, size_t index) override;
+        mc_result PlayQueueEntry(const mc_play_queue& queue, size_t index) override;
+        mc_result MoveQueueEntry(const mc_play_queue& queue, size_t from, size_t to) override;
+        mc_result RemoveQueueEntry(const mc_play_queue& queue, size_t index) override;
+        mc_result ClearQueue() override;
+
         PlaybackQueue& Queue() noexcept { return playQueue; }
 
         /* Published on the service queue's dispatcher. */
-        api::Subscriptions<size_t, std::optional<api::TrackView>> TrackChanged;
+        api::Subscriptions<size_t, std::optional<api::Track>> TrackChanged;
         api::Subscriptions<musik::core::audio::PlaybackState> PlaybackStateChanged;
         api::Subscriptions<> QueueEdited;
 
-        PlaybackService(musik::core::runtime::IMessageQueue& messageQueue, musik::core::LibraryService::Shared library,
+        LocalPlaybackService(musik::core::runtime::IMessageQueue& messageQueue, musik::core::LibraryService::Shared library,
             std::shared_ptr<musik::core::audio::ITransport> transport);
 
-        PlaybackService(musik::core::runtime::IMessageQueue& messageQueue, musik::core::LibraryService::Shared library);
+        LocalPlaybackService(musik::core::runtime::IMessageQueue& messageQueue, musik::core::LibraryService::Shared library);
 
-        virtual ~PlaybackService();
+        ~LocalPlaybackService() override;
 
         /* Restore settings and the saved queue before publishing playback to callers. */
         bool Initialize();
@@ -117,16 +131,15 @@ namespace musik { namespace core { namespace audio {
         double GetPosition();
         void SetPosition(double seconds);
         double GetDuration();
-        std::optional<api::TrackView> GetTrack(size_t index);
+        std::optional<api::Track> GetTrack(size_t index);
         musik::core::audio::TimeChangeMode GetTimeChangeMode() noexcept;
         void SetTimeChangeMode(musik::core::audio::TimeChangeMode) noexcept;
-        void ReloadOutput();
 
-        std::optional<api::TrackView> GetActiveTrack(library::LibraryView::Shared* trackLibrary = nullptr);
-        mc_result PlayOrderedIds(const library::LibraryView::Shared& trackLibrary, std::span<const int64_t> ids, size_t row);
+        std::optional<api::Track> GetActiveTrack(library::Library::Shared* trackLibrary = nullptr);
+        mc_result PlayOrderedIds(const library::Library::Shared& trackLibrary, std::span<const int64_t> ids, size_t index);
 
         void Prepare(size_t index, double position = 0.0f);
-        std::optional<api::TrackView> GetPlaying();
+        std::optional<api::Track> GetPlaying();
         void SelectLibrary(musik::core::LibraryService::Shared library);
         void InvalidateDisconnectedLibrary();
         std::weak_ptr<PlaybackEvents> Events() const { return apiEvents; }
@@ -136,7 +149,7 @@ namespace musik { namespace core { namespace audio {
     private:
         void OnStreamEvent(musik::core::audio::StreamState eventType, std::string uri);
         void OnPlaybackEvent(musik::core::audio::PlaybackState eventType);
-        void OnTrackChanged(size_t pos, std::optional<api::TrackView> track);
+        void OnTrackChanged(size_t pos, std::optional<api::Track> track);
         void OnVolumeChanged();
         void OnTimeChanged(double time);
 
@@ -149,25 +162,28 @@ namespace musik { namespace core { namespace audio {
         void PlayAt(size_t index, ITransport::StartMode mode, double position = 0, std::function<void()> started = {},
             std::optional<uint64_t> revision = {});
 
-        std::string UriForTrack(const api::TrackView& track);
+        std::string UriForTrack(const api::Track& track);
 
         std::string UriAtIndex(size_t index);
-        musik::core::audio::ITransport::Gain GainForTrack(const api::TrackView& track);
+        musik::core::audio::ITransport::Gain GainForTrack(const api::Track& track);
 
         ITransport::Connections transportConnections;
         lastfm::PlaybackReports lastFm;
+
         /* One-shot listener while the saved queue waits for its remote library. */
         api::Subscriptions<LibraryService::ConnectionState>::Connection restoreOnConnect;
+        api::Subscriptions<PlaybackQueue::Change>::Connection queueChanges;
+        api::Subscriptions<>::Connection outputReload;
+
         bool stopped = false;
         std::mutex playingTrackMutex;
         std::shared_ptr<PlaybackEvents> apiEvents;
         PlaybackQueue playQueue;
-        api::Subscriptions<PlaybackQueue::Change>::Connection queueChanges;
-        library::LibraryView::Shared playingTrackLibrary;
+        library::Library::Shared playingTrackLibrary;
 
         std::shared_ptr<musik::core::Settings> playbackPrefs;
         std::shared_ptr<musik::core::Settings> appPrefs;
-        std::optional<api::TrackView> playingTrack;
+        std::optional<api::Track> playingTrack;
 
         std::shared_ptr<musik::core::audio::ITransport> transport;
         ITransport::StartMode requestedStartMode { ITransport::StartMode::Immediate };

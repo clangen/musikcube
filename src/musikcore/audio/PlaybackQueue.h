@@ -7,17 +7,16 @@
 #include <optional>
 #include <deque>
 #include <musikcore/message.hpp>
-#include <musikcore/library/LibraryView.h>
+#include <musikcore/library/Library.h>
 #include <mutex>
 #include <span>
 #include <vector>
 
-struct TrackResultData;
-enum class QueueEdit;
+struct TrackListData;
 
 namespace musik { namespace core { namespace audio {
-    /* keeps the upcoming tracks in order and remembers which row is playing, even when the same
-    track appears twice. use the queue to edit rows or choose the next row after a shuffle or repeat.
+    /* keeps the upcoming tracks in order and remembers which index is playing, even when the same
+    track appears twice. use the queue to edit entries or choose the next index after a shuffle or repeat.
     the playback service listens for changes and handles the audio. */
     class PlaybackQueue : private runtime::IMessageTarget {
     public:
@@ -27,18 +26,19 @@ namespace musik { namespace core { namespace audio {
         void Clear();
         std::vector<int64_t> Ids() const;
         size_t Count() const;
-        size_t CurrentRow() const;
+        size_t CurrentIndex() const;
         bool IsShuffled() const;
         void ToggleShuffle();
 
-        mc_result Snapshot(mc_play_queue& snapshot, const std::optional<api::TrackView>& playing);
-        mc_result Replace(const TrackResultData& result, const std::optional<api::TrackView>& playing);
-        mc_result HotSwap(const TrackResultData& result, size_t row, const std::optional<api::TrackView>& playing);
-        mc_result ApplyEdit(QueueEdit edit, const mc_play_queue* snapshot, size_t from, size_t to);
-        mc_result Insert(const library::LibraryView::Shared& trackLibrary, std::span<const int64_t> ids,
+        mc_result Snapshot(mc_play_queue& snapshot, const std::optional<api::Track>& playing);
+        mc_result Replace(const TrackListData& result, const std::optional<api::Track>& playing);
+        mc_result HotSwap(const TrackListData& result, size_t index, const std::optional<api::Track>& playing);
+        mc_result Move(const mc_play_queue& snapshot, size_t from, size_t to);
+        mc_result Remove(const mc_play_queue& snapshot, size_t index);
+        mc_result Insert(const library::Library::Shared& trackLibrary, std::span<const int64_t> ids,
             mc_playback_track_action action);
 
-        enum class Change { RowsEdited, NextRowEdited, PrepareNextTrack, ShuffleChanged };
+        enum class Change { EntriesChanged, NextEntryChanged, PrepareNextTrack, ShuffleChanged };
 
         PlaybackQueue(
             LibraryService::Shared library, std::weak_ptr<const void> session, runtime::IMessageQueue& messages);
@@ -46,19 +46,19 @@ namespace musik { namespace core { namespace audio {
         void Shutdown();
 
         /* `FindTrack()` only returns already loaded metadata. `ResolveTrack()` reads missing
-        local or remote metadata asynchronously and calls ready while the row is still valid. */
-        using TrackReady = std::function<void(const api::TrackView&)>;
-        std::optional<api::TrackView> FindTrack(
-            size_t index, const std::optional<api::TrackView>& playing, std::optional<uint64_t> expectedRevision = {});
-        void ResolveTrack(size_t index, const std::optional<api::TrackView>& playing, TrackReady ready,
+        local or remote metadata asynchronously and calls ready while the index is still valid. */
+        using TrackReady = std::function<void(const api::Track&)>;
+        std::optional<api::Track> FindTrack(
+            size_t index, const std::optional<api::Track>& playing, std::optional<uint64_t> expectedRevision = {});
+        void ResolveTrack(size_t index, const std::optional<api::Track>& playing, TrackReady ready,
             std::function<void()> onMiss = {}, std::optional<uint64_t> expectedRevision = {});
         void CancelTrackLookup();
 
-        struct PlayingRow {
-            size_t row;
-            api::TrackView track;
+        struct PlayingEntry {
+            size_t index;
+            api::Track track;
         };
-        std::optional<PlayingRow> ConfirmStream(const std::string& uri, const std::optional<api::TrackView>& playing);
+        std::optional<PlayingEntry> ConfirmStream(const std::string& uri, const std::optional<api::Track>& playing);
 
         api::Subscriptions<Change>::Connection Subscribe(std::function<void(Change)> callback) {
             return changed.Subscribe(std::move(callback));
@@ -66,23 +66,23 @@ namespace musik { namespace core { namespace audio {
 
         LibraryService::Shared SelectedLibrary() const;
         void SelectLibrary(LibraryService::Shared library);
-        library::LibraryView::Shared TrackLibrary();
+        library::Library::Shared TrackLibrary();
         bool TrackLibraryAvailable() const;
         uint64_t Revision() const;
-        bool IsPreparedRow(size_t row) const;
-        mc_result ValidateRow(const mc_play_queue& snapshot, size_t row) const;
+        bool IsPreparedIndex(size_t index) const;
+        mc_result ValidateIndex(const mc_play_queue& snapshot, size_t index) const;
         mc_result ReplaceForPlayback(
-            std::span<const int64_t> ids, const library::LibraryView::Shared& library, uint64_t& newRevision);
-        void CancelNextRow();
+            std::span<const int64_t> ids, const library::Library::Shared& library, uint64_t& newRevision);
+        void CancelNextEntry();
 
-        std::optional<size_t> PrepareNextRow(RepeatMode repeat);
-        size_t NextRow(RepeatMode repeat) const;
-        size_t PreviousRow(RepeatMode repeat) const;
-        bool StartRow(size_t row, uint64_t expectedRevision, const std::function<bool(LibraryService&)>& start);
-        std::optional<uint64_t> RestoreRows(std::span<const int64_t> ids, uint64_t expectedRevision);
+        std::optional<size_t> PrepareNextEntry(RepeatMode repeat);
+        size_t NextIndex(RepeatMode repeat) const;
+        size_t PreviousIndex(RepeatMode repeat) const;
+        bool StartAt(size_t index, uint64_t expectedRevision, const std::function<bool(LibraryService&)>& start);
+        std::optional<uint64_t> RestoreEntries(std::span<const int64_t> ids, uint64_t expectedRevision);
 
     private:
-        /* use one editor for a group of changes, such as clearing the queue and adding the rows
+        /* use one editor for a group of changes, such as clearing the queue and adding the tracks
         from a saved session. it holds the queue lock and reports the edit when it goes out of scope. */
         class Editor {
         public:
@@ -91,7 +91,7 @@ namespace musik { namespace core { namespace audio {
             Editor(const Editor&) = delete;
             Editor& operator=(const Editor&) = delete;
 
-            void Insert(std::span<const int64_t> ids, size_t row);
+            void Insert(std::span<const int64_t> ids, size_t index);
             bool Move(size_t from, size_t to);
             bool Delete(size_t index);
             void Clear();
@@ -99,7 +99,7 @@ namespace musik { namespace core { namespace audio {
         private:
             PlaybackQueue& queue;
             std::unique_lock<std::recursive_mutex> lock;
-            const size_t initialRow;
+            const size_t initialIndex;
             bool nextTrackInvalidated = false;
             bool edited = false;
         };
@@ -112,27 +112,31 @@ namespace musik { namespace core { namespace audio {
         void ObserveIndexer(Indexer* indexer);
         void ProcessMessage(runtime::IMessage& message) override;
         void ClearMetadata();
-        void RememberTrack(const api::TrackView& track);
+        void RememberTrack(const api::Track& track);
         static constexpr int MetadataTimeout = 1;
 
-        library::LibraryView::Shared CaptureLibraryView() const;
-        void Install(std::span<const int64_t> ids, library::LibraryView::Shared trackLibrary);
+        library::Library::Shared CaptureLibrary() const;
+        void Install(std::span<const int64_t> ids, library::Library::Shared trackLibrary);
         bool IsCurrent(const mc_play_queue& snapshot) const;
 
         LibraryService::Shared selectedLibrary;
         const std::weak_ptr<const void> session;
         api::Subscriptions<Change> changed;
         mutable std::recursive_mutex mutex;
-        std::vector<int64_t> rows;
-        /* Original row for each shuffled occurrence, including duplicates. */
-        std::vector<size_t> originalRows;
-        uint64_t revision = 0;
-        library::LibraryView::Shared trackLibrary;
-        size_t currentRow = NoPosition;
-        size_t nextRow = NoPosition;
+        std::vector<int64_t> trackIds;
+        /* snapshots share this read-only list so repeated queue reads don't copy the same
+        track IDs. changing the entries or their order clears the cache. existing snapshots
+        keep their original list. */
+        std::shared_ptr<const TrackListData> cachedTrackList;
+        /* Original index for each shuffled occurrence, including duplicates. */
+        std::vector<size_t> originalIndices;
+        uint64_t revision = 1;
+        library::Library::Shared trackLibrary;
+        size_t currentIndex = NoPosition;
+        size_t nextIndex = NoPosition;
 
         runtime::IMessageQueue& messageQueue;
-        std::deque<api::TrackView> recentTracks;
+        std::deque<api::Track> recentTracks;
         std::shared_ptr<TrackReady> pendingMetadata;
         api::Subscriptions<int>::Connection indexFinished;
         api::Subscriptions<int>::Connection indexCancelled;

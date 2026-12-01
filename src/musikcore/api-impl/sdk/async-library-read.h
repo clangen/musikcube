@@ -8,7 +8,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
     /* action labels have static lifetime so successful requests need no extra
     diagnostic allocation while retaining the label through dispatch. */
     template<typename Result, typename Work, typename Completion>
-    mc_result submitLibraryRequest(mc_context* context, const char* operation, Work work, Completion completion,
+    mc_result submitAsyncLibraryRead(mc_context* context, const char* operation, Work work, Completion completion,
         void* user_data, mc_request_id* out_request, const void* owner = nullptr,
         std::shared_ptr<musik::core::library::LibraryScopeState> scopeState = {},
         std::shared_ptr<const library::query::LibraryQueryScope> snapshot = {}) {

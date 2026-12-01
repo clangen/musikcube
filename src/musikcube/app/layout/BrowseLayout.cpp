@@ -421,12 +421,20 @@ bool BrowseLayout::ProcessPlaylistOperation(const std::string& key) {
         this->categoryList->Requery(this->categoryList->GetFilter(), id);
     };
 
+    const auto library = [&]() -> std::shared_ptr<api::Library> {
+        auto selected = this->musikcore.GetLibrary();
+        return selected ? std::make_shared<api::Library>(std::move(*selected)) : nullptr;
+    };
     if (Hotkeys::Is(Hotkeys::BrowsePlaylistsNew, key)) {
-        PlayQueueOverlays::ShowSavePlaylistOverlay(this->musikcore, token, {}, {}, refresh);
+        if (auto target = library()) {
+            PlayQueueOverlays::ShowSavePlaylistOverlay(this->musikcore, target, token, {},
+                api::MakeTrackList(*target, nullptr, 0), refresh);
+        }
         return true;
     }
     if (Hotkeys::Is(Hotkeys::BrowsePlaylistsSave, key) && selected > 0) {
-        if (!this->trackList->HasTrackResult()) {
+        const auto* tracks = this->trackList->Tracks();
+        if (!tracks) {
             return true;
         }
         try {
@@ -440,7 +448,7 @@ bool BrowseLayout::ProcessPlaylistOperation(const std::string& key) {
                 }
             });
             if (const auto library = this->musikcore.GetLibrary()) {
-                api::SavePlaylist(this->musikcore, *library, selected, {}, ids, std::move(saved));
+                api::SavePlaylist(this->musikcore, *library, selected, {}, *tracks, std::move(saved));
             }
         }
         catch (const api::Error& error) {
@@ -454,12 +462,16 @@ bool BrowseLayout::ProcessPlaylistOperation(const std::string& key) {
 
     const api::PlaylistEntry playlist { selected, this->categoryList->GetSelectedValue() };
     if (Hotkeys::Is(Hotkeys::BrowsePlaylistsRename, key)) {
-        PlayQueueOverlays::ShowRenamePlaylistOverlay(this->musikcore, token, playlist, refresh);
+        if (auto target = library()) {
+            PlayQueueOverlays::ShowRenamePlaylistOverlay(this->musikcore, target, token, playlist, refresh);
+        }
         return true;
     }
     if (Hotkeys::Is(Hotkeys::BrowsePlaylistsDelete, key)) {
-        PlayQueueOverlays::ShowDeletePlaylistOverlay(this->musikcore, token, playlist,
-            [this](int64_t) { this->categoryList->Requery(); });
+        if (auto target = library()) {
+            PlayQueueOverlays::ShowDeletePlaylistOverlay(this->musikcore, target, token, playlist,
+                [this](int64_t) { this->categoryList->Requery(); });
+        }
         return true;
     }
 

@@ -90,7 +90,7 @@ using PredicateList = musik::core::library::query::category::PredicateList;
 PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::LibraryService::Shared library,
     musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory)
 : context(context)
-, instance(musik::core::ffi::CreateLibraryView(library))
+, instance(musik::core::ffi::CreateLibrary(library))
 , factory(std::move(factory))
 , api {
     .struct_size = sizeof(mc_plugin_library_service),
@@ -114,7 +114,36 @@ PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::Lib
     .remove_playlist_entries = RemovePlaylistEntries,
     .delete_playlist = DeletePlaylistHost,
     .read_library_thumbnail = ReadLibraryThumbnail,
+    .get_track_id = GetTrackId,
+    .get_track_ids = GetTrackIds,
 } {
+}
+
+int64_t MC_CALL PluginLibraryService::GetTrackId(void* context, const mc_track_ref* track) {
+    const auto* self = static_cast<PluginLibraryService*>(context);
+    return self && track && track->library && track->library->SameLibrary(*self->instance)
+        ? track->id
+        : 0;
+}
+
+mc_result MC_CALL PluginLibraryService::GetTrackIds(void* context, const mc_track_list* tracks,
+    const int64_t** ids, size_t* count)
+{
+    if (!ids || !count) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    *ids = nullptr;
+    *count = 0;
+    if (!context || !tracks || !tracks->data) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    const auto& self = *static_cast<PluginLibraryService*>(context);
+    if (!tracks->data->library || !tracks->data->library->SameLibrary(*self.instance)) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    *ids = tracks->data->ids.data();
+    *count = tracks->data->ids.size();
+    return MC_OK;
 }
 
 void PluginLibraryService::CancelReads() noexcept {
@@ -129,9 +158,9 @@ void PluginLibraryService::CancelReads() noexcept {
 namespace {
     /* the result owns its library instance, so it remains usable after the
     plugin releases the host service. */
-    mc_result trackResult(const std::shared_ptr<const musik::core::library::LibraryView>& instance,
-        const std::shared_ptr<TrackListQueryBase>& query, mc_track_result** out) {
-        std::unique_ptr<mc_track_result> result;
+    mc_result trackList(const std::shared_ptr<const musik::core::library::Library>& instance,
+        const std::shared_ptr<TrackListQueryBase>& query, mc_track_list** out) {
+        std::unique_ptr<mc_track_list> result;
         const auto status = musik::core::ffi::detail::MakeOrderedResult(*query, instance, result);
         *out = result.release();
         return status;
@@ -159,7 +188,7 @@ namespace {
 }
 
 mc_result MC_CALL PluginLibraryService::SearchTracks(
-    void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_result** result) {
+    void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_list** result) {
     if (!context || !search || search->struct_size < sizeof(*search) || !result || *result ||
         limit < -1 || offset < 0)
     {
@@ -176,30 +205,28 @@ mc_result MC_CALL PluginLibraryService::SearchTracks(
         if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
-        return trackResult(self.instance, query, result);
+        return trackList(self.instance, query, result);
     });
 }
 
 mc_result MC_CALL PluginLibraryService::TracksByIds(
-    void* context, const int64_t* ids, size_t count, mc_track_result** result) {
+    void* context, const int64_t* ids, size_t count, mc_track_list** result) {
     if (!context || !result || *result || !musik::core::ffi::valid_ids(ids, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
-        auto data = std::make_shared<TrackResultData>();
-        data->library = self.instance;
+        std::vector<int64_t> trackIds;
         if (count) {
-            data->ids.assign(ids, ids + count);
+            trackIds.assign(ids, ids + count);
         }
-        data->albumStarts.resize(count);
-        *result = new mc_track_result { std::move(data) };
+        *result = new mc_track_list { std::make_shared<TrackListData>(std::move(trackIds), self.instance, std::vector<bool>(count)) };
         return MC_OK;
     });
 }
 
 mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
-    void* context, const mc_string_view* ids, size_t count, mc_track_result** result) {
+    void* context, const mc_string_view* ids, size_t count, mc_track_list** result) {
     if (!context || !result || *result || (count && !ids) || count > PTRDIFF_MAX / sizeof(*ids)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -228,12 +255,12 @@ mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
         if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
-        return trackResult(self.instance, query, result);
+        return trackList(self.instance, query, result);
     });
 }
 
 mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, mc_string_view field, int64_t id,
-    mc_string_view filter, int32_t limit, int32_t offset, mc_track_result** result) {
+    mc_string_view filter, int32_t limit, int32_t offset, mc_track_list** result) {
     if (!context || !result || *result || !musik::core::ffi::valid_text(field) ||
         !musik::core::ffi::valid_text(filter) || id < 0 || limit < -1 || offset < 0)
     {
@@ -259,13 +286,13 @@ mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, mc_strin
         if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
-        return trackResult(self.instance, query, result);
+        return trackList(self.instance, query, result);
     });
 }
 
 mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context,
     const mc_library_category_selection* selections, size_t selectionCount, mc_string_view filter,
-    mc_track_search_order order, int32_t limit, int32_t offset, mc_track_result** result) {
+    mc_track_search_order order, int32_t limit, int32_t offset, mc_track_list** result) {
     if (!context || !result || *result || !validSelections(selections, selectionCount) ||
         !musik::core::ffi::valid_text(filter) || order > MC_TRACK_SEARCH_DURATION || limit < -1 || offset < 0)
     {
@@ -281,12 +308,12 @@ mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context,
         if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
-        return trackResult(self.instance, query, result);
+        return trackList(self.instance, query, result);
     });
 }
 
 mc_result MC_CALL PluginLibraryService::ReadTracks(
-    void* context, const mc_track_result* tracks, const mc_track_range* range, mc_track_page** page) {
+    void* context, const mc_track_list* tracks, const mc_track_range* range, mc_track_page** page) {
     if (!context || !tracks || !tracks->data || !range || range->struct_size < sizeof(*range) || !page || *page ||
         (range->field_count && !range->fields) || range->field_count > PTRDIFF_MAX / sizeof(*range->fields))
     {
@@ -294,7 +321,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
     }
     auto& self = *static_cast<PluginLibraryService*>(context);
     const auto origin = tracks->data->library;
-    if (origin != self.instance || !origin || !origin->Service()) {
+    if (!origin || !origin->SameLibrary(*self.instance) || !origin->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
     for (size_t i = 0; i < range->field_count; ++i) {
@@ -336,7 +363,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
     });
 }
 
-mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_track_result* tracks,
+mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_track_list* tracks,
     const mc_track_range* range, mc_track_query_completion_fn completion, void* userData) {
     if (!context || !completion) {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -359,7 +386,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_
         }
         mc_request_id request = 0;
         auto* state = callback.release();
-        const auto status = musik::core::ffi::read_track_result_scoped(
+        const auto status = musik::core::ffi::read_track_list_scoped(
             &self.context, tracks, range,
             [](mc_result result, mc_track_page* page, const mc_error* error, void* data) {
                 const std::unique_ptr<Completion> state(static_cast<Completion*>(data));

@@ -8,13 +8,13 @@
 namespace musik { namespace core { namespace ffi { namespace detail {
     /* callbacks retain the typed command and result until the request completes.
     transport scheduling needs only the base query and the two completion steps. */
-    mc_result ScheduleManagedQuery(const library::LibraryView& view, mc_context* context,
+    mc_result ScheduleManagedQuery(const library::Library& view, mc_context* context,
         std::shared_ptr<library::query::QueryBase> command, std::function<mc_result()> collect,
         RequestCompletion complete, void* data, mc_request_id* request, RequestEffect effect,
         std::shared_ptr<musik::core::library::LibraryScopeState> scope, const void* owner);
 
     template<typename Result, typename Command, typename Convert, typename Completion>
-    mc_result submitManaged(const library::LibraryView& view, mc_context* context, const char* operation,
+    mc_result submitManaged(const library::Library& view, mc_context* context, const char* operation,
         std::shared_ptr<Command> command, Convert convert, Completion completion, void* data, mc_request_id* request,
         RequestEffect effect = RequestEffect::Read, std::shared_ptr<musik::core::library::LibraryScopeState> scope = {},
         const void* owner = nullptr)

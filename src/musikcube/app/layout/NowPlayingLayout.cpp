@@ -85,7 +85,7 @@ Color NowPlayingLayout::RowDecorator(size_t index) {
     const bool selected = index == trackListView->GetSelectedIndex();
 
     Color attrs = selected ? Color::ListItemHighlighted : Color::Default;
-    if (this->queue && index == this->queue->CurrentRow()) {
+    if (this->queue && index == this->queue->CurrentIndex()) {
         attrs = selected ? Color::ListItemHighlightedSelected : Color::ListItemSelected;
     }
 
@@ -112,7 +112,7 @@ void NowPlayingLayout::InitializeWindows() {
 
     this->trackListView->SetFrameTitle(_TSTR("playqueue_title"));
     this->trackListView->SetQueueActivationCallback([this](size_t row) {
-        if (this->queue && this->apiPlayback.PlayQueueRow(*this->queue, row) == MC_ERROR_STALE_SNAPSHOT) {
+        if (this->queue && this->apiPlayback.PlayQueueEntry(*this->queue, row) == MC_ERROR_STALE_SNAPSHOT) {
             this->RequeryTrackList();
         }
     });
@@ -144,7 +144,7 @@ void NowPlayingLayout::SelectQueueRow() {
     if (this->queue && this->queue->Size()) {
         /* regular logic (i.e, no edit operation) */
         if (this->reselectIndex == -1) {
-            const size_t index = this->queue->RetainedRow();
+            const size_t index = this->queue->RetainedIndex();
 
             if (index == ListWindow::NO_SELECTION) { /* not playing? */
                 this->trackListView->ScrollTo(0);
@@ -195,12 +195,12 @@ void NowPlayingLayout::RequeryTrackList() {
         return;
     }
 
-    const bool changed = !this->queue || !updated->SameRows(*this->queue);
+    const bool changed = !this->queue || !updated->SameEntries(*this->queue);
     this->queue = std::move(updated);
 
     /* Playback remains authoritative for duplicate rows, position, and revision. */
     if (changed) {
-        this->trackListView->SetTrackResult(this->queue->Tracks());
+        this->trackListView->SetTrackList(this->queue->Tracks());
     }
     else {
         this->trackListView->Redraw();
@@ -210,12 +210,12 @@ void NowPlayingLayout::RequeryTrackList() {
     }
 }
 
-void NowPlayingLayout::OnPlaylistSelected(int64_t playlistId) {
+void NowPlayingLayout::OnPlaylistSelected(const api::Library& library, int64_t playlistId) {
     this->CancelPlaylistLoad();
 
     try {
-        this->playlistRequest = api::OpenPlaylist(this->musikcore, playlistId,
-            this->playlistWork.Begin([this](mc_result status, api::TrackResult tracks, std::string_view) {
+        this->playlistRequest = api::OpenPlaylist(this->musikcore, library, playlistId,
+            this->playlistWork.Begin([this](mc_result status, api::TrackList tracks, std::string_view) {
                 this->playlistRequest = 0;
                 if (status == MC_OK && this->apiPlayback.ReplaceQueue(tracks) == MC_OK) {
                     this->RequeryTrackList();
@@ -245,20 +245,25 @@ void NowPlayingLayout::ShowPlaylistPicker(PlaylistAction action) {
                 title = "playqueue_overlay_delete_playlist_title";
                 break;
         }
-        PlayQueueOverlays::ShowPlaylistPicker(this->musikcore, _TSTR(title),
-            action == PlaylistAction::Save, token, [this, action](const api::PlaylistEntry& playlist) {
+        auto library = this->musikcore.GetLibrary();
+        if (!library) {
+            return;
+        }
+        auto playlistLibrary = std::make_shared<api::Library>(std::move(*library));
+        PlayQueueOverlays::ShowPlaylistPicker(this->musikcore, *playlistLibrary, _TSTR(title),
+            action == PlaylistAction::Save, token, [this, action, token, playlistLibrary](const api::PlaylistEntry& playlist) {
                 switch (action) {
                     case PlaylistAction::Load:
-                        this->OnPlaylistSelected(playlist.id);
+                        this->OnPlaylistSelected(*playlistLibrary, playlist.id);
                         break;
                     case PlaylistAction::Save:
-                        this->SaveQueueToPlaylist(playlist);
+                        this->SaveQueueToPlaylist(playlistLibrary, playlist);
                         break;
                     case PlaylistAction::Rename:
-                        this->RenamePlaylist(playlist);
+                        PlayQueueOverlays::ShowRenamePlaylistOverlay(this->musikcore, playlistLibrary, token, playlist);
                         break;
                     case PlaylistAction::Delete:
-                        this->DeletePlaylist(playlist);
+                        PlayQueueOverlays::ShowDeletePlaylistOverlay(this->musikcore, playlistLibrary, token, playlist);
                         break;
                 }
             });
@@ -268,29 +273,19 @@ void NowPlayingLayout::ShowPlaylistPicker(PlaylistAction action) {
     }
 }
 
-void NowPlayingLayout::SaveQueueToPlaylist(const api::PlaylistEntry& playlist) {
+void NowPlayingLayout::SaveQueueToPlaylist(std::shared_ptr<const api::Library> library,
+    const api::PlaylistEntry& playlist)
+{
     auto snapshot = this->apiPlayback.Queue();
     if (!snapshot) {
         return;
     }
-
-    size_t count = 0;
-    const auto ids = snapshot->Ids(count);
-    std::vector<int64_t> tracks;
-    if (count) {
-        tracks.assign(ids, ids + count);
+    auto tracks = snapshot->Tracks();
+    if (!tracks && !snapshot->Size()) {
+        tracks = api::MakeTrackList(*library, nullptr, 0);
     }
-
-    PlayQueueOverlays::ShowSavePlaylistOverlay(
-        this->musikcore, this->playlistWork.CurrentToken(), playlist, std::move(tracks));
-}
-
-void NowPlayingLayout::RenamePlaylist(const api::PlaylistEntry& playlist) {
-    PlayQueueOverlays::ShowRenamePlaylistOverlay(this->musikcore, this->playlistWork.CurrentToken(), playlist);
-}
-
-void NowPlayingLayout::DeletePlaylist(const api::PlaylistEntry& playlist) {
-    PlayQueueOverlays::ShowDeletePlaylistOverlay(this->musikcore, this->playlistWork.CurrentToken(), playlist);
+    PlayQueueOverlays::ShowSavePlaylistOverlay(this->musikcore, library,
+        this->playlistWork.CurrentToken(), playlist, std::move(tracks));
 }
 
 bool NowPlayingLayout::KeyPress(const std::string& key) {

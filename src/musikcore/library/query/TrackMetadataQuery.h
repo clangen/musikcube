@@ -47,7 +47,7 @@ namespace musik { namespace core { namespace library { namespace query {
 
         explicit TrackMetadataQuery(int64_t id) noexcept;
 
-        std::optional<api::TrackView> Result() const noexcept { return this->result; }
+        std::optional<api::Track> Result() const noexcept { return this->result; }
 
         /* IQuery */
         std::string Name() override { return kQueryName; }
@@ -68,7 +68,7 @@ namespace musik { namespace core { namespace library { namespace query {
         Type type = Type::Full;
         int64_t id;
         std::string externalId;
-        std::optional<api::TrackView> result;
+        std::optional<api::Track> result;
     };
 
 } } } }

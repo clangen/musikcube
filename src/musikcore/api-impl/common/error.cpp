@@ -28,6 +28,8 @@ namespace {
                 return "An internal error prevented the operation";
             case MC_ERROR_BUFFER_TOO_SMALL:
                 return "The output buffer is too small";
+            case MC_ERROR_REQUEST_TOO_LARGE:
+                return "The request exceeds the size limit";
             case MC_ERROR_QUEUE_FULL:
                 return "The context request queue is full";
             case MC_ERROR_STALE_SNAPSHOT:

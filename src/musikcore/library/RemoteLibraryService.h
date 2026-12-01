@@ -50,6 +50,10 @@
 #include <stop_token>
 #include <functional>
 
+namespace musik { namespace core { namespace net {
+    class RemotePlayback;
+} } }
+
 namespace musik { namespace core { namespace library {
 
     /* owns a remote connection and schedules typed queries on that connection. */
@@ -126,6 +130,8 @@ namespace musik { namespace core { namespace library {
             void Connect();
             void Disconnect();
             const musik::core::net::WebSocketClient& WebSocketClient() const;
+            void ObservePlayback(const std::shared_ptr<net::RemotePlayback>& observer);
+            Client& WebSocketClient() { return this->wsc; }
             enum class ConnectionQueryStatus { Accepted, Busy, Unavailable };
             ConnectionQueryStatus EnqueueForConnection(Query query, uint64_t generation, Callback callback);
             void DiscardConnectionQuery(const Query& query);
@@ -152,6 +158,12 @@ namespace musik { namespace core { namespace library {
 
             bool IsQueryInFlight(Query query);
 
+            static constexpr int PlaybackCheckMessage = 5003;
+
+            void SchedulePlaybackCheck();
+            void OnClientMessage(const nlohmann::json& message) override;
+            void NotifyPlayback(const nlohmann::json* message = nullptr);
+
             void ThreadProc();
             QueryContextPtr GetNextQuery();
 
@@ -161,6 +173,8 @@ namespace musik { namespace core { namespace library {
             QueryList queryQueue;
 
             musik::core::runtime::IMessageQueue* messageQueue;
+            std::mutex playbackMutex;
+            std::vector<std::weak_ptr<net::RemotePlayback>> playbackObservers;
             musik::core::net::WebSocketClient wsc;
 
             std::string identifier;

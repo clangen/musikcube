@@ -28,7 +28,7 @@ typedef struct reply {
     bool on_owner;
     bool notification_delivered;
     mc_result status;
-    mc_track_result* tracks;
+    mc_track_list* tracks;
     mc_track_page* page;
 } reply;
 
@@ -56,7 +56,7 @@ static void MC_CALL library_changed(void* data, bool selection_changed) {
         mc_context_destroy(&state->context) == MC_ERROR_BUSY && state->context == original;
 }
 
-static void MC_CALL search_done(mc_result status, mc_track_result* tracks, const mc_error* error, void* data) {
+static void MC_CALL search_done(mc_result status, mc_track_list* tracks, const mc_error* error, void* data) {
     (void) error;
     reply* result = data;
     result->calls++;
@@ -149,11 +149,11 @@ int main(int argc, char** argv) {
 
     CHECK(wait_reply(&state, &remote) && wait_reply(&state, &local));
     CHECK(state.callback_contract && remote.notification_delivered && local.notification_delivered);
-    CHECK(mc_track_result_get_count(remote.tracks) == 2 && mc_track_result_get_count(local.tracks) == 1);
+    CHECK(mc_track_list_get_count(remote.tracks) == 2 && mc_track_list_get_count(local.tracks) == 1);
 
     /* Resolve the remote row after dropping its result and the original library handle. */
-    CHECK(mc_track_result_get_ref(remote.tracks, 0, &track) == MC_OK);
-    mc_track_result_destroy(&remote.tracks);
+    CHECK(mc_track_list_get_ref(remote.tracks, 0, &track) == MC_OK);
+    mc_track_list_destroy(&remote.tracks);
     CHECK(mc_track_ref_read_async(state.context, track, NULL, 0, read_done, &remote_row, &request) == MC_OK);
     mc_track_ref_destroy(&track);
     CHECK(wait_reply(&state, &remote_row));
@@ -161,8 +161,8 @@ int main(int argc, char** argv) {
     CHECK(origin.length == sizeof("Origin") - 1 && memcmp(origin.data, "Origin", origin.length) == 0);
 
     mc_track_range range = MC_TRACK_RANGE_DEFAULT;
-    CHECK(mc_track_result_read_async(state.context, local.tracks, &range, read_done, &local_row, &request) == MC_OK);
-    mc_track_result_destroy(&local.tracks);
+    CHECK(mc_track_list_read_async(state.context, local.tracks, &range, read_done, &local_row, &request) == MC_OK);
+    mc_track_list_destroy(&local.tracks);
     CHECK(wait_reply(&state, &local_row));
     const mc_string_view title = mc_track_page_get_string(local_row.page, 0, 0);
     CHECK(title.length == sizeof("Morning Light") - 1 && memcmp(title.data, "Morning Light", title.length) == 0);
@@ -189,9 +189,9 @@ cleanup:
     mc_library_destroy(&local_library);
     mc_library_destroy(&remote_library);
     mc_track_ref_destroy(&track);
-    mc_track_result_destroy(&pending.tracks);
-    mc_track_result_destroy(&remote.tracks);
-    mc_track_result_destroy(&local.tracks);
+    mc_track_list_destroy(&pending.tracks);
+    mc_track_list_destroy(&remote.tracks);
+    mc_track_list_destroy(&local.tracks);
     mc_track_page_destroy(&remote_row.page);
     mc_track_page_destroy(&local_row.page);
     if (state.event) {

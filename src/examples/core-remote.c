@@ -29,12 +29,12 @@ static void MC_CALL connected(mc_result result, mc_remote_state state, const mc_
     completion->done = true;
 }
 
-static void MC_CALL searched(mc_result result, mc_track_result* tracks, const mc_error* error, void* data) {
+static void MC_CALL searched(mc_result result, mc_track_list* tracks, const mc_error* error, void* data) {
     struct completion* completion = data;
     if (result == MC_OK) {
-        printf("%zu tracks\n", mc_track_result_get_count(tracks));
+        printf("%zu tracks\n", mc_track_list_get_count(tracks));
     }
-    mc_track_result_destroy(&tracks);
+    mc_track_list_destroy(&tracks);
     completion->status = result;
     completion->done = true;
 }

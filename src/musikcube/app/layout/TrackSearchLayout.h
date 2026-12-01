@@ -66,10 +66,8 @@ namespace musik { namespace cube {
 
             void CancelSearchRequests();
             void OnIndexerFinished(int);
-            void SetAddToPlaylistCallbacks(TrackListView::AddTrackToPlaylist track,
-                TrackListView::AddCategoryToPlaylist category)
-            {
-                this->trackList->SetAddToPlaylistCallbacks(std::move(track), std::move(category));
+            void SetAddToPlaylistCallback(TrackListView::AddToPlaylist callback) {
+                this->trackList->SetAddToPlaylistCallback(std::move(callback));
             }
 
             void PlayFromTop();
@@ -120,6 +118,6 @@ namespace musik { namespace cube {
             std::shared_ptr<TrackListView> trackList;
             std::shared_ptr<cursespp::TextInput> input;
             musik::core::api::Context& musikcore;
-            LatestRequest<SearchQuery, musik::core::api::TrackResult> search;
+            LatestRequest<SearchQuery, musik::core::api::TrackList> search;
     };
 } }

@@ -55,7 +55,7 @@ namespace musik {
             public sigslot::has_slots<>
         {
             public:
-                using AddToPlaylist = std::function<void(const std::string&, const std::string&, int64_t)>;
+                using AddToPlaylist = std::function<void(musik::core::api::TrackList)>;
                 void SetAddToPlaylistCallback(AddToPlaylist callback) {
                     this->addToPlaylist = std::move(callback);
                 }

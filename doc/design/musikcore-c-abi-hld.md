@@ -277,7 +277,7 @@ library selection expose the backend distinction.
 
 The header-only C++ `api::Library` owns an opaque C `mc_library` handle.
 The handle, its results, and individual track references share a concrete
-`LibraryView`. It records their catalog origin and source selection. A managed
+`Library`. It records their catalog origin and source selection. A managed
 remote view also captures the connection generation when opened.
 
 C entry points validate inputs. Each operation constructs its typed query and

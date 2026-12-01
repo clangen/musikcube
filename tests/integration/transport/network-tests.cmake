@@ -79,6 +79,16 @@ add_test(NAME musikcore.integration.api.managed_remote COMMAND ${isolated_test_c
 set_tests_properties(musikcore.integration.api.managed_remote PROPERTIES
   LABELS "integration;musikcore;api;transport;contract" TIMEOUT 20)
 
+add_test(NAME musikcore.integration.api.playback_mode_transport COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --playback-mode)
+set_tests_properties(musikcore.integration.api.playback_mode_transport PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" TIMEOUT 25)
+
+add_test(NAME musikcore.integration.api.controller_selection COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --controller-selection)
+set_tests_properties(musikcore.integration.api.controller_selection PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" TIMEOUT 25)
+
 add_test(NAME musikcore.integration.api.remote_versions COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --versions)
 set_tests_properties(musikcore.integration.api.remote_versions PROPERTIES

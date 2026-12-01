@@ -1536,7 +1536,7 @@ private:
      * Serializes access to the write queue as well as shared state within the
      * processor.
      */
-    mutex_type              m_write_lock;
+    mutable mutex_type      m_write_lock;
 
     // connection resources
     char                    m_buf[config::connection_read_buffer_size];

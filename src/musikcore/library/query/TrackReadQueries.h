@@ -4,6 +4,7 @@
 #include "util/TrackSort.h"
 #include "LibraryQueryScope.h"
 
+#include <musikcore/library/TrackListData.h>
 #include <musikcore/replay_gain.h>
 
 #include <cstddef>
@@ -16,13 +17,6 @@
 struct sqlite3;
 
 namespace musik { namespace core { namespace library { namespace query {
-
-    struct TrackSearchRows {
-        std::vector<int64_t> ids;
-        std::vector<int64_t> playlistTrackIds;
-        std::vector<bool> albumStarts;
-        std::map<size_t, uint64_t> albumDurations;
-    };
 
     enum class TrackMatchMode { Substring, Regex };
 
@@ -66,7 +60,8 @@ namespace musik { namespace core { namespace library { namespace query {
         LibraryQueryScope scope;
         std::vector<CategorySelection> selections;
 
-        bool Run(sqlite3 *database, TrackSearchRows &result) const;
+        bool Run(sqlite3 *database, std::shared_ptr<const TrackListData>& result,
+            std::shared_ptr<const Library> origin = {}) const;
     };
 
     struct ProjectedTrackPage {

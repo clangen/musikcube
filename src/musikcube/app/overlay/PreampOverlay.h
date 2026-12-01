@@ -36,7 +36,7 @@
 
 #include <functional>
 
-#include <musikcore/playback.hpp>
+#include <functional>
 
 #include <cursespp/Checkbox.h>
 #include <cursespp/TextInput.h>
@@ -53,9 +53,7 @@ namespace musik {
         public:
             using Callback = std::function<void()>;
 
-            static void Show(
-                musik::core::api::Playback playback,
-                Callback callback);
+            static void Show(Callback callback);
 
             virtual void Layout();
             virtual bool KeyPress(const std::string& key);
@@ -63,9 +61,7 @@ namespace musik {
             void OnReplayGainPressed(cursespp::TextLabel* label);
 
         private:
-            PreampOverlay(
-                musik::core::api::Playback playback,
-                Callback callback);
+            PreampOverlay(Callback callback);
 
             void RecalculateSize();
             void InitViews();
@@ -75,7 +71,6 @@ namespace musik {
             Callback callback;
             int width, height, x, y;
 
-            musik::core::api::Playback playback;
             std::shared_ptr<cursespp::TextLabel> titleLabel, preampLabel, replayGainDropdown;
             std::shared_ptr<cursespp::TextInput> preampInput;
             std::shared_ptr<cursespp::ShortcutsWindow> shortcuts;

@@ -140,7 +140,7 @@ namespace musik { namespace core { namespace library { namespace query {
             output["replayGain"] = gainToJson(gain.value_or(defaults));
         }
 
-        nlohmann::json TrackToJson(const api::TrackView& track, bool onlyIds) {
+        nlohmann::json TrackToJson(const api::Track& track, bool onlyIds) {
             nlohmann::json output = { { "id", track.Id() } };
             const auto fields = onlyIds
                 ? std::span<const char* const>(tracks::kIdentityFields)
@@ -189,7 +189,7 @@ namespace musik { namespace core { namespace library { namespace query {
             return row;
         }
 
-        api::TrackView TrackFromJson(const nlohmann::json& input, bool onlyIds) {
+        api::Track TrackFromJson(const nlohmann::json& input, bool onlyIds) {
             const auto fields = onlyIds
                 ? std::span<const char* const>(tracks::kIdentityFields)
                 : std::span<const char* const>(tracks::kMetadataFields);

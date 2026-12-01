@@ -7,10 +7,10 @@
 
 namespace musik { namespace core { namespace api { namespace detail {
 
-    /* Internal page storage used by TrackResultWindow to bound cached metadata.
+    /* Internal page storage used by TrackListWindow to bound cached metadata.
        Keeps pages near the requested window when evicting; callers needing
-       loading/prefetch should use TrackResultWindow. Owns its pages and is
-       neither copyable nor movable. Retained TrackViews can outlive eviction. */
+       loading/prefetch should use TrackListWindow. Owns its pages and is
+       neither copyable nor movable. Retained Tracks can outlive eviction. */
     class TrackPageCache {
     public:
         static constexpr size_t DefaultCapacity = 3;

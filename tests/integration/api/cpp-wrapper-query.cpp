@@ -172,10 +172,10 @@ namespace wrapper_tests {
        window. */
     bool checkResultWindows(const char *directory) {
         using namespace musik::core::api;
-        static_assert(!std::is_copy_constructible_v<TrackResult>);
-        static_assert(std::is_nothrow_move_constructible_v<TrackResult>);
+        static_assert(!std::is_copy_constructible_v<TrackList>);
+        static_assert(std::is_nothrow_move_constructible_v<TrackList>);
 
-        TrackResult tracks;
+        TrackList tracks;
         TrackPage page;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
@@ -188,7 +188,7 @@ namespace wrapper_tests {
         const auto dispatch = [&] {
             return query_test_wait_for_wakeup(++wakes) && context.Dispatch() == MC_OK;
         };
-        const auto receive_tracks = [&](mc_result status, TrackResult result, std::string_view) {
+        const auto receive_tracks = [&](mc_result status, TrackList result, std::string_view) {
             if (status == MC_OK) tracks = std::move(result);
         };
         const auto receive_page = [&](mc_result status, TrackPage result, std::string_view) {
@@ -201,7 +201,7 @@ namespace wrapper_tests {
             tracks.AlbumDurationSeconds(0) != 2 || tracks.AlbumDurationSeconds(1) != 0) return false;
 
         const auto second = tracks.Id(1);
-        auto identity = tracks.Track(1);
+        auto identity = tracks.Ref(1);
         ReadTracks(context, tracks, TrackRange{ 1, 1, { MC_TRACK_FIELD_TITLE } }, receive_page);
         tracks = {};
         if (!dispatch() || page.Size() != 1 || page.Id(0) != second || page.Value(0, 0) != "Evening Flight") return false;
@@ -227,30 +227,30 @@ namespace wrapper_tests {
         /* reordered snapshots reuse metadata by ID, including duplicate positions.
            different projections accumulate without turning unknown fields into empty values. */
         const int64_t reorderedIds[] = { tracks.Id(1), tracks.Id(0), tracks.Id(1) };
-        auto reordered = MakeTrackResult(*library, reorderedIds, 3);
-        const auto cached = reordered.CachedRow(0, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_TRACK });
+        auto reordered = MakeTrackList(*library, reorderedIds, 3);
+        const auto cached = reordered.CachedTrack(0, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_TRACK });
         if (!cached || cached->Title() != "Morning Light" || cached->TrackNumber() != 1 ||
-            !reordered.CachedRow(2, { MC_TRACK_FIELD_TITLE }) ||
-            reordered.CachedRow(3, { MC_TRACK_FIELD_TITLE }) ||
-            reordered.CachedRow(0, { "unread-field" })) return false;
+            !reordered.CachedTrack(2, { MC_TRACK_FIELD_TITLE }) ||
+            reordered.CachedTrack(3, { MC_TRACK_FIELD_TITLE }) ||
+            reordered.CachedTrack(0, { "unread-field" })) return false;
         auto otherLibrary = Library(directory);
-        auto isolated = MakeTrackResult(otherLibrary, reorderedIds, 3);
-        if (isolated.CachedRow(0, { MC_TRACK_FIELD_TITLE })) return false;
+        auto isolated = MakeTrackList(otherLibrary, reorderedIds, 3);
+        if (isolated.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) return false;
         mc_track_page* invalid = nullptr;
-        if (mc_track_result_get_cached_track(reordered.Get(), 0, nullptr, 1, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
-            mc_track_result_get_cached_track(nullptr, 0, nullptr, 0, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
-            mc_track_result_get_cached_track(reordered.Get(), 0, nullptr, 0, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+        if (mc_track_list_get_cached_track(reordered.Get(), 0, nullptr, 1, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_get_cached_track(nullptr, 0, nullptr, 0, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_get_cached_track(reordered.Get(), 0, nullptr, 0, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
             invalid) return false;
-        TrackResultWindow reorderedWindow(context, std::move(reordered), { MC_TRACK_FIELD_TITLE }, {});
-        if (!reorderedWindow.CachedRow(0) || reorderedWindow.CachedRow(0)->Title() != "Morning Light" ||
-            !reorderedWindow.CachedRow(1) || reorderedWindow.CachedRow(1)->Title() != "Evening Flight") return false;
+        TrackListWindow reorderedWindow(context, std::move(reordered), { MC_TRACK_FIELD_TITLE }, {});
+        if (!reorderedWindow.CachedTrack(0) || reorderedWindow.CachedTrack(0)->Title() != "Morning Light" ||
+            !reorderedWindow.CachedTrack(1) || reorderedWindow.CachedTrack(1)->Title() != "Evening Flight") return false;
 
         ReadTracks(context, tracks, TrackRange{ 2, 1, {} }, receive_page);
         if (!dispatch() || !page || page.Size()) return false;
 
-        using Update = TrackResultWindow::ViewportUpdate;
-        TrackResultWindow bounded(context, std::move(tracks), { MC_TRACK_FIELD_TITLE }, {},
-            TrackResultWindow::Options{ 1, 0 });
+        using Update = TrackListWindow::ViewportUpdate;
+        TrackListWindow bounded(context, std::move(tracks), { MC_TRACK_FIELD_TITLE }, {},
+            TrackListWindow::Options{ 1, 0 });
         if (bounded.SetViewport(0, 0, 1) != Update::Changed ||
             bounded.SetViewport(0, 1, 1) != Update::ExceedsCapacity ||
             bounded.SetViewport(0, 0, 0) != Update::InvalidRange ||
@@ -262,24 +262,24 @@ namespace wrapper_tests {
 
         unsigned changes = 0;
         mc_result latest = MC_ERROR_INTERNAL;
-        TrackResultWindow window(context, std::move(tracks), { MC_TRACK_FIELD_TITLE },
+        TrackListWindow window(context, std::move(tracks), { MC_TRACK_FIELD_TITLE },
             [&](size_t, size_t, mc_result status) {
                 ++changes;
                 latest = status;
             });
         if (window.SetViewport(0, 0, 1) != Update::Changed || window.Load() != MC_OK || !window.Pending() ||
             !dispatch() || !window.Pending() || changes != 1 || latest != MC_OK) return false;
-        const auto visible = window.CachedRow(0);
+        const auto visible = window.CachedTrack(0);
         if (!visible || visible->Title() != "Evening Flight") return false;
 
         /* cancel a queued page without hiding metadata retained by the library. */
         if (!query_test_wait_for_wakeup(++wakes)) return false;
         window.Clear();
         if (context.Dispatch() != MC_OK || changes != 1 || window.Pending() ||
-            !window.CachedRow(0) || !window.CachedRow(1)) return false;
+            !window.CachedTrack(0) || !window.CachedTrack(1)) return false;
 
         if (window.SetViewport(1, 1, 1) != Update::Changed || window.Load() != MC_OK || !dispatch() ||
-            !window.CachedRow(1) || window.CachedRow(1)->Title() != "Morning Light") return false;
+            !window.CachedTrack(1) || window.CachedTrack(1)->Title() != "Morning Light") return false;
         if (window.Pending() && !dispatch()) return false;
 
         /* Rejected submission has no callback and must leave the window idle. */
@@ -306,6 +306,6 @@ namespace wrapper_tests {
 
         return query_test_dispatch_until(context.Get(), [&] { return !window.Pending(); }) &&
             changes == before + 1 && latest == MC_OK &&
-            window.CachedRow(0) && window.CachedRow(1);
+            window.CachedTrack(0) && window.CachedTrack(1);
     }
 }

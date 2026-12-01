@@ -6,7 +6,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
     namespace query = library::query;
     using library::RemoteLibraryService;
 
-    mc_result ScheduleManagedQuery(const library::LibraryView& view, mc_context* context,
+    mc_result ScheduleManagedQuery(const library::Library& view, mc_context* context,
         std::shared_ptr<query::QueryBase> command, std::function<mc_result()> collect, RequestCompletion complete,
         void* data, mc_request_id* request, RequestEffect effect, std::shared_ptr<musik::core::library::LibraryScopeState> scope,
         const void* owner)

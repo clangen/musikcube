@@ -14,6 +14,23 @@ typedef struct mc_library mc_library;
 typedef struct mc_playback mc_playback;
 typedef uint64_t mc_request_id;
 
+/* selects where library audio plays. local includes music streamed to this device. */
+typedef uint32_t mc_playback_destination;
+enum {
+    MC_PLAYBACK_DESTINATION_LOCAL = 0,
+    MC_PLAYBACK_DESTINATION_REMOTE = 1
+};
+
+/* select playback on the dispatcher thread. in remote mode, supply a borrowed library
+from a connected remote session to control that server independently of the browsed
+library. with null, each remote selection uses the currently attached remote library
+if present, or the host-configured server otherwise.
+local mode requires null. a stale explicit library returns MC_ERROR_STALE_SNAPSHOT.
+existing and future playback handles follow successful selection. browsing a new
+library leaves the playback destination unchanged. */
+MC_API mc_result MC_CALL mc_context_configure_playback_destination(
+    mc_context* context, mc_playback_destination destination, const mc_library* server_library);
+
 typedef uint32_t mc_library_kind;
 enum {
     MC_LIBRARY_LOCAL = 0,
@@ -39,15 +56,15 @@ enum {
 };
 
 typedef struct mc_library_status {
-    /* Kind of the selected catalog, including while disconnected. */
+    /* Kind of the selected library, including while disconnected. */
     mc_library_kind kind;
-    /* Current connectivity of the selected catalog. */
+    /* Current connectivity of the selected library. */
     mc_library_connection_state state;
     /* Last remote connection error. */
     mc_library_connection_error error;
-    /* Whether the selected catalog is configured. */
+    /* Whether the selected library is configured. */
     bool configured;
-    /* Callback-scoped remote endpoint. Empty for a local catalog. */
+    /* Callback-scoped remote endpoint. Empty for a local library. */
     mc_string_view endpoint;
     /* Callback-scoped version reported by the remote server. */
     mc_string_view server_version;
@@ -67,7 +84,7 @@ enum {
 
 enum {
     MC_CONTEXT_ENABLE_LOGGING = 2,
-    /* start with the local catalog without writing the saved selection or
+    /* start with the local library without writing the saved selection or
     connecting the default remote. selecting remote/reconnecting opts in. */
     MC_CONTEXT_START_LOCAL = 4
 };
@@ -79,7 +96,6 @@ typedef uint32_t mc_services;
 enum {
     MC_SERVICE_NONE = 0,
     MC_SERVICE_LIBRARY = 1,
-    /* provider session/environment; catalog bindings require MC_SERVICE_LIBRARY. */
     MC_SERVICE_PLUGINS = 2,
     MC_SERVICE_INDEXER = 4,
     MC_SERVICE_PLAYBACK = 8,
@@ -114,8 +130,8 @@ typedef struct mc_context_options {
     void* log_user_data;
     /* requested MC_SERVICE_* bits, fixed for this context's lifetime. defaults
     to MC_SERVICE_ALL when options or this field are absent. explicitly use
-    MC_SERVICE_NONE for only request processing with caller-owned libraries or
-    remote sessions. a zero-filled full struct therefore requests no services. */
+    MC_SERVICE_NONE for caller-owned libraries and remote sessions, including
+    playback control of an attached server. a zero-filled full struct requests no local services. */
     mc_services services;
 } mc_context_options;
 
@@ -135,19 +151,19 @@ safe on any thread while context remains alive. out_services is required. */
 MC_API mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services);
 
 /* Select a caller-owned library for later submissions. A managed context also
-   switches its playback service on the dispatcher thread. It accepts a catalog
+   switches its playback service on the dispatcher thread. It accepts a library
    from the runtime or an explicitly connected remote session and rejects null.
-   Selecting a host-configured catalog again uses mc_context_select_library.
+   Selecting a host-configured library again uses mc_context_select_library.
    Other contexts accept null to clear the selection. Previously accepted
    requests and retained handles keep their original library. */
 MC_API mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* library);
 /* Return an owned library in an empty output slot. An empty selection returns MC_ERROR_NOT_FOUND. */
 MC_API mc_result MC_CALL mc_context_get_library(const mc_context* context, mc_library** out_library);
 
-/* Select a host-configured catalog on the dispatcher thread. Contexts without
-   host-configured catalogs return MC_ERROR_UNSUPPORTED. */
+/* Select a host-configured library on the dispatcher thread. Contexts without
+   host-configured libraries return MC_ERROR_UNSUPPORTED. */
 MC_API mc_result MC_CALL mc_context_select_library(mc_context* context, mc_library_kind kind);
-/* Reconnect the host-configured remote catalog using its current settings. */
+/* Reconnect the host-configured remote library using its current settings. */
 MC_API mc_result MC_CALL mc_context_reconnect_remote_library(mc_context* context);
 /* Read a snapshot inline. The status and its strings are valid through the call. */
 MC_API mc_result MC_CALL mc_context_read_library_status(
@@ -159,8 +175,9 @@ MC_API mc_result MC_CALL mc_context_read_library_status(
 MC_API mc_result MC_CALL mc_context_set_library_changed_callback(
     mc_context* context, mc_library_changed_fn callback, void* user_data);
 
-/* Open an owned handle on the playback engine's thread. Releasing a handle does
-   not stop playback. contexts without MC_SERVICE_PLAYBACK return MC_ERROR_UNSUPPORTED. */
+/* open an owned handle on the dispatcher thread after enabling local playback or
+   selecting a remote server. returns MC_ERROR_UNSUPPORTED when neither is available.
+   releasing a handle leaves the selected player running. */
 MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_playback** out_playback);
 
 /* When services are selected, create binds the dispatcher thread. Otherwise, the

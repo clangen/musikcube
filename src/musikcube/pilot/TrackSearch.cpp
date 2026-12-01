@@ -36,7 +36,7 @@ namespace {
 
     /* Copyable and movable. Limits are measured in viewports. */
     struct CacheOptions {
-        size_t capacity = TrackResultWindow::Options{}.capacity;
+        size_t capacity = TrackListWindow::Options{}.capacity;
         size_t prefetch = 1;
     };
 
@@ -190,7 +190,7 @@ namespace {
                     selected = 0;
                     ClearSelection();
                     forward = offset > previous;
-                    lastMove = window->CachedRow(offset) ? "cache hit" : "cache miss";
+                    lastMove = window->CachedTrack(offset) ? "cache hit" : "cache miss";
                 }
             }
         }
@@ -209,7 +209,7 @@ namespace {
 
             const auto current = generation;
             searchRequest = OpenTrackSearch(context, library, TrackSearch { { filter } },
-                [this, current](mc_result status, TrackResult tracks, std::string_view message) {
+                [this, current](mc_result status, TrackList tracks, std::string_view message) {
                     if (current != generation)
                         return;
                     searchRequest = 0;
@@ -217,14 +217,14 @@ namespace {
                         error = message.empty() ? "Search failed" : std::string(message);
                         return;
                     }
-                    window = std::make_unique<TrackResultWindow>(context, std::move(tracks),
+                    window = std::make_unique<TrackListWindow>(context, std::move(tracks),
                         std::vector<std::string>{ MC_TRACK_FIELD_TITLE },
                         [this](size_t page, size_t count, mc_result status) {
                             if (!count && page == offset && status != MC_OK &&
                                 status != MC_ERROR_CANCELLED && status != MC_ERROR_BUSY) {
                                 error = "Could not load tracks";
                             }
-                        }, TrackResultWindow::Options{ cache.capacity, cache.prefetch });
+                        }, TrackListWindow::Options{ cache.capacity, cache.prefetch });
                 });
         }
 
@@ -242,7 +242,7 @@ namespace {
         void InspectSelection() {
             ClearSelection();
             const auto row = offset + selected;
-            const auto identity = window->Result().Track(row);
+            const auto identity = window->Result().Ref(row);
             const auto id = identity.Id();
             const auto current = selectionGeneration;
 
@@ -267,7 +267,7 @@ namespace {
 
         void RequestWindow() {
             if (!window || offset >= TrackCount() || !error.empty()) return;
-            using Update = TrackResultWindow::ViewportUpdate;
+            using Update = TrackListWindow::ViewportUpdate;
             const auto update = window->SetViewport(offset, offset + std::min(viewport, TrackCount() - offset) - 1, viewport);
             const auto status = update == Update::Changed || update == Update::Unchanged
                 ? window->Load() : MC_ERROR_INVALID_ARGUMENT;
@@ -283,10 +283,10 @@ namespace {
                 mvaddstr(3, 0, "tracks (sorted by album)");
                 if (!error.empty()) {
                     mvaddnstr(4, 0, error.c_str(), COLS - 1);
-                } else if (window && window->CachedRow(offset)) {
+                } else if (window && window->CachedTrack(offset)) {
                     const auto count = std::min(viewport, TrackCount() - offset);
                     for (size_t row = 0; row < count && row + 5 < static_cast<size_t>(LINES); ++row) {
-                        const auto metadata = window->CachedRow(offset + row);
+                        const auto metadata = window->CachedTrack(offset + row);
                         const auto title = metadata ? metadata->Title() : std::string_view{};
                         mvprintw(static_cast<int>(row + 5), 0, "%c%c %.*s",
                             !editing && row == selected ? '>' : ' ',
@@ -301,7 +301,7 @@ namespace {
                 }
             }
             if (diagnostics && opened) {
-                if (PrefetchCount() && window->CachedRow(Ahead(1))) mvaddstr(13, 0, "adjacent page ready");
+                if (PrefetchCount() && window->CachedTrack(Ahead(1))) mvaddstr(13, 0, "adjacent page ready");
                 if (lastMove) mvaddstr(14, 0, lastMove);
             }
             if (!selectionStatus.empty()) mvaddnstr(15, 0, selectionStatus.c_str(), COLS - 1);
@@ -330,7 +330,7 @@ namespace {
         std::string selectionStatus;
         Context context;
         Library library;
-        std::unique_ptr<TrackResultWindow> window;
+        std::unique_ptr<TrackListWindow> window;
     };
 }
 

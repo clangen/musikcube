@@ -52,7 +52,7 @@ namespace musik {
             };
 
             using Renderer = std::function<std::string(
-                const musik::core::api::TrackView* /*metadata, null while loading*/,
+                const musik::core::api::Track* /*metadata, null while loading*/,
                 int64_t /*id*/,
                 size_t /*index*/,
                 size_t /*width*/,

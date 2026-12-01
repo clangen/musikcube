@@ -1,5 +1,5 @@
 #include <musikcore/musikcore.hpp>
-#include <plugins/server/ServerSettings.h>
+#include <musikcore/net/ServerSettings.h>
 #include <asio/io_context.hpp>
 #include <asio/ip/tcp.hpp>
 #include <asio/steady_timer.hpp>
@@ -410,7 +410,7 @@ namespace {
 
     /* the live queue can contain tracks whose metadata comes from this same
     server. its network worker must stay available to answer that nested read. */
-    bool checkSelfRemoteQueue(Context& context, Host& host, Playback& playback, const TrackResult& tracks) {
+    bool checkSelfRemoteQueue(Context& context, Host& host, Playback& playback, const TrackList& tracks) {
         const auto expectedId = tracks.Id(0);
         for (size_t i = 0; i < 1000; ++i) {
             if (playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
@@ -437,7 +437,7 @@ namespace {
         if (!library) {
             return false;
         }
-        SavePlaylist(context, *library, 0, "Scope session paging", { expectedId, expectedId, expectedId },
+        SavePlaylistByIds(context, *library, 0, "Scope session paging", { expectedId, expectedId, expectedId },
             [&](mc_result status, int64_t id, std::string_view) {
                 saved = status;
                 playlistId = id;
@@ -493,7 +493,10 @@ namespace {
                 };
                 unsigned opened = 0, scopeEvents = 0;
                 bool reconnecting = false;
-                websocketpp::connection_hdl scopedConnection;
+                websocketpp::connection_hdl scopedConnection, observer;
+                bool observerReady = false;
+                bool authenticatingObserver = false;
+                uint64_t revision = 0;
                 const auto connectPeer = [&] {
                     websocketpp::lib::error_code error;
                     auto next = client.get_connection("ws://127.0.0.1:" + std::to_string(port), error);
@@ -507,6 +510,12 @@ namespace {
                     ++opened;
                     if (opened != 2) {
                         scopedConnection = connection;
+                    }
+                    if (opened == 2) {
+                        /* leave this peer unauthenticated until the first peer observes a change. */
+                        observer = connection;
+                        send(scopedConnection, "toggle_mute", "observer-change", json::object());
+                        return;
                     }
                     const char* id = opened == 1 ? "auth" : opened == 2 ? "peer-auth" : "reconnect-auth";
                     send(connection, "authenticate", id, { { "password", fixturePassword } });
@@ -526,6 +535,17 @@ namespace {
                         const auto response = json::parse(message->get_payload());
                         const auto id = response.value("id", std::string());
                         lastReply = id;
+                        if (!observerReady && connection.lock() == observer.lock() && response.at("type") == "broadcast") {
+                            finish(false);
+                            return;
+                        }
+                        if (opened == 2 && connection.lock() == scopedConnection.lock() &&
+                            response.at("name") == "playback_overview_changed" && !authenticatingObserver)
+                        {
+                            authenticatingObserver = true;
+                            send(observer, "authenticate", "peer-auth", { { "password", fixturePassword } });
+                            return;
+                        }
                         if (response.value("name", std::string()) == "library_scope_changed") {
                             if (connection.lock() != scopedConnection.lock() ||
                                 response.value("type", std::string()) != "broadcast" || id.empty())
@@ -538,6 +558,77 @@ namespace {
                         }
                         if (id == "auth") {
                             if (!response.at("options").value("authenticated", false)) {
+                                finish(false);
+                                return;
+                            }
+                            if (response.at("options").at("environment").at("api_version") != 21) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "get_playback_overview", "first-overview", json::object());
+                        }
+                        else if (id == "first-overview") {
+                            const auto& sample = response.at("options");
+                            revision = sample.at("queue_revision");
+                            if (!revision || sample.at("queue_uses_server_library") != false) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_play_queue_track_ids", "last-ids",
+                                { { "queue_revision", revision }, { "offset", 1000 }, { "limit", 10 } });
+                        }
+                        else if (id == "last-ids") {
+                            if (response.at("options").value("success", true) || response.at("options").contains("data")) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_play_queue_tracks", "display-entries", {
+                                { "queue_revision", revision }, { "offset", 999 }, { "limit", 2 },
+                                { "fields", { "title", "album_id" } },
+                            });
+                        }
+                        else if (id == "display-entries") {
+                            const auto& page = response.at("options");
+                            if (page.at("offset") != 999 || page.at("total") != 1001 ||
+                                page.at("queue_revision") != revision || page.at("data").size() != 2 ||
+                                page.at("fields") != json::array({ "title", "album_id" }))
+                            {
+                                finish(false);
+                                return;
+                            }
+                            for (const auto& row : page.at("data")) {
+                                if (row.at("id") != 0 || row.at("values").at(0) != json::array({ "Morning Light" }) ||
+                                    row.at("values").at(1) != json::array())
+                                {
+                                    finish(false);
+                                    return;
+                                }
+                            }
+                            send(connection, "query_play_queue_tracks", "stale-display", {
+                                { "queue_revision", revision + 1 }, { "offset", 0 }, { "limit", 1 },
+                                { "fields", { "title" } },
+                            });
+                        }
+                        else if (id == "stale-display") {
+                            if (response.at("options").at("error_code") != MC_ERROR_STALE_SNAPSHOT) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "remove_queue_entry", "stale-remove",
+                                { { "queue_revision", revision + 1 }, { "index", 0 } });
+                        }
+                        else if (id == "stale-remove") {
+                            if (response.at("options").value("success", true)) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "get_playback_overview", "unchanged-rows", json::object());
+                        }
+                        else if (id == "unchanged-rows") {
+                            const auto& sample = response.at("options");
+                            if (sample.at("queue_revision") != revision ||
+                                sample.at("track_count") != 1001)
+                            {
                                 finish(false);
                                 return;
                             }
@@ -563,6 +654,18 @@ namespace {
                         else if (id == "queue-next") {
                             const auto& rows = response.at("options").at("data");
                             if (rows.size() != 1 || rows[0].value("id", (int64_t) 0) != expectedId) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_tracks", "library-projection", {
+                                { "offset", 0 }, { "limit", 1 }, { "fields", { "title" } },
+                            });
+                        }
+                        else if (id == "library-projection") {
+                            const auto& page = response.at("options");
+                            if (page.at("fields") != json::array({ "title" }) || page.at("count") != 1 ||
+                                page.at("data").at(0).at("values").size() != 1 || page.at("total") < 1)
+                            {
                                 finish(false);
                                 return;
                             }
@@ -700,6 +803,7 @@ namespace {
                             connectPeer();
                         }
                         else if (id == "peer-auth" || id == "reconnect-auth") {
+                            observerReady = true;
                             if (!response.at("options").value("authenticated", false)) {
                                 finish(false);
                                 return;
@@ -802,6 +906,45 @@ namespace {
             std::fputs("Self-remote queue, category, or invalid-query check failed\n", stderr);
             return false;
         }
+        /* the controller can display the server's third-library queue through the
+        same paged SDK read as a local queue, without acquiring actionable IDs. */
+        TrackList display;
+        if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+            !waitFor(context, host, [&] {
+                mc_play_queue* raw = nullptr;
+                if (mc_playback_get_queue(playback.Get(), &raw) != MC_OK) {
+                    return false;
+                }
+                PlayQueue queue(raw);
+                display = queue.Tracks();
+                return display.Size() == 1001;
+            }))
+        {
+            std::fputs("could not materialize the display-only queue\n", stderr);
+            return false;
+        }
+        mc_track_ref* ref = nullptr;
+        if (display.Id(999) != 0 || mc_track_list_get_ref(display.Get(), 999, &ref) != MC_ERROR_NOT_FOUND) {
+            mc_track_ref_destroy(&ref);
+            std::fputs("display-only result exposed a library identity\n", stderr);
+            return false;
+        }
+        auto observed = std::make_shared<std::optional<bool>>();
+        const auto request = ReadTracks(context, display, TrackRange {
+            .offset = 999,
+            .limit = 2,
+            .fields = { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ALBUM_ID },
+        }, [observed](mc_result status, TrackPage page, std::string_view) {
+            *observed = status == MC_OK && page.Total() == 1001 && page.Size() == 2 &&
+                page.Id(0) == 0 && page.Id(1) == 0 && page.Value(0, 0) == "Morning Light" &&
+                page.Value(1, 0) == "Morning Light" && page.ValueCount(0, 1) == 0;
+        });
+        if (!request || !waitFor(context, host, [&] { return observed->has_value(); }) || !observed->value() ||
+            context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK)
+        {
+            std::fputs("could not read duplicate display-only entries through the SDK\n", stderr);
+            return false;
+        }
         saved.reset();
         DeletePlaylist(context, *library, playlistId, [&](mc_result status, int64_t, std::string_view) {
             saved = status;
@@ -810,6 +953,7 @@ namespace {
     }
 
     bool checkRemoteAudio(Context& context, Host& host, Playback& playback, std::string_view format, bool rangeFallback) {
+        const auto localLibrary = context.GetLibrary();
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK ||
             !waitFor(context, host, [&] { return context.GetLibraryStatus().state == MC_LIBRARY_CONNECTED; }))
         {
@@ -817,10 +961,39 @@ namespace {
             return false;
         }
 
-        TrackResult remoteTrack;
+        /* the existing handle follows the selected destination. the loopback
+        server still controls its own engine even while its UI targets itself. */
+        if (format.empty()) {
+            auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
+            if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+                !waitFor(context, host, [&] {
+                    return mc_playback_get_snapshot(playback.Get(), &snapshot) == MC_OK;
+                }))
+            {
+                std::fputs("Remote controller never received the server overview\n", stderr);
+                return false;
+            }
+            const double original = snapshot.volume;
+            const double target = original > 0.5 ? 0.25 : 0.75;
+            if (playback.Control(MC_PLAYBACK_SET_VOLUME, target) != MC_OK ||
+                !waitFor(context, host, [&] {
+                    return mc_playback_get_snapshot(playback.Get(), &snapshot) == MC_OK &&
+                        std::abs(snapshot.volume - target) < 0.001;
+                }) ||
+                context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK ||
+                mc_playback_get_snapshot(playback.Get(), &snapshot) != MC_OK ||
+                std::abs(snapshot.volume - target) >= 0.001 ||
+                playback.Control(MC_PLAYBACK_SET_VOLUME, original) != MC_OK)
+            {
+                std::fputs("Remote volume command did not reach the host engine\n", stderr);
+                return false;
+            }
+        }
+
+        TrackList remoteTrack;
         std::optional<mc_result> opened;
         OpenTrackSearch(context, TrackSearch{ { "Morning Light" } },
-            [&](mc_result status, TrackResult result, std::string_view) {
+            [&](mc_result status, TrackList result, std::string_view) {
                 opened = status;
                 remoteTrack = std::move(result);
             });
@@ -858,10 +1031,10 @@ namespace {
             }
             /* switching between remote tracks must not block the server that
             supplies their metadata while playback notifications are pending. */
-            TrackResult nextTrack;
+            TrackList nextTrack;
             std::optional<mc_result> nextOpened;
             OpenTrackSearch(context, TrackSearch{ { "Evening Flight" } },
-                [&](mc_result status, TrackResult result, std::string_view) {
+                [&](mc_result status, TrackList result, std::string_view) {
                     nextOpened = status;
                     nextTrack = std::move(result);
                 });
@@ -873,6 +1046,16 @@ namespace {
                 }))
             {
                 std::fputs("Could not prime the outgoing remote track\n", stderr);
+                return false;
+            }
+            if (playback.ReplaceQueue(nextTrack) != MC_OK ||
+                context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+                !waitFor(context, host, [&] {
+                    const auto now = playback.CurrentTrackMetadata();
+                    return now && now->Title().find("Morning Light") != std::string_view::npos;
+                }) || context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK)
+            {
+                std::fputs("Remote now playing disappeared after replacing the queue\n", stderr);
                 return false;
             }
             if (playback.Play(nextTrack, 0) != MC_OK) return false;
@@ -905,15 +1088,29 @@ namespace {
             }
             std::optional<mc_result> saved;
             int64_t playlistId = 0;
-            SavePlaylist(context, *library, 0, "Server cutover fixture", { remoteTrack.Id(0) },
+            SavePlaylist(context, *library, 0, "Server cutover fixture", remoteTrack,
                 [&](mc_result status, int64_t id, std::string_view) { saved = status; playlistId = id; });
             if (!waitFor(context, host, [&] { return saved.has_value(); }) || saved != MC_OK || playlistId <= 0) {
                 std::fputs("Remote playlist creation failed\n", stderr);
                 return false;
             }
+            /* both libraries have this numeric ID. a late confirmation must never
+            overwrite or append matching numbers from the other library. */
+            const int64_t collidingId = nextTrack.Id(0);
+            const auto foreign = MakeTrackList(*localLibrary, &collidingId, 1);
+            mc_request_id rejected = 1;
+            const auto unexpected = [](mc_result, int64_t, const mc_error*, void*) { std::abort(); };
+            if (mc_library_save_playlist_from_tracks_async(context.Get(), library->Get(), playlistId, {}, foreign.Get(),
+                    unexpected, nullptr, &rejected) != MC_ERROR_NOT_FOUND || rejected != 0 ||
+                mc_library_append_tracks_to_playlist_async(context.Get(), library->Get(), playlistId, foreign.Get(),
+                    unexpected, nullptr, &rejected) != MC_ERROR_NOT_FOUND || rejected != 0)
+            {
+                std::fputs("accepted playlist tracks from another library\n", stderr);
+                return false;
+            }
             std::optional<bool> readOk;
             OpenPlaylist(context, *library, playlistId,
-                [&](mc_result status, TrackResult tracks, std::string_view) {
+                [&](mc_result status, TrackList tracks, std::string_view) {
                     readOk = status == MC_OK && tracks.Size() == 1 && tracks.Id(0) == remoteTrack.Id(0);
                 });
             if (!waitFor(context, host, [&] { return readOk.has_value(); }) || !*readOk) {
@@ -936,15 +1133,15 @@ namespace {
         static constexpr char sampleRate[] = "default_sample_rate";
         constexpr int32_t configuredRate = 44100;
 
-        const auto catalog = ListPlugins();
-        const auto null = std::ranges::find_if(catalog, [](const auto& plugin) {
+        const auto plugins = ListPlugins();
+        const auto null = std::ranges::find_if(plugins, [](const auto& plugin) {
             return plugin.name == nullPlugin;
         });
-        if (null == catalog.end() || !null->enabled ||
+        if (null == plugins.end() || !null->enabled ||
             SetPluginEnabled(null->filename, false) != MC_OK)
         {
-            std::fprintf(stderr, "C null plugin absent/disabled or toggle failed; catalog size=%zu\n", catalog.size());
-            for (const auto& plugin : catalog) {
+            std::fprintf(stderr, "C null plugin absent/disabled or toggle failed; plugins size=%zu\n", plugins.size());
+            for (const auto& plugin : plugins) {
                 std::fprintf(stderr, "plugin: %s (%s) enabled=%d\n", plugin.name.c_str(), plugin.id.c_str(), plugin.enabled);
             }
             return false;
@@ -991,7 +1188,7 @@ namespace {
         const mc_context_options& options, Host& host, std::optional<Library>& retained, bool equalizer,
         bool remoteAudio, std::string_view format, bool rangeFallback, LogProbe& log)
     {
-        TrackResult tracks;
+        TrackList tracks;
         mc_result complete = MC_ERROR_BUSY;
         bool wrongThread = false;
         const auto owner = std::this_thread::get_id();
@@ -1040,7 +1237,7 @@ namespace {
 
         retained = context.GetLibrary();
         if (!retained || ReadOutputConfiguration().selectedDriver != "Null Output") {
-            std::fputs("Managed startup did not load the catalog and headless output\n", stderr);
+            std::fputs("Managed startup did not load the library and headless output\n", stderr);
             return false;
         }
         if (equalizer && !checkEqualizer(context, host)) {
@@ -1049,7 +1246,7 @@ namespace {
         }
 
         OpenTrackSearch(context, TrackSearch{ { "Morning Light" } },
-            [&](mc_result status, TrackResult result, std::string_view) {
+            [&](mc_result status, TrackList result, std::string_view) {
                 wrongThread = std::this_thread::get_id() != owner;
                 complete = status;
                 tracks = std::move(result);
@@ -1113,16 +1310,22 @@ namespace {
                 observed ? observed->position : 0.0, observed ? observed->duration : 0.0);
             return false;
         };
+        const auto reloadPausedOutput = [&] {
+            return ReloadOutput() == MC_OK && waitFor(context, host, [&] {
+                const auto snapshot = playback.Snapshot();
+                return snapshot && snapshot->state == MC_PLAYBACK_PREPARED;
+            });
+        };
         if (!checkControl("pause playing track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
             !checkControl("pause already paused track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, false) ||
             !checkControl("resume paused track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, true) ||
             !checkControl("resume already playing track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, false) ||
             !checkControl("pause before reload", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
-            !checkControl("reload paused output", MC_PLAYBACK_RELOAD_OUTPUT, MC_PLAYBACK_PREPARED, true) ||
+            !reloadPausedOutput() ||
             !checkControl("pause prepared track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PREPARED, false) ||
             !checkControl("resume prepared track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, true) ||
             !checkControl("pause after prepared resume", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
-            !checkControl("reload output after prepared resume", MC_PLAYBACK_RELOAD_OUTPUT, MC_PLAYBACK_PREPARED, true))
+            !reloadPausedOutput())
         {
             return false;
         }
@@ -1351,9 +1554,9 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    /* a retained catalog pins its closed backend safely across a restart with
+    /* a retained library pins its closed backend safely across a restart with
     fewer services. saved scan roots must still report configured without an
-    indexer, and catalog reads must work without a new provider session. */
+    indexer, and library reads must work without a new provider session. */
     options.services = MC_SERVICE_LIBRARY;
     Context reopened(options);
     oldLibrary.reset();
@@ -1364,7 +1567,7 @@ int main(int argc, char** argv) {
     }
     std::optional<mc_result> readStatus;
     OpenTrackSearch(reopened, TrackSearch{ { "Morning Light" } },
-        [&](mc_result status, TrackResult tracks, std::string_view) {
+        [&](mc_result status, TrackList tracks, std::string_view) {
             readStatus = status == MC_OK && tracks.Size() ? MC_OK : MC_ERROR_INTERNAL;
         });
     const bool read = waitFor(reopened, host, [&] { return readStatus.has_value(); });

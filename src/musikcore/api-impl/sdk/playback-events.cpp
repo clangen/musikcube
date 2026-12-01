@@ -1,7 +1,7 @@
 #include "playback-events.h"
 #include "playback-handles.h"
 #include "../common/error.h"
-#include <musikcore/audio/PlaybackService.h>
+#include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/message.hpp>
 
 #include <atomic>
@@ -89,16 +89,42 @@ void PlaybackEvents::Close() {
     }
 }
 
-void PlaybackEvents::Add(const std::shared_ptr<LiveObserver>& observer) {
+std::shared_ptr<LiveObserver> PlaybackEvents::Subscribe(mc_playback_changed_fn callback, void* data) {
+    auto observer = std::make_shared<LiveObserver>();
+    observer->Set(callback, data);
     std::lock_guard lock(this->mutex);
     std::erase_if(this->observers, [](const auto& slot) {
         return slot.expired();
     });
     this->observers.push_back(observer);
+    return observer;
 }
 
 void PlaybackEvents::Post(std::function<void()> deliver) {
     this->queue.Post(std::make_shared<PlaybackNotification>(this, std::move(deliver)));
+}
+
+static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObserver>& weak, mc_playback_event event) {
+    const auto observer = weak.lock();
+    if (!observer) {
+        return;
+    }
+
+    std::lock_guard lock(observer->mutex);
+    if (!observer->callback ||
+        (!observer->filter.empty() && std::ranges::find(observer->filter, event) == observer->filter.end()) ||
+        std::ranges::find(observer->pending, event) != observer->pending.end())
+    {
+        return;
+    }
+    if (observer->pending.empty()) {
+        events.Post([weak, generation = observer->generation] {
+            if (const auto current = weak.lock()) {
+                current->Deliver(generation);
+            }
+        });
+    }
+    observer->pending.push_back(event);
 }
 
 void PlaybackEvents::Notify(mc_playback_event event) {
@@ -112,26 +138,7 @@ void PlaybackEvents::Notify(mc_playback_event event) {
         subscribers = this->observers;
     }
     for (const auto& weak : subscribers) {
-        const auto observer = weak.lock();
-        if (!observer) {
-            continue;
-        }
-
-        std::lock_guard lock(observer->mutex);
-        if (!observer->callback ||
-            (!observer->filter.empty() && std::ranges::find(observer->filter, event) == observer->filter.end()) ||
-            std::ranges::find(observer->pending, event) != observer->pending.end())
-        {
-            continue;
-        }
-        if (observer->pending.empty()) {
-            Post([weak, generation = observer->generation] {
-                if (const auto current = weak.lock()) {
-                    current->Deliver(generation);
-                }
-            });
-        }
-        observer->pending.push_back(event);
+        notifyObserver(*this, weak, event);
     }
 }
 
@@ -139,7 +146,7 @@ void PlaybackEvents::ProcessMessage(IMessage& message) {
     static_cast<PlaybackNotification&>(message).deliver();
 }
 
-mc_result mc_playback::Open(PlaybackService& service, mc_playback** out) {
+mc_result mc_playback::Open(LocalPlaybackService& service, mc_playback** out) {
     if (!out || *out) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -151,13 +158,25 @@ mc_result mc_playback::Open(PlaybackService& service, mc_playback** out) {
         return MC_ERROR_WRONG_THREAD;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        *out = new mc_playback(service, events);
+        *out = new mc_playback(&service, events);
         return MC_OK;
     });
 }
 
-mc_playback::mc_playback(PlaybackService& service, std::weak_ptr<PlaybackEvents> events)
-: service(service)
+mc_result mc_playback::Open(const std::shared_ptr<PlaybackDestination>& destination,
+    mc_playback** out)
+{
+    if (!destination->Service()) {
+        return MC_ERROR_UNSUPPORTED;
+    }
+    *out = new mc_playback(nullptr, destination->Events(), destination);
+    return MC_OK;
+}
+
+mc_playback::mc_playback(LocalPlaybackService* service, std::weak_ptr<PlaybackEvents> events,
+    std::weak_ptr<PlaybackDestination> destination)
+: localService(service)
+, destination(std::move(destination))
 , owner(std::this_thread::get_id())
 , events(std::move(events)) {
 }
@@ -175,12 +194,15 @@ mc_result mc_playback::SetQueueChangedCallback(mc_play_queue_changed_fn callback
     }
 
     if (callback && !this->queueObserver) {
-        this->queueEdited = this->service.QueueEdited.Subscribe([this] {
-            this->OnQueueChanged();
-        });
-        this->trackChanged = this->service.TrackChanged.Subscribe([this](size_t, std::optional<api::TrackView>) {
-            this->OnQueueChanged();
-        });
+        if (const auto route = this->destination.lock()) {
+            this->queueEdited = route->QueueChanged().Subscribe([this] { this->OnQueueChanged(); });
+        }
+        else {
+            this->queueEdited = this->localService->QueueEdited.Subscribe([this] { this->OnQueueChanged(); });
+            this->trackChanged = this->localService->TrackChanged.Subscribe([this](size_t, std::optional<api::Track>) {
+                this->OnQueueChanged();
+            });
+        }
     }
     else if (!callback) {
         this->queueEdited.Reset();
@@ -202,14 +224,15 @@ mc_result mc_playback::SetChangedCallback(
     {
         std::lock_guard lock(this->liveRegistrationMutex);
         if (callback && !this->liveObserver) {
-            auto slot = std::make_shared<LiveObserver>();
-            events->Add(slot);
-            this->liveObserver = std::move(slot);
+            this->liveObserver = events->Subscribe(nullptr, nullptr);
         }
         observer = this->liveObserver;
     }
     if (observer) {
         observer->Set(callback, data, std::move(filter));
+        if (callback && !this->destination.expired()) {
+            notifyObserver(*events, observer, MC_PLAYBACK_CHANGED_TARGET);
+        }
     }
     return MC_OK;
 }

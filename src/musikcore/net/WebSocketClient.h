@@ -35,12 +35,17 @@
 #pragma once
 
 #include <musikcore/config.h>
+#include <musikcore/abi.h>
+#include <functional>
 #include <musikcore/net/RawWebSocketClient.h>
 #include <musikcore/library/IQuery.h>
 #include <musikcore/message.hpp>
 #include <thread>
+#include <nlohmann/json.hpp>
+#include <vector>
 #include <unordered_map>
 #include <atomic>
+#include <optional>
 #include <memory>
 
 namespace musik { namespace core { namespace net {
@@ -49,6 +54,7 @@ namespace musik { namespace core { namespace net {
     public:
         using ClientMessage = websocketpp::config::asio_client::message_type::ptr;
         using Connection = websocketpp::connection_hdl;
+
         using Query = std::shared_ptr<musik::core::db::ISerializableQuery>;
 
         enum class State : int {
@@ -80,6 +86,8 @@ namespace musik { namespace core { namespace net {
             using Client = WebSocketClient;
             using State = Client::State;
             using QueryError = Client::QueryError;
+            /* receives each validated message envelope once, before message-specific handling. */
+            virtual void OnClientMessage(const nlohmann::json& message) {}
             virtual void OnClientInvalidPassword(Client* client) = 0;
             virtual void OnClientStateChanged(Client* client, State newState, State oldState) = 0;
             virtual void OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) = 0;
@@ -105,6 +113,19 @@ namespace musik { namespace core { namespace net {
         std::string LastServerVersion() const;
         std::string Uri() const;
 
+        struct ConnectionInfo {
+            State state;
+            uint64_t attempt;
+            int64_t apiVersion;
+        };
+
+        ConnectionInfo GetConnectionInfo() const;
+
+        /* queue a request on this connection attempt. buildOptions runs on the socket thread
+        after the transport reserves room for the estimated frame size. */
+        mc_result SendRequest(std::string name, std::string id, uint64_t generation, size_t bytes,
+            std::function<nlohmann::json()> buildOptions);
+
         uint64_t ConnectionGeneration() const;
         std::string EnqueueQuery(Query query, uint64_t generation = 0);
         void DiscardQuery(const std::string& messageId);
@@ -116,15 +137,21 @@ namespace musik { namespace core { namespace net {
 
     private:
         void SetState(State state, ConnectionError error = ConnectionError::None);
-        void SendPendingQueries();
         void SetDisconnected(ConnectionError errorCode);
         void CreateSocket();
+        void SendPendingQueries();
+
+        std::unordered_map<std::string, Query> messageIdToQuery;
+        const std::string deviceId;
+        std::string authId;
+        int64_t apiVersion = 0;
 
         struct SocketContext {
             explicit SocketContext(uint64_t id)
             : id(id) {}
 
             const uint64_t id;
+            size_t pendingBytes = 0;
             asio::io_context io;
             RawWebSocketClient client { io };
         };
@@ -137,7 +164,6 @@ namespace musik { namespace core { namespace net {
         int latencyTimeoutMs = DefaultLatencyTimeoutMs;
         bool ignoreVersionMismatch = false;
         std::string uri, password;
-        std::unordered_map<std::string, Query> messageIdToQuery;
         std::atomic<bool> quit { false };
         ConnectionError connectionError { ConnectionError::None };
         std::string serverVersion;

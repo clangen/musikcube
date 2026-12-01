@@ -140,7 +140,7 @@ namespace {
         while (Clock::now() < deadline) {
             const auto state = transport.GetPlaybackState();
             if (state == musik::core::audio::PlaybackState::Playing && !prepared) {
-                /* PlaybackService prepares its automatic successor when playback starts. */
+                /* LocalPlaybackService prepares its automatic successor when playback starts. */
                 transport.PrepareNextTrack(second.string(), ITransport::Gain {});
                 prepared = true;
             }
@@ -598,7 +598,7 @@ namespace {
         else {
             transport = std::make_shared<GaplessTransport>();
         }
-        PlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
+        LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
         auto playback = OpenFixturePlayback(service);
         std::promise<void> started;
         auto connection = transport->PlaybackEvent.Subscribe([&](auto state) {
@@ -869,7 +869,7 @@ namespace {
         return true;
     }
 
-    /* URI players bypass the catalog playback service. an unsuccessful
+    /* URI players bypass the library playback service. an unsuccessful
     device command must reach this caller with its previous state intact. */
     bool checkUriControls(const std::filesystem::path& file, SetControlFailure setFailure,
         WaitCaptureFrames waitFrames)
@@ -1002,9 +1002,9 @@ namespace {
     {
         constexpr unsigned overlapDeadlineMs = 18000;
         auto transport = std::make_shared<CrossfadeTransport>();
-        std::unique_ptr<PlaybackService> service;
+        std::unique_ptr<LocalPlaybackService> service;
         if (throughService) {
-            service = std::make_unique<PlaybackService>(runtime.Queue(),
+            service = std::make_unique<LocalPlaybackService>(runtime.Queue(),
                 musik::core::library::DefaultLocalService(), transport);
         }
         transport->Start(first.string(), {}, ITransport::StartMode::Immediate);
@@ -1064,7 +1064,7 @@ namespace {
         WaitCapture wait, void (*gateQueue)(), CoreRuntime& runtime)
     {
         auto transport = std::make_shared<CrossfadeTransport>();
-        PlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
+        LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
         transport->Start(first.string(), {}, ITransport::StartMode::Immediate);
         if (!wait(CaptureEvent::Resumed, 3000)) {
             std::fputs("First crossfade output did not start\n", stderr);

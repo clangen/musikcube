@@ -51,7 +51,7 @@
 #include <app/util/AsyncCallbackScope.h>
 #include <app/util/LatestRequest.h>
 #include <app/util/TrackSource.h>
-#include <musikcore/track-result-window.hpp>
+#include <musikcore/track-list-window.hpp>
 #include <musikcore/playback.hpp>
 #include <map>
 #include <set>
@@ -89,12 +89,12 @@ namespace musik {
 
                 /* regular methods */
                 std::vector<int64_t> TrackIds() const;
-                bool HasTrackResult() const noexcept { return bool(this->resultWindow); }
-                using AddTrackToPlaylist = std::function<void(int64_t)>;
-                using AddCategoryToPlaylist = std::function<void(const std::string&, const std::string&, int64_t)>;
-                void SetAddToPlaylistCallbacks(AddTrackToPlaylist track, AddCategoryToPlaylist category) {
-                    this->addTrackToPlaylist = std::move(track);
-                    this->addCategoryToPlaylist = std::move(category);
+                const musik::core::api::TrackList* Tracks() const noexcept {
+                    return this->resultWindow ? &this->resultWindow->Result() : nullptr;
+                }
+                using AddToPlaylist = std::function<void(musik::core::api::TrackList)>;
+                void SetAddToPlaylistCallback(AddToPlaylist callback) {
+                    this->addToPlaylist = std::move(callback);
                 }
                 void SetQueueActivationCallback(std::function<void(size_t)> callback) {
                     this->activateQueueRow = std::move(callback);
@@ -111,8 +111,8 @@ namespace musik {
                 void Reset();
                 void Show(TrackSource source);
                 void Refresh(TrackSource source);
-                void SetTrackResult(musik::core::api::TrackResult result);
-                void SetSearchResult(musik::core::api::TrackResult result, std::string filter);
+                void SetTrackList(musik::core::api::TrackList result);
+                void SetSearchResult(musik::core::api::TrackList result, std::string filter);
                 void SetEditedTrackIds(const std::vector<int64_t>& ids);
                 void CancelTrackRequests();
                 bool PlayRow(size_t row);
@@ -169,7 +169,7 @@ namespace musik {
                         musik::core::api::TrackSearchCompletion completion) const;
                 };
 
-                void InstallTrackResult(musik::core::api::TrackResult result, QueryKey key);
+                void InstallTrackList(musik::core::api::TrackList result, QueryKey key);
                 void ApplyQueryResult(Headers headers, Durations durations, QueryKey key, bool hadTracks);
                 size_t RowIndex(size_t adapterIndex);
                 void LoadTrackPage();
@@ -178,8 +178,8 @@ namespace musik {
                 void HandlePageStatus(mc_result status);
                 void CancelTrackRequest();
                 musik::core::api::Context& musikcore;
-                std::unique_ptr<musik::core::api::TrackResultWindow> resultWindow;
-                LatestRequest<TrackQuery, musik::core::api::TrackResult> trackQuery;
+                std::unique_ptr<musik::core::api::TrackListWindow> resultWindow;
+                LatestRequest<TrackQuery, musik::core::api::TrackList> trackQuery;
                 AsyncCallbackScope resultActionWork;
                 AsyncCallbackScope albumActionWork;
                 AsyncCallbackScope ratingDialogWork;
@@ -187,8 +187,7 @@ namespace musik {
                 int skeletonViewportHeight = 0;
                 bool remoteRows = false;
                 std::chrono::steady_clock::time_point skeletonAfter {};
-                AddTrackToPlaylist addTrackToPlaylist;
-                AddCategoryToPlaylist addCategoryToPlaylist;
+                AddToPlaylist addToPlaylist;
                 std::function<void(size_t)> activateQueueRow;
                 /* class to help with header offset calculation. this thing is really gross and
                 should probably be refactored at some point. */

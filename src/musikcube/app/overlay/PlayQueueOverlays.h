@@ -40,8 +40,7 @@
 namespace musik { namespace cube {
     class PlayQueueOverlays {
         public:
-            using AddTrackToPlaylistCallback = std::function<void(int64_t)>;
-            using AddCategoryToPlaylistCallback = std::function<void(const std::string&, const std::string&, int64_t)>;
+            using AddToPlaylistCallback = TrackListView::AddToPlaylist;
             using PlaylistPickedCallback = std::function<void(const musik::core::api::PlaylistEntry&)>;
 
             static void ShowAddTrackOverlay(
@@ -50,7 +49,7 @@ namespace musik { namespace cube {
                 AsyncCallbackScope::Token token,
                 musik::core::api::TrackRef track,
                 bool allowPlayNow,
-                AddTrackToPlaylistCallback addToPlaylist = {});
+                AddToPlaylistCallback addToPlaylist = {});
 
             static void ShowAddCategoryOverlay(
                 musik::core::api::Context& musikcore,
@@ -58,34 +57,34 @@ namespace musik { namespace cube {
                 const std::string& fieldColumn,
                 const std::string& fieldValue,
                 int64_t fieldId,
-                AddCategoryToPlaylistCallback addToPlaylist = {});
+                AddToPlaylistCallback addToPlaylist = {});
 
             static void ShowAlbumDividerOverlay(
                 musik::core::runtime::IMessageQueue& messageQueue,
                 musik::core::api::Context& musikcore,
                 AsyncCallbackScope::Token token,
                 musik::core::api::TrackRef firstTrack,
-                AddCategoryToPlaylistCallback addToPlaylist = {});
+                AddToPlaylistCallback addToPlaylist = {});
 
-            static void ShowPlaylistPicker(musik::core::api::Context& musikcore,
+            static void ShowPlaylistPicker(musik::core::api::Context& musikcore, const musik::core::api::Library& library,
                 const std::string& title, bool allowCreate,
                 AsyncCallbackScope::Token token, PlaylistPickedCallback picked, int64_t preferredId = 0);
             static void ShowSavePlaylistOverlay(musik::core::api::Context& musikcore,
+                std::shared_ptr<const musik::core::api::Library> library,
                 AsyncCallbackScope::Token token, const musik::core::api::PlaylistEntry& playlist,
-                std::vector<int64_t> tracks, std::function<void(int64_t)> saved = {});
+                musik::core::api::TrackList tracks, std::function<void(int64_t)> saved = {});
             static void ShowRenamePlaylistOverlay(musik::core::api::Context& musikcore,
+                std::shared_ptr<const musik::core::api::Library> library,
                 AsyncCallbackScope::Token token, const musik::core::api::PlaylistEntry& playlist,
                 std::function<void(int64_t)> renamed = {});
             static void ShowDeletePlaylistOverlay(musik::core::api::Context& musikcore,
+                std::shared_ptr<const musik::core::api::Library> library,
                 AsyncCallbackScope::Token token, const musik::core::api::PlaylistEntry& playlist,
                 std::function<void(int64_t)> deleted = {});
 
             static void ShowAddToPlaylistPicker(musik::core::api::Context& musikcore,
                 AsyncCallbackScope::Token token,
-                std::vector<int64_t> ids);
-            static void ShowAddCategoryToPlaylistPicker(musik::core::api::Context& musikcore,
-                AsyncCallbackScope::Token token,
-                const std::string& field, const std::string& value, int64_t id);
+                musik::core::api::TrackList tracks);
 
         private:
             PlayQueueOverlays() noexcept;

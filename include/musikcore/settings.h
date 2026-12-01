@@ -22,6 +22,7 @@ enum {
 #define MC_SETTING_KEY_INDEXER_THREAD_COUNT "IndexerThreadCount"
 #define MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL "IndexerTransactionInterval"
 #define MC_SETTING_KEY_PLAYBACK_TRACK_QUERY_TIMEOUT_MS "PlaybackTrackQueryTimeoutMs"
+#define MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL "RemoteLibraryConnectLocal"
 #define MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME "RemoteLibraryHostname"
 #define MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_PORT "RemoteLibraryHttpPort"
 #define MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_TLS "RemoteLibraryHttpTls"

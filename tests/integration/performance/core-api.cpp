@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
             shutdown.Finish();
         }
         /* Measure real query work separately from idle lifecycle overhead. */
-        api::TrackResult result;
+        api::TrackList result;
         api::TrackPage page;
         mc_result completed = MC_ERROR_INTERNAL;
         api::Context context(options);
@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
             ProfilePhase searchProfile(i + 1 == samples ? "search_10000_ids" : nullptr);
             auto start = Clock::now();
             api::OpenTrackSearch(context, library, { {}, MC_TRACK_SEARCH_TITLE },
-                [&](mc_result status, api::TrackResult value, std::string_view) {
+                [&](mc_result status, api::TrackList value, std::string_view) {
                     completed = status;
                     result = std::move(value);
                 });
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         struct RawCompletion { mc_result result; mc_track_page* page; } raw{MC_ERROR_INTERNAL, nullptr};
         ProfilePhase rawSubmit("submit_page_c", true);
         mc_request_id request = 0;
-        const auto submitted = mc_track_result_read_async(context.Get(), result.Get(), &rawRange,
+        const auto submitted = mc_track_list_read_async(context.Get(), result.Get(), &rawRange,
             [](mc_result status, mc_track_page* value, const mc_error*, void* data) {
                 auto& output = *static_cast<RawCompletion*>(data); output.result = status; output.page = value;
             }, &raw, &request);
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < samples; ++i) {
             ProfilePhase profile(i + 1 == samples ? "make_result_10000_ids" : nullptr);
             const auto start = Clock::now();
-            const auto copy = api::MakeTrackResult(library, repeated.data(), repeated.size());
+            const auto copy = api::MakeTrackList(library, repeated.data(), repeated.size());
             if (copy.Size() != rows || copy.Id(rows - 1) != repeated.front()) return 1;
             results.push_back(elapsed(start));
             profile.Finish();
@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
         /* Walk the entire catalog with a three-page cache. Measuring after
            warmup distinguishes bounded reuse from growth on each new viewport. */
         {
-            api::TrackResultWindow window(context, std::move(result), {MC_TRACK_FIELD_TITLE},
+            api::TrackListWindow window(context, std::move(result), {MC_TRACK_FIELD_TITLE},
                 [&](size_t, size_t, mc_result status) { completed = status; });
             const AllocationSnapshot emptyCache;
             size_t maximumBytes = emptyCache.bytes;
@@ -217,7 +217,7 @@ int main(int argc, char** argv) {
                 window.SetViewport(first, first + 99, 100);
                 if (window.Load() != MC_OK) return 1;
                 while (window.Pending()) drain();
-                const auto visible = window.CachedRow(first);
+                const auto visible = window.CachedTrack(first);
                 if (!visible || visible->Title().size() != 128) return 1;
                 const AllocationSnapshot cache;
                 maximumBytes = std::max(maximumBytes, cache.bytes);

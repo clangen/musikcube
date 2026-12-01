@@ -211,15 +211,11 @@ void LibraryLayout::InitializeWindows(musik::core::api::Context& musikcore) {
     auto searchRows = std::make_shared<TrackListView>(musikcore);
     this->trackSearchLayout = std::make_shared<TrackSearchLayout>(
         std::move(searchRows), musikcore);
-    const auto token = this->playlistWork.CurrentToken();
-    const auto addTrack = [&musikcore, token](int64_t id) {
-        PlayQueueOverlays::ShowAddToPlaylistPicker(musikcore, token, { id });
+    const auto addTracks = [this, &musikcore](api::TrackList tracks) {
+        PlayQueueOverlays::ShowAddToPlaylistPicker(musikcore, this->playlistWork.CurrentToken(), std::move(tracks));
     };
-    const auto addCategory = [&musikcore, token](const std::string& field, const std::string& value, int64_t id) {
-        PlayQueueOverlays::ShowAddCategoryToPlaylistPicker(musikcore, token, field, value, id);
-    };
-    this->browseLayout->SetAddToPlaylistCallbacks(addTrack, addCategory);
-    this->trackSearchLayout->SetAddToPlaylistCallbacks(addTrack, addCategory);
+    this->browseLayout->SetAddToPlaylistCallback(addTracks);
+    this->trackSearchLayout->SetAddToPlaylistCallback(addTracks);
 
     this->transportView = std::make_shared<TransportWindow>(musikcore);
 

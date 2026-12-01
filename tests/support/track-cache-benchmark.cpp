@@ -37,14 +37,13 @@ void operator delete[](void* memory) noexcept {
 
 int main() {
     using namespace musik::core;
-    const auto library = std::make_shared<library::LibraryView>("unused", LibraryService::Type::Local);
-    auto data = std::make_shared<TrackResultData>();
-    data->library = library;
+    const auto library = std::make_shared<library::Library>("unused", LibraryService::Type::Local);
+    std::vector<int64_t> trackIds;
     library::query::ProjectedTrackPage page;
     page.names = { MC_TRACK_FIELD_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_ALBUM,
         MC_TRACK_FIELD_DURATION, MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_RATING };
     for (int64_t id = 1; id <= 1024; ++id) {
-        data->ids.push_back(id);
+        trackIds.push_back(id);
         page.rows.push_back({
             .id = id,
             .fields = { { std::to_string(id) }, { "A moderately long track title" }, { "Example artist" },
@@ -52,11 +51,12 @@ int main() {
             .replayGain = {},
         });
     }
+    const auto data = std::make_shared<TrackListData>(std::move(trackIds), library);
     library->MetadataCache().Store(page);
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_NONE;
     api::Context context(options);
-    api::TrackResultWindow window(context, api::TrackResult(new mc_track_result { data }), page.names, {});
+    api::TrackListWindow window(context, api::TrackList(new mc_track_list { data }), page.names, {});
 
     /* leave the window unloaded to model redraws throughout a delayed metadata reply. */
     constexpr size_t frames = 1000;
@@ -68,7 +68,7 @@ int main() {
         measuring = true;
         const auto start = std::chrono::steady_clock::now();
         for (size_t row = 0; row < rows; ++row) {
-            const auto track = window.CachedRow(row);
+            const auto track = window.CachedTrack(row);
             if (!track) {
                 return 1;
             }
