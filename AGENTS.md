@@ -23,6 +23,7 @@
 
 ## Formatting
 
+- Use “library” for the music library in identifiers, comments, UI text, and documentation.
 - Always brace control-flow bodies, including single-statement branches and loops.
 - Attach opening braces to single-line function, method, and constructor signatures; put them on a new line for multiline signatures. Keep constructor initializer lists between the signature and brace. Use a new-line brace for multiline class inheritance lists and control-flow conditions; otherwise attach it.
 - Space braced initializers as `MatchType matchType { MatchType::Substring };` and C-style casts as `(int64_t) 0`.
