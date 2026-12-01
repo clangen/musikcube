@@ -11,6 +11,7 @@ const {
 } = require('node:fs');
 const { delimiter, dirname, extname, join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
+const retryDownload = require('./retry-download');
 const sanitizePresets = require('./vendor-packages/unix/sanitize-projectm-presets');
 
 const script = __dirname;
@@ -116,9 +117,9 @@ function verifyArchive(file, expected) {
 }
 
 function download(url, path) {
-  run(join(process.env.SystemRoot, 'System32', 'curl.exe'), [
+  retryDownload(() => run(join(process.env.SystemRoot, 'System32', 'curl.exe'), [
     '--fail', '--location', '--output', path, url,
-  ]);
+  ]));
 }
 
 function missingMsysTools(root) {

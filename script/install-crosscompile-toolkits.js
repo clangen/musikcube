@@ -3,6 +3,7 @@ const { execFileSync } = require('child_process');
 const { createHash } = require('crypto');
 const { chmodSync, createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require('fs');
 const { join, resolve } = require('path');
+const retryDownload = require('./retry-download');
 
 const release = '1.1.0';
 const gcc = '14';
@@ -43,7 +44,9 @@ async function stage(root, target) {
     try {
       if (!existsSync(archive)) {
         const file = join(pending, filename);
-        execFileSync('wget', ['-q', '-O', file, `${archiveBase}/${release}/${filename}`], { env, stdio: 'inherit' });
+        retryDownload(() => execFileSync('wget', [
+          '--tries=1', '-q', '-O', file, `${archiveBase}/${release}/${filename}`,
+        ], { env, stdio: 'inherit' }));
         await verify(file, checksum);
         renameSync(file, archive);
       } else {

@@ -20,6 +20,7 @@ const {
 } = require('fs');
 const { basename, dirname, isAbsolute, join, relative, resolve } = require('path');
 const { checkUnixVendor } = require('./doctor');
+const retryDownload = require('./retry-download');
 const {
   ask, buildConfiguration, compilerNames, glibcVersion, resolveZigSysroot,
   stageRpiCompiler, stageZigCompiler, takeOption,
@@ -264,7 +265,7 @@ function download(url, file) {
   const temp = mkdtempSync(join(cache, 'download-'));
   const pending = join(temp, file);
   try {
-    run('wget', ['-O', pending, url]);
+    retryDownload(() => run('wget', ['--tries=1', '-O', pending, url]));
     renameSync(pending, archive);
   } finally {
     rmSync(temp, { recursive: true, force: true });

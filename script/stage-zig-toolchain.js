@@ -3,6 +3,7 @@ const { spawnSync } = require('child_process');
 const { createHash } = require('crypto');
 const { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('fs');
 const { join, resolve } = require('path');
+const retryDownload = require('./retry-download');
 
 const version = '0.17.1';
 /* Match Debian Buster's glibc ABI without using Buster as the build host. */
@@ -58,7 +59,9 @@ async function stage(root) {
     try {
       if (!existsSync(archive)) {
         const downloaded = join(pending, release + '.tar.xz');
-        run('wget', ['-O', downloaded, `https://ziglang.org/download/${version}/${release}.tar.xz`], env);
+        retryDownload(() => run('wget', [
+          '--tries=1', '-O', downloaded, `https://ziglang.org/download/${version}/${release}.tar.xz`,
+        ], env));
         await verifyArchive(downloaded);
         renameSync(downloaded, archive);
       } else {
