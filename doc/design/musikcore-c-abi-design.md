@@ -1009,7 +1009,9 @@ plugin on the wrong thread or during an active provider call is a fatal ownershi
 violation before cleanup or unload. Typed factory invocation detects owner-thread reentry and
 propagates host callback exceptions; it does not schedule, serialize, count
 workers, or extend calls beyond the engine session. Actual plugin entry/initialization
-exceptions become contextual plugin errors. Throwing shutdown is fatal before
+exceptions return `MC_ERROR_PLUGIN` with a host-owned message identifying the
+operation. Plugins can return their own diagnostic through `mc_error` on a normal
+error return. Throwing shutdown is fatal before
 unload because worker quiescence can no longer be established.
 
 `PluginCallState` belongs to one owner, rather than the whole thread. Nested
