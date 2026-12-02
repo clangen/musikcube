@@ -27,7 +27,8 @@ import io.casey.musikcube.remote.ui.shared.extension.addFilterAction
 import io.casey.musikcube.remote.ui.shared.extension.getLayoutId
 import io.casey.musikcube.remote.ui.shared.extension.getTitleOverride
 import io.casey.musikcube.remote.ui.shared.extension.setupDefaultRecyclerView
-import io.casey.musikcube.remote.ui.shared.fragment.BaseFragment
+import io.casey.musikcube.remote.ui.browse.fragment.BrowsePageFragment
+import io.reactivex.disposables.Disposable
 import io.casey.musikcube.remote.ui.shared.mixin.ItemContextMenuMixin
 import io.casey.musikcube.remote.ui.shared.mixin.MetadataProxyMixin
 import io.casey.musikcube.remote.ui.shared.mixin.PlaybackMixin
@@ -35,7 +36,7 @@ import io.casey.musikcube.remote.ui.shared.view.EmptyListView
 import io.casey.musikcube.remote.util.Debouncer
 import io.reactivex.rxkotlin.subscribeBy
 
-class CategoryBrowseFragment: BaseFragment(), IFilterable, ITitleProvider, ITransportObserver, IFabConsumer {
+class CategoryBrowseFragment: BrowsePageFragment(), IFilterable, ITitleProvider, ITransportObserver, IFabConsumer {
     private lateinit var adapter: CategoryBrowseAdapter
     private var lastFilter: String? = null
     private lateinit var rootView: View
@@ -114,8 +115,8 @@ class CategoryBrowseFragment: BaseFragment(), IFilterable, ITitleProvider, ITran
     override fun onTransportChanged() =
         adapter.notifyDataSetChanged()
 
-    override fun onInitObservables() {
-        disposables.add(data.provider.observeState().subscribeBy(
+    override fun observeLibrary(): Disposable {
+        return data.provider.observeState().subscribeBy(
             onNext = { states ->
                 when (states.first) {
                     IMetadataProxy.State.Connected -> {
@@ -130,7 +131,7 @@ class CategoryBrowseFragment: BaseFragment(), IFilterable, ITitleProvider, ITran
                 }
             },
             onError = {
-            }))
+            })
     }
 
     private val categoryTypeString: String
@@ -160,7 +161,7 @@ class CategoryBrowseFragment: BaseFragment(), IFilterable, ITitleProvider, ITran
 
     private val filterDebouncer = object : Debouncer<String>(350) {
         override fun onDebounced(last: String?) {
-            if (!paused) {
+            if (isLoadingEnabled) {
                 requery()
             }
         }

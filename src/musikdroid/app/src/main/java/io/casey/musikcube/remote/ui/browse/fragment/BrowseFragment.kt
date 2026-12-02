@@ -62,7 +62,21 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
                 this@BrowseFragment,
                 R.id.content_container)
 
+            fun preloadAroundSelection() {
+                val index = pager.currentItem
+                val selected = adapter.fragmentAt(index) as? BrowsePageFragment ?: return
+                if (!selected.isResumed) {
+                    return
+                }
+                selected.enableLoading()
+                (adapter.fragmentAt(index - 1) as? BrowsePageFragment)?.enableLoading()
+                (adapter.fragmentAt(index + 1) as? BrowsePageFragment)?.enableLoading()
+            }
+
             pageLifecycle = object : FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentStarted(fm: FragmentManager, f: Fragment) = preloadAroundSelection()
+                override fun onFragmentResumed(fm: FragmentManager, f: Fragment) = preloadAroundSelection()
+
                 override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
                     val pos = adapter.positionOf(f) ?: return
                     (f as? IFilterable)?.setFilter(adapter.filter)
@@ -74,6 +88,8 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
             childFragmentManager.registerFragmentLifecycleCallbacks(pageLifecycle, false)
 
             pager.isSaveEnabled = false
+            /* keep the small, fixed set of lists and their scroll positions while browsing. */
+            pager.offscreenPageLimit = adapter.itemCount - 1
             pager.adapter = adapter
             pager.setCurrentItem(adapter.indexOf(extras.getString(Browse.Extras.INITIAL_CATEGORY_TYPE)), false)
 
@@ -84,6 +100,7 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
             pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
                 override fun onPageSelected(pos: Int) {
                     showFabIfNecessary(pos)
+                    preloadAroundSelection()
                 }
             })
 

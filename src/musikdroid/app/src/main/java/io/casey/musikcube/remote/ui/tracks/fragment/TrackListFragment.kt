@@ -17,7 +17,8 @@ import io.casey.musikcube.remote.ui.shared.activity.ITitleProvider
 import io.casey.musikcube.remote.ui.shared.activity.ITransportObserver
 import io.casey.musikcube.remote.ui.shared.constant.Shared
 import io.casey.musikcube.remote.ui.shared.extension.*
-import io.casey.musikcube.remote.ui.shared.fragment.BaseFragment
+import io.casey.musikcube.remote.ui.browse.fragment.BrowsePageFragment
+import io.reactivex.disposables.Disposable
 import io.casey.musikcube.remote.ui.shared.mixin.ItemContextMenuMixin
 import io.casey.musikcube.remote.ui.shared.mixin.MetadataProxyMixin
 import io.casey.musikcube.remote.ui.shared.mixin.PlaybackMixin
@@ -32,7 +33,7 @@ import io.casey.musikcube.remote.util.Debouncer
 import io.reactivex.Observable
 import io.reactivex.rxkotlin.subscribeBy
 
-class TrackListFragment: BaseFragment(), IFilterable, ITitleProvider, ITransportObserver, IMenuProvider {
+class TrackListFragment: BrowsePageFragment(), IFilterable, ITitleProvider, ITransportObserver, IMenuProvider {
     private lateinit var tracks: DefaultSlidingWindow
     private lateinit var emptyView: EmptyListView
     private lateinit var adapter: TrackListAdapter
@@ -68,19 +69,13 @@ class TrackListFragment: BaseFragment(), IFilterable, ITitleProvider, ITransport
         super.onCreate(savedInstanceState)
     }
 
-    override fun onPause() {
-        super.onPause()
+    override fun stopObservingLibrary() {
         tracks.pause()
     }
 
-    override fun onResume() {
-        tracks.resume() /* needs to happen first */
-        super.onResume()
-        requeryIfViewingOfflineCache()
-    }
-
-    override fun onInitObservables() {
-        disposables.add(data.provider.observeState().subscribeBy(
+    override fun observeLibrary(): Disposable {
+        tracks.resume()
+        return data.provider.observeState().subscribeBy(
             onNext = { states ->
                 val shouldRequery =
                     states.first === IMetadataProxy.State.Connected ||
@@ -95,7 +90,7 @@ class TrackListFragment: BaseFragment(), IFilterable, ITitleProvider, ITransport
                 }
             },
             onError = {
-            }))
+            })
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
@@ -175,7 +170,7 @@ class TrackListFragment: BaseFragment(), IFilterable, ITitleProvider, ITransport
 
     private val filterDebouncer = object : Debouncer<String>(350) {
         override fun onDebounced(last: String?) {
-            if (!paused) {
+            if (isLoadingEnabled) {
                 tracks.requery()
             }
         }
@@ -192,12 +187,6 @@ class TrackListFragment: BaseFragment(), IFilterable, ITitleProvider, ITransport
 
     private val isOfflineTracks: Boolean
         get() = Metadata.Category.OFFLINE == categoryType
-
-    private fun requeryIfViewingOfflineCache() {
-        if (isOfflineTracks) {
-            tracks.requery()
-        }
-    }
 
     private fun createCategoryQueryFactory(categoryType: String?, categoryId: Long): ITrackListQueryFactory {
         if (isValidCategory(categoryType, categoryId)) {
