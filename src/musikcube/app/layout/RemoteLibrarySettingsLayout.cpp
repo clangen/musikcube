@@ -175,6 +175,11 @@ void RemoteLibrarySettingsLayout::UpdatePlaybackModeLabel() {
 }
 
 void RemoteLibrarySettingsLayout::OnLocalConnectionChanged(Checkbox*, bool local) {
+    // Expand and position the fields before AddWindow shows their panels.
+    if (!local && this->IsVisible()) {
+        this->Layout();
+    }
+
     for (const auto& control : std::initializer_list<IWindowPtr>{
         this->hostInput, this->pwInput, this->wssPortInput, this->httpPortInput,
         this->tlsCheckbox, this->untrustedHttpCheckbox, this->hostLabel, this->pwLabel,
@@ -187,7 +192,7 @@ void RemoteLibrarySettingsLayout::OnLocalConnectionChanged(Checkbox*, bool local
             this->AddWindow(control);
         }
     }
-    if (this->IsVisible()) {
+    if (local && this->IsVisible()) {
         this->Layout();
     }
 }

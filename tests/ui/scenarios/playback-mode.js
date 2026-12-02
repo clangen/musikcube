@@ -137,6 +137,21 @@ async function checkPlaybackMode(terminal, disconnectRemote, restart) {
   await terminal.expect('metadata port: 1_');
   terminal.send(' ');
   await terminal.expect('[x] connect to local server / daemon', { absent: 'hostname:' });
+  terminal.send(' ');
+  await terminal.waitFor(() => {
+    const rows = terminal.screen.text().split('\n');
+    const top = rows.findIndex(row => row.includes('remote connection (Esc to save and close)'));
+    return top >= 0 &&
+      rows[top + 4]?.includes('hostname:') &&
+      rows[top + 5]?.includes('metadata port: 1_') &&
+      rows[top + 6]?.includes('audio port:') &&
+      rows[top + 7]?.includes('password:') &&
+      rows[top + 9]?.includes('use tls') &&
+      rows[top + 10]?.includes('allow untrusted https certificates') &&
+      rows[top + 12]?.includes('transcode audio');
+  }, 'remote connection fields aligned after reopening');
+  terminal.send(' ');
+  await terminal.expect('[x] connect to local server / daemon', { absent: 'hostname:' });
   await closeRemoteConnection(terminal);
   terminal.send('a');
   await terminal.expect('play queue');
