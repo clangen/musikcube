@@ -51,6 +51,7 @@
 
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>
+#include <app/util/PlaybackDestination.h>
 #include <app/util/SettingKeys.h>
 #include <app/overlay/ColorThemeOverlay.h>
 #include <app/overlay/LastFmOverlay.h>
@@ -191,6 +192,7 @@ void SettingsLayout::OnLibraryTypeDropdownActivated(cursespp::TextLabel* label) 
     SettingsOverlays::ShowLibraryTypeOverlay(this->musikcore.GetLibraryStatus().kind,
         [this](mc_library_kind kind) {
             if (this->musikcore.SelectLibrary(kind) == MC_OK) {
+                cube::RestorePlaybackDestination(this->musikcore, this->prefs);
                 this->LoadSettings();
                 if (kind == MC_LIBRARY_REMOTE) {
                     this->OnRemoteConnectionActivated(nullptr);

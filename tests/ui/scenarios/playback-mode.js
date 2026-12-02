@@ -98,12 +98,20 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await openRemoteConnection(terminal);
   await terminal.expect('playback mode: remote');
   await closeRemoteConnection(terminal);
-  /* closing the connection dialog returns focus to configure connection. */
   terminal.send('\x1b[Z\r');
   await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ local\s+│/.test(line)),
     'library selection menu');
   terminal.send(UP + '\r');
   await terminal.expect('library type: local');
+  terminal.send('a');
+  await terminal.expect('play queue');
+  await terminal.expect('80%', { absent: 'server playback unavailable' });
+  terminal = await restart();
+  await terminal.expect('80%', { absent: 'server playback unavailable' });
+  terminal.send('s');
+  await openRemoteConnection(terminal);
+  await terminal.expect('playback mode: remote');
+  await closeRemoteConnection(terminal);
   terminal.send('a');
   await terminal.expect('play queue');
   await terminal.expect('35%');
@@ -115,10 +123,12 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await terminal.expect('play queue', { absent: remoteTrack });
 
   remoteControl('disconnect');
-  await terminal.expect('server playback unavailable');
+  await terminal.expect('could not connect to');
   remoteControl('reconnect');
   await terminal.expect('55%', { absent: 'muted' });
 
+  terminal = await restart();
+  await terminal.expect('55%');
   terminal.send('s');
   await openRemoteConnection(terminal);
   await toggleRemotePlayback(terminal, true);
