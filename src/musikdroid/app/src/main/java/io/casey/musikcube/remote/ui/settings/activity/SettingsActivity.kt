@@ -436,8 +436,7 @@ class SettingsActivity : BaseActivity() {
 
     class SaveAsDialog : DialogFragment() {
         override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-            val inflater = LayoutInflater.from(context)
-            val view = inflater.inflate(R.layout.dialog_edit, null)
+            val view = requireActivity().layoutInflater.inflate(R.layout.dialog_edit, null)
             val edit = view.findViewById<EditText>(R.id.edit)
             edit.requestFocus()
 

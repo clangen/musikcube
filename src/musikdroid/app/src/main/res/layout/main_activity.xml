@@ -33,7 +33,6 @@
 
             <TextView
                 style="@style/QueueButton"
-                android:layout_weight="1.0"
                 android:id="@+id/button_play_queue"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

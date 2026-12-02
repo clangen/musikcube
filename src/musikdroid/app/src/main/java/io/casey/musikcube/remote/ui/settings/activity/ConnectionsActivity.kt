@@ -234,8 +234,7 @@ class RenameDialog : DialogFragment() {
         return when (connection == null) {
             true -> throw IllegalArgumentException("invalid connection")
             else -> {
-                val inflater = LayoutInflater.from(context)
-                val view = inflater.inflate(R.layout.dialog_edit, null)
+                val view = requireActivity().layoutInflater.inflate(R.layout.dialog_edit, null)
                 val edit = view.findViewById<EditText>(R.id.edit)
                 edit.requestFocus()
 

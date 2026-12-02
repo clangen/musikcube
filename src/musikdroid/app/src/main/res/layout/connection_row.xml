@@ -4,7 +4,7 @@
     android:orientation="vertical"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?android:selectableItemBackground"
+    android:foreground="?android:selectableItemBackground"
     android:minHeight="52dp"
     android:paddingTop="8dp"
     android:paddingBottom="8dp"
