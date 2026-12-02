@@ -97,6 +97,18 @@ namespace {
         {
             return false;
         }
+        if (db.Execute("ALTER TABLE albums ADD COLUMN thumbnail_id INTEGER") != db::Okay) {
+            return false;
+        }
+        auto albumRequest = Json::parse(query::AlbumListQuery().SerializeQuery());
+        albumRequest["options"]["filter"] = "rTi";
+        const auto albums = query::AlbumListQuery::DeserializeQuery(albumRequest.dump());
+        if (!albums->Run(db) || albums->GetResult()->size() != 2 ||
+            albums->GetResult()->at(0).id != 88 || albums->GetResult()->at(1).id != 99)
+        {
+            std::fprintf(stderr, "remote album search did not return both albums by Artist\n");
+            return false;
+        }
         auto androidQuery = nlohmann::json::parse(categories.SerializeQuery());
         androidQuery["options"]["trackField"] = "album_artist";
         androidQuery["options"]["filter"] = "rTi";

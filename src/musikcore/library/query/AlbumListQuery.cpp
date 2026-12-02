@@ -83,11 +83,7 @@ AlbumListQuery::AlbumListQuery(
 {
     result = std::make_shared<std::vector<AlbumRecord>>();
 
-    if (filter.size()) {
-        std::string wild = filter;
-        std::transform(wild.begin(), wild.end(), wild.begin(), tolower);
-        this->filter = "%" + wild + "%";
-    }
+    this->filter = filter;
 
     category::SplitPredicates(predicates, this->regular, this->extended);
 }
@@ -116,8 +112,9 @@ bool AlbumListQuery::OnRun(Connection& db) {
 
     if (this->filter.size()) {
         albumFilter = category::ALBUM_LIST_FILTER;
-        args.push_back(category::StringArgument(this->filter));
-        args.push_back(category::StringArgument(this->filter));
+        const auto pattern = category::SubstringPattern(this->filter);
+        args.push_back(category::StringArgument(pattern));
+        args.push_back(category::StringArgument(pattern));
     }
 
     category::ReplaceAll(query, "{{extended_predicates}}", extended);
