@@ -77,7 +77,7 @@ function buildApp(config, vendor, clean, tests) {
   if (tests) {
     run('cmake', [...build, '--target', 'musikcube_tests'], env);
     run('ctest', ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error',
-      '--output-on-failure'], env);
+      process.env.GITHUB_ACTIONS === 'true' ? '--verbose' : '--output-on-failure'], env);
   }
 }
 

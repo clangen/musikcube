@@ -38,4 +38,4 @@ jobs:
               -DBUILD_TESTING=ON -DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY="$PWD/build/freebsd/bin"
             cmake --build build/freebsd --parallel 4
             cmake --build build/freebsd --target musikcube_tests --parallel 4
-            ctest --test-dir build/freebsd --no-tests=error --output-on-failure
+            ctest --verbose --test-dir build/freebsd --no-tests=error --output-on-failure
