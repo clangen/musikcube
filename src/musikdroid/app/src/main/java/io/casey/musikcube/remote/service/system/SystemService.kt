@@ -22,8 +22,8 @@ import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.R
-import io.casey.musikcube.remote.injection.GlideApp
-import io.casey.musikcube.remote.injection.GlideRequest
+import com.bumptech.glide.Glide
+import com.bumptech.glide.RequestBuilder
 import io.casey.musikcube.remote.service.playback.Playback
 import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
 import io.casey.musikcube.remote.service.playback.PlaybackState
@@ -80,19 +80,17 @@ class SystemService : Service() {
 
         super.onCreate()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                NOTIFICATION_CHANNEL,
-                NOTIFICATION_CHANNEL,
-                NotificationManager.IMPORTANCE_LOW)
+        val channel = NotificationChannel(
+            NOTIFICATION_CHANNEL,
+            NOTIFICATION_CHANNEL,
+            NotificationManager.IMPORTANCE_LOW)
 
-            channel.enableVibration(false)
-            channel.setSound(null, null)
-            channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        channel.enableVibration(false)
+        channel.setSound(null, null)
+        channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
 
-            notificationManager.deleteNotificationChannel(NOTIFICATION_CHANNEL)
-            notificationManager.createNotificationChannel(channel)
-        }
+        notificationManager.deleteNotificationChannel(NOTIFICATION_CHANNEL)
+        notificationManager.createNotificationChannel(channel)
 
         prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
         powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -108,9 +106,7 @@ class SystemService : Service() {
         super.onDestroy()
         releaseWakeLock()
         unregisterReceivers()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notificationManager.deleteNotificationChannel(NOTIFICATION_CHANNEL)
-        }
+        notificationManager.deleteNotificationChannel(NOTIFICATION_CHANNEL)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -244,7 +240,7 @@ class SystemService : Service() {
 
                 val url = AlbumArtLookup.getUrl(track, Size.Mega)
 
-                val request = GlideApp.with(applicationContext)
+                val request = Glide.with(applicationContext)
                     .asBitmap()
                     .load(url)
                     .apply(BITMAP_OPTIONS)
@@ -366,26 +362,9 @@ class SystemService : Service() {
         }
     }
 
-    @SuppressLint("UnspecifiedImmutableFlag")
-    private fun getPendingActivityIntentCompat(intent: Intent) =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.getActivity(applicationContext, 1, intent, PendingIntent.FLAG_IMMUTABLE)
-        }
-        else {
-            PendingIntent.getActivity(applicationContext, 1, intent, 0)
-        }
-
-    @SuppressLint("UnspecifiedImmutableFlag")
-    private fun getPendingServiceIntentCompat(intent: Intent) =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            PendingIntent.getService(applicationContext, 1, intent, PendingIntent.FLAG_IMMUTABLE)
-        }
-        else {
-            PendingIntent.getService(applicationContext, 1, intent, 0)
-        }
-
     private fun updateNotification(track: ITrack?, state: PlaybackState) {
-        val contentIntent = getPendingActivityIntentCompat(MainActivity.getStartIntent(this))
+        val contentIntent = PendingIntent.getActivity(
+            applicationContext, 1, MainActivity.getStartIntent(this), PendingIntent.FLAG_IMMUTABLE)
 
         val title = fallback(track?.title, "-")
         val artist = fallback(track?.artist, "-")
@@ -450,7 +429,8 @@ class SystemService : Service() {
 
     private fun action(icon: Int, title: String, intentAction: String): NotifAction {
         val intent = Intent(applicationContext, SystemService::class.java).apply { action = intentAction }
-        return NotifAction.Builder(icon, title, getPendingServiceIntentCompat(intent)).build()
+        val pendingIntent = PendingIntent.getService(applicationContext, 1, intent, PendingIntent.FLAG_IMMUTABLE)
+        return NotifAction.Builder(icon, title, pendingIntent).build()
     }
 
     private fun handlePlaybackAction(action: String?): Boolean {
@@ -631,7 +611,7 @@ class SystemService : Service() {
 
     private class AlbumArt {
         var target: FutureTarget<Bitmap>? = null
-        var request: GlideRequest<Bitmap>? = null
+        var request: RequestBuilder<Bitmap>? = null
         var bitmap: Bitmap? = null
         var track: ITrack? = null
 

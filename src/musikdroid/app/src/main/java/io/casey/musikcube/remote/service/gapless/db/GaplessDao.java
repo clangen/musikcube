@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 
 import java.util.List;
+import org.jspecify.annotations.NonNull;
 
 @Dao
 public interface GaplessDao {
@@ -24,8 +25,8 @@ public interface GaplessDao {
     void deleteByUrl(String url);
 
     @Query("SELECT * FROM GaplessTrack WHERE state=:state")
-    List<GaplessTrack> queryByState(int state);
+    @NonNull List<@NonNull GaplessTrack> queryByState(int state);
 
     @Query("SELECT * FROM GaplessTrack WHERE url=:url")
-    List<GaplessTrack> queryByUrl(String url);
+    @NonNull List<@NonNull GaplessTrack> queryByUrl(String url);
 }

@@ -3,6 +3,7 @@ package io.casey.musikcube.remote.service.websocket
 import android.annotation.SuppressLint
 import android.content.*
 import android.content.Context.CONNECTIVITY_SERVICE
+import android.net.Network
 import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
@@ -129,7 +130,8 @@ class WebSocketService constructor(private val context: Context) {
     private val clients = HashSet<Client>()
     private val messageCallbacks = HashMap<String, MessageResultDescriptor>()
     private var autoReconnect = false
-    private val networkChanged = NetworkChangedReceiver()
+    private val connectivity = context.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var thread: ConnectThread? = null
     private val interceptors = HashSet<(SocketMessage, Responder) -> Boolean>()
 
@@ -178,7 +180,7 @@ class WebSocketService constructor(private val context: Context) {
             clients.add(client)
 
             if (clients.size >= 0 && state == State.Disconnected) {
-                registerReceiverAndScheduleFailsafe()
+                observeNetwork()
                 reconnect()
             }
 
@@ -194,7 +196,7 @@ class WebSocketService constructor(private val context: Context) {
             removeCallbacksForClient(client)
 
             if (clients.size == 0) {
-                unregisterReceiverAndCancelFailsafe()
+                stopObservingNetwork()
                 handler.postDelayed(autoDisconnectRunnable, AUTO_DISCONNECT_DELAY_MILLIS)
             }
         }
@@ -456,28 +458,25 @@ class WebSocketService constructor(private val context: Context) {
         }
     }
 
-    private fun registerReceiverAndScheduleFailsafe() {
-        unregisterReceiverAndCancelFailsafe()
+    private fun observeNetwork() {
+        stopObservingNetwork()
 
-        /* generally raises a CONNECTIVITY_ACTION event immediately,
-        even if already connected. */
-        val filter = IntentFilter()
-        filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION)
-        context.registerReceiver(networkChanged, filter)
-
-        /* however, CONNECTIVITY_ACTION doesn't ALWAYS seem to be raised,
-        so we schedule a failsafe just in case */
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (networkCallback === this && autoReconnect) {
+                    connectIfNotConnected()
+                }
+            }
+        }
+        connectivity.registerDefaultNetworkCallback(callback, handler)
+        networkCallback = callback
         handler.postDelayed(autoReconnectFailsafeRunnable, AUTO_CONNECT_FAILSAFE_DELAY_MILLIS)
     }
 
-    private fun unregisterReceiverAndCancelFailsafe() {
+    private fun stopObservingNetwork() {
         handler.removeCallbacks(autoReconnectFailsafeRunnable)
-        try {
-            context.unregisterReceiver(networkChanged)
-        }
-        catch (ex: Exception) {
-            /* om nom nom */
-        }
+        networkCallback?.let { connectivity.unregisterNetworkCallback(it) }
+        networkCallback = null
     }
 
     private val autoReconnectFailsafeRunnable = object: Runnable {
@@ -584,18 +583,6 @@ class WebSocketService constructor(private val context: Context) {
 
                 if (thread === this) {
                     thread = null
-                }
-            }
-        }
-    }
-
-    private inner class NetworkChangedReceiver : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val cm = context.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-            val info = cm.activeNetworkInfo
-            if (info != null && info.isConnected) {
-                if (autoReconnect) {
-                    connectIfNotConnected()
                 }
             }
         }

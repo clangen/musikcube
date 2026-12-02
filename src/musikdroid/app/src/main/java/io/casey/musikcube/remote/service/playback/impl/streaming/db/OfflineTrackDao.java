@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 
 import java.util.List;
+import org.jspecify.annotations.NonNull;
 
 @Dao
 public interface OfflineTrackDao {
@@ -15,7 +16,7 @@ public interface OfflineTrackDao {
     @Query("SELECT * FROM OfflineTrack " +
            "ORDER BY albumArtist ASC, album ASC, trackNum ASC, TITLE ASC " +
            "LIMIT :limit OFFSET :offset")
-    List<OfflineTrack> queryTracks(int limit, int offset);
+    @NonNull List<@NonNull OfflineTrack> queryTracks(int limit, int offset);
 
     @Query("SELECT * FROM OfflineTrack " +
             "WHERE " +
@@ -25,11 +26,11 @@ public interface OfflineTrackDao {
             "  artist LIKE '%'||LOWER(:filter)||'%' " +
             "ORDER BY albumArtist ASC, album ASC, trackNum ASC, TITLE ASC " +
             "LIMIT :limit OFFSET :offset")
-    List<OfflineTrack> queryTracks(String filter, int limit, int offset);
+    @NonNull List<@NonNull OfflineTrack> queryTracks(String filter, int limit, int offset);
 
     @Query("SELECT * FROM OfflineTrack " +
             "ORDER BY albumArtist ASC, album ASC, trackNum ASC, TITLE ASC")
-    List<OfflineTrack> queryTracks();
+    @NonNull List<@NonNull OfflineTrack> queryTracks();
 
     @Query("SELECT * FROM OfflineTrack " +
             "WHERE " +
@@ -38,7 +39,7 @@ public interface OfflineTrackDao {
             "  albumArtist LIKE '%'||LOWER(:filter)||'%' OR " +
             "  artist LIKE '%'||LOWER(:filter)||'%' " +
             "ORDER BY albumArtist ASC, album ASC, trackNum ASC, TITLE ASC ")
-    List<OfflineTrack> queryTracks(String filter);
+    @NonNull List<@NonNull OfflineTrack> queryTracks(String filter);
 
     @Query("SELECT COUNT(*) FROM OfflineTrack")
     int countTracks();
@@ -52,7 +53,7 @@ public interface OfflineTrackDao {
     int countTracks(String filter);
 
     @Query("SELECT DISTINCT uri FROM OfflineTrack")
-    List<String> queryUris();
+    @NonNull List<@NonNull String> queryUris();
 
     @Query("DELETE FROM OfflineTrack WHERE uri IN(:uris)")
     void deleteByUri(List<String> uris);

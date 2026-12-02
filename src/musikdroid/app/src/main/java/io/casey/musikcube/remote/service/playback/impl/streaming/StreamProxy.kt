@@ -1,8 +1,8 @@
 package io.casey.musikcube.remote.service.playback.impl.streaming
 
+import androidx.core.net.toUri
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.Uri
 import android.util.Base64
 import com.danikula.videocache.CacheListener
 import com.danikula.videocache.HttpProxyCacheServer
@@ -121,7 +121,7 @@ class StreamProxy(private val context: Context) {
 
         private val FILENAME_GENERATOR: (String) -> String = gen@ { url ->
             try {
-                val uri = Uri.parse(url)
+                val uri = url.toUri()
                 /* format matches: audio/external_id/<id> */
                 val segments = uri.pathSegments
                 if (segments.size == 3 && "external_id" == segments[1]) {
@@ -129,7 +129,7 @@ class StreamProxy(private val context: Context) {
                     val params = when (uri?.query.isNullOrBlank()) {
                         true -> ""
                         false ->
-                            "-" + uri!!.query!!
+                            "-" + uri.query!!
                                 .replace("?", "-")
                                 .replace("&", "-")
                                 .replace("=", "-")

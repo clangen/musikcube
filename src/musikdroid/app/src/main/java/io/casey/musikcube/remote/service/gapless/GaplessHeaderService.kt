@@ -82,8 +82,8 @@ class GaplessHeaderService {
 
             if (res?.code == 206) {
                 try {
-                    val bytes = res.body?.bytes()
-                    if (bytes?.isNotEmpty() == true) {
+                    val bytes = res.body.bytes()
+                    if (bytes.isNotEmpty()) {
                         RandomAccessFile(fn, "rw").use {
                             it.seek(0)
                             it.write(bytes, 0, min(bytes.size, HEADER_SIZE_BYTES))

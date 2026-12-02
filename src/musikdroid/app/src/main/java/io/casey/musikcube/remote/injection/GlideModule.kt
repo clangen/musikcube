@@ -36,7 +36,7 @@ class GlideModule : AppGlideModule() {
                     request = interceptArtwork(req)
                 }
             }
-            if (request != null) chain.proceed(request!!) else error(chain)
+            if (request != null) chain.proceed(request) else error(chain)
         }.build()
 
         registry.replace(GlideUrl::class.java, InputStream::class.java, OkHttpUrlLoader.Factory(client))

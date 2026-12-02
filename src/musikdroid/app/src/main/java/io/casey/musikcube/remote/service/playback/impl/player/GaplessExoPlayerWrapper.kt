@@ -3,15 +3,16 @@ package io.casey.musikcube.remote.service.playback.impl.player
 import android.content.Context
 import android.content.SharedPreferences
 import com.danikula.videocache.CacheListener
-import com.google.android.exoplayer2.*
-import com.google.android.exoplayer2.source.ConcatenatingMediaSource
-import com.google.android.exoplayer2.source.MediaSource
-import com.google.android.exoplayer2.source.ProgressiveMediaSource
-import com.google.android.exoplayer2.upstream.DataSource
-import com.google.android.exoplayer2.upstream.DefaultBandwidthMeter
-import com.google.android.exoplayer2.upstream.DefaultDataSource
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSource
-import com.google.android.exoplayer2.util.Util
+import androidx.media3.common.*
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ConcatenatingMediaSource
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.common.util.Util
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.service.playback.PlayerWrapper
 import io.casey.musikcube.remote.service.websocket.model.ITrack
@@ -21,6 +22,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class GaplessExoPlayerWrapper : PlayerWrapper() {
     private var sourceFactory: DataSource.Factory
     private var source: MediaSource? = null

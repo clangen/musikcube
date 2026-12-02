@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 
 import java.util.List;
+import org.jspecify.annotations.NonNull;
 
 @Dao
 public interface ConnectionsDao {
@@ -13,7 +14,7 @@ public interface ConnectionsDao {
     void insert(Connection... connections);
 
     @Query("SELECT * FROM Connection ORDER BY LOWER(name)")
-    List<Connection> query();
+    @NonNull List<@NonNull Connection> query();
 
     @Query("SELECT * FROM Connection WHERE name=:name")
     Connection query(String name);
