@@ -54,9 +54,7 @@ function main(args) {
   check('Git', probe('git'));
 
   if (process.platform === 'win32') {
-    const { findVisualStudio, portableMsysRoot } = require('./build-vendor-libraries-windows');
-    check('NASM', probe(join(portableMsysRoot, 'usr', 'bin', 'nasm.exe'), ['-v']) || probe('nasm', ['-v']),
-      'The Windows vendor build installs NASM in its portable MSYS2 environment. For a custom MSYS2, install nasm with pacman and add usr/bin to PATH for this check.');
+    const { findVisualStudio } = require('./build-vendor-libraries-windows');
     let tools;
     try {
       tools = findVisualStudio();
