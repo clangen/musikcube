@@ -8,6 +8,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
+import io.casey.musikcube.remote.ui.browse.fragment.BrowsePageFragment
 import io.casey.musikcube.remote.ui.browse.activity.BrowseActivity
 import org.junit.Assert.assertEquals
 import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
@@ -119,6 +120,37 @@ class BrowsePagerTest {
                     assertEquals(category, index + 1, visible.arguments?.getInt("browse.pageIndex"))
                     assertEquals(category, index + 1, activity.findViewById<TabLayout>(R.id.tab_layout).selectedTabPosition)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun preloadNeighborsAndKeepPreviouslyLoadedTabs() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val intent = BrowseActivity.getStartIntent(instrumentation.targetContext)
+        ActivityScenario.launch<BrowseActivity>(intent).use { scenario ->
+            fun loaded(activity: BrowseActivity): Set<Int> {
+                val browse = activity.supportFragmentManager.findFragmentById(R.id.content_container)!!
+                return browse.childFragmentManager.fragments.filterIsInstance<BrowsePageFragment>()
+                    .filter { it.isLoadingEnabled }.map { it.requireArguments().getInt("browse.pageIndex") }.toSet()
+            }
+            lateinit var artists: View
+            fun list(activity: BrowseActivity): View? {
+                val browse = activity.supportFragmentManager.findFragmentById(R.id.content_container)!!
+                return browse.childFragmentManager.fragments
+                    .find { it.arguments?.getInt("browse.pageIndex") == 0 }?.view
+            }
+            scenario.onActivity { activity ->
+                assertEquals(setOf(0, 1), loaded(activity))
+                artists = list(activity)!!
+                val pager = activity.findViewById<ViewPager2>(R.id.view_pager)
+                pager.setCurrentItem(pager.adapter!!.itemCount - 1, false)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val last = activity.findViewById<ViewPager2>(R.id.view_pager).adapter!!.itemCount - 1
+                assertEquals(setOf(0, 1, last - 1, last), loaded(activity))
+                assertSame(artists, list(activity))
             }
         }
     }
