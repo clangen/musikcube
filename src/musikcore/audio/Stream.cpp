@@ -35,6 +35,7 @@
 #include "pch.hpp"
 
 #include "Stream.h"
+#include <musikcore/io/LocalFileSource.h>
 #include <musikcore/audio/PlaybackMath.h>
 #include "Dsp.h"
 #include <musikcore/api-impl/plugin/Plugins.h>
@@ -49,6 +50,7 @@ namespace scratchBuffers = musik::core::ffi::audio_scratch_buffers;
 static std::string TAG = "Stream";
 
 static constexpr int MinimumBufferCount = 30;
+static constexpr int FileRefillBuffers = 8;
 
 Stream::Stream(int samplesPerChannel, double bufferLengthSeconds, StreamFlags options)
 : decoderSampleRate(0)
@@ -342,7 +344,7 @@ inline Buffer* Stream::GetEmptyBuffer() {
 }
 
 Buffer* Stream::GetNextProcessedOutputBuffer() {
-    /* Submit decoded PCM before another decoder read can block on HTTP. */
+    /* hand off already decoded PCM before reading more. */
     if (this->filledBuffers.empty()) {
         this->RefillInternalBuffers();
     }
@@ -378,9 +380,11 @@ void Stream::RefillInternalBuffers() {
         count = -1;
     }
     else {
-        /* During playback, return the first complete block to the writer.
-        Keep one slice free for any decoder remainder. */
-        count = recycled > 1 ? 1 : 0;
+        /* decode filesystem reads in batches. for plugin streams, hand off the
+        first block before another read can stall on the network. keep a slice
+        free for the decoder remainder. */
+        const int limit = musik::core::io::IsLocalFileSource(this->dataStream) ? FileRefillBuffers : 1;
+        count = std::clamp(recycled - 1, 0, limit);
     }
 
     Buffer* target = nullptr;

@@ -41,7 +41,7 @@ namespace {
         return musik::core::plugin::RegisterOutput<CoreAudioOut>(*host);
     }
     void MC_CALL shutdown(void*) {
-        /* instances and AudioQueue callbacks have finished before plugin shutdown. */
+        /* instances and render callbacks have finished before plugin shutdown. */
     }
 }
 

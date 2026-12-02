@@ -226,6 +226,7 @@ mc_result PipeWireOut::GetDefaultFormat(mc_string_view, mc_audio_format&) {
 mc_result PipeWireOut::Prepare(const mc_output_options& options, const mc_output_callbacks& outputCallbacks) {
     std::lock_guard lock(this->lifecycle);
     initializePipeWire();
+    this->waitingFrames = 0;
     this->capacity = options.queue_capacity_frames ? options.queue_capacity_frames : DefaultCapacity;
     int32_t bufferSize = Settings[0].default_value;
     int32_t bufferCount = Settings[1].default_value;
@@ -339,6 +340,17 @@ void PipeWireOut::StateChanged(void* user, pw_stream_state, pw_stream_state stat
     pw_thread_loop_signal(output.loop, false);
 }
 
+bool PipeWireOut::CanQueue(size_t frames) const noexcept {
+    return this->queuedBuffers.Size() < this->maxQueuedBuffers && frames <= this->capacity - this->queuedFrames;
+}
+
+void PipeWireOut::NotifyIfReady() noexcept {
+    if (this->waitingFrames && this->CanQueue(this->waitingFrames)) {
+        this->waitingFrames = 0;
+        this->callbacks.ready(this->callbacks.context);
+    }
+}
+
 void PipeWireOut::ReturnPending(mc_result result) noexcept {
     while (auto* queuedBuffer = this->queuedBuffers.Front()) {
         const auto token = queuedBuffer->buffer.token;
@@ -447,9 +459,12 @@ void PipeWireOut::Process(void* user) noexcept {
         output.failed = true;
         output.timingEstimator.Reset(0);
         output.ReturnPending(MC_ERROR_IO);
+        if (output.callbacks.ready) {
+            output.callbacks.ready(output.callbacks.context);
+        }
     }
-    if ((madeSpace || !accepted) && output.callbacks.ready) {
-        output.callbacks.ready(output.callbacks.context);
+    else if (madeSpace) {
+        output.NotifyIfReady();
     }
     if (completedCount || !accepted) {
         pw_thread_loop_signal(output.loop, false);
@@ -484,9 +499,7 @@ mc_result PipeWireOut::QueueAudioBuffer(const mc_output_buffer& block) noexcept 
     else if (block.pcm.frame_count > this->capacity) {
         result = MC_ERROR_BUFFER_TOO_SMALL;
     }
-    else if (this->queuedBuffers.Size() == this->maxQueuedBuffers ||
-        this->queuedFrames > this->capacity - block.pcm.frame_count)
-    {
+    else if (!this->CanQueue(block.pcm.frame_count)) {
         result = MC_ERROR_QUEUE_FULL;
     }
     else {
@@ -502,6 +515,7 @@ mc_result PipeWireOut::QueueAudioBuffer(const mc_output_buffer& block) noexcept 
             result = MC_ERROR_QUEUE_FULL;
         }
     }
+    this->waitingFrames = result == MC_ERROR_QUEUE_FULL ? block.pcm.frame_count : 0;
     pw_thread_loop_unlock(this->loop);
     return result;
 }
@@ -531,11 +545,7 @@ mc_result PipeWireOut::Resume() {
     if (result >= 0) {
         this->timingEstimator.Resume();
         this->paused = false;
-        if (this->callbacks.ready && this->queuedBuffers.Size() < this->maxQueuedBuffers &&
-            this->queuedFrames < this->capacity)
-        {
-            this->callbacks.ready(this->callbacks.context);
-        }
+        this->NotifyIfReady();
     }
     pw_thread_loop_unlock(this->loop);
     return result < 0 ? MC_ERROR_IO : MC_OK;
@@ -641,9 +651,7 @@ mc_result PipeWireOut::Flush() {
         this->paused = false;
         this->draining = false;
         this->drained = false;
-        if (this->callbacks.ready) {
-            this->callbacks.ready(this->callbacks.context);
-        }
+        this->NotifyIfReady();
     }
     pw_thread_loop_signal(this->loop, false);
     pw_thread_loop_unlock(this->loop);

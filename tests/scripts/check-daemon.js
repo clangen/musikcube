@@ -2,12 +2,12 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { spawn, execFile } = require('node:child_process');
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
-const { join, resolve } = require('node:path');
+const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { basename, dirname, join, resolve } = require('node:path');
 const { promisify } = require('node:util');
 const { stageTestRuntime } = require('./test-runtime');
 
-const [parent, executable] = process.argv.slice(2);
+const [parent, executable, gatePlugin] = process.argv.slice(2);
 mkdirSync(parent, { recursive: true });
 const root = mkdtempSync(join(resolve(parent), 'daemon-'));
 const daemon = stageTestRuntime(resolve(executable), root);
@@ -42,6 +42,7 @@ function run(arg) {
 }
 
 async function check() {
+  await assert.rejects(run('--status'), error => error.code === 1 && /not running/i.test(error.stdout));
   const children = Array.from({ length: 4 }, () => {
     const child = spawn(daemon, ['--foreground'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     return { child, exited: once(child, 'exit') };
@@ -62,6 +63,9 @@ async function check() {
 
     /* Drain the startup scan before requesting and observing a second scan. */
     await waitFor(winner.child, winner.child.stderr, 'Indexer: done!');
+    const status = (await run('--status')).stdout;
+    assert(status.startsWith(`  musikcubed is running with pid ${winner.child.pid}\n\n  lockfile: ${lockfile}\n`));
+    assert.match(status, /^  indexer: idle\n  playback: stopped\n    volume: \d+%/m);
     const rescanned = waitFor(winner.child, winner.child.stderr, 'Indexer: done!');
     assert(winner.child.kill('SIGUSR1'));
     await rescanned;
@@ -82,6 +86,18 @@ async function check() {
     assert.match((await run('--running')).stdout, /is running with pid/);
     await run('--stop');
     assert(!existsSync(lockfile));
+    /* hold a real scan inside the indexer provider with its write transaction open. */
+    copyFileSync(gatePlugin, join(dirname(daemon), 'plugins', basename(gatePlugin)));
+    const scanning = spawn(daemon, ['--foreground'], {
+      env: { ...env, MUSIKCORE_TEST_INDEX_MODE: 'cancel' }, stdio: ['ignore', 'pipe', 'pipe']
+    });
+    const exited = once(scanning, 'exit');
+    children.push({ child: scanning, exited });
+    await waitFor(scanning, scanning.stderr, 'waiting');
+    assert.match((await run('--status')).stdout, /^  indexer: indexing$/m);
+    assert(scanning.kill('SIGTERM'));
+    assert.deepEqual(await exited, [0, null]);
+    assert(!existsSync(lockfile + '.status'));
     rmSync(root, { recursive: true });
   }
   catch (error) {

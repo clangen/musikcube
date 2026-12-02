@@ -3,8 +3,10 @@
 #endif
 
 #include <iostream>
+#include <sstream>
 #include <fstream>
 #include <cstdio>
+#include <cmath>
 #include <cerrno>
 #include <filesystem>
 #include <fcntl.h>
@@ -34,6 +36,117 @@ static void printHelp();
 static void handleCommandLine(int argc, char** argv);
 static pid_t getDaemonPid();
 static void stopDaemon();
+static int printStatus();
+
+static const char* indexerName(mc_indexer_state state) {
+    switch (state) {
+        case MC_INDEXER_IDLE: return "idle";
+        case MC_INDEXER_INDEXING: return "indexing";
+        case MC_INDEXER_STOPPING: return "stopping";
+        case MC_INDEXER_STOPPED: return "stopped";
+    }
+    return "unknown";
+}
+
+static const char* playbackName(mc_playback_state state) {
+    switch (state) {
+        case MC_PLAYBACK_STOPPED: return "stopped";
+        case MC_PLAYBACK_PREPARED: return "prepared";
+        case MC_PLAYBACK_PAUSED: return "paused";
+        case MC_PLAYBACK_PLAYING: return "playing";
+    }
+    return "unknown";
+}
+
+/* keep the last state change beside the PID file so readers never open the library. */
+class DaemonStatus {
+public:
+    DaemonStatus(api::Context& context, std::string path)
+        : context(context), path(std::move(path)), playback(context.GetPlayback())
+    {
+        const auto subscribed = this->playback.SetChangedCallback(PlaybackChanged, this, {
+            MC_PLAYBACK_CHANGED_STATE, MC_PLAYBACK_CHANGED_TRACK,
+            MC_PLAYBACK_CHANGED_VOLUME, MC_PLAYBACK_CHANGED_TARGET
+        });
+        if (subscribed != MC_OK) {
+            throw api::Error(subscribed);
+        }
+        const auto result = api::Indexer(context).SetCallback(IndexerChanged, this);
+        if (result != MC_OK) {
+            throw api::Error(result);
+        }
+        this->Publish();
+    }
+
+    ~DaemonStatus() {
+        if (api::Indexer(this->context).SetCallback(nullptr) != MC_OK) {
+            api::WriteLog(MC_LOG_ERROR, "daemon", "could not remove daemon indexer callback");
+            std::terminate();
+        }
+        unlink(this->path.c_str());
+    }
+
+private:
+    static void MC_CALL PlaybackChanged(void* data, mc_playback_event) {
+        static_cast<DaemonStatus*>(data)->Publish();
+    }
+
+    static void MC_CALL IndexerChanged(void* data, mc_indexer_event event, int) {
+        if (event != MC_INDEXER_PROGRESS) {
+            static_cast<DaemonStatus*>(data)->Publish();
+        }
+    }
+
+    void Publish() noexcept {
+        std::ostringstream output;
+        output << getpid() << '\n';
+        mc_indexer_state state {};
+        const auto result = mc_indexer_get_state(this->context.Get(), &state);
+        output << "  indexer: " << (result == MC_OK ? indexerName(state) : "unavailable") << '\n';
+        try {
+            const auto snapshot = this->playback.Snapshot();
+            output << "  playback: " << (snapshot ? playbackName(snapshot->state) : "unavailable") << '\n';
+            if (snapshot) {
+                output << "    volume: " << std::lround(snapshot->volume * 100) << "%"
+                    << (snapshot->muted ? " (muted)" : "") << '\n';
+            }
+            if (const auto track = this->playback.CurrentTrackMetadata()) {
+                output << "    current track:\n";
+                for (const auto& [label, value] : {
+                    std::pair { "title", track->Title() }, { "artist", track->Artist() },
+                    { "album", track->Album() } })
+                {
+                    if (!value.empty()) {
+                        output << "      " << label << ": " << value << '\n';
+                    }
+                }
+            }
+        }
+        catch (const api::Error& error) {
+            output << "  playback status error: " << error.what() << '\n';
+        }
+
+        auto staging = this->path + ".XXXXXX";
+        const auto contents = output.str();
+        const int fd = mkstemp(staging.data());
+        if (fd != -1) {
+            const auto written = write(fd, contents.data(), contents.size());
+            const int closed = close(fd);
+            if (written == static_cast<ssize_t>(contents.size()) && closed == 0 &&
+                rename(staging.c_str(), this->path.c_str()) == 0)
+            {
+                return;
+            }
+            unlink(staging.c_str());
+        }
+        unlink(this->path.c_str());
+        api::WriteLog(MC_LOG_ERROR, "daemon", "could not publish daemon status");
+    }
+
+    api::Context& context;
+    const std::string path;
+    api::Playback playback;
+};
 
 /* Owns the event loop and its watchers. Neither copyable nor movable. */
 class DaemonLoop {
@@ -100,6 +213,7 @@ static void printHelp() {
     std::cout << "    --foreground: start the in the foreground\n";
     std::cout << "    --stop: shut down the daemon\n";
     std::cout << "    --running: check if the daemon is running\n";
+    std::cout << "    --status: show indexing, playback and current track details\n";
     std::cout << "    --version: print the version\n";
     std::cout << "    --help: show this message\n\n";
 }
@@ -144,6 +258,40 @@ static std::string getLockfileFn() {
         result = userLock;
     }
     return result;
+}
+
+static int printStatus() {
+    const pid_t pid = getDaemonPid();
+    const auto lockfile = getLockfileFn();
+    if (pid == NOT_RUNNING) {
+        std::cout << "  musikcubed is not running\n\n  lockfile: " << lockfile << '\n';
+        return EXIT_FAILURE;
+    }
+    std::cout << "\n  musikcubed is running with pid " << pid << "\n\n  lockfile: " << lockfile << '\n';
+    const auto path = lockfile + ".status";
+    const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    struct stat info {};
+    if (fd != -1) {
+        const bool owned = fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == geteuid();
+        FILE* input = owned ? fdopen(fd, "r") : nullptr;
+        if (input) {
+            char buffer[4096];
+            if (fgets(buffer, sizeof(buffer), input) && buffer == std::to_string(pid) + "\n") {
+                while (const auto count = fread(buffer, 1, sizeof(buffer), input)) {
+                    std::cout.write(buffer, count);
+                }
+                const bool success = !ferror(input) && std::cout.good();
+                fclose(input);
+                return success ? EXIT_SUCCESS : EXIT_FAILURE;
+            }
+            fclose(input);
+        }
+        else {
+            close(fd);
+        }
+    }
+    std::cerr << "  daemon status unavailable\n";
+    return EXIT_FAILURE;
 }
 
 static void stopDaemon() {
@@ -308,13 +456,17 @@ static int initDaemon() {
 }
 
 int main(int argc, char** argv) {
+    if (argc >= 2 && std::string_view(argv[1]) == "--status") {
+        return printStatus();
+    }
     std::cout << "\n  using lockfile at: " << getLockfileFn();
     handleCommandLine(argc, argv);
 
     int result = EXIT_FAILURE;
     int startup = -1;
     try {
-        DaemonLock lock(std::filesystem::absolute(getLockfileFn()).string());
+        const auto lockPath = std::filesystem::absolute(getLockfileFn()).string();
+        DaemonLock lock(lockPath);
         if (!lock.Acquired()) {
             std::cerr << "\n  musikcubed is already starting or running\n";
             return foreground || getDaemonPid() != NOT_RUNNING ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -339,21 +491,24 @@ int main(int argc, char** argv) {
             api::Indexer(context).Schedule(MC_INDEXER_SCAN_ALL);
         }
 
-        lock.Publish();
-        if (foreground) {
-            std::cout << "musikcubed ready" << std::endl;
-        }
-        else {
-            const char ready = 1;
-            const auto count = write(startup, &ready, sizeof(ready));
-            close(startup);
-            startup = -1;
-            if (count != sizeof(ready)) {
-                throw std::runtime_error("could not notify daemon starter");
+        {
+            DaemonStatus status(context, lockPath + ".status");
+            lock.Publish();
+            if (foreground) {
+                std::cout << "musikcubed ready" << std::endl;
             }
-        }
+            else {
+                const char ready = 1;
+                const auto count = write(startup, &ready, sizeof(ready));
+                close(startup);
+                startup = -1;
+                if (count != sizeof(ready)) {
+                    throw std::runtime_error("could not notify daemon starter");
+                }
+            }
 
-        result = loop.Run(context);
+            result = loop.Run(context);
+        }
         if (context.Close() != MC_OK) {
             result = EXIT_FAILURE;
         }

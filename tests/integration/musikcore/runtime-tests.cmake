@@ -134,7 +134,7 @@ if(UNIX AND TARGET musikcubed)
   add_dependencies(musikcube_integration_tests musikcubed)
   add_test(NAME musikcubed.integration.lifecycle COMMAND "${MUSIKCORE_TEST_NODE}"
     "${PROJECT_SOURCE_DIR}/tests/scripts/check-daemon.js" "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
-    "$<TARGET_FILE:musikcubed>")
+    "$<TARGET_FILE:musikcubed>" "$<TARGET_FILE:musikcore_indexer_gate>")
   set_tests_properties(musikcubed.integration.lifecycle PROPERTIES
     LABELS "integration;musikcubed;runtime;contract" TIMEOUT 20)
 endif()

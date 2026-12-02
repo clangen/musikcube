@@ -14,6 +14,20 @@ if(APPLE AND TARGET coreaudioout AND TARGET ffmpegdecoder)
 endif()
 
 
+if(APPLE AND TARGET coreaudioout)
+  add_executable(musikcore_coreaudio_render_test
+    ../unit/musikcore/coreaudio-render.cpp
+    "${PROJECT_SOURCE_DIR}/src/plugins/coreaudioout/CoreAudioOut.cpp")
+  target_include_directories(musikcore_coreaudio_render_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+  target_compile_features(musikcore_coreaudio_render_test PRIVATE cxx_std_20)
+  target_link_libraries(musikcore_coreaudio_render_test PRIVATE
+    ${CORE_AUDIO_LIBRARY} ${AUDIO_TOOLBOX_LIBRARY} ${CORE_FOUNDATION_LIBRARY} Threads::Threads)
+  add_dependencies(musikcube_unit_tests musikcore_coreaudio_render_test)
+  add_test(NAME musikcore.unit.plugins.coreaudio_render COMMAND musikcore_coreaudio_render_test)
+  set_tests_properties(musikcore.unit.plugins.coreaudio_render PROPERTIES
+    LABELS "unit;musikcore;plugins;audio;contract" TIMEOUT 10)
+endif()
+
 if(APPLE AND TARGET portaudioout)
   add_executable(musikcore_portaudio_failure_test
     ../unit/musikcore/portaudio-output.cpp "${PROJECT_SOURCE_DIR}/src/plugins/portaudioout/PortAudioOut.cpp")

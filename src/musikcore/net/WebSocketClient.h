@@ -87,7 +87,7 @@ namespace musik { namespace core { namespace net {
             using Client = WebSocketClient;
             using State = Client::State;
             using QueryError = Client::QueryError;
-            /* receives each validated message envelope once, before message-specific handling. */
+
             virtual void OnClientMessage(const nlohmann::json& message) {}
             virtual void OnClientInvalidPassword(Client* client) = 0;
             virtual void OnClientStateChanged(Client* client, State newState, State oldState) = 0;
