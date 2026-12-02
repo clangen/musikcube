@@ -156,7 +156,8 @@ async function configureRpi(config, out) {
   /* opus uses rounding intrinsics missing from GCC's 32-bit ARM headers. */
   config.opus = ['--disable-intrinsics'];
   if (config.arch === 'armv6') {
-    config.ffmpeg.push('--disable-neon', '--disable-vfpv3');
+    /* FFmpeg enables runtime-dispatched ARMv6T2 assembly on Linux. The Pi's ARM1176 supports ARMv6 and VFPv2. */
+    config.ffmpeg.push('--disable-armv6t2', '--disable-neon', '--disable-vfpv3');
     config.opus.push('--disable-asm');
   }
   config.cmake.push('--toolchain', toolchain.cmake);
