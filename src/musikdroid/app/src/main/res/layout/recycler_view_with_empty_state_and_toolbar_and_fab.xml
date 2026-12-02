@@ -7,14 +7,12 @@
     android:layout_width="match_parent" >
 
     <include
-        layout="@layout/toolbar"
-        android:transitionName="toolbar_transition" />
+        layout="@layout/toolbar" />
 
     <FrameLayout
         android:id="@+id/content_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:transitionName="middle_content_transition"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
         <com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView

@@ -179,20 +179,6 @@ inline fun <reified T> FragmentManager.find(tag: String): T {
 
 /*
  *
- * Bundle
- *
- */
-
-fun Bundle.withElevation(fm: FragmentManager): Bundle {
-    this.putFloat(Shared.Extra.ELEVATION, (fm.backStackEntryCount + 1) * 128.0f)
-    return this
-}
-
-val Bundle.elevation: Float
-    get() = this.getFloat(Shared.Extra.ELEVATION, 0.0f)
-
-/*
- *
  * Intent
  *
  */
@@ -234,6 +220,7 @@ fun BaseFragment.pushWithToolbar(
     fragment.pushTo(containerId)
     appCompatActivity.supportFragmentManager
         .beginTransaction().apply {
+            setReorderingAllowed(true)
             if (transition == Transition.Horizontal) {
                 setCustomAnimations(
                     R.anim.slide_left, R.anim.slide_left_bg,
@@ -244,12 +231,9 @@ fun BaseFragment.pushWithToolbar(
                     R.anim.slide_up, R.anim.stay_put_350,
                     R.anim.stay_put_350, R.anim.slide_down)
             }
-            replace(
-                containerId,
-                fragment
-                    .withToolbar()
-                    .addElevation(appCompatActivity.supportFragmentManager),
-                backstackId)
+            val previous = appCompatActivity.supportFragmentManager.findFragmentById(containerId)
+            previous?.let { hide(it) }
+            add(containerId, fragment.withToolbar(), backstackId)
             addToBackStack(backstackId)
             commit()
         }
@@ -292,11 +276,6 @@ fun BaseFragment.getLayoutId(): Int =
         true -> R.layout.recycler_view_with_empty_state_and_toolbar_and_fab
         false -> R.layout.recycler_view_with_empty_state
     }
-
-inline fun <reified T: BaseFragment> T.addElevation(fm: FragmentManager): T {
-    this.extras.withElevation(fm)
-    return this
-}
 
 fun BaseFragment.setupDefaultRecyclerView(
         recyclerView: RecyclerView, adapter: RecyclerView.Adapter<*>)

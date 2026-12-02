@@ -84,7 +84,7 @@ abstract class FragmentActivityWithTransport: BaseActivity() {
 
     protected open fun onTransportChanged() {
         supportFragmentManager.fragments.forEach {
-            if (it is ITransportObserver) {
+            if (it.view != null && it is ITransportObserver) {
                 it.onTransportChanged()
             }
         }
