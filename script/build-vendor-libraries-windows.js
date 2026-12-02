@@ -527,7 +527,7 @@ function main() {
   if (values['clean-work']) cleanWorkDirectory();
 }
 
-module.exports = { findVisualStudio, portableMsysRoot };
+module.exports = { findVisualStudio };
 
 if (require.main === module) {
   try {
