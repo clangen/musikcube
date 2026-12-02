@@ -952,6 +952,35 @@ namespace {
         return awaitSaved();
     }
 
+    bool waitForAudiblePlayback(Context& context, Host& host, Playback& playback) {
+        /* the device clock advances between dispatcher events. sample it like a
+        playback time display, while still servicing work as soon as the host wakes. */
+        using Clock = std::chrono::steady_clock;
+        constexpr auto sampleInterval = 1000ms / 30;
+        const auto deadline = Clock::now() + 5s;
+        auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
+        mc_result result;
+        for (;;) {
+            const auto observed = host.Generation();
+            if (context.Dispatch() != MC_OK) {
+                return false;
+            }
+            result = mc_playback_get_snapshot(playback.Get(), &snapshot);
+            if (result == MC_OK && snapshot.state == MC_PLAYBACK_PLAYING && snapshot.position > 0) {
+                return true;
+            }
+            const auto now = Clock::now();
+            if (now >= deadline || result != MC_OK) {
+                break;
+            }
+            host.WaitSince(observed, std::min(deadline, now + sampleInterval));
+        }
+        std::fprintf(stderr, "No audible playback: snapshot result=%d, state=%u, stream=%u, "
+            "position=%.3fs, duration=%.3fs\n", result, snapshot.state, snapshot.stream,
+            snapshot.position, snapshot.duration);
+        return false;
+    }
+
     bool checkRemoteAudio(Context& context, Host& host, Playback& playback, std::string_view format, bool rangeFallback) {
         const auto localLibrary = context.GetLibrary();
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK ||
@@ -1015,10 +1044,7 @@ namespace {
             return false;
         }
 
-        if (!waitFor(context, host, [&] {
-            const auto snapshot = playback.Snapshot();
-            return snapshot && snapshot->state == MC_PLAYBACK_PLAYING && snapshot->position > 0;
-        })) {
+        if (!waitForAudiblePlayback(context, host, playback)) {
             std::fputs("Remote HTTP audio did not reach the headless output\n", stderr);
             return false;
         }
@@ -1046,10 +1072,7 @@ namespace {
                 });
             if (!waitFor(context, host, [&] { return nextOpened.has_value(); }) ||
                 nextOpened != MC_OK || nextTrack.Size() != 1 || playback.Play(remoteTrack, 0) != MC_OK ||
-                !waitFor(context, host, [&] {
-                    const auto state = playback.Snapshot();
-                    return state && state->state == MC_PLAYBACK_PLAYING && state->position > 0;
-                }))
+                !waitForAudiblePlayback(context, host, playback))
             {
                 std::fputs("Could not prime the outgoing remote track\n", stderr);
                 return false;
