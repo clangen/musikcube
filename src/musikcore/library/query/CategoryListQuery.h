@@ -94,6 +94,8 @@ namespace musik { namespace core { namespace library { namespace query {
             enum class OutputType : int { Regular = 1, Extended = 2, Playlist = 3, Numeric = 4 };
 
             void QueryPlaylist(musik::core::db::Connection &db);
+            std::string FilterPattern() const;
+
             void QueryRegular(musik::core::db::Connection &db);
             void QueryExtended(musik::core::db::Connection &db);
             void QueryNumeric(musik::core::db::Connection& db);
