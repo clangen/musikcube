@@ -32,7 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include <musikcore/common/version.h>
+#include <plugins/common/PluginVersion.h>
 #include "FfmpegDecoder.h"
 
 namespace {
@@ -50,7 +50,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "f993ec34-ab43-4c6a-9a0a-6462b4ae1a1c", 36 };
     plugin->name = { "FFmpeg decoder", sizeof("FFmpeg decoder") - 1 };
-    plugin->version = { MUSIKCUBE_VERSION_WITH_COMMIT_HASH, sizeof(MUSIKCUBE_VERSION_WITH_COMMIT_HASH) - 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = [](void*) {

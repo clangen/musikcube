@@ -1,6 +1,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <plugins/common/PluginVersion.h>
 #include "config.h"
 
 #include <musikcore/plugin/playback-remote.hpp>
@@ -188,8 +189,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     if (result != MC_OK) return result;
     *api = MC_PLUGIN_API_DEFAULT;
     api->id = { "e2678930-ecd4-43b8-85e0-e41d634445b2", 36 };
-    api->name = { "win32globalhotkeys", 18 };
-    api->version = { "4.0.0", 5 };
+    api->name = { "Windows Global Hotkeys", sizeof("Windows Global Hotkeys") - 1 };
+    api->version = musik::cube::PluginVersion;
     api->author = { "clangen", 7 };
     api->initialize = Initialize;
     api->shutdown = Shutdown;

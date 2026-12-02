@@ -3,7 +3,7 @@
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/registration.hpp>
 #include <musikcore/plugin/encoder.hpp>
-#include <musikcore/common/version.h>
+#include <plugins/common/PluginVersion.h>
 
 #include <algorithm>
 #include <cctype>
@@ -83,8 +83,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "d4d13803-a285-4481-ad1e-106131e0d523", 36 };
-    plugin->name = { "Stock Encoders (lame + ffmpeg)", sizeof("Stock Encoders (lame + ffmpeg)") - 1 };
-    plugin->version = { MUSIKCUBE_VERSION_WITH_COMMIT_HASH, sizeof(MUSIKCUBE_VERSION_WITH_COMMIT_HASH) - 1 };
+    plugin->name = { "Stock Audio Encoders", sizeof("Stock Audio Encoders") - 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = [](void* state) { delete static_cast<PluginState*>(state); };

@@ -121,7 +121,7 @@ async function checkWorkflow(runtime, database, screenshots,
   const staged = pilot ? [] : fs.readdirSync(join(runtime, 'plugins'));
   const hasServer = staged.some(name => /^(?:lib)?server\./.test(name));
   if (hasServer || remotePort) {
-    fs.writeFileSync(join(fixture, 'musikcube', 'plugin_musikcubeserver(wss,http).json'),
+    fs.writeFileSync(join(fixture, 'musikcube', 'plugin_remoteserver.json'),
       JSON.stringify({ websocket_server_enabled: false, http_server_enabled: false, websocket_server_port: remotePort }));
   }
 

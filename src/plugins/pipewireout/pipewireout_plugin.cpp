@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <plugins/common/PluginVersion.h>
 #include "PipeWireOut.h"
 #include <musikcore/plugin/registration.hpp>
 
@@ -56,7 +57,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "ab79e0f2-53d8-4774-ad00-266a30c50427", 36 };
     plugin->name = { "PipeWire", 8 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

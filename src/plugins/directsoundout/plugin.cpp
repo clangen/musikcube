@@ -1,3 +1,4 @@
+#include <plugins/common/PluginVersion.h>
 #include "DirectSoundOutput.h"
 #include <musikcore/plugin/registration.hpp>
 
@@ -17,7 +18,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "731ad687-c52d-47b0-90b4-5483399640b5", 36 };
     plugin->name = { "DirectSound", 11 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = Initialize;
     plugin->shutdown = Shutdown;

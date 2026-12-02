@@ -79,7 +79,7 @@ elseif(DEFINED MANAGED_RUNTIME_TEST)
     list(APPEND managed_runtime_options "--transcode=${TRANSCODE_FORMAT}")
     if(RANGE_FALLBACK)
       # Exercise the persisted server-plugin setting before the runtime reads it.
-      file(WRITE "${config_directory}/musikcube/plugin_musikcubeserver(wss,http).json"
+      file(WRITE "${config_directory}/musikcube/plugin_remoteserver.json"
         [=[{"transcoder_synchronous_fallback":true}]=])
       list(APPEND managed_runtime_options --range-fallback)
     elseif(NO_TRANSCODE_CACHE)

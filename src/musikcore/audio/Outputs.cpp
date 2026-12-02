@@ -67,7 +67,8 @@ namespace musik { namespace core { namespace audio { namespace outputs {
 
         std::shared_ptr<Output> selectedOutput(const std::vector<std::shared_ptr<Output>>& list) {
             const auto prefs = Settings::ForComponent(components::Playback);
-            auto selected = findByName(prefs->GetString(keys::OutputPlugin), list);
+            const auto saved = prefs->GetString(keys::OutputPlugin);
+            auto selected = findByName(saved == "AlsaOut" ? "ALSA" : saved, list);
             if (!selected) {
                 selected = findByName(DefaultOutput, list);
             }

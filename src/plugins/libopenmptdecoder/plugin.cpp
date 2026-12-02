@@ -32,7 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include <musikcore/common/version.h>
+#include <plugins/common/PluginVersion.h>
 #include "OpenMptDecoder.h"
 #include "OpenMptIndexerSource.h"
 #include <musikcore/plugin/registration.hpp>
@@ -67,7 +67,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "org.musikcube.decoder.openmpt", 29 };
     plugin->name = { "libopenmpt decoder", sizeof("libopenmpt decoder") - 1 };
-    plugin->version = { MUSIKCUBE_VERSION_WITH_COMMIT_HASH, sizeof(MUSIKCUBE_VERSION_WITH_COMMIT_HASH) - 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = [](void*) {};

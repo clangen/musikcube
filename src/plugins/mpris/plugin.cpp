@@ -1,3 +1,4 @@
+#include <plugins/common/PluginVersion.h>
 #include "mpris.h"
 
 namespace {
@@ -18,7 +19,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "457df67f-f489-415f-975e-282f470b1c10", 36 };
     plugin->name = { "MPRIS interface", 15 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "brunosmmm", 9 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

@@ -38,7 +38,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET alsaout)
     add_test(NAME musikcore.integration.plugins.alsa_output_runtime
       COMMAND "${MUSIKCORE_TEST_NODE}" "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js"
         "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures" "$<TARGET_FILE:musikcore_linux_output_runtime_test>"
-        --stage --plugin "$<TARGET_FILE:alsaout>" AlsaOut null)
+        --stage --plugin "$<TARGET_FILE:alsaout>" ALSA null)
     set_tests_properties(musikcore.integration.plugins.alsa_output_runtime PROPERTIES
       LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 30)
   endif()

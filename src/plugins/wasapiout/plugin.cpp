@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <plugins/common/PluginVersion.h>
 #include "WasapiOutput.h"
 #include "WasapiSettings.h"
 #include <musikcore/plugin/registration.hpp>
@@ -69,7 +70,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "871cb3c2-0002-49cd-9410-5207cb3cfd4a", 36 };
     plugin->name = { "WASAPI", 6 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

@@ -1,6 +1,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <plugins/common/PluginVersion.h>
 #include <musikcore/plugin/visualizer.hpp>
 
 #include "MemoryDC.h"
@@ -208,7 +209,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *api = MC_PLUGIN_API_DEFAULT;
     api->id = { "4b0f37f7-96fe-438c-acf2-bbdd53ce1ddf", 36 };
     api->name = { "GdiVis", 6 };
-    api->version = { "4.0.0", 5 };
+    api->version = musik::cube::PluginVersion;
     api->author = { "clangen", 7 };
     api->initialize = Initialize;
     api->shutdown = Shutdown;

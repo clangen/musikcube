@@ -39,7 +39,7 @@
 
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/playback-remote.hpp>
-#include <musikcore/common/version.h>
+#include <plugins/common/PluginVersion.h>
 
 #include <cstring>
 
@@ -175,7 +175,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = text(serverprefs::PluginGuid);
     plugin->name = text(serverprefs::PluginName);
-    plugin->version = text(MUSIKCUBE_VERSION_WITH_COMMIT_HASH);
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = text("clangen");
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

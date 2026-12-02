@@ -2,6 +2,7 @@
 #include "../../support/check.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/net/ServerSettings.h>
 #include <musikcore/common/Filesystem.h>
 #include <plugins/server/BlockingTranscoder.h>
 #include <plugins/server/TranscodingAudioDataStream.h>
@@ -131,7 +132,7 @@ namespace runtime_tests {
         Context context;
         context.media = &musik::core::plugin::Media();
         context.scratch = &musik::core::plugin::AudioScratch();
-        context.settingsService = musik::core::plugin::SettingsService("musikcube Server (wss, http)");
+        context.settingsService = musik::core::plugin::SettingsService(musik::core::serverprefs::PluginName);
         context.dataDirectory = musik::core::api::ReadPath(MC_PATH_DATA);
         const auto root = musik::core::sdk::fs::pathFromUtf8(musik::core::api::ReadPath(MC_PATH_DATA));
         const auto path = [&](const char* name) {

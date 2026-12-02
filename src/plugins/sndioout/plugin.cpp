@@ -1,3 +1,4 @@
+#include <plugins/common/PluginVersion.h>
 #include "SndioOut.h"
 #include <musikcore/plugin/registration.hpp>
 
@@ -34,7 +35,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "13903ab8-b387-4de9-86e3-14ba22057dcd", 36 };
     plugin->name = { "sndio", 5 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = Initialize;
     plugin->shutdown = Shutdown;

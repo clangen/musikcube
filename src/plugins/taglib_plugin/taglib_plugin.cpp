@@ -3,7 +3,7 @@
 
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/tag.h>
-#include <musikcore/common/version.h>
+#include <plugins/common/PluginVersion.h>
 
 #include <new>
 #include <string>
@@ -101,7 +101,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     plugin->id = { "c77ea7a4-5d57-4f17-8521-aba8eeadeda7", 36 };
     plugin->name = { "TagLib metadata reader", sizeof("TagLib metadata reader") - 1 };
     plugin->author = { "Daniel Önnerby, clangen", sizeof("Daniel Önnerby, clangen") - 1 };
-    plugin->version = { MUSIKCUBE_VERSION_WITH_COMMIT_HASH, sizeof(MUSIKCUBE_VERSION_WITH_COMMIT_HASH) - 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;
