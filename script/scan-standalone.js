@@ -181,11 +181,12 @@ const elfProblems = async (file, executable = false) => {
     const compatible = armv6Architectures.has(cpu) ||
       (target.cpu === 'v8' && ['v6T2', 'v7', 'v8'].includes(cpu));
     const float = field('Tag_FP_arch');
+    const thumb = field('Tag_THUMB_ISA_use');
     const armv6Features = target.cpu !== 'v6' ||
-      ((!float || float === 'VFPv2' || float === 'VFPv1') && field('Tag_THUMB_ISA_use') !== 'Thumb-2');
+      ((!float || float === 'VFPv2' || float === 'VFPv1') && thumb !== 'Thumb-2');
     if (!compatible || !armv6Features || (executable && cpu !== target.cpu) ||
         !flags.includes('Version5 EABI') || !flags.includes('hard-float ABI')) {
-      problems.push(`incompatible ARM attributes (expected EABI5 hard-float ARM${target.cpu}${executable ? '' : ' or older'})`);
+      problems.push(`incompatible ARM attributes (expected EABI5 hard-float ARM${target.cpu}${executable ? '' : ' or older'}; got CPU=${cpu ?? 'unspecified'}, Thumb=${thumb ?? 'unspecified'}, FP=${float ?? 'unspecified'}, flags=${flags})`);
     }
   }
   const loader = stdout.match(/Requesting program interpreter: ([^\]]+)/)?.[1];
