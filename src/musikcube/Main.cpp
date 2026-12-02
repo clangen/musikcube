@@ -51,6 +51,7 @@
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
+#include <app/util/PlaybackDestination.h>
 
 #include <musikcore/message.hpp>
 #include <app/util/Locale.h>
@@ -148,11 +149,7 @@ int main(int argc, char* argv[]) {
             queue.Broadcast(runtime::Message::Create(nullptr, cube::message::DispatchCoreRequests));
         };
         api::Context musikcore(apiOptions);
-        if (prefs.GetBool(keys::ControlPlaybackOnServer, false) &&
-            musikcore.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK)
-        {
-            api::WriteLog(MC_LOG_WARNING, "musikcube", "could not restore server playback. check the remote library settings.");
-        }
+        musik::cube::RestorePlaybackDestination(musikcore, prefs);
         Window::SetNavigationKeys(Hotkeys::NavigationKeys());
 
 #ifdef WIN32
