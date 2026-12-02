@@ -1,6 +1,5 @@
 #include "Output.h"
 #include <musikcore/common/Contract.h>
-#include <musikcore/debug.h>
 #include <limits>
 #include <algorithm>
 #include <climits>
@@ -584,11 +583,13 @@ namespace musik { namespace core { namespace audio {
                 case MC_ERROR_PLUGIN: reason = "plugin rejected preparation"; break;
                 default: break;
             }
-            if (result != MC_ERROR_CANCELLED) {
-                musik::debug::error("Output", this->name + " could not open " +
+            const auto* host = this->services.host;
+            if (result != MC_ERROR_CANCELLED && host && host->log) {
+                const auto message = this->name + " could not open " +
                     std::to_string(options.format.sample_rate) + " Hz, " +
                     std::to_string(options.format.channels) + " channels (" + reason + ", " +
-                    std::to_string(result) + ")");
+                    std::to_string(result) + ")";
+                host->log(host->host_context, MC_LOG_ERROR, text("Output"), text(message));
             }
             /* prepare can open the device before a later step fails. close
             anything it opened rather than leaving it running after an error. */
