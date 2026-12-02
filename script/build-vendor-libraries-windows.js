@@ -22,6 +22,7 @@ const triplet = 'musikcube-x64';
 const vcpkgTag = '2025.10.17';
 const ffmpegTag = 'n8.0';
 const msysVersion = '2025-12-13';
+const portableMsysRoot = join(work, 'msys2-' + msysVersion, 'msys64');
 const projectmPresetsRevision = 'c9a433306d8d4d24c0a0b091324ec2e4492d1828';
 
 const sharedPackages = {
@@ -123,7 +124,7 @@ function download(url, path) {
 }
 
 function missingMsysTools(root) {
-  return ['bash.exe', 'make.exe', 'pkg-config.exe', 'diff.exe']
+  return ['bash.exe', 'make.exe', 'pkg-config.exe', 'diff.exe', 'nasm.exe']
     .filter(tool => !existsSync(join(root, 'usr', 'bin', tool)));
 }
 
@@ -170,7 +171,7 @@ function provisionMsys2(root, portable) {
 
   run(bash, ['--login', '-c', [
     "trap 'gpgconf --homedir /etc/pacman.d/gnupg --kill all' EXIT",
-    'pacman -Sy --noconfirm --needed msys2-keyring && pacman -S --noconfirm --needed make pkgconf diffutils',
+    'pacman -Sy --noconfirm --needed msys2-keyring && pacman -S --noconfirm --needed make pkgconf diffutils nasm',
   ].join('; ')], {
     env: { ...process.env, MSYSTEM: 'MSYS', CHERE_INVOKING: '1', MSYS2_PATH_TYPE: 'minimal' },
   });
@@ -490,7 +491,7 @@ function main() {
   const needsFfmpeg = library === 'all' || library === 'ffmpeg';
   const reuse = needsFfmpeg && values['ffmpeg-install'] ? resolve(values['ffmpeg-install']) : null;
   const portable = !values['msys-root'];
-  const msys = portable ? join(work, 'msys2-' + msysVersion, 'msys64') : resolve(values['msys-root']);
+  const msys = portable ? portableMsysRoot : resolve(values['msys-root']);
 
   if (values.preflight) {
     console.log('Visual Studio x64 tools: ' + tools.native);
@@ -526,7 +527,7 @@ function main() {
   if (values['clean-work']) cleanWorkDirectory();
 }
 
-module.exports = { findVisualStudio };
+module.exports = { findVisualStudio, portableMsysRoot };
 
 if (require.main === module) {
   try {

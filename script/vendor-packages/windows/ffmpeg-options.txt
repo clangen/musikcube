@@ -1,6 +1,5 @@
 --disable-static
 --enable-shared
---disable-asm
 --disable-everything
 --disable-programs
 --disable-doc

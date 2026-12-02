@@ -23,6 +23,9 @@ try {
   const stderr = readFileSync(logPath, 'utf8');
   assert.match(stderr, /pkg-config.*vendored codecs/);
   assert.match(stderr, /cmake.*on PATH/);
+  if (['x64', 'ia32'].includes(process.arch)) {
+    assert.match(stderr, /nasm on PATH/);
+  }
   if (process.platform === 'linux') {
     assert.match(stderr, /patchelf.*on PATH/);
     assert.match(stderr, /Wayland scanner needs a host cc on PATH/);

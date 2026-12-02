@@ -13,10 +13,14 @@ function probe(program, args = ['--version']) {
   return result.status === 0 ? (result.stdout.trim() || result.stderr.trim() || program) : null;
 }
 
-function checkUnixVendor() {
+function checkUnixVendor(compiler = 'default') {
   const pkgConfig = ['pkg-config', 'pkgconf'].find(program => probe(program));
   const cmake = probe('cmake');
+  const x86 = compiler === 'x86' || compiler === 'zig' ||
+    (compiler === 'default' && ['ia32', 'x64'].includes(process.arch));
+  const nasm = x86 && probe('nasm', ['-v']);
   const missing = [];
+  if (x86 && !nasm) missing.push('FFmpeg needs nasm on PATH to assemble x86 code.');
   if (!pkgConfig) missing.push('FFmpeg needs pkg-config or pkgconf on PATH to find the vendored codecs.');
   if (!cmake) missing.push('The vendor build needs cmake on PATH to build CMake-based dependencies.');
   if (process.platform === 'linux') {
@@ -27,7 +31,7 @@ function checkUnixVendor() {
       missing.push('The Wayland scanner needs host Expat development files (libexpat1-dev on Debian/Ubuntu).');
     }
   }
-  return { pkgConfig, cmake, missing };
+  return { pkgConfig, cmake, nasm, missing };
 }
 
 function main(args) {
@@ -50,7 +54,9 @@ function main(args) {
   check('Git', probe('git'));
 
   if (process.platform === 'win32') {
-    const { findVisualStudio } = require('./build-vendor-libraries-windows');
+    const { findVisualStudio, portableMsysRoot } = require('./build-vendor-libraries-windows');
+    check('NASM', probe(join(portableMsysRoot, 'usr', 'bin', 'nasm.exe'), ['-v']) || probe('nasm', ['-v']),
+      'The Windows vendor build installs NASM in its portable MSYS2 environment. For a custom MSYS2, install nasm with pacman and add usr/bin to PATH for this check.');
     let tools;
     try {
       tools = findVisualStudio();
@@ -72,6 +78,7 @@ function main(args) {
     const vendor = checkUnixVendor();
     missing.push(...vendor.missing);
     if (vendor.pkgConfig) check(vendor.pkgConfig, probe(vendor.pkgConfig));
+    if (vendor.nasm) check('NASM', vendor.nasm);
     if (vendor.cmake) check('CMake', vendor.cmake);
     if (process.platform === 'darwin') {
       check('Apple Clang', probe('xcrun', ['clang', '--version']),

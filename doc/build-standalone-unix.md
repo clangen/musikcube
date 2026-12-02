@@ -28,7 +28,7 @@ Regular build instructions can be found on the [Github project page, here](https
 
 Run `node script/doctor.js` to check the build host and checkout prerequisites.
 
-Native Linux x86-64 builds can run on a current Linux host. Install Node.js, CMake, Make, Perl, Git, wget, pkg-config, tar with gzip, bzip2 and xz support, binutils, patchelf, and RPM packaging tools. The Wayland scanner also needs the host C compiler and Expat development files (`libexpat1-dev` on Debian and Ubuntu). The scanner runs during the SDL build and links to the host's Expat.
+Native Linux x86-64 builds can run on a current Linux host. Install Node.js, CMake, Make, Perl, Git, wget, pkg-config, tar with gzip, bzip2 and xz support, binutils, NASM, patchelf, and RPM packaging tools. The Wayland scanner also needs the host C compiler and Expat development files (`libexpat1-dev` on Debian and Ubuntu). The scanner runs during the SDL build and links to the host's Expat.
 
 On Ubuntu 24.04, use the package list in the [Linux CI workflow](../.github/workflows/linux-4.0.yml) to install the host tools for the Zig vendor build and DEB/RPM packaging. Install Node.js separately if it is missing.
 
