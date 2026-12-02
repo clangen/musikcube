@@ -35,8 +35,10 @@ jobs:
           umask 077
           printf '%s' "${GOOGLE_SERVICES_JSON:?missing GOOGLE_SERVICES_JSON}" > app/google-services.json
 
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          packages: 'platforms;android-37 build-tools;36.0.0'
 
       - name: Test, lint and build release
         run: ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
