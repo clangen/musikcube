@@ -122,6 +122,7 @@ try {
   const cache = readFileSync(join(build, 'CMakeCache.txt'), 'utf8');
   const systemHttp = enabled(cache, 'MUSIKCORE_USE_WINDOWS_HTTP_CLIENT');
   const systemTls = enabled(cache, 'MUSIKCORE_USE_ASIO_WINTLS');
+  const asio = enabled(cache, 'MUSIKCUBE_ENABLE_ASIO');
 
   if (withMilkdrop) {
     for (const name of MILKDROP_REQUIRED) {
@@ -143,7 +144,16 @@ try {
     !(systemTls && OPENSSL_DLLS.includes(name)) &&
     !(!withMilkdrop && MILKDROP_DLLS.some(dll => dll.toLowerCase() === name)));
   copyFiles(join(source, 'plugins'), join(app, 'plugins'), '.dll', name =>
-    !SAMPLE_PLUGINS.includes(name) && (withMilkdrop || name !== MILKDROP_PLUGIN));
+    !SAMPLE_PLUGINS.includes(name) && (withMilkdrop || name !== MILKDROP_PLUGIN) && name !== 'asioout.dll');
+  if (asio) {
+    copyFileSync(join(source, 'plugins', 'asioout.dll'), join(app, 'plugins', 'asioout.dll'));
+    const licenses = join(app, 'licenses', 'asio');
+    mkdirSync(licenses, { recursive: true });
+    for (const name of ['COPYING', 'LICENSE.txt']) {
+      copyFileSync(join(root, 'src', '3rdparty', 'asio-sdk', name), join(licenses, name));
+    }
+    copyFileSync(join(root, 'LICENSE.txt'), join(app, 'LICENSE.txt'));
+  }
   cpSync(join(source, 'plugins', PROJECTM_RESOURCES), join(app, 'plugins', PROJECTM_RESOURCES), { recursive: true });
   if (withMilkdrop) {
     cpSync(join(source, 'plugins', MILKDROP_RESOURCES), join(app, 'plugins', MILKDROP_RESOURCES), { recursive: true });

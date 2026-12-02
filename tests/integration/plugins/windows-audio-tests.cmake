@@ -1,4 +1,16 @@
 if(WIN32)
+  if(TARGET asioout)
+    add_executable(musikcore_asio_output_test "${CMAKE_CURRENT_LIST_DIR}/asio-output.cpp")
+    target_include_directories(musikcore_asio_output_test PRIVATE "${PROJECT_SOURCE_DIR}/include"
+      "${PROJECT_SOURCE_DIR}/tests/support")
+    target_compile_features(musikcore_asio_output_test PRIVATE cxx_std_20)
+    add_dependencies(musikcore_asio_output_test asioout)
+    add_dependencies(musikcube_integration_tests musikcore_asio_output_test)
+    add_test(NAME musikcore.integration.plugins.asio_output
+      COMMAND musikcore_asio_output_test "$<TARGET_FILE:asioout>")
+    set_tests_properties(musikcore.integration.plugins.asio_output PROPERTIES
+      LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
+  endif()
   add_executable(musikcore_cdda_plugin_test "${CMAKE_CURRENT_LIST_DIR}/cdda-plugin.cpp")
   target_include_directories(musikcore_cdda_plugin_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
   target_compile_features(musikcore_cdda_plugin_test PRIVATE cxx_std_20)

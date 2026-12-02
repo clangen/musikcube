@@ -113,3 +113,15 @@ The benchmark reports startup, search and filter latency, idle and playback CPU,
 For the optional MilkDrop visualizer, clone the plugin into `../milkdrop2-musikcube` next to the musikcube checkout. After building the vendor libraries, pass `--with-milkdrop` from the VS 2026 Developer PowerShell. The build restores MilkDrop's D3DX dependency and builds the plugin with the VS 2026 v145 toolset.
 
 From the checkout root, run `node script/build-and-archive.js --version=4.0.0` with CMake and 7-Zip on the PATH. The script builds Release x64 and packages dependencies for the configured HTTP and TLS backends. Add `--clean` for a clean build or `--skip-archive` to build without packaging. With the default Windows backends, neither archive includes curl or OpenSSL DLLs. The application ZIP includes projectM and its presets; MilkDrop2 and its legacy DirectX DLLs are excluded unless requested. The GDI visualizer remains available as a sample and is not packaged. A separate `musikcore_sdk_<version>_win64.zip` contains the C SDK, including `lib/musikcore.lib`, the headers and CMake package, and `musikcore.dll` in `bin/`. CMake consumers can set `CMAKE_PREFIX_PATH` to the extracted SDK directory and link `musikcore::musikcore`.
+
+### ASIO output
+
+Windows builds include `asioout.dll` by default using the Steinberg SDK headers
+in `src/3rdparty/asio-sdk`. Playback requires a compatible ASIO driver installed
+on the target machine. Select an ASIO device in musikcube to use its first two
+output channels, or its only output channel for a mono stream. To exclude the
+plugin, configure with `-DMUSIKCUBE_ENABLE_ASIO=OFF`.
+
+The Windows archive script uses the cached CMake setting and includes the ASIO
+license notices when enabled. When publishing the archive, offer its matching
+corresponding source alongside it, including the SDK headers and build scripts.
