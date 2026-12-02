@@ -1,3 +1,4 @@
+#include <plugins/common/PluginVersion.h>
 #include "PortAudioOut.h"
 
 namespace {
@@ -19,7 +20,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "521934a5-2263-41a4-9852-937d0b63f196", 36 };
     plugin->name = { "PortAudio", 9 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

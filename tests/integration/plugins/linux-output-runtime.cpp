@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = wake.get();
     musik::core::api::Context context(options);
-    if (std::string_view(argv[1]) == "AlsaOut") {
+    if (std::string_view(argv[1]) == "ALSA") {
         constexpr char pluginId[] = "668a75e6-1816-4c75-a361-a9d48906f23f";
         constexpr char key[] = "latency_ms";
         mc_setting_entry setting {};

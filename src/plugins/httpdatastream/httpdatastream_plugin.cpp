@@ -36,7 +36,7 @@
 #include "config.h"
 #include "HttpDataStream.h"
 #include <musikcore/plugin.h>
-#include <musikcore/common/version.h>
+#include <plugins/common/PluginVersion.h>
 
 namespace {
     constexpr mc_string_view text(std::string_view s) {
@@ -191,7 +191,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     plugin->id = text("b153adad-ee98-4331-ad32-4ff7f34828cd");
     plugin->name = text("HTTP stream");
     plugin->author = text("clangen");
-    plugin->version = text(MUSIKCUBE_VERSION_WITH_COMMIT_HASH);
+    plugin->version = musik::cube::PluginVersion;
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

@@ -1,3 +1,4 @@
+#include <plugins/common/PluginVersion.h>
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.hpp>
 
@@ -224,7 +225,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { PluginId, sizeof(PluginId) - 1 };
     plugin->name = { "Null Output", 11 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "musikcube", 9 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

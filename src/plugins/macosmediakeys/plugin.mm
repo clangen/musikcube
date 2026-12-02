@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <plugins/common/PluginVersion.h>
 #include <musikcore/plugin/playback-remote.hpp>
 #include <musikcore/playback.h>
 #include <atomic>
@@ -204,7 +205,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "e850a2eb-5aaa-4322-b63e-bf1c1593805b", 36 };
     plugin->name = { "macOS Media Keys", 16 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

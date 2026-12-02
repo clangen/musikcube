@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <plugins/common/PluginVersion.h>
 #include "CoreAudioOut.h"
 
 namespace {
@@ -53,7 +54,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "7277a19f-a5f7-4123-ac2d-c36273097b72", 36 };
     plugin->name = { "CoreAudio", 9 };
-    plugin->version = { "1", 1 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->author = { "clangen", 7 };
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

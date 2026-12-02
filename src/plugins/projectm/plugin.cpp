@@ -1,3 +1,4 @@
+#include <plugins/common/PluginVersion.h>
 #include "ProjectMBackend.h"
 #include <musikcore/plugin/visualizer.hpp>
 
@@ -20,7 +21,7 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     *plugin = MC_PLUGIN_API_DEFAULT;
     plugin->id = { "org.musikcube.visualizer.projectm", sizeof("org.musikcube.visualizer.projectm") - 1 };
     plugin->name = { "projectM", 8 };
-    plugin->version = { "4.1.8", 5 };
+    plugin->version = musik::cube::PluginVersion;
     plugin->initialize = Initialize;
     plugin->shutdown = Shutdown;
     return MC_OK;
