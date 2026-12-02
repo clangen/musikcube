@@ -1,5 +1,6 @@
 #include <musikcore/visualizer.h>
 #include "CoreRuntime.h"
+#include "ApiHost.h"
 #include "FatalScope.h"
 #include "PcmCapture.h"
 
@@ -133,21 +134,25 @@ namespace {
     bool play(ITransport& transport, const std::filesystem::path& first, const std::filesystem::path& second,
         ReadCapture read)
     {
-        transport.Start(first.string(), ITransport::Gain {}, ITransport::StartMode::Immediate);
-
+        std::mutex mutex;
+        std::condition_variable changed;
+        bool playing = false, stopped = false;
+        auto connection = transport.PlaybackEvent.Subscribe([&](PlaybackState state) {
+            std::lock_guard lock(mutex);
+            playing |= state == PlaybackState::Playing;
+            stopped |= playing && state == PlaybackState::Stopped;
+            changed.notify_one();
+        });
         const auto deadline = Clock::now() + 25s;
-        bool prepared = false;
-        while (Clock::now() < deadline) {
-            const auto state = transport.GetPlaybackState();
-            if (state == musik::core::audio::PlaybackState::Playing && !prepared) {
-                /* LocalPlaybackService prepares its automatic successor when playback starts. */
-                transport.PrepareNextTrack(second.string(), ITransport::Gain {});
-                prepared = true;
-            }
-            if (prepared && state == musik::core::audio::PlaybackState::Stopped && read(nullptr, 0) != 0) {
+        transport.Start(first.string(), ITransport::Gain {}, ITransport::StartMode::Immediate);
+        std::unique_lock lock(mutex);
+        if (changed.wait_until(lock, deadline, [&] { return playing; })) {
+            lock.unlock();
+            transport.PrepareNextTrack(second.string(), ITransport::Gain {});
+            lock.lock();
+            if (changed.wait_until(lock, deadline, [&] { return stopped; }) && read(nullptr, 0)) {
                 return true;
             }
-            std::this_thread::sleep_for(2ms);
         }
 
         std::fprintf(stderr, "Playback did not finish within its deadline (%zu captured frames)\n", read(nullptr, 0));
@@ -349,17 +354,16 @@ namespace {
         auto closing = std::async(std::launch::async, [&] {
             entering.set_value();
             playbackWorkers.Close();
+            return listener.finished.load();
         });
         entering.get_future().wait();
         /* even after the caller drops its track, Close must wait for the
         callback using the listener. release it on both success and failure. */
-        const bool stillClosing = closing.wait_for(50ms) == std::future_status::timeout;
         lock.lock();
         listener.release = true;
         listener.changed.notify_all();
         lock.unlock();
-        closing.get();
-        return started && stillClosing && listener.finished.load();
+        return closing.get() && started;
     }
 
     bool replacePreparedTrack(const std::filesystem::path& directory, ReadCapture read,
@@ -641,10 +645,12 @@ namespace {
     decoder publishes EOF with its last samples. both a malformed empty block
     and a later read error must surface as failure rather than normal EOF. */
     bool checkDecoderPlayback(const std::filesystem::path& directory, ReadCapture read, WaitCapture wait) {
-        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        runtime::MessageQueue host;
+        auto options = TestHostOptions(host);
         options.services = MC_SERVICE_PLUGINS;
         api::Context context(options);
         api::Player player(context);
+        player.SetCallback([](void*, const mc_player_snapshot*) {});
 
         for (const auto* name : { "samples.bytes", "empty-more.bytes", "read-error.bytes" }) {
             const bool complete = std::string_view(name) == "samples.bytes";
@@ -662,13 +668,12 @@ namespace {
             if (player.Play(path.string()) != MC_OK) {
                 return false;
             }
-            auto state = player.Snapshot().state;
-            const auto deadline = Clock::now() + 5s;
-            while (state != MC_PLAYER_FINISHED && state != MC_PLAYER_FAILED && Clock::now() < deadline) {
-                std::this_thread::sleep_for(2ms);
-                state = player.Snapshot().state;
-            }
-            if (state != (complete ? MC_PLAYER_FINISHED : MC_PLAYER_FAILED)) {
+            mc_player_state state {};
+            if (!AwaitTestHost(host, [&] {
+                    context.Dispatch();
+                    state = player.Snapshot().state;
+                    return state == MC_PLAYER_FINISHED || state == MC_PLAYER_FAILED;
+                }) || state != (complete ? MC_PLAYER_FINISHED : MC_PLAYER_FAILED)) {
                 std::fprintf(stderr, "%s ended in unexpected player state %d\n", name, static_cast<int>(state));
                 return false;
             }
@@ -1482,6 +1487,17 @@ int main(int argc, char** argv) {
         const auto before = read(nullptr, 0);
         transport.Start(uri(second), {}, ITransport::StartMode::Immediate);
         const auto after = read(nullptr, 0);
+        if (server) {
+            std::puts("replacement requested");
+            std::fflush(stdout);
+            const auto countAudible = moduleSymbol<CountCapture>(module.get(), "AudiblePcmCapture");
+            const auto waitAudible = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
+            if (!countAudible || !waitAudible || !waitAudible(countAudible() + sampleRate / 4, 5000)) {
+                return 1;
+            }
+            std::puts("replacement audible");
+            std::fflush(stdout);
+        }
         if (!waitFrames(after + 2 * sampleRate, 6000)) return 1;
         std::vector<CapturedFrame> frames(read(nullptr, 0));
         read(frames.data(), frames.size());

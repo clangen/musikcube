@@ -142,7 +142,7 @@ namespace {
     /* replay a short chunked track first with disk caching disabled in the
     saved setting file, then with caching enabled through the public API.
     the loopback server counts requests to verify that the provider sees both. */
-    bool checkHttpSettings(api::Context& context, test_host_event* event, mc_player* player, const std::string& http) {
+    bool checkHttpSettings(api::Context& context, test_host_event* event, const std::string& http) {
         constexpr mc_string_view id { "b153adad-ee98-4331-ad32-4ff7f34828cd", 36 };
         struct Settings {
             size_t count = 0;
@@ -214,36 +214,13 @@ namespace {
         const auto replay = [&](const char* route) {
             const auto url = http + route;
             for (unsigned pass = 0; pass < 2; ++pass) {
-                if (!TEST_CHECK(mc_player_play_uri(player, { url.data(), url.size() }) == MC_OK) ||
-                    !await(context, event, [&] { return state(player) == MC_PLAYER_FINISHED; }, route))
+                /* closing the player joins the worker that publishes the cache. */
+                api::Player playback(context);
+                if (!TEST_CHECK(playback.Play(url) == MC_OK) ||
+                    !await(context, event, [&] { return playback.Snapshot().state == MC_PLAYER_FINISHED; }, route) ||
+                    !TEST_CHECK(playback.Close() == MC_OK))
                 {
                     return false;
-                }
-                if (pass == 0 && std::string_view(route) == "/cached") {
-                    /* finished playback can precede the worker closing its source.
-                    wait for that close to publish the cache before replaying it. */
-                    const auto directory = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) /
-                        "cache" / "httpclient";
-                    const auto prefix = "musikcube_" + std::to_string(std::hash<std::string> {}(url)) + "_";
-                    const auto deadline = Clock::now() + std::chrono::seconds(3);
-                    bool published = false;
-                    while (!published && Clock::now() < deadline) {
-                        std::error_code error;
-                        for (std::filesystem::directory_iterator it(directory, error), end;
-                            !error && it != end; it.increment(error))
-                        {
-                            if (it->path().filename().string().starts_with(prefix)) {
-                                published = true;
-                                break;
-                            }
-                        }
-                        if (!published) {
-                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                        }
-                    }
-                    if (!TEST_CHECK(published)) {
-                        return false;
-                    }
                 }
             }
             return true;
@@ -361,6 +338,16 @@ namespace {
         Players players;
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
+        bool retrying = false;
+        options.flags |= MC_CONTEXT_ENABLE_LOGGING;
+        options.log_user_data = &retrying;
+        options.log = [](void* data, mc_log_level, mc_string_view tag, mc_string_view text) {
+            if (std::string_view(tag.data, tag.length) == "HttpDataStream" &&
+                std::string_view(text.data, text.length) == "waiting to retry HTTP transfer")
+            {
+                *static_cast<bool*>(data) = true;
+            }
+        };
         options.wakeup = test_host_event_signal;
         options.wakeup_user_data = event.get();
         api::Context context(options);
@@ -470,7 +457,7 @@ namespace {
             }
         }
         if (!http.empty()) {
-            if (!checkHttpSettings(context, event.get(), players.first, http) ||
+            if (!checkHttpSettings(context, event.get(), http) ||
                 !checkOverlappingDownloads(context, event.get(), players.first, http) ||
                 !checkIndependentBlockedSession(context, event.get(), players.first, path, http) ||
                 !checkInterruptedOpen(context, event.get(), players.first, path, http)) {
@@ -481,7 +468,7 @@ namespace {
             const auto retry = http + "/retry.wav";
             if (!TEST_CHECK(mc_player_create(context.Get(), &players.second) == MC_OK) ||
                 !TEST_CHECK(mc_player_play_uri(players.second, { retry.data(), retry.size() }) == MC_OK) ||
-                !TEST_CHECK(waitForRequest("/retry.wav"))) {
+                !await(context, event.get(), [&] { return retrying; }, "HTTP retry backoff")) {
                 return false;
             }
 

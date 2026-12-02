@@ -4,6 +4,10 @@ if(TARGET ffmpegdecoder)
   target_compile_features(musikcore_pcm_capture_output PRIVATE cxx_std_20)
   target_compile_definitions(musikcore_pcm_capture_output PRIVATE MC_BUILDING_PLUGIN)
   target_link_libraries(musikcore_pcm_capture_output PRIVATE Threads::Threads)
+  if(WIN32)
+    target_link_libraries(musikcore_pcm_capture_output PRIVATE musikcube_windows ws2_32)
+  endif()
+
   set_target_properties(musikcore_pcm_capture_output PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures"

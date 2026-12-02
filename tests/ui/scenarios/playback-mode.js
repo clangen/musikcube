@@ -16,7 +16,7 @@ async function withRemotePlayer(executable, run) {
       closed.then(() => { throw new Error('Remote player exited before publishing its port'); }),
     ]);
     if (!/^\d+$/.test(port)) throw new Error('Invalid remote player port: ' + port);
-    const result = await run(Number(port), () => server.stdin.write('disconnect\n'));
+    const result = await run(Number(port), command => server.stdin.write(command + '\n'));
     server.stdin.end();
     const [status] = await closed;
     if (status !== 0) throw new Error('Remote player did not observe the expected mute, row removal and disconnect');
@@ -65,9 +65,9 @@ async function toggleRemotePlayback(terminal, checked) {
   terminal.send((checked ? UP : DOWN) + '\r');
 }
 
-async function checkPlaybackMode(terminal, disconnectRemote, restart) {
+async function checkPlaybackMode(terminal, remoteControl, restart) {
   const removeRow = process.platform === 'darwin' ? '\x7f' : '\x1b[3~';
-  if (disconnectRemote) {
+  if (remoteControl) {
     await terminal.expect('80%', { absent: 'muted' });
     terminal.send('t');
     await terminal.expect(FIRST_TRACK);
@@ -78,11 +78,11 @@ async function checkPlaybackMode(terminal, disconnectRemote, restart) {
   }
   terminal.send('s');
   await openRemoteConnection(terminal);
-  if (disconnectRemote) {
+  if (remoteControl) {
     await terminal.expect('(streaming audio)');
   }
   await toggleRemotePlayback(terminal, false);
-  if (!disconnectRemote) {
+  if (!remoteControl) {
     await terminal.expect('Could not select playback destination');
     terminal.send('\r');
     await terminal.expect('playback mode: streaming', { absent: 'Could not select playback destination' });
@@ -114,8 +114,9 @@ async function checkPlaybackMode(terminal, disconnectRemote, restart) {
   terminal.send(removeRow);
   await terminal.expect('play queue', { absent: remoteTrack });
 
-  disconnectRemote();
+  remoteControl('disconnect');
   await terminal.expect('server playback unavailable');
+  remoteControl('reconnect');
   await terminal.expect('55%', { absent: 'muted' });
 
   terminal.send('s');

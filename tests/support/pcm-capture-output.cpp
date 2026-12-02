@@ -10,6 +10,8 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
+#include <asio/ip/tcp.hpp>
+#include <asio/read.hpp>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -55,7 +57,6 @@ namespace {
 
     struct Channel {
         std::deque<PendingBuffer> buffers;
-        Clock::time_point availableAt {};
         double gain { 1.0 };
         bool playing {};
         bool started {};
@@ -238,8 +239,26 @@ namespace {
         }
 
         void Consume(std::stop_token stop) {
+            if (this->transportGate) {
+                /* the PTY driver releases the first buffer after displaying buffering.
+                shutdown cancels the read if the scenario ends before then. */
+                asio::io_context io;
+                asio::ip::tcp::socket socket(io);
+                const auto port = static_cast<unsigned short>(std::stoi(this->transportGate));
+                char release = 0;
+                socket.async_connect({ asio::ip::address_v4::loopback(), port }, [&](auto error) {
+                    if (!error) {
+                        asio::async_read(socket, asio::buffer(&release, 1), [](auto, auto) {});
+                    }
+                });
+                std::stop_callback cancel(stop, [&] { io.stop(); });
+                io.run();
+                if (release != '1') {
+                    return;
+                }
+            }
             const bool unpaced = environmentFlag("MUSIKCORE_TEST_UNPACED_OUTPUT") &&
-                !environmentFlag("MUSIKCORE_TEST_OUTPUT_DELAY_MS");
+                !this->transportGate;
             /* PCM-content tests consume the same frames on a faster device clock.
             tests of wall-clock behavior leave the fixture at normal speed. */
             constexpr auto normalPeriod = std::chrono::duration_cast<std::chrono::microseconds>(period);
@@ -248,7 +267,9 @@ namespace {
             while (!stop.stop_requested()) {
                 this->changed.wait(lock, [&] {
                     return stop.stop_requested() || this->DeferredCompletionReady() || std::ranges::any_of(this->channels,
-                        [](const auto* channel) { return channel->playing && !channel->buffers.empty(); });
+                        [this](const auto* channel) {
+                            return channel->playing && !channel->buffers.empty() && !(this->transportGate && this->returned);
+                        });
                 });
                 if (stop.stop_requested()) {
                     break;
@@ -283,9 +304,7 @@ namespace {
                 this->deferredCompletion.reset();
             }
             bool active = false;
-            bool waiting = false;
             std::size_t framesWritten = 0;
-            const auto now = Clock::now();
 
             /* Consume all outputs on one clock so overlapping fades share a timeline. */
             for (auto* channel : this->channels) {
@@ -294,10 +313,6 @@ namespace {
                 }
                 if (!channel->started) {
                     if (channel->buffers.empty()) {
-                        continue;
-                    }
-                    if (now < channel->availableAt) {
-                        waiting = true;
                         continue;
                     }
                     channel->started = true;
@@ -365,9 +380,12 @@ namespace {
                 this->Return(pending);
             }
             lock.lock();
-            return active || waiting;
+            /* one completion lets the TUI show playing. leave the remaining PCM
+            queued until stop so the track cannot end between pause and resume. */
+            return active && !(this->transportGate && this->returned);
         }
 
+        const char* transportGate = std::getenv("MUSIKCORE_TEST_TRANSPORT_GATE");
         std::vector<CapturedFrame> frames;
         std::optional<PendingBuffer> deferredCompletion;
         std::size_t framesAtStop {};
@@ -509,10 +527,6 @@ namespace {
             std::lock_guard lock(sink.mutex);
             if (sink.controlFailure == ControlFailure::Resume) {
                 return MC_ERROR_IO;
-            }
-            if (!this->channel.playing && !this->channel.started) {
-                const char* delay = std::getenv("MUSIKCORE_TEST_OUTPUT_DELAY_MS");
-                this->channel.availableAt = Clock::now() + std::chrono::milliseconds(delay ? std::atol(delay) : 0);
             }
             this->channel.playing = true;
             sink.changed.notify_all();

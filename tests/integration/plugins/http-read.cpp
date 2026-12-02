@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <future>
+#include <set>
+#include <condition_variable>
 
 using namespace std::chrono_literals;
 
@@ -100,6 +102,20 @@ int checkProgressiveHttpRead(const char* pluginPath) {
     PluginCandidates files(dll.parent_path().parent_path());
     files.Add(dll, "httpdatastream");
     const auto data = files.Directory("data");
+    std::mutex waitMutex;
+    std::condition_variable changed;
+    std::set<std::string> waits;
+    const auto observe = [&](mc_log_level level, mc_string_view, mc_string_view text) {
+        if (level == MC_LOG_VERBOSE) {
+            std::lock_guard lock(waitMutex);
+            waits.emplace(text.data, text.length);
+            changed.notify_all();
+        }
+    };
+    const auto awaitWait = [&](const char* reason) {
+        std::unique_lock lock(waitMutex);
+        require(changed.wait_for(lock, 5s, [&] { return waits.erase(reason) != 0; }), reason);
+    };
     withHttpStream(files.Directory(), data, [&](const mc_stream& stream) {
         require(!fs::exists(musik::core::sdk::fs::pathFromUtf8(data)), "creating an unopened stream touched the filesystem");
         asio::io_context sockets;
@@ -133,13 +149,10 @@ int checkProgressiveHttpRead(const char* pluginPath) {
 
         /* launch the read before releasing the server. a premature zero-byte
         result fails here; a reader waiting for EOF misses the next deadline. */
-        std::promise<void> started;
         auto next = std::async(std::launch::async, [&] {
-            started.set_value();
             return read();
         });
-        started.get_future().wait();
-        require(next.wait_for(50ms) == std::future_status::timeout, "read waits while the writer is behind");
+        awaitWait("read waiting for HTTP data");
         append.set_value();
         require(next.wait_for(5s) == std::future_status::ready && next.get() == MC_OK && bytes == Chunk &&
             state == MC_READ_MORE && std::string_view(buffer.data(), bytes) == std::string(Chunk, 'B'),
@@ -149,7 +162,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
         require(read() == MC_OK && bytes == 1 && buffer[0] == 'C' && state == MC_READ_END, "publish the short final tail");
         require(read() == MC_OK && !bytes && state == MC_READ_END, "EOF after the final byte");
         writer.join();
-    });
+    }, observe);
 
     /* an interrupted stream must wake readers and seekers waiting for bytes
     the server has not yet sent. the server gate makes the stall reproducible. */
@@ -183,21 +196,16 @@ int checkProgressiveHttpRead(const char* pluginPath) {
         mc_read_state state = MC_READ_MORE;
         require(stream.api->read(stream.instance, buffer.data(), buffer.size(), &bytes, &state, nullptr) == MC_OK &&
             bytes == Chunk, "consume published prefix");
-        std::promise<void> reading, seeking;
         auto reader = std::async(std::launch::async, [&] {
             size_t count = 0;
             mc_read_state readState = MC_READ_MORE;
-            reading.set_value();
             return stream.api->read(stream.instance, buffer.data(), buffer.size(), &count, &readState, nullptr);
         });
         auto seeker = std::async(std::launch::async, [&] {
-            seeking.set_value();
             return stream.api->seek(stream.instance, Chunk + 1, nullptr);
         });
-        reading.get_future().wait();
-        seeking.get_future().wait();
-        require(reader.wait_for(50ms) == std::future_status::timeout &&
-            seeker.wait_for(50ms) == std::future_status::timeout, "read and seek wait for missing bytes");
+        awaitWait("read waiting for HTTP data");
+        awaitWait("seek waiting for HTTP data");
         stream.api->interrupt(stream.instance);
         require(reader.wait_for(2s) == std::future_status::ready && reader.get() == MC_ERROR_CANCELLED,
             "interrupt wakes blocked read");
@@ -205,7 +213,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             "interrupt wakes blocked seek");
         release.set_value();
         server.join();
-    });
+    }, observe);
 
     /* redirects must publish metadata from the final response, not the
     intermediate response, and leave the complete body readable. */
@@ -280,6 +288,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             "remote track preserves original identity and media type");
     });
 
+    waits.clear();
     /* opening waits for the first published chunk. cancellation must return
     even when a server sends headers but never sends the body. */
     withHttpStream(files.Directory(), data, [&](const mc_stream& stream) {
@@ -302,13 +311,13 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             return stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr);
         });
         require(accepted.get_future().wait_for(2s) == std::future_status::ready, "server received open request");
-        require(opening.wait_for(50ms) == std::future_status::timeout, "open waits for published bytes");
+        awaitWait("waiting for initial HTTP data");
         stream.api->interrupt(stream.instance);
         require(opening.wait_for(2s) == std::future_status::ready && opening.get() == MC_ERROR_CANCELLED,
             "interrupt wakes blocked open");
         release.set_value();
         server.join();
-    });
+    }, observe);
 
     std::string diagnostic;
     std::mutex diagnosticMutex;

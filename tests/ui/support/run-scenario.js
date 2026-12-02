@@ -19,7 +19,7 @@ const { checkSearch, checkSortOrder } = require('../scenarios/track-search');
 const { stageLocale, checkLocale } = require('../scenarios/locale');
 const { checkLyrics } = require('../scenarios/lyrics');
 const { appendToQueue, checkQueue } = require('../scenarios/queue');
-const { checkTransport } = require('../scenarios/transport');
+const { checkTransport, openOutputGate } = require('../scenarios/transport');
 const { checkPlaylists } = require('../scenarios/playlists');
 const { checkBrowse } = require('../scenarios/browse');
 const { checkSettings } = require('../scenarios/settings');
@@ -92,7 +92,7 @@ function stagePilot(runtime, binaryDir) {
 
 /* Launch the PTY with isolated settings, then run the selected checks. */
 async function checkWorkflow(runtime, database, screenshots,
-  { pilot = false, windows = false, windowsHost, cache, scenario = 'all', playbackMode = 'gapless', termValue, remotePort, disconnectRemote } = {}) {
+  { pilot = false, windows = false, windowsHost, cache, scenario = 'all', playbackMode = 'gapless', termValue, remotePort, remoteControl } = {}) {
   const fixture = dirname(dirname(dirname(database)));
   /* Keep startup from reindexing the fixture. */
   const settingsPath = join(fixture, 'musikcube', 'settings.json');
@@ -136,9 +136,8 @@ async function checkWorkflow(runtime, database, screenshots,
     if (termValue === undefined) delete env.TERM;
     else env.TERM = termValue;
   }
-  if (scenario === 'transport') {
-    env.MUSIKCORE_TEST_OUTPUT_DELAY_MS = '900';
-  }
+  const outputGate = scenario === 'transport' ? await openOutputGate() : undefined;
+  if (outputGate) env.MUSIKCORE_TEST_TRANSPORT_GATE = outputGate.port;
   if (pilot) {
     delete env.MUSIKCUBE_SEARCH_CACHE_PAGES;
     delete env.MUSIKCUBE_SEARCH_PREFETCH_PAGES;
@@ -189,7 +188,7 @@ async function checkWorkflow(runtime, database, screenshots,
         terminal.send(DOWN);
       }
       await appendToQueue(terminal, queuedTrack);
-      if (scenario === 'transport') await checkTransport(terminal, queuedTrack);
+      if (scenario === 'transport') await checkTransport(terminal, queuedTrack, outputGate.release);
       if (scenario === 'queue') await checkQueue(terminal, queuedTrack);
       if (scenario === 'all' || scenario === 'playlists') {
         await checkPlaylists(terminal, queuedTrack);
@@ -203,7 +202,7 @@ async function checkWorkflow(runtime, database, screenshots,
       await checkSettings(terminal, { staged, hasServer });
     }
     if (!pilot && scenario === 'playback-mode') {
-      await require('../scenarios/playback-mode').checkPlaybackMode(terminal, disconnectRemote, async () => {
+      await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, async () => {
         terminal.send('\x04');
         await terminal.expectExit();
         await terminal.close();
@@ -223,6 +222,7 @@ async function checkWorkflow(runtime, database, screenshots,
     terminal.saveArtifacts(join(runtime, 'failure'));
     throw new Error(`${error.message}\n${terminal.screen.text()}\nPTY output tail ${JSON.stringify(terminal.transcript.toString())}`);
   } finally {
+    outputGate?.close();
     await terminal.close();
   }
 }
@@ -358,8 +358,8 @@ async function main(defaultScenario) {
         }
         if (values['remote-player']) {
           const { withRemotePlayer } = require('../scenarios/playback-mode');
-          return await withRemotePlayer(values['remote-player'], (remotePort, disconnectRemote) =>
-            checkWorkflow(variant.runtime, database, screenshots, { ...options, remotePort, disconnectRemote }));
+          return await withRemotePlayer(values['remote-player'], (remotePort, remoteControl) =>
+            checkWorkflow(variant.runtime, database, screenshots, { ...options, remotePort, remoteControl }));
         }
         return await checkWorkflow(variant.runtime, database, variant.pilot ? undefined : screenshots, options);
       } finally {

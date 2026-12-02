@@ -1321,7 +1321,9 @@ namespace {
             if (command == MC_PLAYBACK_PAUSE || command == MC_PLAYBACK_RESUME) {
                 const auto deadline = std::chrono::steady_clock::now() + 5s;
                 while (result == MC_ERROR_IN_FLIGHT && std::chrono::steady_clock::now() < deadline) {
-                    std::this_thread::sleep_for(10ms);
+                    if (context.Dispatch() != MC_OK) {
+                        return false;
+                    }
                     result = playback.Control(command);
                 }
             }

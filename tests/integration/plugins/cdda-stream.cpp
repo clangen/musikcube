@@ -5,6 +5,7 @@
 
 #include <array>
 #include <atomic>
+#include <future>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -245,18 +246,15 @@ int main(int argc, char** argv) {
     Require(concurrent.Open({ path.data(), path.size() }, MC_STREAM_OPEN_READ) == MC_OK,
         "open track for concurrent interruption");
     std::vector<unsigned char> longRead(512 * 1024);
-    std::atomic<bool> started { false };
+    std::promise<void> started;
     std::atomic<mc_result> result { MC_ERROR_INTERNAL };
     std::thread reader([&] {
         size_t readBytes = 0;
         mc_read_state readState = MC_READ_MORE;
-        started.store(true);
+        started.set_value();
         result.store(concurrent.Read(longRead.data(), longRead.size(), readBytes, readState));
     });
-    while (!started.load()) {
-        std::this_thread::yield();
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    started.get_future().wait();
     const auto start = std::chrono::steady_clock::now();
     concurrent.Interrupt();
     reader.join();
