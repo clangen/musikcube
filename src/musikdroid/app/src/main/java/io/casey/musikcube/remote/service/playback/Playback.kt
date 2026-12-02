@@ -21,10 +21,13 @@ sealed class Playback {
                 }
             }
             else {
+                val remote = PlaybackServiceFactory.remote(context)
+                if (!remote.wss.supportsRemotePlayback || (!isStreaming && !remote.queueUsesServerLibrary)) {
+                    return
+                }
                 playback.connectAll()
 
                 val streaming = PlaybackServiceFactory.streaming(context)
-                val remote = PlaybackServiceFactory.remote(context)
 
                 if (!isStreaming) {
                     streaming.playFrom(remote)

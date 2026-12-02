@@ -233,4 +233,6 @@
     <string name="connection_name">Connection name</string>
     <string name="move_track_up">Move track up</string>
     <string name="move_track_down">Move track down</string>
+    <string name="remote_playback_requires_v21">Remote control requires a connection to musikcube 4.0.0 or later.</string>
+    <string name="remote_queue_unavailable">This queue uses another music library and cannot be streamed to this device.</string>
 </resources>
