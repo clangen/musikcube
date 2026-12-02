@@ -16,15 +16,15 @@ namespace musik { namespace core { namespace audio {
         this->sampleRate = pcm.format.sample_rate;
         const auto firstFrame = this->submittedFrames;
         this->submittedFrames += pcm.frame_count;
-        return BufferPosition(this->resetId, firstFrame, this->submittedFrames);
+        return BufferPosition(this->timelineVersion, firstFrame, this->submittedFrames);
     }
 
     AudiblePlaybackPosition::BufferPosition TrackPlaybackPosition::RecordQueuedBuffer(
         AudiblePlaybackPosition& output, const mc_pcm_view& pcm, double mediaStart) noexcept
     {
         const auto position = output.RecordQueuedBuffer(pcm);
-        if (this->resetId != position.resetId) {
-            this->resetId = position.resetId;
+        if (this->timelineVersion != position.timelineVersion) {
+            this->timelineVersion = position.timelineVersion;
             this->firstFrame = position.firstFrame;
             this->mediaStart = mediaStart;
             this->lastKnown = mediaStart;
@@ -34,20 +34,18 @@ namespace musik { namespace core { namespace audio {
     }
 
     void AudiblePlaybackPosition::RecordReturnedBuffer(const BufferPosition& bufferPosition) noexcept {
-        if (bufferPosition.resetId == this->resetId) {
+        if (bufferPosition.timelineVersion == this->timelineVersion) {
             this->completedFrames = std::max(this->completedFrames, bufferPosition.endFrame);
         }
     }
 
     void AudiblePlaybackPosition::Reset() noexcept {
-        musik::contract::Assert(
-            this->resetId != std::numeric_limits<uint64_t>::max(), "playback progress reset identity exhausted");
-        ++this->resetId;
+        this->timelineVersion.Advance();
         this->submittedFrames = 0;
         this->completedFrames = 0;
         this->lastAudibleFrame = 0;
         this->sampleRate = 0;
-        this->nativeResetId.reset();
+        this->deviceVersion.reset();
         this->nativeCounterRestarted = false;
     }
 
@@ -58,12 +56,12 @@ namespace musik { namespace core { namespace audio {
         }
         const auto timing = status == MC_OK ? raw : mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
         if (timing.valid_flags & MC_OUTPUT_TIMING_PLAYED) {
-            if (this->nativeResetId && *this->nativeResetId != timing.generation) {
+            if (this->deviceVersion && *this->deviceVersion != StateVersion::FromValue(timing.generation)) {
                 /* the plugin restarted its frame counter without an Output
                 seek/stop. its new zero cannot describe audio already queued. */
                 this->nativeCounterRestarted = true;
             }
-            this->nativeResetId = timing.generation;
+            this->deviceVersion = StateVersion::FromValue(timing.generation);
         }
         uint64_t audible = this->completedFrames;
         if ((timing.valid_flags & MC_OUTPUT_TIMING_PLAYED) && !this->nativeCounterRestarted) {
@@ -92,7 +90,7 @@ namespace musik { namespace core { namespace audio {
     std::optional<double> TrackPlaybackPosition::GetSeconds(
         const AudiblePlaybackPosition& output, std::optional<uint64_t> audibleFrame) noexcept
     {
-        if (this->resetId != output.resetId || !output.sampleRate) {
+        if (this->timelineVersion != output.timelineVersion || !output.sampleRate) {
             return std::nullopt;
         }
         if (audibleFrame) {

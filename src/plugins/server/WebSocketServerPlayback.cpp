@@ -144,7 +144,7 @@ struct WebSocketServer::QueueResponse {
     int limit { 0 };
     bool idsOnly { false };
     bool serverIds { false };
-    uint64_t revision { 0 };
+    uint64_t queueVersion { 0 };
     mc_result status { MC_ERROR_INTERNAL };
 };
 
@@ -188,7 +188,7 @@ void MC_CALL WebSocketServer::QueueResponseCompleted(mc_result status, mc_track_
                 }
                 if (reply->request.at(wire::field::options).contains(wire::field::fields)) {
                     auto page = websocket_json::pageToJson(reply->page.get(), reply->serverIds);
-                    page[wire::field::queue_revision] = reply->revision;
+                    page[wire::field::queue_version] = reply->queueVersion;
                     page[wire::field::offset] = reply->offset;
                     page[wire::field::limit] = reply->limit;
                     owner.RespondWithOptions(target, reply->request, page);
@@ -351,7 +351,7 @@ mc_result WebSocketServer::EditQueue(mc_playback* playback, const std::string& n
     if (name == wire::request::clear_queue) {
         return mc_playback_queue_clear(playback);
     }
-    if ((name != wire::request::play_at_index && !options.contains(wire::field::queue_revision)) ||
+    if ((name != wire::request::play_at_index && !options.contains(wire::field::queue_version)) ||
         !options.contains(wire::field::index) || !options.at(wire::field::index).is_number_unsigned() ||
         options.at(wire::field::index).get<uint64_t>() > SIZE_MAX ||
         (name == wire::request::move_queue_entry && (!options.contains(wire::field::to) || !options.at(wire::field::to).is_number_unsigned() ||
@@ -364,11 +364,11 @@ mc_result WebSocketServer::EditQueue(mc_playback* playback, const std::string& n
     if (status != MC_OK) {
         return status;
     }
-    if (options.contains(wire::field::queue_revision)) {
-        if (!options.at(wire::field::queue_revision).is_number_unsigned()) {
+    if (options.contains(wire::field::queue_version)) {
+        if (!options.at(wire::field::queue_version).is_number_unsigned()) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (options.at(wire::field::queue_revision) != mc_play_queue_get_revision(queue.get())) {
+        if (options.at(wire::field::queue_version) != mc_play_queue_get_revision(queue.get())) {
             return MC_ERROR_STALE_SNAPSHOT;
         }
     }
@@ -438,7 +438,7 @@ void WebSocketServer::RespondWithPlayQueueTracks(connection_hdl connection, json
 }
 
 void WebSocketServer::ReadQueueMetadata(connection_hdl connection, json& request, const mc_track_list* tracks,
-    const mc_track_range& range, bool idsOnly, bool serverIds, uint64_t revision)
+    const mc_track_range& range, bool idsOnly, bool serverIds, uint64_t queueVersion)
 {
     auto reply = std::make_unique<QueueResponse>();
     reply->owner = this;
@@ -448,7 +448,7 @@ void WebSocketServer::ReadQueueMetadata(connection_hdl connection, json& request
     reply->limit = static_cast<int>(range.limit);
     reply->idsOnly = idsOnly;
     reply->serverIds = serverIds;
-    reply->revision = revision;
+    reply->queueVersion = queueVersion;
 
     auto* pending = reply.release();
     const auto& library = *this->context.library;
@@ -461,13 +461,13 @@ void WebSocketServer::ReadQueueMetadata(connection_hdl connection, json& request
 
 void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, const mc_play_queue* queue) {
     auto& options = request[wire::field::options];
-    const auto revision = queue ? mc_play_queue_get_revision(queue) : 0;
-    if (options.contains(wire::field::queue_revision)) {
-        if (!options.at(wire::field::queue_revision).is_number_unsigned()) {
+    const auto queueVersion = queue ? mc_play_queue_get_revision(queue) : 0;
+    if (options.contains(wire::field::queue_version)) {
+        if (!options.at(wire::field::queue_version).is_number_unsigned()) {
             this->RespondWithFailure(connection, request, MC_ERROR_INVALID_ARGUMENT);
             return;
         }
-        if (options.at(wire::field::queue_revision) != revision) {
+        if (options.at(wire::field::queue_version) != queueVersion) {
             this->RespondWithFailure(connection, request, MC_ERROR_STALE_SNAPSHOT);
             return;
         }
@@ -537,7 +537,7 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
             const auto& library = *this->context.library;
             const bool serverIds = projected &&
                 library.get_track_ids(library.context, tracks.Get(), &ids, &size) == MC_OK;
-            this->ReadQueueMetadata(connection, request, tracks.Get(), range, idsOnly, serverIds, revision);
+            this->ReadQueueMetadata(connection, request, tracks.Get(), range, idsOnly, serverIds, queueVersion);
             return;
         }
     }
@@ -546,7 +546,7 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
         { wire::field::count, data.size() },
         { wire::field::limit, data.size() },
         { wire::field::offset, offset },
-        { wire::field::queue_revision, revision },
+        { wire::field::queue_version, queueVersion },
     };
     if (projected) {
         response[wire::field::fields] = options.at(wire::field::fields);

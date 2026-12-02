@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/db/Connection.h>
 #include <musikcore/api-impl/plugin/TagReader.h>
 #include <musikcore/api-impl/plugin/IndexerSource.h>
@@ -141,7 +142,7 @@ namespace musik { namespace core {
 
             void ThreadLoop();
             void CompleteScan();
-            void InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, uint64_t generation);
+            void InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, StateVersion scanVersion);
 
             void Synchronize(const SyncContext& context, asio::io_context* io);
 
@@ -190,7 +191,8 @@ namespace musik { namespace core {
             bool sourcesActive { false };
             std::set<musik::core::plugin::IndexerSource*> pendingSourceRescans;
             std::recursive_mutex sourceLifecycleMutex;
-            uint64_t scanGeneration { 0 };
+            /* advances at the start of a scan so a delayed interrupt cannot stop its successor. */
+            StateVersion scanVersion {};
             std::condition_variable_any waitCondition;
             std::unique_ptr<std::thread> thread;
             std::atomic<int> incrementalUrisScanned, totalUrisScanned;

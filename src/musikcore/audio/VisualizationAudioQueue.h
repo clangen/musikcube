@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin/audio.h>
 #include <condition_variable>
@@ -72,7 +73,8 @@ namespace musik { namespace core { namespace audio {
         std::condition_variable changed;
         std::deque<PendingBuffer> pendingBuffers;
         size_t queuedSamples = 0;
-        uint64_t epoch = 0;
+        /* resetting the queue invalidates samples the worker already picked up. */
+        StateVersion version = {};
         std::optional<uint64_t> deliveredThrough;
         bool captureWarning = false;
         bool paused = false;

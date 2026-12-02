@@ -57,7 +57,6 @@ namespace musik { namespace core { namespace db {
             virtual ~IQuery() { }
 
             virtual int GetStatus() = 0;
-            virtual int GetId() = 0;
             virtual int GetOptions() = 0;
             virtual std::string Name() = 0;
     };

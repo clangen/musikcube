@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin/output.h>
 #include <optional>
@@ -31,12 +32,12 @@ namespace musik { namespace core { namespace audio {
             friend class AudiblePlaybackPosition;
             friend class TrackPlaybackPosition;
 
-            BufferPosition(uint64_t resetId, uint64_t firstFrame, uint64_t endFrame) noexcept
-            : resetId(resetId)
+            BufferPosition(StateVersion timelineVersion, uint64_t firstFrame, uint64_t endFrame) noexcept
+            : timelineVersion(timelineVersion)
             , firstFrame(firstFrame)
             , endFrame(endFrame) {}
 
-            uint64_t resetId = 0;
+            StateVersion timelineVersion = {};
             uint64_t firstFrame = 0;
             uint64_t endFrame = 0;
         };
@@ -77,14 +78,15 @@ namespace musik { namespace core { namespace audio {
     private:
         friend class TrackPlaybackPosition;
 
-        uint64_t resetId = 1;
+        /* a device timeline reset invalidates frame positions captured before it. */
+        StateVersion timelineVersion = StateVersion::FromValue(1);
         uint64_t submittedFrames = 0;
         uint64_t completedFrames = 0;
         uint64_t lastAudibleFrame = 0;
         uint32_t sampleRate = 0;
         /* the plugin's mc_output_timing.generation value. its counter can reset
         without an Output seek/stop, so it must be checked separately. */
-        std::optional<uint64_t> nativeResetId;
+        std::optional<StateVersion> deviceVersion;
         bool nativeCounterRestarted = false;
     };
 
@@ -99,7 +101,7 @@ namespace musik { namespace core { namespace audio {
             const AudiblePlaybackPosition& output, std::optional<uint64_t> audibleFrame) noexcept;
 
     private:
-        uint64_t resetId = 0;
+        StateVersion timelineVersion = {};
         uint64_t firstFrame = 0;
         uint64_t endFrame = 0;
         double mediaStart = 0;

@@ -4,7 +4,7 @@ import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
 import io.casey.musikcube.remote.service.websocket.model.ITrack
 import org.json.JSONObject
 
-class RemoteTrack(val json: JSONObject, val queueRevision: Long? = null) : ITrack {
+class RemoteTrack(val json: JSONObject, val queueVersion: Long? = null) : ITrack {
     override val id: Long
         get() = json.optLong(Metadata.Track.ID, -1)
     override val externalId: String

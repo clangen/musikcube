@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/detail/track-page-cache.hpp>
 
 namespace musik { namespace core { namespace api {
@@ -91,7 +92,7 @@ namespace musik { namespace core { namespace api {
         /* discard this window's pages and cancel work so Load() fetches fresh values.
            library-cached values remain available for display while the reload runs. */
         void Clear() {
-            ++*this->generation;
+            this->windowVersion->Advance();
             if (this->request) this->context.Cancel(std::exchange(this->request, 0));
             this->pages.Clear();
             this->failed.reset();
@@ -131,8 +132,8 @@ namespace musik { namespace core { namespace api {
             try {
                 TrackRange range{ next, this->pageSize, {} };
                 for (const auto& field : this->fields) range.fields.emplace_back(field);
-                const auto version = *this->generation;
-                const std::weak_ptr<const size_t> lifetime = this->generation;
+                const auto version = *this->windowVersion;
+                const std::weak_ptr<const StateVersion> lifetime = this->windowVersion;
                 this->request = ReadTracks(this->context, this->result, range,
                     [this, lifetime, version, next](mc_result status, TrackPage page, std::string_view) {
                         /* Clear or destruction can precede a completion already queued for dispatch. */
@@ -185,7 +186,7 @@ namespace musik { namespace core { namespace api {
         const Changed changed;
         const Options options;
         detail::TrackPageCache pages;
-        std::shared_ptr<size_t> generation = std::make_shared<size_t>(0);
+        std::shared_ptr<StateVersion> windowVersion = std::make_shared<StateVersion>();
         size_t pageSize = 1;
         size_t first = 0;
         size_t last = 0;

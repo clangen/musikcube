@@ -165,7 +165,7 @@ class WebSocketServer {
         void RespondWithQueryTracks(connection_hdl connection, json& request);
         void RespondWithQueryTracksByExternalIds(connection_hdl connection, json& request);
         void ReadQueueMetadata(connection_hdl connection, json& request, const mc_track_list* tracks,
-            const mc_track_range& range, bool idsOnly, bool serverIds, uint64_t revision);
+            const mc_track_range& range, bool idsOnly, bool serverIds, uint64_t queueVersion);
 
         void RespondWithPlayQueueTracks(connection_hdl connection, json& request);
         void SendQueueTracks(connection_hdl connection, json& request, const mc_play_queue* queue);

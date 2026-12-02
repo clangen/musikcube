@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/config.h>
 #include <musikcore/abi.h>
 #include <functional>
@@ -115,7 +116,7 @@ namespace musik { namespace core { namespace net {
 
         struct ConnectionInfo {
             State state;
-            uint64_t attempt;
+            StateVersion connectionVersion;
             int64_t apiVersion;
         };
 
@@ -123,11 +124,11 @@ namespace musik { namespace core { namespace net {
 
         /* queue a request on this connection attempt. buildOptions runs on the socket thread
         after the transport reserves room for the estimated frame size. */
-        mc_result SendRequest(std::string name, std::string id, uint64_t generation, size_t bytes,
+        mc_result SendRequest(std::string name, std::string id, StateVersion connectionVersion, size_t bytes,
             std::function<nlohmann::json()> buildOptions);
 
-        uint64_t ConnectionGeneration() const;
-        std::string EnqueueQuery(Query query, uint64_t generation = 0);
+        StateVersion ConnectionVersion() const;
+        std::string EnqueueQuery(Query query, StateVersion connectionVersion = {});
         void DiscardQuery(const std::string& messageId);
 
         void SetMessageQueue(musik::core::runtime::IMessageQueue* messageQueue);
@@ -147,10 +148,11 @@ namespace musik { namespace core { namespace net {
         int64_t apiVersion = 0;
 
         struct SocketContext {
-            explicit SocketContext(uint64_t id)
-            : id(id) {}
+            explicit SocketContext(StateVersion version)
+            : version(version) {}
 
-            const uint64_t id;
+            /* each new socket gets a fresh version, including reconnects to the same server. */
+            const StateVersion version;
             size_t pendingBytes = 0;
             asio::io_context io;
             RawWebSocketClient client { io };

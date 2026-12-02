@@ -282,7 +282,7 @@ mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc_remote
 
         try {
             session->library->Connect();
-            if (session->library->WebSocketClient().ConnectionGeneration()) {
+            if (session->library->WebSocketClient().ConnectionVersion() != musik::core::StateVersion{}) {
                 session->Complete(MC_OK, MC_REMOTE_CONNECTED);
             }
         }

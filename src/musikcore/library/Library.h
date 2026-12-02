@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include "LibraryService.h"
 #include "LibraryScopeState.h"
 #include "TrackMetadataCache.h"
@@ -10,7 +11,7 @@ namespace musik { namespace core { namespace library {
     class RemoteLibraryService;
 
     /* handles and results retain the library and source selection they were opened with.
-    a remote view captures the connection generation so reconnecting cannot retarget old results. */
+    a remote view captures the connection version so reconnecting cannot retarget old results. */
     class Library final : public std::enable_shared_from_this<Library> {
     public:
         using Shared = std::shared_ptr<const Library>;
@@ -21,7 +22,7 @@ namespace musik { namespace core { namespace library {
         , reader(kind == LibraryService::Type::Local ? std::make_shared<query::SqliteTrackReader>(this->locator + "/musik.db")
                                                      : nullptr) {}
         explicit Library(const std::shared_ptr<LocalLibraryService>& local);
-        Library(const std::shared_ptr<RemoteLibraryService>& remote, uint64_t generation);
+        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion);
         Library(const Library&) = delete;
         Library& operator=(const Library&) = delete;
 
@@ -30,10 +31,10 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<LibraryScopeState>& GetScopeState() const { return this->scope; }
         const std::shared_ptr<LibraryService>& Service() const { return this->service; }
         const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
-        uint64_t RemoteGeneration() const { return this->generation; }
+        StateVersion ConnectionVersion() const { return this->connectionVersion; }
         bool SameLibrary(const Library& other) const {
             return this == &other || (this->service && this->service == other.service &&
-                this->generation == other.generation);
+                this->connectionVersion == other.connectionVersion);
         }
         bool Matches(const LibraryService* selected) const;
         TrackMetadataCache& MetadataCache() const { return this->metadata; }
@@ -44,7 +45,7 @@ namespace musik { namespace core { namespace library {
         const LibraryService::Type kind;
         const std::shared_ptr<LibraryService> service;
         const std::shared_ptr<const query::SqliteTrackReader> reader;
-        const uint64_t generation = 0;
+        const StateVersion connectionVersion = {};
         const std::shared_ptr<LibraryScopeState> scope = std::make_shared<LibraryScopeState>();
     };
 } } }

@@ -84,7 +84,7 @@ namespace musik { namespace core { namespace audio {
         std::unique_lock lock(this->mutex);
         this->pendingBuffers.clear();
         this->queuedSamples = 0;
-        ++this->epoch;
+        this->version.Advance();
         this->deliveredThrough.reset();
         this->captureWarning = false;
         this->paused = false;
@@ -106,13 +106,13 @@ namespace musik { namespace core { namespace audio {
             if (this->quit) {
                 break;
             }
-            const auto epoch = this->epoch;
+            const auto version = this->version;
             /* asking the output can take its lock. release ours so a seek can
             discard captured audio without the two locks blocking each other. */
             lock.unlock();
             const auto audibleFrame = this->readAudibleFrame();
             lock.lock();
-            if (epoch != this->epoch || this->paused || this->quit) {
+            if (version != this->version || this->paused || this->quit) {
                 continue;
             }
             if (audibleFrame && !this->pendingBuffers.empty()) {
@@ -151,8 +151,8 @@ namespace musik { namespace core { namespace audio {
             }
             /* one picture per interval, never a burst of overdue pictures.
             waiting releases the mutex for captures, pause, and reset. */
-            this->changed.wait_for(lock, UpdateInterval, [this, epoch] {
-                return this->quit || this->paused || epoch != this->epoch;
+            this->changed.wait_for(lock, UpdateInterval, [this, version] {
+                return this->quit || this->paused || version != this->version;
             });
         }
     }

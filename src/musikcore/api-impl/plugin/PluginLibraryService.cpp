@@ -202,7 +202,7 @@ mc_result MC_CALL PluginLibraryService::SearchTracks(
             return status == MC_ERROR_UNSUPPORTED ? MC_ERROR_INVALID_ARGUMENT : status;
         }
         const auto query = MakeTrackSearchQuery(request);
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackList(self.instance, query, result);
@@ -252,7 +252,7 @@ mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
         }
         auto query =
             std::make_shared<ExternalIdListToTrackListQuery>(values.data(), count);
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackList(self.instance, query, result);
@@ -283,7 +283,7 @@ mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, mc_strin
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackList(self.instance, query, result);
@@ -305,7 +305,7 @@ mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context,
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return trackList(self.instance, query, result);
@@ -553,7 +553,7 @@ mc_result MC_CALL PluginLibraryService::RunQuery(
         if (!query) {
             return MC_ERROR_UNSUPPORTED;
         }
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         const auto output = query->SerializeResult();
@@ -670,7 +670,7 @@ mc_result MC_CALL PluginLibraryService::ListFilteredCategories(void* context, mc
         auto query = std::make_shared<CategoryListQuery>(match, std::string(field.data, field.length),
             copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length));
         query->SetTrackFilter(std::string(trackSearch.data ? trackSearch.data : "", trackSearch.length));
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         const auto values = query->GetResult();
@@ -709,7 +709,7 @@ mc_result MC_CALL PluginLibraryService::ListAlbumsHost(void* context, mc_string_
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query = std::make_shared<AlbumListQuery>(
             copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length));
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         const auto values = query->GetResult();
@@ -817,7 +817,7 @@ mc_result MC_CALL PluginLibraryService::SavePlaylistHost(
         const std::string title(name.data ? name.data : "", name.length);
         auto query = playlistId ? SavePlaylistQuery::Replace(self.instance->Service(), playlistId, std::move(tracks))
                                 : SavePlaylistQuery::Save(self.instance->Service(), title, std::move(tracks));
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         if (query->ResultCode() != MC_OK) {
@@ -825,7 +825,7 @@ mc_result MC_CALL PluginLibraryService::SavePlaylistHost(
         }
         if (playlistId && !title.empty()) {
             query = SavePlaylistQuery::Rename(self.instance->Service(), playlistId, title);
-            if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+            if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
                 return MC_ERROR_IO;
             }
         }
@@ -845,7 +845,7 @@ mc_result MC_CALL PluginLibraryService::RenamePlaylistHost(void* context, int64_
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query =
             SavePlaylistQuery::Rename(self.instance->Service(), playlistId, std::string(name.data, name.length));
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         return query->ResultCode();
@@ -864,7 +864,7 @@ mc_result MC_CALL PluginLibraryService::AppendPlaylistHost(
             tracks.assign(trackIds, trackIds + count);
         }
         auto query = std::make_shared<AppendPlaylistQuery>(self.instance->Service(), playlistId, std::move(tracks), offset);
-        return self.instance->Service()->EnqueueAndWait(query) >= 0 && query->GetStatus() == IQuery::Finished
+        return self.instance->Service()->EnqueueAndWait(query) && query->GetStatus() == IQuery::Finished
             ? MC_OK
             : MC_ERROR_IO;
     });
@@ -900,7 +900,7 @@ mc_result MC_CALL PluginLibraryService::RemovePlaylistEntries(
         }
         auto query = std::make_shared<RemoveFromPlaylistQuery>(
             self.instance->Service(), playlistId, ids.data(), positions.data(), count);
-        if (self.instance->Service()->EnqueueAndWait(query) < 0 || query->GetStatus() != IQuery::Finished) {
+        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
             return MC_ERROR_IO;
         }
         *removed = query->GetResult();

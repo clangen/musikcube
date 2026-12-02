@@ -43,7 +43,7 @@ mc_result PlaybackDestination::SelectLocal() {
         return MC_ERROR_UNSUPPORTED;
     }
     if (this->remote) {
-        ++this->revision;
+        this->selectionVersion.Advance();
         this->remote->Retire();
         this->remote.reset();
         this->server.reset();
@@ -56,15 +56,16 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
     if (service == this->server) {
         return MC_OK;
     }
-    const auto revision = this->revision + 1;
+    auto selectionVersion = this->selectionVersion;
+    selectionVersion.Advance();
     /* a network callback can finish posting after the owner closes the selection.
     keep the dispatcher queue alive through the post and check the selection on delivery. */
     auto post = [queue = this->queue, events = std::weak_ptr(this->events),
-        weak = weak_from_this(), revision](auto notify)
+        weak = weak_from_this(), selectionVersion](auto notify)
     {
         if (const auto dispatcher = events.lock()) {
-            dispatcher->Post([weak, revision, notify] {
-                if (const auto active = weak.lock(); active && active->revision == revision) {
+            dispatcher->Post([weak, selectionVersion, notify] {
+                if (const auto active = weak.lock(); active && active->selectionVersion == selectionVersion) {
                     notify(*active);
                 }
             });
@@ -88,7 +89,7 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
     }
     this->remote = std::move(replacement);
     this->server = service;
-    this->revision = revision;
+    this->selectionVersion = selectionVersion;
     this->NotifyAll();
     return MC_OK;
 }

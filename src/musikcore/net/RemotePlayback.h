@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/audio/IPlaybackService.h>
 #include <atomic>
@@ -58,7 +59,7 @@ namespace musik { namespace core { namespace net {
             int64_t retained = -1;
             bool shuffled = false;
             bool localLibrary = false;
-            uint64_t revision = 0;
+            StateVersion queueVersion = {};
         };
 
         using Clock = std::chrono::steady_clock;
@@ -73,10 +74,10 @@ namespace musik { namespace core { namespace net {
         bool UpdateQueuePosition();
         mc_result SendTracks(const char* name, const TrackListData& tracks, nlohmann::json options);
         mc_result SendQueueEdit(const char* action, const mc_play_queue& snapshot, size_t from, size_t to);
-        mc_result ReadQueueMetadata(uint64_t generation, uint64_t revision, size_t offset, size_t count,
+        mc_result ReadQueueMetadata(StateVersion connectionVersion, StateVersion queueVersion, size_t offset, size_t count,
             const std::vector<std::string>& fields, const std::atomic_bool& cancelled,
             library::query::ProjectedTrackPage& out);
-        mc_result Send(const char* name, nlohmann::json options, uint64_t expected, uint64_t revision = 0,
+        mc_result Send(const char* name, nlohmann::json options, StateVersion expectedConnectionVersion, StateVersion queueVersion = {},
             std::optional<std::vector<int64_t>> trackIds = std::nullopt);
 
         const std::weak_ptr<library::RemoteLibraryService> service;
@@ -85,7 +86,7 @@ namespace musik { namespace core { namespace net {
         mutable std::mutex mutex;
         std::condition_variable metadataChanged;
         std::map<std::string, nlohmann::json> metadataReplies;
-        uint64_t generation = 0;
+        StateVersion connectionVersion = {};
         mc_result status = MC_ERROR_BUSY;
         mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
         nlohmann::json track;

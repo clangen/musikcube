@@ -70,8 +70,9 @@ namespace musik { namespace core {
 
         virtual ~LibraryService() {}
 
-        virtual int Enqueue(QueryPtr query, Callback cb = Callback()) = 0;
-        virtual int EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) = 0;
+        /* true means the service accepted the query. inspect its status for the execution outcome. */
+        virtual bool Enqueue(QueryPtr query, Callback cb = Callback()) = 0;
+        virtual bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) = 0;
         virtual musik::core::Indexer* Indexer() = 0;
         /* immutable provider descriptions survive indexer shutdown. */
         virtual std::vector<std::pair<int32_t, std::string>> Sources() const { return {}; }

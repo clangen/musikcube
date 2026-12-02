@@ -30,7 +30,7 @@ interface IMetadataProxy {
 
     fun getPlayQueueTracksCount(type: PlayQueueType = PlayQueueType.Live): Observable<Int>
     fun getPlayQueueTracks(type: PlayQueueType = PlayQueueType.Live): Observable<List<ITrack>>
-    fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live, revision: Long? = null): Observable<List<ITrack>>
+    fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live, queueVersion: Long? = null): Observable<List<ITrack>>
     fun getPlayQueueTrackIds(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live): Observable<List<String>>
     fun getPlayQueueTrackIds(type: PlayQueueType = PlayQueueType.Live): Observable<List<String>>
     fun snapshotPlayQueue(): Observable<Boolean>

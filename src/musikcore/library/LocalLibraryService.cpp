@@ -226,18 +226,18 @@ std::string LocalLibraryService::GetDatabaseFilename() {
     return this->GetLibraryDirectory() + "musik.db";
 }
 
-int LocalLibraryService::Enqueue(QueryPtr query, Callback callback) {
+bool LocalLibraryService::Enqueue(QueryPtr query, Callback callback) {
     return this->EnqueueAndWait(query, 0LL, callback);
 }
 
-int LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
+bool LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
     LocalQueryPtr localQuery = std::dynamic_pointer_cast<LocalQuery>(query);
 
     if (localQuery) {
         std::unique_lock<std::recursive_mutex> lock(this->mutex);
 
         if (this->exit) { /* closed */
-            return -1;
+            return false;
         }
 
         if (VERBOSE_LOGGING) {
@@ -269,10 +269,10 @@ int LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callba
             }
         }
 
-        return localQuery->GetId();
+        return true;
     }
 
-    return -1;
+    return false;
 }
 
 LocalLibraryService::QueryContextPtr LocalLibraryService::GetNextQuery() {

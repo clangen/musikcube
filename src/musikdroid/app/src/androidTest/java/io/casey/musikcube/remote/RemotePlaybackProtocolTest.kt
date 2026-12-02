@@ -42,7 +42,7 @@ class RemotePlaybackProtocolTest {
             prefs.edit().clear().putString(Prefs.Key.ADDRESS, "127.0.0.1")
                 .putInt(Prefs.Key.MAIN_PORT, server.port).apply()
 
-            for (version in listOf(21, 20, null, "21")) {
+            for (version in listOf(22, 21, 20, null, "22")) {
                 val commands = LinkedBlockingQueue<String>()
                 val updates = LinkedBlockingQueue<PlaybackState>()
                 val listener: () -> Unit = {
@@ -67,11 +67,11 @@ class RemotePlaybackProtocolTest {
                         } else if (name == "get_playback_overview") {
                             val options = JSONObject().put("playback_state", "prepared").put("repeat_mode", "none")
                                 .put("current_queue_index", 5).put("play_queue_position", -1)
-                                .put("track_count", 6).put("queue_revision", 33)
+                                .put("track_count", 6).put("queue_version", 33)
                             webSocket.send(message.put("type", "response").put("options", options).toString())
                         } else if (name == "play_at_index") {
                             val options = message.getJSONObject("options")
-                            commands.add("play ${options.getInt("index")} at revision ${options.getLong("queue_revision")}")
+                            commands.add("play ${options.getInt("index")} at queueVersion ${options.getLong("queue_version")}")
                         } else if (name != "ping") {
                             if (name == "stop") {
                                 val stopped = JSONObject().put("playback_state", "stopped").put("repeat_mode", "none")
@@ -97,27 +97,27 @@ class RemotePlaybackProtocolTest {
                 }
                 try {
                     check(connected.await(5, TimeUnit.SECONDS)) { "authentication did not finish" }
-                    if (version == 21) {
+                    if (version == 22) {
                         assertEquals(PlaybackState.Paused, updates.poll(5, TimeUnit.SECONDS))
                     }
                     instrumentation.runOnMainSync {
-                        if (version == 21) {
+                        if (version == 22) {
                             assertEquals(-1, playback.queuePosition)
                             assertEquals(5, playback.currentQueueIndex)
                             playback.playAt(4)
                         }
-                        assertEquals(version == 21, service.supportsRemotePlayback)
+                        assertEquals(version == 22, service.supportsRemotePlayback)
                         playback.pause()
                         playback.resume()
                         playback.stop()
                         service.send(SocketMessage.Builder.request("end_of_test").build())
                     }
-                    if (version == 21) {
-                        for (expected in listOf("play 4 at revision 33", "pause", "resume", "stop")) {
+                    if (version == 22) {
+                        for (expected in listOf("play 4 at queueVersion 33", "pause", "resume", "stop")) {
                             assertEquals(expected, commands.poll(5, TimeUnit.SECONDS))
                         }
                     }
-                    if (version == 21) {
+                    if (version == 22) {
                         assertEquals(PlaybackState.Stopped, updates.poll(5, TimeUnit.SECONDS))
                     }
                     assertEquals("end_of_test", commands.poll(5, TimeUnit.SECONDS))

@@ -167,7 +167,7 @@ mc_result MC_CALL mc_playback_get_queue(const mc_playback* playback, mc_play_que
             return target.GetQueueSnapshot(*queue);
         });
         if (status == MC_OK) {
-            queue->destinationRevision = playback->DestinationRevision();
+            queue->destinationVersion = playback->DestinationVersion();
             *out_queue = queue.release();
         }
         return status;
@@ -195,12 +195,12 @@ const int64_t* MC_CALL mc_play_queue_get_ids(const mc_play_queue* queue, size_t*
 }
 
 uint64_t MC_CALL mc_play_queue_get_revision(const mc_play_queue* queue) {
-    return queue ? queue->revision : 0;
+    return queue ? queue->queueVersion.Value() : 0;
 }
 
 bool MC_CALL mc_play_queue_same_entries(const mc_play_queue* queue, const mc_play_queue* previous) {
-    return queue && previous && queue->revision == previous->revision &&
-        queue->destinationRevision == previous->destinationRevision && queue->remoteGeneration == previous->remoteGeneration &&
+    return queue && previous && queue->queueVersion == previous->queueVersion &&
+        queue->destinationVersion == previous->destinationVersion && queue->connectionVersion == previous->connectionVersion &&
         static_cast<bool>(queue->tracks) == static_cast<bool>(previous->tracks) &&
         !queue->lifetime.owner_before(previous->lifetime) && !previous->lifetime.owner_before(queue->lifetime);
 }
@@ -332,7 +332,7 @@ static mc_result withQueueEntry(mc_playback* playback, const mc_play_queue* queu
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return playback->WithService([&](auto& target) -> mc_result {
-            if (queue->destinationRevision != playback->DestinationRevision()) {
+            if (queue->destinationVersion != playback->DestinationVersion()) {
                 return MC_ERROR_STALE_SNAPSHOT;
             }
             return edit(target, *queue);

@@ -172,14 +172,14 @@ bool RemoteLibraryService::IsQueryInFlight(Query query) {
     return false;
 }
 
-int RemoteLibraryService::Enqueue(QueryPtr query, Callback callback) {
+bool RemoteLibraryService::Enqueue(QueryPtr query, Callback callback) {
     return this->EnqueueAndWait(query, 0LL, callback);
 }
 
 RemoteLibraryService::ConnectionQueryStatus RemoteLibraryService::EnqueueForConnection(
-    Query query, uint64_t generation, Callback callback) {
+    Query query, StateVersion connectionVersion, Callback callback) {
     std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-    if (this->exit || !generation || generation != this->wsc.ConnectionGeneration()) {
+    if (this->exit || connectionVersion == StateVersion{} || connectionVersion != this->wsc.ConnectionVersion()) {
         return ConnectionQueryStatus::Unavailable;
     }
 
@@ -195,7 +195,7 @@ RemoteLibraryService::ConnectionQueryStatus RemoteLibraryService::EnqueueForConn
     context->query = std::move(query);
     context->callback = std::move(callback);
     context->notify = false;
-    const auto messageId = this->wsc.EnqueueQuery(context->query, generation);
+    const auto messageId = this->wsc.EnqueueQuery(context->query, connectionVersion);
     if (messageId.empty()) return ConnectionQueryStatus::Unavailable;
     this->queriesInFlight.emplace(messageId, std::move(context));
     return ConnectionQueryStatus::Accepted;
@@ -213,7 +213,7 @@ void RemoteLibraryService::DiscardConnectionQuery(const Query& query) {
     }
 }
 
-int RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
+bool RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
     if (QueryRegistry::IsLocalOnlyQuery(query->Name())) {
         auto defaultLocalLibrary = musik::core::library::DefaultLocalService();
         return defaultLocalLibrary->EnqueueAndWait(query, timeoutMs, callback);
@@ -225,7 +225,7 @@ int RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callb
         std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
 
         if (this->exit) {
-            return -1;
+            return false;
         }
 
         auto context = std::make_shared<QueryContext>();
@@ -254,10 +254,10 @@ int RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callb
             }
         }
 
-        return query->GetId();
+        return true;
     }
 
-    return -1;
+    return false;
 }
 
 RemoteLibraryService::QueryContextPtr RemoteLibraryService::GetNextQuery() {

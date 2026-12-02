@@ -66,8 +66,8 @@ namespace musik { namespace core { namespace library {
             virtual ~LocalLibraryService();
 
             /* LibraryService */
-            int Enqueue(QueryPtr query, Callback cb = Callback()) override;
-            int EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) override;
+            bool Enqueue(QueryPtr query, Callback cb = Callback()) override;
+            bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback cb = Callback()) override;
             musik::core::Indexer *Indexer() override;
             std::vector<std::pair<int32_t, std::string>> Sources() const override { return this->sources; }
             int Id() override;

@@ -37,7 +37,7 @@ namespace websocket_json {
             { wire::field::current_queue_index, retained < count ? static_cast<int64_t>(retained) : -1 },
             { wire::field::stream_state, snapshot.stream },
             { wire::field::has_replay_gain, snapshot.has_replay_gain },
-            { wire::field::queue_revision, mc_play_queue_get_revision(queue) },
+            { wire::field::queue_version, mc_play_queue_get_revision(queue) },
             { wire::field::queue_uses_server_library, queueUsesServerLibrary },
             { wire::field::playback_state, playbackStateToJson(snapshot.state) },
             { wire::field::repeat_mode, repeatModeToJson(snapshot.repeat) },

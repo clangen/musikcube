@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/support/LastFm.h>
 #include <musikcore/audio/PlaybackQueue.h>
 
@@ -112,7 +113,7 @@ namespace musik { namespace core { namespace audio {
         void ProcessMessage(musik::core::runtime::IMessage& message) override;
 
         /* playback commands and state. */
-        void Play(size_t index, std::optional<uint64_t> expectedRevision = {});
+        void Play(size_t index, std::optional<StateVersion> expectedQueueVersion = {});
         bool Next();
         bool Previous();
         void Shutdown();
@@ -160,7 +161,7 @@ namespace musik { namespace core { namespace audio {
         void MarkTrackAsPlayed(int64_t trackId);
 
         void PlayAt(size_t index, ITransport::StartMode mode, double position = 0, std::function<void()> started = {},
-            std::optional<uint64_t> revision = {});
+            std::optional<StateVersion> queueVersion = {});
 
         std::string UriForTrack(const api::Track& track);
 

@@ -561,7 +561,7 @@ namespace {
                                 finish(false);
                                 return;
                             }
-                            if (response.at("options").at("environment").at("api_version") != 21) {
+                            if (response.at("options").at("environment").at("api_version") != 22) {
                                 finish(false);
                                 return;
                             }
@@ -569,13 +569,13 @@ namespace {
                         }
                         else if (id == "first-overview") {
                             const auto& sample = response.at("options");
-                            revision = sample.at("queue_revision");
+                            revision = sample.at("queue_version");
                             if (!revision || sample.at("queue_uses_server_library") != false) {
                                 finish(false);
                                 return;
                             }
                             send(connection, "query_play_queue_track_ids", "last-ids",
-                                { { "queue_revision", revision }, { "offset", 1000 }, { "limit", 10 } });
+                                { { "queue_version", revision }, { "offset", 1000 }, { "limit", 10 } });
                         }
                         else if (id == "last-ids") {
                             if (response.at("options").value("success", true) || response.at("options").contains("data")) {
@@ -583,14 +583,14 @@ namespace {
                                 return;
                             }
                             send(connection, "query_play_queue_tracks", "display-entries", {
-                                { "queue_revision", revision }, { "offset", 999 }, { "limit", 2 },
+                                { "queue_version", revision }, { "offset", 999 }, { "limit", 2 },
                                 { "fields", { "title", "album_id" } },
                             });
                         }
                         else if (id == "display-entries") {
                             const auto& page = response.at("options");
                             if (page.at("offset") != 999 || page.at("total") != 1001 ||
-                                page.at("queue_revision") != revision || page.at("data").size() != 2 ||
+                                page.at("queue_version") != revision || page.at("data").size() != 2 ||
                                 page.at("fields") != json::array({ "title", "album_id" }))
                             {
                                 finish(false);
@@ -605,7 +605,7 @@ namespace {
                                 }
                             }
                             send(connection, "query_play_queue_tracks", "stale-display", {
-                                { "queue_revision", revision + 1 }, { "offset", 0 }, { "limit", 1 },
+                                { "queue_version", revision + 1 }, { "offset", 0 }, { "limit", 1 },
                                 { "fields", { "title" } },
                             });
                         }
@@ -615,7 +615,7 @@ namespace {
                                 return;
                             }
                             send(connection, "remove_queue_entry", "stale-remove",
-                                { { "queue_revision", revision + 1 }, { "index", 0 } });
+                                { { "queue_version", revision + 1 }, { "index", 0 } });
                         }
                         else if (id == "stale-remove") {
                             if (response.at("options").value("success", true)) {
@@ -626,7 +626,7 @@ namespace {
                         }
                         else if (id == "unchanged-rows") {
                             const auto& sample = response.at("options");
-                            if (sample.at("queue_revision") != revision ||
+                            if (sample.at("queue_version") != revision ||
                                 sample.at("track_count") != 1001)
                             {
                                 finish(false);

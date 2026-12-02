@@ -40,7 +40,6 @@
 
 #include <mutex>
 #include <musikcore/library/query/ScopeWire.h>
-#include <atomic>
 
 namespace musik { namespace core { namespace library { namespace query {
 
@@ -55,7 +54,6 @@ namespace musik { namespace core { namespace library { namespace query {
 
             QueryBase() noexcept
             : status(IQuery::Idle)
-            , queryId(nextId())
             , options(0)
             , cancel(false) {
             }
@@ -97,10 +95,6 @@ namespace musik { namespace core { namespace library { namespace query {
                 return this->status;
             }
 
-            int GetId() noexcept override {
-                return this->queryId;
-            }
-
             int GetOptions() override {
                 std::unique_lock<std::mutex> lock(this->stateMutex);
                 return this->options;
@@ -140,13 +134,7 @@ namespace musik { namespace core { namespace library { namespace query {
             virtual bool OnRun(musik::core::db::Connection& db) = 0;
 
         private:
-            static int nextId() noexcept {
-                static std::atomic<int> next(0);
-                return ++next;
-            }
-
             unsigned int status;
-            unsigned int queryId;
             unsigned int options;
             volatile bool cancel;
             std::mutex stateMutex;

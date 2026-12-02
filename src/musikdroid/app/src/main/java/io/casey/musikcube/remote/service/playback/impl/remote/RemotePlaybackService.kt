@@ -68,7 +68,7 @@ class RemotePlaybackService : IPlaybackService {
     override var queueCount: Int = 0
         private set
 
-    private var queueRevision: Long? = null
+    private var queueVersion: Long? = null
     var currentQueueIndex = -1
         private set
     var queueUsesServerLibrary = false
@@ -177,16 +177,16 @@ class RemotePlaybackService : IPlaybackService {
     }
 
     override fun playAt(index: Int) {
-        playQueueEntry(index, queueRevision)
+        playQueueEntry(index, queueVersion)
     }
 
-    fun playQueueEntry(index: Int, revision: Long?) {
-        if (revision == null) {
+    fun playQueueEntry(index: Int, queueVersion: Long?) {
+        if (queueVersion == null) {
             return
         }
         send(SocketMessage
             .Builder.request(Messages.Request.PlayAtIndex)
-            .addOption(Messages.Key.QUEUE_REVISION, revision)
+            .addOption(Messages.Key.QUEUE_VERSION, queueVersion)
             .addOption(Messages.Key.INDEX, index)
             .build())
     }
@@ -271,7 +271,7 @@ class RemotePlaybackService : IPlaybackService {
         muted = false
         shuffled = muted
         volume = 0.0
-        queueRevision = null
+        queueVersion = null
         currentQueueIndex = -1
         queueUsesServerLibrary = false
         queuePosition = -1
@@ -315,7 +315,7 @@ class RemotePlaybackService : IPlaybackService {
         muted = message.getBooleanOption(Key.MUTED)
         volume = message.getDoubleOption(Key.VOLUME)
         currentQueueIndex = message.getIntOption("current_queue_index", -1)
-        queueRevision = message.getLongOption(Messages.Key.QUEUE_REVISION, -1).takeIf { it >= 0 }
+        queueVersion = message.getLongOption(Messages.Key.QUEUE_VERSION, -1).takeIf { it >= 0 }
         queueUsesServerLibrary = message.getBooleanOption("queue_uses_server_library")
         queueCount = message.getIntOption(Key.PLAY_QUEUE_COUNT)
         queuePosition = message.getIntOption(Key.PLAY_QUEUE_POSITION, -1)
@@ -358,7 +358,7 @@ class RemotePlaybackService : IPlaybackService {
 
     override val playlistQueryFactory: ITrackListQueryFactory = object : ITrackListQueryFactory {
         override fun count(): Observable<Int> = metadataProxy.getPlayQueueTracksCount()
-        override fun page(offset: Int, limit: Int): Observable<List<ITrack>> = metadataProxy.getPlayQueueTracks(limit, offset, revision = queueRevision)
+        override fun page(offset: Int, limit: Int): Observable<List<ITrack>> = metadataProxy.getPlayQueueTracks(limit, offset, queueVersion = queueVersion)
         override fun offline(): Boolean  = false
     }
 
