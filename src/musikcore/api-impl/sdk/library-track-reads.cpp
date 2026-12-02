@@ -32,7 +32,7 @@ namespace {
     bool runLocalRead(const Library& view, Read read) {
         if (const auto& backend = view.Service()) {
             const auto command = std::make_shared<TrackReadCommand<Read>>(std::move(read));
-            return backend->EnqueueAndWait(command, musik::core::kWaitIndefinite) >= 0 &&
+            return backend->EnqueueAndWait(command, musik::core::kWaitIndefinite) &&
                 command->GetStatus() == musik::core::db::IQuery::Finished;
         }
         return read();

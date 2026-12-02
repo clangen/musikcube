@@ -180,12 +180,12 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
     override fun getPlayQueueTracks(type: PlayQueueType): Observable<List<ITrack>> =
         getPlayQueueTracks(-1, -1, type)
 
-    override fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType, revision: Long?): Observable<List<ITrack>> {
+    override fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType, queueVersion: Long?): Observable<List<ITrack>> {
         val builder = SocketMessage.Builder
             .request(Messages.Request.QueryPlayQueueTracks)
             .addOption(Messages.Key.TYPE, type.rawValue)
 
-        revision?.let { builder.addOption(Messages.Key.QUEUE_REVISION, it) }
+        queueVersion?.let { builder.addOption(Messages.Key.QUEUE_VERSION, it) }
 
         if (limit > 0 && offset >= 0) {
             builder.addOption(Messages.Key.LIMIT, limit)
@@ -194,7 +194,7 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
 
         return service.observe(builder.build(), client)
             .observeOn(Schedulers.computation())
-            .map { socketMessage -> toTrackList(socketMessage, revision) }
+            .map { socketMessage -> toTrackList(socketMessage, queueVersion) }
             .observeOn(AndroidSchedulers.mainThread())
     }
 
@@ -665,11 +665,11 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
                 outputList)
         }
 
-        private fun toTrackList(socketMessage: SocketMessage, queueRevision: Long? = null): List<ITrack> {
+        private fun toTrackList(socketMessage: SocketMessage, queueVersion: Long? = null): List<ITrack> {
             val tracks = ArrayList<ITrack>()
             val json = socketMessage.getJsonArrayOption(Messages.Key.DATA, JSONArray())!!
             for (i in 0 until json.length()) {
-                tracks.add(RemoteTrack(json.getJSONObject(i), queueRevision))
+                tracks.add(RemoteTrack(json.getJSONObject(i), queueVersion))
             }
             return tracks
         }

@@ -74,17 +74,17 @@ namespace musik { namespace core { namespace audio {
             return MC_OK;
         }
 
-        /* carries the observer generation so a detached dispatch batch cannot
+        /* carries the observer version so a detached dispatch batch cannot
         deliver an earlier notification to a replacement observer. */
         class ChangeMessage final : public runtime::Message {
             public:
-                ChangeMessage(runtime::IMessageTarget* target, int type, uint64_t generation)
+                ChangeMessage(runtime::IMessageTarget* target, int type, StateVersion callbackVersion)
                 : runtime::Message(target, type, 0, 0)
-                , generation(generation) {}
-                uint64_t Generation() const { return this->generation; }
+                , callbackVersion(callbackVersion) {}
+                StateVersion CallbackVersion() const { return this->callbackVersion; }
 
             private:
-                const uint64_t generation;
+                const StateVersion callbackVersion;
         };
     }
 
@@ -216,7 +216,7 @@ namespace musik { namespace core { namespace audio {
             return status;
         }
         std::lock_guard lock(this->mutex);
-        ++this->generation;
+        this->callbackVersion.Advance();
         this->queue->Remove(this);
         this->pending = false;
         this->callback = callback;
@@ -227,7 +227,7 @@ namespace musik { namespace core { namespace audio {
     void UriPlayer::ProcessMessage(runtime::IMessage& message) {
         {
             std::lock_guard lock(this->mutex);
-            if (static_cast<const ChangeMessage&>(message).Generation() != this->generation) {
+            if (static_cast<const ChangeMessage&>(message).CallbackVersion() != this->callbackVersion) {
                 return;
             }
             this->pending = false;
@@ -290,7 +290,7 @@ namespace musik { namespace core { namespace audio {
         if (this->active.load() && !this->pending) {
             /* decoder workers signal the queue; foreign callbacks never
             run on those workers or on an audio output callback. */
-            this->queue->Post(std::make_shared<ChangeMessage>(this, Changed, this->generation));
+            this->queue->Post(std::make_shared<ChangeMessage>(this, Changed, this->callbackVersion));
             this->pending = true;
         }
     }

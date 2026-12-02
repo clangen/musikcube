@@ -103,8 +103,9 @@ WebSocketClient::WebSocketClient(IMessageQueue* messageQueue, Listener* listener
 }
 
 void WebSocketClient::CreateSocket() {
-    const auto id = this->socket ? this->socket->id + 1 : 1;
-    this->socket = std::make_unique<SocketContext>(id);
+    auto version = this->socket ? this->socket->version : StateVersion{};
+    version.Advance();
+    this->socket = std::make_unique<SocketContext>(version);
     auto& client = this->socket->client;
 
     client.SetOpenHandler([this](Connection connection) {
@@ -240,17 +241,17 @@ void WebSocketClient::SetDisconnected(ConnectionError errorCode) {
     this->SetState(State::Disconnected, errorCode);
 }
 
-uint64_t WebSocketClient::ConnectionGeneration() const {
+StateVersion WebSocketClient::ConnectionVersion() const {
     std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-    return this->state == State::Connected ? this->socket->id : 0;
+    return this->state == State::Connected ? this->socket->version : StateVersion{};
 }
 
-std::string WebSocketClient::EnqueueQuery(Query query, uint64_t generation) {
+std::string WebSocketClient::EnqueueQuery(Query query, StateVersion connectionVersion) {
     std::unique_lock<decltype(this->mutex)> lock(this->mutex);
     if (!query) {
         return "";
     }
-    if (generation && (this->state != State::Connected || generation != this->socket->id)) {
+    if (connectionVersion != StateVersion{} && (this->state != State::Connected || connectionVersion != this->socket->version)) {
         return "";
     }
 
@@ -416,17 +417,17 @@ WebSocketClient::ConnectionInfo WebSocketClient::GetConnectionInfo() const {
     std::lock_guard lock(this->mutex);
     return {
         .state = this->state,
-        .attempt = this->socket ? this->socket->id : 0,
+        .connectionVersion = this->socket ? this->socket->version : StateVersion{},
         .apiVersion = this->apiVersion,
     };
 }
 
-mc_result WebSocketClient::SendRequest(std::string name, std::string id, uint64_t generation, size_t bytes,
+mc_result WebSocketClient::SendRequest(std::string name, std::string id, StateVersion connectionVersion, size_t bytes,
     std::function<nlohmann::json()> buildOptions)
 {
     constexpr size_t maxBufferedBytes = 4 * 1024 * 1024;
     std::lock_guard lock(this->mutex);
-    if (!generation || this->state != State::Connected || this->socket->id != generation) {
+    if (connectionVersion == StateVersion{} || this->state != State::Connected || this->socket->version != connectionVersion) {
         return MC_ERROR_IO;
     }
     if (bytes > maxBufferedBytes) {
@@ -440,11 +441,11 @@ mc_result WebSocketClient::SendRequest(std::string name, std::string id, uint64_
     /* serialize on this socket's own loop. disconnect joins that loop before
     replacing it, so work admitted here can never reach a later connection. */
     asio::post(this->socket->io, [this, name = std::move(name), id = std::move(id),
-        buildOptions = std::move(buildOptions), bytes, generation] {
+        buildOptions = std::move(buildOptions), bytes, connectionVersion] {
         const auto frame = requestFrame(name.c_str(), id, this->deviceId, buildOptions());
         std::lock_guard guard(this->mutex);
         this->socket->pendingBytes -= bytes;
-        if (this->state == State::Connected && this->socket->id == generation &&
+        if (this->state == State::Connected && this->socket->version == connectionVersion &&
             !this->socket->client.Send(this->connection, frame))
         {
             musik::debug::warning("websocket client", std::string("could not send ") + name);

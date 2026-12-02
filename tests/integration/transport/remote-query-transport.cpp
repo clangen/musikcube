@@ -114,7 +114,7 @@ namespace {
                     if (request.at("name") == "authenticate") {
                         reply["options"]["authenticated"] = true;
                         if (playbackScript) {
-                            reply["options"]["environment"]["api_version"] = 21;
+                            reply["options"]["environment"]["api_version"] = 22;
                         }
                         reply["options"]["environment"]["app_version"] = version.empty()
                             ? std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." +
@@ -151,7 +151,7 @@ namespace {
                         const auto query = nlohmann::json::parse(raw);
                         const auto command = musik::core::library::QueryRegistry::CreateLocalQueryFor(
                             query.at("name").get<std::string>(), raw, local);
-                        if (!command || local->EnqueueAndWait(command) < 0 ||
+                        if (!command || !local->EnqueueAndWait(command) ||
                             command->GetStatus() != musik::core::db::IQuery::Finished)
                         {
                             this->socket.close(connection, websocketpp::close::status::going_away, "Query failed");
@@ -636,7 +636,7 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* Reconnecting creates a new generation even when the endpoint stays the same. */
+        /* Reconnecting creates a new connectionVersion even when the endpoint stays the same. */
         const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
         remote->Connect();
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK) {
@@ -671,7 +671,7 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* The new generation returns the same ID. Only its new reference can edit the queue. */
+        /* The new connectionVersion returns the same ID. Only its new reference can edit the queue. */
         const auto current = tracks.Ref(0);
         if (current.Id() != reference.Id() ||
             playback.UseTrack(current, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
@@ -732,7 +732,7 @@ namespace {
         if (!server.WaitForHeldReply()) {
             return failure(__LINE__);
         }
-        const auto generation = remote->WebSocketClient().ConnectionGeneration();
+        const auto connectionVersion = remote->WebSocketClient().ConnectionVersion();
         remote->Disconnect();
         if (!wait([&] { return !context.GetLibrary(); }) ||
             context.GetLibraryStatus().state == MC_LIBRARY_CONNECTED)
@@ -741,8 +741,8 @@ namespace {
         }
         remote->Connect();
         if (!wait([&] {
-            const auto connected = remote->WebSocketClient().ConnectionGeneration();
-            return connected && connected != generation && (reconnected = context.GetLibrary());
+            const auto connected = remote->WebSocketClient().ConnectionVersion();
+            return connected != musik::core::StateVersion{} && connected != connectionVersion && (reconnected = context.GetLibrary());
         }) || !server.ReleaseHeld(false) || !dispatch(14) || status != MC_ERROR_IO || tracks)
         {
             return failure(__LINE__);
@@ -1931,7 +1931,7 @@ namespace {
         }
         TrackList startup(startupRaw);
         const auto setTrack = [](audio::LocalPlaybackService& playback, int64_t id) {
-            playback.Queue().RestoreEntries(std::span(&id, 1), playback.Queue().Revision());
+            playback.Queue().RestoreEntries(std::span(&id, 1), playback.Queue().QueueVersion());
         };
         /* local playback reads metadata through the service and caches the snapshot. */
         {
@@ -2892,7 +2892,7 @@ namespace {
             { "playback_state", playing ? "playing" : "paused" },
             { "repeat_mode", "none" }, { "playing_current_time", 0 }, { "playing_duration", 12 },
             { "volume", volume }, { "stream_state", 0 }, { "has_replay_gain", false },
-            { "shuffled", false }, { "muted", muted }, { "queue_revision", 1 }, { "track_count", 0 },
+            { "shuffled", false }, { "muted", muted }, { "queue_version", 1 }, { "track_count", 0 },
             { "play_queue_position", -1 }, { "current_queue_index", -1 }, { "queue_uses_server_library", true },
         };
     }
@@ -2930,7 +2930,7 @@ namespace {
                 }
                 reply["options"] = {
                     { "data", Json::array({ { { "id", 0 }, { "values", values } } }) },
-                    { "fields", options.at("fields") }, { "offset", 0 }, { "total", 1 }, { "queue_revision", 1 },
+                    { "fields", options.at("fields") }, { "offset", 0 }, { "total", 1 }, { "queue_version", 1 },
                 };
                 send(reply);
                 return;
@@ -2940,7 +2940,7 @@ namespace {
                 ++mutes;
             }
             else if (name == "remove_queue_entry" &&
-                options.at("queue_revision") == 1 && options.at("index") == 0)
+                options.at("queue_version") == 1 && options.at("index") == 0)
             {
                 ++removals;
                 /* let the terminal observe the removed row before disconnecting this socket. */
@@ -2954,7 +2954,7 @@ namespace {
                 reply["name"] = "playback_overview_changed";
             }
             auto overview = playerOverview(disconnected ? 0.55 : 0.35, true, mutes && !disconnected);
-            overview["queue_revision"] = 1 + removals;
+            overview["queue_version"] = 1 + removals;
             overview["track_count"] = removals ? 0 : 1;
             overview["queue_uses_server_library"] = false;
             reply["options"] = std::move(overview);
@@ -3064,7 +3064,7 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* reconnecting an explicit session creates a new library generation. */
+        /* reconnecting an explicit session creates a new library connectionVersion. */
         context.SetLibrary(firstLibrary);
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_ERROR_STALE_SNAPSHOT ||
             !observed(0.75, MC_PLAYBACK_PLAYING))
@@ -3108,7 +3108,7 @@ namespace {
                 { "playback_state", playing ? "playing" : "paused" },
                 { "repeat_mode", "none" }, { "playing_current_time", 3 }, { "playing_duration", 12 },
                 { "volume", 0.6 }, { "stream_state", 0 }, { "has_replay_gain", false },
-                { "shuffled", false }, { "muted", false }, { "queue_revision", revision },
+                { "shuffled", false }, { "muted", false }, { "queue_version", revision },
                 { "track_count", revision == 1 ? queueLength : 0 }, { "play_queue_position", -1 },
                 { "current_queue_index", -1 }, { "queue_uses_server_library", commands.load() < 2 }
             };
@@ -3141,7 +3141,7 @@ namespace {
                 for (size_t i = 0; i < limit && offset + i < queueLength; ++i) {
                     ids.push_back(1 + offset + i);
                 }
-                reply["options"] = { { "data", ids }, { "offset", offset }, { "queue_revision", 1 } };
+                reply["options"] = { { "data", ids }, { "offset", offset }, { "queue_version", 1 } };
                 if (offset + limit == queueLength) {
                     hold(reply);
                 }
@@ -3180,7 +3180,7 @@ namespace {
                 }
                 reply["options"] = {
                     { "data", rows }, { "fields", options.at("fields") }, { "offset", options.at("offset") },
-                    { "total", queueLength }, { "queue_revision", options.at("queue_revision") },
+                    { "total", queueLength }, { "queue_version", options.at("queue_version") },
                 };
                 if (options.at("offset") == 999) {
                     hold(reply);

@@ -121,13 +121,13 @@ namespace wrapper_tests {
             audio::LocalPlaybackService service(messages, local, output);
             auto playback = OpenFixturePlayback(service);
             const std::array ids { result.Id(0) };
-            const auto revision = service.Queue().RestoreEntries(ids, service.Queue().Revision());
+            const auto revision = service.Queue().RestoreEntries(ids, service.Queue().QueueVersion());
             if (!revision || !service.Queue().StartAt(0, *revision, [](LibraryService&) { return true; })) {
                 return playbackFailure(__LINE__);
             }
             const auto gate = std::make_shared<LibraryGate>();
             auto entered = gate->entered.get_future();
-            if (local->Enqueue(gate) < 0) {
+            if (!local->Enqueue(gate)) {
                 return playbackFailure(__LINE__);
             }
             const bool running = entered.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
@@ -154,7 +154,7 @@ namespace wrapper_tests {
             audio::LocalPlaybackService restored(messages, local, output);
             auto playback = OpenFixturePlayback(restored);
             const std::array ids { result.Id(0), result.Id(1) };
-            if (!restored.Queue().RestoreEntries(ids, restored.Queue().Revision())) {
+            if (!restored.Queue().RestoreEntries(ids, restored.Queue().QueueVersion())) {
                 return playbackFailure(__LINE__);
             }
             auto before = playback.Queue();
@@ -194,7 +194,7 @@ namespace wrapper_tests {
             auto playback = OpenFixturePlayback(service);
             const auto gate = std::make_shared<LibraryGate>();
             auto entered = gate->entered.get_future();
-            if (local->Enqueue(gate) < 0) {
+            if (!local->Enqueue(gate)) {
                 return playbackFailure(__LINE__);
             }
             const bool running = entered.wait_for(std::chrono::seconds(2)) == std::future_status::ready;

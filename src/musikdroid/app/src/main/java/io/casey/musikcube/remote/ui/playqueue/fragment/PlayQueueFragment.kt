@@ -93,7 +93,7 @@ class PlayQueueFragment: BaseFragment(), ITitleProvider {
         override fun onItemClicked(position: Int, track: ITrack) {
             val service = playback.service
             if (service is RemotePlaybackService) {
-                service.playQueueEntry(position, (track as? RemoteTrack)?.queueRevision)
+                service.playQueueEntry(position, (track as? RemoteTrack)?.queueVersion)
             } else {
                 service.playAt(position)
             }

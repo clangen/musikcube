@@ -30,7 +30,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                     if (scope && !scope->IsCurrent(snapshot)) {
                         return MC_ERROR_CANCELLED;
                     }
-                    if (backend->EnqueueAndWait(command, kWaitIndefinite) < 0 ||
+                    if (!backend->EnqueueAndWait(command, kWaitIndefinite) ||
                         command->GetStatus() != db::IQuery::Finished)
                     {
                         return MC_ERROR_IO;
@@ -64,7 +64,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
 
         /* reserve first so that even immediate admission failures reach the context dispatcher. */
         const auto submitted = exception_barrier(nullptr, [&]() -> mc_result {
-            const auto admission = remote->EnqueueForConnection(command, view.RemoteGeneration(), [=](const auto&) {
+            const auto admission = remote->EnqueueForConnection(command, view.ConnectionVersion(), [=](const auto&) {
                 finish(exception_barrier(nullptr, [&]() -> mc_result {
                     if (command->GetStatus() != db::IQuery::Finished) {
                         return effect == RequestEffect::Mutation ? MC_ERROR_OUTCOME_UNKNOWN : MC_ERROR_IO;

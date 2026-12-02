@@ -187,14 +187,14 @@ void Indexer::Shutdown() {
             std::lock_guard lifecycle(this->sourceLifecycleMutex);
             std::shared_ptr<musik::core::plugin::IndexerSource> source;
             audio::Stream::Shared analysis;
-            uint64_t generation;
+            StateVersion scanVersion;
             {
                 std::lock_guard lock(this->stateMutex);
                 source = this->currentSource;
                 analysis = this->analysisStream;
-                generation = this->scanGeneration;
+                scanVersion = this->scanVersion;
             }
-            this->InterruptSource(source, generation);
+            this->InterruptSource(source, scanVersion);
             if (analysis) {
                 analysis->Interrupt();
             }
@@ -216,11 +216,11 @@ void Indexer::Schedule(SyncType type) {
 }
 
 void Indexer::Cancel() {
-    uint64_t generation;
+    StateVersion scanVersion;
     {
         std::lock_guard lock(this->stateMutex);
         this->syncQueue.clear();
-        generation = this->scanGeneration;
+        scanVersion = this->scanVersion;
         if (this->state != StateIndexing || this->cancelRequested.exchange(true)) {
             return;
         }
@@ -231,28 +231,28 @@ void Indexer::Cancel() {
     audio::Stream::Shared analysis;
     {
         std::lock_guard lock(this->stateMutex);
-        if (this->state == StateIndexing && generation == this->scanGeneration && this->Bail()) {
+        if (this->state == StateIndexing && scanVersion == this->scanVersion && this->Bail()) {
             source = this->currentSource;
             analysis = this->analysisStream;
         }
     }
-    this->InterruptSource(source, generation);
+    this->InterruptSource(source, scanVersion);
     if (analysis) {
         analysis->Interrupt();
     }
 }
 
-void Indexer::InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, uint64_t generation) {
+void Indexer::InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, StateVersion scanVersion) {
     if (!source) {
         return;
     }
     /* serialize interruption with provider reset, but allow callbacks to reenter
-    Cancel. a delayed interrupt must never spill into a later scan generation. */
+    Cancel. a delayed interrupt must never spill into a later scan scanVersion. */
     std::lock_guard lifecycle(this->sourceLifecycleMutex);
     bool interrupt;
     {
         std::lock_guard state(this->stateMutex);
-        interrupt = generation == this->scanGeneration && this->currentSource == source && this->Bail();
+        interrupt = scanVersion == this->scanVersion && this->currentSource == source && this->Bail();
     }
     if (interrupt) {
         source->Interrupt();
@@ -758,7 +758,7 @@ void Indexer::ThreadLoop() {
             }
             context = this->syncQueue.front();
             this->syncQueue.pop_front();
-            ++this->scanGeneration;
+            this->scanVersion.Advance();
             this->cancelRequested = false;
             this->state = StateIndexing;
         }

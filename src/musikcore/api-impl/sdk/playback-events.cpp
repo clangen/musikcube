@@ -1,3 +1,4 @@
+#include <musikcore/detail/state-version.hpp>
 #include "playback-events.h"
 #include "playback-handles.h"
 #include "../common/error.h"
@@ -24,29 +25,29 @@ namespace musik::core::audio {
     };
 
     /* keeps one caller's event filter and pending changes. replacing the callback advances the
-    generation so a queued message cannot call the old user data. the callback may unsubscribe itself. */
+    version so a queued message cannot call the old user data. the callback may unsubscribe itself. */
     struct LiveObserver {
         std::recursive_mutex mutex;
         mc_playback_changed_fn callback = nullptr;
         void* data = nullptr;
-        uint64_t generation = 0;
+        StateVersion callbackVersion = {};
         std::vector<mc_playback_event> filter;
         std::vector<mc_playback_event> pending;
 
         void Set(mc_playback_changed_fn next, void* userData, std::vector<mc_playback_event> events = {}) {
             std::lock_guard lock(this->mutex);
-            ++this->generation;
+            this->callbackVersion.Advance();
             this->pending.clear();
             this->callback = next;
             this->data = userData;
             this->filter = std::move(events);
         }
 
-        void Deliver(uint64_t postedGeneration) {
+        void Deliver(StateVersion postedVersion) {
             std::vector<mc_playback_event> events;
             {
                 std::lock_guard lock(this->mutex);
-                if (this->generation != postedGeneration) {
+                if (this->callbackVersion != postedVersion) {
                     return;
                 }
                 events.swap(this->pending);
@@ -55,7 +56,7 @@ namespace musik::core::audio {
             for (const auto event : events) {
                 std::lock_guard lock(this->mutex);
                 /* A callback may replace or disconnect this subscription. */
-                if (this->generation != postedGeneration) {
+                if (this->callbackVersion != postedVersion) {
                     return;
                 }
                 this->callback(this->data, event);
@@ -118,9 +119,9 @@ static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObser
         return;
     }
     if (observer->pending.empty()) {
-        events.Post([weak, generation = observer->generation] {
+        events.Post([weak, callbackVersion = observer->callbackVersion] {
             if (const auto current = weak.lock()) {
-                current->Deliver(generation);
+                current->Deliver(callbackVersion);
             }
         });
     }

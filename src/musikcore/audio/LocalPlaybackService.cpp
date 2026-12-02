@@ -181,26 +181,26 @@ bool LocalPlaybackService::Initialize() {
     const auto prefs = Settings::ForComponent(components::Session);
     const auto query = std::shared_ptr<PersistedPlayQueueQuery>(
         PersistedPlayQueueQuery::Restore(prefs->GetInt(keys::LastPlayQueueIndex, -1)));
-    const auto revision = this->playQueue.Revision();
+    const auto queueVersion = this->playQueue.QueueVersion();
     this->playQueue.SelectedLibrary()->EnqueueAndWait(query);
     if (query->GetStatus() != db::IQuery::Finished) {
         return false;
     }
 
-    const auto restored = this->playQueue.RestoreEntries(query->Tracks(), revision);
+    const auto restored = this->playQueue.RestoreEntries(query->Tracks(), queueVersion);
     const int index = query->RestoredIndex();
     if (restored && index >= 0) {
         const auto position = prefs->GetDouble(keys::LastPlayQueueTime, 0.0);
         const auto mode = this->appPrefs->GetBool(keys::ResumePlaybackOnStartup, false)
             ? ITransport::StartMode::Immediate : ITransport::StartMode::Wait;
-        auto resume = [this, index, position, mode, revision = *restored] {
-            if (this->playQueue.Revision() == revision) {
+        auto resume = [this, index, position, mode, queueVersion = *restored] {
+            if (this->playQueue.QueueVersion() == queueVersion) {
                 PlayAt(
                     index, mode, position,
                     [this] {
                         this->QueueEdited.Publish();
                     },
-                    revision);
+                    queueVersion);
             }
         };
         const auto library = this->playQueue.SelectedLibrary();
@@ -209,7 +209,7 @@ bool LocalPlaybackService::Initialize() {
         }
         else {
             /* Remote state changes are delivered on the owner dispatcher. An edit invalidates
-            the captured revision, and a later Stop, Play or source switch cancels the listener. */
+            the captured queueVersion, and a later Stop, Play or source switch cancels the listener. */
             this->restoreOnConnect = library->ConnectionStateChanged.Subscribe([this, resume](auto state) {
                 if (state == LibraryService::ConnectionState::Connected) {
                     this->restoreOnConnect.Reset();
@@ -561,12 +561,12 @@ bool LocalPlaybackService::Next() {
         return false;
     }
 
-    const auto revision = this->playQueue.Revision();
+    const auto queueVersion = this->playQueue.QueueVersion();
     const auto target = this->playQueue.NextIndex(this->repeatMode);
     if (target == PlaybackQueue::NoPosition) {
         return false;
     }
-    Play(target, revision);
+    Play(target, queueVersion);
     return true;
 }
 
@@ -574,13 +574,13 @@ bool LocalPlaybackService::Previous() {
     if (this->transport->GetPlaybackState() == PlaybackState::Stopped) {
         return false;
     }
-    const auto revision = this->playQueue.Revision();
+    const auto queueVersion = this->playQueue.QueueVersion();
     const bool restart = this->transport->Position() > PREVIOUS_GRACE_PERIOD;
     const auto target = restart ? this->playQueue.CurrentIndex() : this->playQueue.PreviousIndex(this->repeatMode);
     if (target >= this->playQueue.Count()) {
         return false;
     }
-    Play(target, revision);
+    Play(target, queueVersion);
     return true;
 }
 
@@ -604,13 +604,13 @@ PlaybackState LocalPlaybackService::GetPlaybackState() {
 }
 
 void LocalPlaybackService::PlayAt(size_t index, ITransport::StartMode mode, double position, std::function<void()> started,
-    std::optional<uint64_t> expectedRevision) {
+    std::optional<StateVersion> expectedQueueVersion) {
     this->restoreOnConnect.Reset();
-    const auto revision = expectedRevision ? *expectedRevision : this->playQueue.Revision();
+    const auto queueVersion = expectedQueueVersion ? *expectedQueueVersion : this->playQueue.QueueVersion();
     this->playQueue.ResolveTrack(
         index, GetPlaying(),
-        [this, index, revision, mode, position, started = std::move(started)](const api::Track& track) {
-            if (!this->playQueue.StartAt(index, revision,
+        [this, index, queueVersion, mode, position, started = std::move(started)](const api::Track& track) {
+            if (!this->playQueue.StartAt(index, queueVersion,
                     [&](LibraryService& library) {
                         const auto uri =
                             library.GetResourceLocator().GetTrackUri(track.Id(), std::string(track.Filename()));
@@ -640,11 +640,11 @@ void LocalPlaybackService::PlayAt(size_t index, ITransport::StartMode mode, doub
             }
             this->seekPosition = -1.0;
         },
-        revision);
+        queueVersion);
 }
 
-void LocalPlaybackService::Play(size_t index, std::optional<uint64_t> expectedRevision) {
-    this->PlayAt(index, ITransport::StartMode::Immediate, 0, {}, expectedRevision);
+void LocalPlaybackService::Play(size_t index, std::optional<StateVersion> expectedQueueVersion) {
+    this->PlayAt(index, ITransport::StartMode::Immediate, 0, {}, expectedQueueVersion);
 }
 
 void LocalPlaybackService::Prepare(size_t index, double position) {
@@ -733,8 +733,8 @@ std::optional<api::Track> LocalPlaybackService::GetPlaying() {
 }
 
 std::optional<api::Track> LocalPlaybackService::GetTrack(size_t index) {
-    const auto revision = this->playQueue.Revision();
-    return this->playQueue.FindTrack(index, GetPlaying(), revision);
+    const auto queueVersion = this->playQueue.QueueVersion();
+    return this->playQueue.FindTrack(index, GetPlaying(), queueVersion);
 }
 
 void LocalPlaybackService::OnStreamEvent(StreamState eventType, std::string uri) {
@@ -790,13 +790,13 @@ ITransport::Gain LocalPlaybackService::GainForTrack(const api::Track& track) {
 
 mc_result LocalPlaybackService::PlayOrderedIds(
     const library::Library::Shared& trackLibrary, std::span<const int64_t> ids, size_t index) {
-    uint64_t revision;
-    const auto status = this->playQueue.ReplaceForPlayback(ids, trackLibrary, revision);
+    StateVersion queueVersion;
+    const auto status = this->playQueue.ReplaceForPlayback(ids, trackLibrary, queueVersion);
     if (status != MC_OK) {
         return status;
     }
     if (index < ids.size()) {
-        PlayAt(index, ITransport::StartMode::Immediate, 0, {}, revision);
+        PlayAt(index, ITransport::StartMode::Immediate, 0, {}, queueVersion);
     }
     this->messageQueue.Post(Message::Create(this, MESSAGE_NOTIFY_RESET));
     return MC_OK;
@@ -1030,7 +1030,7 @@ mc_result LocalPlaybackService::HotSwapQueue(const TrackListData& tracks, size_t
 mc_result LocalPlaybackService::PlayQueueEntry(const mc_play_queue& queue, size_t index) {
     const auto status = this->Queue().ValidateIndex(queue, index);
     if (status == MC_OK) {
-        this->Play(index, queue.revision);
+        this->Play(index, queue.queueVersion);
     }
     return status;
 }

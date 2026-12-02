@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include "playback-events.h"
 #include <musikcore/audio/IPlaybackService.h>
 #include <musikcore/subscriptions.hpp>
@@ -20,7 +21,7 @@ namespace musik { namespace core { namespace audio {
         mc_result SelectLocal();
         mc_result SelectRemote(const std::shared_ptr<library::RemoteLibraryService>& service);
         IPlaybackService* Service() const;
-        int64_t Revision() const { return this->revision; }
+        StateVersion SelectionVersion() const { return this->selectionVersion; }
         std::shared_ptr<PlaybackEvents> Events() const { return this->events; }
         api::Subscriptions<>& QueueChanged() { return this->queueChanged; }
 
@@ -32,7 +33,8 @@ namespace musik { namespace core { namespace audio {
         IPlaybackService* const local;
         std::shared_ptr<net::RemotePlayback> remote;
         std::shared_ptr<library::RemoteLibraryService> server;
-        int64_t revision = 0;
+        /* switching destinations invalidates work captured for the previous selection. */
+        StateVersion selectionVersion = {};
         api::Subscriptions<> queueChanged;
         api::Subscriptions<>::Connection localQueueChanged;
         api::Subscriptions<size_t, std::optional<api::Track>>::Connection localTrackChanged;

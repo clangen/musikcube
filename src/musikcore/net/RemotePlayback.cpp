@@ -19,13 +19,13 @@ namespace musik { namespace core { namespace net {
     constexpr char playbackRequestPrefix[] = "playback-";
 
     static mc_result sendPlaybackRequest(WebSocketClient& client, const char* name, Json options,
-        uint64_t generation, std::string* sentId = nullptr, std::optional<std::vector<int64_t>> trackIds = std::nullopt)
+        StateVersion connectionVersion, std::string* sentId = nullptr, std::optional<std::vector<int64_t>> trackIds = std::nullopt)
     {
         static std::atomic<uint64_t> nextId { 0 };
         auto id = playbackRequestPrefix + std::to_string(nextId.fetch_add(1));
         /* allow for the envelope and up to 20 decimal characters and a comma per track. */
         const size_t bytes = 256 + options.dump().size() + (trackIds ? trackIds->size() * 21 : 0);
-        const auto status = client.SendRequest(name, id, generation, bytes,
+        const auto status = client.SendRequest(name, id, connectionVersion, bytes,
             [options = std::move(options), trackIds = std::move(trackIds)]() mutable {
                 if (trackIds) {
                     options[wire::field::ids] = std::move(*trackIds);
@@ -100,7 +100,7 @@ namespace musik { namespace core { namespace net {
             return MC_ERROR_NOT_FOUND;
         }
         track.id = this->track.at(wire::field::id).get<int64_t>();
-        track.library = std::make_shared<library::Library>(library, this->generation);
+        track.library = std::make_shared<library::Library>(library, this->connectionVersion);
         return MC_OK;
     }
 
@@ -139,7 +139,7 @@ namespace musik { namespace core { namespace net {
         return MC_OK;
     }
 
-    mc_result RemotePlayback::Send(const char* name, Json options, uint64_t expected, uint64_t revision,
+    mc_result RemotePlayback::Send(const char* name, Json options, StateVersion expectedConnectionVersion, StateVersion queueVersion,
         std::optional<std::vector<int64_t>> trackIds)
     {
         auto owner = this->service.lock();
@@ -150,49 +150,49 @@ namespace musik { namespace core { namespace net {
         if (this->status != MC_OK) {
             return this->status;
         }
-        if ((expected && expected != this->generation) || (revision && revision != this->pending.revision)) {
+        if ((expectedConnectionVersion != StateVersion{} && expectedConnectionVersion != this->connectionVersion) || (queueVersion != StateVersion{} && queueVersion != this->pending.queueVersion)) {
             return MC_ERROR_STALE_SNAPSHOT;
         }
         return sendPlaybackRequest(owner->WebSocketClient(),
-            name, std::move(options), this->generation, nullptr, std::move(trackIds));
+            name, std::move(options), this->connectionVersion, nullptr, std::move(trackIds));
     }
 
     mc_result RemotePlayback::Control(mc_playback_command command, double value) {
         switch (command) {
             case MC_PLAYBACK_TOGGLE_PAUSE:
-                return this->Send(wire::request::pause_or_resume, Json::object(), 0);
+                return this->Send(wire::request::pause_or_resume, Json::object(), {});
             case MC_PLAYBACK_STOP:
-                return this->Send(wire::request::stop, Json::object(), 0);
+                return this->Send(wire::request::stop, Json::object(), {});
             case MC_PLAYBACK_NEXT:
-                return this->Send(wire::request::next, Json::object(), 0);
+                return this->Send(wire::request::next, Json::object(), {});
             case MC_PLAYBACK_PREVIOUS:
-                return this->Send(wire::request::previous, Json::object(), 0);
+                return this->Send(wire::request::previous, Json::object(), {});
             case MC_PLAYBACK_PAUSE:
-                return this->Send(wire::request::pause, Json::object(), 0);
+                return this->Send(wire::request::pause, Json::object(), {});
             case MC_PLAYBACK_RESUME:
-                return this->Send(wire::request::resume, Json::object(), 0);
+                return this->Send(wire::request::resume, Json::object(), {});
             case MC_PLAYBACK_TOGGLE_REPEAT:
-                return this->Send(wire::request::toggle_repeat, Json::object(), 0);
+                return this->Send(wire::request::toggle_repeat, Json::object(), {});
             case MC_PLAYBACK_TOGGLE_SHUFFLE:
-                return this->Send(wire::request::toggle_shuffle, Json::object(), 0);
+                return this->Send(wire::request::toggle_shuffle, Json::object(), {});
             case MC_PLAYBACK_TOGGLE_MUTE:
-                return this->Send(wire::request::toggle_mute, Json::object(), 0);
+                return this->Send(wire::request::toggle_mute, Json::object(), {});
             case MC_PLAYBACK_SET_VOLUME:
-                return this->Send(wire::request::set_volume, { { wire::field::volume, value } }, 0);
+                return this->Send(wire::request::set_volume, { { wire::field::volume, value } }, {});
             case MC_PLAYBACK_SET_POSITION:
-                return this->Send(wire::request::seek_to, { { wire::field::position, value } }, 0);
+                return this->Send(wire::request::seek_to, { { wire::field::position, value } }, {});
             case MC_PLAYBACK_VOLUME_UP:
-                return this->Send(wire::request::set_volume, { { wire::field::relative, "up" } }, 0);
+                return this->Send(wire::request::set_volume, { { wire::field::relative, "up" } }, {});
             case MC_PLAYBACK_VOLUME_DOWN:
-                return this->Send(wire::request::set_volume, { { wire::field::relative, "down" } }, 0);
+                return this->Send(wire::request::set_volume, { { wire::field::relative, "down" } }, {});
             case MC_PLAYBACK_SEEK_FORWARD:
-                return this->Send(wire::request::seek_relative, { { wire::field::delta, 10.0 } }, 0);
+                return this->Send(wire::request::seek_relative, { { wire::field::delta, 10.0 } }, {});
             case MC_PLAYBACK_SEEK_BACK:
-                return this->Send(wire::request::seek_relative, { { wire::field::delta, -10.0 } }, 0);
+                return this->Send(wire::request::seek_relative, { { wire::field::delta, -10.0 } }, {});
             case MC_PLAYBACK_SEEK_FORWARD_PROPORTIONAL:
-                return this->Send(wire::request::seek_relative, { { wire::field::fraction, 0.05 } }, 0);
+                return this->Send(wire::request::seek_relative, { { wire::field::fraction, 0.05 } }, {});
             case MC_PLAYBACK_SEEK_BACK_PROPORTIONAL:
-                return this->Send(wire::request::seek_relative, { { wire::field::fraction, -0.05 } }, 0);
+                return this->Send(wire::request::seek_relative, { { wire::field::fraction, -0.05 } }, {});
             default:
                 return MC_ERROR_INVALID_ARGUMENT;
         }
@@ -209,7 +209,7 @@ namespace musik { namespace core { namespace net {
             return MC_ERROR_REQUEST_TOO_LARGE;
         }
         return this->Send(name, std::move(options),
-            tracks.library->RemoteGeneration(), 0, tracks.ids);
+            tracks.library->ConnectionVersion(), {}, tracks.ids);
     }
 
     mc_result RemotePlayback::Play(const TrackListData& tracks, size_t index) {
@@ -238,7 +238,7 @@ namespace musik { namespace core { namespace net {
     }
 
     mc_result RemotePlayback::ClearQueue() {
-        return this->Send(wire::request::clear_queue, Json::object(), 0);
+        return this->Send(wire::request::clear_queue, Json::object(), {});
     }
 
     mc_result RemotePlayback::SendQueueEdit(const char* action, const mc_play_queue& queue, size_t from, size_t to) {
@@ -248,11 +248,11 @@ namespace musik { namespace core { namespace net {
         if (!queue.tracks || std::max(from, to) >= queue.tracks->Size()) {
             return MC_ERROR_NOT_FOUND;
         }
-        Json options = { { wire::field::queue_revision, queue.revision }, { wire::field::index, from } };
+        Json options = { { wire::field::queue_version, queue.queueVersion.Value() }, { wire::field::index, from } };
         if (std::string_view(action) == wire::request::move_queue_entry) {
             options[wire::field::to] = to;
         }
-        return this->Send(action, std::move(options), queue.remoteGeneration, queue.revision);
+        return this->Send(action, std::move(options), queue.connectionVersion, queue.queueVersion);
     }
 
     mc_result RemotePlayback::PlayQueueEntry(const mc_play_queue& queue, size_t index) {
@@ -270,7 +270,7 @@ namespace musik { namespace core { namespace net {
     void RemotePlayback::Refresh(WebSocketClient& client) {
         if (this->overviewId.empty()) {
             if (sendPlaybackRequest(client,
-                    wire::request::get_playback_overview, Json::object(), this->generation, &this->overviewId) != MC_OK)
+                    wire::request::get_playback_overview, Json::object(), this->connectionVersion, &this->overviewId) != MC_OK)
             {
                 this->status = MC_ERROR_IO;
             }
@@ -291,7 +291,7 @@ namespace musik { namespace core { namespace net {
 
     bool RemotePlayback::ContinueQueueRead(WebSocketClient& client) {
         if (!this->pending.localLibrary || this->pending.ids.size() == this->pending.count) {
-            /* each revision owns one immutable result. a position update can
+            /* each queue version owns one immutable result. a position update can
             publish new row numbers while older snapshots keep using these IDs. */
             if (this->pending.localLibrary) {
                 const auto library = this->service.lock();
@@ -300,35 +300,35 @@ namespace musik { namespace core { namespace net {
                     return false;
                 }
                 this->queue.tracks = std::make_shared<TrackListData>(std::move(this->pending.ids),
-                    std::make_shared<library::Library>(library, this->generation));
+                    std::make_shared<library::Library>(library, this->connectionVersion));
             }
             else {
                 /* foreign rows have positions and display metadata, but no usable library IDs. */
-                auto readPage = [weak = weak_from_this(), generation = this->generation,
-                    revision = this->pending.revision](size_t offset, size_t count, const auto& fields,
+                auto readPage = [weak = weak_from_this(), connectionVersion = this->connectionVersion,
+                    queueVersion = this->pending.queueVersion](size_t offset, size_t count, const auto& fields,
                     const auto& cancelled, auto& page) -> mc_result
                 {
                     if (const auto player = weak.lock()) {
-                        return player->ReadQueueMetadata(generation, revision, offset, count, fields, cancelled, page);
+                        return player->ReadQueueMetadata(connectionVersion, queueVersion, offset, count, fields, cancelled, page);
                     }
                     return MC_ERROR_STALE_SNAPSHOT;
                 };
                 this->queue.tracks = std::make_shared<TrackListData>(this->pending.count, std::move(readPage));
             }
             this->queue.lifetime = weak_from_this();
-            this->queue.revision = this->pending.revision;
-            this->queue.remoteGeneration = this->generation;
+            this->queue.queueVersion = this->pending.queueVersion;
+            this->queue.connectionVersion = this->connectionVersion;
             this->UpdateQueuePosition();
             return true;
         }
         const auto limit = std::min(wire::MaxPageSize, this->pending.count - this->pending.ids.size());
         if (sendPlaybackRequest(client, wire::request::query_play_queue_track_ids,
                 {
-                    { wire::field::queue_revision, this->pending.revision },
+                    { wire::field::queue_version, this->pending.queueVersion.Value() },
                     { wire::field::offset, this->pending.ids.size() },
                     { wire::field::limit, limit },
                 },
-                this->generation, &this->pageId) != MC_OK)
+                this->connectionVersion, &this->pageId) != MC_OK)
         {
             this->status = MC_ERROR_IO;
         }
@@ -370,13 +370,17 @@ namespace musik { namespace core { namespace net {
         sample.has_replay_gain = data.at(wire::field::has_replay_gain).get<bool>();
         sample.shuffled = data.at(wire::field::shuffled).get<bool>();
         sample.muted = data.at(wire::field::muted).get<bool>();
-        const auto revision = data.at(wire::field::queue_revision).get<uint64_t>();
+        const auto& version = data.at(wire::field::queue_version);
+        if (!version.is_number_unsigned()) {
+            return false;
+        }
+        const auto queueVersion = StateVersion::FromValue(version.get<uint64_t>());
         const auto count = data.at(wire::field::track_count).get<int64_t>();
         const auto current = data.at(wire::field::play_queue_position).get<int64_t>();
         const auto retained = data.at(wire::field::current_queue_index).get<int64_t>();
         const bool localLibrary = data.at(wire::field::queue_uses_server_library).get<bool>();
-        if (!revision || count < 0 || static_cast<uint64_t>(count) > SIZE_MAX ||
-            (revision == this->pending.revision && static_cast<uint64_t>(count) != this->pending.count) ||
+        if (queueVersion == StateVersion{} || count < 0 || static_cast<uint64_t>(count) > SIZE_MAX ||
+            (queueVersion == this->pending.queueVersion && static_cast<uint64_t>(count) != this->pending.count) ||
             current < -1 || current >= count || retained < -1 || retained >= count ||
             sample.stream > MC_PLAYBACK_STREAM_OPEN_FAILED || sample.volume < 0 || sample.volume > 1)
         {
@@ -411,9 +415,9 @@ namespace musik { namespace core { namespace net {
         this->status = MC_OK;
         this->snapshot = sample;
         this->received = Clock::now();
-        if (this->pending.revision != revision || this->pending.localLibrary != localLibrary) {
+        if (this->pending.queueVersion != queueVersion || this->pending.localLibrary != localLibrary) {
             this->pending = {};
-            this->pending.revision = revision;
+            this->pending.queueVersion = queueVersion;
             this->pageId.clear();
         }
         this->pending.count = static_cast<size_t>(count);
@@ -421,7 +425,7 @@ namespace musik { namespace core { namespace net {
         this->pending.retained = retained;
         this->pending.shuffled = sample.shuffled;
         this->pending.localLibrary = localLibrary;
-        if (this->queue.tracks && this->queue.revision == revision &&
+        if (this->queue.tracks && this->queue.queueVersion == queueVersion &&
             static_cast<bool>(this->queue.tracks->library) == localLibrary)
         {
             queueChanged = this->UpdateQueuePosition();
@@ -434,7 +438,8 @@ namespace musik { namespace core { namespace net {
 
     bool RemotePlayback::AcceptPage(WebSocketClient& client, const Json& data) {
         this->pageId.clear();
-        if (data.value(wire::field::success, true) && data.at(wire::field::queue_revision) == this->pending.revision &&
+        if (data.value(wire::field::success, true) && data.at(wire::field::queue_version).is_number_unsigned() &&
+            data.at(wire::field::queue_version) == this->pending.queueVersion.Value() &&
             data.at(wire::field::offset) == this->pending.ids.size())
         {
             const auto& ids = data.at(wire::field::data);
@@ -450,7 +455,7 @@ namespace musik { namespace core { namespace net {
         return false;
     }
 
-    mc_result RemotePlayback::ReadQueueMetadata(uint64_t generation, uint64_t revision, size_t offset, size_t count,
+    mc_result RemotePlayback::ReadQueueMetadata(StateVersion connectionVersion, StateVersion queueVersion, size_t offset, size_t count,
         const std::vector<std::string>& fields, const std::atomic_bool& cancelled, library::query::ProjectedTrackPage& out)
     {
         auto owner = this->service.lock();
@@ -466,7 +471,7 @@ namespace musik { namespace core { namespace net {
             if (cancelled.load()) {
                 return MC_ERROR_CANCELLED;
             }
-            if (this->generation != generation || this->pending.revision != revision) {
+            if (this->connectionVersion != connectionVersion || this->pending.queueVersion != queueVersion) {
                 return MC_ERROR_STALE_SNAPSHOT;
             }
             return this->status;
@@ -480,14 +485,14 @@ namespace musik { namespace core { namespace net {
             const auto start = offset + page.rows.size();
             const auto limit = std::min(wire::MaxPageSize, length - page.rows.size());
             const Json options {
-                { wire::field::queue_revision, revision }, { wire::field::offset, start }, { wire::field::limit, limit }, { wire::field::fields, fields },
+                { wire::field::queue_version, queueVersion.Value() }, { wire::field::offset, start }, { wire::field::limit, limit }, { wire::field::fields, fields },
             };
             if (this->metadataReplies.size() >= library::RemoteLibraryService::DefaultMaxPendingQueries) {
                 return MC_ERROR_QUEUE_FULL;
             }
             std::string id;
             const auto sent = sendPlaybackRequest(owner->WebSocketClient(),
-                wire::request::query_play_queue_tracks, options, generation, &id);
+                wire::request::query_play_queue_tracks, options, connectionVersion, &id);
             if (sent != MC_OK) {
                 return sent;
             }
@@ -512,7 +517,8 @@ namespace musik { namespace core { namespace net {
                     return reply.value(wire::field::error_code, static_cast<mc_result>(MC_ERROR_IO));
                 }
                 const auto& rows = reply.at(wire::field::data);
-                if (reply.at(wire::field::queue_revision) != revision || reply.at(wire::field::offset) != start ||
+                if (!reply.at(wire::field::queue_version).is_number_unsigned() ||
+                    reply.at(wire::field::queue_version) != queueVersion.Value() || reply.at(wire::field::offset) != start ||
                     reply.at(wire::field::total) != page.total || reply.at(wire::field::fields) != fields ||
                     !rows.is_array() || rows.size() != limit)
                 {
@@ -555,17 +561,17 @@ namespace musik { namespace core { namespace net {
         }
         const auto info = client.GetConnectionInfo();
         /* the destination can be selected before its first connection attempt starts. */
-        if (!info.attempt) {
+        if (info.connectionVersion == StateVersion{}) {
             return;
         }
-        const uint64_t connection = info.state == WebSocketClient::State::Connected ? info.attempt : 0;
+        const StateVersion connection = info.state == WebSocketClient::State::Connected ? info.connectionVersion : StateVersion{};
         const auto previous = this->status;
         const auto now = Clock::now();
         std::vector<mc_playback_event> events;
         bool queueChanged = false;
-        const bool reconnected = this->generation != connection;
+        const bool reconnected = this->connectionVersion != connection;
         if (reconnected) {
-            this->generation = connection;
+            this->connectionVersion = connection;
             this->queue = {};
             this->pending = {};
             this->track = {};
@@ -574,7 +580,7 @@ namespace musik { namespace core { namespace net {
             this->pageId.clear();
             this->status = MC_ERROR_BUSY;
         }
-        if (!connection) {
+        if (connection == StateVersion{}) {
             this->status =
                 info.state == WebSocketClient::State::Disconnected ? MC_ERROR_IO : MC_ERROR_BUSY;
         }
@@ -588,7 +594,7 @@ namespace musik { namespace core { namespace net {
                 this->status = MC_ERROR_IO;
                 this->overviewId.clear();
                 this->pageId.clear();
-                this->pending.revision = 0;
+                this->pending.queueVersion = {};
             }
             if (this->status != MC_OK || (this->snapshot.state == MC_PLAYBACK_PLAYING && now - this->received >= 5s))
             {

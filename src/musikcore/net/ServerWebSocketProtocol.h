@@ -5,8 +5,8 @@
 
 /* wire vocabulary shared by the native client and the server plugin. */
 namespace musik { namespace core { namespace net { namespace server_websocket {
-    inline constexpr unsigned ApiVersion = 21;
-    inline constexpr unsigned MinimumPlaybackApiVersion = 21;
+    inline constexpr unsigned ApiVersion = 22;
+    inline constexpr unsigned MinimumPlaybackApiVersion = 22;
     inline constexpr unsigned ClientSdkVersion = 24;
     inline constexpr std::size_t MaxPageSize = 1000;
 
@@ -133,7 +133,7 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char predicate_category[] = "predicate_category";
         inline constexpr char predicate_id[] = "predicate_id";
         inline constexpr char predicates[] = "predicates";
-        inline constexpr char queue_revision[] = "queue_revision";
+        inline constexpr char queue_version[] = "queue_version";
         inline constexpr char queue_uses_server_library[] = "queue_uses_server_library";
         inline constexpr char raw_query_data[] = "raw_query_data";
         inline constexpr char relative[] = "relative";

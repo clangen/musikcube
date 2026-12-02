@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include "PlaybackWorkers.h"
 #include <musikcore/message.hpp>
 #include <musikcore/player.h>
@@ -45,7 +46,8 @@ namespace musik { namespace core { namespace audio {
         mc_player_state state = MC_PLAYER_STOPPED;
         std::atomic<bool> active { true };
         mutable std::mutex mutex;
-        uint64_t generation = 0;
+        /* replacing the observer invalidates callbacks already queued for delivery. */
+        StateVersion callbackVersion = {};
         bool pending = false;
         mc_player_changed_fn callback = nullptr;
         void* data = nullptr;

@@ -9,18 +9,18 @@ namespace musik { namespace core { namespace library {
     , service(local)
     , reader(std::make_shared<query::SqliteTrackReader>(local->GetDatabaseFilename())) {}
 
-    Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, uint64_t generation)
+    Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion)
     : kind(LibraryService::Type::Remote)
     , service(remote)
-    , generation(generation) {}
+    , connectionVersion(connectionVersion) {}
 
     bool Library::Matches(const LibraryService* selected) const {
         if (!selected || selected != this->service.get()) {
             return false;
         }
         return this->kind == LibraryService::Type::Local ||
-            std::static_pointer_cast<RemoteLibraryService>(this->service)->WebSocketClient().ConnectionGeneration() ==
-            this->generation;
+            std::static_pointer_cast<RemoteLibraryService>(this->service)->WebSocketClient().ConnectionVersion() ==
+            this->connectionVersion;
     }
 
 } } }

@@ -207,7 +207,7 @@ class WebSocketService constructor(private val context: Context) {
     }
 
     val supportsRemotePlayback: Boolean
-        get() = state == State.Connected && environment.apiVersion >= 21
+        get() = state == State.Connected && environment.apiVersion >= SUPPORTED_API_VERSION
 
     fun shouldUpgrade(): Boolean {
         return environment.apiVersion > SUPPORTED_API_VERSION
@@ -574,7 +574,7 @@ class WebSocketService constructor(private val context: Context) {
         private const val AUTO_CONNECT_FAILSAFE_DELAY_MILLIS = 2000L
         private const val AUTO_DISCONNECT_DELAY_MILLIS = 10000L
         private const val WEBSOCKET_FLAG_POLICY_VIOLATION = 1008
-        private const val SUPPORTED_API_VERSION = 21
+        private const val SUPPORTED_API_VERSION = 22
 
         private const val MESSAGE_BASE = 0xcafedead.toInt()
         private const val MESSAGE_RECEIVED = MESSAGE_BASE + 1

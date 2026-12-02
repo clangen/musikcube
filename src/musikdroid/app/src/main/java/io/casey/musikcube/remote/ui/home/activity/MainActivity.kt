@@ -182,7 +182,7 @@ class MainActivity : BaseActivity() {
                     IMetadataProxy.State.Connected -> {
                         if (!isStreamingSelected && !data.wss.supportsRemotePlayback) {
                             togglePlaybackService()
-                            showSnackbar(mainLayout, R.string.remote_playback_requires_v21)
+                            showSnackbar(mainLayout, R.string.remote_playback_requires_compatible_server)
                         }
                         rebindUi()
                         checkShowApiMismatch()
@@ -229,7 +229,7 @@ class MainActivity : BaseActivity() {
     private fun togglePlaybackService(mode: Playback.SwitchMode = Playback.SwitchMode.Swap) {
         val isStreaming = isStreamingSelected
         if (isStreaming && !data.wss.supportsRemotePlayback) {
-            showSnackbar(mainLayout, R.string.remote_playback_requires_v21)
+            showSnackbar(mainLayout, R.string.remote_playback_requires_compatible_server)
             return
         }
         if (!isStreaming && mode != Playback.SwitchMode.Swap &&

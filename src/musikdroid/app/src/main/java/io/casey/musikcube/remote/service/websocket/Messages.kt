@@ -90,7 +90,7 @@ class Messages {
             const val SELECTED = "selected"
             const val ID = "id"
             const val COUNT = "count"
-            const val QUEUE_REVISION = "queue_revision"
+            const val QUEUE_VERSION = "queue_version"
             const val COUNT_ONLY = "count_only"
             const val IDS_ONLY = "ids_only"
             const val OFFSET = "offset"

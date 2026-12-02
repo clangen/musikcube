@@ -95,7 +95,7 @@ namespace wrapper_tests {
         const auto roundTrip = [&](db::ISerializableQuery& remoteQuery) {
             const auto server = QueryRegistry::CreateLocalQueryFor(
                 remoteQuery.Name(), remoteQuery.SerializeQuery(), local);
-            if (!server || local->EnqueueAndWait(server) < 0 || server->GetStatus() != db::IQuery::Finished) {
+            if (!server || !local->EnqueueAndWait(server) || server->GetStatus() != db::IQuery::Finished) {
                 return false;
             }
 
@@ -118,7 +118,7 @@ namespace wrapper_tests {
         const auto secondId = rows.ids.at(1);
         constexpr auto testRating = 4;
         const auto rating = std::make_shared<SetTrackRatingQuery>(firstId, testRating);
-        if (local->EnqueueAndWait(rating) < 0 || rating->GetStatus() != db::IQuery::Finished) return false;
+        if (!local->EnqueueAndWait(rating) || rating->GetStatus() != db::IQuery::Finished) return false;
 
         TrackMetadataBatchQuery batch({ firstId, missingId, secondId });
         if (!roundTrip(batch)) return false;
@@ -182,7 +182,7 @@ namespace wrapper_tests {
             std::pair{MC_TRACK_FIELD_ALBUM, &album}, std::pair{MC_TRACK_FIELD_ARTIST, &artist}}) {
             using Categories = library::query::CategoryListQuery;
             const auto categories = std::make_shared<Categories>(Categories::MatchType::Substring, key);
-            if (selected->EnqueueAndWait(categories, kWaitIndefinite) < 0 || !categories->GetResult()->size()) return false;
+            if (!selected->EnqueueAndWait(categories, kWaitIndefinite) || !categories->GetResult()->size()) return false;
             api::OpenCategory(context, *source, key, categories->GetResult()->at(0).id,
                 MC_TRACK_SEARCH_ALBUM, receive(*result));
             if (!query_test_wait_for_wakeup(++wake) || context.Dispatch() != MC_OK ||

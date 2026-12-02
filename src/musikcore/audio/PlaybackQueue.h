@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/playback.h>
 #include <musikcore/library.hpp>
 #include <musikcore/subscriptions.hpp>
@@ -49,9 +50,9 @@ namespace musik { namespace core { namespace audio {
         local or remote metadata asynchronously and calls ready while the index is still valid. */
         using TrackReady = std::function<void(const api::Track&)>;
         std::optional<api::Track> FindTrack(
-            size_t index, const std::optional<api::Track>& playing, std::optional<uint64_t> expectedRevision = {});
+            size_t index, const std::optional<api::Track>& playing, std::optional<StateVersion> expectedQueueVersion = {});
         void ResolveTrack(size_t index, const std::optional<api::Track>& playing, TrackReady ready,
-            std::function<void()> onMiss = {}, std::optional<uint64_t> expectedRevision = {});
+            std::function<void()> onMiss = {}, std::optional<StateVersion> expectedQueueVersion = {});
         void CancelTrackLookup();
 
         struct PlayingEntry {
@@ -68,18 +69,18 @@ namespace musik { namespace core { namespace audio {
         void SelectLibrary(LibraryService::Shared library);
         library::Library::Shared TrackLibrary();
         bool TrackLibraryAvailable() const;
-        uint64_t Revision() const;
+        StateVersion QueueVersion() const;
         bool IsPreparedIndex(size_t index) const;
         mc_result ValidateIndex(const mc_play_queue& snapshot, size_t index) const;
         mc_result ReplaceForPlayback(
-            std::span<const int64_t> ids, const library::Library::Shared& library, uint64_t& newRevision);
+            std::span<const int64_t> ids, const library::Library::Shared& library, StateVersion& newQueueVersion);
         void CancelNextEntry();
 
         std::optional<size_t> PrepareNextEntry(RepeatMode repeat);
         size_t NextIndex(RepeatMode repeat) const;
         size_t PreviousIndex(RepeatMode repeat) const;
-        bool StartAt(size_t index, uint64_t expectedRevision, const std::function<bool(LibraryService&)>& start);
-        std::optional<uint64_t> RestoreEntries(std::span<const int64_t> ids, uint64_t expectedRevision);
+        bool StartAt(size_t index, StateVersion expectedQueueVersion, const std::function<bool(LibraryService&)>& start);
+        std::optional<StateVersion> RestoreEntries(std::span<const int64_t> ids, StateVersion expectedQueueVersion);
 
     private:
         /* use one editor for a group of changes, such as clearing the queue and adding the tracks
@@ -107,8 +108,8 @@ namespace musik { namespace core { namespace audio {
         Editor Edit() { return Editor(*this); }
 
         /* Called with the queue locked so the caller can also capture the matching library. */
-        std::optional<int64_t> TrackIdAt(size_t index, std::optional<uint64_t> expectedRevision) const;
-        void AdvanceRevision();
+        std::optional<int64_t> TrackIdAt(size_t index, std::optional<StateVersion> expectedQueueVersion) const;
+        void AdvanceQueueVersion();
         void ObserveIndexer(Indexer* indexer);
         void ProcessMessage(runtime::IMessage& message) override;
         void ClearMetadata();
@@ -130,7 +131,8 @@ namespace musik { namespace core { namespace audio {
         std::shared_ptr<const TrackListData> cachedTrackList;
         /* Original index for each shuffled occurrence, including duplicates. */
         std::vector<size_t> originalIndices;
-        uint64_t revision = 1;
+        /* advances when the entries or their order change. */
+        StateVersion queueVersion = StateVersion::FromValue(1);
         library::Library::Shared trackLibrary;
         size_t currentIndex = NoPosition;
         size_t nextIndex = NoPosition;

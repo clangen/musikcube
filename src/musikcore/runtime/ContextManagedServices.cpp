@@ -235,7 +235,7 @@ namespace musik { namespace core { namespace ffi {
             if (this->explicitLibrary && !this->explicitInvalid &&
                 !this->explicitLibrary->Matches(this->active.get()))
             {
-                /* A reconnect cannot rebind the selected handle to its new generation. */
+                /* A reconnect cannot rebind the selected handle to the new connection. */
                 this->explicitInvalid = true;
                 if (this->playback) {
                     this->playback->InvalidateDisconnectedLibrary();
@@ -288,7 +288,7 @@ namespace musik { namespace core { namespace ffi {
                 return this->playbackDestination->SelectLocal();
             }
             /* an explicit remote remains the requested server after disconnect.
-            its old library generation must never redirect a command to the default server. */
+            its old connection version must never redirect a command to the default server. */
             const auto& origin = library ? library : this->explicitLibrary;
             const auto attached = origin && origin->Kind() == LibraryService::Type::Remote
                 ? std::static_pointer_cast<library::RemoteLibraryService>(origin->Service()) : nullptr;

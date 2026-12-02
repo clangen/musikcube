@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/config.h>
 #include <musikcore/db/Connection.h>
 
@@ -98,8 +99,8 @@ namespace musik { namespace core { namespace library {
             virtual ~RemoteLibraryService();
 
             /* LibraryService */
-            int Enqueue(QueryPtr query, Callback = Callback()) override;
-            int EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback = Callback()) override;
+            bool Enqueue(QueryPtr query, Callback = Callback()) override;
+            bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback = Callback()) override;
             musik::core::Indexer *Indexer() override;
             int Id() override;
             const std::string& Name() override;
@@ -133,7 +134,7 @@ namespace musik { namespace core { namespace library {
             void ObservePlayback(const std::shared_ptr<net::RemotePlayback>& observer);
             Client& WebSocketClient() { return this->wsc; }
             enum class ConnectionQueryStatus { Accepted, Busy, Unavailable };
-            ConnectionQueryStatus EnqueueForConnection(Query query, uint64_t generation, Callback callback);
+            ConnectionQueryStatus EnqueueForConnection(Query query, StateVersion connectionVersion, Callback callback);
             void DiscardConnectionQuery(const Query& query);
 
         private:

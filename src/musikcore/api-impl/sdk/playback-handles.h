@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/detail/state-version.hpp>
 #include <musikcore/playback.h>
 
 #include <musikcore/library.hpp>
@@ -14,13 +15,13 @@
 struct TrackListData;
 
 /* a caller's snapshot of the queue. when a user moves or removes a displayed row, the SDK
-checks its session and revision so an intervening edit cannot redirect the action to another track. */
+checks its session and queue version so an intervening edit cannot redirect the action to another track. */
 struct mc_play_queue {
     std::shared_ptr<const TrackListData> tracks;
     std::weak_ptr<const void> lifetime;
-    int64_t destinationRevision = 0;
-    uint64_t remoteGeneration = 0;
-    uint64_t revision = 0;
+    musik::core::StateVersion destinationVersion = {};
+    musik::core::StateVersion connectionVersion = {};
+    musik::core::StateVersion queueVersion = {};
     size_t currentIndex = SIZE_MAX;
     size_t retainedIndex = SIZE_MAX;
     bool shuffled = false;
@@ -44,9 +45,9 @@ struct mc_playback final {
 
     template<class Operation> mc_result WithService(Operation&& operation) const;
 
-    int64_t DestinationRevision() const {
+    musik::core::StateVersion DestinationVersion() const {
         const auto route = this->destination.lock();
-        return route ? route->Revision() : 0;
+        return route ? route->SelectionVersion() : musik::core::StateVersion{};
     }
 
     mc_result SetQueueChangedCallback(mc_play_queue_changed_fn callback, void* data);
