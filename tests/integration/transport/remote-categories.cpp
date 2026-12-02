@@ -32,7 +32,7 @@ namespace {
             "CREATE TABLE tracks(id INTEGER PRIMARY KEY, title TEXT, duration INTEGER, visible INTEGER, "
             "album_id INTEGER, visual_artist_id INTEGER, visual_genre_id INTEGER, disc INTEGER, track INTEGER)",
             "CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT)",
-            "CREATE TABLE artists(id INTEGER PRIMARY KEY, name TEXT)",
+            "CREATE TABLE artists(id INTEGER PRIMARY KEY, name TEXT, sort_order INTEGER)",
             "CREATE TABLE genres(id INTEGER PRIMARY KEY, name TEXT, sort_order INTEGER)",
             "CREATE TABLE track_genres(track_id INTEGER, genre_id INTEGER)",
             "ALTER TABLE tracks ADD COLUMN rating INTEGER DEFAULT 0",
@@ -46,7 +46,7 @@ namespace {
             "tracks.id=track_meta.track_id JOIN meta_values ON meta_values.id=track_meta.meta_value_id JOIN meta_keys "
             "ON meta_keys.id=meta_values.meta_key_id",
             "INSERT INTO albums VALUES(88,'Album'),(99,'Other')",
-            "INSERT INTO artists VALUES(77,'Artist'),(99,'Other')",
+            "INSERT INTO artists VALUES(77,'Artist',0),(99,'Other',1)",
             "INSERT INTO genres VALUES(1,'Same name',1),(2,'Same name',2),(3,'Unknown',3)",
             "INSERT INTO tracks(id,title,duration,visible,album_id,visual_artist_id,visual_genre_id,disc,track) VALUES"
             "(42,'needle',1,1,88,77,1,0,1),(17,'needle',1,1,88,77,3,0,2),"
@@ -90,6 +90,19 @@ namespace {
         query::CategoryListQuery categories(query::CategoryListQuery::MatchType::Substring, "genre", selections);
         const auto decodedCategories = query::CategoryListQuery::DeserializeQuery(categories.SerializeQuery());
         if (!decodedCategories->Run(db) || decodedCategories->GetResult()->size() != 3) {
+            return false;
+        }
+        if (db.Execute("ALTER TABLE tracks ADD COLUMN album_artist_id INTEGER") != db::Okay ||
+            db.Execute("UPDATE tracks SET album_artist_id=visual_artist_id") != db::Okay)
+        {
+            return false;
+        }
+        auto androidQuery = nlohmann::json::parse(categories.SerializeQuery());
+        androidQuery["options"]["trackField"] = "album_artist";
+        androidQuery["options"]["filter"] = "rTi";
+        const auto filtered = query::CategoryListQuery::DeserializeQuery(androidQuery.dump());
+        if (!filtered->Run(db) || filtered->GetResult()->size() != 1 || filtered->GetResult()->front().id != 77) {
+            std::fprintf(stderr, "remote album artist substring did not match Artist\n");
             return false;
         }
         /* a genre stored only in the junction must appear in the browser and return its track. */

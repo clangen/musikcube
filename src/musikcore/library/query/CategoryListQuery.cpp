@@ -72,6 +72,12 @@ static std::string getMatchType(CategoryListQuery::MatchType matchType) {
     return matchType == CategoryListQuery::MatchType::Regex ? "REGEXP" : "LIKE";
 }
 
+std::string CategoryListQuery::FilterPattern() const {
+    return this->matchType == MatchType::Substring
+        ? category::SubstringPattern(this->filter)
+        : this->filter;
+}
+
 CategoryListQuery::CategoryListQuery(
     MatchType matchType,
     const std::string& trackField,
@@ -96,13 +102,6 @@ CategoryListQuery::CategoryListQuery(
 , filter(filter)
 , matchType(matchType) {
     result = std::make_shared<CategoryValues>();
-
-    if (this->filter.size() && this->matchType == MatchType::Substring) {
-        /* transform "FilteR" => "%filter%" */
-        std::string wild = this->filter;
-        std::transform(wild.begin(), wild.end(), wild.begin(), tolower);
-        this->filter = category::SubstringPattern(wild);
-    }
 
     category::SplitPredicates(predicates, this->regular, this->extended);
 
@@ -153,7 +152,7 @@ void CategoryListQuery::QueryPlaylist(musik::core::db::Connection& db) {
     if (!this->filter.empty()) {
         query += " AND LOWER(name) " + getMatchType(this->matchType) + " ?";
         if (this->matchType == MatchType::Substring) query += " ESCAPE '\\'";
-        args.push_back(category::StringArgument(this->filter));
+        args.push_back(category::StringArgument(this->FilterPattern()));
     }
     query += category::SourcePredicate(this->scope, "source_id", args, true);
     query += " ORDER BY name,id";
@@ -214,7 +213,7 @@ void CategoryListQuery::QueryRegular(musik::core::db::Connection &db) {
         category::ReplaceAll(regularFilter, "{{table}}", prop.first);
         category::ReplaceAll(regularFilter, "{{match_type}}", getMatchType(matchType));
         if (matchType == MatchType::Substring) regularFilter += " ESCAPE '\\'";
-        args.push_back(category::StringArgument(this->filter));
+        args.push_back(category::StringArgument(this->FilterPattern()));
     }
 
     category::ReplaceAll(query, "{{table}}", prop.first);
@@ -259,7 +258,7 @@ void CategoryListQuery::QueryExtended(musik::core::db::Connection& db) {
         nameFilter = category::EXTENDED_FILTER;
         category::ReplaceAll(nameFilter, "{{match_type}}", getMatchType(matchType));
         if (matchType == MatchType::Substring) nameFilter += " ESCAPE '\\'";
-        args.push_back(category::StringArgument(this->filter));
+        args.push_back(category::StringArgument(this->FilterPattern()));
     }
     category::ReplaceAll(query, "{{regular_predicates}}", regular);
     category::ReplaceAll(query, "{{track_filter}}", trackFilter);
@@ -296,7 +295,7 @@ void CategoryListQuery::QueryNumeric(musik::core::db::Connection& db) {
     if (!this->filter.empty()) {
         query += " AND CAST(tracks." + std::string(column) + " AS TEXT) " + getMatchType(matchType) + " ?";
         if (matchType == MatchType::Substring) query += " ESCAPE '\\'";
-        args.push_back(category::StringArgument(this->filter));
+        args.push_back(category::StringArgument(this->FilterPattern()));
     }
     query += " {{source_predicate}} ";
     category::ApplySourceScope(query, this->scope, "tracks.source_id", args);
