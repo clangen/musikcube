@@ -41,6 +41,10 @@ namespace wasapi {
         .key = { "enable_audio_endpoint_routing", sizeof("enable_audio_endpoint_routing") - 1 },
         .default_value = false,
     };
+    inline constexpr mc_boolean_setting ExclusiveMode {
+        .key = { "exclusive_mode", sizeof("exclusive_mode") - 1 },
+        .default_value = false,
+    };
     inline constexpr mc_boolean_setting DecoderResampling {
         .key = { "allow_decoder_resampling", sizeof("allow_decoder_resampling") - 1 },
         .default_value = false,

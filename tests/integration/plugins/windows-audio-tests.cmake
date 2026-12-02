@@ -49,6 +49,9 @@ if(WIN32)
   add_executable(musikcore_wasapi_output_test
     "${CMAKE_CURRENT_LIST_DIR}/wasapi-output.cpp"
     ../../src/plugins/wasapiout/WasapiOutput.cpp
+    ../../src/plugins/wasapiout/WasapiSharedRenderer.cpp
+    ../../src/plugins/wasapiout/WasapiExclusiveRenderer.cpp
+    ../../src/plugins/wasapiout/WasapiExclusiveFormat.cpp
     ../../src/plugins/wasapiout/WasapiDevices.cpp)
   target_compile_definitions(musikcore_wasapi_output_test PRIVATE MUSIKCUBE_TEST_OUTPUT_WAIT)
   target_link_libraries(musikcore_wasapi_output_test PRIVATE musikcube_windows winmm)

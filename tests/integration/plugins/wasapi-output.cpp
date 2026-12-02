@@ -4,6 +4,7 @@
 #include "../../support/plugins/OutputContract.h"
 #include <windows.h>
 #include "WasapiOutput.h"
+#include "WasapiExclusiveFormat.h"
 #include "windows-output-wait.h"
 
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -37,9 +39,15 @@ namespace {
     void MC_CALL logMessage(void*, mc_log_level, mc_string_view, mc_string_view) {}
     mc_result MC_CALL createError(void*, mc_result, mc_string_view, mc_error**) { return MC_ERROR_INTERNAL; }
     void MC_CALL destroyError(void*, mc_error**) {}
+    struct Settings {
+        bool resample = false;
+        bool exclusive = false;
+    };
     mc_result MC_CALL readBoolean(void* context, mc_string_view key, bool fallback, bool* value) {
         const std::string_view name(key.data, key.length);
-        *value = name == "allow_decoder_resampling" ? *static_cast<bool*>(context)
+        const auto& settings = *static_cast<Settings*>(context);
+        *value = name == "allow_decoder_resampling" ? settings.resample
+            : name == "exclusive_mode" ? settings.exclusive
             : name == "enable_audio_endpoint_routing" ? true
             : fallback;
         return MC_OK;
@@ -56,10 +64,44 @@ namespace {
         ++completion.count;
     }
     void MC_CALL ready(void* context) { ++static_cast<Completions*>(context)->readyCount; }
+
+    void checkExclusivePcm() {
+        WAVEFORMATEXTENSIBLE format {};
+        format.Format.wFormatTag = WAVE_FORMAT_PCM;
+        format.Format.wBitsPerSample = 16;
+        format.Samples.wValidBitsPerSample = 16;
+        const float pcm[] { -2.0f, -1.0f, 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN() };
+        BYTE output[sizeof(pcm)] {};
+        wasapi::WriteExclusivePcm(format, pcm, 5, 0.5f, output);
+        const BYTE expected16[] { 0, 0x80, 0, 0xc0, 0, 0x40, 0xff, 0x7f, 0, 0 };
+        require(std::memcmp(output, expected16, sizeof(expected16)) == 0,
+            "16-bit conversion applies gain, saturates, and handles NaN");
+
+        format.Format.wBitsPerSample = 24;
+        format.Samples.wValidBitsPerSample = 24;
+        wasapi::WriteExclusivePcm(format, pcm + 1, 2, 1.0f, output);
+        const BYTE expected24[] { 0, 0, 0x80, 0xff, 0xff, 0x7f };
+        require(std::memcmp(output, expected24, sizeof(expected24)) == 0, "packed 24-bit PCM byte order");
+
+        format.Format.wBitsPerSample = 32;
+        wasapi::WriteExclusivePcm(format, pcm + 1, 2, 1.0f, output);
+        const BYTE expected32[] { 0, 0, 0, 0x80, 0, 0xff, 0xff, 0x7f };
+        require(std::memcmp(output, expected32, sizeof(expected32)) == 0, "24 valid bits are left-aligned");
+
+        format.Format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+        float floats[2] {};
+        wasapi::WriteExclusivePcm(format, pcm + 1, 2, 0.5f, reinterpret_cast<BYTE*>(floats));
+        require(floats[0] == -0.5f && floats[1] == 0.5f, "float output applies software gain");
+        require(wasapi::ExclusiveResult(AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED) == MC_ERROR_PLUGIN &&
+            wasapi::ExclusiveResult(AUDCLNT_E_DEVICE_IN_USE) == MC_ERROR_BUSY &&
+            wasapi::ExclusiveResult(AUDCLNT_E_UNSUPPORTED_FORMAT) == MC_ERROR_UNSUPPORTED,
+            "exclusive access failures have distinct SDK results");
+    }
 }
 
 int main(int argc, char** argv) {
     require(argc == 2, "plugin path supplied");
+    checkExclusivePcm();
     const auto library = LoadLibraryA(argv[1]);
     require(library != nullptr, "load plugin");
     const auto entry = reinterpret_cast<mc_plugin_get_api_fn>(GetProcAddress(library, "mc_plugin_get_api"));
@@ -74,11 +116,19 @@ int main(int argc, char** argv) {
     void* pluginState = nullptr;
     require(plugin.initialize(&host, &pluginState, nullptr) == MC_OK && factory && configuration,
         "register output and configuration");
-    require(configuration->boolean_count == 2 && configuration->number_count == 0,
+    require(configuration->boolean_count == 3 && configuration->number_count == 0,
         "event-driven output has no device buffer-length setting");
-    bool resample = false;
+    bool foundExclusive = false;
+    for (size_t i = 0; i < configuration->boolean_count; ++i) {
+        const auto& setting = configuration->booleans[i];
+        if (std::string_view(setting.key.data, setting.key.length) == "exclusive_mode") {
+            foundExclusive = !setting.default_value;
+        }
+    }
+    require(foundExclusive, "exclusive mode is registered and defaults off");
+    Settings values;
     mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
-    settings.context = &resample;
+    settings.context = &values;
     settings.read_boolean = readBoolean;
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
     services.settings = &settings;
@@ -89,7 +139,7 @@ int main(int argc, char** argv) {
     mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
     require(api->get_default_format(instance, {}, &format) == MC_ERROR_UNSUPPORTED,
         "disabled decoder resampling leaves the decoder rate unchanged");
-    resample = true;
+    values.resample = true;
     const auto formatResult = api->get_default_format(instance, {}, &format);
     require(formatResult == MC_OK || formatResult == MC_ERROR_NOT_FOUND, "query the default endpoint");
     if (formatResult == MC_OK) {
@@ -194,6 +244,94 @@ int main(int argc, char** argv) {
         require(writeResult == MC_OK && completion.count.load() == 1 &&
             completion.result.load() == MC_ERROR_CANCELLED,
             "partially accepted PCM returns once as cancelled");
+
+        values.exclusive = true;
+        auto invalid = options;
+        invalid.format.sample_rate = UINT32_MAX;
+        require(api->prepare(instance, &invalid, &callbacks, nullptr) == MC_ERROR_UNSUPPORTED,
+            "exclusive output reports an unsupported source format");
+        values.resample = false;
+        mc_audio_format exclusiveFormat = MC_AUDIO_FORMAT_DEFAULT;
+        require(api->get_default_format(instance, {}, &exclusiveFormat) == MC_ERROR_UNSUPPORTED,
+            "exclusive mode also leaves the decoder rate unchanged when resampling is off");
+        values.resample = true;
+        const auto probe = api->get_default_format(instance, {}, &exclusiveFormat);
+        const auto unavailable = [](mc_result result) {
+            return result == MC_ERROR_BUSY || result == MC_ERROR_PLUGIN || result == MC_ERROR_UNSUPPORTED;
+        };
+        require(probe == MC_OK || unavailable(probe), "probe supported exclusive endpoint formats");
+        if (probe == MC_OK) {
+            options.format = exclusiveFormat;
+            options.queue_capacity_frames = 0;
+            options.initial_volume = 0.5;
+            const auto prepare = api->prepare(instance, &options, &callbacks, nullptr);
+            require(prepare == MC_OK || unavailable(prepare), "open exclusive endpoint or report its restriction");
+            if (prepare == MC_OK) {
+                require(native.Prepare(options, callbacks) == MC_ERROR_BUSY,
+                    "a second exclusive stream reports that the endpoint is busy");
+                require(api->pause(instance) == MC_OK, "pause exclusive stream");
+                completion.count = 0;
+                std::vector<float> sample(exclusiveFormat.channels);
+                buffer.pcm = { sizeof(mc_pcm_view), sample.data(), 1, exclusiveFormat };
+                require(api->queue_audio_buffer(instance, &buffer) == MC_OK && completion.count == 1,
+                    "stage a partial exclusive packet while paused");
+                require(api->drain(instance, nullptr) == MC_ERROR_IN_FLIGHT,
+                    "paused drain preserves staged exclusive audio");
+                require(api->resume(instance) == MC_OK && api->drain(instance, nullptr) == MC_OK,
+                    "resume and drain a zero-padded exclusive packet");
+                timing = MC_OUTPUT_TIMING_DEFAULT;
+                require(api->get_timing(instance, &timing) == MC_OK && timing.frames_played_by_driver == 1,
+                    "exclusive timing counts real frames without padding");
+
+                const auto frames = exclusiveFormat.sample_rate / 4;
+                std::vector<float> block(static_cast<size_t>(frames) * exclusiveFormat.channels);
+                buffer.pcm = { sizeof(mc_pcm_view), block.data(), frames, exclusiveFormat };
+                require(api->queue_audio_buffer(instance, &buffer) == MC_OK &&
+                    api->drain(instance, nullptr) == MC_OK && completion.count == 2,
+                    "exclusive device events pace a multi-packet write");
+                timing = MC_OUTPUT_TIMING_DEFAULT;
+                require(api->get_timing(instance, &timing) == MC_OK && timing.frames_played_by_driver == frames + 1,
+                    "exclusive timing advances across full and partial packets");
+                require(api->flush(instance) == MC_OK, "flush and reprime exclusive stream");
+                require(api->stop(instance) == MC_OK, "release exclusive endpoint for cancellation test");
+                require(native.Prepare(options, callbacks) == MC_OK, "prepare exclusive stream for interrupted write");
+                completion.count = 0;
+                const auto interruptedFrames = static_cast<size_t>(exclusiveFormat.sample_rate) * 8;
+                std::vector<float> interrupted(interruptedFrames * exclusiveFormat.channels);
+                buffer.pcm = { sizeof(mc_pcm_view), interrupted.data(), interruptedFrames, exclusiveFormat };
+                output_wait_test::armed = true;
+                std::thread exclusiveWriter([&] { writeResult = native.QueueAudioBuffer(buffer); });
+                require(output_wait_test::entered.try_acquire_for(std::chrono::seconds(5)),
+                    "exclusive write reached its device-capacity wait");
+                require(native.Stop() == MC_OK, "stop wakes an exclusive device wait");
+                exclusiveWriter.join();
+                require(writeResult == MC_OK && completion.count == 1 && completion.result == MC_ERROR_CANCELLED,
+                    "interrupted exclusive write completes its accepted token once");
+                if (exclusiveFormat.channels == 2) {
+                    auto mono = options;
+                    mono.format.channels = 1;
+                    mono.format.channel_layout = 0;
+                    require(api->prepare(instance, &mono, &callbacks, nullptr) == MC_OK,
+                        "exclusive mono source plays on a stereo-capable endpoint");
+                    completion.count = 0;
+                    const float monoPcm[] { 0.125f, -0.125f };
+                    buffer.pcm = { sizeof(mc_pcm_view), monoPcm, 2, mono.format };
+                    require(api->queue_audio_buffer(instance, &buffer) == MC_OK &&
+                        api->drain(instance, nullptr) == MC_OK && completion.count == 1,
+                        "exclusive mono write drains at the source frame count");
+                    timing = MC_OUTPUT_TIMING_DEFAULT;
+                    require(api->get_timing(instance, &timing) == MC_OK && timing.frames_played_by_driver == 2,
+                        "exclusive timing counts mono source frames");
+                }
+                std::puts("Exclusive WASAPI playback checks passed.");
+            }
+            else {
+                std::printf("Exclusive WASAPI playback skipped after prepare returned %d.\n", prepare);
+            }
+        }
+        else {
+            std::printf("Exclusive WASAPI playback skipped after format probing returned %d.\n", probe);
+        }
     }
     else {
         std::puts("No default WASAPI endpoint; playback checks skipped.");

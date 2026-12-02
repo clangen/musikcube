@@ -34,6 +34,7 @@
 
 #include "WasapiDevices.h"
 #include "WasapiSettings.h"
+#include "WasapiExclusiveFormat.h"
 #include <musikcore/plugin/services.h>
 
 #include <windows.h>
@@ -171,7 +172,7 @@ mc_result wasapi::ReadDefaultDevice(mc_output_device_fn read, void* user) {
 
 /* called in the output worker's COM apartment. a missing pinned endpoint
 falls back to the default while the host retains the pin for the next open. */
-mc_result wasapi::OpenClient(mc_string_view id, IAudioClient** client) {
+mc_result wasapi::OpenClient(mc_string_view id, IAudioClient** client, IMMDevice** endpoint) {
     ComPtr<IMMDeviceEnumerator> devices;
     ComPtr<IMMDevice> device;
     if (FAILED(enumerator(devices))) {
@@ -192,7 +193,13 @@ mc_result wasapi::OpenClient(mc_string_view id, IAudioClient** client) {
             result = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client));
         }
     }
-    return SUCCEEDED(result) && *client ? MC_OK : MC_ERROR_IO;
+    if (FAILED(result) || !*client) {
+        return MC_ERROR_IO;
+    }
+    if (endpoint) {
+        device.CopyTo(endpoint);
+    }
+    return MC_OK;
 }
 
 mc_result wasapi::GetDefaultFormat(const mc_plugin_services* services, mc_string_view id, mc_audio_format& format) {
@@ -207,6 +214,15 @@ mc_result wasapi::GetDefaultFormat(const mc_plugin_services* services, mc_string
     }
     if (!resampling) {
         return MC_ERROR_UNSUPPORTED;
+    }
+    bool exclusive = ExclusiveMode.default_value;
+    if (services && services->settings) {
+        const auto* settings = services->settings;
+        const auto result = settings->read_boolean(settings->context, ExclusiveMode.key,
+            exclusive, &exclusive);
+        if (result != MC_OK) {
+            return result;
+        }
     }
     Apartment apartment;
     ComPtr<IMMDeviceEnumerator> devices;
@@ -226,6 +242,11 @@ mc_result wasapi::GetDefaultFormat(const mc_plugin_services* services, mc_string
     WAVEFORMATEX* mix = nullptr;
     if (FAILED(client->GetMixFormat(&mix)) || !mix) {
         return MC_ERROR_IO;
+    }
+    if (exclusive) {
+        const auto result = GetExclusiveDefaultFormat(*client.Get(), *mix, format);
+        CoTaskMemFree(mix);
+        return result;
     }
     format.sample_rate = mix->nSamplesPerSec;
     format.channels = mix->nChannels;
