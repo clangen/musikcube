@@ -2,8 +2,7 @@ package io.casey.musikcube.remote.ui.shared.util
 
 import android.annotation.SuppressLint
 import android.util.Log
-import io.casey.musikcube.remote.Application
-import io.casey.musikcube.remote.ui.shared.extension.getPackageInfoCompat
+import io.casey.musikcube.remote.BuildConfig
 import io.casey.musikcube.remote.util.Preconditions
 import io.reactivex.Single
 import io.reactivex.android.schedulers.AndroidSchedulers
@@ -61,7 +60,7 @@ class UpdateCheck {
             Single.fromCallable {
                 val request = Request.Builder().url(UPDATE_CHECK_URL).build()
                 val response = HTTP_CLIENT.newCall(request).execute()
-                val json = response.body?.string() ?: ""
+                val json = response.body.string()
                 response.close()
                 JSONObject(json)
             }
@@ -118,10 +117,7 @@ class UpdateCheck {
                 }
                 .build()
 
-        private val VERSION by lazy {
-            val context = Application.instance
-            context.packageManager.getPackageInfoCompat(context.packageName).versionName
-        }
+        private val VERSION = BuildConfig.VERSION_NAME
 
         private val USER_AGENT by lazy {
             "musikdroid $VERSION"

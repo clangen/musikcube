@@ -4,14 +4,7 @@
 
 # building
 
-because `musikdroid` is not available in the Google Play store, it uses [fabric.io](https://fabric.io) for crash reporting. this makes it slightly difficult to build out of the box, because the project's API keys are not checked in. if you are not a member of the dev team, but still want to play around with the code, you can do the following:
-
-1. remove `Fabric.with(this, Crashlytics())` from `Application.kt`
-2. remove `apply plugin: 'io.fabric'` from `app/build.gradle`
-
-this should allow you to build and test locally without special keys.
-
-the project is currently built using `Android Studio 3`
+From this directory, run `./gradlew :app:assembleDebug` with JDK 17 and Android SDK Platform 37.0 installed. The APK requires Android 8.1 (API 27) or newer. For a distribution with Firebase enabled, supply `app/google-services.json` before building.
 
 # attribution
 

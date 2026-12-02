@@ -1,5 +1,6 @@
 package io.casey.musikcube.remote.service.playback.impl.streaming
 
+import androidx.core.content.edit
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -376,7 +377,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
             else -> RepeatMode.None
         }
 
-        this.prefs.edit().putString(REPEAT_MODE_PREF, repeatMode.toString()).apply()
+        this.prefs.edit { putString(REPEAT_MODE_PREF, repeatMode.toString()) }
         invalidateAndPrefetchNextTrackMetadata()
         notifyEventListeners()
     }

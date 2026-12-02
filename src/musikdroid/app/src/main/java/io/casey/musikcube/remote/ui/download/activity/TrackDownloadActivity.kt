@@ -33,7 +33,7 @@ import java.io.IOException
 
 class TrackDownloadActivity: BaseActivity() {
     private val httpClient = createHttpClient(Application.instance)
-    private val mutex = Object()
+    private val mutex = Any()
     private var pendingCall: Call? = null
     private var outputFilename: String = ""
     private lateinit var spinner: MaterialProgressBar
@@ -129,7 +129,7 @@ class TrackDownloadActivity: BaseActivity() {
         var success = false
 
         try {
-            response.body?.let {
+            response.body.let {
                 val total = it.contentLength()
                 var lastPercent = 0
 

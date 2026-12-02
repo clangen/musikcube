@@ -11,7 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
 import io.casey.musikcube.remote.R
-import io.casey.musikcube.remote.injection.GlideApp
+import com.bumptech.glide.Glide
 import io.casey.musikcube.remote.service.websocket.model.IAlbum
 import io.casey.musikcube.remote.ui.shared.extension.fallback
 import io.casey.musikcube.remote.ui.shared.extension.getColorCompat
@@ -82,7 +82,7 @@ class AlbumBrowseAdapter(private val listener: EventListener,
 
             artwork.visibility = View.VISIBLE
 
-            GlideApp
+            Glide
                 .with(itemView.context)
                 .load(getUrl(album, Size.Large))
                 .apply(OPTIONS)

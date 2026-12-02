@@ -93,7 +93,7 @@ private fun dejunk(album: String): String {
         result = pattern.matcher(result).replaceAll("")
     }
     @Suppress("deprecation")
-    return URLEncoder.encode(result.trim { it.isWhitespace() })
+    return URLEncoder.encode(result.trim())
 }
 
 object AlbumArtLookup {
@@ -141,7 +141,7 @@ object AlbumArtLookup {
         let it finish, as it'll wind up in the cache and we won't have to make multiple
         requests against the backend */
         if (pending != null) {
-            pending?.await()
+            pending.await()
             pending = null
 
             synchronized(urlCache) {
@@ -154,7 +154,7 @@ object AlbumArtLookup {
         if (imageUrl.isBlank() && !badUrl) {
             synchronized(urlCache) {
                 pending = CountDownLatch(1)
-                inFlight.put(url.toString(), pending!!)
+                inFlight.put(url.toString(), pending)
             }
         }
 
@@ -165,7 +165,7 @@ object AlbumArtLookup {
                 val images = mutableListOf<Pair<Size, String>>()
 
                 try {
-                    val json = JSONObject(response.body?.string() ?: "{}")
+                    val json = JSONObject(response.body.string())
                     val imagesJson = json.getJSONObject("album").getJSONArray("image")
                     for (i in 0 until imagesJson.length()) {
                         val imageJson = imagesJson.getJSONObject(i)
@@ -219,7 +219,7 @@ object AlbumArtLookup {
 
         synchronized(urlCache) {
             if (pending != null) {
-                pending?.countDown()
+                pending.countDown()
                 inFlight.remove(url.toString())
             }
         }
