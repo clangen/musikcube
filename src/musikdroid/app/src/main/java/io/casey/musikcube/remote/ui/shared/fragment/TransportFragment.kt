@@ -87,7 +87,8 @@ class TransportFragment: BaseFragment() {
         titleBar?.setOnLongClickListener {
             if (!seekTracker.processed) {
                 activity?.let { a ->
-                    startActivity(MainActivity.getStartIntent(a))
+                    val motion = android.app.ActivityOptions.makeCustomAnimation(a, R.anim.slide_up, R.anim.stay_put_350)
+                    startActivity(MainActivity.getStartIntent(a), motion.toBundle())
                     return@setOnLongClickListener true
                 }
             }

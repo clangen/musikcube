@@ -25,7 +25,7 @@ class BrowseActivity: BaseActivity() {
 
         findFragment<TransportFragment>(TransportFragment.TAG).modelChangedListener = {
             supportFragmentManager.fragments.forEach {
-                if (it is ITransportObserver) {
+                if (it.view != null && it is ITransportObserver) {
                     it.onTransportChanged()
                 }
             }
