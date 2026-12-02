@@ -3,8 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:orientation="vertical"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/theme_background" >
+    android:layout_height="match_parent" >
 
     <androidx.coordinatorlayout.widget.CoordinatorLayout
         android:layout_weight="1"

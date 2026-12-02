@@ -523,8 +523,7 @@ class MainActivity : BaseActivity() {
     class UpdateAvailableDialog: DialogFragment() {
         override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
             val activity = this.requireActivity()
-            val inflater = LayoutInflater.from(activity)
-            val view = inflater.inflate(R.layout.dialog_checkbox, null)
+            val view = activity.layoutInflater.inflate(R.layout.dialog_checkbox, null)
             val checkbox = view.findViewById<CheckBox>(R.id.checkbox)
             checkbox.setText(R.string.update_check_dont_ask_again)
 
