@@ -1,4 +1,5 @@
 #include <musikcore/musikcore.h>
+#include "../../support/ApiHost.h"
 #include <sqlite3.h>
 #include <chrono>
 #include <cstdio>
@@ -47,14 +48,10 @@ namespace {
         reply.done = true;
         mc_track_page_destroy(&page);
     }
-    void wait(mc_context* context, Reply& reply) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while (!reply.done && std::chrono::steady_clock::now() < deadline) {
-            mc_context_dispatch(context);
-            /* bounded dispatch pumping for this worker/dispatcher contract test. */
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        require(reply.done, "completion deadline");
+    void wait(musik::core::runtime::MessageQueue& host, mc_context* context, Reply& reply) {
+        require(AwaitTestHost(host, [&] {
+            return mc_context_dispatch(context) == MC_OK && reply.done;
+        }), "completion deadline");
     }
     /* rendezvous at the public call boundary without assuming worker timing. */
     class Gate {
@@ -90,7 +87,7 @@ namespace {
         require(mc_library_set_scope(library, &scope) == MC_OK, "select files");
     }
 
-    void checkConcurrentSubmission(mc_context* context, mc_library* library) {
+    void checkConcurrentSubmission(musik::core::runtime::MessageQueue& host, mc_context* context, mc_library* library) {
         for (unsigned iteration = 0; iteration < 40; ++iteration) {
             require(mc_library_clear_scope(library) == MC_OK, "reset racing selection");
             Gate start;
@@ -110,7 +107,7 @@ namespace {
             caller.join();
             updater.join();
             require(submitted == MC_OK, "concurrent submission accepted");
-            wait(context, reply);
+            wait(host, context, reply);
             /* dispatch follows both calls: old membership may only be cancelled. */
             require(reply.status == MC_ERROR_CANCELLED || (reply.status == MC_OK && reply.rows == 1),
                 "submission cannot escape concurrent invalidation");
@@ -181,7 +178,7 @@ namespace {
         mc_event_source_destroy(&unrelated);
     }
 
-    void checkInvalidationBeforeRefresh(mc_context* context, mc_library* library) {
+    void checkInvalidationBeforeRefresh(musik::core::runtime::MessageQueue& host, mc_context* context, mc_library* library) {
         require(mc_library_clear_scope(library) == MC_OK, "reset refresh selection");
         struct Refresh {
             mc_context* context;
@@ -214,7 +211,7 @@ namespace {
         selectFiles(library);
         require(refresh.notified, "committed update delivered");
         mc_subscription_destroy(&observer);
-        wait(context, refresh.fresh);
+        wait(host, context, refresh.fresh);
         require(refresh.fresh.status == MC_OK && refresh.fresh.rows == 1, "refresh sees committed selection");
     }
 
@@ -276,8 +273,8 @@ int main(int argc, char** argv) {
     require(mc_library_create(&options, &library) == MC_OK && mc_library_create(&options, &independent) == MC_OK,
         "create instances");
     mc_context* context = nullptr;
-    auto contextOptions = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
-    contextOptions.services = MC_SERVICE_NONE;
+    musik::core::runtime::MessageQueue host;
+    auto contextOptions = TestHostOptions(host);
     require(mc_context_create(&contextOptions, &context, nullptr) == MC_OK, "create context");
     require(mc_context_set_library(context, library) == MC_OK, "select instance");
     mc_library* alias = nullptr;
@@ -336,12 +333,12 @@ int main(int argc, char** argv) {
     filter.ids = ids;
     filter.count = 0;
     require(mc_library_set_scope(alias, &scope) == MC_OK, "switch to empty");
-    wait(context, old);
+    wait(host, context, old);
     require(old.status == MC_ERROR_CANCELLED && old.rows == 0, "invalidate queued completion");
     Reply empty;
     require(mc_library_query_tracks_async(context, nullptr, &query, completed, &empty, &request) == MC_OK,
         "context-selected scope");
-    wait(context, empty);
+    wait(host, context, empty);
     require(empty.status == MC_OK && empty.rows == 0, "empty selection");
     int32_t files = 0;
     filter.ids = &files;
@@ -350,7 +347,7 @@ int main(int argc, char** argv) {
     Reply fileRows;
     require(
         mc_library_query_tracks_async(context, alias, &query, completed, &fileRows, &request) == MC_OK, "query Files");
-    wait(context, fileRows);
+    wait(host, context, fileRows);
     require(fileRows.status == MC_OK && fileRows.rows == 1, "source zero filters before page");
     /* once admitted, a callback may finish while another thread replaces scope.
     joining that update also proves delivery holds no scope lock. */
@@ -371,15 +368,15 @@ int main(int argc, char** argv) {
     };
     require(mc_library_query_tracks_async(context, library, &query, finishAdmitted, &admitted, &request) == MC_OK,
         "submit admitted completion");
-    wait(context, admitted.reply);
+    wait(host, context, admitted.reply);
     require(admitted.reply.status == MC_OK && admitted.reply.rows == 1, "admission wins before scope update");
     require(mc_library_scope_read(captured)->sources->count == 2, "snapshot survives updates");
     mc_subscription_destroy(&one);
     mc_subscription_destroy(&two);
     checkCreationBoundary(context, library);
-    checkConcurrentSubmission(context, library);
+    checkConcurrentSubmission(host, context, library);
     checkObserverLifetime(library);
-    checkInvalidationBeforeRefresh(context, library);
+    checkInvalidationBeforeRefresh(host, context, library);
     const auto otherDirectory = directory / "other";
     createCatalog(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other catalog',1,0)");
     const auto otherLocator = otherDirectory.string();
@@ -397,7 +394,7 @@ int main(int argc, char** argv) {
                 },
                 &otherReply, &request) == MC_OK,
         "query separate catalog");
-    wait(context, otherReply);
+    wait(host, context, otherReply);
     mc_library_destroy(&other);
     mc_library_scope_destroy(&captured);
 

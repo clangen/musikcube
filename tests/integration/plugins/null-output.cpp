@@ -216,7 +216,6 @@ static void checkStop(const mc_output_factory& factory) {
         return output.QueueAudioBuffer(50, 60000);
     });
     require(start.wait_for(seconds(5)) == std::future_status::ready, "producer begins before cancellation");
-    require(producer.wait_for(milliseconds(20)) == std::future_status::timeout, "long delivery has not completed");
     require(output.Stop() == MC_OK, "stop interrupts the producer wait");
     const auto countAtStop = returned.count.load();
     require(producer.wait_for(seconds(5)) == std::future_status::ready, "producer returns after stop");

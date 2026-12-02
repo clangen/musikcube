@@ -79,6 +79,13 @@ namespace {
         };
     }
 
+    template<size_t N>
+    void reportWait(const mc_host_api& host, const char (&reason)[N]) {
+        if (host.log) {
+            host.log(host.host_context, MC_LOG_VERBOSE, { "HttpDataStream", 14 }, { reason, N - 1 });
+        }
+    }
+
     char lower(char c) {
         return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
     }
@@ -211,6 +218,9 @@ mc_result HttpDataStream::Open(mc_string_view uri, mc_stream_open_flags flags) {
     }
     worker = std::thread(&HttpDataStream::Download, this);
     std::unique_lock lock(mutex);
+    if (!cancelled && !finished && available < static_cast<size_t>(options.precache)) {
+        reportWait(this->host, "waiting for initial HTTP data");
+    }
     changed.wait(lock, [&] {
         return cancelled || finished || available >= static_cast<size_t>(options.precache);
     });
@@ -285,7 +295,8 @@ mc_result HttpDataStream::Read(void* dst, size_t capacity, size_t& bytes, mc_rea
     }
     /* reaching the writer's current position is ordinary underflow. wait for
     the next flushed chunk, transfer completion, or Stop before answering. */
-    if (capacity) {
+    if (capacity && !cancelled && !finished && position >= available) {
+        reportWait(this->host, "read waiting for HTTP data");
         changed.wait(lock, [&] {
             return cancelled || finished || position < available;
         });
@@ -325,9 +336,10 @@ mc_result HttpDataStream::Seek(uint64_t offset) {
     if (!length && offset > available) {
         return MC_ERROR_UNSUPPORTED;
     }
-    changed.wait(lock, [&] {
-        return cancelled || finished || offset <= available;
-    });
+    if (!cancelled && !finished && offset > available) {
+        reportWait(this->host, "seek waiting for HTTP data");
+        changed.wait(lock, [&] { return cancelled || finished || offset <= available; });
+    }
     if (cancelled) {
         return MC_ERROR_CANCELLED;
     }
@@ -418,6 +430,7 @@ mc_result HttpDataStream::Transfer() {
             }
             break;
         }
+        reportWait(this->host, "waiting to retry HTTP transfer");
         retryWeight += response == 429 ? 1 : 2;
         changed.wait_for(lock, std::chrono::seconds(response == 429 ? 5 : 2), [&] {
             return cancelled.load();

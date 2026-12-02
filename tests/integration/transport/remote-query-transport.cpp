@@ -68,16 +68,19 @@ namespace {
             using Reply = std::function<void(const Json&)>;
             using PlaybackScript = std::function<void(const Json&, Json, const Reply&, const Reply&)>;
 
-            explicit Server(PlaybackScript script)
-            : Server(false, {}, {}, false, false, std::move(script)) {}
+            explicit Server(PlaybackScript script, std::function<bool()> accept = {})
+            : Server(false, {}, {}, false, false, std::move(script), std::move(accept)) {}
 
             /* Bind a dynamic loopback port and select real typed-query forwarding or controlled mock replies. */
             explicit Server(bool library = false, musik::core::LibraryService::Shared local = {},
                 std::string version = {}, bool closeAfterAuthentication = false, bool holdFirstProjection = false,
-                PlaybackScript playbackScript = {})
+                PlaybackScript playbackScript = {}, std::function<bool()> accept = {})
             {
                 this->socket.clear_access_channels(websocketpp::log::alevel::all);
                 this->socket.init_asio(&this->io);
+                if (accept) {
+                    this->socket.set_validate_handler([accept](auto) { return accept(); });
+                }
                 this->socket.set_http_handler([this](auto handle) {
                     auto connection = this->socket.get_con_from_hdl(handle);
                     if (connection->get_resource() == "/thumbnail/987654") {
@@ -1985,16 +1988,15 @@ namespace {
             std::promise<void> starting, editing;
             auto startingGate = starting.get_future();
             auto editingGate = editing.get_future();
+            const auto origin = localPlayback.Queue().TrackLibrary();
             auto prepend = std::async(std::launch::async, [&] {
                 if (startingGate.wait_for(deadline) != std::future_status::ready) return;
                 editing.set_value();
-                const auto origin = localPlayback.Queue().TrackLibrary();
                 localPlayback.Queue().Insert(origin, std::span(startupIds).subspan(1, 1), MC_PLAYBACK_TRACK_PREPEND);
             });
             localTransport->onStart = [&] {
                 starting.set_value();
-                editingGate.wait_for(deadline);
-                prepend.wait_for(std::chrono::milliseconds(100));
+                editingGate.get();
             };
             localPlayback.Play(0);
             const bool started = AwaitTestHost(host, [&] { return localTransport->starts == 1; });
@@ -2085,7 +2087,6 @@ namespace {
             if (scenario == 2) {
                 settings->SetInt(prefs::keys::PlaybackTrackQueryTimeoutMs, 100);
             }
-            const auto requested = Clock::now();
             if (playback.Play(startup, 1) != MC_OK || !server.WaitForHeldReply()) {
                 return failure(__LINE__);
             }
@@ -2104,9 +2105,18 @@ namespace {
                 }
             }
             else {
-                while (Clock::now() - requested < std::chrono::milliseconds(150)) {
-                    playbackMessages.Dispatch();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                /* a marker queued with the same delay after the lookup runs after
+                its timeout. keep the server response held until both dispatch. */
+                struct Marker : runtime::IMessageTarget {
+                    bool delivered = false;
+                    void ProcessMessage(runtime::IMessage&) override { this->delivered = true; }
+                } marker;
+                playbackMessages.Register(&marker);
+                playbackMessages.Post(runtime::Message::Create(&marker, 0), 100);
+                const bool expired = AwaitTestHost(host, [&] { return marker.delivered; });
+                playbackMessages.Unregister(&marker);
+                if (!expired) {
+                    return failure(__LINE__);
                 }
             }
             const auto expectedStarts = beforeStarts + (scenario == 1 ? 1 : 0);
@@ -2917,7 +2927,7 @@ namespace {
     int serveTuiPlayer() {
         using Json = nlohmann::json;
         std::atomic<unsigned> removals = 0, mutes = 0;
-        std::atomic_bool disconnected = false;
+        std::atomic_bool disconnected = false, allowReconnect = false;
         Server server(Server::PlaybackScript([&](const Json& request, Json reply,
             const Server::Reply& send, const Server::Reply& hold)
         {
@@ -2959,16 +2969,19 @@ namespace {
             overview["queue_uses_server_library"] = false;
             reply["options"] = std::move(overview);
             send(reply);
-        }));
+        }), [&] { return !disconnected || allowReconnect; });
         std::printf("%u\n", static_cast<unsigned>(server.Port()));
         std::fflush(stdout);
         std::string command;
         while (std::getline(std::cin, command)) {
+            if (command == "reconnect" && disconnected && !allowReconnect.exchange(true)) {
+                continue;
+            }
             if (command != "disconnect" || disconnected.exchange(true) || !server.ReleaseHeld(true)) {
                 return 1;
             }
         }
-        return disconnected && mutes == 1 && removals == 1 ? 0 : 1;
+        return allowReconnect && mutes == 1 && removals == 1 ? 0 : 1;
     }
 
     /* browsing a second caller-owned session leaves playback on the first server

@@ -575,6 +575,7 @@ void TransportWindow::Update(TimeMode timeMode) {
                 : _TSTR("settings_remote_playback_unavailable");
             checked_wprintw(c, "%s", label.c_str());
         }
+        this->Invalidate();
         return;
     }
 

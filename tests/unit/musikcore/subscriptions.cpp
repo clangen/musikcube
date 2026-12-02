@@ -36,12 +36,13 @@ namespace {
 
     bool waitsForRunningCallback() {
         Subscriptions<> events;
-        std::promise<void> entered, releaseFirst, releaseSecond, disconnecting, disconnected;
+        std::promise<void> entered, releaseFirst, releaseSecond, disconnecting;
+        std::promise<int> disconnected;
         auto firstReleased = releaseFirst.get_future();
         auto secondReleased = releaseSecond.get_future();
         auto bothRunning = entered.get_future();
         auto finished = disconnected.get_future();
-        std::atomic<int> invocations { 0 };
+        std::atomic<int> invocations { 0 }, returned { 0 };
         auto connection = events.Subscribe([&] {
             if (invocations.fetch_add(1) == 0) {
                 firstReleased.wait();
@@ -50,6 +51,7 @@ namespace {
                 entered.set_value();
                 secondReleased.wait();
             }
+            ++returned;
         });
         std::jthread firstPublisher([&] { events.Publish(); });
         std::jthread secondPublisher([&] { events.Publish(); });
@@ -61,16 +63,14 @@ namespace {
         std::jthread closer([&] {
             disconnecting.set_value();
             connection.Reset();
-            disconnected.set_value();
+            disconnected.set_value(returned.load());
         });
 
         const bool started = disconnecting.get_future().wait_for(2s) == std::future_status::ready;
-        const bool waited = finished.wait_for(50ms) == std::future_status::timeout;
         releaseFirst.set_value();
-        const bool waitedForBoth = finished.wait_for(50ms) == std::future_status::timeout;
         releaseSecond.set_value();
         const bool completed = finished.wait_for(2s) == std::future_status::ready;
-        return TEST_CHECK(started && waited && waitedForBoth && completed);
+        return TEST_CHECK(started && completed && finished.get() == 2);
     }
 
     bool crossDisconnect() {

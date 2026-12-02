@@ -11,7 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <string_view>
-#include <thread>
+#include <future>
 
 namespace {
     using namespace musik::core;
@@ -23,15 +23,15 @@ namespace {
     constexpr std::string_view nullOutput = "Null Output";
 
     bool startPlayback(GaplessTransport& transport, const char* media) {
-        transport.Start(media, ITransport::Gain {}, ITransport::StartMode::Immediate);
-        const auto deadline = std::chrono::steady_clock::now() + 5s;
-        while (std::chrono::steady_clock::now() < deadline) {
-            if (transport.GetPlaybackState() == State::Playing && transport.Position() > 0.0) {
-                return true;
+        std::promise<void> started;
+        auto ready = started.get_future();
+        auto connection = transport.StreamEvent.Subscribe([&](StreamState state, const std::string&) {
+            if (state == StreamState::Playing) {
+                started.set_value();
             }
-            std::this_thread::sleep_for(5ms);
-        }
-        return false;
+        });
+        transport.Start(media, ITransport::Gain {}, ITransport::StartMode::Immediate);
+        return ready.wait_for(5s) == std::future_status::ready;
     }
 
     bool reloadDuringPlayback(const char* media) {

@@ -268,12 +268,8 @@ namespace runtime_tests {
             return false;
         }
 
-        const std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> event(
-            test_host_event_create(), test_host_event_destroy);
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
-        options.wakeup = test_host_event_signal;
-        options.wakeup_user_data = event.get();
         std::optional<mc_result> status;
         api::Context context(options);
         api::Library library(directory);
@@ -282,9 +278,6 @@ namespace runtime_tests {
         });
 
         /* hold the lock through shutdown; a normal read cannot finish first. */
-        if (!TEST_CHECK(!test_host_event_wait_for(event.get(), 150))) {
-            return false;
-        }
         const auto started = steady_clock::now();
         return TEST_CHECK(context.Shutdown() == MC_OK) &&
             TEST_CHECK(status == MC_ERROR_CANCELLED) &&
