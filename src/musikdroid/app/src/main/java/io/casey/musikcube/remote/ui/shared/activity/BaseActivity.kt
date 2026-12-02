@@ -14,6 +14,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import com.uacf.taskrunner.Runner
 import com.uacf.taskrunner.Task
+import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.framework.IMixin
 import io.casey.musikcube.remote.framework.MixinSet
@@ -44,14 +45,15 @@ abstract class BaseActivity: AppCompatActivity(), ViewModel.Provider, Runner.Tas
             .build()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        when (transitionType) {
-            Transition.Horizontal -> slideNextLeft()
-            Transition.Vertical -> slideNextUp()
-        }
-
         component.inject(this)
         mixin(RunnerMixin(this, javaClass))
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, enterAnimation, enterBackground)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, exitBackground, exitAnimation)
+        } else {
+            applyLegacyTransition(enterAnimation, enterBackground)
+        }
         prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
         volumeControlStream = AudioManager.STREAM_MUSIC
         mixins.onCreate(savedInstanceState ?: Bundle())
@@ -154,10 +156,20 @@ abstract class BaseActivity: AppCompatActivity(), ViewModel.Provider, Runner.Tas
 
     override fun finish() {
         super.finish()
-        when (transitionType) {
-            Transition.Horizontal -> slideThisRight()
-            Transition.Vertical -> slideThisDown()
+        if (android.os.Build.VERSION.SDK_INT < 34) {
+            applyLegacyTransition(exitBackground, exitAnimation)
         }
+    }
+
+    private val enterAnimation get() = if (transitionType == Transition.Horizontal) R.anim.slide_left else R.anim.slide_up
+    private val enterBackground get() = if (transitionType == Transition.Horizontal) R.anim.slide_left_bg else R.anim.stay_put_350
+    private val exitBackground get() = if (transitionType == Transition.Horizontal) R.anim.slide_right_bg else R.anim.stay_put_350
+    private val exitAnimation get() = if (transitionType == Transition.Horizontal) R.anim.slide_right else R.anim.slide_down
+
+    /* API 27–33 only support the one-shot transition override. */
+    @Suppress("DEPRECATION")
+    private fun applyLegacyTransition(enter: Int, exit: Int) {
+        overridePendingTransition(enter, exit)
     }
 
     override fun setContentView(layoutId: Int) {

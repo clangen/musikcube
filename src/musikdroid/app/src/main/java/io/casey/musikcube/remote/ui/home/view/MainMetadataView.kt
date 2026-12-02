@@ -26,7 +26,7 @@ import com.bumptech.glide.request.target.Target
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.injection.DaggerViewComponent
-import io.casey.musikcube.remote.injection.GlideApp
+import com.bumptech.glide.Glide
 import io.casey.musikcube.remote.service.playback.IPlaybackService
 import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
 import io.casey.musikcube.remote.service.playback.PlaybackState
@@ -241,14 +241,14 @@ class MainMetadataView : FrameLayout {
         else if (albumArtUrl != loadedAlbumArtUrl || lastDisplayMode == DisplayMode.Stopped) {
             loadedAlbumArtUrl = albumArtUrl
 
-            GlideApp.with(context)
+            Glide.with(context)
                 .load(albumArtUrl)
                 .apply(BITMAP_OPTIONS)
                 .listener(object: RequestListener<Drawable> {
-                    override fun onResourceReady(resource: Drawable?,
-                                                 model: Any?,
+                    override fun onResourceReady(resource: Drawable,
+                                                 model: Any,
                                                  target: Target<Drawable>?,
-                                                 dataSource: DataSource?,
+                                                 dataSource: DataSource,
                                                  isFirstResource: Boolean): Boolean {
                         if (!paused) {
                             preloadNextImage()
@@ -260,7 +260,7 @@ class MainMetadataView : FrameLayout {
 
                     override fun onLoadFailed(e: GlideException?,
                                               model: Any?,
-                                              target: Target<Drawable>?,
+                                              target: Target<Drawable>,
                                               isFirstResource: Boolean): Boolean {
                         setMetadataDisplayMode(DisplayMode.NoArtwork)
                         loadedAlbumArtUrl = null
@@ -290,7 +290,7 @@ class MainMetadataView : FrameLayout {
 
                 val newUrl = getAlbumArtUrl(artist, album, Size.Mega)
                 if (loadedAlbumArtUrl != newUrl) {
-                    GlideApp.with(context).load(newUrl).apply(BITMAP_OPTIONS).submit(width, height)
+                    Glide.with(context).load(newUrl).apply(BITMAP_OPTIONS).submit(width, height)
                 }
             }
         }

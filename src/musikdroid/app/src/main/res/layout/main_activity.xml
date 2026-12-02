@@ -162,7 +162,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="48dp"
                     android:gravity="center"
-                    android:text="0:00"/>
+                    android:text="@string/time_zero"/>
 
                 <SeekBar
                     android:id="@+id/seekbar"
@@ -177,7 +177,7 @@
                     android:layout_height="wrap_content"
                     android:minWidth="48dp"
                     android:gravity="center"
-                    android:text="0:00"/>
+                    android:text="@string/time_zero"/>
 
             </LinearLayout>
 

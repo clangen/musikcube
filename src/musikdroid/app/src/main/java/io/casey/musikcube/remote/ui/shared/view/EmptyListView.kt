@@ -1,5 +1,7 @@
 package io.casey.musikcube.remote.ui.shared.view
 
+import androidx.core.view.isVisible
+import androidx.core.view.isInvisible
 import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
@@ -50,10 +52,7 @@ class EmptyListView : FrameLayout {
     var alternateView: View? = null
         set(value) {
             field = value
-            alternateView?.visibility = when (visibility == View.VISIBLE) {
-                true -> View.GONE
-                false -> View.VISIBLE
-            }
+            alternateView?.isVisible = !isVisible
         }
 
     var emptyMessage: String
@@ -80,10 +79,7 @@ class EmptyListView : FrameLayout {
             emptyContainer?.setVisible(!showOfflineContainer)
         }
 
-        alternateView?.visibility = when (visibility == View.VISIBLE) {
-            true -> View.GONE
-            false -> View.VISIBLE
-        }
+        alternateView?.isVisible = !isVisible
     }
 
     fun update(state: IMetadataProxy.State, count: Int) {
@@ -102,10 +98,7 @@ class EmptyListView : FrameLayout {
             emptyContainer?.setVisible(!showOfflineContainer)
         }
 
-        alternateView?.visibility = when (visibility == View.INVISIBLE) {
-            true -> View.VISIBLE
-            false -> View.INVISIBLE
-        }
+        alternateView?.isInvisible = !isInvisible
     }
 
     private fun initialize() {

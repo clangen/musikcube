@@ -9,6 +9,7 @@
 
     <ImageView
         android:id="@+id/artwork"
+        android:contentDescription="@null"
         android:layout_width="52dp"
         android:layout_height="52dp"
         android:src="@drawable/ic_art_placeholder"
@@ -35,7 +36,7 @@
             tools:text="title"/>
 
         <TextView
-            android:textSize="12dp"
+            android:textSize="12sp"
             android:id="@+id/subtitle"
             android:layout_marginLeft="8dp"
             android:layout_marginRight="8dp"
@@ -50,6 +51,7 @@
 
     <ImageView
         android:id="@+id/action"
+        android:contentDescription="@string/more_options"
         android:background="?android:selectableItemBackground"
         android:src="@drawable/ic_overflow"
         android:scaleType="center"

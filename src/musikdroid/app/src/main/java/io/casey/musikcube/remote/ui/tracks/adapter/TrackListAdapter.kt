@@ -95,8 +95,8 @@ class TrackListAdapter(private val tracks: DefaultSlidingWindow,
                 subtitle.text = fallback(track.albumArtist, "-")
             }
             else {
-                title.text = "-"
-                subtitle.text = "-"
+                title.setText(R.string.metadata_placeholder)
+                subtitle.setText(R.string.metadata_placeholder)
             }
 
             title.setTextColor(getColorCompat(titleColor))

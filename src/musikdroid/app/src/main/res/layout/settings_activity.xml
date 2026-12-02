@@ -23,10 +23,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:layout_marginLeft="24dp">
+            android:layout_marginStart="24dp">
 
             <EditText
                 android:id="@+id/address"
+                android:importantForAutofill="no"
                 android:layout_width="fill_parent"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
@@ -39,10 +40,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:layout_marginLeft="24dp">
+            android:layout_marginStart="24dp">
 
             <EditText
                 android:id="@+id/port"
+                android:importantForAutofill="no"
                 android:layout_width="fill_parent"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
@@ -55,10 +57,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:layout_marginLeft="24dp">
+            android:layout_marginStart="24dp">
 
             <EditText
                 android:id="@+id/http_port"
+                android:importantForAutofill="no"
                 android:layout_width="fill_parent"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
@@ -71,10 +74,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:layout_marginLeft="24dp">
+            android:layout_marginStart="24dp">
 
             <EditText
                 android:id="@+id/password"
+                android:autofillHints="password"
                 android:layout_width="fill_parent"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
@@ -88,7 +92,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/theme_foreground"
-            android:layout_marginLeft="24dp"
+            android:layout_marginStart="24dp"
             android:text="@string/settings_use_ssl"/>
 
         <CheckBox
@@ -96,7 +100,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textColor="@color/theme_foreground"
-            android:layout_marginLeft="24dp"
+            android:layout_marginStart="24dp"
             android:visibility="visible"
             android:text="@string/settings_disable_cert_validation"/>
 
@@ -108,7 +112,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginLeft="24dp">
+            android:layout_marginStart="24dp">
 
             <TextView
                 android:id="@+id/button_save_as"
@@ -116,7 +120,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
-                android:layout_marginLeft="8dp"
+                android:layout_marginStart="8dp"
                 android:text="@string/button_save_as"/>
 
             <TextView
@@ -125,7 +129,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_centerVertical="true"
-                android:layout_marginLeft="8dp"
+                android:layout_marginStart="8dp"
                 android:text="@string/button_load"/>
 
         </LinearLayout>
@@ -138,14 +142,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
-            android:layout_marginRight="8dp"
+            android:layout_marginEnd="8dp"
             android:text="@string/settings_transcoder_bitrate"/>
 
         <Spinner
             android:id="@+id/transcoder_bitrate_spinner"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_marginLeft="24dp"/>
+            android:layout_marginStart="24dp"/>
 
         <View
             android:layout_width="0dp"
@@ -155,14 +159,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
-            android:layout_marginRight="8dp"
+            android:layout_marginEnd="8dp"
             android:text="@string/settings_transcoder_format"/>
 
         <Spinner
             android:id="@+id/transcoder_format_spinner"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_marginLeft="24dp"/>
+            android:layout_marginStart="24dp"/>
 
         <View
             android:layout_width="0dp"
@@ -172,14 +176,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
-            android:layout_marginRight="8dp"
+            android:layout_marginEnd="8dp"
             android:text="@string/settings_cache_size"/>
 
         <Spinner
             android:id="@+id/streaming_disk_cache_spinner"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_marginLeft="24dp"/>
+            android:layout_marginStart="24dp"/>
 
         <View
             android:layout_width="0dp"
@@ -189,14 +193,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
-            android:layout_marginRight="8dp"
+            android:layout_marginEnd="8dp"
             android:text="@string/title_ellipsis_mode"/>
 
         <Spinner
             android:id="@+id/title_ellipsis_mode_spinner"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_marginLeft="24dp"/>
+            android:layout_marginStart="24dp"/>
 
         <View
             android:layout_width="0dp"
@@ -206,7 +210,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
-            android:layout_marginRight="8dp"
+            android:layout_marginEnd="8dp"
             android:layout_marginBottom="8dp"
             android:text="@string/settings_advanced"/>
 
@@ -215,7 +219,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/theme_foreground"
-            android:layout_marginLeft="24dp"
+            android:layout_marginStart="24dp"
             android:text="@string/settings_enable_album_art"/>
 
         <CheckBox
@@ -223,7 +227,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/theme_foreground"
-            android:layout_marginLeft="24dp"
+            android:layout_marginStart="24dp"
             android:text="@string/settings_transfer_to_server_on_disconnect"/>
 
         <CheckBox
@@ -231,7 +235,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/theme_foreground"
-            android:layout_marginLeft="24dp"
+            android:layout_marginStart="24dp"
             android:text="@string/settings_enable_software_volume"/>
 
         <TextView
@@ -241,7 +245,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:layout_marginLeft="24dp"/>
+            android:layout_marginStart="24dp"/>
 
     </LinearLayout>
 

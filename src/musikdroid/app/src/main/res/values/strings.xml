@@ -41,8 +41,8 @@
     <string name="button_close">close</string>
     <string name="button_enable">enable</string>
     <string name="button_disable">disable</string>
-    <string name="button_cancel">cancel</string>
-    <string name="button_ok">ok</string>
+    <string name="button_cancel">@android:string/cancel</string>
+    <string name="button_ok">@android:string/ok</string>
     <string name="button_connect">connect</string>
     <string name="button_yes">yes</string>
     <string name="button_no">no</string>
@@ -145,7 +145,7 @@
     <string name="remote_settings_eq_label_format">%d hz</string>
     <string name="remote_settings_eq_value_format">%d dB</string>
     <string name="remote_settings_environment_title">environment</string>
-    <string name="remote_settings_version_format">server version: %s\napi version: %d\nsdk version: %d</string>
+    <string name="remote_settings_version_format">server version: %1$s\napi version: %2$d\nsdk version: %3$d</string>
     <string name="diagnostics_title">diagnostics</string>
     <string name="diagnostics_app_runtime">app runtime: %s</string>
     <string name="diagnostics_wakelock_runtime">wakelock runtime: %s</string>
@@ -225,4 +225,12 @@
     <string name="main_api_mismatch_title">server out of date</string>
     <string name="main_api_mismatch_message">this version of musikdroid may not be compatible with the version of musikcube on your server.\n\nif you experience bugs or crashes, please visit our releases page to upgrade.</string>
     <string name="main_api_mismatch_releases_page">show releases</string>
+    <string name="metadata_placeholder" translatable="false">-</string>
+    <string name="time_zero" translatable="false">0:00</string>
+    <string name="queue_position">%1$d</string>
+    <string name="create_playlist">Create playlist</string>
+    <string name="more_options">More options</string>
+    <string name="connection_name">Connection name</string>
+    <string name="move_track_up">Move track up</string>
+    <string name="move_track_down">Move track down</string>
 </resources>

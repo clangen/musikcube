@@ -36,6 +36,7 @@
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         style="@style/FAB"
         android:id="@+id/fab"
+        android:contentDescription="@string/create_playlist"
         app:layout_anchor="@id/content_container" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
