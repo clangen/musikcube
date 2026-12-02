@@ -40,8 +40,21 @@ jobs:
         with:
           packages: 'platforms;android-37.0 build-tools;36.0.0'
 
-      - name: Test, lint and build release
-        run: ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+      - name: Allow the emulator to use KVM
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+
+      - name: Run Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 27
+          arch: x86_64
+          # navigation tests check the visible frames of the opening and closing slides.
+          disable-animations: false
+          working-directory: src/musikdroid
+          script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
+
+      - name: Run JVM tests, lint and build release
+        run: ./gradlew --no-daemon :app:test :app:lintRelease :app:assembleRelease
 
       - name: Sign APK and verify release identity
         env:
