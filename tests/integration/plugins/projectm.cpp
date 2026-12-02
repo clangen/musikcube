@@ -11,7 +11,8 @@
 #include <cstring>
 #include <chrono>
 #include <atomic>
-#include <thread>
+#include <mutex>
+#include <condition_variable>
 #ifndef _WIN32
 #include <dlfcn.h>
 #include <unistd.h>
@@ -20,7 +21,14 @@
 namespace {
     const mc_visualizer_factory* visualizer = nullptr;
     std::atomic<unsigned> settingReads { 0 };
-    std::atomic<bool> settingsRestored { false };
+    std::mutex settingsMutex;
+    std::condition_variable settingsChanged;
+    bool settingsRestored = false;
+
+    bool waitForRestoredSettings() {
+        std::unique_lock lock(settingsMutex);
+        return settingsChanged.wait_for(lock, std::chrono::seconds(5), [] { return settingsRestored; });
+    }
 
     void require(bool condition, const char* message) {
         if (!condition) {
@@ -169,7 +177,11 @@ int main(int argc, char** argv) {
                 matches &= std::string_view(value.data.text.data, value.data.text.length) == expected.preset.data();
             }
         }
-        settingsRestored.store(matches);
+        if (matches) {
+            std::lock_guard lock(settingsMutex);
+            settingsRestored = true;
+            settingsChanged.notify_one();
+        }
         return MC_OK;
     };
     services.settings = &settings;
@@ -188,20 +200,15 @@ int main(int argc, char** argv) {
     view.format.channels = 2;
     view.format.sample_rate = 44100;
     require(visualizer->instance_api->write_pcm(instance, &view) == MC_OK, "accept PCM");
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!settingsRestored.load() && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    require(settingsRestored.load(), "helper restores locked preset and settings before saving its live state");
+    require(waitForRestoredSettings(), "helper restores locked preset and settings before saving its live state");
     require(visualizer->instance_api->hide(instance) == MC_OK, "close helper");
     require(settingReads.load() > 0, "restore renderer settings when opening the window");
-    settingsRestored.store(false);
-    require(visualizer->instance_api->show(instance) == MC_OK, "reopen helper");
-    const auto reopenedDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!settingsRestored.load() && std::chrono::steady_clock::now() < reopenedDeadline) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    {
+        std::lock_guard lock(settingsMutex);
+        settingsRestored = false;
     }
-    require(settingsRestored.load(), "reopened helper retains its last settings and preset");
+    require(visualizer->instance_api->show(instance) == MC_OK, "reopen helper");
+    require(waitForRestoredSettings(), "reopened helper retains its last settings and preset");
     require(visualizer->instance_api->hide(instance) == MC_OK, "close reopened helper");
 #else
     const bool opengl = argc == 3;
@@ -210,9 +217,6 @@ int main(int argc, char** argv) {
     bool visible = true;
     require(visualizer->instance_api->is_visible(instance, &visible) == MC_OK && visible == opengl,
         "report visualizer visibility");
-    if (opengl) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-    }
     require(visualizer->instance_api->hide(instance) == MC_OK, "stop failed startup");
 #endif
     visualizer->instance_api->destroy(instance);

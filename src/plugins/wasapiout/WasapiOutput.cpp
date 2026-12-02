@@ -51,6 +51,9 @@ the worker also observes audio events between requests to update its estimated
 played-frame count. GetTiming() reads the last atomic snapshot without waiting. */
 
 #include "WasapiOutput.h"
+#ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
+#include "windows-output-wait.h"
+#endif
 #include "WasapiDevices.h"
 #include "WasapiSettings.h"
 
@@ -535,6 +538,11 @@ struct WasapiOutput::State {
                     return MC_ERROR_QUEUE_FULL;
                 }
 
+#ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
+                if (written) {
+                    output_wait_test::AtDeviceWait();
+                }
+#endif
                 outcome = this->WaitForAudio();
                 if (outcome != MC_OK) {
                     break;
@@ -750,6 +758,9 @@ mc_result WasapiOutput::Stop() noexcept {
         std::fputs("WASAPI output: cannot signal stop event\n", stderr);
         std::abort();
     }
+#ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
+    output_wait_test::OnStop();
+#endif
     State::Request request { State::Command::Stop };
     return this->state->Submit(request);
 }

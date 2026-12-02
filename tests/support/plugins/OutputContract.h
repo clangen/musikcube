@@ -58,14 +58,10 @@ namespace output_contract {
         buffer.token = 1;
         buffer.pcm = { sizeof(mc_pcm_view), samples.data(), 1, options.format };
         Require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "accept PCM");
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (completion.count.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        Require(api.drain(instance, nullptr) == MC_OK, "drain accepted PCM");
         Require(completion.count.load(std::memory_order_acquire) == 1 && completion.token.load() == 1 &&
                 completion.result.load() == MC_OK,
             "return the accepted token once");
-        Require(api.drain(instance, nullptr) == MC_OK, "drain accepted PCM");
         mc_output_timing timing = MC_OUTPUT_TIMING_DEFAULT;
         Require(api.get_timing(instance, &timing) == MC_OK, "read timing");
         if (timing.valid_flags & MC_OUTPUT_TIMING_PLAYED) {
@@ -77,16 +73,10 @@ namespace output_contract {
             if (flushed == MC_OK) {
                 buffer.token = 2;
                 Require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "accept PCM after flush");
-                const auto afterFlushDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-                while (completion.count.load(std::memory_order_acquire) < 2 &&
-                    std::chrono::steady_clock::now() < afterFlushDeadline)
-                {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                }
+                Require(api.drain(instance, nullptr) == MC_OK, "drain PCM after flush");
                 Require(completion.count.load(std::memory_order_acquire) == 2 && completion.token.load() == 2 &&
                         completion.result.load() == MC_OK,
                     "return PCM accepted after flush");
-                Require(api.drain(instance, nullptr) == MC_OK, "drain PCM after flush");
             }
         }
         const auto completedBeforeStop = completion.count.load(std::memory_order_acquire);

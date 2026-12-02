@@ -20,7 +20,6 @@ namespace {
         std::thread::id wakeup_thread;
         bool hold_wakeup = false;
         bool wakeup_returned = false;
-        bool shutdown_returned = false;
         bool work_started = false;
         bool release_work = false;
         unsigned completions = 0;
@@ -249,27 +248,32 @@ namespace {
             state.changed.notify_all();
         }
 
-        /* Hold the hook open while shutdown runs, then let the worker exit. */
-        bool returned_while_held = false;
-        std::thread release([&] {
-            std::unique_lock<std::mutex> lock(state.mutex);
-            returned_while_held = state.changed.wait_for(lock, std::chrono::milliseconds(50),
-                [&] { return state.shutdown_returned; });
+        /* shutdown cancels pending external work before it joins workers and
+        delivers completions. use that handoff to release the held wakeup. */
+        mc_request_id pending = 0;
+        std::function<void(mc_result)> finish;
+        const auto reserved = musik::core::ffi::reserve_external_request(state.context,
+            [](mc_result, void*) {}, nullptr, &pending, finish, musik::core::ffi::RequestEffect::Read,
+            {}, nullptr, [&] {
+                std::lock_guard lock(state.mutex);
+                state.hold_wakeup = false;
+                state.changed.notify_all();
+            });
+        if (reserved != MC_OK) {
+            std::lock_guard lock(state.mutex);
             state.hold_wakeup = false;
             state.changed.notify_all();
-        });
-
-        const auto result = mc_context_shutdown(state.context);
-        {
-            std::lock_guard<std::mutex> lock(state.mutex);
-            state.shutdown_returned = true;
-            state.changed.notify_all();
         }
-        release.join();
+        bool deliveredAfterWakeup = false;
+        state.after_completion = [&] {
+            std::lock_guard lock(state.mutex);
+            deliveredAfterWakeup = state.wakeup_returned;
+        };
+        const auto result = mc_context_shutdown(state.context);
         canceller.join();
 
         return hook_entered && cancelled == MC_OK && result == MC_OK &&
-            !returned_while_held && state.wakeup_returned &&
+            reserved == MC_OK && deliveredAfterWakeup &&
             state.completions == 1 && state.result == MC_ERROR_CANCELLED;
     }
 }
@@ -406,19 +410,16 @@ static bool check_shutdown_cancellable_worker(State& state) {
     std::atomic_bool exited { false };
     mc_request_id request = 0;
     if (submit_request(state.context, [&] {
-        {
-            std::lock_guard<std::mutex> lock(state.mutex);
-            state.work_started = true;
-            state.changed.notify_all();
-        }
-        const auto end = std::chrono::steady_clock::now() + deadline;
-        while (!cancelled->load() && std::chrono::steady_clock::now() < end) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-        exited.store(cancelled->load());
+        std::unique_lock lock(state.mutex);
+        state.work_started = true;
+        state.changed.notify_all();
+        exited.store(state.changed.wait_for(lock, deadline, [&] { return cancelled->load(); }));
         return MC_OK;
-    }, dispatch_test_completion,
-        &state, &request, cancelled) != MC_OK)
+    }, dispatch_test_completion, &state, &request, cancelled, musik::core::ffi::RequestEffect::Read,
+        nullptr, [&] {
+            std::lock_guard lock(state.mutex);
+            state.changed.notify_all();
+        }) != MC_OK)
     {
         return false;
     }
