@@ -35,7 +35,6 @@ const ffmpegOptions = [
   '--enable-rpath',
   '--disable-autodetect',
   '--enable-pthreads',
-  '--disable-asm',
   '--enable-pic',
   '--enable-shared',
   '--disable-everything',

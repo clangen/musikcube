@@ -371,7 +371,7 @@ async function main() {
   const compiler = selectedCompiler ?? await ask(`Compiler (${compilerNames.join(', ')}) [default]: `, 'default');
   if (sysroot && compiler !== 'zig') throw new Error('--sysroot requires --compiler zig.');
   if (sysroot) sysroot = resolveZigSysroot(sysroot);
-  const { pkgConfig, missing } = checkUnixVendor();
+  const { pkgConfig, missing } = checkUnixVendor(compiler);
   if (missing.length) throw new Error(['Vendor build prerequisite check failed.', ...missing].join('\n'));
 
   mkdirSync(scratch, { recursive: true });
