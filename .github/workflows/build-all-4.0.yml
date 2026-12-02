@@ -22,3 +22,4 @@ jobs:
 
   android:
     uses: ./.github/workflows/android-4.0.yml
+    secrets: inherit
