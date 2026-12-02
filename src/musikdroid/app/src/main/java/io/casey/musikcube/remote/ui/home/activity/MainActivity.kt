@@ -1,5 +1,8 @@
 package io.casey.musikcube.remote.ui.home.activity
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.appcompat.content.res.AppCompatResources
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
@@ -114,7 +117,7 @@ class MainActivity : BaseActivity() {
 
         val remoteToggle = menu.findItem(R.id.action_remote_toggle)
 
-        val drawable = getDrawable(
+        val drawable = AppCompatResources.getDrawable(this,
             if (streaming) R.drawable.ic_toolbar_streaming
             else R.drawable.ic_toolbar_remote)
 
@@ -220,7 +223,7 @@ class MainActivity : BaseActivity() {
 
     private fun togglePlaybackService(mode: Playback.SwitchMode = Playback.SwitchMode.Swap) {
         val isStreaming = isStreamingSelected
-        prefs.edit().putBoolean(Prefs.Key.STREAMING_PLAYBACK, !isStreaming)?.apply()
+        prefs.edit { putBoolean(Prefs.Key.STREAMING_PLAYBACK, !isStreaming) }
 
         val messageId = if (isStreaming)
             R.string.snackbar_remote_enabled
@@ -345,7 +348,7 @@ class MainActivity : BaseActivity() {
         }
 
         toolbar?.let { tb ->
-            tb.navigationIcon = getDrawable(R.drawable.ic_menu)
+            tb.navigationIcon = AppCompatResources.getDrawable(this, R.drawable.ic_menu)
             tb.setNavigationOnClickListener {
                 val popup = PopupMenu(this, tb)
                 popup.inflate(R.menu.left_menu)
@@ -519,7 +522,7 @@ class MainActivity : BaseActivity() {
 
     class UpdateAvailableDialog: DialogFragment() {
         override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-            val activity = this.activity!!
+            val activity = this.requireActivity()
             val inflater = LayoutInflater.from(activity)
             val view = inflater.inflate(R.layout.dialog_checkbox, null)
             val checkbox = view.findViewById<CheckBox>(R.id.checkbox)
@@ -530,7 +533,7 @@ class MainActivity : BaseActivity() {
 
             val silence: () -> Unit = {
                 val prefs = activity.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
-                prefs.edit().putString(Prefs.Key.UPDATE_DIALOG_SUPPRESSED_VERSION, version).apply()
+                prefs.edit { putString(Prefs.Key.UPDATE_DIALOG_SUPPRESSED_VERSION, version) }
             }
 
             val dlg = AlertDialog.Builder(activity)
@@ -582,7 +585,7 @@ class MainActivity : BaseActivity() {
 
     class SwitchToOfflineTracksDialog: DialogFragment() {
         override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-            val dlg = AlertDialog.Builder(activity!!)
+            val dlg = AlertDialog.Builder(requireActivity())
                 .setTitle(R.string.main_switch_to_streaming_title)
                 .setMessage(R.string.main_switch_to_streaming_message)
                 .setNegativeButton(R.string.button_no, null)
@@ -601,13 +604,13 @@ class MainActivity : BaseActivity() {
 
     class ApiMismatchDialog: DialogFragment() {
         override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-            val dlg = AlertDialog.Builder(activity!!)
+            val dlg = AlertDialog.Builder(requireActivity())
                 .setTitle(R.string.main_api_mismatch_title)
                 .setMessage(R.string.main_api_mismatch_message)
                 .setNegativeButton(R.string.button_close, null)
                 .setPositiveButton(R.string.main_api_mismatch_releases_page) { _, _ ->
                     try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(DEFAULT_UPGRADE_URL)))
+                        startActivity(Intent(Intent.ACTION_VIEW, DEFAULT_UPGRADE_URL.toUri()))
                     }
                     catch (ex: Exception) {
                     }

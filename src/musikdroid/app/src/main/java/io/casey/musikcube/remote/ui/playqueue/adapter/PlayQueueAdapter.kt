@@ -56,7 +56,7 @@ class PlayQueueAdapter(val tracks: DefaultSlidingWindow,
 
         internal fun bind(track: ITrack?, position: Int) {
             title.ellipsize = ellipsizeMode
-            trackNum.text = (position + 1).toString()
+            trackNum.text = itemView.context.getString(R.string.queue_position, position + 1)
             itemView.tag = position
             action.tag = track
 
@@ -64,8 +64,8 @@ class PlayQueueAdapter(val tracks: DefaultSlidingWindow,
             var subtitleColor = R.color.theme_disabled_foreground
 
             if (track == null) {
-                title.text = "-"
-                subtitle.text = "-"
+                title.setText(R.string.metadata_placeholder)
+                subtitle.setText(R.string.metadata_placeholder)
             }
             else {
                 val playing = playback.service.playingTrack

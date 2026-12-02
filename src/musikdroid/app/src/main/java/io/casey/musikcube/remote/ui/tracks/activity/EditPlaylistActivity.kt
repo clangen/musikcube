@@ -122,14 +122,11 @@ class EditPlaylistActivity: BaseActivity() {
         override fun onMove(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean {
             val from = viewHolder.bindingAdapterPosition
             val to = target.bindingAdapterPosition
-            viewModel.move(from, to)
-            adapter.notifyItemMoved(from, to)
-            return true
+            return adapter.move(from, to)
         }
 
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-            viewModel.remove(viewHolder.bindingAdapterPosition)
-            adapter.notifyItemRemoved(viewHolder.bindingAdapterPosition)
+            adapter.remove(viewHolder.bindingAdapterPosition)
         }
     }
 

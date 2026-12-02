@@ -1,5 +1,7 @@
 package io.casey.musikcube.remote.ui.tracks.adapter
 
+import android.annotation.SuppressLint
+import androidx.core.view.ViewCompat
 import android.content.SharedPreferences
 import android.text.TextUtils
 import android.view.LayoutInflater
@@ -33,7 +35,18 @@ class EditPlaylistAdapter(
         val holder = ViewHolder(view, ellipsizeMode)
         val drag = view.findViewById<View>(R.id.dragHandle)
         val swipe = view.findViewById<View>(R.id.swipeHandle)
-        view.setOnClickListener(emptyClickListener)
+        fun addAction(label: Int, action: (Int) -> Boolean) {
+            ViewCompat.addAccessibilityAction(view, view.context.getString(label)) { _, _ ->
+                val index = holder.bindingAdapterPosition
+                index != RecyclerView.NO_POSITION && action(index)
+            }
+        }
+        addAction(R.string.move_track_up) { move(it, it - 1) }
+        addAction(R.string.move_track_down) { move(it, it + 1) }
+        addAction(R.string.menu_remove_from_playlist) {
+            remove(it)
+            true
+        }
         drag.setOnTouchListener(dragTouchHandler)
         swipe.setOnTouchListener(dragTouchHandler)
         drag.tag = holder
@@ -45,9 +58,25 @@ class EditPlaylistAdapter(
         holder.bind(viewModel[position])
     }
 
-    private val emptyClickListener = { _: View -> }
+    fun move(from: Int, to: Int): Boolean {
+        if (from !in 0 until itemCount || to !in 0 until itemCount) {
+            return false
+        }
+        viewModel.move(from, to)
+        notifyItemMoved(from, to)
+        return true
+    }
+
+    fun remove(index: Int) {
+        if (index in 0 until itemCount) {
+            viewModel.remove(index)
+            notifyItemRemoved(index)
+        }
+    }
 
     private val dragTouchHandler = object: View.OnTouchListener {
+        /* these handles start gestures; the row exposes equivalent accessibility actions. */
+        @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(view: View, event: MotionEvent?): Boolean {
             if (event?.actionMasked == MotionEvent.ACTION_DOWN) {
                 if (view.id == R.id.dragHandle) {

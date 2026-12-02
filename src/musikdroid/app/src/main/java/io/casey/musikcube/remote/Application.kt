@@ -1,5 +1,6 @@
 package io.casey.musikcube.remote
 
+import androidx.core.content.edit
 import android.content.Context
 import io.casey.musikcube.remote.injection.AppComponent
 import io.casey.musikcube.remote.injection.AppModule
@@ -25,7 +26,7 @@ class Application : android.app.Application() {
         Application.deviceId = prefs.getString(Prefs.Key.DEVICE_ID) ?: ""
         if (Application.deviceId.isBlank()) {
             Application.deviceId = UUID.randomUUID().toString()
-            prefs.edit().putString(Prefs.Key.DEVICE_ID, Application.deviceId).apply()
+            prefs.edit { putString(Prefs.Key.DEVICE_ID, Application.deviceId) }
         }
 
         appComponent = DaggerAppComponent.builder()

@@ -9,6 +9,7 @@
     android:minHeight="52dp">
 
     <ImageView
+            android:contentDescription="@null"
         android:id="@+id/dragHandle"
         android:src="@drawable/ic_reorder"
         android:scaleType="center"
@@ -40,7 +41,7 @@
             tools:text="title"/>
 
         <TextView
-            android:textSize="12dp"
+            android:textSize="12sp"
             android:id="@+id/subtitle"
             android:layout_marginLeft="8dp"
             android:layout_marginRight="8dp"
@@ -67,6 +68,7 @@
         android:layout_alignParentEnd="true">
 
         <ImageView
+            android:contentDescription="@null"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
@@ -75,6 +77,7 @@
             android:src="@drawable/ic_leftarrow" />
 
         <ImageView
+            android:contentDescription="@null"
             android:background="@drawable/ic_trashcan"
             android:layout_width="24dp"
             android:layout_height="24dp"

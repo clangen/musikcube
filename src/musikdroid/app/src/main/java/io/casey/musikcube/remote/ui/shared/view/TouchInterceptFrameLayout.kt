@@ -11,7 +11,7 @@ class InterceptTouchFrameLayout : FrameLayout {
 
     interface OnInterceptTouchEventListener {
         fun onInterceptTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent, disallowIntercept: Boolean): Boolean
-        fun onTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent): Boolean
+        fun onTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent)
     }
 
     constructor(context: Context) : super(context)
@@ -29,22 +29,22 @@ class InterceptTouchFrameLayout : FrameLayout {
         this.interceptor = interceptor ?: DEFAULT_INTERCEPTOR
     }
 
+    /* the interceptor observes seek gestures. FrameLayout handles click dispatch. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        interceptor.onTouchEvent(this, event)
+        return super.onTouchEvent(event)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         val eatTouchEvent = interceptor.onInterceptTouchEvent(this, ev, disallowIntercept)
         return eatTouchEvent && !disallowIntercept || super.onInterceptTouchEvent(ev)
     }
 
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        val handled = interceptor.onTouchEvent(this, ev)
-        return handled || super.onTouchEvent(ev)
-    }
-
-    fun defaultOnTouchEvent(ev: MotionEvent): Boolean = super.onTouchEvent(ev)
-
     companion object {
         private val DEFAULT_INTERCEPTOR = object: OnInterceptTouchEventListener {
             override fun onInterceptTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent, disallowIntercept: Boolean): Boolean = false
-            override fun onTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent): Boolean = false
+            override fun onTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent) {}
         }
     }
 }

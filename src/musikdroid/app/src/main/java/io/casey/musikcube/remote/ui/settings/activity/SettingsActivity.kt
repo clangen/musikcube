@@ -1,9 +1,10 @@
 package io.casey.musikcube.remote.ui.settings.activity
 
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
@@ -219,8 +220,8 @@ class SettingsActivity : BaseActivity() {
                 if (connection != null) {
                     addressText.setText(connection.hostname)
                     passwordText.setText(connection.password)
-                    portText.setText(connection.wssPort.toString())
-                    httpPortText.setText(connection.httpPort.toString())
+                    portText.setText(String.format(java.util.Locale.ROOT, "%d", connection.wssPort))
+                    httpPortText.setText(String.format(java.util.Locale.ROOT, "%d", connection.httpPort))
                     sslCheckbox.setCheckWithoutEvent(connection.ssl, sslCheckChanged)
                     certCheckbox.setCheckWithoutEvent(connection.noValidate, certValidationChanged)
                 }
@@ -270,21 +271,21 @@ class SettingsActivity : BaseActivity() {
         val password = passwordText.text.toString()
 
         try {
-            prefs.edit()
-                .putString(Keys.ADDRESS, addr)
-                .putInt(Keys.MAIN_PORT, if (port.isNotEmpty()) port.toInt() else 0)
-                .putInt(Keys.AUDIO_PORT, if (httpPort.isNotEmpty()) httpPort.toInt() else 0)
-                .putString(Keys.PASSWORD, password)
-                .putBoolean(Keys.LASTFM_ENABLED, albumArtCheckbox.isChecked)
-                .putBoolean(Keys.SOFTWARE_VOLUME, softwareVolume.isChecked)
-                .putBoolean(Keys.SSL_ENABLED, sslCheckbox.isChecked)
-                .putBoolean(Keys.CERT_VALIDATION_DISABLED, certCheckbox.isChecked)
-                .putBoolean(Keys.TRANSFER_TO_SERVER_ON_HEADSET_DISCONNECT, transferCheckbox.isChecked)
-                .putInt(Keys.TRANSCODER_BITRATE_INDEX, bitrateSpinner.selectedItemPosition)
-                .putInt(Keys.TRANSCODER_FORMAT_INDEX, formatSpinner.selectedItemPosition)
-                .putInt(Keys.DISK_CACHE_SIZE_INDEX, cacheSpinner.selectedItemPosition)
-                .putInt(Keys.TITLE_ELLIPSIS_MODE_INDEX, titleEllipsisSpinner.selectedItemPosition)
-                .apply()
+            prefs.edit {
+                putString(Keys.ADDRESS, addr)
+                putInt(Keys.MAIN_PORT, if (port.isNotEmpty()) port.toInt() else 0)
+                putInt(Keys.AUDIO_PORT, if (httpPort.isNotEmpty()) httpPort.toInt() else 0)
+                putString(Keys.PASSWORD, password)
+                putBoolean(Keys.LASTFM_ENABLED, albumArtCheckbox.isChecked)
+                putBoolean(Keys.SOFTWARE_VOLUME, softwareVolume.isChecked)
+                putBoolean(Keys.SSL_ENABLED, sslCheckbox.isChecked)
+                putBoolean(Keys.CERT_VALIDATION_DISABLED, certCheckbox.isChecked)
+                putBoolean(Keys.TRANSFER_TO_SERVER_ON_HEADSET_DISCONNECT, transferCheckbox.isChecked)
+                putInt(Keys.TRANSCODER_BITRATE_INDEX, bitrateSpinner.selectedItemPosition)
+                putInt(Keys.TRANSCODER_FORMAT_INDEX, formatSpinner.selectedItemPosition)
+                putInt(Keys.DISK_CACHE_SIZE_INDEX, cacheSpinner.selectedItemPosition)
+                putInt(Keys.TITLE_ELLIPSIS_MODE_INDEX, titleEllipsisSpinner.selectedItemPosition)
+            }
 
             if (!softwareVolume.isChecked) {
                 PlayerWrapper.setVolume(1.0f)
@@ -329,7 +330,7 @@ class SettingsActivity : BaseActivity() {
                 }
                 .setNeutralButton(R.string.button_learn_more) { _, _ ->
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(LEARN_MORE_URL))
+                        val intent = Intent(Intent.ACTION_VIEW, LEARN_MORE_URL.toUri())
                         startActivity(intent)
                     }
                     catch (ex: Exception) {

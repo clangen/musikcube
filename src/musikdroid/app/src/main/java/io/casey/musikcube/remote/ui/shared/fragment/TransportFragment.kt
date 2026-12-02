@@ -105,7 +105,7 @@ class TransportFragment: BaseFragment() {
                 }
             }
 
-            override fun onTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent): Boolean {
+            override fun onTouchEvent(view: InterceptTouchFrameLayout, event: MotionEvent) {
                 seekTracker.update(event)
                 if (seekTracker.processed) {
                     when (event.action) {
@@ -124,8 +124,6 @@ class TransportFragment: BaseFragment() {
                         }
                     }
                 }
-                view.defaultOnTouchEvent(event)
-                return true
             }
         })
 

@@ -80,14 +80,15 @@
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:layout_gravity="center"
-            android:paddingLeft="4dp"
-            android:paddingRight="4dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:orientation="horizontal">
 
             <ProgressBar
                 android:id="@+id/buffering"
                 style="?android:attr/progressBarStyleSmall"
-                android:paddingRight="6dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="6dp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"/>
