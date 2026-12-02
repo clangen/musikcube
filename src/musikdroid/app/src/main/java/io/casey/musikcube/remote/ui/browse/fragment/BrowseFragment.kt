@@ -75,7 +75,7 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
 
             pager.isSaveEnabled = false
             pager.adapter = adapter
-            pager.currentItem = adapter.indexOf(extras.getString(Browse.Extras.INITIAL_CATEGORY_TYPE))
+            pager.setCurrentItem(adapter.indexOf(extras.getString(Browse.Extras.INITIAL_CATEGORY_TYPE)), false)
 
             tabMediator = TabLayoutMediator(tabs, pager) { tab, index ->
                 tab.text = adapter.getPageTitle(index)

@@ -6,9 +6,29 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import io.casey.musikcube.remote.ui.browse.activity.BrowseActivity
 import org.junit.Assert.assertEquals
+import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
 import org.junit.Test
 
 class BrowsePagerTest {
+    @Test
+    fun homeShortcutsOpenTheirPageWithoutASwipe() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val categories = listOf(Metadata.Category.ALBUM, Metadata.Category.TRACKS, Metadata.Category.PLAYLISTS)
+        categories.forEachIndexed { index, category ->
+            val intent = BrowseActivity.getStartIntent(instrumentation.targetContext, category)
+            ActivityScenario.launch<BrowseActivity>(intent).use { scenario ->
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { activity ->
+                    assertEquals(category, index + 1, activity.findViewById<ViewPager2>(R.id.view_pager).currentItem)
+                    val browse = activity.supportFragmentManager.findFragmentById(R.id.content_container)!!
+                    val visible = browse.childFragmentManager.fragments.single { it.isResumed }
+                    assertEquals(category, index + 1, visible.arguments?.getInt("browse.pageIndex"))
+                    assertEquals(category, index + 1, activity.findViewById<TabLayout>(R.id.tab_layout).selectedTabPosition)
+                }
+            }
+        }
+    }
+
     @Test
     fun browseTabsFollowTheSelectedPage() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

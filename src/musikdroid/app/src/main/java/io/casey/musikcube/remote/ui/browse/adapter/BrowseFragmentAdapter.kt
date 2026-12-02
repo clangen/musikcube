@@ -22,7 +22,7 @@ class BrowseFragmentAdapter(private val context: Context,
                             private val containerId: Int = -1)
     : FragmentStateAdapter(parent)
 {
-    private val pages get() = parent.childFragmentManager.fragments.filter { positionOf(it) != null }
+    private val pages get() = parent.childFragmentManager.fragments.filter { it.view != null && positionOf(it) != null }
 
     var filter = ""
         set(value) {
