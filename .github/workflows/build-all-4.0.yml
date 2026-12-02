@@ -19,3 +19,6 @@ jobs:
 
   freebsd:
     uses: ./.github/workflows/freebsd-4.0.yml
+
+  android:
+    uses: ./.github/workflows/android-4.0.yml

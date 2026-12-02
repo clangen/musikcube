@@ -2,11 +2,69 @@ name: Android 4.0 build
 
 on:
   workflow_dispatch:
+  workflow_call:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  placeholder:
+  android:
+    if: github.ref == 'refs/heads/clangen/4.0.0'
     runs-on: ubuntu-latest
+    environment: android-release
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src/musikdroid
+
     steps:
-      - run: echo 'Placeholder for CI builds.'
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check release configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          : "${KEYSTORE:?missing ANDROID_KEYSTORE_BASE64}" "${STORE_PASSWORD:?missing ANDROID_KEYSTORE_PASSWORD}"
+          umask 077
+          printf '%s' "${GOOGLE_SERVICES_JSON:?missing GOOGLE_SERVICES_JSON}" > app/google-services.json
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
+
+      - name: Test, lint and build release
+        run: ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+
+      - name: Sign APK and verify release identity
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          store=$(mktemp "$RUNNER_TEMP/musikdroid.XXXXXX")
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$store"
+          export KEY_PASSWORD="${KEY_PASSWORD:-$STORE_PASSWORD}"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          release_dir=app/build/outputs/apk/release
+          version=$(jq -er '.elements[] | select(.type == "SINGLE") | .versionName' "$release_dir/output-metadata.json")
+          revision=$(git rev-parse --short=9 HEAD)
+          apk="$release_dir/musikdroid-$version-$revision.apk"
+          "$signer" sign --ks "$store" --ks-key-alias autom8 --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD --out "$apk" "$release_dir/app-release-unsigned.apk"
+          # verify updates use the same signer as the published musikdroid 3.0.3 APK.
+          "$signer" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/musikdroid-certificate.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: b640660439788e55cf9c535214a2af26696ec0e9b7ba1947d0bdbc3672a456c7' "$RUNNER_TEMP/musikdroid-certificate.txt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: src/musikdroid/app/build/outputs/apk/release/musikdroid-*-*.apk
+          archive: false
+          if-no-files-found: error
