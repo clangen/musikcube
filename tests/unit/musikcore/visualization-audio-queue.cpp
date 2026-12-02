@@ -176,7 +176,11 @@ int main() {
         sizes.push_back(pcm.frame_count);
         changed.notify_one();
     };
+    size_t clockReads = 0;
     VisualizationAudioQueue visualization([&] {
+        std::lock_guard lock(mutex);
+        ++clockReads;
+        changed.notify_one();
         return clockAvailable.load() ? std::optional<uint64_t>(played.load()) : std::nullopt;
     });
     auto waitFor = [&](size_t count) {
@@ -185,11 +189,16 @@ int main() {
             return received.size() == count;
         }));
     };
-    auto staysAt = [&](size_t count) {
+    auto checkCount = [&](size_t count) {
+        std::lock_guard lock(mutex);
+        CHECK(received.size() == count);
+    };
+    /* the next clock read starts after the worker has processed the previous one. */
+    auto checkWorkerHeldAudio = [&](size_t count) {
         std::unique_lock lock(mutex);
-        CHECK(!changed.wait_for(lock, 40ms, [&] {
-            return received.size() != count;
-        }));
+        const auto reads = clockReads;
+        CHECK(changed.wait_for(lock, 2s, [&] { return clockReads >= reads + 2; }));
+        CHECK(received.size() == count);
     };
     std::vector<float> samples(2048, 0.25f);
     auto pcm = mc_pcm_view MC_PCM_VIEW_DEFAULT;
@@ -202,21 +211,21 @@ int main() {
     visualization.Enqueue(pcm, 0);
     CHECK(failNextAllocation);
     failNextAllocation = false;
-    staysAt(0);
+    checkCount(0);
     consumerEnabled.store(true);
     visualization.Enqueue(pcm, 0);
     /* the output can immediately recycle its own buffer. delayed delivery
     must use our copy and must not advance merely because storage returned. */
     std::fill(samples.begin(), samples.end(), 0.9f);
-    staysAt(0);
+    checkWorkerHeldAudio(0);
     played.store(511);
-    staysAt(0);
+    checkWorkerHeldAudio(0);
     played.store(512);
     waitFor(1);
     CHECK(received[0] == 0.25f && sizes[0] == 512);
     visualization.SetPaused(true);
     played.store(1024);
-    staysAt(1);
+    checkCount(1);
     visualization.SetPaused(false);
     waitFor(2);
     CHECK(received[1] == 0.25f);
@@ -224,12 +233,12 @@ int main() {
     visualization.Enqueue(pcm, 1024);
     visualization.Reset();
     played.store(2048);
-    staysAt(2);
+    checkCount(2);
     std::fill_n(samples.begin(), 1024, 0.6f);
     visualization.Enqueue(pcm, 2048);
     played.store(3072);
     waitFor(3);
-    staysAt(3);
+    checkCount(3);
     CHECK(received.back() == 0.9f);
     /* advancing by several windows produces only the current picture. */
     CHECK(sizes.back() == 512);
@@ -238,11 +247,11 @@ int main() {
     clockAvailable.store(false);
     visualization.Enqueue(pcm, 3072);
     played.store(4096);
-    staysAt(3);
+    checkWorkerHeldAudio(3);
     clockAvailable.store(true);
     waitFor(4);
     /* more than the bounded capture capacity is safely skipped. */
     pcm.frame_count = 1024 * 1024;
     visualization.Enqueue(pcm, 0);
-    staysAt(4);
+    checkCount(4);
 }

@@ -14,12 +14,11 @@ int main(int argc, char** argv) {
     bool received = false;
     bool failed = false;
     const bool cancel = std::string(argv[2]) == "cancel";
-    asio::steady_timer timer(io);
     client.SetOpenHandler([&](auto connection) {
         opened = true;
         if (cancel) {
-            timer.expires_after(std::chrono::milliseconds(100));
-            timer.async_wait([&](const auto&) {
+            /* stop after the open handler returns to the event loop. */
+            asio::post(io, [&] {
                 io.stop();
             });
             return;

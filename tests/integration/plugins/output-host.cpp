@@ -275,7 +275,7 @@ int main(int argc, char** argv) {
         });
         require(started.wait_for(std::chrono::seconds(2)) == std::future_status::ready,
             "position reader started while preparation remained blocked");
-        const bool ready = reading.wait_for(std::chrono::milliseconds(200)) == std::future_status::ready;
+        const bool ready = reading.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
         {
             std::lock_guard lock(prepareMutex);
             releasePrepare = true;
@@ -290,25 +290,46 @@ int main(int argc, char** argv) {
         require(!position, "busy output position is unavailable rather than guessed");
         require(writer.GetPosition().has_value(), "position reads recover after preparation");
     }
+    struct Clock {
+        std::atomic<uint64_t> played { UINT64_MAX };
+        size_t reads = 0;
+        bool fallback = false;
+    } clock;
+
+    auto checkHeldFrames = [&](size_t frames, const char* message) {
+        std::unique_lock lock(visualizationMutex);
+        const auto reads = clock.reads;
+        /* on the second read the visualization worker has processed the first. */
+        require(visualizationChanged.wait_for(lock, std::chrono::seconds(5), [&] {
+            return clock.reads >= reads + 2;
+        }), "visualization worker read the output clock");
+        require(visualizedFrames == frames, message);
+    };
+    mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
+    settings.context = &clock;
+    settings.read_boolean = [](void*, mc_string_view, bool fallback, bool* value) -> mc_result {
+        *value = fallback;
+        return MC_OK;
+    };
+    settings.read_number = [](void* data, mc_string_view, double, double* value) -> mc_result {
+        auto& clock = *static_cast<Clock*>(data);
+        std::lock_guard lock(visualizationMutex);
+        ++clock.reads;
+        visualizationChanged.notify_one();
+        if (clock.fallback) {
+            return MC_ERROR_UNSUPPORTED;
+        }
+        const auto played = clock.played.load();
+        if (played == UINT64_MAX) {
+            return MC_ERROR_BUSY;
+        }
+        *value = played;
+        return MC_OK;
+    };
     calls.clear();
     {
         /* immediate storage completion must not display audio before the
         device clock advances. exercise the actual output admission path. */
-        std::atomic<uint64_t> played { UINT64_MAX };
-        mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
-        settings.context = &played;
-        settings.read_boolean = [](void*, mc_string_view, bool fallback, bool* value) -> mc_result {
-            *value = fallback;
-            return MC_OK;
-        };
-        settings.read_number = [](void* data, mc_string_view, double, double* value) -> mc_result {
-            const auto played = static_cast<std::atomic<uint64_t>*>(data)->load();
-            if (played == UINT64_MAX) {
-                return MC_ERROR_BUSY;
-            }
-            *value = played;
-            return MC_OK;
-        };
         Output output(factory, "output.test", "Recording", "", settings);
         Sink returned;
         Output::Writer writer(output, returned);
@@ -317,20 +338,10 @@ int main(int argc, char** argv) {
         require(writer.TryQueueAudioBuffer(buffer) == MC_OK, "clock-controlled output accepts PCM");
         writer.ProcessCompletions();
         require(returned.completed == 1, "output returns storage immediately");
-        {
-            std::unique_lock lock(visualizationMutex);
-            require(!visualizationChanged.wait_for(lock, std::chrono::milliseconds(40), [&] {
-                return visualizedFrames != 0;
-            }), "busy clock must not fall back to early storage completion");
-        }
-        played.store(0);
-        {
-            std::unique_lock lock(visualizationMutex);
-            require(!visualizationChanged.wait_for(lock, std::chrono::milliseconds(40), [&] {
-                return visualizedFrames != 0;
-            }), "valid zero cursor still holds inaudible PCM");
-        }
-        played.store(16);
+        checkHeldFrames(0, "busy clock must not fall back to early storage completion");
+        clock.played.store(0);
+        checkHeldFrames(0, "valid zero cursor still holds inaudible PCM");
+        clock.played.store(16);
         {
             std::unique_lock lock(visualizationMutex);
             require(visualizationChanged.wait_for(lock, std::chrono::seconds(2), [&] {
@@ -340,14 +351,15 @@ int main(int argc, char** argv) {
         captureAudio.store(false);
         require(writer.TryQueueAudioBuffer(buffer) == MC_OK, "inactive visualizer does not block audio");
         writer.ProcessCompletions();
-        played.store(32);
+        clock.played.store(32);
         output.Stop();
         require(visualizedFrames == 16, "inactive visualization captures no further PCM");
     }
     {
         /* delayed recycling from before a seek must not advance the new
         generation when this backend has no timing measurements. */
-        Output output(factory, "output.test", "Recording", "");
+        clock.fallback = true;
+        Output output(factory, "output.test", "Recording", "", settings);
         Sink returned;
         Output::Writer writer(output, returned);
         output.Resume();
@@ -357,12 +369,7 @@ int main(int argc, char** argv) {
         require(writer.ResetForSeek() == MC_OK, "seek resets fallback generation");
         writer.ProcessCompletions();
         require(writer.TryQueueAudioBuffer(buffer) == MC_OK, "queue fresh fallback generation");
-        {
-            std::unique_lock lock(visualizationMutex);
-            require(!visualizationChanged.wait_for(lock, std::chrono::milliseconds(40), [&] {
-                return visualizedFrames != before;
-            }), "old completion cannot dispatch new-generation PCM early");
-        }
+        checkHeldFrames(before, "old completion cannot dispatch new-generation PCM early");
         writer.ProcessCompletions();
         {
             std::unique_lock lock(visualizationMutex);
