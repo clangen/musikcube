@@ -216,7 +216,7 @@ namespace musik { namespace core { namespace library { namespace query {
         and other supplementary information. */
 
         static const std::string ALBUM_LIST_FILTER =
-            " AND (LOWER(album) LIKE ? OR LOWER(album_artist) LIKE ?) ";
+            " AND (albums.name LIKE ? ESCAPE '\\' OR artists.name LIKE ? ESCAPE '\\') ";
 
         static const std::string ALBUM_LIST_QUERY =
             "SELECT DISTINCT "
