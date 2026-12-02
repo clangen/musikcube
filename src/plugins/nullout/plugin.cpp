@@ -1,4 +1,4 @@
-#include <plugins/common/PluginVersion.h>
+#include "../common/PluginVersion.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.hpp>
 
