@@ -105,7 +105,7 @@ jobs:
         run: cmake --build --preset windows-tests-ninja --parallel 3
 
       - name: Run musikcube tests with CTest
-        run: ctest --preset windows-tests-ninja --no-tests=error
+        run: ctest --verbose --preset windows-tests-ninja --no-tests=error
 
       - name: Enable WTL tests
         working-directory: build/bindings
@@ -117,7 +117,7 @@ jobs:
 
       - name: Run WTL tests
         working-directory: build/bindings
-        run: ctest --test-dir cpp/wtl/build -C Release --output-on-failure
+        run: ctest --verbose --test-dir cpp/wtl/build -C Release --output-on-failure
 
       - name: Package the applications
         run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/bindings/bin build/windows-archives
