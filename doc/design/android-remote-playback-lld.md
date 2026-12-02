@@ -1,6 +1,6 @@
 # Android remote playback protocol upgrade
 
-Status: planned. The native server and Android client can be upgraded independently.
+Status: implemented. The Android instrumentation suite exercises authentication, absolute commands, overview replies and broadcasts over a loopback WebSocket.
 
 ## Compatibility decision
 
@@ -8,10 +8,10 @@ Gate Android remote control on the server's authenticated WebSocket API version.
 
 ## Implementation and acceptance
 
-- [ ] Capture the server API version from the authentication response in the Android WebSocket service. Clear it when that connection ends. Treat a missing or invalid version as unknown. Re-evaluate on every reconnect.
-- [ ] In the playback destination selection and persisted-mode restore paths, enable remote control only for a compatible authenticated server. Surface the reason if unavailable. Keep remote browsing and streaming available when supported independently.
-- [ ] Verify the Android overview reader consumes `playback_state`, distinguishes it from `stream_state`, and updates the player on both the initial reply and subsequent broadcasts. A successful command reply alone should not change the displayed state.
-- [ ] Test Android against v21 and v20, a missing version, and a reconnect from a compatible server to an incompatible one. Verify the supported pairing controls the server and the unsupported pairing sends no playback commands.
-- [ ] Document the old-client/new-server limitation. An already released Android client cannot acquire the new version gate without updating.
+- [x] Capture the server API version from the authentication response in the Android WebSocket service. Clear it when that connection ends. Treat a missing or invalid version as unknown. Re-evaluate on every reconnect.
+- [x] In the playback destination selection and persisted-mode restore paths, enable remote control only for a compatible authenticated server. Surface the reason if unavailable. Keep remote browsing and streaming available when supported independently.
+- [x] Verify the Android overview reader consumes `playback_state`, distinguishes it from `stream_state`, and updates the player on both the initial reply and subsequent broadcasts. A successful command reply alone should not change the displayed state.
+- [x] Test Android against v21 and v20, a missing version, and a reconnect from a compatible server to an incompatible one. Verify the supported pairing controls the server and the unsupported pairing sends no playback commands.
+- [x] Document the old-client/new-server limitation. An already released Android client cannot acquire the new version gate without updating.
 
 [Android WebSocket service](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/service/websocket/WebSocketService.kt) · [Android remote player](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/service/playback/impl/remote/RemotePlaybackService.kt) · [Native playback protocol](musikcore-remote-playback-lld.md)

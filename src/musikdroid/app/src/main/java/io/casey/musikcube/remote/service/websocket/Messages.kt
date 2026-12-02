@@ -7,6 +7,8 @@ class Messages {
         GetCurrentTime("get_current_time"),
         GetPlaybackOverview("get_playback_overview"),
         PauseOrResume("pause_or_resume"),
+        Pause("pause"),
+        Resume("resume"),
         Stop("stop"),
         Previous("previous"),
         Next("next"),
@@ -88,6 +90,7 @@ class Messages {
             const val SELECTED = "selected"
             const val ID = "id"
             const val COUNT = "count"
+            const val QUEUE_REVISION = "queue_revision"
             const val COUNT_ONLY = "count_only"
             const val IDS_ONLY = "ids_only"
             const val OFFSET = "offset"

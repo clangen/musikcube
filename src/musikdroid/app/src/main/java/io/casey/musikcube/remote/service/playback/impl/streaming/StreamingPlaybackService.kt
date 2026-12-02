@@ -2,6 +2,7 @@ package io.casey.musikcube.remote.service.playback.impl.streaming
 
 import androidx.core.content.edit
 import android.annotation.SuppressLint
+import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.ContentObserver
@@ -182,7 +183,10 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     override fun playFrom(service: IPlaybackService) {
         /* we only support switching from a play queue context! */
         if (service.queryContext?.type == Messages.Request.QueryPlayQueueTracks) {
-            val index = service.queuePosition
+            val index = if (service is RemotePlaybackService) service.currentQueueIndex else service.queuePosition
+            if (index < 0) {
+                return
+            }
             val offsetMs = (service.currentTime * 1000).toInt()
             val context = QueryContext(Messages.Request.PlaySnapshotTracks)
             val type = PlayQueueType.Snapshot

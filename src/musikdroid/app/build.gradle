@@ -22,8 +22,8 @@ android {
         applicationId "io.casey.musikcube.remote"
         minSdk 27
         targetSdk 34
-        versionCode 302
-        versionName "3.0.3"
+        versionCode 400
+        versionName "4.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -63,6 +63,7 @@ dependencies {
     implementation files('libs/android-taskrunner-0.5.aar')
     implementation files('libs/videocache-2.8.0-clangen-5.aar')
 
+    androidTestImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
 

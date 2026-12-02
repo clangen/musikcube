@@ -1,6 +1,8 @@
 package io.casey.musikcube.remote.ui.playqueue.fragment
 
 import android.os.Bundle
+import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
+import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -88,11 +90,20 @@ class PlayQueueFragment: BaseFragment(), ITitleProvider {
     }
 
     private val adapterListener = object: PlayQueueAdapter.EventListener {
-        override fun onItemClicked(position: Int) =
-            playback.service.playAt(position)
+        override fun onItemClicked(position: Int, track: ITrack) {
+            val service = playback.service
+            if (service is RemotePlaybackService) {
+                service.playQueueEntry(position, (track as? RemoteTrack)?.queueRevision)
+            } else {
+                service.playAt(position)
+            }
+        }
 
         override fun onActionClicked(view: View, value: ITrack) {
-            mixin(ItemContextMenuMixin::class.java)?.showForTrack(value, view)
+            val service = playback.service
+            if (service !is RemotePlaybackService || service.queueUsesServerLibrary) {
+                mixin(ItemContextMenuMixin::class.java)?.showForTrack(value, view)
+            }
         }
     }
 

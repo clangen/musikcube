@@ -1,5 +1,6 @@
 package io.casey.musikcube.remote.ui.home.view
 
+import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
@@ -327,7 +328,11 @@ class MainMetadataView : FrameLayout {
 
     private fun navigateToCurrentArtist() {
         val context = context
-        val playing = playbackService.playingTrack
+        val service = playbackService
+        if (service is RemotePlaybackService && !service.queueUsesServerLibrary) {
+            return
+        }
+        val playing = service.playingTrack
 
         val artistId = playing.artistId
         if (artistId != -1L) {
@@ -339,7 +344,11 @@ class MainMetadataView : FrameLayout {
 
     private fun navigateToCurrentAlbum() {
         val context = context
-        val playing = playbackService.playingTrack
+        val service = playbackService
+        if (service is RemotePlaybackService && !service.queueUsesServerLibrary) {
+            return
+        }
+        val playing = service.playingTrack
 
         val albumId = playing.albumId
         if (albumId != -1L) {

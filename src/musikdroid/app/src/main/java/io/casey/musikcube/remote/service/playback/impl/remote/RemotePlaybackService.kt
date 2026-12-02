@@ -35,77 +35,23 @@ class RemotePlaybackService : IPlaybackService {
         }
     }
 
-    /**
-     * an annoying little class that maintains and updates state that estimates
-     * the currently playing time. remember, here we're a remote control, so we
-     * don't know the exact position of the play head! we update every 5 seconds
-     * and estimate.
-     */
-    private class EstimatedPosition {
-        var lastTime = 0.0
-        var pauseTime = 0.0
-        var trackId: Long = -1
-        var queryTime: Long = 0
-
-        fun get(track: JSONObject?): Double {
-            if (track != null && track.optLong(Metadata.Track.ID, -1L) == trackId && trackId != -1L) {
-                return if (pauseTime != 0.0) pauseTime else estimatedTime()
-            }
-            return 0.0
-        }
-
-        fun update(message: SocketMessage) {
-            queryTime = System.nanoTime()
-            lastTime = message.getDoubleOption(Messages.Key.PLAYING_CURRENT_TIME, 0.0)
-            trackId = message.getLongOption(Messages.Key.ID, -1)
-        }
-
-        fun pause() {
-            pauseTime = estimatedTime()
-        }
-
-        fun resume() {
-            lastTime = pauseTime
-            queryTime = System.nanoTime()
-            pauseTime = 0.0
-        }
-
-        fun update(time: Double, id: Long) {
-            queryTime = System.nanoTime()
-            lastTime = time
-            trackId = id
-
-            if (pauseTime != 0.0) {
-                pauseTime = time /* ehh... */
-            }
-        }
-
-        fun reset() {
-            pauseTime = 0.0
-            lastTime = pauseTime
-            queryTime = System.nanoTime()
-            trackId = -1
-        }
-
-        fun estimatedTime(): Double {
-            val diff = System.nanoTime() - queryTime
-            val seconds = diff.toDouble() / NANOSECONDS_PER_SECOND
-            return lastTime + seconds
-        }
-    }
-
     @Inject lateinit var wss: WebSocketService
     @Inject lateinit var metadataProxy: IMetadataProxy
 
     private val handler = Handler(Looper.getMainLooper())
     private val listeners = HashSet<() -> Unit>()
-    private val estimatedTime = EstimatedPosition()
+    private var reportedSeconds = 0.0
+    private var reportedAt = 0L
 
     override var state = PlaybackState.Stopped
         private set
 
     override val currentTime: Double
-        get() = estimatedTime.get(track)
+        get() = if (state == PlaybackState.Playing) {
+            reportedSeconds + (System.nanoTime() - reportedAt) / NANOSECONDS_PER_SECOND
+        } else {
+            reportedSeconds
+        }
 
     override var repeatMode: RepeatMode = RepeatMode.None
         private set
@@ -120,6 +66,12 @@ class RemotePlaybackService : IPlaybackService {
         private set
 
     override var queueCount: Int = 0
+        private set
+
+    private var queueRevision: Long? = null
+    var currentQueueIndex = -1
+        private set
+    var queueUsesServerLibrary = false
         private set
 
     override var queuePosition: Int = 0
@@ -138,12 +90,18 @@ class RemotePlaybackService : IPlaybackService {
         reset()
     }
 
+    private fun send(message: SocketMessage) {
+        if (wss.supportsRemotePlayback) {
+            wss.send(message)
+        }
+    }
+
     override fun playAll() {
         playAll(0, "")
     }
 
     override fun playAll(index: Int, filter: String) {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.PlayAllTracks)
             .addOption(Messages.Key.INDEX, index)
             .addOption(Messages.Key.FILTER, filter)
@@ -151,7 +109,7 @@ class RemotePlaybackService : IPlaybackService {
     }
 
     override fun play(category: String, categoryId: Long, index: Int, filter: String) {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.PlayTracksByCategory)
             .addOption(Messages.Key.CATEGORY, category)
             .addOption(Messages.Key.ID, categoryId)
@@ -167,7 +125,7 @@ class RemotePlaybackService : IPlaybackService {
 
             when (qc.type) {
                 Messages.Request.PlaySnapshotTracks -> {
-                    wss.send(SocketMessage.Builder
+                    send(SocketMessage.Builder
                         .request(Messages.Request.PlaySnapshotTracks)
                         .addOption(Messages.Key.TIME, time)
                         .addOption(Messages.Key.INDEX, index)
@@ -175,8 +133,13 @@ class RemotePlaybackService : IPlaybackService {
                 }
                 Messages.Request.QueryTracks,
                 Messages.Request.QueryTracksByCategory -> {
-                    wss.send(SocketMessage.Builder
-                        .request(Messages.Request.PlayTracksByCategory)
+                    val request = if (qc.type == Messages.Request.QueryTracks) {
+                        Messages.Request.PlayAllTracks
+                    } else {
+                        Messages.Request.PlayTracksByCategory
+                    }
+                    send(SocketMessage.Builder
+                        .request(request)
                         .addOption(Messages.Key.CATEGORY, qc.category)
                         .addOption(Messages.Key.ID, qc.categoryId)
                         .addOption(Messages.Key.FILTER, qc.filter)
@@ -190,72 +153,74 @@ class RemotePlaybackService : IPlaybackService {
     }
 
     override fun prev() {
-        wss.send(SocketMessage.Builder.request(Messages.Request.Previous).build())
+        send(SocketMessage.Builder.request(Messages.Request.Previous).build())
     }
 
     override fun pauseOrResume() {
-        wss.send(SocketMessage.Builder.request(Messages.Request.PauseOrResume).build())
+        send(SocketMessage.Builder.request(Messages.Request.PauseOrResume).build())
     }
 
     override fun pause() {
-        if (state != PlaybackState.Paused) {
-            pauseOrResume()
-        }
+        send(SocketMessage.Builder.request(Messages.Request.Pause).build())
     }
 
     override fun resume() {
-        if (state != PlaybackState.Playing) {
-            pauseOrResume()
-        }
+        send(SocketMessage.Builder.request(Messages.Request.Resume).build())
     }
 
     override fun stop() {
-        /* nothing for now */
+        send(SocketMessage.Builder.request(Messages.Request.Stop).build())
     }
 
     override fun next() {
-        wss.send(SocketMessage.Builder.request(Messages.Request.Next).build())
+        send(SocketMessage.Builder.request(Messages.Request.Next).build())
     }
 
     override fun playAt(index: Int) {
-        wss.send(SocketMessage
+        playQueueEntry(index, queueRevision)
+    }
+
+    fun playQueueEntry(index: Int, revision: Long?) {
+        if (revision == null) {
+            return
+        }
+        send(SocketMessage
             .Builder.request(Messages.Request.PlayAtIndex)
+            .addOption(Messages.Key.QUEUE_REVISION, revision)
             .addOption(Messages.Key.INDEX, index)
             .build())
     }
 
     override fun volumeUp() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.SetVolume)
             .addOption(Messages.Key.RELATIVE, Messages.Value.UP)
             .build())
     }
 
     override fun volumeDown() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.SetVolume)
             .addOption(Messages.Key.RELATIVE, Messages.Value.DOWN)
             .build())
     }
 
     override fun seekForward() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.SeekRelative)
             .addOption(Messages.Key.DELTA, 5.0f).build())
     }
 
     override fun seekBackward() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.SeekRelative)
             .addOption(Messages.Key.DELTA, -5.0f).build())
     }
 
     override fun seekTo(seconds: Double) {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.SeekTo)
             .addOption(Messages.Key.POSITION, seconds).build())
-
-        estimatedTime.update(seconds, estimatedTime.trackId)
     }
 
     @Synchronized override fun connect(listener: () -> Unit) {
@@ -279,17 +244,17 @@ class RemotePlaybackService : IPlaybackService {
     }
 
     override fun toggleShuffle() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.ToggleShuffle).build())
     }
 
     override fun toggleMute() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.ToggleMute).build())
     }
 
     override fun toggleRepeatMode() {
-        wss.send(SocketMessage.Builder
+        send(SocketMessage.Builder
             .request(Messages.Request.ToggleRepeat)
             .build())
     }
@@ -306,10 +271,14 @@ class RemotePlaybackService : IPlaybackService {
         muted = false
         shuffled = muted
         volume = 0.0
-        queuePosition = 0
-        queueCount = queuePosition
+        queueRevision = null
+        currentQueueIndex = -1
+        queueUsesServerLibrary = false
+        queuePosition = -1
+        duration = 0.0
+        queueCount = 0
         track = JSONObject()
-        estimatedTime.reset()
+        reportedSeconds = 0.0
     }
 
     private fun isPlaybackOverviewMessage(socketMessage: SocketMessage?): Boolean {
@@ -335,27 +304,26 @@ class RemotePlaybackService : IPlaybackService {
 
         state = PlaybackState.from(message.getStringOption(Key.PLAYBACK_STATE))
 
-        when (state) {
-            PlaybackState.Paused -> estimatedTime.pause()
-            PlaybackState.Playing -> {
-                estimatedTime.resume()
-                scheduleTimeSyncMessage()
-            }
-            else -> { }
+        if (state == PlaybackState.Playing && message.getIntOption("stream_state") == STREAM_BUFFERING) {
+            state = PlaybackState.Buffering
         }
+
+        scheduleTimeSyncMessage()
 
         repeatMode = RepeatMode.from(message.getStringOption(Key.REPEAT_MODE))
         shuffled = message.getBooleanOption(Key.SHUFFLED)
         muted = message.getBooleanOption(Key.MUTED)
         volume = message.getDoubleOption(Key.VOLUME)
+        currentQueueIndex = message.getIntOption("current_queue_index", -1)
+        queueRevision = message.getLongOption(Messages.Key.QUEUE_REVISION, -1).takeIf { it >= 0 }
+        queueUsesServerLibrary = message.getBooleanOption("queue_uses_server_library")
         queueCount = message.getIntOption(Key.PLAY_QUEUE_COUNT)
-        queuePosition = message.getIntOption(Key.PLAY_QUEUE_POSITION)
+        queuePosition = message.getIntOption(Key.PLAY_QUEUE_POSITION, -1)
         duration = message.getDoubleOption(Key.PLAYING_DURATION)
         track = message.getJsonObjectOption(Key.PLAYING_TRACK, JSONObject()) ?: JSONObject()
 
-        estimatedTime.update(
-            message.getDoubleOption(Key.PLAYING_CURRENT_TIME, -1.0),
-            track.optLong(Metadata.Track.ID, -1))
+        reportedSeconds = message.getDoubleOption(Key.PLAYING_CURRENT_TIME).coerceAtLeast(0.0)
+        reportedAt = System.nanoTime()
 
         notifyStateUpdated()
 
@@ -379,7 +347,7 @@ class RemotePlaybackService : IPlaybackService {
     private val syncTimeRunnable = object: Runnable {
         override fun run() {
             if (wss.hasClient(client)) {
-                wss.send(SocketMessage.Builder
+                send(SocketMessage.Builder
                     .request(Messages.Request.GetCurrentTime).build())
             }
         }
@@ -390,28 +358,35 @@ class RemotePlaybackService : IPlaybackService {
 
     override val playlistQueryFactory: ITrackListQueryFactory = object : ITrackListQueryFactory {
         override fun count(): Observable<Int> = metadataProxy.getPlayQueueTracksCount()
-        override fun page(offset: Int, limit: Int): Observable<List<ITrack>> = metadataProxy.getPlayQueueTracks(limit, offset)
+        override fun page(offset: Int, limit: Int): Observable<List<ITrack>> = metadataProxy.getPlayQueueTracks(limit, offset, revision = queueRevision)
         override fun offline(): Boolean  = false
     }
 
     private val client = object : WebSocketService.Client {
         override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {
-            if (newState === WebSocketService.State.Connected) {
-                wss.send(SocketMessage.Builder.request(
+            if (newState === WebSocketService.State.Connected && wss.supportsRemotePlayback) {
+                send(SocketMessage.Builder.request(
                     Messages.Request.GetPlaybackOverview.toString()).build())
             }
-            else if (newState === WebSocketService.State.Disconnected) {
+            else {
                 reset()
                 notifyStateUpdated()
             }
         }
 
         override fun onMessageReceived(message: SocketMessage) {
+            if (!wss.supportsRemotePlayback) {
+                return
+            }
             if (isPlaybackOverviewMessage(message)) {
                 updatePlaybackOverview(message)
             }
             else if (Messages.Request.GetCurrentTime.matches(message.name)) {
-                estimatedTime.update(message)
+                if (state == PlaybackState.Playing &&
+                    message.getLongOption(Messages.Key.ID, -1) == track.optLong(Metadata.Track.ID, -1)) {
+                    reportedSeconds = message.getDoubleOption(Messages.Key.PLAYING_CURRENT_TIME).coerceAtLeast(0.0)
+                    reportedAt = System.nanoTime()
+                }
                 scheduleTimeSyncMessage()
             }
         }
@@ -422,6 +397,7 @@ class RemotePlaybackService : IPlaybackService {
 
     companion object {
         private const val NANOSECONDS_PER_SECOND = 1000000000.0
+        private const val STREAM_BUFFERING = 1
         private const val SYNC_TIME_INTERVAL_MS = 5000L
     }
 }

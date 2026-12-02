@@ -42,31 +42,15 @@ class WebSocketService constructor(private val context: Context) {
 
     private val handler = Handler(Looper.getMainLooper()) { message: Message ->
         var result = false
-        if (message.what == MESSAGE_CONNECT_THREAD_FINISHED) {
-            if (message.obj == null) {
-                val invalidPassword = message.arg1 == FLAG_AUTHENTICATION_FAILED
-                disconnect(!invalidPassword) /* auto reconnect as long as password was not invalid */
-
-                if (invalidPassword) {
-                    for (client in clients) {
-                        client.onInvalidPassword()
-                    }
-                }
-            }
-            else {
-                setSocket(message.obj as WebSocket)
-                state = State.Connected
-                ping()
-            }
-            result = true
-        }
-        else if (message.what == MESSAGE_RECEIVED) {
+        if (message.what == MESSAGE_RECEIVED) {
             val msg = message.obj as SocketMessage
             var dispatched = false
 
             /* registered callback for THIS message */
             val mdr = messageCallbacks.remove(msg.id)
-            val error = msg.getStringOption("error")
+            val error = msg.getStringOption("error").ifEmpty {
+                if (msg.getBooleanOption("success", true)) "" else "request failed (code ${msg.getIntOption("error_code")})"
+            }
 
             if (error.isNotEmpty()) {
                 mdr?.error?.let {
@@ -79,7 +63,7 @@ class WebSocketService constructor(private val context: Context) {
                 dispatched = true
             }
 
-            if (!dispatched) {
+            if (!dispatched && error.isEmpty()) {
                 /* service-level callback */
                 for (client in clients) {
                     client.onMessageReceived(msg)
@@ -148,7 +132,7 @@ class WebSocketService constructor(private val context: Context) {
 
             Log.d(TAG, "state=$newState")
 
-            if (state == State.Disconnected) {
+            if (newState == State.Disconnected) {
                 environment = RemoteEnvironment()
             }
 
@@ -221,6 +205,9 @@ class WebSocketService constructor(private val context: Context) {
         Preconditions.throwIfNotOnMainThread()
         removeCallbacks { mrd: MessageResultDescriptor -> mrd.id == id }
     }
+
+    val supportsRemotePlayback: Boolean
+        get() = state == State.Connected && environment.apiVersion >= 21
 
     fun shouldUpgrade(): Boolean {
         return environment.apiVersion > SUPPORTED_API_VERSION
@@ -378,14 +365,14 @@ class WebSocketService constructor(private val context: Context) {
     private fun disconnect(autoReconnect: Boolean) {
         Preconditions.throwIfNotOnMainThread()
 
-        synchronized(this) {
-            thread?.interrupt()
-            thread = null
+        thread?.let { attempt ->
+            socket?.removeListener(attempt.listener)
+            attempt.interrupt()
         }
+        thread = null
 
         this.autoReconnect = autoReconnect
 
-        socket?.removeListener(webSocketAdapter)
         socket?.disconnect()
         socket = null
 
@@ -451,13 +438,6 @@ class WebSocketService constructor(private val context: Context) {
         }
     }
 
-    private fun setSocket(newSocket: WebSocket) {
-        if (socket !== newSocket) {
-            socket?.removeListener(webSocketAdapter)
-            socket = newSocket
-        }
-    }
-
     private fun observeNetwork() {
         stopObservingNetwork()
 
@@ -503,38 +483,45 @@ class WebSocketService constructor(private val context: Context) {
         }
     }
 
-    private val webSocketAdapter = object : WebSocketAdapter() {
-        @Throws(Exception::class)
-        override fun onTextMessage(websocket: WebSocket?, text: String?) {
-            val message = SocketMessage.create(text!!)
-            if (message != null) {
-                if (message.name == Messages.Request.Authenticate.toString()) {
-                    environment = RemoteEnvironment(
-                        message.getJsonObjectOption("environment") ?: JSONObject())
-                    handler.sendMessage(Message.obtain(
-                        handler, MESSAGE_CONNECT_THREAD_FINISHED, websocket))
-                }
-                else {
-                    handler.sendMessage(Message.obtain(handler, MESSAGE_RECEIVED, message))
-                }
-            }
-        }
-
-        @Throws(Exception::class)
-        override fun onDisconnected(websocket: WebSocket?,
-                                    serverCloseFrame: WebSocketFrame?,
-                                    clientCloseFrame: WebSocketFrame?,
-                                    closedByServer: Boolean) {
-            var flags = 0
-            if (serverCloseFrame?.closeCode == WEBSOCKET_FLAG_POLICY_VIOLATION) {
-                flags = FLAG_AUTHENTICATION_FAILED
-            }
-
-            handler.sendMessage(Message.obtain(handler, MESSAGE_CONNECT_THREAD_FINISHED, flags, 0, null))
-        }
-    }
-
     private inner class ConnectThread : Thread() {
+        val listener = object : WebSocketAdapter() {
+            override fun onTextMessage(websocket: WebSocket, text: String) {
+                val message = SocketMessage.create(text) ?: return
+                handler.post {
+                    if (thread !== this@ConnectThread) {
+                        websocket.disconnect()
+                    }
+                    else if (message.name == Messages.Request.Authenticate.toString()) {
+                        if (this@WebSocketService.state == WebSocketService.State.Connecting && message.getBooleanOption("authenticated")) {
+                            socket = websocket
+                            environment = RemoteEnvironment(message.getJsonObjectOption("environment") ?: JSONObject())
+                            this@WebSocketService.state = WebSocketService.State.Connected
+                            ping()
+                        }
+                    }
+                    else if (socket === websocket) {
+                        handler.dispatchMessage(Message.obtain(handler, MESSAGE_RECEIVED, message))
+                    }
+                }
+            }
+
+            override fun onDisconnected(websocket: WebSocket, serverCloseFrame: WebSocketFrame?,
+                                        clientCloseFrame: WebSocketFrame?, closedByServer: Boolean) {
+                connectionFailed(serverCloseFrame?.closeCode == WEBSOCKET_FLAG_POLICY_VIOLATION)
+            }
+        }
+
+        private fun connectionFailed(invalidPassword: Boolean) {
+            handler.post {
+                if (thread === this) {
+                    disconnect(!invalidPassword)
+                    if (invalidPassword) {
+                        clients.toList().forEach { it.onInvalidPassword() }
+                    }
+                }
+            }
+        }
+
         override fun run() {
             var socket: WebSocket?
 
@@ -555,7 +542,7 @@ class WebSocketService constructor(private val context: Context) {
                         prefs.getInt(Prefs.Key.MAIN_PORT, Prefs.Default.MAIN_PORT))
 
                 socket = factory.createSocket(host, CONNECTION_TIMEOUT_MILLIS)
-                socket?.addListener(webSocketAdapter)
+                socket?.addListener(listener)
 
                 socket.addExtension(WebSocketExtension.PERMESSAGE_DEFLATE)
 
@@ -572,18 +559,7 @@ class WebSocketService constructor(private val context: Context) {
                 socket.sendText(auth)
             }
             catch (ex: Exception) {
-                socket = null
-            }
-
-            synchronized(this@WebSocketService) {
-                if (thread === this && socket == null) {
-                    handler.sendMessage(Message.obtain(
-                        handler, MESSAGE_CONNECT_THREAD_FINISHED, null))
-                }
-
-                if (thread === this) {
-                    thread = null
-                }
+                connectionFailed(false)
             }
         }
     }
@@ -597,12 +573,10 @@ class WebSocketService constructor(private val context: Context) {
         private const val PING_INTERVAL_MILLIS = 3500L
         private const val AUTO_CONNECT_FAILSAFE_DELAY_MILLIS = 2000L
         private const val AUTO_DISCONNECT_DELAY_MILLIS = 10000L
-        private const val FLAG_AUTHENTICATION_FAILED = 0xbeef
         private const val WEBSOCKET_FLAG_POLICY_VIOLATION = 1008
         private const val SUPPORTED_API_VERSION = 21
 
         private const val MESSAGE_BASE = 0xcafedead.toInt()
-        private const val MESSAGE_CONNECT_THREAD_FINISHED = MESSAGE_BASE + 0
         private const val MESSAGE_RECEIVED = MESSAGE_BASE + 1
         private const val MESSAGE_REMOVE_OLD_CALLBACKS = MESSAGE_BASE + 2
         private const val MESSAGE_AUTO_RECONNECT = MESSAGE_BASE + 3

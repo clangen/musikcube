@@ -7,6 +7,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -179,6 +180,10 @@ class MainActivity : BaseActivity() {
             { states ->
                 when (states.first) {
                     IMetadataProxy.State.Connected -> {
+                        if (!isStreamingSelected && !data.wss.supportsRemotePlayback) {
+                            togglePlaybackService()
+                            showSnackbar(mainLayout, R.string.remote_playback_requires_v21)
+                        }
                         rebindUi()
                         checkShowApiMismatch()
                     }
@@ -223,6 +228,15 @@ class MainActivity : BaseActivity() {
 
     private fun togglePlaybackService(mode: Playback.SwitchMode = Playback.SwitchMode.Swap) {
         val isStreaming = isStreamingSelected
+        if (isStreaming && !data.wss.supportsRemotePlayback) {
+            showSnackbar(mainLayout, R.string.remote_playback_requires_v21)
+            return
+        }
+        if (!isStreaming && mode != Playback.SwitchMode.Swap &&
+            !PlaybackServiceFactory.remote(this).queueUsesServerLibrary) {
+            showSnackbar(mainLayout, R.string.remote_queue_unavailable)
+            return
+        }
         prefs.edit { putBoolean(Prefs.Key.STREAMING_PLAYBACK, !isStreaming) }
 
         val messageId = if (isStreaming)

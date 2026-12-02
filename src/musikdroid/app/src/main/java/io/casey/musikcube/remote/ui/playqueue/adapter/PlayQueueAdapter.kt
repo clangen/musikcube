@@ -22,7 +22,7 @@ class PlayQueueAdapter(val tracks: DefaultSlidingWindow,
     private val ellipsizeMode = titleEllipsizeMode(prefs)
 
     interface EventListener {
-        fun onItemClicked(position: Int)
+        fun onItemClicked(position: Int, track: ITrack)
         fun onActionClicked(view: View, value: ITrack)
     }
 
@@ -32,7 +32,7 @@ class PlayQueueAdapter(val tracks: DefaultSlidingWindow,
         val action = view.findViewById<View>(R.id.action)
 
         view.setOnClickListener{ v ->
-            v.tag?.let { listener.onItemClicked(it as Int) }
+            (action.tag as? ITrack)?.let { track -> listener.onItemClicked(v.tag as Int, track) }
         }
 
         action.setOnClickListener { v ->

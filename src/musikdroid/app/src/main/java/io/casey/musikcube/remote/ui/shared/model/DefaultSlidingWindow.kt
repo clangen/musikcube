@@ -89,7 +89,7 @@ class DefaultSlidingWindow(
             return
         }
 
-        if (index >= queryOffset && index <= queryOffset + queryLimit) {
+        if (index >= queryOffset && index < queryOffset + queryLimit) {
             return  /* already in flight */
         }
 
@@ -121,6 +121,9 @@ class DefaultSlidingWindow(
                     notifyMetadataLoaded(offset, i)
                 },
                 onError = {
+                    if (queryOffset == offset && queryLimit == limit) {
+                        cancelMessages()
+                    }
                     Log.d("DefaultSlidingWindow", "message send failed, likely canceled")
                 })
         }
