@@ -126,7 +126,7 @@ class StreamProxy(private val context: Context) {
                 val segments = uri.pathSegments
                 if (segments.size == 3 && "external_id" == segments[1]) {
                     /* url params, hyphen separated */
-                    val params = when (uri?.query.isNullOrBlank()) {
+                    val params = when (uri.query.isNullOrBlank()) {
                         true -> ""
                         false ->
                             "-" + uri.query!!

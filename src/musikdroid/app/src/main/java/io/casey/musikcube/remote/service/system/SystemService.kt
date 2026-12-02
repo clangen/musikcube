@@ -7,12 +7,13 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.os.*
-import android.support.v4.media.MediaMetadataCompat
-import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState as SessionPlaybackState
 import android.util.Log
 import android.view.KeyEvent
-import androidx.core.app.NotificationCompat
+import android.graphics.drawable.Icon
+import androidx.core.app.PendingIntentCompat
 import androidx.core.content.ContextCompat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.FutureTarget
@@ -36,7 +37,6 @@ import io.casey.musikcube.remote.ui.shared.extension.getParcelableExtraCompat
 import io.casey.musikcube.remote.ui.shared.util.AlbumArtLookup
 import io.casey.musikcube.remote.ui.shared.util.Size
 import io.casey.musikcube.remote.util.Debouncer
-import androidx.core.app.NotificationCompat.Action as NotifAction
 
 const val ENABLE_LOGGING = false
 
@@ -56,7 +56,7 @@ class SystemService : Service() {
 
     private var playback: StreamingPlaybackService? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var mediaSession: MediaSessionCompat? = null
+    private var mediaSession: MediaSession? = null
     private var headsetHookPressCount = 0
 
     /* if we pause via headset on some devices, and unpause immediately after,
@@ -203,9 +203,15 @@ class SystemService : Service() {
                 packageName, MediaButtonReceiver::class.java.name)
 
             log("checkInitMediaSession: creating new session")
-            mediaSession = MediaSessionCompat(
-                this, SESSION_TAG, receiver, null)
+            mediaSession = MediaSession(this, SESSION_TAG)
                 .apply {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        setMediaButtonBroadcastReceiver(receiver)
+                    } else {
+                        val button = Intent(Intent.ACTION_MEDIA_BUTTON).setComponent(receiver)
+                        @Suppress("DEPRECATION")
+                        setMediaButtonReceiver(PendingIntentCompat.getBroadcast(this@SystemService, 0, button, 0, true))
+                    }
                     this.setCallback(mediaSessionCallback)
                     this.isActive = true
                 }
@@ -290,12 +296,12 @@ class SystemService : Service() {
             sessionData.update(track, currentImage, duration)
 
             log("updateMediaSession: updating with title=${track?.title}, album=${track?.album}, artist=${track?.artist}")
-            mediaSession?.setMetadata(MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, track?.artist ?: "-")
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track?.album ?: "-")
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, track?.title ?: "-")
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, sessionData.duration.toLong())
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, sessionData.bitmap)
+            mediaSession?.setMetadata(MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, track?.artist ?: "-")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, track?.album ?: "-")
+                .putString(MediaMetadata.METADATA_KEY_TITLE, track?.title ?: "-")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, sessionData.duration.toLong())
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, sessionData.bitmap)
                 .build())
         }
         else {
@@ -303,13 +309,13 @@ class SystemService : Service() {
         }
     }
 
-    /* Updating either MediaSession or the NotificationCompat.MediaStyle too quickly (or from different
+    /* Updating either MediaSession or the Notification.MediaStyle too quickly (or from different
     threads) can spin it into a weird, unsynchronized state. Let's ensure we debounce updates to
     these system-provided APIs. */
     private val updateNotificationAndSessionDebouncer = object: Debouncer<Unit>(NOTIFICATION_DEBOUNCE_MS) {
         override fun onDebounced(last: Unit?) {
             mediaSession?.let { session ->
-                var mediaSessionState = PlaybackStateCompat.STATE_STOPPED
+                var mediaSessionState = SessionPlaybackState.STATE_STOPPED
                 var duration = 0
                 var position = 0L
                 var bufferPosition = 0L
@@ -317,10 +323,10 @@ class SystemService : Service() {
 
                 playback?.let { pb ->
                     mediaSessionState = when (pb.state) {
-                        PlaybackState.Playing -> PlaybackStateCompat.STATE_PLAYING
-                        PlaybackState.Buffering -> PlaybackStateCompat.STATE_BUFFERING
-                        PlaybackState.Paused -> PlaybackStateCompat.STATE_PAUSED
-                        PlaybackState.Stopped -> PlaybackStateCompat.STATE_STOPPED
+                        PlaybackState.Playing -> SessionPlaybackState.STATE_PLAYING
+                        PlaybackState.Buffering -> SessionPlaybackState.STATE_BUFFERING
+                        PlaybackState.Paused -> SessionPlaybackState.STATE_PAUSED
+                        PlaybackState.Stopped -> SessionPlaybackState.STATE_STOPPED
                     }
                     playing = pb.playingTrack
                     duration = (pb.duration * 1000).toInt()
@@ -331,7 +337,7 @@ class SystemService : Service() {
                 updateMediaSession(playing, duration)
                 updateNotification(playing, playback?.state ?: PlaybackState.Stopped)
 
-                session.setPlaybackState(PlaybackStateCompat.Builder()
+                session.setPlaybackState(SessionPlaybackState.Builder()
                     .setState(mediaSessionState, position, 1f)
                     .setBufferedPosition(bufferPosition)
                     .setActions(MEDIA_SESSION_ACTIONS)
@@ -372,13 +378,13 @@ class SystemService : Service() {
 
         log("updateNotification: state=$state title=$title, album=$album, artist=$artist")
 
-        val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL)
+        val notification = Notification.Builder(this, NOTIFICATION_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText("$artist - $album")
             .setContentIntent(contentIntent)
             .setUsesChronometer(false)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
 
         if (state == PlaybackState.Stopped) {
@@ -386,7 +392,7 @@ class SystemService : Service() {
                 android.R.drawable.ic_media_play,
                 getString(R.string.button_play), ACTION_NOTIFICATION_PLAY))
 
-            notification.setStyle(androidx.media.app.NotificationCompat.MediaStyle()
+            notification.setStyle(Notification.MediaStyle()
                 .setShowActionsInCompactView(0)
                 .setMediaSession(mediaSession?.sessionToken))
         }
@@ -404,7 +410,7 @@ class SystemService : Service() {
                     android.R.drawable.ic_media_next,
                     getString(R.string.button_next), ACTION_NOTIFICATION_NEXT))
 
-                notification.setStyle(androidx.media.app.NotificationCompat.MediaStyle()
+                notification.setStyle(Notification.MediaStyle()
                     .setShowActionsInCompactView(0, 1, 2)
                     .setMediaSession(mediaSession?.sessionToken))
             }
@@ -417,7 +423,7 @@ class SystemService : Service() {
                     android.R.drawable.ic_menu_close_clear_cancel,
                     getString(R.string.button_close), ACTION_NOTIFICATION_STOP))
 
-                notification.setStyle(androidx.media.app.NotificationCompat.MediaStyle()
+                notification.setStyle(Notification.MediaStyle()
                     .setShowActionsInCompactView(0, 1)
                     .setMediaSession(mediaSession?.sessionToken))
             }
@@ -427,10 +433,10 @@ class SystemService : Service() {
         startForeground(NOTIFICATION_ID, notification.build())
     }
 
-    private fun action(icon: Int, title: String, intentAction: String): NotifAction {
+    private fun action(icon: Int, title: String, intentAction: String): Notification.Action {
         val intent = Intent(applicationContext, SystemService::class.java).apply { action = intentAction }
         val pendingIntent = PendingIntent.getService(applicationContext, 1, intent, PendingIntent.FLAG_IMMUTABLE)
-        return NotifAction.Builder(icon, title, pendingIntent).build()
+        return Notification.Action.Builder(Icon.createWithResource(this, icon), title, pendingIntent).build()
     }
 
     private fun handlePlaybackAction(action: String?): Boolean {
@@ -489,9 +495,9 @@ class SystemService : Service() {
         }
     }
 
-    private val mediaSessionCallback = object : MediaSessionCompat.Callback() {
-        override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
-            if (Intent.ACTION_MEDIA_BUTTON == mediaButtonEvent?.action) {
+    private val mediaSessionCallback = object : MediaSession.Callback() {
+        override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
+            if (Intent.ACTION_MEDIA_BUTTON == mediaButtonEvent.action) {
                 val event =
                     mediaButtonEvent.getParcelableExtraCompat<KeyEvent>(Intent.EXTRA_KEY_EVENT) ?:
                     return super.onMediaButtonEvent(mediaButtonEvent)
@@ -692,11 +698,11 @@ class SystemService : Service() {
         private val BITMAP_OPTIONS = RequestOptions().diskCacheStrategy(DiskCacheStrategy.ALL)
 
         private const val MEDIA_SESSION_ACTIONS =
-            PlaybackStateCompat.ACTION_PLAY_PAUSE or
-            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-            PlaybackStateCompat.ACTION_STOP or
-            PlaybackStateCompat.ACTION_SEEK_TO
+            SessionPlaybackState.ACTION_PLAY_PAUSE or
+            SessionPlaybackState.ACTION_SKIP_TO_NEXT or
+            SessionPlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            SessionPlaybackState.ACTION_STOP or
+            SessionPlaybackState.ACTION_SEEK_TO
 
         private var wakeLockAcquireTime = -1L
         private var totalWakeLockTime = 0L

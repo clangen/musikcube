@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import com.danikula.videocache.CacheListener
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ConcatenatingMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.datasource.DataSource
@@ -25,7 +24,6 @@ import kotlin.math.min
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class GaplessExoPlayerWrapper : PlayerWrapper() {
     private var sourceFactory: DataSource.Factory
-    private var source: MediaSource? = null
     private var metadata: ITrack? = null
     private var prefetch: Boolean = false
     private var lastPosition: Long = -1
@@ -61,11 +59,11 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
 
             addCacheListener()
 
-            this.source = ProgressiveMediaSource
+            val source = ProgressiveMediaSource
                 .Factory(sourceFactory)
                 .createMediaSource(MediaItem.fromUri(proxyUri))
 
-            addPlayer(this, this.source!!)
+            addPlayer(this, source)
 
             state = State.Preparing
         }
@@ -84,12 +82,12 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
             this.proxyUri = proxyUri
             this.prefetch = true
 
-            this.source = ProgressiveMediaSource
+            val source = ProgressiveMediaSource
                 .Factory(sourceFactory)
                 .createMediaSource(MediaItem.fromUri(proxyUri))
 
             addCacheListener()
-            addPlayer(this, source!!)
+            addPlayer(this, source)
 
             state = State.Prepared
         }
@@ -117,13 +115,8 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
             }
             State.Error -> {
                 gaplessPlayer?.playWhenReady = lastPosition == -1L
-                source?.let {
-                    gaplessPlayer?.setMediaSource(it)
-                    gaplessPlayer?.prepare()
-                    state = State.Preparing
-                } ?: run {
-                    state = State.Error
-                }
+                state = State.Preparing
+                gaplessPlayer?.prepare()
             }
             else -> { }
         }
@@ -302,7 +295,6 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
         private val prefs: SharedPreferences by lazy { Application.instance.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE) }
         private val context: Context by lazy { Application.instance }
         private var all = mutableListOf<GaplessExoPlayerWrapper>()
-        private lateinit var dcms: ConcatenatingMediaSource
         private var gaplessPlayer: ExoPlayer? = null
 
         private fun promoteNext() {
@@ -327,14 +319,11 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
             gaplessPlayer = ExoPlayer.Builder(context)
                 .setBandwidthMeter(DefaultBandwidthMeter.Builder(context).build())
                 .build()
-            dcms = ConcatenatingMediaSource()
         }
 
         private fun removePending() {
             if (all.size > 0) {
-                (1 until dcms.size).forEach { _ ->
-                    dcms.removeMediaSource(1)
-                }
+                gaplessPlayer?.let { it.removeMediaItems(1, it.mediaItemCount) }
 
                 val remain = all.removeAt(0)
                 all.forEach { gaplessPlayer?.removeListener(it.eventListener) }
@@ -349,11 +338,10 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
                 gaplessPlayer?.addListener(wrapper.eventListener)
             }
 
-            dcms.addMediaSource(source)
             all.add(wrapper)
+            gaplessPlayer?.addMediaSource(source)
 
-            if (dcms.size == 1) {
-                gaplessPlayer?.setMediaSource(dcms)
+            if (all.size == 1) {
                 gaplessPlayer?.prepare()
             }
         }
@@ -361,9 +349,9 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
         private fun removePlayer(wrapper: GaplessExoPlayerWrapper) {
             val index = all.indexOf(wrapper)
             if (index >= 0) {
-                dcms.removeMediaSource(index)
                 gaplessPlayer?.removeListener(all[index].eventListener)
                 all.removeAt(index)
+                gaplessPlayer?.removeMediaItem(index)
             }
             removeActivePlayer(wrapper)
         }
