@@ -141,6 +141,7 @@ mc_result PortAudioOut::Prepare(const mc_output_options& options, const mc_outpu
         infoTiming && std::isfinite(infoTiming->outputLatency) ? std::max(0.0, infoTiming->outputLatency) : 0.0;
     this->format = options.format;
     this->callbacks = callbacks;
+    this->waitingFrames.store(0);
     this->capacity = options.queue_capacity_frames ? options.queue_capacity_frames : DefaultCapacity;
     this->volume.store(static_cast<float>(options.initial_volume));
     this->paused.store(false);
@@ -166,6 +167,11 @@ void PortAudioOut::FinishProducer() noexcept {
     }
 }
 
+bool PortAudioOut::CanQueue(size_t frames) const noexcept {
+    return this->head.load() - this->tail.load() < SlotCount &&
+        frames <= this->capacity - this->queuedFrames.load();
+}
+
 mc_result PortAudioOut::QueueAudioBuffer(const mc_output_buffer& buffer) noexcept {
     /* `Stop()` must see every producer that can still accept a buffer. */
     this->producers.fetch_add(1);
@@ -181,13 +187,16 @@ mc_result PortAudioOut::QueueAudioBuffer(const mc_output_buffer& buffer) noexcep
         this->FinishProducer();
         return MC_ERROR_BUFFER_TOO_SMALL;
     }
-    const auto head = this->head.load(std::memory_order_relaxed);
-    const auto tail = this->tail.load(std::memory_order_acquire);
-    const auto queued = this->queuedFrames.load(std::memory_order_acquire);
-    if (head - tail >= SlotCount || buffer.pcm.frame_count > this->capacity - queued) {
-        this->FinishProducer();
-        return MC_ERROR_QUEUE_FULL;
+    if (!this->CanQueue(buffer.pcm.frame_count)) {
+        this->waitingFrames.store(buffer.pcm.frame_count);
+        /* the callback may have freed space just before the request became visible. */
+        if (!this->CanQueue(buffer.pcm.frame_count)) {
+            this->FinishProducer();
+            return MC_ERROR_QUEUE_FULL;
+        }
     }
+    this->waitingFrames.store(0);
+    const auto head = this->head.load(std::memory_order_relaxed);
     this->timingEstimator.Submit(buffer.pcm.frame_count);
     this->queuedFrames.fetch_add(buffer.pcm.frame_count, std::memory_order_relaxed);
     this->slots[head % SlotCount] = { buffer.pcm.data, buffer.pcm.frame_count, buffer.token };
@@ -223,19 +232,17 @@ int PortAudioOut::Callback(const void*, void* output, unsigned long frames, cons
         target += count * channels;
         remaining -= count;
         self.offset += count;
-        self.queuedFrames.fetch_sub(count, std::memory_order_release);
+        self.queuedFrames.fetch_sub(count);
         if (self.offset == slot.frames) {
             const auto token = slot.token;
             self.offset = 0;
             self.callbacks.completed(self.callbacks.context, token, MC_OK);
-            self.tail.store(tail + 1, std::memory_order_release);
-            self.callbacks.ready(self.callbacks.context);
+            self.tail.store(tail + 1);
         }
-        else {
-            /* a frame-capacity rejection can become retryable before the
-            entire slot has finished playing. */
-            self.callbacks.ready(self.callbacks.context);
-        }
+    }
+    auto waiting = self.waitingFrames.load();
+    if (waiting && self.CanQueue(waiting) && self.waitingFrames.compare_exchange_strong(waiting, 0)) {
+        self.callbacks.ready(self.callbacks.context);
     }
     const auto copied = frames - remaining;
     if (copied) {
@@ -403,5 +410,9 @@ mc_result PortAudioOut::Flush() {
     this->timingEstimator.Reset(this->format.sample_rate);
     this->scheduledFrames = 0;
     this->draining.store(false, std::memory_order_release);
-    return this->StartStream();
+    const auto started = this->StartStream();
+    if (this->waitingFrames.exchange(0)) {
+        this->callbacks.ready(this->callbacks.context);
+    }
+    return started;
 }

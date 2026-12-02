@@ -51,6 +51,7 @@ private:
         const void*, void*, unsigned long, const PaStreamCallbackTimeInfo*, PaStreamCallbackFlags, void*) noexcept;
     static void Finished(void*) noexcept;
     mc_result StartStream();
+    bool CanQueue(size_t frames) const noexcept;
     void ReturnPending(mc_result) noexcept;
     void ReturnFailedBuffers() noexcept;
     void Wake() noexcept;
@@ -60,6 +61,7 @@ private:
     std::atomic<size_t> head { 0 };
     std::atomic<size_t> tail { 0 };
     std::atomic<size_t> queuedFrames { 0 };
+    std::atomic<size_t> waitingFrames { 0 };
     size_t offset = 0;
     size_t capacity = DefaultCapacity;
     musik::plugins::OutputTimingEstimator timingEstimator;

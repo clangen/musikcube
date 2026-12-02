@@ -34,6 +34,7 @@
 
 #include "CoreAudioOut.h"
 #include <CoreAudio/CoreAudio.h>
+#include <CoreAudio/HostTime.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
 #include <algorithm>
@@ -130,7 +131,8 @@ namespace {
 }
 
 mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_output_callbacks& callbacks) {
-    if (findDevice(options.device_id) == kAudioObjectUnknown) {
+    auto device = findDevice(options.device_id);
+    if (device == kAudioObjectUnknown) {
         return MC_ERROR_NOT_FOUND;
     }
     this->timingEstimator.Reset(options.format.sample_rate);
@@ -140,7 +142,7 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     if (this->capacity > std::numeric_limits<UInt32>::max() / options.format.channels / sizeof(float)) {
         return MC_ERROR_BUFFER_TOO_SMALL;
     }
-    const auto bytes = this->capacity * options.format.channels * sizeof(float);
+    this->samples.resize(this->capacity * options.format.channels);
     AudioStreamBasicDescription format {};
     format.mSampleRate = options.format.sample_rate;
     format.mFormatID = kAudioFormatLinearPCM;
@@ -150,37 +152,36 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     format.mBitsPerChannel = 32;
     format.mBytesPerFrame = options.format.channels * sizeof(float);
     format.mBytesPerPacket = format.mBytesPerFrame;
-    if (AudioQueueNewOutput(&format, Completed, this, nullptr, nullptr, 0, &this->queue) != noErr) {
+    AudioComponentDescription description {};
+    description.componentType = kAudioUnitType_Output;
+    description.componentSubType = options.device_id.length ? kAudioUnitSubType_HALOutput : kAudioUnitSubType_DefaultOutput;
+    description.componentManufacturer = kAudioUnitManufacturer_Apple;
+    const auto component = AudioComponentFindNext(nullptr, &description);
+    if (!component || AudioComponentInstanceNew(component, &this->unit) != noErr) {
         return MC_ERROR_IO;
     }
-    if (AudioQueueAddPropertyListener(this->queue, kAudioQueueProperty_IsRunning, RunningChanged, this) != noErr) {
+    if (options.device_id.length && AudioUnitSetProperty(this->unit, kAudioOutputUnitProperty_CurrentDevice,
+        kAudioUnitScope_Global, 0, &device, sizeof(device)) != noErr)
+    {
         return MC_ERROR_IO;
     }
-    if (options.device_id.length) {
-        CFStringRef uid =
-            CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(options.device_id.data),
-                options.device_id.length, kCFStringEncodingUTF8, false);
-        if (!uid) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        const auto status = AudioQueueSetProperty(this->queue, kAudioQueueProperty_CurrentDevice, &uid, sizeof(uid));
-        CFRelease(uid);
-        if (status != noErr) {
-            return MC_ERROR_IO;
-        }
-    }
-    /* AudioQueue owns these buffers until synchronous disposal. no callback
-    allocates, frees storage, or touches the engine's PCM buffer pool. */
-    for (auto& slot : this->slots) {
-        if (AudioQueueAllocateBuffer(this->queue, static_cast<UInt32>(bytes), &slot.buffer) != noErr) {
-            return MC_ERROR_INTERNAL;
-        }
-        slot.buffer->mUserData = &slot;
-    }
-    if (this->SetVolume(options.initial_volume) != MC_OK || AudioQueueStart(this->queue, nullptr) != noErr) {
+    AURenderCallbackStruct callback {
+        .inputProc = Render,
+        .inputProcRefCon = this,
+    };
+    this->volume.store(options.initial_volume);
+    this->written.store(0);
+    this->read.store(0);
+    this->readyAtReadFrame.store(0);
+    this->audibleEnd.store(0);
+    if (AudioUnitSetProperty(this->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
+            &format, sizeof(format)) != noErr ||
+        AudioUnitSetProperty(this->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
+            &callback, sizeof(callback)) != noErr ||
+        AudioUnitInitialize(this->unit) != noErr || AudioOutputUnitStart(this->unit) != noErr)
+    {
         return MC_ERROR_IO;
     }
-    this->restartAfterDrain = false;
     this->paused.store(false);
     this->stopped.store(false);
     return MC_OK;
@@ -188,7 +189,7 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
 
 mc_result CoreAudioOut::QueueAudioBuffer(const mc_output_buffer& block) noexcept {
     /* Stop closes admission before waiting for producer calls, so a caller
-    that arrives late cannot touch an AudioQueue being disposed. */
+    that arrives late cannot touch a unit being disposed. */
     this->producers.fetch_add(1);
     if (this->stopped.load()) {
         this->FinishProducer();
@@ -203,78 +204,71 @@ mc_result CoreAudioOut::QueueAudioBuffer(const mc_output_buffer& block) noexcept
         this->FinishProducer();
         return MC_ERROR_BUFFER_TOO_SMALL;
     }
-    if (this->queuedFrames.load() > this->capacity - pcm.frame_count) {
-        this->FinishProducer();
-        return MC_ERROR_QUEUE_FULL;
-    }
-    if (this->restartAfterDrain) {
-        if (AudioQueueStart(this->queue, nullptr) != noErr) {
+    const auto written = this->written.load(std::memory_order_relaxed);
+    if (written - this->read.load(std::memory_order_acquire) > this->capacity - pcm.frame_count) {
+        const auto requiredRead = written - (this->capacity - pcm.frame_count);
+        this->readyAtReadFrame.store(requiredRead);
+        /* the device may have crossed the threshold before we registered it.
+        recheck before sleeping. these operations and the matching pair in
+        `Render()` share one atomic order so both sides cannot miss each other. */
+        if (this->read.load() < requiredRead) {
             this->FinishProducer();
-            return MC_ERROR_IO;
+            return MC_ERROR_QUEUE_FULL;
         }
-        this->restartAfterDrain = false;
     }
-    for (auto& slot : this->slots) {
-        if (slot.queued.load(std::memory_order_acquire)) {
-            continue;
-        }
-        slot.token = block.token;
-        slot.frames = pcm.frame_count;
-        const auto bytes = pcm.frame_count * pcm.format.channels * sizeof(float);
-        std::memcpy(slot.buffer->mAudioData, pcm.data, bytes);
-        slot.buffer->mAudioDataByteSize = static_cast<UInt32>(bytes);
-        this->queuedFrames.fetch_add(pcm.frame_count);
-        slot.queued.store(true, std::memory_order_release);
-        const auto submitted = this->timingEstimator.Submit(pcm.frame_count);
-        AudioTimeStamp start {};
-        const auto result = AudioQueueEnqueueBufferWithParameters(
-            this->queue, slot.buffer, 0, nullptr, 0, 0, 0, nullptr, nullptr, &start);
-        if (result == noErr) {
-            double delay = static_cast<double>(this->queuedFrames.load()) / this->format.sample_rate;
-            AudioTimeStamp current {};
-            const auto now = musik::plugins::OutputTimingEstimator::Now();
-            if (!this->paused.load() && (start.mFlags & kAudioTimeStampSampleTimeValid) &&
-                AudioQueueGetCurrentTime(this->queue, nullptr, &current, nullptr) == noErr &&
-                (current.mFlags & kAudioTimeStampSampleTimeValid))
-            {
-                delay = std::max(
-                    0.0, (start.mSampleTime + pcm.frame_count - current.mSampleTime) / this->format.sample_rate);
-            }
-            this->timingEstimator.Publish(submitted, now + static_cast<uint64_t>(delay * 1e9));
-        }
-        if (result != noErr) {
-            this->timingEstimator.Reject(pcm.frame_count);
-            slot.queued.store(false, std::memory_order_release);
-            this->queuedFrames.fetch_sub(pcm.frame_count);
-        }
-        this->FinishProducer();
-        return result == noErr ? MC_OK : MC_ERROR_IO;
-    }
+    const auto offset = written % this->capacity;
+    const auto first = std::min<size_t>(this->capacity - offset, pcm.frame_count);
+    const auto channels = pcm.format.channels;
+    std::copy_n(pcm.data, first * channels, this->samples.data() + offset * channels);
+    std::copy_n(pcm.data + first * channels, (pcm.frame_count - first) * channels, this->samples.data());
+    this->timingEstimator.Submit(pcm.frame_count);
+    this->written.store(written + pcm.frame_count, std::memory_order_release);
+    this->callbacks.completed(this->callbacks.context, block.token, MC_OK);
     this->FinishProducer();
-    return MC_ERROR_QUEUE_FULL;
+    return MC_OK;
 }
 
-void CoreAudioOut::Completed(void* state, AudioQueueRef, AudioQueueBufferRef buffer) noexcept {
-    auto& output = *static_cast<CoreAudioOut*>(state);
-    auto& slot = *static_cast<Slot*>(buffer->mUserData);
-    if (!slot.queued.load(std::memory_order_acquire)) {
-        return;
-    }
-    const auto token = slot.token;
-    const auto frames = slot.frames;
-    output.callbacks.completed(output.callbacks.context, token, output.stopped.load() ? MC_ERROR_CANCELLED : MC_OK);
-    output.queuedFrames.fetch_sub(frames);
-    slot.queued.store(false, std::memory_order_release);
-    if (output.callbacks.ready) {
-        output.callbacks.ready(output.callbacks.context);
-    }
-    output.NotifyDrainWaiter();
-}
+OSStatus CoreAudioOut::Render(void* context, AudioUnitRenderActionFlags*, const AudioTimeStamp* timestamp,
+    UInt32, UInt32 frames, AudioBufferList* buffers) noexcept
+{
+    auto& output = *static_cast<CoreAudioOut*>(context);
+    auto* destination = static_cast<float*>(buffers->mBuffers[0].mData);
+    const auto read = output.read.load(std::memory_order_relaxed);
+    const auto count = std::min<uint64_t>(frames, output.written.load(std::memory_order_acquire) - read);
+    const auto channels = output.format.channels;
+    if (count) {
+        const auto offset = read % output.capacity;
+        const auto first = std::min(count, output.capacity - offset);
+        std::copy_n(output.samples.data() + offset * channels, first * channels, destination);
+        std::copy_n(output.samples.data(), (count - first) * channels, destination + first * channels);
+        const float gain = output.volume.load(std::memory_order_relaxed);
+        if (gain != 1.0f) {
+            for (size_t i = 0; i < count * channels; ++i) {
+                destination[i] *= gain;
+            }
+        }
 
-/* AudioQueue can call this on an audio thread. let Drain query the
-driver on the playback worker. */
-void CoreAudioOut::RunningChanged(void* state, AudioQueueRef, AudioQueuePropertyID) noexcept {
-    static_cast<CoreAudioOut*>(state)->NotifyDrainWaiter();
+        /* the timestamp identifies when the first frame reaches the device. exclude underrun silence. */
+        const auto now = musik::plugins::OutputTimingEstimator::Now();
+        const auto host = AudioGetCurrentHostTime();
+        const auto delay = (timestamp->mFlags & kAudioTimeStampHostTimeValid) && timestamp->mHostTime > host
+            ? AudioConvertHostTimeToNanos(timestamp->mHostTime - host)
+            : 0;
+        const auto end = now + delay + count * 1'000'000'000 / output.format.sample_rate;
+        output.timingEstimator.Publish(read + count, end);
+        output.audibleEnd.store(end);
+        const auto nextRead = read + count;
+        output.read.store(nextRead);
+        const auto readyAt = output.readyAtReadFrame.load();
+        if (read < readyAt && nextRead >= readyAt && output.callbacks.ready) {
+            output.callbacks.ready(output.callbacks.context);
+        }
+    }
+    std::fill_n(destination + count * channels, (frames - count) * channels, 0.0f);
+    if (output.draining.load()) {
+        output.NotifyDrainWaiter();
+    }
+    return noErr;
 }
 
 void CoreAudioOut::FinishProducer() noexcept {
@@ -295,64 +289,41 @@ mc_result CoreAudioOut::Stop() noexcept {
         this->producers.wait(active);
         active = this->producers.load();
     }
-    if (!this->queue) {
-        this->timingEstimator.Reset(0);
-        return MC_OK;
-    }
-    /* never hold a callback-visible lock while stopping/disposal synchronously
-    waits for callbacks. disposal guarantees there are no later callbacks. */
-    AudioQueueStop(this->queue, true);
-    const auto disposed = AudioQueueDispose(this->queue, true);
-    if (disposed != noErr) {
-        return MC_ERROR_IO;
-    }
-    this->queue = nullptr;
-    for (auto& slot : this->slots) {
-        if (slot.queued.exchange(false)) {
-            this->callbacks.completed(this->callbacks.context, slot.token, MC_ERROR_CANCELLED);
+    if (this->unit) {
+        AudioOutputUnitStop(this->unit);
+        if (AudioComponentInstanceDispose(this->unit) != noErr) {
+            return MC_ERROR_IO;
         }
-        slot.buffer = nullptr;
+        this->unit = nullptr;
     }
-    this->queuedFrames.store(0);
     this->timingEstimator.Reset(0);
-    this->NotifyDrainWaiter();
-    /* successful disposal establishes quiescence even when Stop reported a
-    device that was already unavailable or a queue that never started. */
     return MC_OK;
 }
 
 mc_result CoreAudioOut::Flush() {
-    /* AudioQueueReset may invoke buffer callbacks during reset. Until the
-    reset/callback ownership path is verified on macOS, use the host's
-    stop-and-reopen fallback rather than risk returning a token twice. */
     return MC_ERROR_UNSUPPORTED;
 }
 
 mc_result CoreAudioOut::Pause() {
-    if (!this->queue || AudioQueuePause(this->queue) != noErr) {
+    if (AudioOutputUnitStop(this->unit) != noErr) {
         return MC_ERROR_IO;
     }
     this->timingEstimator.Pause();
     this->paused.store(true);
-    this->NotifyDrainWaiter();
     return MC_OK;
 }
 
 mc_result CoreAudioOut::Resume() {
-    if (!this->queue || AudioQueueStart(this->queue, nullptr) != noErr) {
+    this->timingEstimator.Resume();
+    if (AudioOutputUnitStart(this->unit) != noErr) {
+        this->timingEstimator.Pause();
         return MC_ERROR_IO;
     }
-    this->timingEstimator.Resume();
-    this->restartAfterDrain = false;
     this->paused.store(false);
-    this->NotifyDrainWaiter();
     return MC_OK;
 }
 
 mc_result CoreAudioOut::SetVolume(double value) {
-    if (this->queue && AudioQueueSetParameter(this->queue, kAudioQueueParam_Volume, value) != noErr) {
-        return MC_ERROR_IO;
-    }
     this->volume.store(value);
     return MC_OK;
 }
@@ -362,52 +333,27 @@ double CoreAudioOut::GetVolume() const {
 }
 
 mc_result CoreAudioOut::Drain() {
-    if (this->stopped.load()) {
-        return MC_ERROR_CANCELLED;
-    }
-    if (this->restartAfterDrain) {
-        return MC_OK;
-    }
-    if (this->paused.load()) {
-        return MC_ERROR_IN_FLIGHT;
-    }
-    /* buffer callbacks only prove storage is reusable. Stop(false) also plays
-    driver-buffered audio before IsRunning changes to false. fence native calls
-    against disposal, but release the fence while waiting so Stop can cancel. */
-    this->producers.fetch_add(1);
-    if (this->stopped.load()) {
-        this->FinishProducer();
-        return MC_ERROR_CANCELLED;
-    }
-    const auto requested = AudioQueueStop(this->queue, false);
-    this->FinishProducer();
-    if (requested != noErr) {
-        return MC_ERROR_IO;
-    }
-    while (true) {
-        /* take the count before checking the queue so a notification that
-        arrives during the check also releases the wait below. */
-        const auto observedNotifications = this->drainNotifications.load();
-        this->producers.fetch_add(1);
+    this->draining.store(true);
+    mc_result result = MC_OK;
+    for (;;) {
+        const auto observed = this->drainNotifications.load();
         if (this->stopped.load()) {
-            this->FinishProducer();
-            return MC_ERROR_CANCELLED;
+            result = MC_ERROR_CANCELLED;
+            break;
         }
-        UInt32 running = 0;
-        UInt32 size = sizeof(running);
-        const auto status = AudioQueueGetProperty(this->queue, kAudioQueueProperty_IsRunning, &running, &size);
-        this->FinishProducer();
-        if (status != noErr) {
-            return MC_ERROR_IO;
+        if (this->read.load() == this->written.load() &&
+            musik::plugins::OutputTimingEstimator::Now() >= this->audibleEnd.load())
+        {
+            break;
         }
-        /* AudioQueue may still report its initial stopped state while startup
-        is pending. accepted frames must finish as well as native playback. */
-        if (!running && this->queuedFrames.load() == 0) {
-            this->restartAfterDrain = true;
-            return MC_OK;
+        if (this->paused.load()) {
+            result = MC_ERROR_IN_FLIGHT;
+            break;
         }
-        this->drainNotifications.wait(observedNotifications);
+        this->drainNotifications.wait(observed);
     }
+    this->draining.store(false);
+    return result;
 }
 
 mc_result CoreAudioOut::VisitDevices(mc_output_device_fn read, void* data) {

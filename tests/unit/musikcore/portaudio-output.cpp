@@ -156,6 +156,27 @@ int main() {
     CHECK(output.Stop() == MC_OK);
     CHECK(observations.completed == 1);
 
+    /* freeing one frame cannot admit a two-frame write. signal once when both fit. */
+    observations = {};
+    options.queue_capacity_frames = 3;
+    CHECK(output.Prepare(options, callbacks) == MC_OK);
+    float block[6] {};
+    buffer.pcm.data = block;
+    buffer.pcm.frame_count = 3;
+    CHECK(output.QueueAudioBuffer(buffer) == MC_OK);
+    ++buffer.token;
+    buffer.pcm.frame_count = 2;
+    CHECK(output.QueueAudioBuffer(buffer) == MC_ERROR_QUEUE_FULL);
+    CHECK(streamCallback(nullptr, rendered, 1, &clock, 0, streamContext) == paContinue);
+    CHECK(observations.ready == 0);
+    CHECK(streamCallback(nullptr, rendered, 1, &clock, 0, streamContext) == paContinue);
+    CHECK(observations.ready == 1);
+    CHECK(output.QueueAudioBuffer(buffer) == MC_OK);
+    CHECK(streamCallback(nullptr, rendered, 1, &clock, 0, streamContext) == paContinue);
+    CHECK(observations.ready == 1);
+    CHECK(output.Stop() == MC_OK);
+    buffer.pcm.frame_count = 1;
+
     /* `Stop()` racing a producer must return every accepted token once. */
     for (int iteration = 0; iteration < 300; ++iteration) {
         observations = {};

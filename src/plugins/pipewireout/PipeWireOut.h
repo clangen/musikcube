@@ -81,6 +81,8 @@ private:
     static void StateChanged(void*, pw_stream_state, pw_stream_state, const char*) noexcept;
     static void Process(void*) noexcept;
     static void Drained(void*) noexcept;
+    bool CanQueue(size_t frames) const noexcept;
+    void NotifyIfReady() noexcept;
     void ReturnPending(mc_result) noexcept;
 
     musik::plugins::OutputTimingEstimator timingEstimator;
@@ -105,6 +107,7 @@ private:
     each block's samples alive until its token is returned through the callback. */
     musik::FixedRingQueue<QueuedBuffer, MaxQueuedBuffers> queuedBuffers;
     size_t maxQueuedBuffers = 16;
+    size_t waitingFrames = 0;
     size_t queuedFrames = 0;
     size_t capacity = 0;
     std::atomic<float> volume { 1.0f };

@@ -187,9 +187,24 @@ struct DirectSoundOutput::State {
     std::thread worker;
     mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
     struct HostState {
+        bool CanQueue(size_t frames) const noexcept {
+            return this->queue.Size() < QueueSlots && frames <= this->capacity - this->outstanding;
+        }
+
+        void NotifyIfReady() noexcept {
+            if (this->waitingFrames && this->CanQueue(this->waitingFrames)) {
+                this->waitingFrames = 0;
+                this->callbacks.ready(this->callbacks.context);
+            }
+        }
+
+
         mc_output_callbacks callbacks = MC_OUTPUT_CALLBACKS_DEFAULT;
         /* Copied PCM awaiting transfer; both blocks and frames are bounded. */
-        musik::FixedRingQueue<QueuedPcm, 256> queue;
+        static constexpr size_t QueueSlots = 256;
+        musik::FixedRingQueue<QueuedPcm, QueueSlots> queue;
+        size_t waitingFrames = 0;
+
         size_t capacity = 0;
         /* Frames waiting in the host queue or the DirectSound buffer. */
         size_t outstanding = 0;
@@ -238,9 +253,6 @@ struct DirectSoundOutput::State {
         played += consumed;
         if (consumed) {
             changed.notify_all();
-            if (host.callbacks.ready) {
-                host.callbacks.ready(host.callbacks.context);
-            }
         }
         Publish();
 
@@ -266,11 +278,9 @@ struct DirectSoundOutput::State {
             pcm.offset += count;
             if (pcm.offset == pcm.samples.size() / format.channels) {
                 host.queue.TryPop();
-                if (host.callbacks.ready) {
-                    host.callbacks.ready(host.callbacks.context);
-                }
             }
         }
+        this->host.NotifyIfReady();
         /* Clear the remainder of the writable region, including old audio. */
         if (Clock::now() - now >= std::chrono::milliseconds(15)) {
             return false;
@@ -414,6 +424,7 @@ mc_result DirectSoundOutput::Prepare(const mc_output_options& options, const mc_
     }
 
     /* Start a new queue and timing generation for this preparation. */
+    s.host.waitingFrames = 0;
     s.host.capacity = options.queue_capacity_frames ? options.queue_capacity_frames : 32768;
     s.host.callbacks = callbacks;
     s.host.outstanding = 0;
@@ -474,19 +485,22 @@ mc_result DirectSoundOutput::QueueAudioBuffer(const mc_output_buffer& buffer) no
     if (buffer.pcm.frame_count > s.host.capacity) {
         return MC_ERROR_BUFFER_TOO_SMALL;
     }
-    if (buffer.pcm.frame_count > s.host.capacity - s.host.outstanding) {
+    if (!s.host.CanQueue(buffer.pcm.frame_count)) {
+        s.host.waitingFrames = buffer.pcm.frame_count;
         return MC_ERROR_QUEUE_FULL;
     }
     try {
         State::QueuedPcm pcm;
         pcm.samples.assign(buffer.pcm.data, buffer.pcm.data + buffer.pcm.frame_count * s.format.channels);
         if (!s.host.queue.TryPush(std::move(pcm))) {
+            s.host.waitingFrames = buffer.pcm.frame_count;
             return MC_ERROR_QUEUE_FULL;
         }
     }
     catch (...) {
         return MC_ERROR_INTERNAL;
     }
+    s.host.waitingFrames = 0;
     s.host.outstanding += buffer.pcm.frame_count;
     s.host.callbacks.completed(s.host.callbacks.context, buffer.token, MC_OK);
     s.changed.notify_all();
@@ -531,9 +545,7 @@ mc_result DirectSoundOutput::Resume() {
     s.directSound.lastUpdate = State::Clock::now();
     s.paused = false;
     s.changed.notify_all();
-    if (s.host.callbacks.ready) {
-        s.host.callbacks.ready(s.host.callbacks.context);
-    }
+    s.host.NotifyIfReady();
     return MC_OK;
 }
 
@@ -630,9 +642,7 @@ mc_result DirectSoundOutput::Flush() {
     s.generation = s.generation == UINT16_MAX ? 1 : s.generation + 1;
     s.Publish();
     s.changed.notify_all();
-    if (s.host.callbacks.ready) {
-        s.host.callbacks.ready(s.host.callbacks.context);
-    }
+    s.host.NotifyIfReady();
     return MC_OK;
 }
 

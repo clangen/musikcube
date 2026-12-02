@@ -36,13 +36,11 @@
 
 #include <musikcore/plugin/output.hpp>
 #include <plugins/common/OutputTimingEstimator.h>
-#include <AudioToolbox/AudioQueue.h>
-#include <array>
+#include <AudioUnit/AudioUnit.h>
+#include <vector>
 #include <atomic>
 
-/* plays float32 PCM through AudioQueue. prepare owns all allocation; callbacks
-only release preallocated slots and report completion. Stop quiesces AudioQueue
-before returning outstanding tokens. instances cannot be copied or moved. */
+/* the engine fills a PCM ring. the output unit pulls frames from it at the device cadence. */
 class CoreAudioOut {
 public:
     CoreAudioOut() = default;
@@ -69,30 +67,26 @@ public:
     mc_result GetDefaultFormat(mc_string_view device, mc_audio_format& format);
 
 private:
-    struct Slot {
-        AudioQueueBufferRef buffer = nullptr;
-        std::atomic<bool> queued { false };
-        uint64_t token = 0;
-        size_t frames = 0;
-    };
-
-    static constexpr size_t BufferCount = 8;
-    static void Completed(void*, AudioQueueRef, AudioQueueBufferRef) noexcept;
-    static void RunningChanged(void*, AudioQueueRef, AudioQueuePropertyID) noexcept;
+    static OSStatus Render(void*, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32,
+        UInt32, AudioBufferList*) noexcept;
     void NotifyDrainWaiter() noexcept;
     void FinishProducer() noexcept;
 
-    AudioQueueRef queue = nullptr;
+    AudioUnit unit = nullptr;
     musik::plugins::OutputTimingEstimator timingEstimator;
     mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
     mc_output_callbacks callbacks = MC_OUTPUT_CALLBACKS_DEFAULT;
-    std::array<Slot, BufferCount> slots;
+    std::vector<float> samples;
     size_t capacity = 0;
-    std::atomic<size_t> queuedFrames { 0 };
+    std::atomic<uint64_t> written { 0 };
+    std::atomic<uint64_t> read { 0 };
+    /* absolute read position at which the last rejected write fits. */
+    std::atomic<uint64_t> readyAtReadFrame { 0 };
+    std::atomic<uint64_t> audibleEnd { 0 };
+    std::atomic<bool> draining { false };
     std::atomic<unsigned> producers { 0 };
     std::atomic<bool> stopped { true };
     std::atomic<bool> paused { false };
-    bool restartAfterDrain = false;
     std::atomic<double> volume { 1.0 };
     std::atomic<uint64_t> drainNotifications { 0 };
 };

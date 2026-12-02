@@ -13,7 +13,7 @@
 using musik::core::audio::Output;
 using musik::core::ffi::PluginRegistry;
 
-/* silent, fixed storage exercises the actual AudioQueue without accessing
+/* silent, fixed storage exercises the actual output unit without accessing
 user media or changing the system's selected/default audio device. */
 struct Silence {
     std::array<float, 8192> samples {};
@@ -191,7 +191,7 @@ int main(int argc, char** argv) {
     require(defaultStatus == MC_OK || defaultStatus == MC_ERROR_NOT_FOUND,
         "default device query is not an operational failure");
     if (defaultStatus == MC_ERROR_NOT_FOUND) {
-        std::puts("no physical output device available; native AudioQueue validation skipped");
+        std::puts("no physical output device available; native Audio Unit validation skipped");
         return 77;
     }
     require(!nativeDefault.empty(), "default device metadata remains usable");
@@ -217,8 +217,8 @@ int main(int argc, char** argv) {
         Output::Writer writer(output, sink);
         output.Resume();
         require(writer.TryQueueAudioBuffer(silence) == MC_OK, "hardware accepts silence");
-        /* drain immediately after admission: an initial IsRunning=false must
-        not be mistaken for completion while AudioQueue is still starting. */
+        /* drain immediately after admission: empty device buffers must
+        not be mistaken for completion while the output unit is still starting. */
         require(writer.Drain() == MC_OK, "immediate native drain succeeds");
         writer.ProcessCompletions();
         require(sink.count == 1 && sink.successful == 1, "immediate drain finishes accepted PCM without cancellation");
