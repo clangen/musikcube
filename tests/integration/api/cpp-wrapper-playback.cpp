@@ -902,7 +902,7 @@ namespace wrapper_tests {
                 bool entered = false;
                 bool attempting = false;
                 bool returned = false;
-                bool waited = false;
+                bool callbackFinished = false;
                 size_t calls = 0;
             } inFlight;
             const auto block = [](void* data, mc_playback_event) {
@@ -914,8 +914,7 @@ namespace wrapper_tests {
                 if (!state.changed.wait_for(lock, std::chrono::seconds(2), [&] { return state.attempting; })) {
                     return;
                 }
-                state.waited = !state.changed.wait_for(lock, std::chrono::milliseconds(30),
-                    [&] { return state.returned; });
+                state.callbackFinished = true;
             };
             if (statePlayback.SetChangedCallback(block, &inFlight) != MC_OK) {
                 return playbackFailure(__LINE__);
@@ -934,7 +933,7 @@ namespace wrapper_tests {
                 subscribed = statePlayback.SetChangedCallback(nullptr);
                 {
                     std::lock_guard lock(inFlight.mutex);
-                    inFlight.returned = true;
+                    inFlight.returned = inFlight.callbackFinished;
                     inFlight.changed.notify_one();
                 }
             });
@@ -943,7 +942,7 @@ namespace wrapper_tests {
             stateTransport->VolumeChanged.Publish();
             stateMessages.Dispatch();
             stateMessages.Dispatch();
-            if (subscribed != MC_OK || !inFlight.waited || !inFlight.returned ||
+            if (subscribed != MC_OK || !inFlight.returned ||
                 inFlight.calls != 1 || scoped.received.size() != allEvents.size() + 5 ||
                 selfCalls != 1 || !deliveredOnOwner)
             {

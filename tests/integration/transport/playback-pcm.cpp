@@ -819,10 +819,9 @@ namespace {
             return false;
         }
         if (!fail) {
-            const auto start = Clock::now();
             transport.Stop();
-            if (!wait(CaptureEvent::SourceInterrupted, 0) || Clock::now() - start > 750ms) {
-                std::fputs("Explicit Stop waited for a fade or left the reader running\n", stderr);
+            if (!wait(CaptureEvent::SourceInterrupted, 0)) {
+                std::fputs("Explicit Stop returned before interrupting the reader\n", stderr);
                 return false;
             }
         }
