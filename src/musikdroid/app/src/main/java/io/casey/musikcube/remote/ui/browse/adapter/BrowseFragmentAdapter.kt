@@ -1,10 +1,9 @@
 package io.casey.musikcube.remote.ui.browse.adapter
 
 import android.content.Context
-import android.view.ViewGroup
+import android.os.Bundle
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.FragmentPagerAdapter
+import androidx.viewpager2.adapter.FragmentStateAdapter
 import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
 import io.casey.musikcube.remote.ui.albums.fragment.AlbumBrowseFragment
@@ -19,28 +18,24 @@ import io.casey.musikcube.remote.ui.tracks.fragment.TrackListFragment
 
 class BrowseFragmentAdapter(private val context: Context,
                             private val playback: PlaybackMixin,
-                            fm: FragmentManager,
+                            private val parent: Fragment,
                             private val containerId: Int = -1)
-    : FragmentPagerAdapter(fm, BEHAVIOR_RESUME_ONLY_CURRENT_FRAGMENT)
+    : FragmentStateAdapter(parent)
 {
-    private val fragments = mutableMapOf<Int, Fragment>()
+    private val pages get() = parent.childFragmentManager.fragments.filter { positionOf(it) != null }
 
     var filter = ""
         set(value) {
             field = value
-            fragments.forEach {
-                (it.value as? IFilterable)?.setFilter(filter)
-            }
+            pages.forEach { (it as? IFilterable)?.setFilter(value) }
         }
 
-    var onFragmentInstantiated: ((Int) -> Unit?)? = null
+    fun onTransportChanged() = pages.forEach { (it as? ITransportObserver)?.onTransportChanged() }
 
-    fun onTransportChanged() =
-        fragments.forEach {
-            (it.value as? ITransportObserver)?.onTransportChanged()
-        }
+    fun fragmentAt(position: Int): Fragment? = pages.find { positionOf(it) == position }
 
-    fun fragmentAt(pos: Int): Fragment? = fragments[pos]
+    fun positionOf(fragment: Fragment): Int? =
+        fragment.arguments?.takeIf { it.containsKey(PAGE_INDEX) }?.getInt(PAGE_INDEX)
 
     fun indexOf(category: String?): Int =
         when (category) {
@@ -52,7 +47,7 @@ class BrowseFragmentAdapter(private val context: Context,
             else -> 0
         }
 
-    override fun getItem(index: Int): Fragment {
+    override fun createFragment(index: Int): Fragment {
         val fragment: BaseFragment = when (index) {
             0 -> CategoryBrowseFragment.create(
                 CategoryBrowseFragment.arguments(context, Metadata.Category.ALBUM_ARTIST))
@@ -63,10 +58,11 @@ class BrowseFragmentAdapter(private val context: Context,
             else -> TrackListFragment.create(
                 TrackListFragment.arguments(context, Metadata.Category.OFFLINE))
         }
+        fragment.arguments = (fragment.arguments ?: Bundle()).apply { putInt(PAGE_INDEX, index) }
         return fragment.pushTo(this.containerId)
     }
 
-    override fun getPageTitle(position: Int): CharSequence =
+    fun getPageTitle(position: Int): CharSequence =
         context.getString(when (position) {
             0 -> R.string.button_artists
             1 -> R.string.button_albums
@@ -75,15 +71,11 @@ class BrowseFragmentAdapter(private val context: Context,
             else -> R.string.button_offline
         })
 
-    override fun getCount(): Int {
+    override fun getItemCount(): Int {
         return if (playback.streaming) 5 else 4 /* hide "offline" for remote playback */
     }
 
-    override fun instantiateItem(container: ViewGroup, position: Int): Any {
-        val result = super.instantiateItem(container, position)
-        fragments[position] = result as Fragment
-        (result as? IFilterable)?.setFilter(filter)
-        onFragmentInstantiated?.invoke(position)
-        return result
+    private companion object {
+        const val PAGE_INDEX = "browse.pageIndex"
     }
 }
