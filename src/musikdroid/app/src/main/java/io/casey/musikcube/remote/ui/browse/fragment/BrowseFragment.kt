@@ -4,7 +4,10 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.viewpager.widget.ViewPager
+import androidx.viewpager2.widget.ViewPager2
+import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
+import com.google.android.material.tabs.TabLayoutMediator
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.tabs.TabLayout
 import io.casey.musikcube.remote.R
@@ -32,7 +35,7 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? =
         inflater.inflate(R.layout.browse_fragment, container, false).apply {
             val fab = findViewById<FloatingActionButton>(R.id.fab)
-            val pager = findViewById<ViewPager>(R.id.view_pager)
+            val pager = findViewById<ViewPager2>(R.id.view_pager)
             val tabs = findViewById<TabLayout>(R.id.tab_layout)
 
             val showFabIfNecessary = { pos: Int ->
@@ -56,28 +59,29 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
             adapter = BrowseFragmentAdapter(
                 appCompatActivity,
                 playback,
-                childFragmentManager,
+                this@BrowseFragment,
                 R.id.content_container)
 
-            adapter.onFragmentInstantiated = { pos ->
-                if (pos == pager.currentItem) {
-                    showFabIfNecessary(pos)
+            pageLifecycle = object : FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentViewCreated(fm: FragmentManager, f: Fragment, v: View, state: Bundle?) {
+                    val pos = adapter.positionOf(f) ?: return
+                    (f as? IFilterable)?.setFilter(adapter.filter)
+                    if (pos == pager.currentItem) {
+                        showFabIfNecessary(pos)
+                    }
                 }
             }
+            childFragmentManager.registerFragmentLifecycleCallbacks(pageLifecycle, false)
 
             pager.isSaveEnabled = false
             pager.adapter = adapter
             pager.currentItem = adapter.indexOf(extras.getString(Browse.Extras.INITIAL_CATEGORY_TYPE))
 
-            tabs.setupWithViewPager(pager)
+            tabMediator = TabLayoutMediator(tabs, pager) { tab, index ->
+                tab.text = adapter.getPageTitle(index)
+            }.also { it.attach() }
 
-            pager.addOnPageChangeListener(object: ViewPager.OnPageChangeListener {
-                override fun onPageScrollStateChanged(state: Int) {
-                }
-
-                override fun onPageScrolled(pos: Int, offset: Float, offsetPixels: Int) {
-                }
-
+            pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
                 override fun onPageSelected(pos: Int) {
                     showFabIfNecessary(pos)
                 }
@@ -85,6 +89,16 @@ class BrowseFragment: BaseFragment(), ITransportObserver, IFilterable, ITitlePro
 
             showFabIfNecessary(pager.currentItem)
         }
+
+    private lateinit var pageLifecycle: FragmentManager.FragmentLifecycleCallbacks
+    private lateinit var tabMediator: TabLayoutMediator
+
+    override fun onDestroyView() {
+        childFragmentManager.unregisterFragmentLifecycleCallbacks(pageLifecycle)
+        tabMediator.detach()
+        view?.findViewById<ViewPager2>(R.id.view_pager)?.adapter = null
+        super.onDestroyView()
+    }
 
     override fun onTransportChanged() =
         adapter.onTransportChanged()

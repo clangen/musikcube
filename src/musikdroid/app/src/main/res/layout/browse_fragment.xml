@@ -27,7 +27,7 @@
 
     </com.google.android.material.appbar.AppBarLayout>
 
-    <androidx.viewpager.widget.ViewPager
+    <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/view_pager"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -36,7 +36,8 @@
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fab"
-        android:layout_gravity="bottom|right"
+        android:contentDescription="@string/create_playlist"
+        android:layout_gravity="bottom|end"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_margin="@dimen/fab_padding"
@@ -45,7 +46,7 @@
         android:elevation="6dp"
         android:visibility="gone"
         app:layout_anchor="@id/view_pager"
-        app:layout_anchorGravity="bottom|right"
+        app:layout_anchorGravity="bottom|end"
         app:backgroundTint="@color/color_primary"
         app:fabSize="mini"
         app:rippleColor="?colorAccent"/>
