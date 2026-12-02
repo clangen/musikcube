@@ -31,8 +31,14 @@ if(WIN32)
   add_test(NAME musikcore.unit.plugins.directsound_ring COMMAND musikcore_directsound_ring_test)
   set_tests_properties(musikcore.unit.plugins.directsound_ring PROPERTIES
     LABELS "unit;musikcore;plugins;audio" TIMEOUT 20)
-  add_executable(musikcore_directsound_output_test "${CMAKE_CURRENT_LIST_DIR}/directsound-output.cpp")
-  target_include_directories(musikcore_directsound_output_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  add_executable(musikcore_directsound_output_test
+    "${CMAKE_CURRENT_LIST_DIR}/directsound-output.cpp"
+    ../../src/plugins/directsoundout/DirectSoundOutput.cpp
+    ../../src/plugins/directsoundout/DirectSoundDevices.cpp)
+  target_compile_definitions(musikcore_directsound_output_test PRIVATE MUSIKCUBE_TEST_OUTPUT_WAIT)
+  target_link_libraries(musikcore_directsound_output_test PRIVATE musikcube_windows dsound dxguid)
+  target_include_directories(musikcore_directsound_output_test PRIVATE "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src/plugins/directsoundout" "${PROJECT_SOURCE_DIR}/tests/support")
   target_compile_features(musikcore_directsound_output_test PRIVATE cxx_std_20)
   add_dependencies(musikcore_directsound_output_test directsoundout)
   add_dependencies(musikcube_integration_tests musikcore_directsound_output_test)
@@ -40,8 +46,14 @@ if(WIN32)
     COMMAND musikcore_directsound_output_test "$<TARGET_FILE:directsoundout>")
   set_tests_properties(musikcore.integration.plugins.directsound_output PROPERTIES
     LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
-  add_executable(musikcore_wasapi_output_test "${CMAKE_CURRENT_LIST_DIR}/wasapi-output.cpp")
-  target_include_directories(musikcore_wasapi_output_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  add_executable(musikcore_wasapi_output_test
+    "${CMAKE_CURRENT_LIST_DIR}/wasapi-output.cpp"
+    ../../src/plugins/wasapiout/WasapiOutput.cpp
+    ../../src/plugins/wasapiout/WasapiDevices.cpp)
+  target_compile_definitions(musikcore_wasapi_output_test PRIVATE MUSIKCUBE_TEST_OUTPUT_WAIT)
+  target_link_libraries(musikcore_wasapi_output_test PRIVATE musikcube_windows winmm)
+  target_include_directories(musikcore_wasapi_output_test PRIVATE "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src/plugins/wasapiout" "${PROJECT_SOURCE_DIR}/tests/support")
   target_compile_features(musikcore_wasapi_output_test PRIVATE cxx_std_20)
   add_dependencies(musikcore_wasapi_output_test wasapiout)
   add_dependencies(musikcube_integration_tests musikcore_wasapi_output_test)

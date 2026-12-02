@@ -1,4 +1,7 @@
 #include "DirectSoundOutput.h"
+#ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
+#include "windows-output-wait.h"
+#endif
 #include "DirectSoundDevices.h"
 #include <musikcore/plugin/fixed_ring_queue.hpp>
 
@@ -549,6 +552,9 @@ double DirectSoundOutput::GetVolume() const {
 }
 
 mc_result DirectSoundOutput::Stop() noexcept {
+#ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
+    output_wait_test::OnStop();
+#endif
     auto& s = *state;
     {
         std::lock_guard lock(s.mutex);
@@ -582,6 +588,11 @@ mc_result DirectSoundOutput::Drain() {
     if (s.paused && s.host.outstanding) {
         return MC_ERROR_IN_FLIGHT;
     }
+#ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
+    if (s.host.outstanding) {
+        output_wait_test::AtDeviceWait();
+    }
+#endif
     s.changed.wait(lock, [&] {
         return s.stopped || s.failure != MC_OK || !s.host.outstanding;
     });

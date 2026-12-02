@@ -2,6 +2,8 @@
 #include <musikcore/plugin/output.h>
 #include "../../support/plugins/OutputContract.h"
 #include <windows.h>
+#include "DirectSoundOutput.h"
+#include "windows-output-wait.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -89,21 +91,24 @@ int main(int argc, char** argv) {
         require(record.ready.load() > readyBeforeResume, "slot release wakes the producer");
         require(api.pause(instance) == MC_OK, "pause before replacing a track");
         require(api.flush && api.flush(instance) == MC_OK, "flush the prepared endpoint");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
         require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "submit replacement without preparing again");
         require(api.drain(instance, nullptr) == MC_OK, "drain replacement PCM");
         require(api.stop(instance) == MC_OK, "stop");
 
-        options.queue_capacity_frames = 96000;
-        require(api.prepare(instance, &options, &callbacks, nullptr) == MC_OK, "prepare for interrupted drain");
-        std::vector<float> longAudio(96000 * options.format.channels, 0.0f);
-        buffer.pcm = { sizeof(mc_pcm_view), longAudio.data(), 96000, options.format };
-        require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "queue audio for interrupted drain");
-        std::atomic<mc_result> drainResult { MC_ERROR_IN_FLIGHT };
-        std::thread drainer([&] { drainResult = api.drain(instance, nullptr); });
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        require(drainResult == MC_ERROR_IN_FLIGHT, "drain waits for playback");
-        require(api.stop(instance) == MC_OK, "stop interrupts drain");
+        /* the real drain holds the device mutex until it enters its wait.
+        stop can then take that mutex and wake the blocked drainer. */
+        DirectSoundOutput native;
+        options.queue_capacity_frames = 48000 * 30;
+        require(native.Prepare(options, callbacks) == MC_OK, "prepare for interrupted drain");
+        std::vector<float> longAudio(options.queue_capacity_frames * options.format.channels);
+        buffer.pcm = { sizeof(mc_pcm_view), longAudio.data(), options.queue_capacity_frames, options.format };
+        require(native.QueueAudioBuffer(buffer) == MC_OK, "queue audio for interrupted drain");
+        mc_result drainResult = MC_ERROR_INTERNAL;
+        output_wait_test::armed = true;
+        std::thread drainer([&] { drainResult = native.Drain(); });
+        require(output_wait_test::entered.try_acquire_for(std::chrono::seconds(5)),
+            "drain reached the outstanding PCM wait");
+        require(native.Stop() == MC_OK, "stop interrupts drain");
         drainer.join();
         require(drainResult == MC_ERROR_CANCELLED, "interrupted drain reports cancellation");
 

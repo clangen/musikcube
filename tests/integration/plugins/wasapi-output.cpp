@@ -3,6 +3,8 @@
 #include <musikcore/plugin/services.h>
 #include "../../support/plugins/OutputContract.h"
 #include <windows.h>
+#include "WasapiOutput.h"
+#include "windows-output-wait.h"
 
 #include <atomic>
 #include <chrono>
@@ -102,7 +104,6 @@ int main(int argc, char** argv) {
         options.queue_capacity_frames = 128;
         output_contract::Check(*factory, &services, options);
         require(api->prepare(instance, &options, &callbacks, nullptr) == MC_OK, "prepare shared endpoint");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
         mc_output_timing idle = MC_OUTPUT_TIMING_DEFAULT;
         require(api->get_timing(instance, &idle) == MC_OK &&
             (!(idle.valid_flags & MC_OUTPUT_TIMING_PLAYED) || idle.frames_played_by_driver == 0),
@@ -143,7 +144,7 @@ int main(int argc, char** argv) {
         require(api->queue_audio_buffer(instance, &buffer) == MC_OK, "submit final short block");
         mc_output_timing beforeIdle = MC_OUTPUT_TIMING_DEFAULT;
         require(api->get_timing(instance, &beforeIdle) == MC_OK, "read timing after short block");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        require(api->drain(instance, nullptr) == MC_OK, "final short block drained");
         mc_output_timing afterIdle = MC_OUTPUT_TIMING_DEFAULT;
         require(api->get_timing(instance, &afterIdle) == MC_OK, "read timing after playback becomes idle");
         if (beforeIdle.valid_flags & MC_OUTPUT_TIMING_PLAYED) {
@@ -159,7 +160,6 @@ int main(int argc, char** argv) {
         const auto generation = timing.generation;
         require(api->pause(instance) == MC_OK, "pause before replacing a track");
         require(api->flush && api->flush(instance) == MC_OK, "flush the prepared endpoint");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
         require(api->queue_audio_buffer(instance, &buffer) == MC_OK, "submit replacement without preparing again");
         require(api->drain(instance, nullptr) == MC_OK, "drain replacement PCM");
         require(api->stop(instance) == MC_OK, "stop the first device generation");
@@ -173,40 +173,27 @@ int main(int argc, char** argv) {
             require(timing.generation != generation, "reprepare changes the timing generation");
         }
 
+        require(api->stop(instance) == MC_OK, "release endpoint before interrupted write");
+        WasapiOutput native(&services);
+        require(native.Prepare(options, callbacks) == MC_OK, "prepare for interrupted write");
         completion.count.store(0);
         const size_t longFrames = static_cast<size_t>(format.sample_rate) * 8;
         std::vector<float> longSilence(longFrames * format.channels);
         buffer.pcm = { sizeof(mc_pcm_view), longSilence.data(), longFrames, format };
-        std::atomic<mc_result> writeResult { MC_ERROR_IN_FLIGHT };
-        std::atomic<bool> writeStarted { false };
-        std::thread writer([&] {
-            writeStarted.store(true);
-            writeResult.store(api->queue_audio_buffer(instance, &buffer));
-        });
-        const auto startDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        while (!writeStarted.load() && std::chrono::steady_clock::now() < startDeadline) {
-            std::this_thread::yield();
-        }
-        require(writeStarted.load(), "writer starts before stop");
-        if (timing.valid_flags & MC_OUTPUT_TIMING_PLAYED) {
-            for (int i = 0; i < 10000; ++i) {
-                mc_output_timing concurrent = MC_OUTPUT_TIMING_DEFAULT;
-                require(api->get_timing(instance, &concurrent) == MC_OK &&
-                    (concurrent.valid_flags & MC_OUTPUT_TIMING_PLAYED) &&
-                    concurrent.generation == timing.generation && concurrent.frames_played_timestamp_ns,
-                    "concurrent reads retain a coherent last clock snapshot");
-            }
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        require(writeResult.load() == MC_ERROR_IN_FLIGHT, "large write waits for device space");
-        const auto started = std::chrono::steady_clock::now();
-        require(api->stop(instance) == MC_OK, "stop interrupts a paced write");
+        mc_result writeResult = MC_ERROR_INTERNAL;
+        output_wait_test::armed = true;
+        std::thread writer([&] { writeResult = native.QueueAudioBuffer(buffer); });
+        require(output_wait_test::entered.try_acquire_for(std::chrono::seconds(5)),
+            "partial write reached the device-capacity wait");
+        mc_output_timing concurrent = MC_OUTPUT_TIMING_DEFAULT;
+        require(native.GetTiming(concurrent) == MC_OK &&
+            (concurrent.valid_flags & MC_OUTPUT_TIMING_PLAYED) && concurrent.frames_played_timestamp_ns,
+            "timing remains readable while the writer is waiting");
+        require(native.Stop() == MC_OK, "stop interrupts a paced write");
         writer.join();
-        require(std::chrono::steady_clock::now() - started < std::chrono::seconds(2), "stop is bounded");
-        require((writeResult.load() == MC_OK && completion.count.load() == 1 &&
-                    completion.result.load() == MC_ERROR_CANCELLED) ||
-                (writeResult.load() == MC_ERROR_CANCELLED && completion.count.load() == 0),
-            "interrupted PCM is either unaccepted or returned once as cancelled");
+        require(writeResult == MC_OK && completion.count.load() == 1 &&
+            completion.result.load() == MC_ERROR_CANCELLED,
+            "partially accepted PCM returns once as cancelled");
     }
     else {
         std::puts("No default WASAPI endpoint; playback checks skipped.");

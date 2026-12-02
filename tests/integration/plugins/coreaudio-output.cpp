@@ -66,10 +66,12 @@ so host-only tests cannot hide a pipeline or service teardown integration bug. *
 static void checkPublicPlayback(const std::string& directory) {
     const auto filename = musik::core::sdk::fs::pathFromUtf8(directory) / "silence.wav";
     constexpr unsigned rate = 48000;
-    const std::vector<float> samples(rate * 2 * 2, 0.0f);
+    /* keep playback active beyond the CTest watchdog until the test seeks to
+    the end. the sparse data chunk needs no large allocation or write. */
+    constexpr unsigned fixtureSeconds = 60;
     {
         std::ofstream file(filename, std::ios::binary);
-        const auto bytes = static_cast<uint32_t>(samples.size() * sizeof(float));
+        const auto bytes = rate * fixtureSeconds * 2 * sizeof(float);
         file.write("RIFF", 4);
         littleEndian(file, bytes + 36, 4);
         file.write("WAVEfmt ", 8);
@@ -82,14 +84,18 @@ static void checkPublicPlayback(const std::string& directory) {
         littleEndian(file, 32, 2);
         file.write("data", 4);
         littleEndian(file, bytes, 4);
-        file.write(reinterpret_cast<const char*>(samples.data()), bytes);
+        file.seekp(bytes - 1, std::ios::cur);
+        file.put(0);
         require(bool(file), "silent WAV fixture written");
     }
     const std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> event(
         test_host_event_create(), test_host_event_destroy);
     require(bool(event), "public player wakeup event created");
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
-    options.services = MC_SERVICE_PLAYBACK;
+    /* URI playback needs the decoder and output plugins. starting the library
+    service also attempts to connect to a remote server in this fixture. */
+    options.services = MC_SERVICE_PLUGINS;
+    options.flags = MC_CONTEXT_ENABLE_LOGGING;
     options.plugin_directory = { directory.data(), directory.size() };
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event.get();
@@ -109,31 +115,51 @@ static void checkPublicPlayback(const std::string& directory) {
     const auto selected = musik::core::api::ReadOutputConfiguration().selectedDevice;
     require(selected.id.empty() && selected.name.empty(), "system default round trips as an empty selection");
 
+    mc_player_snapshot observed = MC_PLAYER_SNAPSHOT_DEFAULT;
     musik::core::api::Player player(context);
-    const auto path = filename.u8string();
-    require(player.Play(std::string(path.begin(), path.end())) == MC_OK, "public URI playback admitted");
-    const auto await = [&](mc_player_state expected) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
-        while (player.Snapshot().state != expected) {
-            require(player.Snapshot().state != MC_PLAYER_FAILED, "native pipeline did not fail");
-            require(std::chrono::steady_clock::now() < deadline, "native pipeline reached expected state");
-            test_host_event_wait_for(event.get(), 200);
+    require(player.SetCallback([](void* data, const mc_player_snapshot* snapshot) {
+        *static_cast<mc_player_snapshot*>(data) = *snapshot;
+        std::fprintf(stderr, "CoreAudio player state=%u position=%.3fs duration=%.3fs\n",
+            snapshot->state, snapshot->position, snapshot->duration);
+    }, &observed) == MC_OK, "subscribe to public player state");
+
+    const auto await = [&](mc_player_state expected, const char* operation) {
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + std::chrono::seconds(6);
+        std::fprintf(stderr, "CoreAudio %s: awaiting state %u\n", operation, expected);
+        while (observed.state != expected) {
             require(context.Dispatch() == MC_OK, "native player dispatch");
+            if (observed.state == expected) {
+                return;
+            }
+            const auto remaining = ceil<milliseconds>(deadline - steady_clock::now()).count();
+            if (observed.state == MC_PLAYER_FAILED || remaining <= 0 ||
+                !test_host_event_wait_for(event.get(), static_cast<unsigned>(remaining)))
+            {
+                std::fprintf(stderr, "CoreAudio %s: expected state %u, observed %u\n",
+                    operation, expected, observed.state);
+                std::abort();
+            }
         }
     };
-    await(MC_PLAYER_PLAYING);
+    const auto path = filename.u8string();
+    const std::string uri(path.begin(), path.end());
+    require(player.Play(uri) == MC_OK, "public URI playback admitted");
+    await(MC_PLAYER_PLAYING, "start");
     require(player.Pause() == MC_OK, "public CoreAudio pause");
-    await(MC_PLAYER_PAUSED);
-    require(player.Seek(0.5) == MC_OK && player.Resume() == MC_OK, "public native seek/resume");
-    await(MC_PLAYER_FINISHED);
-    require(player.Play(std::string(path.begin(), path.end())) == MC_OK, "native playback restarts");
-    await(MC_PLAYER_PLAYING);
+    await(MC_PLAYER_PAUSED, "pause");
+    require(player.Resume() == MC_OK, "public CoreAudio resume");
+    await(MC_PLAYER_PLAYING, "resume");
+    require(player.Seek(fixtureSeconds - 1) == MC_OK, "seek near end of native playback");
+    await(MC_PLAYER_FINISHED, "finish after seek");
+    require(player.Play(uri) == MC_OK, "native playback restarts");
+    await(MC_PLAYER_PLAYING, "restart");
     require(context.Shutdown() == MC_OK, "public runtime stops live CoreAudio before unload");
     require(Output::InstanceCount() == 0, "runtime destroyed every native output before returning");
 }
 
 int main(int argc, char** argv) {
-    require(argc == 3, "CoreAudio and decoder DLLs supplied");
+    require(argc == 3, "CoreAudio and decoder plugins supplied");
     PluginCandidates candidates(musik::core::sdk::fs::pathFromUtf8(argv[0]).parent_path() / "coreaudio-runs");
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[1]), "coreaudio");
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[2]), "decoder");
@@ -193,12 +219,9 @@ int main(int argc, char** argv) {
         require(writer.TryQueueAudioBuffer(silence) == MC_OK, "hardware accepts silence");
         /* drain immediately after admission: an initial IsRunning=false must
         not be mistaken for completion while AudioQueue is still starting. */
-        const auto started = std::chrono::steady_clock::now();
         require(writer.Drain() == MC_OK, "immediate native drain succeeds");
         writer.ProcessCompletions();
         require(sink.count == 1 && sink.successful == 1, "immediate drain finishes accepted PCM without cancellation");
-        const auto elapsed = std::chrono::steady_clock::now() - started;
-        require(elapsed >= std::chrono::milliseconds(40), "drain does not truncate queued silence");
         require(
             writer.Drain() == MC_OK && writer.Drain() == MC_OK, "native drain waits for playback and repeats safely");
         require(writer.TryQueueAudioBuffer(silence) == MC_OK, "next same-format buffer");

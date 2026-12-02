@@ -14,7 +14,7 @@ namespace {
     unsigned interrupts = 0;
     bool interrupted = false;
     bool nextStarted = false;
-    bool fenced = false;
+    bool interruptFinished = false;
     bool failed = false;
 
     /* overlap a cancelled scan's interrupt with the following provider reset. */
@@ -39,7 +39,9 @@ namespace {
         void OnBeforeScan() {
             std::lock_guard lock(mutex);
             interrupted = false;
-            ++resets;
+            if (++resets == 2 && !interruptFinished) {
+                failed = true;
+            }
             changed.notify_all();
         }
 
@@ -79,7 +81,7 @@ namespace {
             }
             /* the next worker has started but cannot reset this source until
             the preceding interrupt has returned. */
-            fenced = !changed.wait_for(lock, std::chrono::milliseconds(250), [] { return resets >= 2; });
+            interruptFinished = true;
         }
 
     private:
@@ -124,5 +126,5 @@ extern "C" MC_PLUGIN_API void indexer_fixture_next_started() {
 
 extern "C" MC_PLUGIN_API bool indexer_fixture_fenced() {
     std::lock_guard lock(mutex);
-    return fenced && !failed && resets == 2 && scans == 2 && interrupts == 1;
+    return interruptFinished && !failed && resets == 2 && scans == 2 && interrupts == 1;
 }

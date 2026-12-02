@@ -1102,26 +1102,52 @@ namespace {
         return Output::InstanceCount() == 0;
     }
 
-    bool checkSlowSkip(const std::filesystem::path& first, WaitCapture wait, ReadCapture read) {
+    bool checkSlowSkip(const std::filesystem::path& first, WaitCapture wait, ReadCapture read,
+        WaitCaptureFrames waitAudible)
+    {
         CrossfadeTransport transport;
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::Resumed, 3000)) {
+        /* let the initial fade-in finish so any later decrease comes from
+        retiring this track. count real PCM, excluding device underruns. */
+        if (!waitAudible(static_cast<size_t>(Crossfader::Duration * sampleRate) + 1, 5000)) {
+            std::fputs("Outgoing track never completed its fade-in\n", stderr);
             return false;
         }
+        const auto before = read(nullptr, 0);
         transport.Start(stalledSource, {}, ITransport::StartMode::Immediate);
         if (!wait(CaptureEvent::SourceOpening, 3000)) {
             return false;
         }
-        /* keep the replacement gated beyond a whole fade and device queue. */
-        std::this_thread::sleep_for(2s);
-        const auto before = read(nullptr, 0);
-        std::this_thread::sleep_for(100ms);
+        /* observe retirement before cleanup can stop the output itself. */
+        const bool retired = wait(CaptureEvent::Stop, 3000) && wait(CaptureEvent::Balanced, 3000);
         std::vector<CapturedFrame> captured(read(nullptr, 0));
         read(captured.data(), captured.size());
         transport.Stop();
-        return std::none_of(captured.begin() + before, captured.end(), [](const auto& frame) {
-            return std::abs(frame.left) > sampleTolerance;
-        });
+        if (!retired) {
+            std::fputs("Output never retired while the replacement decoder was held open\n", stderr);
+            return false;
+        }
+        constexpr float fullLevel = static_cast<float>(signalLevel) / pcmScale;
+        float previous = fullLevel;
+        bool attenuated = false;
+        for (size_t i = before; i < captured.size(); ++i) {
+            const auto& frame = captured[i];
+            if (frame.underrun) {
+                continue;
+            }
+            if (frame.left > previous + sampleTolerance || frame.left < -sampleTolerance ||
+                std::abs(frame.right) > sampleTolerance)
+            {
+                std::fputs("Outgoing PCM did not fade monotonically during the stalled skip\n", stderr);
+                return false;
+            }
+            attenuated |= frame.left > sampleTolerance && frame.left < fullLevel - sampleTolerance;
+            previous = frame.left;
+        }
+        if (!attenuated) {
+            std::fputs("No fading PCM captured before output retirement\n", stderr);
+        }
+        return attenuated;
     }
 
     bool failPreparedCrossfade(const std::filesystem::path& first, WaitCapture wait, void (*release)(),
@@ -1424,7 +1450,8 @@ int main(int argc, char** argv) {
 
     if (mode == "slow_skip") {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
-        return wait && checkSlowSkip(first, wait, read) ? 0 : 1;
+        const auto audible = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
+        return wait && audible && checkSlowSkip(first, wait, read, audible) ? 0 : 1;
     }
     if (outgoingInput) {
         const auto wait = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
