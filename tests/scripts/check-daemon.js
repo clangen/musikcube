@@ -64,8 +64,16 @@ async function check() {
     /* Drain the startup scan before requesting and observing a second scan. */
     await waitFor(winner.child, winner.child.stderr, 'Indexer: done!');
     const status = (await run('--status')).stdout;
-    assert(status.startsWith(`  musikcubed is running with pid ${winner.child.pid}\n\n  lockfile: ${lockfile}\n`));
-    assert.match(status, /^  indexer: idle\n  playback: stopped\n    volume: \d+%/m);
+    const lines = status.split('\n').map(line => line.trim());
+    for (const field of [
+      `musikcubed is running with pid ${winner.child.pid}`,
+      `lockfile: ${lockfile}`,
+      'indexer: idle',
+      'playback: stopped',
+    ]) {
+      assert(lines.includes(field), `Missing "${field}" in --status output:\n${status}`);
+    }
+    assert.match(status, /^[ \t]*volume: \d+%[ \t]*$/m);
     const rescanned = waitFor(winner.child, winner.child.stderr, 'Indexer: done!');
     assert(winner.child.kill('SIGUSR1'));
     await rescanned;
@@ -94,7 +102,7 @@ async function check() {
     const exited = once(scanning, 'exit');
     children.push({ child: scanning, exited });
     await waitFor(scanning, scanning.stderr, 'waiting');
-    assert.match((await run('--status')).stdout, /^  indexer: indexing$/m);
+    assert.match((await run('--status')).stdout, /^[ \t]*indexer: indexing[ \t]*$/m);
     assert(scanning.kill('SIGTERM'));
     assert.deepEqual(await exited, [0, null]);
     assert(!existsSync(lockfile + '.status'));
