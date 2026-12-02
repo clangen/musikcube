@@ -250,5 +250,5 @@ mc_result MC_CALL mc_lastfm_unlink(void) {
 }
 
 mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id) {
-    return musik::core::ffi::valid_text(id, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+    return musik::core::ffi::valid_text(id, false) ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
 }

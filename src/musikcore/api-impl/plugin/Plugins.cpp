@@ -204,15 +204,25 @@ namespace musik { namespace core { namespace plugin {
         PluginPlaybackRemotes* remotes;
         {
             std::lock_guard lock(playbackRemotesMutex);
-            if (!playbackRemotes) {
-                return MC_ERROR_UNSUPPORTED;
+            if (pluginSessionOwner == std::thread::id {}) {
+                return MC_OK;
             }
-            if (playbackRemotesOwner != std::this_thread::get_id()) {
+            const auto caller = std::this_thread::get_id();
+            if (pluginSessionOwner != caller || (playbackRemotes && playbackRemotesOwner != caller)) {
                 return MC_ERROR_WRONG_THREAD;
             }
             remotes = playbackRemotes;
         }
-        return remotes->Reload(pluginId);
+        if (remotes) {
+            const auto result = remotes->Reload(pluginId);
+            if (result != MC_OK && result != MC_ERROR_UNSUPPORTED) {
+                return result;
+            }
+        }
+        if (outputs::SelectedOutput()->Id() == pluginId) {
+            return mc_output_reload();
+        }
+        return MC_OK;
     }
 
     void BindPluginPlaybackRemotes(PluginPlaybackRemotes& remotes) {

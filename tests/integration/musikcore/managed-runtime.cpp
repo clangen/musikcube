@@ -1186,6 +1186,10 @@ namespace {
 
         /* null output has no device-specific settings. listing/enabling it
         still works; configuration reports absence rather than a fake schema. */
+        if (ApplyPluginSettings(null->id) != MC_OK) {
+            std::fprintf(stderr, "C null output settings apply must succeed as a no-op\n");
+            return false;
+        }
         const auto schema = ReadPluginSettings(null->id);
         const auto written = WritePluginSetting(null->id, sampleRate, configuredRate);
         if (schema || written != MC_ERROR_UNSUPPORTED) {
@@ -1341,8 +1345,13 @@ namespace {
                 observed ? observed->position : 0.0, observed ? observed->duration : 0.0);
             return false;
         };
+        const auto plugins = ListPlugins();
+        const auto selectedOutput = std::ranges::find(plugins, "Null Output", &PluginInfo::name);
+        if (selectedOutput == plugins.end()) {
+            return false;
+        }
         const auto reloadPausedOutput = [&] {
-            return ReloadOutput() == MC_OK && waitFor(context, host, [&] {
+            return ApplyPluginSettings(selectedOutput->id) == MC_OK && waitFor(context, host, [&] {
                 const auto snapshot = playback.Snapshot();
                 return snapshot && snapshot->state == MC_PLAYBACK_PREPARED;
             });

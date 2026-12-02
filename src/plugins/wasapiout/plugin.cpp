@@ -38,13 +38,13 @@
 #include <musikcore/plugin/registration.hpp>
 
 namespace {
-    constexpr mc_boolean_setting booleans[] { wasapi::EndpointRouting, wasapi::DecoderResampling };
+    constexpr mc_boolean_setting booleans[] { wasapi::EndpointRouting, wasapi::DecoderResampling, wasapi::ExclusiveMode };
     const mc_configuration_api configuration {
         .struct_size = sizeof(mc_configuration_api),
         .integers = nullptr,
         .integer_count = 0,
         .booleans = booleans,
-        .boolean_count = 2,
+        .boolean_count = sizeof(booleans) / sizeof(booleans[0]),
         .numbers = nullptr,
         .number_count = 0,
         .texts = nullptr,

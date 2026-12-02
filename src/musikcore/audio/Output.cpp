@@ -1,5 +1,6 @@
 #include "Output.h"
 #include <musikcore/common/Contract.h>
+#include <musikcore/debug.h>
 #include <limits>
 #include <algorithm>
 #include <climits>
@@ -84,6 +85,7 @@ namespace musik { namespace core { namespace audio {
         return this->ReadAudibleFrame();
     })
     {
+        this->services.host = this->factory.Host();
         if (this->settings.read_boolean) {
             this->services.settings = &this->settings;
         }
@@ -575,6 +577,19 @@ namespace musik { namespace core { namespace audio {
         });
 
         if (result != MC_OK) {
+            const char* reason = "output error";
+            switch (result) {
+                case MC_ERROR_BUSY: reason = "device busy"; break;
+                case MC_ERROR_UNSUPPORTED: reason = "unsupported format"; break;
+                case MC_ERROR_PLUGIN: reason = "plugin rejected preparation"; break;
+                default: break;
+            }
+            if (result != MC_ERROR_CANCELLED) {
+                musik::debug::error("Output", this->name + " could not open " +
+                    std::to_string(options.format.sample_rate) + " Hz, " +
+                    std::to_string(options.format.channels) + " channels (" + reason + ", " +
+                    std::to_string(result) + ")");
+            }
             /* prepare can open the device before a later step fails. close
             anything it opened rather than leaving it running after an error. */
             this->StopBackend();

@@ -61,10 +61,11 @@ MC_API mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_se
 /* validate and persist a setting declared by the plugin's schema. */
 MC_API mc_result MC_CALL mc_plugin_write_setting(mc_string_view id, const mc_setting_entry* entry);
 
-/* restart a running playback-remote integration to apply saved settings.
-call on the runtime owner thread. returns MC_ERROR_UNSUPPORTED when the plugin
-does not provide a running playback remote. saved settings remain if restart
-fails; the integration stays stopped. */
+/* apply saved settings that require live action for this plugin. call on
+the runtime owner thread. requests an asynchronous reload for the selected
+audio output and starts or restarts enabled playback-remote integrations.
+returns MC_OK if there is no live action to take. saved settings remain if
+a playback-remote restart fails; the integration stays stopped. */
 MC_API mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id);
 
 #ifdef __cplusplus

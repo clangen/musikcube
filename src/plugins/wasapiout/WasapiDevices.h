@@ -37,10 +37,11 @@
 #include <musikcore/plugin/output.h>
 
 struct IAudioClient;
+struct IMMDevice;
 
 namespace wasapi {
     mc_result VisitDevices(mc_output_device_fn read, void* user);
     mc_result ReadDefaultDevice(mc_output_device_fn read, void* user);
     mc_result GetDefaultFormat(const mc_plugin_services* services, mc_string_view id, mc_audio_format& format);
-    mc_result OpenClient(mc_string_view id, IAudioClient** client);
+    mc_result OpenClient(mc_string_view id, IAudioClient** client, IMMDevice** endpoint = nullptr);
 }
