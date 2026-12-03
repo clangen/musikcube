@@ -28,9 +28,9 @@ internal fun NavigationLayer(
     push: PageMotion,
     lift: PageMotion,
     titleOverflow: androidx.compose.ui.text.style.TextOverflow,
+    modifier: Modifier = Modifier,
     empty: Visit? = null,
     homeFlip: MutableState<State<Float>?>? = null,
-    modifier: Modifier = Modifier,
 ) {
     NavDisplay(
         backStack = entries,

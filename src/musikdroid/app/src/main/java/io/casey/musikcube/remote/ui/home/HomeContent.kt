@@ -1,15 +1,11 @@
 package io.casey.musikcube.remote.ui.home
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,13 +22,12 @@ import io.casey.musikcube.remote.ui.playback.playbackConnectionStatus
 internal fun HomeContent(onOpenQueue: () -> Unit, navigationControls: @Composable () -> Unit) {
     val service = LocalPlaybackService.current
     val snapshot = LocalPlaybackSnapshot.current
-    val label = stringResource(R.string.nav_queue)
     val remote = service is RemotePlaybackService
     val active = snapshot.state != PlaybackState.Stopped
 
     ArtworkLayout(
-        artworkModifier = Modifier.clickable(role = Role.Button, onClick = onOpenQueue)
-            .semantics { contentDescription = label },
+        onArtworkClick = onOpenQueue,
+        artworkLabel = stringResource(R.string.nav_queue),
         artwork = { side -> PlaybackModeChangeTransition(remote, snapshot, side) },
         header = {
             if (remote || !active) {

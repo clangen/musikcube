@@ -10,10 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import io.casey.musikcube.remote.service.playback.IPlaybackService
 import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
@@ -66,8 +64,8 @@ latest snapshot, and artwork to the screens and transport that share it. */
 internal fun PlaybackObserver(content: @Composable () -> Unit) {
     val service = rememberSelectedPlaybackService()
     val snapshot = rememberPlaybackSnapshot(service)
-    val window = LocalConfiguration.current
-    val pixels = with(LocalDensity.current) { minOf(window.screenWidthDp, window.screenHeightDp).dp.roundToPx().coerceAtLeast(1) }
+    val window = LocalWindowInfo.current.containerSize
+    val pixels = minOf(window.width, window.height).coerceAtLeast(1)
     val url = if (snapshot.state != PlaybackState.Stopped) snapshot.artUrl(Size.Mega) else null
     val artwork = rememberAlbumArtwork(url, pixels)
 
