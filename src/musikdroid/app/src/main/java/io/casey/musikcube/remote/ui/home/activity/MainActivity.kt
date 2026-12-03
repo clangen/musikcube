@@ -43,22 +43,26 @@ class MainActivity : ComponentActivity() {
         receiveNavigation(intent)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val key = event.keyCode
-        if (key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            val service = PlaybackServiceFactory.instance(applicationContext)
-            if (service is RemotePlaybackService && service.wss.supportsRemotePlayback) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (key == KeyEvent.KEYCODE_VOLUME_UP) {
-                        service.volumeUp()
-                    } else {
-                        service.volumeDown()
-                    }
-                }
-                return true
-            }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val remote = remoteVolumeTarget(keyCode) ?: return super.onKeyDown(keyCode, event)
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            remote.volumeUp()
+        } else {
+            remote.volumeDown()
         }
-        return super.dispatchKeyEvent(event)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        return remoteVolumeTarget(keyCode) != null || super.onKeyUp(keyCode, event)
+    }
+
+    private fun remoteVolumeTarget(keyCode: Int): RemotePlaybackService? {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return null
+        }
+        val remote = PlaybackServiceFactory.instance(applicationContext) as? RemotePlaybackService
+        return remote?.takeIf { it.wss.supportsRemotePlayback }
     }
 
     private fun receiveNavigation(intent: Intent) {
