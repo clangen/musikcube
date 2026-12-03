@@ -717,16 +717,14 @@ class SystemService : Service() {
         fun shutdown() {
             if (state != State.Dead) {
                 val c = Application.instance
-                ContextCompat.startForegroundService(
-                    c, Intent(c, SystemService::class.java).setAction(ACTION_SHUT_DOWN))
+                c.startService(Intent(c, SystemService::class.java).setAction(ACTION_SHUT_DOWN))
             }
         }
 
         fun sleep() {
             if (state != State.Dead) {
                 val c = Application.instance
-                ContextCompat.startForegroundService(
-                    c, Intent(c, SystemService::class.java).setAction(ACTION_SLEEP))
+                c.startService(Intent(c, SystemService::class.java).setAction(ACTION_SLEEP))
             }
         }
     }
