@@ -6,13 +6,13 @@
 #include <musikcore/paths.h>
 #include <musikcore/locale.h>
 #include <musikcore/online.h>
-#include "../common/error.h"
+#include <musikcore/api-impl/common/error.h>
 
 #include <cmath>
 
-#include "../common/primitives.h"
-#include "request.h"
-#include "settings-shape.h"
+#include <musikcore/api-impl/common/primitives.h>
+#include <musikcore/api-impl/sdk/request.h>
+#include <musikcore/api-impl/sdk/settings-shape.h>
 
 std::unique_ptr<musik::core::ffi::ContextRuntime> musik::core::ffi::make_context_runtime() {
     return {};
