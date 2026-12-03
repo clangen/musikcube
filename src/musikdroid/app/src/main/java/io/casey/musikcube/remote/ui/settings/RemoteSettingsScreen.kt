@@ -59,7 +59,7 @@ internal fun RemoteSettingsScreen(openEqualizer: () -> Unit) {
                 SettingOptions(R.string.remote_settings_replaygain_mode, mode, ReplayGainMode.entries, { it.rawValue }) { mode = it }
                 Text(stringResource(R.string.remote_settings_preamp_gain) + " " +
                     stringResource(R.string.remote_settings_preamp_gain_format, gain))
-                Slider(value = gain.coerceIn(-20f, 20f), onValueChange = { gain = it }, valueRange = -20f..20f)
+                GainSlider(gain) { gain = it }
                 SettingOptions(R.string.remote_settings_transport_type, transport, TransportType.entries, { it.rawValue }) {
                     transport = it
                 }
@@ -162,8 +162,9 @@ internal fun EqualizerScreen() {
                 frequencies.forEachIndexed { index, hz ->
                     Text(stringResource(R.string.remote_settings_eq_label_format, hz) + " " +
                         stringResource(R.string.remote_settings_eq_value_format, gains[index].toInt()))
-                    Slider(value = gains[index].toFloat().coerceIn(-20f, 20f), valueRange = -20f..20f,
-                        onValueChange = { value -> gains = gains.copyOf().also { it[index] = value.toDouble() } })
+                    GainSlider(gains[index].toFloat()) { value ->
+                        gains = gains.copyOf().also { it[index] = value.toDouble() }
+                    }
                 }
                 Row {
                     TextButton(onClick = {
@@ -180,4 +181,12 @@ internal fun EqualizerScreen() {
             }
         }
     }
+}
+
+@Composable
+private fun GainSlider(value: Float, onValueChange: (Float) -> Unit) {
+    val range = -20f..20f
+    val state = remember { SliderState(value.coerceIn(range), trackRange = range) }
+    state.value = value.coerceIn(range)
+    Slider(state = state, onValueChange = onValueChange, onValueChangeFinished = {})
 }

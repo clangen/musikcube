@@ -44,6 +44,16 @@ jobs:
           working-directory: src/musikdroid
           script: ./gradlew --no-daemon :app:connectedDebugAndroidTest
 
+      - name: Upload instrumentation failure reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-instrumentation-reports
+          path: |
+            src/musikdroid/app/build/reports/androidTests/connected/
+            src/musikdroid/app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+
   android:
     needs: test
     if: github.ref == 'refs/heads/clangen/4.0.0'
