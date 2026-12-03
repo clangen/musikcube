@@ -1,30 +1,25 @@
 package io.casey.musikcube.remote.service.websocket.model.impl.remote
 
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import io.casey.musikcube.remote.service.websocket.Messages
 import io.casey.musikcube.remote.service.websocket.SocketMessage
 import io.casey.musikcube.remote.service.websocket.WebSocketService
 import io.casey.musikcube.remote.service.websocket.model.*
-import io.reactivex.Observable
-import io.reactivex.android.schedulers.AndroidSchedulers
-import io.reactivex.rxkotlin.subscribeBy
-import io.reactivex.schedulers.Schedulers
-import io.reactivex.subjects.PublishSubject
-import io.reactivex.subjects.ReplaySubject
 import org.json.JSONArray
 import org.json.JSONObject
 
 class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProxy {
-    private val connectionStatePublisher: ReplaySubject<
-        Pair<IMetadataProxy.State, IMetadataProxy.State>> = ReplaySubject.createWithSize(1)
-
-    private val playQueueStatePublisher: PublishSubject<Unit> = PublishSubject.create()
-
-    private val authFailurePublisher: PublishSubject<Unit> = PublishSubject.create()
+    private val connectionStatePublisher = MutableSharedFlow<Pair<IMetadataProxy.State, IMetadataProxy.State>>(
+        replay = 1, extraBufferCapacity = Int.MAX_VALUE - 1,
+    )
+    private val playQueueStatePublisher = MutableSharedFlow<Unit>(extraBufferCapacity = Int.MAX_VALUE)
+    private val authFailurePublisher = MutableSharedFlow<Unit>(extraBufferCapacity = Int.MAX_VALUE)
 
     override val state: IMetadataProxy.State
         get() = mapState(service.state)
 
-    override fun getAlbumPage(offset: Int, limit: Int, filter: String, category: String, id: Long): Observable<MetadataPage<IAlbum>> {
+    override suspend fun getAlbumPage(offset: Int, limit: Int, filter: String, category: String, id: Long): MetadataPage<IAlbum> {
         val message = SocketMessage.Builder.request(Messages.Request.QueryAlbums)
             .addOption(Messages.Key.CATEGORY, category)
             .addOption(Messages.Key.CATEGORY_ID, id)
@@ -32,17 +27,15 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.OFFSET, offset)
             .addOption(Messages.Key.LIMIT, limit)
             .build()
-        return service.observe(message, client)
-            .observeOn(Schedulers.computation())
-            .map { response ->
-                require(response.getIntOption(Messages.Key.OFFSET, -1) == offset)
-                MetadataPage(response.getIntOption(Messages.Key.TOTAL, -1), toAlbumList(response))
-            }
-            .observeOn(AndroidSchedulers.mainThread())
+        val response = service.request(message, client)
+        return withContext(Dispatchers.Default) {
+            require(response.getIntOption(Messages.Key.OFFSET, -1) == offset)
+            MetadataPage(response.getIntOption(Messages.Key.TOTAL, -1), toAlbumList(response))
+        }
     }
 
-    override fun getCategoryPage(type: String, offset: Int, limit: Int, filter: String): Observable<MetadataPage<ICategoryValue>> {
-        return categoryPage(type, offset, limit, filter).map { response ->
+    override suspend fun getCategoryPage(type: String, offset: Int, limit: Int, filter: String): MetadataPage<ICategoryValue> {
+        return categoryPage(type, offset, limit, filter).let { response ->
             val rows = requireNotNull(response.getJsonArrayOption(Messages.Key.DATA))
             MetadataPage<ICategoryValue>(response.getIntOption(Messages.Key.TOTAL), List(rows.length()) {
                 RemoteCategoryValue(type, rows.getJSONObject(it))
@@ -50,22 +43,22 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
         }
     }
 
-    override fun getCategoryLabel(type: String, id: Long): Observable<List<String>> {
+    override suspend fun getCategoryLabel(type: String, id: Long): List<String> {
         fun label(response: SocketMessage): List<String> {
             val row = response.getJsonArrayOption(Messages.Key.DATA)?.optJSONObject(0)
             return if (row != null && row.getLong(Messages.Key.ID) == id) listOf(row.getString(Messages.Key.VALUE)) else emptyList()
         }
-        return categoryPage(type, 0, 1, anchor = id).flatMap { first ->
+        return categoryPage(type, 0, 1, anchor = id).let { first ->
             val index = first.getIntOption(Messages.Key.ANCHOR_INDEX, -1)
             when (index) {
-                -1 -> Observable.just(emptyList())
-                0 -> Observable.just(label(first))
-                else -> categoryPage(type, index, 1).map(::label)
+                -1 -> emptyList()
+                0 -> label(first)
+                else -> categoryPage(type, index, 1).let(::label)
             }
         }
     }
 
-    private fun categoryPage(type: String, offset: Int, limit: Int, filter: String = "", anchor: Long? = null): Observable<SocketMessage> {
+    private suspend fun categoryPage(type: String, offset: Int, limit: Int, filter: String = "", anchor: Long? = null): SocketMessage {
         val request = SocketMessage.Builder.request(Messages.Request.QueryCategory)
             .addOption(Messages.Key.CATEGORY, type)
             .addOption(Messages.Key.FILTER, filter)
@@ -74,27 +67,24 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
         if (anchor != null) {
             request.addOption(Messages.Key.ANCHOR_ID, anchor)
         }
-        return service.observe(request.build(), client).map { response ->
+        return service.request(request.build(), client).let { response ->
             require(response.getIntOption(Messages.Key.OFFSET, -1) == offset &&
                 response.getIntOption(Messages.Key.TOTAL, -1) >= 0)
             response
-        }.observeOn(AndroidSchedulers.mainThread())
+        }
     }
 
-    override fun getTrackCount(filter: String): Observable<Int> {
+    override suspend fun getTrackCount(filter: String): Int {
         val message = SocketMessage.Builder
             .request(Messages.Request.QueryTracks)
             .addOption(Messages.Key.FILTER, filter)
             .addOption(Messages.Key.COUNT_ONLY, true)
             .build()
 
-        return service.observe(message, client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toCount(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return toCount(service.request(message, client))
     }
 
-    override fun getTracks(limit: Int, offset: Int, filter: String): Observable<List<ITrack>> {
+    override suspend fun getTracks(limit: Int, offset: Int, filter: String): List<ITrack> {
         val builder = SocketMessage.Builder
             .request(Messages.Request.QueryTracks)
             .addOption(Messages.Key.FILTER, filter)
@@ -104,13 +94,13 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             builder.addOption(Messages.Key.OFFSET, offset)
         }
 
-        return service.observe(builder.build(), client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toTrackList(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        val socketMessage = service.request(builder.build(), client)
+        return withContext(Dispatchers.Default) {
+            toTrackList(socketMessage)
+        }
     }
 
-    override fun getTracks(externalIds: Set<String>): Observable<Map<String, ITrack>> {
+    override suspend fun getTracks(externalIds: Set<String>): Map<String, ITrack> {
         val jsonIds = JSONArray()
         externalIds.forEach { jsonIds.put(it) }
 
@@ -119,32 +109,30 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.EXTERNAL_IDS, jsonIds)
             .build()
 
-        return service.observe(message, client)
-            .observeOn(Schedulers.computation())
-            .map<Map<String, ITrack>> { socketMessage ->
-                val tracks = HashMap<String, ITrack>()
-                val json = socketMessage.getJsonObjectOption(Messages.Key.DATA, JSONObject())!!
-                json.keys().forEach { tracks[it] = RemoteTrack(json.getJSONObject(it)) }
-                tracks
-            }
-            .observeOn(AndroidSchedulers.mainThread())
+        val socketMessage = service.request(message, client)
+        return withContext(Dispatchers.Default) {
+            val tracks = HashMap<String, ITrack>()
+            val json = socketMessage.getJsonObjectOption(Messages.Key.DATA, JSONObject())!!
+            json.keys().forEach { tracks[it] = RemoteTrack(json.getJSONObject(it)) }
+            tracks
+        }
     }
 
-    override fun listCategories(): Observable<List<String>> {
+    override suspend fun listCategories(): List<String> {
         val message = SocketMessage.Builder
             .request(Messages.Request.ListCategories)
             .build()
 
-        return service.observe(message, client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toStringList(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        val socketMessage = service.request(message, client)
+        return withContext(Dispatchers.Default) {
+            toStringList(socketMessage)
+        }
     }
 
-    override fun getTracks(filter: String): Observable<List<ITrack>> =
+    override suspend fun getTracks(filter: String): List<ITrack> =
         getTracks(-1, -1, filter)
 
-    override fun getTrackCountByCategory(category: String, id: Long, filter: String): Observable<Int> {
+    override suspend fun getTrackCountByCategory(category: String, id: Long, filter: String): Int {
         val message = SocketMessage.Builder
             .request(Messages.Request.QueryTracksByCategory)
             .addOption(Messages.Key.FILTER, filter)
@@ -153,12 +141,10 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.COUNT_ONLY, true)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> toCount(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return toCount(service.request(message, client))
     }
 
-    override fun getTrackIdsByCategory(category: String, id: Long, filter: String): Observable<List<String>> {
+    override suspend fun getTrackIdsByCategory(category: String, id: Long, filter: String): List<String> {
         val message = SocketMessage.Builder
             .request(Messages.Request.QueryTracksByCategory)
             .addOption(Messages.Key.FILTER, filter)
@@ -168,15 +154,13 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.IDS_ONLY, true)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> toStringList(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return toStringList(service.request(message, client))
     }
 
-    override fun getTracksByCategory(category: String, id: Long, filter: String): Observable<List<ITrack>> =
+    override suspend fun getTracksByCategory(category: String, id: Long, filter: String): List<ITrack> =
         getTracksByCategory(category, id, -1, -1, filter)
 
-    override fun getTracksByCategory(category: String, id: Long, limit: Int, offset: Int, filter: String): Observable<List<ITrack>> {
+    override suspend fun getTracksByCategory(category: String, id: Long, limit: Int, offset: Int, filter: String): List<ITrack> {
         val builder = SocketMessage.Builder
             .request(Messages.Request.QueryTracksByCategory)
             .addOption(Messages.Key.FILTER, filter)
@@ -188,28 +172,26 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             builder.addOption(Messages.Key.OFFSET, offset)
         }
 
-        return service.observe(builder.build(), client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toTrackList(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        val socketMessage = service.request(builder.build(), client)
+        return withContext(Dispatchers.Default) {
+            toTrackList(socketMessage)
+        }
     }
 
-    override fun getPlayQueueTracksCount(type: PlayQueueType): Observable<Int> {
+    override suspend fun getPlayQueueTracksCount(type: PlayQueueType): Int {
         val message = SocketMessage.Builder
             .request(Messages.Request.QueryPlayQueueTracks)
             .addOption(Messages.Key.COUNT_ONLY, true)
             .addOption(Messages.Key.TYPE, type.rawValue)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> toCount(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return toCount(service.request(message, client))
     }
 
-    override fun getPlayQueueTracks(type: PlayQueueType): Observable<List<ITrack>> =
+    override suspend fun getPlayQueueTracks(type: PlayQueueType): List<ITrack> =
         getPlayQueueTracks(-1, -1, type)
 
-    override fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType, queueVersion: Long?): Observable<List<ITrack>> {
+    override suspend fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType, queueVersion: Long?): List<ITrack> {
         val builder = SocketMessage.Builder
             .request(Messages.Request.QueryPlayQueueTracks)
             .addOption(Messages.Key.TYPE, type.rawValue)
@@ -221,23 +203,21 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             builder.addOption(Messages.Key.OFFSET, offset)
         }
 
-        return service.observe(builder.build(), client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toTrackList(socketMessage, queueVersion) }
-            .observeOn(AndroidSchedulers.mainThread())
+        val socketMessage = service.request(builder.build(), client)
+        return withContext(Dispatchers.Default) {
+            toTrackList(socketMessage, queueVersion)
+        }
     }
 
-    override fun getPlayQueueTrackIds(type: PlayQueueType): Observable<List<String>> =
+    override suspend fun getPlayQueueTrackIds(type: PlayQueueType): List<String> =
         getPlayQueueTrackIds(-1, -1, type)
 
-    override fun snapshotPlayQueue(): Observable<Boolean> {
+    override suspend fun snapshotPlayQueue(): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.SnapshotPlayQueue)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
     override fun invalidatePlayQueueSnapshot() {
@@ -246,13 +226,10 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .build()
 
         @Suppress("CheckResult")
-        service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
-            .subscribeBy(onError = { })
+        service.send(message)
     }
 
-    override fun getPlayQueueTrackIds(limit: Int, offset: Int, type: PlayQueueType): Observable<List<String>> {
+    override suspend fun getPlayQueueTrackIds(limit: Int, offset: Int, type: PlayQueueType): List<String> {
         val builder = SocketMessage.Builder
             .request(Messages.Request.QueryPlayQueueTracks)
             .addOption(Messages.Key.IDS_ONLY, true)
@@ -263,15 +240,15 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             builder.addOption(Messages.Key.OFFSET, offset)
         }
 
-        return service.observe(builder.build(), client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toStringList(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        val socketMessage = service.request(builder.build(), client)
+        return withContext(Dispatchers.Default) {
+            toStringList(socketMessage)
+        }
     }
 
-    override fun createPlaylist(playlistName: String, categoryType: String, categoryId: Long, filter: String): Observable<Long> {
+    override suspend fun createPlaylist(playlistName: String, categoryType: String, categoryId: Long, filter: String): Long {
         if (playlistName.isBlank()) {
-            return Observable.just(0)
+            return 0
         }
 
         val message = SocketMessage.Builder
@@ -280,14 +257,12 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.SUBQUERY, createTrackListSubquery(categoryType, categoryId, filter))
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> extractPlaylistId(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return extractPlaylistId(service.request(message, client))
     }
 
-    override fun createPlaylist(playlistName: String, tracks: List<ITrack>): Observable<Long> {
+    override suspend fun createPlaylist(playlistName: String, tracks: List<ITrack>): Long {
         if (playlistName.isBlank()) {
-            return Observable.just(0)
+            return 0
         }
 
         val externalIds = JSONArray()
@@ -303,14 +278,12 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.EXTERNAL_IDS, externalIds)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> extractPlaylistId(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return extractPlaylistId(service.request(message, client))
     }
 
-    override fun createPlaylistWithExternalIds(playlistName: String, externalIds: List<String>): Observable<Long> {
+    override suspend fun createPlaylistWithExternalIds(playlistName: String, externalIds: List<String>): Long {
         if (playlistName.isBlank()) {
-            return Observable.just(-1L)
+            return -1L
         }
 
         val jsonArray = JSONArray()
@@ -322,14 +295,12 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.EXTERNAL_IDS, jsonArray)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> extractPlaylistId(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return extractPlaylistId(service.request(message, client))
     }
 
-    override fun overwritePlaylistWithExternalIds(playlistId: Long, externalIds: List<String>): Observable<Long> {
+    override suspend fun overwritePlaylistWithExternalIds(playlistId: Long, externalIds: List<String>): Long {
         if (playlistId < 0L) {
-            return Observable.just(-1L)
+            return -1L
         }
 
         val jsonArray = JSONArray()
@@ -341,12 +312,10 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.EXTERNAL_IDS, jsonArray)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> extractPlaylistId(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return extractPlaylistId(service.request(message, client))
     }
 
-    override fun appendToPlaylist(playlistId: Long, categoryType: String, categoryId: Long, filter: String, offset: Long): Observable<Boolean> {
+    override suspend fun appendToPlaylist(playlistId: Long, categoryType: String, categoryId: Long, filter: String, offset: Long): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.AppendToPlaylist)
             .addOption(Messages.Key.PLAYLIST_ID, playlistId)
@@ -354,12 +323,10 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.SUBQUERY, createTrackListSubquery(categoryType, categoryId, filter))
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun appendToPlaylist(playlistId: Long, tracks: List<ITrack>, offset: Long): Observable<Boolean> {
+    override suspend fun appendToPlaylist(playlistId: Long, tracks: List<ITrack>, offset: Long): Boolean {
         val externalIds = JSONArray()
         tracks.forEach {
             if (it.externalId.isNotEmpty()) {
@@ -374,15 +341,13 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.OFFSET, offset)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun appendToPlaylist(playlistId: Long, categoryValue: ICategoryValue): Observable<Boolean> =
+    override suspend fun appendToPlaylist(playlistId: Long, categoryValue: ICategoryValue): Boolean =
         appendToPlaylist(playlistId, categoryValue.type, categoryValue.id)
 
-    override fun appendToPlaylistWithExternalIds(playlistId: Long, externalIds: List<String>, offset: Long): Observable<Boolean> {
+    override suspend fun appendToPlaylistWithExternalIds(playlistId: Long, externalIds: List<String>, offset: Long): Boolean {
         val jsonArray = JSONArray()
         externalIds.forEach { jsonArray.put(it) }
 
@@ -393,12 +358,10 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.OFFSET, offset)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun removeTracksFromPlaylist(playlistId: Long, externalIds: List<String>, sortOrders: List<Int>): Observable<Int> {
+    override suspend fun removeTracksFromPlaylist(playlistId: Long, externalIds: List<String>, sortOrders: List<Int>): Int {
         val jsonIds = JSONArray()
         externalIds.forEach { jsonIds.put(it) }
 
@@ -412,14 +375,12 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.SORT_ORDERS, jsonOrders)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> toCount(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return toCount(service.request(message, client))
     }
 
-    override fun renamePlaylist(playlistId: Long, newName: String): Observable<Boolean> {
+    override suspend fun renamePlaylist(playlistId: Long, newName: String): Boolean {
         if (newName.isBlank()) {
-            return Observable.just(false)
+            return false
         }
 
         val message = SocketMessage.Builder
@@ -428,81 +389,69 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             .addOption(Messages.Key.PLAYLIST_NAME, newName)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun deletePlaylist(playlistId: Long): Observable<Boolean> {
+    override suspend fun deletePlaylist(playlistId: Long): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.DeletePlaylist)
             .addOption(Messages.Key.PLAYLIST_ID, playlistId)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun listOutputDrivers(): Observable<IOutputs> {
+    override suspend fun listOutputDrivers(): IOutputs {
         val message = SocketMessage.Builder
             .request(Messages.Request.ListOutputDrivers)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> toOutputs(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return toOutputs(service.request(message, client))
     }
 
-    override fun setDefaultOutputDriver(driverName: String, deviceId: String): Observable<Boolean> {
+    override suspend fun setDefaultOutputDriver(driverName: String, deviceId: String): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.SetDefaultOutputDriver)
             .addOption(Messages.Key.DRIVER_NAME, driverName)
             .addOption(Messages.Key.DEVICE_ID, deviceId)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun getGainSettings(): Observable<IGainSettings> {
+    override suspend fun getGainSettings(): IGainSettings {
         val message = SocketMessage.Builder
             .request(Messages.Request.GetGainSettings)
             .build()
 
-        return service.observe(message, client)
-            .map<IGainSettings> { socketMessage ->
+        return service.request(message, client)
+            .let { socketMessage ->
                 RemoteGainSettings(socketMessage.getJsonObject())
             }
-            .observeOn(AndroidSchedulers.mainThread())
     }
 
-    override fun updateGainSettings(replayGainMode: ReplayGainMode, preampGain: Float): Observable<Boolean> {
+    override suspend fun updateGainSettings(replayGainMode: ReplayGainMode, preampGain: Float): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.SetGainSettings)
             .addOption(Messages.Key.REPLAYGAIN_MODE, replayGainMode.rawValue)
             .addOption(Messages.Key.PREAMP_GAIN, preampGain)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun getEqualizerSettings(): Observable<IEqualizerSettings> {
+    override suspend fun getEqualizerSettings(): IEqualizerSettings {
         val message = SocketMessage.Builder
             .request(Messages.Request.GetEqualizerSettings)
             .build()
 
-        return service.observe(message, client)
-            .map<IEqualizerSettings> { socketMessage ->
+        return service.request(message, client)
+            .let { socketMessage ->
                 RemoteEqualizerSettings(socketMessage.getJsonObject())
             }
-            .observeOn(AndroidSchedulers.mainThread())
     }
 
-    override fun updateEqualizerSettings(enabled: Boolean, freqs: Array<Double>): Observable<Boolean> {
+    override suspend fun updateEqualizerSettings(enabled: Boolean, freqs: Array<Double>): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.SetEqualizerSettings)
             .addOption(Messages.Key.ENABLED, enabled)
@@ -511,52 +460,47 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             })
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun reindexMetadata(): Observable<Boolean> {
+    override suspend fun reindexMetadata(): Boolean {
         return runIndexer(Messages.Value.REINDEX)
     }
 
-    override fun rebuildMetadata(): Observable<Boolean> {
+    override suspend fun rebuildMetadata(): Boolean {
         return runIndexer(Messages.Value.REBUILD)
     }
 
-    override fun getTransportType(): Observable<TransportType> {
+    override suspend fun getTransportType(): TransportType {
         val message = SocketMessage.Builder
             .request(Messages.Request.GetTransportType)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage ->
+        return service.request(message, client)
+            .let { socketMessage ->
                 TransportType.find(
                     socketMessage.getStringOption(Messages.Key.TYPE,
                     TransportType.Gapless.rawValue))
             }
-            .observeOn(AndroidSchedulers.mainThread())
     }
 
-    override fun setTransportType(type: TransportType): Observable<Boolean> {
+    override suspend fun setTransportType(type: TransportType): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.SetTransportType)
             .addOption(Messages.Key.TYPE, type.rawValue)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
-    override fun observeState(): Observable<Pair<IMetadataProxy.State, IMetadataProxy.State>> =
-        connectionStatePublisher.hide()
+    override fun observeState(): SharedFlow<Pair<IMetadataProxy.State, IMetadataProxy.State>> =
+        connectionStatePublisher.asSharedFlow()
 
-    override fun observePlayQueue(): Observable<Unit> =
-        playQueueStatePublisher.observeOn(AndroidSchedulers.mainThread())
+    override fun observePlayQueue(): SharedFlow<Unit> =
+        playQueueStatePublisher.asSharedFlow()
 
-    override fun observeAuthFailure(): Observable<Unit> =
-        authFailurePublisher.observeOn(AndroidSchedulers.mainThread())
+    override fun observeAuthFailure(): SharedFlow<Unit> =
+        authFailurePublisher.asSharedFlow()
 
     override fun attach() {
         service.addClient(client)
@@ -571,32 +515,30 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
         detach()
     }
 
-    private fun runIndexer(type: String): Observable<Boolean> {
+    private suspend fun runIndexer(type: String): Boolean {
         val message = SocketMessage.Builder
             .request(Messages.Request.RunIndexer)
             .addOption(Messages.Key.TYPE, type)
             .build()
 
-        return service.observe(message, client)
-            .map { socketMessage -> isSuccessful(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
+        return isSuccessful(service.request(message, client))
     }
 
     private val client: WebSocketService.Client = object : WebSocketService.Client {
         override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {
-            connectionStatePublisher.onNext(Pair(mapState(newState), mapState(oldState)))
+            connectionStatePublisher.tryEmit(Pair(mapState(newState), mapState(oldState)))
         }
 
         override fun onMessageReceived(message: SocketMessage) {
             if (message.type == SocketMessage.Type.Broadcast) {
                 if (Messages.Broadcast.PlayQueueChanged.matches(message.name)) {
-                    playQueueStatePublisher.onNext(Unit)
+                    playQueueStatePublisher.tryEmit(Unit)
                 }
             }
         }
 
         override fun onInvalidPassword() {
-            authFailurePublisher.onNext(Unit)
+            authFailurePublisher.tryEmit(Unit)
         }
     }
 

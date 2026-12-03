@@ -1,5 +1,6 @@
 package io.casey.musikcube.remote.service.playback.impl.streaming.db
 
+import io.casey.musikcube.remote.service.playback.launchCacheWork
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import io.casey.musikcube.remote.Application
@@ -9,12 +10,10 @@ import io.casey.musikcube.remote.service.playback.impl.streaming.StreamProxy
 import io.casey.musikcube.remote.service.websocket.Messages
 import io.casey.musikcube.remote.service.websocket.SocketMessage
 import io.casey.musikcube.remote.service.websocket.WebSocketService
-import io.reactivex.Single
-import io.reactivex.android.schedulers.AndroidSchedulers
-import io.reactivex.schedulers.Schedulers
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
@@ -30,19 +29,13 @@ abstract class OfflineDb : RoomDatabase() {
             .appComponent(Application.appComponent)
             .build().inject(this)
 
-        wss.addInterceptor{ message, responder ->
-            var result = false
-            if (Messages.Request.QueryTracksByCategory.matches(message.name)) {
-                val category = message.getStringOption(Messages.Key.CATEGORY)
-                if (Metadata.Category.OFFLINE == category) {
-                    queryTracks(message, responder)
-                    result = true
-                }
-            }
-            result
-        }
-
-        prune()
+        wss.addInterceptor(
+            matches = { message ->
+                Messages.Request.QueryTracksByCategory.matches(message.name) &&
+                    message.getStringOption(Messages.Key.CATEGORY) == Metadata.Category.OFFLINE
+            },
+            respond = ::queryTracks,
+        )
     }
 
     abstract fun trackDao(): OfflineTrackDao
@@ -72,30 +65,16 @@ abstract class OfflineDb : RoomDatabase() {
     }
 
     fun prune() {
-        @Suppress("unused")
-        Single.fromCallable {
-            val uris = trackDao().queryUris()
-            val toDelete = ArrayList<String>()
-
-            uris.forEach {
-                if (!streamProxy.isCached(it)) {
-                    toDelete.add(it)
-                }
+        launchCacheWork("pruning evicted offline tracks") {
+            val evicted = trackDao().queryUris().filterNot(streamProxy::isCached)
+            if (evicted.isNotEmpty()) {
+                trackDao().deleteByUri(evicted)
             }
-
-            if (toDelete.size > 0) {
-                trackDao().deleteByUri(toDelete)
-            }
-
-            true
         }
-        .subscribeOn(Schedulers.io())
-        .observeOn(AndroidSchedulers.mainThread())
-        .subscribe({ }, { })
     }
 
-    private fun queryTracks(message: SocketMessage, responder: WebSocketService.Responder) {
-        Single.fromCallable {
+    private suspend fun queryTracks(message: SocketMessage): SocketMessage =
+        withContext(Dispatchers.IO) {
             val dao = trackDao()
 
             val countOnly = message.getBooleanOption(Messages.Key.COUNT_ONLY, false)
@@ -132,15 +111,6 @@ abstract class OfflineDb : RoomDatabase() {
 
             options.put(Messages.Key.DATA, tracks)
 
-            val response = SocketMessage.Builder
-                .respondTo(message).withOptions(options).build()
-
-            responder.respond(response)
-
-            true
+            SocketMessage.Builder.respondTo(message).withOptions(options).build()
         }
-        .subscribeOn(Schedulers.io())
-        .observeOn(AndroidSchedulers.mainThread())
-        .subscribe()
-    }
 }

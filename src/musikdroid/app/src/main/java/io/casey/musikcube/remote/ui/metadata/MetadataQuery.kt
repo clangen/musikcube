@@ -1,5 +1,8 @@
 package io.casey.musikcube.remote.ui.metadata
 
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,8 +11,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy
-import io.reactivex.Observable
-import io.reactivex.subjects.BehaviorSubject
 import java.net.URI
 import java.util.Locale
 import java.util.UUID
@@ -35,20 +36,26 @@ internal sealed interface MetadataQueryState<out T> {
 /* scopes reads and commands to one authenticated connection. reconnecting to the same
 endpoint creates a new session because callbacks can still refer to earlier results. */
 internal class MetadataSession(val endpointId: String) {
-    /* `close()` emits once. `takeUntil()` cancels pending subscriptions, and the subject
-    replays that signal to prevent a later subscription from starting its request. */
-    private val ended = BehaviorSubject.create<Unit>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun dispatch(command: () -> Unit) {
-        if (!ended.hasValue()) { command() }
+        if (scope.isActive) { command() }
     }
 
-    fun <T : Any> observe(request: () -> Observable<T>): Observable<T> =
-        Observable.defer(request).takeUntil(ended)
-
-    fun close() {
-        ended.onNext(Unit)
+    /* the endpoint owns the request, but a page leaving the screen can cancel
+    its wait first. either event releases the outstanding socket reply. */
+    suspend fun <T> read(request: suspend () -> T): T {
+        currentCoroutineContext().ensureActive()
+        val pending = scope.async { request() }
+        try {
+            return pending.await()
+        } finally {
+            pending.cancel()
+        }
     }
+
+    fun close() = scope.cancel()
+
 }
 
 /* retains the metadata client across recomposition and selects a SessionQuery when the
@@ -57,34 +64,34 @@ internal class MetadataQueryModel<T>(
     private val metadata: IMetadataProxy,
     currentEndpointId: () -> String?,
     private val requiredEndpointId: String?,
-    private val query: IMetadataProxy.() -> Observable<List<T>>,
+    private val query: suspend IMetadataProxy.() -> List<T>,
 ) : ViewModel() {
     private var model by mutableStateOf<SessionQuery<T>?>(null)
     private var unavailable by mutableStateOf<MetadataQueryState<Nothing>>(MetadataQueryState.Loading)
 
     /* keep listening after a query succeeds or fails so a later reconnect can replace it. */
-    private val connection = metadata.observeState().map { it.first }.distinctUntilChanged().subscribe { state ->
-        /* cancel the old session before publishing a replacement or an unavailable state. */
-        model?.close()
-        model = null
+    init {
+        metadata.observeState().map { it.first }.distinctUntilChanged().onEach { state ->
+            /* cancel the old session before publishing a replacement or an unavailable state. */
+            model?.close()
+            model = null
 
-        val endpoint = if (state == IMetadataProxy.State.Connected) currentEndpointId() else null
-        when {
-            state == IMetadataProxy.State.Connecting -> unavailable = MetadataQueryState.Loading
-            endpoint == null -> unavailable = MetadataQueryState.Offline
-            requiredEndpointId != null && requiredEndpointId != endpoint -> unavailable = MetadataQueryState.DifferentEndpoint
-            /* bind the caller’s query lambda to this metadata proxy. `SessionQuery.state()`
-            starts it on the first read. */
-            else -> model = SessionQuery(MetadataSession(endpoint)) { metadata.query() }
-        }
+            val endpoint = if (state == IMetadataProxy.State.Connected) currentEndpointId() else null
+            when {
+                state == IMetadataProxy.State.Connecting -> unavailable = MetadataQueryState.Loading
+                endpoint == null -> unavailable = MetadataQueryState.Offline
+                requiredEndpointId != null && requiredEndpointId != endpoint -> unavailable = MetadataQueryState.DifferentEndpoint
+                /* bind the caller’s query lambda to this metadata proxy. `SessionQuery.state()`
+                starts it on the first read. */
+                else -> model = SessionQuery(viewModelScope, MetadataSession(endpoint)) { metadata.query() }
+            }
+        }.launchIn(viewModelScope)
+        metadata.attach()
     }
-
-    init { metadata.attach() }
 
     fun state(): MetadataQueryState<T> = model?.state() ?: unavailable
 
     override fun onCleared() {
-        connection.dispose()
         model?.close()
         metadata.destroy()
     }
@@ -93,8 +100,9 @@ internal class MetadataQueryModel<T>(
 /* owns one query result for one session. compose tracks reads of result, so a reply
 redraws the screen without starting the query again. */
 private class SessionQuery<T>(
+    private val scope: CoroutineScope,
     private val session: MetadataSession,
-    private val query: () -> Observable<List<T>>,
+    private val query: suspend () -> List<T>,
 ) {
     private var result by mutableStateOf<MetadataQueryState<T>?>(null)
 
@@ -106,10 +114,15 @@ private class SessionQuery<T>(
     private fun load() {
         if (result == MetadataQueryState.Loading) { return }
         result = MetadataQueryState.Loading
-        session.observe(query).subscribe(
-            { rows -> result = MetadataQueryState.Loaded(session, rows) },
-            { result = MetadataQueryState.Failed(::load) },
-        )
+        scope.launch {
+            try {
+                result = MetadataQueryState.Loaded(session, session.read(query))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                result = MetadataQueryState.Failed(::load)
+            }
+        }
     }
 
     fun close() = session.close()
@@ -121,7 +134,7 @@ use a different owner or key when the query inputs change. */
 internal fun <T> metadataQuery(
     endpointId: String? = null,
     key: String = "rows",
-    query: IMetadataProxy.() -> Observable<List<T>>,
+    query: suspend IMetadataProxy.() -> List<T>,
 ): MetadataQueryState<T> {
     val owner = viewModel<MetadataQueryModel<T>>(key = key) {
         val app = Application.appComponent

@@ -1,5 +1,6 @@
 package io.casey.musikcube.remote.service.playback
 
+import kotlinx.coroutines.*
 import android.content.Context
 import android.util.Log
 import androidx.core.content.edit
@@ -7,19 +8,17 @@ import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackServ
 import io.casey.musikcube.remote.service.playback.impl.streaming.StreamingPlaybackService
 import io.casey.musikcube.remote.ui.settings.constants.Prefs
 import io.casey.musikcube.remote.service.websocket.WebSocketService
-import io.reactivex.Single
-import io.reactivex.android.schedulers.AndroidSchedulers
-import io.reactivex.disposables.Disposable
 
 internal object Playback {
     enum class Output { Phone, Server }
     enum class SwitchMode { Swap, Copy, Transfer }
     enum class SwitchResult { Selected, ServerUnavailable, IncompatibleServer, QueueUnavailable, TransferFailed }
 
-    private var pending: Disposable? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var pending: Job? = null
 
     fun select(context: Context, target: Output, mode: SwitchMode, complete: (SwitchResult) -> Unit) {
-        pending?.dispose()
+        pending?.cancel()
         pending = null
         val phone = PlaybackServiceFactory.streaming(context)
         val server = PlaybackServiceFactory.remote(context)
@@ -64,7 +63,7 @@ internal object Playback {
         val endpoint = server.wss.connectedEndpoint
         val sourceTrack = source.playingTrack.externalId
         val sourceIndex = if (toPhone) server.currentQueueIndex else phone.queuePosition
-        val copy = if (toPhone) {
+        val copy: suspend () -> Boolean = if (toPhone) {
             { phone.copyQueueFrom(server) }
         } else {
             { server.copyQueueFrom(phone) }
@@ -101,19 +100,23 @@ internal object Playback {
         phone.queueEndpoint != null && phone.queueEndpoint == server.wss.connectedEndpoint &&
             !phone.playlistQueryFactory.offline()
 
-    private fun copyQueue(target: IPlaybackService, copy: () -> Single<Boolean>, complete: (Boolean) -> Unit) {
-        pending?.dispose()
+    private fun copyQueue(target: IPlaybackService, copy: suspend () -> Boolean, complete: (Boolean) -> Unit) {
+        pending?.cancel()
         pending = null
-        val listener = {}
-        target.connect(listener)
-        pending = Single.defer(copy)
-            .onErrorReturnItem(false)
-            .observeOn(AndroidSchedulers.mainThread())
-            .doOnDispose { target.disconnect(listener) }
-            .subscribe { accepted ->
-                pending = null
+        pending = scope.launch {
+            val listener = {}
+            target.connect(listener)
+            val accepted = try {
+                copy()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("Playback", "queue transfer failed", error)
+                false
+            } finally {
                 target.disconnect(listener)
-                complete(accepted)
             }
+            complete(accepted)
+        }
     }
 }

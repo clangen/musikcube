@@ -16,8 +16,6 @@ import io.casey.musikcube.remote.service.websocket.model.ITrack
 import io.casey.musikcube.remote.service.websocket.model.ITrackListQueryFactory
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
 import io.casey.musikcube.remote.service.playback.impl.streaming.StreamingPlaybackService
-import io.reactivex.Observable
-import io.reactivex.Single
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -121,13 +119,13 @@ class RemotePlaybackService : IPlaybackService {
             .build())
     }
 
-    internal fun copyQueueFrom(phone: StreamingPlaybackService): Single<Boolean> {
-        val context = phone.queryContext ?: return Single.just(false)
+    internal suspend fun copyQueueFrom(phone: StreamingPlaybackService): Boolean {
+        val context = phone.queryContext ?: return false
         val type = when (context.type) {
             Messages.Request.PlaySnapshotTracks -> Messages.Request.PlaySnapshotTracks
             Messages.Request.QueryTracks -> Messages.Request.PlayAllTracks
             Messages.Request.QueryTracksByCategory -> Messages.Request.PlayTracksByCategory
-            else -> return Single.just(false)
+            else -> return false
         }
         val message = SocketMessage.Builder.request(type)
             .addOption(Messages.Key.INDEX, phone.queuePosition)
@@ -137,8 +135,7 @@ class RemotePlaybackService : IPlaybackService {
                 .addOption(Messages.Key.ID, context.categoryId)
                 .addOption(Messages.Key.FILTER, context.filter)
         }
-        return wss.observe(message.build(), client).firstOrError()
-            .map { it.getBooleanOption(Messages.Key.SUCCESS) }
+        return wss.request(message.build(), client).getBooleanOption(Messages.Key.SUCCESS)
     }
 
     override fun prev() {
@@ -346,8 +343,8 @@ class RemotePlaybackService : IPlaybackService {
         get() = QueryContext(Messages.Request.QueryPlayQueueTracks)
 
     override val playlistQueryFactory: ITrackListQueryFactory = object : ITrackListQueryFactory {
-        override fun count(): Observable<Int> = metadataProxy.getPlayQueueTracksCount()
-        override fun page(offset: Int, limit: Int): Observable<List<ITrack>> = metadataProxy.getPlayQueueTracks(limit, offset, queueVersion = queueVersion)
+        override suspend fun count(): Int = metadataProxy.getPlayQueueTracksCount()
+        override suspend fun page(offset: Int, limit: Int): List<ITrack> = metadataProxy.getPlayQueueTracks(limit, offset, queueVersion = queueVersion)
         override fun offline(): Boolean  = false
     }
 

@@ -3,9 +3,6 @@ package io.casey.musikcube.remote.ui.tracks
 import io.casey.musikcube.remote.ui.browse.browseEmptyMessage
 import io.casey.musikcube.remote.ui.shared.PagedList
 import androidx.compose.foundation.layout.Column
-import io.reactivex.Observable
-import io.reactivex.schedulers.Schedulers
-import io.reactivex.android.schedulers.AndroidSchedulers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,9 +45,8 @@ internal class OfflineTracksModel : ViewModel() {
         .map { Result.success(OfflineIndex(it)) }
         .catch { emit(Result.failure(it)) }
 
-    fun page(ids: List<String>, offset: Int, limit: Int): Observable<List<OfflineTrack>> =
-        Observable.fromCallable { db.readTracks(ids.subList(offset, offset + limit)) }
-            .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
+    suspend fun page(ids: List<String>, offset: Int, limit: Int): List<OfflineTrack> =
+        withContext(Dispatchers.IO) { db.readTracks(ids.subList(offset, offset + limit)) }
 
     fun play(ids: List<String>, index: Int) {
         pendingPlay?.cancel()

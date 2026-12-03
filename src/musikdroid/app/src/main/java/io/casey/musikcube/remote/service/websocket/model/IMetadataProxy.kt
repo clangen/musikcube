@@ -1,6 +1,7 @@
 package io.casey.musikcube.remote.service.websocket.model
 
-import io.reactivex.Observable
+
+import kotlinx.coroutines.flow.SharedFlow
 
 data class MetadataPage<T>(val total: Int, val items: List<T>)
 
@@ -11,61 +12,61 @@ interface IMetadataProxy {
     fun detach()
     fun destroy()
 
-    fun observeState(): Observable<Pair<State, State>>
-    fun observePlayQueue(): Observable<Unit>
-    fun observeAuthFailure(): Observable<Unit>
+    fun observeState(): SharedFlow<Pair<State, State>>
+    fun observePlayQueue(): SharedFlow<Unit>
+    fun observeAuthFailure(): SharedFlow<Unit>
 
-    fun getAlbumPage(offset: Int, limit: Int, filter: String = "", category: String = "", id: Long = 0): Observable<MetadataPage<IAlbum>>
-    fun getCategoryPage(type: String, offset: Int, limit: Int, filter: String = ""): Observable<MetadataPage<ICategoryValue>>
+    suspend fun getAlbumPage(offset: Int, limit: Int, filter: String = "", category: String = "", id: Long = 0): MetadataPage<IAlbum>
+    suspend fun getCategoryPage(type: String, offset: Int, limit: Int, filter: String = ""): MetadataPage<ICategoryValue>
 
-    fun getTrackCount(filter: String = ""): Observable<Int>
-    fun getTracks(filter: String = ""): Observable<List<ITrack>>
-    fun getTracks(limit: Int, offset: Int, filter: String = ""): Observable<List<ITrack>>
-    fun getTracks(externalIds: Set<String>): Observable<Map<String, ITrack>>
+    suspend fun getTrackCount(filter: String = ""): Int
+    suspend fun getTracks(filter: String = ""): List<ITrack>
+    suspend fun getTracks(limit: Int, offset: Int, filter: String = ""): List<ITrack>
+    suspend fun getTracks(externalIds: Set<String>): Map<String, ITrack>
 
-    fun listCategories(): Observable<List<String>>
+    suspend fun listCategories(): List<String>
 
-    fun getTrackCountByCategory(category: String, id: Long, filter: String = ""): Observable<Int>
-    fun getTrackIdsByCategory(category: String, id: Long, filter: String = ""): Observable<List<String>>
-    fun getTracksByCategory(category: String, id: Long, filter: String = ""): Observable<List<ITrack>>
-    fun getTracksByCategory(category: String, id: Long, limit: Int, offset: Int, filter: String = ""): Observable<List<ITrack>>
+    suspend fun getTrackCountByCategory(category: String, id: Long, filter: String = ""): Int
+    suspend fun getTrackIdsByCategory(category: String, id: Long, filter: String = ""): List<String>
+    suspend fun getTracksByCategory(category: String, id: Long, filter: String = ""): List<ITrack>
+    suspend fun getTracksByCategory(category: String, id: Long, limit: Int, offset: Int, filter: String = ""): List<ITrack>
 
-    fun getPlayQueueTracksCount(type: PlayQueueType = PlayQueueType.Live): Observable<Int>
-    fun getPlayQueueTracks(type: PlayQueueType = PlayQueueType.Live): Observable<List<ITrack>>
-    fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live, queueVersion: Long? = null): Observable<List<ITrack>>
-    fun getPlayQueueTrackIds(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live): Observable<List<String>>
-    fun getPlayQueueTrackIds(type: PlayQueueType = PlayQueueType.Live): Observable<List<String>>
-    fun snapshotPlayQueue(): Observable<Boolean>
+    suspend fun getPlayQueueTracksCount(type: PlayQueueType = PlayQueueType.Live): Int
+    suspend fun getPlayQueueTracks(type: PlayQueueType = PlayQueueType.Live): List<ITrack>
+    suspend fun getPlayQueueTracks(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live, queueVersion: Long? = null): List<ITrack>
+    suspend fun getPlayQueueTrackIds(limit: Int, offset: Int, type: PlayQueueType = PlayQueueType.Live): List<String>
+    suspend fun getPlayQueueTrackIds(type: PlayQueueType = PlayQueueType.Live): List<String>
+    suspend fun snapshotPlayQueue(): Boolean
     fun invalidatePlayQueueSnapshot()
 
-    fun getCategoryLabel(type: String, id: Long): Observable<List<String>>
+    suspend fun getCategoryLabel(type: String, id: Long): List<String>
 
-    fun createPlaylist(playlistName: String, categoryType: String = "", categoryId: Long = -1, filter: String = ""): Observable<Long>
-    fun createPlaylist(playlistName: String, tracks: List<ITrack> = ArrayList()): Observable<Long>
-    fun createPlaylistWithExternalIds(playlistName: String, externalIds: List<String> = ArrayList()): Observable<Long>
-    fun overwritePlaylistWithExternalIds(playlistId: Long, externalIds: List<String> = ArrayList()): Observable<Long>
-    fun appendToPlaylist(playlistId: Long, categoryType: String = "", categoryId: Long = -1, filter: String = "", offset: Long = -1): Observable<Boolean>
-    fun appendToPlaylist(playlistId: Long, tracks: List<ITrack> = ArrayList(), offset: Long = -1): Observable<Boolean>
-    fun appendToPlaylist(playlistId: Long, categoryValue: ICategoryValue): Observable<Boolean>
-    fun appendToPlaylistWithExternalIds(playlistId: Long, externalIds: List<String> = ArrayList(), offset: Long = -1): Observable<Boolean>
-    fun renamePlaylist(playlistId: Long, newName: String): Observable<Boolean>
-    fun deletePlaylist(playlistId: Long): Observable<Boolean>
-    fun removeTracksFromPlaylist(playlistId: Long, externalIds: List<String>, sortOrders: List<Int>): Observable<Int>
+    suspend fun createPlaylist(playlistName: String, categoryType: String = "", categoryId: Long = -1, filter: String = ""): Long
+    suspend fun createPlaylist(playlistName: String, tracks: List<ITrack> = ArrayList()): Long
+    suspend fun createPlaylistWithExternalIds(playlistName: String, externalIds: List<String> = ArrayList()): Long
+    suspend fun overwritePlaylistWithExternalIds(playlistId: Long, externalIds: List<String> = ArrayList()): Long
+    suspend fun appendToPlaylist(playlistId: Long, categoryType: String = "", categoryId: Long = -1, filter: String = "", offset: Long = -1): Boolean
+    suspend fun appendToPlaylist(playlistId: Long, tracks: List<ITrack> = ArrayList(), offset: Long = -1): Boolean
+    suspend fun appendToPlaylist(playlistId: Long, categoryValue: ICategoryValue): Boolean
+    suspend fun appendToPlaylistWithExternalIds(playlistId: Long, externalIds: List<String> = ArrayList(), offset: Long = -1): Boolean
+    suspend fun renamePlaylist(playlistId: Long, newName: String): Boolean
+    suspend fun deletePlaylist(playlistId: Long): Boolean
+    suspend fun removeTracksFromPlaylist(playlistId: Long, externalIds: List<String>, sortOrders: List<Int>): Int
 
-    fun listOutputDrivers(): Observable<IOutputs>
-    fun setDefaultOutputDriver(driverName: String, deviceId: String = ""): Observable<Boolean>
+    suspend fun listOutputDrivers(): IOutputs
+    suspend fun setDefaultOutputDriver(driverName: String, deviceId: String = ""): Boolean
 
-    fun getGainSettings(): Observable<IGainSettings>
-    fun updateGainSettings(replayGainMode: ReplayGainMode, preampGain: Float): Observable<Boolean>
+    suspend fun getGainSettings(): IGainSettings
+    suspend fun updateGainSettings(replayGainMode: ReplayGainMode, preampGain: Float): Boolean
 
-    fun getEqualizerSettings(): Observable<IEqualizerSettings>
-    fun updateEqualizerSettings(enabled: Boolean, freqs: Array<Double>): Observable<Boolean>
+    suspend fun getEqualizerSettings(): IEqualizerSettings
+    suspend fun updateEqualizerSettings(enabled: Boolean, freqs: Array<Double>): Boolean
 
-    fun reindexMetadata(): Observable<Boolean>
-    fun rebuildMetadata(): Observable<Boolean>
+    suspend fun reindexMetadata(): Boolean
+    suspend fun rebuildMetadata(): Boolean
 
-    fun getTransportType(): Observable<TransportType>
-    fun setTransportType(type: TransportType): Observable<Boolean>
+    suspend fun getTransportType(): TransportType
+    suspend fun setTransportType(type: TransportType): Boolean
 
     val state: State
 }

@@ -1,5 +1,6 @@
 package io.casey.musikcube.remote.ui.settings
 
+import kotlinx.coroutines.*
 import io.casey.musikcube.remote.ui.metadata.MetadataQueryView
 import io.casey.musikcube.remote.ui.metadata.MetadataSession
 import io.casey.musikcube.remote.ui.metadata.metadataQuery
@@ -16,9 +17,6 @@ import androidx.compose.ui.unit.dp
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.service.websocket.model.*
-import io.reactivex.Observable
-import io.reactivex.disposables.SerialDisposable
-import io.reactivex.rxkotlin.Observables
 
 private class ServerSettings(
     val proxy: IMetadataProxy,
@@ -30,8 +28,12 @@ private class ServerSettings(
 @Composable
 internal fun RemoteSettingsScreen(openEqualizer: () -> Unit) {
     val page = metadataQuery {
-        Observables.zip(getGainSettings(), listOutputDrivers(), getTransportType()) { gain, outputs, transport ->
-            listOf(ServerSettings(this, gain, outputs, transport))
+        val proxy = this
+        coroutineScope {
+            val gain = async { proxy.getGainSettings() }
+            val outputs = async { proxy.listOutputDrivers() }
+            val transport = proxy.getTransportType()
+            listOf(ServerSettings(proxy, gain.await(), outputs.await(), transport))
         }
     }
     MetadataQueryView(page, R.string.library_request_failed) { result ->
@@ -65,13 +67,16 @@ internal fun RemoteSettingsScreen(openEqualizer: () -> Unit) {
                 }
                 Button(enabled = enabled, onClick = {
                     run {
-                        val writes = mutableListOf<Observable<Boolean>>()
-                        if (driver.isNotEmpty()) {
-                            writes.add(proxy.setDefaultOutputDriver(driver, device))
+                        supervisorScope {
+                            val writes = buildList {
+                                if (driver.isNotEmpty()) {
+                                    add(async { proxy.setDefaultOutputDriver(driver, device) })
+                                }
+                                add(async { proxy.updateGainSettings(mode, gain) })
+                                add(async { proxy.setTransportType(transport) })
+                            }
+                            writes.awaitAll().all { it }
                         }
-                        writes.add(proxy.updateGainSettings(mode, gain))
-                        writes.add(proxy.setTransportType(transport))
-                        Observable.concat(writes.map { it.take(1) }).all { it }.toObservable()
                     }
                 }) { Text(stringResource(R.string.button_save)) }
                 TextButton(onClick = openEqualizer) { Text(stringResource(R.string.remote_settings_equalizer)) }
@@ -120,10 +125,9 @@ private fun <T> SettingOptions(
 @Composable
 private fun ServerControls(
     session: MetadataSession,
-    content: @Composable ((() -> Observable<Boolean>) -> Unit, Boolean) -> Unit,
+    content: @Composable ((suspend () -> Boolean) -> Unit, Boolean) -> Unit,
 ) {
-    val operation = remember { SerialDisposable() }
-    DisposableEffect(operation) { onDispose { operation.dispose() } }
+    val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
     var status by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -131,13 +135,17 @@ private fun ServerControls(
             if (!pending) {
                 pending = true
                 status = 0
-                operation.set(session.observe(action).take(1).subscribe({ ok ->
-                    pending = false
-                    status = if (ok) R.string.settings_remote_success else R.string.settings_remote_failure
-                }, {
-                    pending = false
-                    status = R.string.settings_remote_failure
-                }))
+                scope.launch {
+                    try {
+                        status = if (session.read(action)) R.string.settings_remote_success else R.string.settings_remote_failure
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        status = R.string.settings_remote_failure
+                    } finally {
+                        pending = false
+                    }
+                }
             }
         }, !pending)
         if (pending) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -147,7 +155,7 @@ private fun ServerControls(
 
 @Composable
 internal fun EqualizerScreen() {
-    val page = metadataQuery { getEqualizerSettings().map { listOf(this to it) } }
+    val page = metadataQuery { listOf(this to getEqualizerSettings()) }
     MetadataQueryView(page, R.string.library_request_failed) { result ->
         key(result.session) {
             val (proxy, eq) = result.rows.single()

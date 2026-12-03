@@ -1,5 +1,10 @@
 package io.casey.musikcube.remote.ui
 
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import org.junit.After
+import org.junit.Before
 import io.casey.musikcube.remote.ui.metadata.MetadataQueryModel
 import io.casey.musikcube.remote.ui.metadata.MetadataQueryState
 import io.casey.musikcube.remote.ui.metadata.endpointId
@@ -10,7 +15,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy
 import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy.State
-import io.reactivex.subjects.PublishSubject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -21,7 +25,11 @@ import org.junit.Test
 import java.lang.reflect.Proxy
 import java.net.URI
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MetadataQueryModelTest {
+    @Before fun setupDispatcher() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    @After fun resetDispatcher() = Dispatchers.resetMain()
+
     @Test
     fun endpointIdsNormalizeHostCaseAndExcludeCredentials() {
         val original = URI("wss://music.example:7905")
@@ -33,30 +41,37 @@ class MetadataQueryModelTest {
     @Test
     fun restoredDetailQueriesOnlyItsOriginAndDropsLateResults() {
         val library = Library()
-        val model = MetadataQueryModel(library.metadata, { library.endpoint }, "original") { library.rows }
+        val model = MetadataQueryModel(library.metadata, { library.endpoint }, "original") { library.rows.first() }
         library.connect("other")
         assertSame(MetadataQueryState.DifferentEndpoint, model.state())
-        assertFalse(library.rows.hasObservers())
+        assertFalse(library.rows.subscriptionCount.value > 0)
 
         library.disconnect()
         library.connect("original")
         assertSame(MetadataQueryState.Loading, model.state())
-        assertTrue(library.rows.hasObservers())
-        library.rows.onNext(listOf(42))
+        assertTrue(library.rows.subscriptionCount.value > 0)
+        library.rows.tryEmit(listOf(42))
         val original = (model.state() as MetadataQueryState.Loaded).session
         var commands = 0
         original.dispatch { commands++ }
 
         library.disconnect()
-        assertFalse(library.rows.hasObservers())
+        assertFalse(library.rows.subscriptionCount.value > 0)
         assertSame(MetadataQueryState.Offline, model.state())
-        library.rows.onNext(listOf(99))
+        library.rows.tryEmit(listOf(99))
         library.connect("original")
         original.dispatch { commands++ }
-        original.observe<Int> { error("late page request") }.test().assertComplete().assertNoErrors()
+        runBlocking {
+            try {
+                original.read<Unit> { error("late page request") }
+                error("closed session accepted request")
+            } catch (_: CancellationException) {
+                /* a closed session cancels before starting another read. */
+            }
+        }
         assertEquals(1, commands)
         assertSame(MetadataQueryState.Loading, model.state())
-        library.rows.onNext(listOf(17))
+        library.rows.tryEmit(listOf(17))
         val replacement = model.state() as MetadataQueryState.Loaded
         assertNotSame(original, replacement.session)
         assertEquals(listOf(17), replacement.rows)
@@ -68,28 +83,28 @@ class MetadataQueryModelTest {
         val store = ViewModelStore()
         val factory = viewModelFactory {
             initializer {
-                MetadataQueryModel(library.metadata, { library.endpoint }, null) { library.rows }
+                MetadataQueryModel(library.metadata, { library.endpoint }, null) { library.rows.first() }
             }
         }
 
         val model = ViewModelProvider.create(store, factory)[MetadataQueryModel::class]
         library.connect("original")
         assertSame(MetadataQueryState.Loading, model.state())
-        assertTrue(library.rows.hasObservers())
+        assertTrue(library.rows.subscriptionCount.value > 0)
         assertSame(model, ViewModelProvider.create(store, factory)[MetadataQueryModel::class])
         assertEquals(1, library.attachments)
-        library.rows.onNext(listOf(42))
+        library.rows.tryEmit(listOf(42))
         assertEquals(listOf(42), (model.state() as MetadataQueryState.Loaded).rows)
 
         store.clear()
-        assertFalse(library.rows.hasObservers())
-        assertFalse(library.states.hasObservers())
+        assertFalse(library.rows.subscriptionCount.value > 0)
+        assertFalse(library.states.subscriptionCount.value > 0)
         assertEquals(1, library.destructions)
     }
 
     private class Library {
-        val states = PublishSubject.create<Pair<State, State>>()
-        val rows = PublishSubject.create<List<Int>>()
+        val states = MutableSharedFlow<Pair<State, State>>(extraBufferCapacity = 8)
+        val rows = MutableSharedFlow<List<Int>>(extraBufferCapacity = 1)
         var endpoint: String? = null
         var attachments = 0
         var destructions = 0
@@ -107,12 +122,12 @@ class MetadataQueryModelTest {
 
         fun connect(value: String) {
             endpoint = value
-            states.onNext(State.Connected to State.Disconnected)
+            states.tryEmit(State.Connected to State.Disconnected)
         }
 
         fun disconnect() {
             endpoint = null
-            states.onNext(State.Disconnected to State.Connected)
+            states.tryEmit(State.Disconnected to State.Connected)
         }
     }
 }

@@ -2,10 +2,6 @@ package io.casey.musikcube.remote
 
 import android.content.Context
 import org.json.JSONArray
-import io.reactivex.observers.TestObserver
-import io.casey.musikcube.remote.service.websocket.model.MetadataPage
-import io.casey.musikcube.remote.service.websocket.model.IAlbum
-import io.casey.musikcube.remote.service.websocket.model.ICategoryValue
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
@@ -14,6 +10,13 @@ import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteMetad
 import io.casey.musikcube.remote.service.websocket.SocketMessage
 import io.casey.musikcube.remote.service.websocket.WebSocketService
 import io.casey.musikcube.remote.ui.settings.constants.Prefs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
@@ -38,7 +41,7 @@ class RemotePlaybackProtocolTest {
         try {
             instrumentation.runOnMainSync {
                 metadata.attach()
-                service.addInterceptor { request, responder ->
+                service.addInterceptor({ it.name == "query_albums" || it.name == "query_category" }) { request ->
                     val reply = SocketMessage.Builder.respondTo(request)
                     val rows = JSONArray().put(JSONObject().put("id", 9).put("value", "Nine"))
                     when (request.name) {
@@ -69,54 +72,68 @@ class RemotePlaybackProtocolTest {
                             }
                             reply.withOptions(page)
                         }
-                        else -> return@addInterceptor false
                     }
-                    responder.respond(reply.build())
-                    true
+                    reply.build()
                 }
             }
-            lateinit var albums: TestObserver<MetadataPage<IAlbum>>
-            lateinit var label: TestObserver<List<String>>
-            lateinit var playlists: TestObserver<MetadataPage<ICategoryValue>>
-            instrumentation.runOnMainSync {
-                albums = metadata.getAlbumPage(32, 1, "nine", "artist", 7).test()
-                label = metadata.getCategoryLabel("artist", 9).test()
-                playlists = metadata.getCategoryPage("playlists", 32, 1, "nine").test()
+            runBlocking {
+                withTimeout(5_000) {
+                    val albums = metadata.getAlbumPage(32, 1, "nine", "artist", 7)
+                    val label = metadata.getCategoryLabel("artist", 9)
+                    val playlists = metadata.getCategoryPage("playlists", 32, 1, "nine")
+                    assertEquals(listOf("Nine"), label)
+                    assertEquals(33, albums.total)
+                    assertEquals(9L, albums.items.single().id)
+                    assertEquals("Nine", playlists.items.single().value)
+                }
             }
-            label.awaitCount(1).assertNoErrors().assertValue(listOf("Nine"))
-            albums.awaitCount(1).assertNoErrors().assertValue { it.total == 33 && it.items.single().id == 9L }
-            playlists.awaitCount(1).assertNoErrors().assertValue { it.total == 33 && it.items.single().value == "Nine" }
         } finally {
             instrumentation.runOnMainSync { metadata.destroy() }
         }
     }
 
     @Test
-    fun lastSubscriberReleasesThePendingRequest() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = object : ContextWrapper(instrumentation.targetContext) {
-            override fun getSharedPreferences(name: String, mode: Int) =
-                baseContext.getSharedPreferences("test.local.pending", mode)
-        }
-        instrumentation.runOnMainSync {
-            val service = WebSocketService(context)
-            val client = object : WebSocketService.Client {
-                override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {}
-                override fun onMessageReceived(message: SocketMessage) {}
-                override fun onInvalidPassword() {}
-            }
-            service.addClient(client)
-            try {
-                service.addInterceptor { _, _ -> true }
-                val pending = service.observe(SocketMessage.Builder.request("pending").build(), client)
-                val first = pending.test()
-                val second = pending.test()
-                first.dispose()
-                second.assertNoErrors().assertNotComplete()
-                second.dispose()
-                pending.test().assertError(java.util.concurrent.CancellationException::class.java)
-            } finally {
-                service.removeClient(client)
+    fun cancellingOneSuspendedRequestKeepsTheOtherReply() = runBlocking {
+        withTimeout(5_000) {
+            withContext(Dispatchers.Main.immediate) {
+                val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
+                    override fun getSharedPreferences(name: String, mode: Int) =
+                        baseContext.getSharedPreferences("test.local.pending", mode)
+                }
+                val service = WebSocketService(context)
+                val client = object : WebSocketService.Client {
+                    override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {}
+                    override fun onMessageReceived(message: SocketMessage) {}
+                    override fun onInvalidPassword() {}
+                }
+                service.addClient(client)
+                try {
+                    val gate = CompletableDeferred<Unit>()
+                    val firstStarted = CompletableDeferred<Unit>()
+                    val firstStopped = CompletableDeferred<Unit>()
+                    service.addInterceptor({ true }) { message ->
+                        if (message.name == "first") { firstStarted.complete(Unit) }
+                        try {
+                            gate.await()
+                            SocketMessage.Builder.respondTo(message).build()
+                        } finally {
+                            if (message.name == "first") { firstStopped.complete(Unit) }
+                        }
+                    }
+                    val first = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        service.request(SocketMessage.Builder.request("first").build(), client)
+                    }
+                    val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        service.request(SocketMessage.Builder.request("second").build(), client)
+                    }
+                    firstStarted.await()
+                    first.cancelAndJoin()
+                    firstStopped.await()
+                    gate.complete(Unit)
+                    assertEquals("second", second.await().name)
+                } finally {
+                    service.removeClient(client)
+                }
             }
         }
     }
