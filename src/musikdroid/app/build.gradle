@@ -18,7 +18,9 @@ if (firebaseEnabled) {
 android {
     namespace = 'io.casey.musikcube.remote'
 
-    compileSdk { version = release(37) }
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId "io.casey.musikcube.remote"
@@ -72,7 +74,7 @@ dependencies {
 
     implementation files('libs/videocache-2.8.0-clangen-5.aar')
 
-    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.12.0'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.13.1'
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
@@ -96,8 +98,8 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:5.0.10'
     implementation "com.github.bumptech.glide:okhttp3-integration:5.0.10"
     ksp 'com.github.bumptech.glide:ksp:5.0.10'
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
-    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0'
 
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
 
