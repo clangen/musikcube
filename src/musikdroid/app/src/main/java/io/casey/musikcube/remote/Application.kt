@@ -15,7 +15,7 @@ import javax.inject.Inject
 
 class Application : android.app.Application() {
     @Inject lateinit var gaplessService: GaplessHeaderService
-    @Inject @Suppress("unused") lateinit var offlineDb: OfflineDb
+    @Inject lateinit var offlineDb: OfflineDb
 
     override fun onCreate() {
         instance = this
@@ -36,6 +36,7 @@ class Application : android.app.Application() {
 
         appComponent.inject(this)
 
+        offlineDb.prune()
         gaplessService.schedule()
     }
 

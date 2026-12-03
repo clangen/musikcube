@@ -96,9 +96,9 @@ dependencies {
     implementation 'com.github.bumptech.glide:glide:5.0.10'
     implementation "com.github.bumptech.glide:okhttp3-integration:5.0.10"
     ksp 'com.github.bumptech.glide:ksp:5.0.10'
-    implementation 'io.reactivex.rxjava2:rxjava:2.2.21'
-    implementation 'io.reactivex.rxjava2:rxandroid:2.1.1'
-    implementation 'io.reactivex.rxjava2:rxkotlin:2.4.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
+
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
 
     testImplementation 'junit:junit:4.13.2'

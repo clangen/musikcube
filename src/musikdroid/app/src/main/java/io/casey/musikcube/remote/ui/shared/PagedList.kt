@@ -23,9 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import io.casey.musikcube.remote.R
-import io.reactivex.Observable
 import kotlinx.coroutines.delay
 
 internal const val PAGE_SIZE = 32
@@ -39,7 +41,7 @@ internal fun <T> PagedList(
     identity: Any?,
     errorMessage: Int,
     firstPage: List<T>? = null,
-    load: (offset: Int, length: Int) -> Observable<List<T>>,
+    load: suspend (offset: Int, length: Int) -> List<T>,
     row: @Composable (index: Int, item: T?) -> Unit,
 ) {
     val lastIndex = count - 1
@@ -97,31 +99,23 @@ internal fun <T> PagedList(
             continue
         }
 
-        /* each visible page owns its subscription. scrolling it out of view or
+        /* each visible page owns its request. scrolling it out of view or
         stopping the screen cancels the request. retry restarts failed pages. */
         key(page, identity, count) {
-            LifecycleStartEffect(identity, retryAttempt) {
-                val offset = page * PAGE_SIZE
-                val length = minOf(PAGE_SIZE, count - offset)
-                val request = Observable.defer { load(offset, length) }
-
-                val subscription = request.take(1).subscribe(
-                    { items ->
-                        /* the total determines exactly how many indices belong
-                        to this page, including a shorter final page. */
-                        pages[page] = if (items.size == length) {
-                            Result.success(items)
-                        } else {
-                            Result.failure(IllegalStateException("page size changed"))
-                        }
-                    },
-                    { error ->
-                        pages[page] = Result.failure(error)
-                    },
-                )
-
-                onStopOrDispose {
-                    subscription.dispose()
+            val owner = LocalLifecycleOwner.current
+            LaunchedEffect(owner, identity, retryAttempt) {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    val offset = page * PAGE_SIZE
+                    val length = minOf(PAGE_SIZE, count - offset)
+                    pages[page] = try {
+                        val items = load(offset, length)
+                        check(items.size == length) { "page size changed" }
+                        Result.success(items)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
                 }
             }
         }

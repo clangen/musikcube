@@ -11,10 +11,6 @@ import io.casey.musikcube.remote.service.playback.impl.streaming.db.OfflineDb
 import io.casey.musikcube.remote.service.playback.impl.streaming.db.OfflineTrack
 import io.casey.musikcube.remote.service.websocket.model.ITrack
 import io.casey.musikcube.remote.util.Preconditions
-import io.reactivex.Single
-import io.reactivex.android.schedulers.AndroidSchedulers
-import io.reactivex.rxkotlin.subscribeBy
-import io.reactivex.schedulers.Schedulers
 import javax.inject.Inject
 
 abstract class PlayerWrapper {
@@ -71,8 +67,7 @@ abstract class PlayerWrapper {
     }
 
     protected fun storeOffline(uri: String, metadata: ITrack) {
-        @Suppress
-        Single.fromCallable {
+        launchCacheWork("storing offline track metadata") {
             val track = OfflineTrack()
             if (track.fromJSONObject(uri, metadata.toJson())) {
                 offlineDb.trackDao().insertTrack(track)
@@ -86,9 +81,6 @@ abstract class PlayerWrapper {
                 }
             }
         }
-        .subscribeOn(Schedulers.io())
-        .observeOn(AndroidSchedulers.mainThread())
-        .subscribeBy(onError = { })
     }
 
     companion object {

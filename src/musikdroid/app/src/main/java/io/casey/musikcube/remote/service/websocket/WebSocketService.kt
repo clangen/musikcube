@@ -16,23 +16,22 @@ import io.casey.musikcube.remote.ui.settings.constants.Prefs
 import io.casey.musikcube.remote.ui.shared.extension.getString
 import io.casey.musikcube.remote.ui.shared.util.NetworkUtil
 import io.casey.musikcube.remote.util.Preconditions
-import io.reactivex.Observable
-import io.reactivex.subjects.ReplaySubject
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URI
 import java.util.*
-import java.util.concurrent.CancellationException
-import java.util.concurrent.atomic.AtomicLong
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class WebSocketService constructor(private val context: Context) {
     interface Client {
         fun onStateChanged(newState: State, oldState: State)
         fun onMessageReceived(message: SocketMessage)
         fun onInvalidPassword()
-    }
-
-    interface Responder {
-        fun respond(response: SocketMessage)
     }
 
     enum class State {
@@ -45,40 +44,22 @@ class WebSocketService constructor(private val context: Context) {
         var result = false
         if (message.what == MESSAGE_RECEIVED) {
             val msg = message.obj as SocketMessage
-            var dispatched = false
-
-            /* registered callback for THIS message */
-            val mdr = messageCallbacks.remove(msg.id)
+            val pending = pendingRequests.remove(msg.id)
             val error = msg.getStringOption("error").ifEmpty {
                 if (msg.getBooleanOption("success", true)) "" else "request failed (code ${msg.getIntOption("error_code")})"
             }
 
             if (error.isNotEmpty()) {
-                mdr?.error?.let {
-                    it.invoke(error)
-                    dispatched = true
-                }
-            }
-            else if (mdr?.callback != null) {
-                mdr.callback?.invoke(msg)
-                dispatched = true
-            }
-
-            if (!dispatched && error.isEmpty()) {
-                /* service-level callback */
+                pending?.reply?.completeExceptionally(IOException(error))
+            } else if (pending != null) {
+                pending.reply.complete(msg)
+            } else {
                 for (client in clients) {
                     client.onMessageReceived(msg)
                 }
             }
 
-            if (mdr != null) {
-                mdr.error = null
-            }
-
             result = true
-        }
-        else if (message.what == MESSAGE_REMOVE_OLD_CALLBACKS) {
-            scheduleRemoveStaleCallbacks()
         }
         else if (message.what == MESSAGE_AUTO_RECONNECT) {
             if (state == State.Disconnected && autoReconnect) {
@@ -98,30 +79,28 @@ class WebSocketService constructor(private val context: Context) {
         result
     }
 
-    private class MessageResultDescriptor {
-        var enqueueTime: Long = 0
-        var intercepted: Boolean = false
-        var client: Client? = null
-        var callback: ((response: SocketMessage) -> Unit)? = null
-        var error: ((message: String) -> Unit)? = null
+    private class PendingRequest(val client: Client, val intercepted: Boolean) {
+        val reply = CompletableDeferred<SocketMessage>()
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
     private var socket: WebSocket? = null
     private val clients = HashSet<Client>()
-    private val messageCallbacks = HashMap<String, MessageResultDescriptor>()
+    private val pendingRequests = HashMap<String, PendingRequest>()
     private var autoReconnect = false
     private val connectivity = context.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var thread: ConnectThread? = null
-    private val interceptors = HashSet<(SocketMessage, Responder) -> Boolean>()
+
+    private class Interceptor(
+        val matches: (SocketMessage) -> Boolean,
+        val respond: suspend (SocketMessage) -> SocketMessage,
+    )
+
+    private val interceptors = mutableListOf<Interceptor>()
 
     var environment: IEnvironment = RemoteEnvironment()
         private set
-
-    init {
-        scheduleRemoveStaleCallbacks()
-    }
 
     var state = State.Disconnected
         private set(newState) {
@@ -143,15 +122,12 @@ class WebSocketService constructor(private val context: Context) {
             }
         }
 
-    fun addInterceptor(interceptor: (SocketMessage, Responder) -> Boolean) {
+    internal fun addInterceptor(
+        matches: (SocketMessage) -> Boolean,
+        respond: suspend (SocketMessage) -> SocketMessage,
+    ) {
         Preconditions.throwIfNotOnMainThread()
-        interceptors.add(interceptor)
-    }
-
-    @Suppress("unused")
-    fun removeInterceptor(interceptor: (SocketMessage, Responder) -> Boolean) {
-        Preconditions.throwIfNotOnMainThread()
-        interceptors.remove(interceptor)
+        interceptors.add(Interceptor(matches, respond))
     }
 
     fun addClient(client: Client) {
@@ -174,7 +150,7 @@ class WebSocketService constructor(private val context: Context) {
         Preconditions.throwIfNotOnMainThread()
 
         if (clients.remove(client)) {
-            removeCallbacksForClient(client)
+            cancelMessages(client)
 
             if (clients.size == 0) {
                 stopObservingNetwork()
@@ -208,11 +184,6 @@ class WebSocketService constructor(private val context: Context) {
         return environment.apiVersion > SUPPORTED_API_VERSION
     }
 
-    private fun scheduleRemoveStaleCallbacks() {
-        removeExpiredCallbacks()
-        handler.sendEmptyMessageDelayed(MESSAGE_REMOVE_OLD_CALLBACKS, CALLBACK_TIMEOUT_MILLIS)
-    }
-
     private fun ping() {
         if (state == State.Connected) {
             removeInternalCallbacks()
@@ -222,7 +193,12 @@ class WebSocketService constructor(private val context: Context) {
 
             val ping = SocketMessage.Builder.request(Messages.Request.Ping).build()
 
-            send(ping, INTERNAL_CLIENT) {
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                try {
+                    request(ping, INTERNAL_CLIENT)
+                } catch (error: IOException) {
+                    return@launch
+                }
                 handler.removeMessages(MESSAGE_PING_TIMEOUT)
                 handler.sendEmptyMessageDelayed(MESSAGE_SCHEDULE_PING, PING_INTERVAL_MILLIS)
             }
@@ -231,124 +207,58 @@ class WebSocketService constructor(private val context: Context) {
 
     fun cancelMessages(client: Client) {
         Preconditions.throwIfNotOnMainThread()
-        removeCallbacks { mrd: MessageResultDescriptor ->
-            mrd.client === client
-        }
+        failRequests { it.client === client }
     }
 
-    fun send(message: SocketMessage,
-             client: Client? = null,
-             callback: ((response: SocketMessage) -> Unit)? = null): Long {
+    /* commands without a reply have no pending registration. */
+    fun send(message: SocketMessage) {
         Preconditions.throwIfNotOnMainThread()
-
-        var intercepted = false
-
-        interceptors.forEach {
-            if (it(message, responder)) {
-                intercepted = true
-            }
-        }
-
-        if (!intercepted) {
-            /* it seems that sometimes the socket dies, but the onDisconnected() event matches not
-            raised. unclear if this matches our bug or a bug in the library. disconnect and trigger
-            a reconnect until we can find a better root cause. this matches very difficult to repro */
-            if (socket != null && !socket!!.isOpen) {
-                disconnect(true)
-                return -1
-            }
-            else if (socket == null) {
-                return -1
-            }
-        }
-
-        val id = NEXT_ID.incrementAndGet()
-
-        if (callback != null) {
-            if (!clients.contains(client) && client !== INTERNAL_CLIENT) {
-                throw IllegalArgumentException("client matches not registered")
-            }
-
-            val mrd = MessageResultDescriptor()
-            mrd.enqueueTime = System.currentTimeMillis()
-            mrd.client = client
-            mrd.callback = callback
-            mrd.intercepted = intercepted
-            messageCallbacks[message.id] = mrd
-        }
-
-        when (intercepted) {
-            true -> Log.d(TAG, "send: message intercepted with id=$id")
-            false -> socket?.sendText(message.toString())
-        }
-
-        return id
+        openSocket()?.sendText(message.toString())
     }
 
-    fun observe(message: SocketMessage, client: Client): Observable<SocketMessage> {
-        Preconditions.throwIfNotOnMainThread()
-
-        var intercepted = false
-
-        for (interceptor in interceptors) {
-            if (interceptor(message, responder)) {
-                intercepted = true
-                break
-            }
+    private fun openSocket(): WebSocket? {
+        val current = socket ?: return null
+        if (!current.isOpen) {
+            disconnect(true)
+            return null
         }
-
-        if (!intercepted) {
-            /* it seems that sometimes the socket dies, but the onDisconnected() event matches not
-            raised. unclear if this matches our bug or a bug in the library. disconnect and trigger
-            a reconnect until we can find a better root cause. this matches very difficult to repro */
-            if (socket != null && !socket!!.isOpen) {
-                disconnect(true)
-                throw Exception("socket disconnected")
-            }
-            else if (socket == null) {
-                val replay = ReplaySubject.create<SocketMessage>()
-                replay.onError(Exception("socket not connected"))
-                return replay
-            }
-        }
-
-        if (!clients.contains(client) && client !== INTERNAL_CLIENT) {
-            throw IllegalArgumentException("client not registered")
-        }
-
-        val subject = ReplaySubject.create<SocketMessage>()
-
-        val mrd = MessageResultDescriptor()
-        mrd.enqueueTime = System.currentTimeMillis()
-        mrd.client = client
-        mrd.intercepted = intercepted
-
-        mrd.callback = { response: SocketMessage ->
-            subject.onNext(response)
-            subject.onComplete()
-        }
-
-        mrd.error = { reason -> subject.onError(Exception(reason)) }
-
-        messageCallbacks[message.id] = mrd
-        if (!intercepted) {
-            socket?.sendText(message.toString())
-        }
-
-        /* observers can share a pending reply. release it once the last observer leaves. */
-        val release = Runnable {
-            if (!subject.hasObservers() && messageCallbacks.remove(message.id, mrd)) {
-                subject.onError(CancellationException("request canceled"))
-            }
-        }
-        return subject.doFinally {
-            if (Looper.myLooper() == handler.looper) {
-                release.run()
-            } else {
-                handler.post(release)
-            }
-        }
+        return current
     }
+
+    internal suspend fun request(message: SocketMessage, client: Client): SocketMessage =
+        withContext(Dispatchers.Main.immediate) {
+            require(client === INTERNAL_CLIENT || client in clients) { "client not registered" }
+            check(message.id !in pendingRequests) { "request already pending" }
+            val local = interceptors.firstOrNull { it.matches(message) }
+            val intercepted = local != null
+            val pending = PendingRequest(client, intercepted)
+            pendingRequests[message.id] = pending
+
+            try {
+                withTimeoutOrNull(REQUEST_TIMEOUT_MILLIS) {
+                    if (intercepted) {
+                        val worker = launch {
+                            try {
+                                pending.reply.complete(local.respond(message))
+                            } catch (error: Exception) {
+                                pending.reply.completeExceptionally(error)
+                            }
+                        }
+                        try {
+                            pending.reply.await()
+                        } finally {
+                            worker.cancel()
+                        }
+                    } else {
+                        val connection = openSocket() ?: throw IOException("socket not connected")
+                        connection.sendText(message.toString())
+                        pending.reply.await()
+                    }
+                } ?: throw IOException("request timed out")
+            } finally {
+                pendingRequests.remove(message.id, pending)
+            }
+        }
 
     fun hasValidConnection(): Boolean {
         val address = prefs.getString(Prefs.Key.ADDRESS) ?: ""
@@ -384,39 +294,16 @@ class WebSocketService constructor(private val context: Context) {
     }
 
     private fun removeNonInterceptedCallbacks() =
-        removeCallbacks {
-            mrd -> !mrd.intercepted
-        }
+        failRequests { !it.intercepted }
 
     private fun removeInternalCallbacks() =
-        removeCallbacks {
-            mrd: MessageResultDescriptor -> mrd.client === INTERNAL_CLIENT
-        }
+        failRequests { it.client === INTERNAL_CLIENT }
 
-    private fun removeExpiredCallbacks() {
-        val now = System.currentTimeMillis()
-        removeCallbacks {
-            mrd: MessageResultDescriptor -> now - mrd.enqueueTime > CALLBACK_TIMEOUT_MILLIS
-        }
-    }
-
-    private fun removeCallbacksForClient(client: Client) =
-        removeCallbacks { mrd: MessageResultDescriptor ->
-            mrd.client === client
-        }
-
-    private fun removeCallbacks(predicate: (MessageResultDescriptor) -> Boolean) {
-        /* a subscriber can send another request from its error callback. */
-        val errors = mutableListOf<(String) -> Unit>()
-        val pending = messageCallbacks.values.iterator()
-        while (pending.hasNext()) {
-            val request = pending.next()
-            if (predicate(request)) {
-                pending.remove()
-                request.error?.let(errors::add)
-            }
-        }
-        errors.forEach { it("canceled") }
+    private fun failRequests(predicate: (PendingRequest) -> Boolean) {
+        /* resuming a caller can send a new request before this function returns. */
+        val removed = pendingRequests.values.filter(predicate)
+        pendingRequests.values.removeAll(removed.toSet())
+        removed.forEach { it.reply.completeExceptionally(IOException("request canceled")) }
     }
 
     private fun connectIfNotConnected() {
@@ -465,16 +352,6 @@ class WebSocketService constructor(private val context: Context) {
     private val autoDisconnectRunnable = object: Runnable {
         override fun run() {
             disconnect()
-        }
-    }
-
-    private val responder = object : Responder {
-        override fun respond(response: SocketMessage) {
-            /* post to the back of the queue in case the interceptor responded immediately;
-            we need to ensure all of the request book-keeping has been finished. */
-            handler.post {
-                handler.sendMessage(Message.obtain(handler, MESSAGE_RECEIVED, response))
-            }
         }
     }
 
@@ -563,7 +440,7 @@ class WebSocketService constructor(private val context: Context) {
         private const val TAG = "WebSocketService"
 
         private const val AUTO_RECONNECT_INTERVAL_MILLIS = 2000L
-        private const val CALLBACK_TIMEOUT_MILLIS = 30000L
+        private const val REQUEST_TIMEOUT_MILLIS = 30000L
         private const val CONNECTION_TIMEOUT_MILLIS = 5000
         private const val PING_INTERVAL_MILLIS = 3500L
         private const val AUTO_CONNECT_FAILSAFE_DELAY_MILLIS = 2000L
@@ -574,14 +451,11 @@ class WebSocketService constructor(private val context: Context) {
 
         private const val MESSAGE_BASE = 0xcafedead.toInt()
         private const val MESSAGE_RECEIVED = MESSAGE_BASE + 1
-        private const val MESSAGE_REMOVE_OLD_CALLBACKS = MESSAGE_BASE + 2
         private const val MESSAGE_AUTO_RECONNECT = MESSAGE_BASE + 3
         private const val MESSAGE_SCHEDULE_PING = MESSAGE_BASE + 4
         private const val MESSAGE_PING_TIMEOUT = MESSAGE_BASE + 5
 
         private val DISCONNECT_ON_PING_TIMEOUT = !BuildConfig.DEBUG
-
-        private val NEXT_ID = AtomicLong(0)
 
         private val INTERNAL_CLIENT = object : Client {
             override fun onStateChanged(newState: State, oldState: State) {}

@@ -17,7 +17,6 @@ import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.service.playback.IPlaybackService
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
-import io.reactivex.Observable
 
 internal fun IPlaybackService.queueIdentity(): Any? =
     if (this is RemotePlaybackService) wss.connectedEndpoint to queueVersion else queryContext
@@ -35,7 +34,7 @@ internal fun QueueList(service: IPlaybackService, count: Int, position: Int, que
         count, position, service to queueIdentity, R.string.playback_queue_load_failed,
         load = { offset, length ->
             service.playlistQueryFactory.page(offset, length)
-                ?: Observable.error(IllegalStateException("no active play queue"))
+                ?: error("no active play queue")
         },
     ) { index, track ->
         val playing = index == position

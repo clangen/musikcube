@@ -15,7 +15,6 @@ import androidx.test.core.app.ActivityScenario
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
 import io.casey.musikcube.remote.ui.shared.PagedList
 import io.casey.musikcube.remote.ui.home.activity.MainActivity
-import io.reactivex.Observable
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -35,7 +34,7 @@ class FastScrollTest {
                         val first = List(32) { RemoteTrack(JSONObject().put("title", "Row $it")) }
                         PagedList(320, 0, Unit, R.string.library_request_failed, first, load = { offset, length ->
                             offsets.add(offset)
-                            Observable.just(List(length) { RemoteTrack(JSONObject().put("title", "Row ${offset + it}")) })
+                            List(length) { RemoteTrack(JSONObject().put("title", "Row ${offset + it}")) }
                         }) { _, track ->
                             Text(track?.title.orEmpty(), Modifier.fillMaxWidth().height(40.dp))
                         }

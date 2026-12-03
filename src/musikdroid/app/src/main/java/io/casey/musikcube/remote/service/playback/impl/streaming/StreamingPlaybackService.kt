@@ -1,7 +1,7 @@
 package io.casey.musikcube.remote.service.playback.impl.streaming
 
+import kotlinx.coroutines.*
 import androidx.core.content.edit
-import android.annotation.SuppressLint
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import android.content.Context
 import android.content.SharedPreferences
@@ -26,10 +26,6 @@ import io.casey.musikcube.remote.service.websocket.model.ITrackListQueryFactory
 import io.casey.musikcube.remote.service.websocket.model.PlayQueueType
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
 import io.casey.musikcube.remote.ui.settings.constants.Prefs
-import io.reactivex.Observable
-import io.reactivex.Single
-import io.reactivex.android.schedulers.AndroidSchedulers
-import io.reactivex.rxkotlin.subscribeBy
 import org.json.JSONObject
 import java.net.URI
 import java.util.*
@@ -55,6 +51,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     private class PlaybackContext {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var queueCount: Int = 0
         var currentPlayer: PlayerWrapper? = null
         var nextPlayer: PlayerWrapper? = null
@@ -64,6 +61,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         var nextIndex = -1
 
         fun stopPlaybackAndReset() {
+            scope.cancel()
             reset(currentPlayer)
             reset(nextPlayer)
             nextPlayer = null
@@ -196,13 +194,13 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
            the user selected for playback and subsequent skips. */
         val tracks = rows.toList()
         snapshotQueryFactory = object : ITrackListQueryFactory {
-            override fun count(): Observable<Int> = Observable.just(tracks.size)
+            override suspend fun count(): Int = tracks.size
 
-            override fun page(offset: Int, limit: Int): Observable<List<ITrack>> {
+            override suspend fun page(offset: Int, limit: Int): List<ITrack> {
                 val start = offset.coerceIn(0, tracks.size)
                 val size = limit.coerceIn(0, tracks.size - start)
                 val page = tracks.subList(start, start + size)
-                return Observable.just(page.map { RemoteTrack(it.toJSONObject()) })
+                return page.map { RemoteTrack(it.toJSONObject()) }
             }
 
             override fun offline(): Boolean = true
@@ -211,22 +209,22 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         loadQueueAndPlay(query, index)
     }
 
-    internal fun copyQueueFrom(server: RemotePlaybackService): Single<Boolean> {
+    internal suspend fun copyQueueFrom(server: RemotePlaybackService): Boolean {
         val index = server.currentQueueIndex
-        val version = server.queueVersion ?: return Single.just(false)
+        val version = server.queueVersion ?: return false
         val endpoint = server.wss.connectedEndpoint
         val offsetMs = (server.currentTime * 1000).toInt()
-        return metadataProxy.snapshotPlayQueue().firstOrError().map { accepted ->
+        return metadataProxy.snapshotPlayQueue().let { accepted ->
             if (!accepted || index < 0 || version != server.queueVersion ||
                 endpoint != server.wss.connectedEndpoint) {
                 false
             } else {
                 resetPlayContextAndQueryFactory()
                 snapshotQueryFactory = object : ITrackListQueryFactory {
-                    override fun count(): Observable<Int> =
+                    override suspend fun count(): Int =
                         metadataProxy.getPlayQueueTracksCount(PlayQueueType.Snapshot)
 
-                    override fun page(offset: Int, limit: Int): Observable<List<ITrack>> =
+                    override suspend fun page(offset: Int, limit: Int): List<ITrack> =
                         metadataProxy.getPlayQueueTracks(limit, offset, PlayQueueType.Snapshot)
 
                     override fun offline(): Boolean = false
@@ -638,44 +636,8 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         }
     }
 
-    private fun getMetadataQuery(index: Int): Observable<List<ITrack>>? =
-        playlistQueryFactory.page(index, 1)
-
-    private fun getCurrentAndNextTrackMessages(context: PlaybackContext, queueCount: Int): Observable<List<ITrack>> {
-        val tracks = ArrayList<Observable<List<ITrack>>>()
-
-        if (queueCount > 0) {
-            context.queueCount = queueCount
-
-            if (trackMetadataCache.containsKey(context.currentIndex)) {
-                context.currentMetadata = trackMetadataCache[context.currentIndex]
-            }
-            else {
-                val query = getMetadataQuery(context.currentIndex)
-                if (query != null) {
-                    tracks.add(query)
-                }
-            }
-
-            if (queueCount > 1) { /* let's prefetch the next track as well */
-                context.nextIndex = resolveNextIndex(context.currentIndex, queueCount, false)
-
-                if (context.nextIndex >= 0) {
-                    if (trackMetadataCache.containsKey(context.nextIndex)) {
-                        context.nextMetadata = trackMetadataCache[context.nextIndex]
-                    }
-                    else {
-                        val query = getMetadataQuery(context.nextIndex)
-                        if (query != null) {
-                            tracks.add(query)
-                        }
-                    }
-                }
-            }
-        }
-
-        return Observable.concat(tracks)
-    }
+    private suspend fun trackAt(index: Int): ITrack? =
+        trackMetadataCache[index] ?: playlistQueryFactory.page(index, 1)?.firstOrNull()
 
     private fun prefetchNextTrackAudio() {
         if (playContext.nextMetadata != null) {
@@ -704,41 +666,28 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         }
     }
 
-    @SuppressLint("CheckResult")
     private fun prefetchNextTrackMetadata() {
-        if (playContext.nextMetadata == null) {
-            val originalParams = queryContext
-            val nextIndex = resolveNextIndex(playContext.currentIndex, playContext.queueCount, false)
-
-            if (trackMetadataCache.containsKey(nextIndex)) {
-                playContext.nextMetadata = trackMetadataCache[nextIndex]
-                playContext.nextIndex = nextIndex
-                prefetchNextTrackAudio()
-            }
-            else if (nextIndex >= 0) {
-                val currentIndex = playContext.currentIndex
-                val query = getMetadataQuery(nextIndex)
-
-                query?.observeOn(AndroidSchedulers.mainThread())
-                    ?.subscribeOn(AndroidSchedulers.mainThread())
-                    ?.subscribe(
-                        { track ->
-                            if (originalParams === queryContext && playContext.currentIndex == currentIndex) {
-                                if (playContext.nextMetadata == null) {
-                                    playContext.nextIndex = nextIndex
-                                    playContext.nextMetadata = track.firstOrNull()
-                                    prefetchNextTrackAudio()
-                                }
-                            }
-                        },
-                        { error ->
-                            Log.e(TAG, "failed to prefetch next track!", error)
-                        })
+        val context = playContext
+        if (context.nextMetadata != null) { return }
+        val current = context.currentIndex
+        val next = resolveNextIndex(current, context.queueCount, false)
+        if (next < 0) { return }
+        context.scope.launch {
+            try {
+                val track = trackAt(next)
+                if (context.currentIndex == current && context.nextMetadata == null) {
+                    context.nextIndex = next
+                    context.nextMetadata = track
+                    prefetchNextTrackAudio()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "failed to prefetch next track", error)
             }
         }
     }
 
-    @SuppressLint("CheckResult")
     private fun loadQueueAndPlay(newParams: QueryContext, startIndex: Int, offsetMs: Int = 0) {
         state = PlaybackState.Buffering
 
@@ -757,41 +706,35 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         }
         queryContext = newParams
 
-        val countMessage = playlistQueryFactory.count() ?: return
-
-        countMessage
-            .concatMap { count ->
-                getCurrentAndNextTrackMessages(playContext, count)
+        newPlayContext.scope.launch {
+            try {
+                val count = playlistQueryFactory.count() ?: return@launch
+                newPlayContext.queueCount = count
+                if (count > 0) {
+                    newPlayContext.currentMetadata = trackAt(startIndex)
+                }
+                if (count > 1) {
+                    val next = resolveNextIndex(startIndex, count, false)
+                    newPlayContext.nextIndex = next
+                    if (next >= 0) {
+                        newPlayContext.nextMetadata = trackAt(next)
+                    }
+                }
+                notifyEventListeners()
+                ensureActive()
+                val track = newPlayContext.currentMetadata ?: return@launch
+                val uri = getUri(track) ?: return@launch
+                val player = PlayerWrapper.newInstance(cacheOnly = playlistQueryFactory.offline())
+                newPlayContext.currentPlayer = player
+                player.setOnStateChangedListener(onCurrentPlayerStateChanged)
+                player.play(uri, track, offsetMs)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "failed to load track to play", error)
+                state = PlaybackState.Stopped
             }
-            .subscribeBy(
-                onNext = { track ->
-                    if (playContext.currentMetadata == null) {
-                        playContext.currentMetadata = track.firstOrNull()
-                    }
-                    else {
-                        playContext.nextMetadata = track.firstOrNull()
-                    }
-                },
-                onError = { error ->
-                    Log.e(TAG, "failed to load track to play!", error)
-                    state = PlaybackState.Stopped
-                },
-                onComplete = {
-                    if (this.queryContext === newParams && playContext === newPlayContext) {
-                        notifyEventListeners()
-
-                        val uri = getUri(playContext.currentMetadata)
-
-                        if (uri != null) {
-                            playContext.currentPlayer = PlayerWrapper.newInstance(cacheOnly = playlistQueryFactory.offline())
-                            playContext.currentPlayer?.setOnStateChangedListener(onCurrentPlayerStateChanged)
-                            playContext.currentPlayer?.play(uri, playContext.currentMetadata!!, offsetMs)
-                        }
-                    }
-                    else {
-                        Log.d(TAG, "onComplete fired, but queryContext/context changed. discarding!")
-                    }
-                })
+        }
     }
 
     private fun cancelScheduledPausedSleep() {
@@ -804,26 +747,16 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         handler.postDelayed(pauseServiceSleepRunnable, PAUSED_SERVICE_SLEEP_DELAY_MS.toLong())
     }
 
-    @SuppressLint("CheckResult")
     private fun precacheTrackMetadataPage(start: Int) {
-        val originalParams = queryContext
-        val query = playlistQueryFactory.page(start, PRECACHE_METADATA_SIZE)
-
-        if (query != null) {
-            @Suppress("unused")
-            query.observeOn(AndroidSchedulers.mainThread())
-                .subscribeOn(AndroidSchedulers.mainThread())
-                .subscribe(
-                    { response ->
-                        if (originalParams === this.queryContext) {
-                            response.forEachIndexed { i, track ->
-                                trackMetadataCache[start + i] = track
-                            }
-                        }
-                    },
-                    {
-                        error -> Log.e(TAG, "failed to prefetch track metadata!", error)
-                    })
+        playContext.scope.launch {
+            try {
+                val page = playlistQueryFactory.page(start, PRECACHE_METADATA_SIZE) ?: return@launch
+                page.forEachIndexed { i, track -> trackMetadataCache[start + i] = track }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e(TAG, "failed to prefetch track metadata", error)
+            }
         }
     }
 
@@ -836,7 +769,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     var snapshotQueryFactory: ITrackListQueryFactory? = null
 
     val defaultQueryFactory: ITrackListQueryFactory = object : ITrackListQueryFactory {
-        override fun count(): Observable<Int>? {
+        override suspend fun count(): Int? {
             val params = queryContext
             if (params != null) {
                 return if (params.hasCategory()) {
@@ -850,7 +783,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
             return null
         }
 
-        override fun page(offset: Int, limit: Int): Observable<List<ITrack>>? {
+        override suspend fun page(offset: Int, limit: Int): List<ITrack>? {
             val params = queryContext
             if (params != null) {
                 return if (params.hasCategory()) {
@@ -870,10 +803,10 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     override val playlistQueryFactory: ITrackListQueryFactory = object : ITrackListQueryFactory {
-        override fun count(): Observable<Int>? =
+        override suspend fun count(): Int? =
             snapshotQueryFactory?.count() ?: defaultQueryFactory.count()
 
-        override fun page(offset: Int, limit: Int): Observable<List<ITrack>>? =
+        override suspend fun page(offset: Int, limit: Int): List<ITrack>? =
             snapshotQueryFactory?.page(offset, limit) ?: defaultQueryFactory.page(offset, limit)
 
         override fun offline(): Boolean =
