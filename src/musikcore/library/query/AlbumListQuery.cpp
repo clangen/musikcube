@@ -176,12 +176,11 @@ void AlbumListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<AlbumListQuery> AlbumListQuery::DeserializeQuery(const std::string& data) {
-    nlohmann::json options = nlohmann::json::parse(data)["options"];
+std::shared_ptr<AlbumListQuery> AlbumListQuery::DeserializeQuery(const nlohmann::json& request) {
+    const auto& options = request.at("options");
     auto result = std::make_shared<AlbumListQuery>();
     result->filter = options.value("filter", "");
-    PredicateListFromJson(options["regularPredicateList"], result->regular);
-    PredicateListFromJson(options["extendedPredicateList"], result->extended);
+    DecodePredicates(options, result->regular, result->extended);
     result->SetScope(DecodeScope(options));
     return result;
 }

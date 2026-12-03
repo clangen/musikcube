@@ -834,6 +834,17 @@ namespace musik { namespace core { namespace api {
             return { category.key, std::string(AsStringView(category.value)) };
         }
 
+        inline std::string copyEntry(const mc_string_view& field) {
+            return std::string(AsStringView(field));
+        }
+
+        inline PlaylistEntry copyEntry(const mc_playlist_entry& playlist) {
+            const auto source = playlist.ownership == MC_PLAYLIST_SOURCE
+                ? std::optional<int32_t>(playlist.source_id)
+                : std::nullopt;
+            return { playlist.id, std::string(AsStringView(playlist.name)), source };
+        }
+
         template<typename Entry, typename NativeEntry>
         inline void MC_CALL completeEntryList(
             mc_result status, const NativeEntry* entries, size_t count, const mc_error* error, void* data) {
@@ -870,19 +881,8 @@ namespace musik { namespace core { namespace api {
 
     inline mc_request_id ListCategoryFields(Context& context, CategoryFieldsCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_list_category_fields_async(
-                context.Get(), nullptr,
-                [](mc_result status, const mc_string_view* fields, size_t count, const mc_error* error, void* data) {
-                    const std::unique_ptr<CategoryFieldsCompletion> callback(
-                        static_cast<CategoryFieldsCompletion*>(data));
-                    std::vector<std::string> names;
-                    names.reserve(count);
-                    for (size_t i = 0; i < count; ++i) {
-                        names.emplace_back(AsStringView(fields[i]));
-                    }
-                    (*callback)(status, std::move(names), AsStringView(mc_error_get_message(error)));
-                },
-                state, request);
+            return mc_library_list_category_fields_async(context.Get(), nullptr,
+                detail::completeEntryList<std::string, mc_string_view>, state, request);
         });
     }
 
@@ -890,21 +890,8 @@ namespace musik { namespace core { namespace api {
        temporary names into PlaylistEntry values that can outlive the callback. */
     inline mc_request_id ListPlaylists(Context& context, const Library& library, PlaylistListCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_list_playlists_async(
-                context.Get(), library.Get(),
-                [](mc_result status, const mc_playlist_entry* entries, size_t count, const mc_error* error,
-                    void* data) {
-                    std::unique_ptr<PlaylistListCompletion> callback(static_cast<PlaylistListCompletion*>(data));
-                    std::vector<PlaylistEntry> playlists;
-                    playlists.reserve(count);
-                    for (size_t i = 0; i < count; ++i) {
-                        playlists.push_back({ entries[i].id, std::string(AsStringView(entries[i].name)),
-                            entries[i].ownership == MC_PLAYLIST_SOURCE ? std::optional<int32_t>(entries[i].source_id)
-                                                                       : std::nullopt });
-                    }
-                    (*callback)(status, std::move(playlists), AsStringView(mc_error_get_message(error)));
-                },
-                state, request);
+            return mc_library_list_playlists_async(context.Get(), library.Get(),
+                detail::completeEntryList<PlaylistEntry, mc_playlist_entry>, state, request);
         });
     }
 

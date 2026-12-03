@@ -169,13 +169,13 @@ void AppendPlaylistQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<AppendPlaylistQuery> AppendPlaylistQuery::DeserializeQuery(
-    musik::core::LibraryService::Shared library, const std::string& data)
+    musik::core::LibraryService::Shared library, const nlohmann::json& request)
 {
-    auto options = nlohmann::json::parse(data)["options"];
+    const auto& options = request.at("options");
     const auto& tracks = options.at("tracks");
     return std::make_shared<AppendPlaylistQuery>(
         library,
-        options["playlistId"].get<int64_t>(),
+        options.at("playlistId").get<int64_t>(),
         tracks.is_null() ? std::vector<int64_t> {} : tracks.get<std::vector<int64_t>>(),
-        options["offset"].get<int>());
+        options.at("offset").get<int>());
 }

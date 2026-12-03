@@ -401,7 +401,9 @@ namespace wrapper_tests {
                     state == musik::core::audio::PlaybackState::Prepared ? MC_PLAYBACK_PREPARED : MC_PLAYBACK_PLAYING;
                 if (!stateSnapshot || stateSnapshot->state != expectedState) return playbackFailure(__LINE__);
             }
-            if (playback->Control(MC_PLAYBACK_SET_VOLUME, std::numeric_limits<double>::quiet_NaN()) != MC_ERROR_INVALID_ARGUMENT ||
+            static_assert(MC_PLAYBACK_PAUSE == 16 && MC_PLAYBACK_RESUME == 17);
+            if (playback->Control(MC_PLAYBACK_RESUME + 1) != MC_ERROR_UNSUPPORTED ||
+                playback->Control(MC_PLAYBACK_SET_VOLUME, std::numeric_limits<double>::quiet_NaN()) != MC_ERROR_INVALID_ARGUMENT ||
                 playback->Control(MC_PLAYBACK_SET_POSITION, std::numeric_limits<double>::infinity()) != MC_ERROR_INVALID_ARGUMENT ||
                 playback->Control(MC_PLAYBACK_SET_POSITION, -1) != MC_ERROR_INVALID_ARGUMENT ||
                 playback->Control(UINT32_MAX) != MC_ERROR_UNSUPPORTED) return playbackFailure(__LINE__);

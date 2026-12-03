@@ -132,20 +132,26 @@ mc_result MC_CALL mc_playback_get_snapshot(const mc_playback* playback, mc_playb
     });
 }
 
+mc_result mc_playback::ValidateCommand(mc_playback_command command, double value) {
+    if (command < MC_PLAYBACK_TOGGLE_PAUSE || command > MC_PLAYBACK_RESUME) {
+        return MC_ERROR_UNSUPPORTED;
+    }
+    if ((command == MC_PLAYBACK_SET_POSITION || command == MC_PLAYBACK_SET_VOLUME) &&
+        (!std::isfinite(value) || value < 0 || (command == MC_PLAYBACK_SET_VOLUME && value > 1)))
+    {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return MC_OK;
+}
+
 mc_result MC_CALL mc_playback_control(mc_playback* playback, mc_playback_command command, double value) {
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         if (!playback) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (command < MC_PLAYBACK_TOGGLE_PAUSE || command > MC_PLAYBACK_RESUME ||
-            (command > MC_PLAYBACK_SET_VOLUME && command < MC_PLAYBACK_PAUSE))
-        {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        if ((command == MC_PLAYBACK_SET_POSITION || command == MC_PLAYBACK_SET_VOLUME) &&
-            (!std::isfinite(value) || value < 0 || (command == MC_PLAYBACK_SET_VOLUME && value > 1)))
-        {
-            return MC_ERROR_INVALID_ARGUMENT;
+        const auto status = mc_playback::ValidateCommand(command, value);
+        if (status != MC_OK) {
+            return status;
         }
         return playback->WithService([&](auto& target) -> mc_result {
             return target.Control(command, value);

@@ -38,7 +38,11 @@ namespace musik { namespace core { namespace audio {
 so closing a window can unsubscribe that window while other callers keep using the same player. */
 struct mc_playback final {
     static mc_result Open(musik::core::audio::LocalPlaybackService& service, mc_playback** out);
+
     static mc_result Open(const std::shared_ptr<musik::core::audio::PlaybackDestination>& destination, mc_playback** out);
+
+    static mc_result ValidateCommand(mc_playback_command command, double value);
+
     ~mc_playback();
     mc_playback(const mc_playback&) = delete;
     mc_playback& operator=(const mc_playback&) = delete;

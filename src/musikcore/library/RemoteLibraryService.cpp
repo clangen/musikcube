@@ -345,7 +345,7 @@ void RemoteLibraryService::RunQueryOnLoopback(QueryContextPtr context) {
         localLibrary->SetMessageQueue(*this->messageQueue);
 
         auto localQuery = QueryRegistry::CreateLocalQueryFor(
-            context->query->Name(), context->query->SerializeQuery(), localLibrary);
+            context->query->SerializeQuery(), localLibrary);
 
         if (!localQuery) {
             OnQueryCompleted(context);

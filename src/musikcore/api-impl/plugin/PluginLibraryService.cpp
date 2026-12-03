@@ -166,6 +166,40 @@ namespace {
         return status;
     }
 
+    mc_result runScopedQuery(const Library& library, const mc_library_scope* scope,
+        const std::shared_ptr<QueryBase>& query)
+    {
+        LibraryQueryScope selection;
+        const auto status = musik::core::ffi::copyLibraryScope(scope, selection);
+        if (status != MC_OK) {
+            return status;
+        }
+        query->SetScope(std::move(selection));
+        return library.Service()->EnqueueAndWait(query) && query->GetStatus() == IQuery::Finished
+            ? MC_OK
+            : MC_ERROR_IO;
+    }
+
+    void deliverCategories(const CategoryValues& values, mc_category_list_completion_fn completion, void* userData) {
+        std::vector<mc_category_entry> entries;
+        entries.reserve(values.size());
+        for (const auto& row : values) {
+            entries.push_back({
+                .key = row.id,
+                .value = {
+                    .data = row.value.data(),
+                    .length = row.value.size(),
+                },
+            });
+        }
+        try {
+            completion(MC_OK, entries.data(), entries.size(), nullptr, userData);
+        }
+        catch (...) {
+            musik::contract::Assert(false, "library plugin callback threw");
+        }
+    }
+
     bool validSelections(const mc_library_category_selection* selections, size_t count) {
         if ((count && !selections) || count > PTRDIFF_MAX / sizeof(*selections)) {
             return false;
@@ -188,7 +222,7 @@ namespace {
 }
 
 mc_result MC_CALL PluginLibraryService::SearchTracks(
-    void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_list** result) {
+    void* context, const mc_library_scope* scope, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_list** result) {
     if (!context || !search || search->struct_size < sizeof(*search) || !result || *result ||
         limit < -1 || offset < 0)
     {
@@ -202,20 +236,24 @@ mc_result MC_CALL PluginLibraryService::SearchTracks(
             return status == MC_ERROR_UNSUPPORTED ? MC_ERROR_INVALID_ARGUMENT : status;
         }
         const auto query = MakeTrackSearchQuery(request);
-        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
         return trackList(self.instance, query, result);
     });
 }
 
 mc_result MC_CALL PluginLibraryService::TracksByIds(
-    void* context, const int64_t* ids, size_t count, mc_track_list** result) {
+    void* context, const mc_library_scope* scope, const int64_t* ids, size_t count, mc_track_list** result) {
     if (!context || !result || *result || !musik::core::ffi::valid_ids(ids, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
+        LibraryQueryScope selection;
+        if (const auto status = musik::core::ffi::copyLibraryScope(scope, selection); status != MC_OK) {
+            return status;
+        }
         std::vector<int64_t> trackIds;
         if (count) {
             trackIds.assign(ids, ids + count);
@@ -226,7 +264,7 @@ mc_result MC_CALL PluginLibraryService::TracksByIds(
 }
 
 mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
-    void* context, const mc_string_view* ids, size_t count, mc_track_list** result) {
+    void* context, const mc_library_scope* scope, const mc_string_view* ids, size_t count, mc_track_list** result) {
     if (!context || !result || *result || (count && !ids) || count > PTRDIFF_MAX / sizeof(*ids)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -236,7 +274,7 @@ mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
         }
     }
     if (!count) {
-        return TracksByIds(context, nullptr, 0, result);
+        return TracksByIds(context, scope, nullptr, 0, result);
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
@@ -252,14 +290,14 @@ mc_result MC_CALL PluginLibraryService::TracksByExternalIds(
         }
         auto query =
             std::make_shared<ExternalIdListToTrackListQuery>(values.data(), count);
-        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
         return trackList(self.instance, query, result);
     });
 }
 
-mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, mc_string_view field, int64_t id,
+mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, const mc_library_scope* scope, mc_string_view field, int64_t id,
     mc_string_view filter, int32_t limit, int32_t offset, mc_track_list** result) {
     if (!context || !result || *result || !musik::core::ffi::valid_text(field) ||
         !musik::core::ffi::valid_text(filter) || id < 0 || limit < -1 || offset < 0)
@@ -283,14 +321,14 @@ mc_result MC_CALL PluginLibraryService::TracksByCategory(void* context, mc_strin
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
         return trackList(self.instance, query, result);
     });
 }
 
-mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context,
+mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context, const mc_library_scope* scope,
     const mc_library_category_selection* selections, size_t selectionCount, mc_string_view filter,
     mc_track_search_order order, int32_t limit, int32_t offset, mc_track_list** result) {
     if (!context || !result || *result || !validSelections(selections, selectionCount) ||
@@ -305,8 +343,8 @@ mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context,
         if (limit >= 0) {
             query->SetLimitAndOffset(limit, offset);
         }
-        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
         return trackList(self.instance, query, result);
     });
@@ -390,16 +428,9 @@ mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_
             &self.context, tracks, range,
             [](mc_result result, mc_track_page* page, const mc_error* error, void* data) {
                 const std::unique_ptr<Completion> state(static_cast<Completion*>(data));
-                try {
-                    const auto invoked = state->factory.Invoke([&](const auto&) {
-                        state->callback(result, page, error, state->userData);
-                        return MC_OK;
-                    });
-                    musik::contract::Assert(invoked == MC_OK, "plugin page completion could not be delivered");
-                }
-                catch (...) {
-                    musik::contract::Assert(false, "plugin page completion threw");
-                }
+                state->factory.InvokeCallback("plugin page completion threw", [&](const auto&) {
+                    state->callback(result, page, error, state->userData);
+                });
             },
             state, &request, &self);
         if (status != MC_OK) {
@@ -416,133 +447,11 @@ mc_result MC_CALL PluginLibraryService::RunQuery(
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         const std::string input(queryJson.data, queryJson.length);
-        const auto parsed = nlohmann::json::parse(input, nullptr, false);
-        if (!parsed.is_object() || !parsed.contains("name") || !parsed["name"].is_string() ||
-            !parsed.contains("options") ||
-            (!parsed["options"].is_object() &&
-                !(parsed["name"] == AllCategoriesQuery::kQueryName && parsed["options"].is_null())))
-        {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        const auto& name = parsed["name"].get_ref<const std::string&>();
-        const auto& options = parsed["options"];
-        if (name == CategoryTrackListQuery::kQueryName || name == SearchTrackListQuery::kQueryName) {
-            const auto sort = options.find("sortType");
-            if (sort == options.end() || !sort->is_number_integer() || *sort < 0 ||
-                *sort > static_cast<int>(TrackSortType::Duration) ||
-                !kTrackListSortOrderBy.contains(static_cast<TrackSortType>(sort->get<int>())))
-            {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-        }
-        if (name == "TrackMetadataQuery") {
-            constexpr int fullMetadata = 0;
-            constexpr int identifiersOnly = 1;
-            const auto type = options.find("type");
-            if (type == options.end() || !type->is_number_integer() ||
-                (*type != fullMetadata && *type != identifiersOnly))
-            {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-        }
-        if (name == "TrackPageQuery") {
-            const auto fields = options.find("fields"), offset = options.find("offset"), limit = options.find("limit");
-            const auto filter = options.find("filter"), regex = options.find("regex");
-            if (fields == options.end() || !fields->is_array() || fields->empty() ||
-                fields->size() > MC_TRACK_QUERY_MAX_FIELDS || offset == options.end() ||
-                !offset->is_number_unsigned() || offset->get<uint64_t>() > INT64_MAX || limit == options.end() ||
-                !limit->is_number_unsigned() || limit->get<uint64_t>() == 0 ||
-                limit->get<uint64_t>() > MC_TRACK_QUERY_MAX_LIMIT || filter == options.end() || !filter->is_string() ||
-                regex == options.end() || !regex->is_boolean())
-            {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            for (const auto& field : *fields) {
-                if (!field.is_string() || field.get_ref<const std::string&>().empty()) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-            }
-        }
-        if (name == "TrackPageQuery" || name == SearchTrackListQuery::kQueryName) {
-            const auto selections = options.find("selections");
-            if (selections != options.end()) {
-                if (!selections->is_array() || selections->size() > MC_LIBRARY_FILTER_MAX_SELECTIONS) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-                std::set<std::string> seen;
-                for (const auto& selection : *selections) {
-                    if (!selection.is_array() || selection.size() != 2 || !selection[0].is_string() ||
-                        !selection[1].is_number_integer() || selection[1].get<int64_t>() < 0)
-                    {
-                        return MC_ERROR_INVALID_ARGUMENT;
-                    }
-                    const auto key = selection[0].get<std::string>();
-                    seen.insert(key);
-                    if (key.empty() || seen.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
-                        return MC_ERROR_INVALID_ARGUMENT;
-                    }
-                }
-            }
-        }
-        size_t categorySelectionCount = 0;
-        std::set<std::string> categoryFields;
-        for (const char* listName : { "regularPredicateList", "extendedPredicateList" }) {
-            const auto list = options.find(listName);
-            if (list == options.end() || list->is_null()) {
-                continue;
-            }
-            if (!list->is_array() || list->size() > MC_LIBRARY_FILTER_MAX_SELECTIONS - categorySelectionCount) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            categorySelectionCount += list->size();
-            for (const auto& predicate : *list) {
-                if (!predicate.is_array() || predicate.size() != 2 || !predicate[0].is_string() ||
-                    !predicate[1].is_number_integer() || predicate[1].get<int64_t>() < 0) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-                const auto& field = predicate[0].get_ref<const std::string&>();
-                if (field.empty() || field.find('\0') != std::string::npos ||
-                    (std::strcmp(listName, "regularPredicateList") == 0 &&
-                        !category::PREDICATE_TO_COLUMN_MAP.contains(field))) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-                categoryFields.insert(field);
-                if (categoryFields.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-            }
-        }
-        if (name == CategoryListQuery::kQueryName || name == CategoryListQuery::kCategoryPageQueryName) {
-            const auto field = options.find("trackField");
-            const auto type = options.find("outputType");
-            if (field == options.end() || !field->is_string() || type == options.end() || !type->is_number_integer()) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            const auto& value = field->get_ref<const std::string&>();
-            const int expected = value == "playlists"            ? 3
-                : value == "duration" || value == "rating"       ? 4
-                : category::REGULAR_PROPERTY_MAP.contains(value) ? 1
-                                                                 : 2;
-            if (*type != expected) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            if (name == CategoryListQuery::kCategoryPageQueryName) {
-                const auto offset = options.find("offset"), limit = options.find("limit"),
-                           anchor = options.find("anchorId");
-                if (offset == options.end() || limit == options.end() || anchor == options.end() ||
-                    !offset->is_number_unsigned() || !limit->is_number_unsigned() || !anchor->is_number_integer() ||
-                    *anchor < -1 || limit->get<uint64_t>() == 0 ||
-                    limit->get<uint64_t>() > MC_CATEGORY_QUERY_MAX_LIMIT || offset->get<uint64_t>() > INT64_MAX)
-                {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-            }
-        }
         auto& self = *static_cast<PluginLibraryService*>(context);
         std::shared_ptr<musik::core::db::ISerializableQuery> query;
         try {
             query = musik::core::library::QueryRegistry::CreateLocalQueryFor(
-                parsed["name"].get<std::string>(), input, self.instance->Service());
+                input, self.instance->Service());
         }
         catch (const nlohmann::json::exception&) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -567,7 +476,7 @@ mc_result MC_CALL PluginLibraryService::RunQuery(
     });
 }
 
-mc_result MC_CALL PluginLibraryService::ListCategoriesHost(void* context, mc_string_view field, mc_string_view filter,
+mc_result MC_CALL PluginLibraryService::ListCategoriesHost(void* context, const mc_library_scope* scope, mc_string_view field, mc_string_view filter,
     mc_track_search_mode mode, mc_category_list_completion_fn completion, void* userData) {
     if (!context || !completion || !musik::core::ffi::valid_text(field, false) ||
         !musik::core::ffi::valid_text(filter, true) ||
@@ -581,30 +490,11 @@ mc_result MC_CALL PluginLibraryService::ListCategoriesHost(void* context, mc_str
                                                          : CategoryListQuery::MatchType::Substring;
         auto query = std::make_shared<CategoryListQuery>(
             match, std::string(field.data, field.length), std::string(filter.data ? filter.data : "", filter.length));
-        self.instance->Service()->EnqueueAndWait(query);
-        if (query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
-        const auto values = query->GetResult();
-        std::vector<std::string> text;
-        text.reserve(values->size());
-        for (size_t i = 0; i < values->size(); ++i) {
-            text.push_back(values->at(i).value);
-        }
-        std::vector<mc_category_entry> entries;
-        entries.reserve(text.size());
-        for (size_t i = 0; i < text.size(); ++i) {
-            entries.push_back({
-                .key = values->at(i).id,
-                .value = { text[i].data(), text[i].size() },
-            });
-        }
-        try {
-            completion(MC_OK, entries.data(), entries.size(), nullptr, userData);
-        }
-        catch (...) {
-            musik::contract::Assert(false, "library plugin callback threw");
-        }
+
+        deliverCategories(*query->GetResult(), completion, userData);
         return MC_OK;
     });
 }
@@ -622,27 +512,24 @@ mc_result MC_CALL PluginLibraryService::DeletePlaylistHost(void* context, int64_
 }
 
 mc_result MC_CALL PluginLibraryService::ListCategoryFields(
-    void* context, mc_category_fields_completion_fn completion, void* userData) {
+    void* context, const mc_library_scope* scope, mc_category_fields_completion_fn completion, void* userData) {
     if (!context || !completion) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query = std::make_shared<AllCategoriesQuery>();
-        self.instance->Service()->EnqueueAndWait(query);
-        if (query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
         const auto fields = query->GetResult();
-        std::vector<std::string> values;
-        values.reserve(fields->size());
-        for (size_t i = 0; i < fields->size(); ++i) {
-            values.push_back(fields->at(i).value);
-        }
         std::vector<mc_string_view> views;
-        views.reserve(values.size());
-        for (const auto& value : values) {
-            views.push_back({ value.data(), value.size() });
+        views.reserve(fields->size());
+        for (const auto& field : *fields) {
+            views.push_back({
+                .data = field.value.data(),
+                .length = field.value.size(),
+            });
         }
         try {
             completion(MC_OK, views.data(), views.size(), nullptr, userData);
@@ -654,7 +541,7 @@ mc_result MC_CALL PluginLibraryService::ListCategoryFields(
     });
 }
 
-mc_result MC_CALL PluginLibraryService::ListFilteredCategories(void* context, mc_string_view field,
+mc_result MC_CALL PluginLibraryService::ListFilteredCategories(void* context, const mc_library_scope* scope, mc_string_view field,
     const mc_library_category_selection* selections, size_t selectionCount, mc_string_view filter,
     mc_track_search_mode mode, mc_string_view trackSearch, mc_category_list_completion_fn completion, void* userData) {
     if (!context || !completion || !musik::core::ffi::valid_text(field, false) ||
@@ -670,34 +557,16 @@ mc_result MC_CALL PluginLibraryService::ListFilteredCategories(void* context, mc
         auto query = std::make_shared<CategoryListQuery>(match, std::string(field.data, field.length),
             copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length));
         query->SetTrackFilter(std::string(trackSearch.data ? trackSearch.data : "", trackSearch.length));
-        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
-        const auto values = query->GetResult();
-        std::vector<std::string> text;
-        text.reserve(values->size());
-        for (size_t i = 0; i < values->size(); ++i) {
-            text.push_back(values->at(i).value);
-        }
-        std::vector<mc_category_entry> entries;
-        entries.reserve(text.size());
-        for (size_t i = 0; i < text.size(); ++i) {
-            entries.push_back({
-                .key = values->at(i).id,
-                .value = { .data = text[i].data(), .length = text[i].size() },
-            });
-        }
-        try {
-            completion(MC_OK, entries.data(), entries.size(), nullptr, userData);
-        }
-        catch (...) {
-            musik::contract::Assert(false, "library plugin callback threw");
-        }
+
+        deliverCategories(*query->GetResult(), completion, userData);
         return MC_OK;
     });
 }
 
-mc_result MC_CALL PluginLibraryService::ListAlbumsHost(void* context, mc_string_view filter,
+mc_result MC_CALL PluginLibraryService::ListAlbumsHost(void* context, const mc_library_scope* scope, mc_string_view filter,
     const mc_library_category_selection* selections, size_t selectionCount, mc_library_album_list_fn completion,
     void* userData) {
     if (!context || !completion || !musik::core::ffi::valid_text(filter) ||
@@ -709,8 +578,8 @@ mc_result MC_CALL PluginLibraryService::ListAlbumsHost(void* context, mc_string_
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query = std::make_shared<AlbumListQuery>(
             copySelections(selections, selectionCount), std::string(filter.data ? filter.data : "", filter.length));
-        if (!self.instance->Service()->EnqueueAndWait(query) || query->GetStatus() != IQuery::Finished) {
-            return MC_ERROR_IO;
+        if (const auto result = runScopedQuery(*self.instance, scope, query); result != MC_OK) {
+            return result;
         }
         const auto values = query->GetResult();
         std::vector<std::string> titles, artists;

@@ -86,9 +86,9 @@ void SetTrackRatingQuery::DeserializeResult(const std::string& data) {
         ? IQuery::Finished : IQuery::Failed);
 }
 
-std::shared_ptr<SetTrackRatingQuery> SetTrackRatingQuery::DeserializeQuery(const std::string& data) {
-    auto options = nlohmann::json::parse(data)["options"];
+std::shared_ptr<SetTrackRatingQuery> SetTrackRatingQuery::DeserializeQuery(const nlohmann::json& request) {
+    const auto& options = request.at("options");
     return std::make_shared<SetTrackRatingQuery>(
-        options["trackId"].get<int64_t>(),
-        options["rating"]);
+        options.at("trackId").get<int64_t>(),
+        options.at("rating"));
 }

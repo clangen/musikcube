@@ -120,8 +120,8 @@ void DeletePlaylistQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<DeletePlaylistQuery> DeletePlaylistQuery::DeserializeQuery(
-    musik::core::LibraryService::Shared library, const std::string& data)
+    musik::core::LibraryService::Shared library, const nlohmann::json& request)
 {
-    auto options = nlohmann::json::parse(data)["options"];
-    return std::make_shared<DeletePlaylistQuery>(library, options["playlistId"].get<int64_t>());
+    const auto& options = request.at("options");
+    return std::make_shared<DeletePlaylistQuery>(library, options.at("playlistId").get<int64_t>());
 }

@@ -52,13 +52,16 @@
 namespace musik { namespace core { namespace library { namespace query {
 
     namespace serialization {
+        TrackSortType DecodeTrackSort(const nlohmann::json& value);
+
+        std::vector<CategorySelection> DecodeSelections(const nlohmann::json& selections);
+
 
         nlohmann::json PredicateListToJson(
             const musik::core::library::query::category::PredicateList& input);
 
-        void PredicateListFromJson(
-            const nlohmann::json& input,
-            musik::core::library::query::category::PredicateList& output);
+        void DecodePredicates(const nlohmann::json& options, category::PredicateList& regular,
+            category::PredicateList& extended);
 
         nlohmann::json MetadataMapsToJson(
             const std::vector<AlbumRecord>& input);

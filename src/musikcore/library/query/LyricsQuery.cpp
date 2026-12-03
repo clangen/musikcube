@@ -101,7 +101,6 @@ void LyricsQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<LyricsQuery> LyricsQuery::DeserializeQuery(const std::string& data) {
-    nlohmann::json query = nlohmann::json::parse(data);
-    return std::make_shared<LyricsQuery>(query["options"].value("trackExternalId", ""));
+std::shared_ptr<LyricsQuery> LyricsQuery::DeserializeQuery(const nlohmann::json& request) {
+    return std::make_shared<LyricsQuery>(request.at("options").value("trackExternalId", ""));
 }

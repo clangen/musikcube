@@ -2,7 +2,7 @@
 #define MUSIKCORE_PLUGIN_INDEXER_HPP
 
 #include <musikcore/plugin/indexer.h>
-#include <musikcore/plugin.h>
+#include <musikcore/plugin/registration.hpp>
 
 #include <charconv>
 #include <cstring>
@@ -196,11 +196,7 @@ namespace musik { namespace core { namespace plugin {
             static const mc_indexer_source_factory factory {
                 sizeof(mc_indexer_source_factory), nullptr, &Operations(), Create,
             };
-            mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-            capability.id = { MC_PLUGIN_CAPABILITY_INDEXER_SOURCE, sizeof(MC_PLUGIN_CAPABILITY_INDEXER_SOURCE) - 1 };
-            capability.api = &factory;
-            capability.api_size = sizeof(factory);
-            return host.register_plugin_capability(host.host_context, &capability);
+            return RegisterIndexerSource(host, factory);
         }
 
     private:

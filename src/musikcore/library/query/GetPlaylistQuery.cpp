@@ -110,11 +110,11 @@ void GetPlaylistQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<GetPlaylistQuery> GetPlaylistQuery::DeserializeQuery(const std::string& data)
+std::shared_ptr<GetPlaylistQuery> GetPlaylistQuery::DeserializeQuery(const nlohmann::json& request)
 {
-    auto options = nlohmann::json::parse(data)["options"];
+    const auto& options = request.at("options");
     auto result = std::make_shared<GetPlaylistQuery>(
-        options["playlistId"].get<int64_t>());
+        options.at("playlistId").get<int64_t>());
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);
     return result;
 }

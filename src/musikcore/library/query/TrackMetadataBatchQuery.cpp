@@ -181,11 +181,17 @@ void TrackMetadataBatchQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<TrackMetadataBatchQuery> TrackMetadataBatchQuery::DeserializeQuery(const std::string& data) {
+std::shared_ptr<TrackMetadataBatchQuery> TrackMetadataBatchQuery::DeserializeQuery(const nlohmann::json& request) {
     using SetType = std::unordered_set <int64_t>;
-    auto json = nlohmann::json::parse(data);
+
     SetType trackIds;
-    JsonArrayToSet<SetType, int64_t>(json["options"]["trackIds"], trackIds);
+    const auto& options = request.at("options");
+    if (!options.is_object()) {
+        throw std::invalid_argument("invalid metadata batch options");
+    }
+    if (const auto ids = options.find("trackIds"); ids != options.end()) {
+        JsonArrayToSet<SetType, int64_t>(*ids, trackIds);
+    }
     return std::make_shared<TrackMetadataBatchQuery>(std::move(trackIds),
-        json["options"].value("fields", std::vector<std::string>{}));
+        options.value("fields", std::vector<std::string>{}));
 }

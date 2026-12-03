@@ -88,8 +88,8 @@ namespace {
                 return result;
             }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_LIBRARY")) {
-                if (this->library.list_category_fields(nullptr, LibraryFields, this) != MC_ERROR_INVALID_ARGUMENT ||
-                    this->library.list_category_fields(this->library.context, nullptr, this) != MC_ERROR_INVALID_ARGUMENT ||
+                if (this->library.list_category_fields(nullptr, nullptr, LibraryFields, this) != MC_ERROR_INVALID_ARGUMENT ||
+                    this->library.list_category_fields(this->library.context, nullptr, nullptr, this) != MC_ERROR_INVALID_ARGUMENT ||
                     this->library.delete_playlist(this->library.context, 0) != MC_ERROR_INVALID_ARGUMENT)
                 {
                     return MC_ERROR_PLUGIN;
@@ -97,7 +97,7 @@ namespace {
                 /* library work runs on a network worker and returns its fields inline. */
                 mc_result result = MC_ERROR_INTERNAL;
                 std::thread reader([&] {
-                    result = this->library.list_category_fields(this->library.context, LibraryFields, this);
+                    result = this->library.list_category_fields(this->library.context, nullptr, LibraryFields, this);
                     if (result == MC_OK) {
                         result = this->library.delete_playlist(this->library.context, 999999);
                     }
@@ -145,6 +145,11 @@ namespace {
                     ? MC_OK : MC_ERROR_INTERNAL;
             }
 #endif
+            const auto admission = host.control_async(host.context, MC_PLAYBACK_RESUME + 1, 0, Completed, this);
+            if (admission != MC_ERROR_INVALID_ARGUMENT) {
+                std::fprintf(stderr, "unknown playback command returned %d during admission\n", (int) admission);
+                return MC_ERROR_PLUGIN;
+            }
             /* invalid volume is rejected before the command reaches playback. */
             if (host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 2.0, Completed, this) !=
                 MC_ERROR_INVALID_ARGUMENT)

@@ -457,24 +457,32 @@ void CategoryListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<CategoryListQuery> CategoryListQuery::DeserializeQuery(const std::string& data) {
-    const auto message = nlohmann::json::parse(data);
-    const auto& options = message["options"];
-    std::shared_ptr<CategoryListQuery> result(new CategoryListQuery());
+std::shared_ptr<CategoryListQuery> CategoryListQuery::DeserializeQuery(const nlohmann::json& message) {
+    const auto& options = message.at("options");
+    const auto& field = options.at("trackField").get_ref<const std::string&>();
+    auto result = std::make_shared<CategoryListQuery>(
+        options.value("matchType", MatchType::Substring), field, options.value("filter", ""));
+    if (!options.at("outputType").is_number_integer() || options.at("outputType") != result->outputType) {
+        throw std::invalid_argument("category output type disagrees with track field");
+    }
     if (options.contains("trackSearch") || message.value("name", "") == kCategoryPageQueryName) {
         result->SetTrackFilter(options.value("trackSearch", ""),
             options.value("trackRegex", false) ? MatchType::Regex : MatchType::Substring);
     }
     if (message.value("name", "") == kCategoryPageQueryName) {
+        const auto& offset = options.at("offset");
+        const auto& limit = options.at("limit");
+        const auto& anchor = options.at("anchorId");
+        if (!offset.is_number_unsigned() || offset > INT64_MAX || !limit.is_number_unsigned() ||
+            limit == 0 || limit > MC_CATEGORY_QUERY_MAX_LIMIT || !anchor.is_number_integer() || anchor < -1 ||
+            (anchor.is_number_unsigned() && anchor.get<uint64_t>() > INT64_MAX))
+        {
+            throw std::invalid_argument("invalid category page range");
+        }
         result->SetPage(options.at("anchorId").get<int64_t>(), options.at("offset").get<size_t>(),
             options.at("limit").get<size_t>());
     }
-    result->trackField = options.value("trackField", "");
-    result->filter = options.value("filter", "");
-    result->matchType = options.value("matchType", MatchType::Substring);
-    result->outputType = static_cast<OutputType>(options.value("outputType", OutputType::Regular));
-    PredicateListFromJson(options["regularPredicateList"], result->regular);
-    PredicateListFromJson(options["extendedPredicateList"], result->extended);
+    DecodePredicates(options, result->regular, result->extended);
     result->SetScope(DecodeScope(options));
     return result;
 }

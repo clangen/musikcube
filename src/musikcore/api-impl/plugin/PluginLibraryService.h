@@ -62,17 +62,17 @@ namespace musik { namespace core { namespace plugin {
             const int64_t** ids, size_t* count);
 
         static mc_result MC_CALL SearchTracks(
-            void* context, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_list** result);
+            void* context, const mc_library_scope* scope, const mc_track_search* search, int32_t limit, int32_t offset, mc_track_list** result);
 
         static mc_result MC_CALL TracksByExternalIds(
-            void* context, const mc_string_view* ids, size_t count, mc_track_list** result);
+            void* context, const mc_library_scope* scope, const mc_string_view* ids, size_t count, mc_track_list** result);
 
-        static mc_result MC_CALL TracksByIds(void* context, const int64_t* ids, size_t count, mc_track_list** result);
+        static mc_result MC_CALL TracksByIds(void* context, const mc_library_scope* scope, const int64_t* ids, size_t count, mc_track_list** result);
 
-        static mc_result MC_CALL TracksByCategory(void* context, mc_string_view field, int64_t id,
+        static mc_result MC_CALL TracksByCategory(void* context, const mc_library_scope* scope, mc_string_view field, int64_t id,
             mc_string_view filter, int32_t limit, int32_t offset, mc_track_list** result);
 
-        static mc_result MC_CALL TracksByCategories(void* context, const mc_library_category_selection* selections,
+        static mc_result MC_CALL TracksByCategories(void* context, const mc_library_scope* scope, const mc_library_category_selection* selections,
             size_t selectionCount, mc_string_view filter, mc_track_search_order order, int32_t limit, int32_t offset,
             mc_track_list** result);
 
@@ -86,17 +86,17 @@ namespace musik { namespace core { namespace plugin {
             void* context, mc_string_view queryJson, mc_library_text_fn completion, void* userData);
 
         static mc_result MC_CALL ListCategoryFields(
-            void* context, mc_category_fields_completion_fn completion, void* userData);
+            void* context, const mc_library_scope* scope, mc_category_fields_completion_fn completion, void* userData);
 
-        static mc_result MC_CALL ListCategoriesHost(void* context, mc_string_view field, mc_string_view filter,
+        static mc_result MC_CALL ListCategoriesHost(void* context, const mc_library_scope* scope, mc_string_view field, mc_string_view filter,
             mc_track_search_mode mode, mc_category_list_completion_fn completion, void* userData);
 
-        static mc_result MC_CALL ListFilteredCategories(void* context, mc_string_view field,
+        static mc_result MC_CALL ListFilteredCategories(void* context, const mc_library_scope* scope, mc_string_view field,
             const mc_library_category_selection* selections, size_t selectionCount, mc_string_view filter,
             mc_track_search_mode mode, mc_string_view trackSearch, mc_category_list_completion_fn completion,
             void* userData);
 
-        static mc_result MC_CALL ListAlbumsHost(void* context, mc_string_view filter,
+        static mc_result MC_CALL ListAlbumsHost(void* context, const mc_library_scope* scope, mc_string_view filter,
             const mc_library_category_selection* selections, size_t selectionCount, mc_library_album_list_fn completion,
             void* userData);
 

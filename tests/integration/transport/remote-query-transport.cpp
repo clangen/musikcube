@@ -153,7 +153,7 @@ namespace {
                         const auto raw = request.at("options").at("raw_query_data").get<std::string>();
                         const auto query = nlohmann::json::parse(raw);
                         const auto command = musik::core::library::QueryRegistry::CreateLocalQueryFor(
-                            query.at("name").get<std::string>(), raw, local);
+                            raw, local);
                         if (!command || !local->EnqueueAndWait(command) ||
                             command->GetStatus() != musik::core::db::IQuery::Finished)
                         {
@@ -2581,23 +2581,39 @@ namespace {
             mc_track_page_destroy(&page);
             return found;
         };
+        auto sources = mc_library_source_filter MC_LIBRARY_SOURCE_FILTER_DEFAULT;
+        auto scope = mc_library_scope MC_LIBRARY_SCOPE_DEFAULT;
+        scope.sources = &sources;
         mc_track_list* hiddenRaw = nullptr;
-        if (hiddenHost.tracks_by_external_ids(hiddenHost.context, &externalId, 1, &hiddenRaw) != MC_OK ||
+        if (hiddenHost.tracks_by_external_ids(hiddenHost.context, &scope, &externalId, 1, &hiddenRaw) != MC_OK ||
             !hiddenRaw || !readsHidden(hiddenRaw))
         {
             return failure(__LINE__);
         }
         const int64_t hiddenId = 987654;
         hiddenRaw = nullptr;
-        if (hiddenHost.tracks_by_ids(hiddenHost.context, &hiddenId, 1, &hiddenRaw) != MC_OK ||
+        if (hiddenHost.tracks_by_ids(hiddenHost.context, &scope, &hiddenId, 1, &hiddenRaw) != MC_OK ||
             !hiddenRaw || !readsHidden(hiddenRaw))
         {
             return failure(__LINE__);
         }
         auto search = mc_track_search MC_TRACK_SEARCH_DEFAULT;
+        mc_track_list* scoped = nullptr;
+        if (hiddenHost.search_tracks(hiddenHost.context, &scope, &search, -1, 0, &scoped) != MC_OK ||
+            !scoped || mc_track_list_get_count(scoped) != 0)
+        {
+            return failure(__LINE__);
+        }
+        mc_track_list_destroy(&scoped);
+        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &scoped) != MC_OK ||
+            !scoped || !mc_track_list_get_count(scoped))
+        {
+            return failure(__LINE__);
+        }
+        mc_track_list_destroy(&scoped);
         search.filter.track_filter = { "Hidden fixture", 14 };
         mc_track_list* searchResult = nullptr;
-        if (hiddenHost.search_tracks(hiddenHost.context, &search, -1, 0, &searchResult) != MC_OK ||
+        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_OK ||
             !searchResult || mc_track_list_get_count(searchResult) != 0)
         {
             mc_track_list_destroy(&searchResult);
@@ -2611,20 +2627,26 @@ namespace {
         auto searchObserver = localLibrary->QueryCompleted.Subscribe([&](db::IQuery* query) {
             submittedSearches += query->Name() == library::query::SearchTrackListQuery::kQueryName;
         });
+        sources.count = 1;
+        if (hiddenHost.search_tracks(hiddenHost.context, &scope, &search, -1, 0, &searchResult) !=
+                MC_ERROR_INVALID_ARGUMENT || searchResult)
+        {
+            return failure(__LINE__);
+        }
         mc_category_selection invalidSelection {
             .field = { "artist", 6 },
             .key = -1,
         };
         search.filter.selections = &invalidSelection;
         search.filter.selection_count = 1;
-        if (hiddenHost.search_tracks(hiddenHost.context, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
+        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
             searchResult)
         {
             return failure(__LINE__);
         }
         invalidSelection.key = 0;
         invalidSelection.field = { nullptr, 6 };
-        if (hiddenHost.search_tracks(hiddenHost.context, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
+        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
             searchResult)
         {
             return failure(__LINE__);
@@ -2658,7 +2680,7 @@ namespace {
         hiddenRaw = nullptr;
         mc_track_ref* hiddenTrack = nullptr;
         mc_library* localOrigin = nullptr;
-        if (hiddenHost.tracks_by_ids(hiddenHost.context, &hiddenId, 1, &hiddenRaw) != MC_OK ||
+        if (hiddenHost.tracks_by_ids(hiddenHost.context, nullptr, &hiddenId, 1, &hiddenRaw) != MC_OK ||
             mc_track_list_get_ref(hiddenRaw, 0, &hiddenTrack) != MC_OK ||
             mc_track_ref_get_library(hiddenTrack, &localOrigin) != MC_OK ||
             hiddenHost.get_track_ids(hiddenHost.context, hiddenRaw, &resolvedIds, &resolvedCount) != MC_OK ||
@@ -2772,6 +2794,10 @@ namespace {
         {
             return failure(__LINE__);
         }
+        const auto encoded = library::query::AllCategoriesQuery().SerializeQuery();
+        if (nlohmann::json::parse(encoded).at("options") != nlohmann::json::object()) {
+            return failure(__LINE__);
+        }
         /* invalid operation values must be rejected before constructing a query. */
         if (invoke(R"({"name":"TrackMetadataQuery","options":{"type":999,"track":{"id":1}}})") !=
                 MC_ERROR_INVALID_ARGUMENT ||
@@ -2781,6 +2807,8 @@ namespace {
             return failure(__LINE__);
         }
         const std::string invalid[] {
+            R"({"name":"AllCategoriesQuery","options":[]})",
+            R"({"name":"SourceListQuery","options":null})",
             "SELECT * FROM tracks",
             R"({"name":"SQL","options":{"sql":"SELECT * FROM tracks"}})",
             R"({"name":"CategoryTrackListQuery","options":{"filter":"","sortType":999,"regularPredicateList":[],"extendedPredicateList":[]}})",
@@ -2793,6 +2821,14 @@ namespace {
             if ((status != MC_ERROR_INVALID_ARGUMENT && status != MC_ERROR_UNSUPPORTED) || callbacks != 1) {
                 return failure(__LINE__);
             }
+        }
+        if (invoke(R"({"name":"CategoryListQuery","options":{"trackField":"genre","outputType":1}})") != MC_OK ||
+            callbacks != 2 ||
+            invoke(R"({"name":"CategoryListQuery","options":{"trackField":"genre","outputType":3}})") !=
+                MC_ERROR_INVALID_ARGUMENT ||
+            callbacks != 2)
+        {
+            return failure(__LINE__);
         }
         const mc_string_view field {
             .data = MC_TRACK_FIELD_TITLE,

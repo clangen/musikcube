@@ -18,15 +18,13 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         const auto status = submit_request(
             context,
             [=]() -> mc_result {
-                if (scopeState && !scopeState->IsCurrent(snapshot)) {
+                if (scopeRequest && !scopeRequest->IsCurrent()) {
                     return MC_ERROR_CANCELLED;
                 }
                 return work(*output, *canceled);
             },
-            [=, keepScope = scopeRequest](mc_result result, void* data) {
-                if (scopeState && !scopeState->AdmitCompletion(snapshot)) {
-                    result = MC_ERROR_CANCELLED;
-                }
+            [=](mc_result result, void* data) {
+                result = scopeRequest ? scopeRequest->CompletionStatus(result) : result;
                 const CompletionError error(result, operation);
                 completion(result, result == MC_OK ? output->release() : nullptr, error.Get(), data);
             },

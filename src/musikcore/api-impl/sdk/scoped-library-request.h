@@ -23,6 +23,14 @@ public:
         return request;
     }
 
+    bool IsCurrent() const {
+        return this->state->IsCurrent(this->snapshot);
+    }
+
+    mc_result CompletionStatus(mc_result result) const {
+        return this->state->AdmitCompletion(this->snapshot) ? result : MC_ERROR_CANCELLED;
+    }
+
     void Bind(mc_context* context, mc_request_id request) {
         try {
             auto cancel = std::make_shared<const std::function<void()>>(
@@ -46,7 +54,7 @@ private:
     , snapshot(std::move(snapshot)) {}
 
     void Changed() {
-        if (this->state->IsCurrent(this->snapshot)) {
+        if (this->IsCurrent()) {
             return;
         }
         std::shared_ptr<const std::function<void()>> cancel;

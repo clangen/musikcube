@@ -990,3 +990,9 @@ and real-renderer UI checks pass against the staged SDK, and the optimized app i
 rebuilt. The Linux renderer translation unit passes a host syntax check; that is
 not native Linux acceptance. .NET binding sources are renamed but no .NET SDK is
 installed here, so .NET/Windows builds remain unverified by this change.
+
+
+### Plugin library query scope
+
+- [x] Allow a borrowed optional source scope on typed plugin track searches, category and album browsing, field enumeration, and direct ID resolution. Null selects unrestricted browsing. Validate before scheduling. Saved playlist membership, field enumeration, and explicit identity lookups preserve their existing behavior. Named query routes retain their serialized scope.
+- The experimental plugin library service changes nine callback signatures. Rebuild host and consumers together. The application ABI and server wire protocol retain their existing behavior. The named test is `musikcore.integration.api.managed_remote`; the server route is exercised by `musikcore.integration.api.managed_runtime`.

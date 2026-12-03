@@ -7,6 +7,42 @@
 #include <set>
 
 namespace musik { namespace core { namespace ffi {
+    inline mc_result copyLibraryScope(const mc_library_scope* scope, library::query::LibraryQueryScope& value) {
+        if (!scope) {
+            value = {};
+            return MC_OK;
+        }
+        if (scope->struct_size < sizeof(scope->struct_size)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        if (scope->struct_size > sizeof(*scope)) {
+            return MC_ERROR_UNSUPPORTED;
+        }
+        const auto* filter = read_option(scope, &mc_library_scope::sources, offsetof(mc_library_scope, sources));
+        if (filter) {
+            if (filter->struct_size < sizeof(*filter) || filter->count > MC_LIBRARY_SCOPE_MAX_SOURCES ||
+                (filter->count && !filter->ids))
+            {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            if (filter->struct_size > sizeof(*filter)) {
+                return MC_ERROR_UNSUPPORTED;
+            }
+            std::vector<int32_t> ids;
+            for (size_t i = 0; i < filter->count; ++i) {
+                if (filter->ids[i] < 0) {
+                    return MC_ERROR_INVALID_ARGUMENT;
+                }
+                ids.push_back(filter->ids[i]);
+            }
+            value = library::query::LibraryQueryScope::ForSources(std::move(ids));
+        }
+        else {
+            value = {};
+        }
+        return MC_OK;
+    }
+
     /* validate and own the common filter before either api submits a query. */
     inline mc_result copyLibraryFilter(const mc_library_filter& filter, std::string& text,
         std::vector<library::query::CategorySelection>& selections)

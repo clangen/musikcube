@@ -94,7 +94,7 @@ namespace wrapper_tests {
         const auto remote = musik::core::library::DefaultRemoteService();
         const auto roundTrip = [&](db::ISerializableQuery& remoteQuery) {
             const auto server = QueryRegistry::CreateLocalQueryFor(
-                remoteQuery.Name(), remoteQuery.SerializeQuery(), local);
+                remoteQuery.SerializeQuery(), local);
             if (!server || !local->EnqueueAndWait(server) || server->GetStatus() != db::IQuery::Finished) {
                 return false;
             }

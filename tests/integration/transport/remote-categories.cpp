@@ -83,12 +83,21 @@ namespace {
         }
         const query::category::PredicateList selections { { "artist", 77 }, { "album", 88 } };
         query::CategoryTrackListQuery tracks(selections, "needle", query::TrackSortType::Album);
-        const auto decoded = query::CategoryTrackListQuery::DeserializeQuery(tracks.SerializeQuery());
+        const auto decoded = query::CategoryTrackListQuery::DeserializeQuery(Json::parse(tracks.SerializeQuery()));
         if (!decoded->Run(db) || decoded->GetResult().ids != std::vector<int64_t> { 42, 17 }) {
             return false;
         }
         query::CategoryListQuery categories(query::CategoryListQuery::MatchType::Substring, "genre", selections);
-        const auto decodedCategories = query::CategoryListQuery::DeserializeQuery(categories.SerializeQuery());
+        auto mismatched = Json::parse(categories.SerializeQuery());
+        mismatched["options"]["outputType"] = 3;
+        try {
+            query::CategoryListQuery::DeserializeQuery(mismatched);
+            std::fprintf(stderr, "category decoder accepted a mismatched output type\n");
+            return false;
+        }
+        catch (const std::invalid_argument&) {
+        }
+        const auto decodedCategories = query::CategoryListQuery::DeserializeQuery(Json::parse(categories.SerializeQuery()));
         if (!decodedCategories->Run(db) || decodedCategories->GetResult()->size() != 3) {
             return false;
         }
@@ -102,7 +111,7 @@ namespace {
         }
         auto albumRequest = Json::parse(query::AlbumListQuery().SerializeQuery());
         albumRequest["options"]["filter"] = "rTi";
-        const auto albums = query::AlbumListQuery::DeserializeQuery(albumRequest.dump());
+        const auto albums = query::AlbumListQuery::DeserializeQuery(albumRequest);
         if (!albums->Run(db) || albums->GetResult()->size() != 2 ||
             albums->GetResult()->at(0).id != 88 || albums->GetResult()->at(1).id != 99)
         {
@@ -112,7 +121,7 @@ namespace {
         auto androidQuery = nlohmann::json::parse(categories.SerializeQuery());
         androidQuery["options"]["trackField"] = "album_artist";
         androidQuery["options"]["filter"] = "rTi";
-        const auto filtered = query::CategoryListQuery::DeserializeQuery(androidQuery.dump());
+        const auto filtered = query::CategoryListQuery::DeserializeQuery(androidQuery);
         if (!filtered->Run(db) || filtered->GetResult()->size() != 1 || filtered->GetResult()->front().id != 77) {
             std::fprintf(stderr, "remote album artist substring did not match Artist\n");
             return false;

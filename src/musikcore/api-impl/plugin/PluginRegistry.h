@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/common/Contract.h>
 #include <musikcore/common/DeleteDefaults.h>
 
 #include <musikcore/plugin.h>
@@ -68,9 +69,11 @@ namespace musik { namespace core { namespace ffi {
             /* look up this table type in a running registry. absent plugins or
             unsupported features produce an empty view, with no allocation. */
             Factory(const PluginRegistry& registry, std::string_view pluginId)
-            : api(static_cast<const T*>(registry.FindTable(pluginId, CapabilityId<T>())))
-            , host(registry.FindHost(pluginId))
-            , calls(&registry.calls) {}
+            : calls(&registry.calls) {
+                const auto [table, host] = registry.FindTable(pluginId, CapabilityId<T>());
+                this->api = static_cast<const T*>(table);
+                this->host = host;
+            }
 
             Factory(const Factory&) = default;
             Factory(Factory&&) noexcept = default;
@@ -93,6 +96,19 @@ namespace musik { namespace core { namespace ffi {
                 const auto* api = this->api;
                 PluginCallState::Scope scope(*this->calls);
                 return operation(*api);
+            }
+
+            /* required callbacks must return normally while their session is active. */
+            template<typename Callback> void InvokeCallback(const char* diagnostic, Callback&& callback) const noexcept {
+                static_assert(std::is_void_v<decltype(callback(*this->api))>);
+                musik::contract::Assert(this->api, "required callback has no plugin factory");
+                PluginCallState::Scope scope(*this->calls);
+                try {
+                    callback(*this->api);
+                }
+                catch (...) {
+                    musik::contract::Assert(false, diagnostic);
+                }
             }
 
         private:
@@ -171,8 +187,7 @@ namespace musik { namespace core { namespace ffi {
             }
         }
 
-        const void* FindTable(std::string_view pluginId, const char* capabilityId) const;
-        const mc_host_api* FindHost(std::string_view pluginId) const;
+        std::pair<const void*, const mc_host_api*> FindTable(std::string_view pluginId, const char* capabilityId) const;
         mc_result ValidateCallingThread() const;
         mc_result Discover(const std::string& directory, const Selection& select);
         mc_result Load(const std::string& filename, mc_error** error, const Selection& select);

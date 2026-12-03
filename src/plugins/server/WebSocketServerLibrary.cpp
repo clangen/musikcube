@@ -127,7 +127,7 @@ mc_track_list* WebSocketServer::QueryTrackList(json query) {
     const auto ids = values.is_null() ? std::vector<int64_t> {} : values.get<std::vector<int64_t>>();
     mc_track_list* tracks = nullptr;
     const auto& library = *this->context.library;
-    return library.tracks_by_ids(library.context, ids.data(), ids.size(), &tracks) == MC_OK ? tracks : nullptr;
+    return library.tracks_by_ids(library.context, nullptr, ids.data(), ids.size(), &tracks) == MC_OK ? tracks : nullptr;
 }
 
 void WebSocketServer::RespondWithLibraryQuery(connection_hdl connection, json& request) {
@@ -278,7 +278,7 @@ void WebSocketServer::RespondWithQueryTracksByExternalIds(connection_hdl connect
     }
     mc_track_list* raw = nullptr;
     const auto& library = *this->context.library;
-    if (library.tracks_by_external_ids(library.context, views.data(), views.size(), &raw) != MC_OK) {
+    if (library.tracks_by_external_ids(library.context, nullptr, views.data(), views.size(), &raw) != MC_OK) {
         this->RespondWithFailure(connection, request);
         return;
     }
@@ -406,7 +406,7 @@ void WebSocketServer::RespondWithListCategories(connection_hdl connection, json&
         }
     };
     const auto& library = *context.library;
-    if (library.list_category_fields(library.context, collect, &result) != MC_OK || result.failed) {
+    if (library.list_category_fields(library.context, nullptr, collect, &result) != MC_OK || result.failed) {
         this->RespondWithInvalidRequest(connection, request[wire::field::name], request[wire::field::id]);
         return;
     }
@@ -472,7 +472,7 @@ mc_track_list* WebSocketServer::ResolvePlaylistTracks(json& options) {
             views.push_back(stringView(id));
         }
         mc_track_list* tracks = nullptr;
-        return library.tracks_by_external_ids(library.context, views.data(), views.size(), &tracks) == MC_OK
+        return library.tracks_by_external_ids(library.context, nullptr, views.data(), views.size(), &tracks) == MC_OK
             ? tracks : nullptr;
     }
     if (options.contains(wire::field::subquery) && options[wire::field::subquery].is_object()) {

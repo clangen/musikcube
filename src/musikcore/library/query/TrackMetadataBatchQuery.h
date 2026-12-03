@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library.hpp>
 #include <unordered_set>
@@ -65,7 +66,7 @@ namespace musik { namespace core { namespace library { namespace query {
         std::string SerializeQuery() override;
         std::string SerializeResult() override;
         void DeserializeResult(const std::string& data) override;
-        static std::shared_ptr<TrackMetadataBatchQuery> DeserializeQuery(const std::string& data);
+        static std::shared_ptr<TrackMetadataBatchQuery> DeserializeQuery(const nlohmann::json& request);
 
     protected:
         /* QueryBase */

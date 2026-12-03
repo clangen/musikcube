@@ -50,7 +50,10 @@ typedef void (MC_CALL* mc_library_album_list_fn)(void* user_data,
 typedef void (MC_CALL* mc_library_text_fn)(void* user_data, mc_string_view text);
 
 /* lets a plugin read the local library using specific operations. calls may
-block on the database and invoke their callbacks before returning. */
+block on the database and invoke their callbacks before returning. query scope
+is borrowed during the call; null includes all sources. source scope filters
+browse results. explicit IDs, saved playlist membership, and the category field
+catalog retain their identity or catalog semantics for every valid scope. */
 typedef struct mc_plugin_library_service {
     /* available bytes. initialize with MC_PLUGIN_LIBRARY_SERVICE_DEFAULT. */
     uint32_t struct_size;
@@ -60,23 +63,23 @@ typedef struct mc_plugin_library_service {
 
     /* search visible tracks; limit -1 returns all matches. the caller owns the
     result and releases it with mc_track_list_destroy. */
-    mc_result (MC_CALL* search_tracks)(void* context, const mc_track_search* search,
+    mc_result (MC_CALL* search_tracks)(void* context, const mc_library_scope* scope, const mc_track_search* search,
         int32_t limit, int32_t offset, mc_track_list** result);
 
     /* resolve external IDs in input order, omitting IDs absent from the library. */
-    mc_result (MC_CALL* tracks_by_external_ids)(void* context, const mc_string_view* ids,
+    mc_result (MC_CALL* tracks_by_external_ids)(void* context, const mc_library_scope* scope, const mc_string_view* ids,
         size_t count, mc_track_list** result);
 
     /* create a result from local track IDs in the supplied order. */
-    mc_result (MC_CALL* tracks_by_ids)(void* context, const int64_t* ids,
+    mc_result (MC_CALL* tracks_by_ids)(void* context, const mc_library_scope* scope, const int64_t* ids,
         size_t count, mc_track_list** result);
 
     /* search within one category or a playlist. a zero ID selects all tracks. */
-    mc_result (MC_CALL* tracks_by_category)(void* context, mc_string_view field, int64_t id,
+    mc_result (MC_CALL* tracks_by_category)(void* context, const mc_library_scope* scope, mc_string_view field, int64_t id,
         mc_string_view filter, int32_t limit, int32_t offset, mc_track_list** result);
 
     /* find tracks matching every category selection. */
-    mc_result (MC_CALL* tracks_by_categories)(void* context,
+    mc_result (MC_CALL* tracks_by_categories)(void* context, const mc_library_scope* scope,
         const mc_library_category_selection* selections, size_t selection_count,
         mc_string_view filter, mc_track_search_order order, int32_t limit, int32_t offset,
         mc_track_list** result);
@@ -104,23 +107,23 @@ typedef struct mc_plugin_library_service {
     callback once; a failed call returns an error without invoking it. the
     result views expire when the callback returns. do not call from a real-time
     audio thread. */
-    mc_result (MC_CALL* list_category_fields)(void* context,
+    mc_result (MC_CALL* list_category_fields)(void* context, const mc_library_scope* scope,
         mc_category_fields_completion_fn completion, void* user_data);
 
     /* list values for a category field, optionally filtered by text. result
     views remain valid until the callback returns. */
-    mc_result (MC_CALL* list_categories)(void* context, mc_string_view field,
+    mc_result (MC_CALL* list_categories)(void* context, const mc_library_scope* scope, mc_string_view field,
         mc_string_view filter, mc_track_search_mode mode,
         mc_category_list_completion_fn completion, void* user_data);
 
     /* list category values constrained by the supplied selections. */
-    mc_result(MC_CALL* list_filtered_categories)(void* context, mc_string_view field,
+    mc_result(MC_CALL* list_filtered_categories)(void* context, const mc_library_scope* scope, mc_string_view field,
         const mc_library_category_selection* selections, size_t selection_count, mc_string_view filter,
         mc_track_search_mode mode, mc_string_view track_search, mc_category_list_completion_fn completion,
         void* user_data);
 
     /* list albums, optionally restricted by category selections. */
-    mc_result (MC_CALL* list_albums)(void* context, mc_string_view filter,
+    mc_result (MC_CALL* list_albums)(void* context, const mc_library_scope* scope, mc_string_view filter,
         const mc_library_category_selection* selections, size_t selection_count,
         mc_library_album_list_fn completion, void* user_data);
 

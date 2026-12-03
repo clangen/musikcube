@@ -58,9 +58,10 @@ namespace musik { namespace core { namespace library { namespace query {
             this->SetStatus(db::IQuery::Finished);
         }
 
-        static std::shared_ptr<SourceListQuery> DeserializeQuery(const std::string& data, const LibraryService::Shared& library = {}) {
-            const auto request = nlohmann::json::parse(data);
-            if (request.at("name") != kQueryName || !request.at("options").empty()) {
+        static std::shared_ptr<SourceListQuery> DeserializeQuery(
+            const nlohmann::json& request, const LibraryService::Shared& library = {})
+        {
+            if (request.at("name") != kQueryName || request.at("options") != nlohmann::json::object()) {
                 throw std::invalid_argument("invalid source-list options");
             }
             return std::make_shared<SourceListQuery>(library);

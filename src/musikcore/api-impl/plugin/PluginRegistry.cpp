@@ -233,29 +233,19 @@ namespace musik { namespace core { namespace ffi {
         return this->descriptions;
     }
 
-    const void* PluginRegistry::FindTable(std::string_view pluginId, const char* capabilityId) const {
+    std::pair<const void*, const mc_host_api*> PluginRegistry::FindTable(
+        std::string_view pluginId, const char* capabilityId) const
+    {
         std::lock_guard<std::mutex> lock(this->mutex);
         if (this->phase == Phase::Running) {
             for (const auto& plugin : this->plugins) {
                 if (plugin->HasId(pluginId)) {
                     const auto table = plugin->FindCapability(capabilityId);
-                    return table ? table->api : nullptr;
+                    return { table ? table->api : nullptr, &plugin->Host() };
                 }
             }
         }
-        return nullptr;
-    }
-
-    const mc_host_api* PluginRegistry::FindHost(std::string_view pluginId) const {
-        std::lock_guard<std::mutex> lock(this->mutex);
-        if (this->phase == Phase::Running) {
-            for (const auto& plugin : this->plugins) {
-                if (plugin->HasId(pluginId)) {
-                    return &plugin->Host();
-                }
-            }
-        }
-        return nullptr;
+        return {};
     }
 
     void PluginRegistry::AssertCanShutdown() const {
