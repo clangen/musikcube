@@ -7,6 +7,8 @@ buildscript {
 
 apply plugin: 'com.android.application'
 apply plugin: 'com.google.devtools.ksp'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+apply plugin: 'org.jetbrains.kotlin.plugin.serialization'
 def firebaseEnabled = file('google-services.json').isFile()
 if (firebaseEnabled) {
     apply plugin: 'com.google.gms.google-services'
@@ -51,6 +53,7 @@ android {
 
     buildFeatures {
         buildConfig true
+        compose true
     }
 }
 
@@ -60,9 +63,16 @@ repositories {
 }
 
 dependencies {
-    implementation files('libs/android-taskrunner-0.5.aar')
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.compose.material3:material3:1.5.0'
+    implementation 'androidx.navigation3:navigation3-ui:1.2.2'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1'
+
     implementation files('libs/videocache-2.8.0-clangen-5.aar')
 
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4:1.12.0'
     androidTestImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'
@@ -78,7 +88,6 @@ dependencies {
     implementation "androidx.room:room-runtime:2.8.5"
     ksp "androidx.room:room-compiler:2.8.5"
 
-
     compileOnly 'org.glassfish:javax.annotation:10.0-b28'
     implementation 'com.google.dagger:dagger:2.60.1'
     ksp 'com.google.dagger:dagger-compiler:2.60.1'
@@ -91,13 +100,6 @@ dependencies {
     implementation 'io.reactivex.rxjava2:rxandroid:2.1.1'
     implementation 'io.reactivex.rxjava2:rxkotlin:2.4.0'
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
-    implementation 'com.simplecityapps:recyclerview-fastscroll:2.0.1'
-    implementation 'me.zhanghai.android.materialprogressbar:library:1.6.1'
-
-    implementation 'androidx.appcompat:appcompat:1.8.0'
-    implementation 'androidx.viewpager2:viewpager2:1.1.0'
-    implementation 'androidx.recyclerview:recyclerview:1.4.0'
-    implementation 'com.google.android.material:material:1.14.0'
 
     testImplementation 'junit:junit:4.13.2'
 }

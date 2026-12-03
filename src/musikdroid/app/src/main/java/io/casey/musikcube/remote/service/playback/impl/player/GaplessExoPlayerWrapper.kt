@@ -2,6 +2,7 @@ package io.casey.musikcube.remote.service.playback.impl.player
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import com.danikula.videocache.CacheListener
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
@@ -22,7 +23,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class GaplessExoPlayerWrapper : PlayerWrapper() {
+class GaplessExoPlayerWrapper(private val cacheOnly: Boolean) : PlayerWrapper() {
     private var sourceFactory: DataSource.Factory
     private var metadata: ITrack? = null
     private var prefetch: Boolean = false
@@ -45,12 +46,21 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
         this.transcoding = prefs.getInt(Prefs.Key.TRANSCODER_BITRATE_INDEX, 0) != 0
     }
 
+    /* an evicted offline track must fail locally. the normal proxy URL would
+       fetch it from the original server. */
+    private fun mediaUri(uri: String): String {
+        if (cacheOnly) {
+            return Uri.fromFile(File(streamProxy.getProxyFilename(uri))).toString()
+        }
+        return streamProxy.getProxyUrl(uri)
+    }
+
     override fun play(uri: String, metadata: ITrack, offsetMs: Int) {
         Preconditions.throwIfNotOnMainThread()
 
         if (!dead()) {
             removeAllAndReset()
-            val proxyUri = streamProxy.getProxyUrl(uri)
+            val proxyUri = mediaUri(uri)
 
             this.metadata = metadata
             this.originalUri = uri
@@ -75,7 +85,7 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
         if (!dead()) {
             removePending()
 
-            val proxyUri = streamProxy.getProxyUrl(uri)
+            val proxyUri = mediaUri(uri)
 
             this.metadata = metadata
             this.originalUri = uri
@@ -191,6 +201,11 @@ class GaplessExoPlayerWrapper : PlayerWrapper() {
     }
 
     private fun addCacheListener() {
+        if (cacheOnly) {
+            percentAvailable = 100
+            return
+        }
+
         if (streamProxy.isCached(this.originalUri!!)) {
             percentAvailable = 100
 

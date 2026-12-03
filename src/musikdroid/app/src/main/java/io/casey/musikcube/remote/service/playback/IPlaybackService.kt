@@ -12,8 +12,6 @@ interface IPlaybackService {
     fun play(category: String, categoryId: Long, index: Int = 0, filter: String = "")
     fun playAt(index: Int)
 
-    fun playFrom(service: IPlaybackService)
-
     fun pauseOrResume()
     fun pause()
     fun resume()

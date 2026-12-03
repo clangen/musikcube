@@ -1,13 +1,11 @@
 package io.casey.musikcube.remote.service.websocket.model.impl.remote
 
-import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
 import io.casey.musikcube.remote.service.websocket.Messages
 import io.casey.musikcube.remote.service.websocket.SocketMessage
 import io.casey.musikcube.remote.service.websocket.WebSocketService
 import io.casey.musikcube.remote.service.websocket.model.*
 import io.reactivex.Observable
 import io.reactivex.android.schedulers.AndroidSchedulers
-import io.reactivex.disposables.CompositeDisposable
 import io.reactivex.rxkotlin.subscribeBy
 import io.reactivex.schedulers.Schedulers
 import io.reactivex.subjects.PublishSubject
@@ -16,9 +14,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProxy {
-    private var disposables = CompositeDisposable()
-    private var currentState = mapState(service.state)
-
     private val connectionStatePublisher: ReplaySubject<
         Pair<IMetadataProxy.State, IMetadataProxy.State>> = ReplaySubject.createWithSize(1)
 
@@ -26,30 +21,64 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
 
     private val authFailurePublisher: PublishSubject<Unit> = PublishSubject.create()
 
-    init {
-        disposables.add(observeState().subscribe({ updatedStates ->
-            currentState = updatedStates.first
-        }, { /*error */ }))
-    }
-
     override val state: IMetadataProxy.State
-        get() = currentState
+        get() = mapState(service.state)
 
-    override fun getAlbums(filter: String): Observable<List<IAlbum>> =
-        getAlbumsForCategory("", 0, filter)
-
-    override fun getAlbumsForCategory(categoryType: String, categoryId: Long, filter: String): Observable<List<IAlbum>> {
-        val message = SocketMessage.Builder
-            .request(Messages.Request.QueryAlbums)
-            .addOption(Messages.Key.CATEGORY, categoryType)
-            .addOption(Messages.Key.CATEGORY_ID, categoryId)
+    override fun getAlbumPage(offset: Int, limit: Int, filter: String, category: String, id: Long): Observable<MetadataPage<IAlbum>> {
+        val message = SocketMessage.Builder.request(Messages.Request.QueryAlbums)
+            .addOption(Messages.Key.CATEGORY, category)
+            .addOption(Messages.Key.CATEGORY_ID, id)
             .addOption(Messages.Key.FILTER, filter)
+            .addOption(Messages.Key.OFFSET, offset)
+            .addOption(Messages.Key.LIMIT, limit)
             .build()
-
         return service.observe(message, client)
             .observeOn(Schedulers.computation())
-            .map { socketMessage -> toAlbumList(socketMessage) }
+            .map { response ->
+                require(response.getIntOption(Messages.Key.OFFSET, -1) == offset)
+                MetadataPage(response.getIntOption(Messages.Key.TOTAL, -1), toAlbumList(response))
+            }
             .observeOn(AndroidSchedulers.mainThread())
+    }
+
+    override fun getCategoryPage(type: String, offset: Int, limit: Int, filter: String): Observable<MetadataPage<ICategoryValue>> {
+        return categoryPage(type, offset, limit, filter).map { response ->
+            val rows = requireNotNull(response.getJsonArrayOption(Messages.Key.DATA))
+            MetadataPage<ICategoryValue>(response.getIntOption(Messages.Key.TOTAL), List(rows.length()) {
+                RemoteCategoryValue(type, rows.getJSONObject(it))
+            })
+        }
+    }
+
+    override fun getCategoryLabel(type: String, id: Long): Observable<List<String>> {
+        fun label(response: SocketMessage): List<String> {
+            val row = response.getJsonArrayOption(Messages.Key.DATA)?.optJSONObject(0)
+            return if (row != null && row.getLong(Messages.Key.ID) == id) listOf(row.getString(Messages.Key.VALUE)) else emptyList()
+        }
+        return categoryPage(type, 0, 1, anchor = id).flatMap { first ->
+            val index = first.getIntOption(Messages.Key.ANCHOR_INDEX, -1)
+            when (index) {
+                -1 -> Observable.just(emptyList())
+                0 -> Observable.just(label(first))
+                else -> categoryPage(type, index, 1).map(::label)
+            }
+        }
+    }
+
+    private fun categoryPage(type: String, offset: Int, limit: Int, filter: String = "", anchor: Long? = null): Observable<SocketMessage> {
+        val request = SocketMessage.Builder.request(Messages.Request.QueryCategory)
+            .addOption(Messages.Key.CATEGORY, type)
+            .addOption(Messages.Key.FILTER, filter)
+            .addOption(Messages.Key.OFFSET, offset)
+            .addOption(Messages.Key.LIMIT, limit)
+        if (anchor != null) {
+            request.addOption(Messages.Key.ANCHOR_ID, anchor)
+        }
+        return service.observe(request.build(), client).map { response ->
+            require(response.getIntOption(Messages.Key.OFFSET, -1) == offset &&
+                response.getIntOption(Messages.Key.TOTAL, -1) >= 0)
+            response
+        }.observeOn(AndroidSchedulers.mainThread())
     }
 
     override fun getTrackCount(filter: String): Observable<Int> {
@@ -237,38 +266,6 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
         return service.observe(builder.build(), client)
             .observeOn(Schedulers.computation())
             .map { socketMessage -> toStringList(socketMessage) }
-            .observeOn(AndroidSchedulers.mainThread())
-    }
-
-    override fun getPlaylists(): Observable<List<IPlaylist>> {
-        val message = SocketMessage.Builder
-            .request(Messages.Request.QueryCategory)
-            .addOption(Messages.Key.CATEGORY, Metadata.Category.PLAYLISTS)
-            .build()
-
-        return service.observe(message, client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage ->
-                toCategoryList(socketMessage, Metadata.Category.PLAYLISTS)
-            }
-            .map { values ->
-                values.filterIsInstance<IPlaylist>()
-            }
-            .observeOn(AndroidSchedulers.mainThread())
-    }
-
-    override fun getCategoryValues(type: String, predicateType: String, predicateId: Long, filter: String): Observable<List<ICategoryValue>> {
-        val message = SocketMessage.Builder
-            .request(Messages.Request.QueryCategory)
-            .addOption(Messages.Key.CATEGORY, type)
-            .addOption(Messages.Key.PREDICATE_CATEGORY, predicateType)
-            .addOption(Messages.Key.PREDICATE_ID, predicateId)
-            .addOption(Messages.Key.FILTER, filter)
-            .build()
-
-        return service.observe(message, client)
-            .observeOn(Schedulers.computation())
-            .map { socketMessage -> toCategoryList(socketMessage, type) }
             .observeOn(AndroidSchedulers.mainThread())
     }
 
@@ -553,7 +550,7 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
     }
 
     override fun observeState(): Observable<Pair<IMetadataProxy.State, IMetadataProxy.State>> =
-        connectionStatePublisher.observeOn(AndroidSchedulers.mainThread())
+        connectionStatePublisher.hide()
 
     override fun observePlayQueue(): Observable<Unit> =
         playQueueStatePublisher.observeOn(AndroidSchedulers.mainThread())
@@ -572,7 +569,6 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
 
     override fun destroy() {
         detach()
-        disposables.dispose()
     }
 
     private fun runIndexer(type: String): Observable<Boolean> {
@@ -630,24 +626,6 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             return JSONObject()
                 .put(Messages.Key.TYPE, type.toString())
                 .put(Messages.Key.OPTIONS, suboptions)
-        }
-
-        private val toAlbumArtist: (JSONObject, String) -> ICategoryValue = { json, _ -> RemoteAlbumArtist(json) }
-        private val toPlaylist: (JSONObject, String) -> ICategoryValue = { json, _ -> RemotePlaylist(json) }
-        private val toCategoryValue: (JSONObject, String) -> ICategoryValue = { json, type -> RemoteCategoryValue(type, json) }
-
-        private fun toCategoryList(socketMessage: SocketMessage, type: String): List<ICategoryValue> {
-            val converter: (JSONObject, String) -> ICategoryValue = when (type) {
-                Metadata.Category.ALBUM_ARTIST -> toAlbumArtist
-                Metadata.Category.PLAYLISTS -> toPlaylist
-                else -> toCategoryValue
-            }
-            val values = ArrayList<ICategoryValue>()
-            val json = socketMessage.getJsonArrayOption(Messages.Key.DATA, JSONArray())!!
-            for (i in 0 until json.length()) {
-                values.add(converter(json.getJSONObject(i), type))
-            }
-            return values
         }
 
         private fun toOutputs(socketMessage: SocketMessage): IOutputs {

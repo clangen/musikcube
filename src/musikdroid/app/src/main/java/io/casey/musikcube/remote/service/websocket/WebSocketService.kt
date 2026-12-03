@@ -1,6 +1,5 @@
 package io.casey.musikcube.remote.service.websocket
 
-import android.annotation.SuppressLint
 import android.content.*
 import android.content.Context.CONNECTIVITY_SERVICE
 import android.net.Network
@@ -20,7 +19,9 @@ import io.casey.musikcube.remote.util.Preconditions
 import io.reactivex.Observable
 import io.reactivex.subjects.ReplaySubject
 import org.json.JSONObject
+import java.net.URI
 import java.util.*
+import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 
 class WebSocketService constructor(private val context: Context) {
@@ -97,16 +98,12 @@ class WebSocketService constructor(private val context: Context) {
         result
     }
 
-    private enum class Type { Callback, Reactive }
-
     private class MessageResultDescriptor {
-        var id: Long = 0
         var enqueueTime: Long = 0
         var intercepted: Boolean = false
         var client: Client? = null
         var callback: ((response: SocketMessage) -> Unit)? = null
         var error: ((message: String) -> Unit)? = null
-        var type: Type = Type.Callback
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
@@ -201,13 +198,11 @@ class WebSocketService constructor(private val context: Context) {
         disconnect(false) /* don't auto-reconnect */
     }
 
-    fun cancelMessage(id: Long) {
-        Preconditions.throwIfNotOnMainThread()
-        removeCallbacks { mrd: MessageResultDescriptor -> mrd.id == id }
-    }
+    internal val connectedEndpoint: URI?
+        get() = if (state == State.Connected) socket?.getURI() else null
 
     val supportsRemotePlayback: Boolean
-        get() = state == State.Connected && environment.apiVersion >= SUPPORTED_API_VERSION
+        get() = state == State.Connected && environment.apiVersion >= MINIMUM_PLAYBACK_API_VERSION
 
     fun shouldUpgrade(): Boolean {
         return environment.apiVersion > SUPPORTED_API_VERSION
@@ -275,11 +270,9 @@ class WebSocketService constructor(private val context: Context) {
             }
 
             val mrd = MessageResultDescriptor()
-            mrd.id = id
             mrd.enqueueTime = System.currentTimeMillis()
             mrd.client = client
             mrd.callback = callback
-            mrd.type = Type.Callback
             mrd.intercepted = intercepted
             messageCallbacks[message.id] = mrd
         }
@@ -292,7 +285,6 @@ class WebSocketService constructor(private val context: Context) {
         return id
     }
 
-    @SuppressLint("CheckResult")
     fun observe(message: SocketMessage, client: Client): Observable<SocketMessage> {
         Preconditions.throwIfNotOnMainThread()
 
@@ -327,39 +319,41 @@ class WebSocketService constructor(private val context: Context) {
         val subject = ReplaySubject.create<SocketMessage>()
 
         val mrd = MessageResultDescriptor()
-        mrd.id = NEXT_ID.incrementAndGet()
         mrd.enqueueTime = System.currentTimeMillis()
         mrd.client = client
         mrd.intercepted = intercepted
-        mrd.type = Type.Reactive
 
         mrd.callback = { response: SocketMessage ->
             subject.onNext(response)
             subject.onComplete()
         }
 
-        mrd.error = {
-            val ex = Exception()
-            ex.fillInStackTrace()
-            subject.onError(ex)
-        }
+        mrd.error = { reason -> subject.onError(Exception(reason)) }
 
-        @Suppress("unused")
-        subject.doOnDispose { cancelMessage(mrd.id) }
-
+        messageCallbacks[message.id] = mrd
         if (!intercepted) {
             socket?.sendText(message.toString())
         }
 
-        messageCallbacks[message.id] = mrd
-
-        return subject
+        /* observers can share a pending reply. release it once the last observer leaves. */
+        val release = Runnable {
+            if (!subject.hasObservers() && messageCallbacks.remove(message.id, mrd)) {
+                subject.onError(CancellationException("request canceled"))
+            }
+        }
+        return subject.doFinally {
+            if (Looper.myLooper() == handler.looper) {
+                release.run()
+            } else {
+                handler.post(release)
+            }
+        }
     }
 
     fun hasValidConnection(): Boolean {
         val address = prefs.getString(Prefs.Key.ADDRESS) ?: ""
         val port = prefs.getInt(Prefs.Key.MAIN_PORT, -1)
-        return address.isNotEmpty() && port >= 0
+        return address.isNotBlank() && port in 1..65535
     }
 
     private fun disconnect(autoReconnect: Boolean) {
@@ -412,20 +406,21 @@ class WebSocketService constructor(private val context: Context) {
         }
 
     private fun removeCallbacks(predicate: (MessageResultDescriptor) -> Boolean) {
-        val it = messageCallbacks.entries.iterator()
-
-        while (it.hasNext()) {
-            val entry = it.next()
-            val mdr = entry.value
-            if (predicate(mdr)) {
-                mdr.error?.invoke("canceled")
-                it.remove()
+        /* a subscriber can send another request from its error callback. */
+        val errors = mutableListOf<(String) -> Unit>()
+        val pending = messageCallbacks.values.iterator()
+        while (pending.hasNext()) {
+            val request = pending.next()
+            if (predicate(request)) {
+                pending.remove()
+                request.error?.let(errors::add)
             }
         }
+        errors.forEach { it("canceled") }
     }
 
     private fun connectIfNotConnected() {
-        if (state == State.Disconnected) {
+        if (state == State.Disconnected && hasValidConnection()) {
             disconnect(autoReconnect)
             handler.removeMessages(MESSAGE_AUTO_RECONNECT)
 
@@ -574,6 +569,7 @@ class WebSocketService constructor(private val context: Context) {
         private const val AUTO_CONNECT_FAILSAFE_DELAY_MILLIS = 2000L
         private const val AUTO_DISCONNECT_DELAY_MILLIS = 10000L
         private const val WEBSOCKET_FLAG_POLICY_VIOLATION = 1008
+        internal const val MINIMUM_PLAYBACK_API_VERSION = 22
         private const val SUPPORTED_API_VERSION = 22
 
         private const val MESSAGE_BASE = 0xcafedead.toInt()

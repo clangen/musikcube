@@ -16,6 +16,7 @@ import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.injection.DaggerServiceComponent
 import io.casey.musikcube.remote.service.playback.*
+import io.casey.musikcube.remote.service.playback.impl.streaming.db.OfflineTrack
 import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
 import io.casey.musikcube.remote.service.system.SystemService
 import io.casey.musikcube.remote.service.websocket.Messages
@@ -26,9 +27,11 @@ import io.casey.musikcube.remote.service.websocket.model.PlayQueueType
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
 import io.casey.musikcube.remote.ui.settings.constants.Prefs
 import io.reactivex.Observable
+import io.reactivex.Single
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.rxkotlin.subscribeBy
 import org.json.JSONObject
+import java.net.URI
 import java.util.*
 import javax.inject.Inject
 import kotlin.math.roundToInt
@@ -153,6 +156,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
 
     override fun playAll(index: Int, filter: String) {
         if (requestAudioFocus()) {
+            metadataProxy.attach()
             trackMetadataCache.clear()
             metadataProxy.invalidatePlayQueueSnapshot()
             resetPlayContextAndQueryFactory()
@@ -163,6 +167,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
 
     override fun play(category: String, categoryId: Long, index: Int, filter: String) {
         if (requestAudioFocus()) {
+            metadataProxy.attach()
             trackMetadataCache.clear()
             metadataProxy.invalidatePlayQueueSnapshot()
             resetPlayContextAndQueryFactory()
@@ -180,36 +185,54 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         }
     }
 
-    override fun playFrom(service: IPlaybackService) {
-        /* we only support switching from a play queue context! */
-        if (service.queryContext?.type == Messages.Request.QueryPlayQueueTracks) {
-            val index = if (service is RemotePlaybackService) service.currentQueueIndex else service.queuePosition
-            if (index < 0) {
-                return
+    internal fun playOffline(rows: List<OfflineTrack>, index: Int) {
+        require(index in rows.indices)
+        if (!requestAudioFocus()) {
+            return
+        }
+
+        resetPlayContextAndQueryFactory()
+        /* a download can change the cache order after a tap. keep the queue
+           the user selected for playback and subsequent skips. */
+        val tracks = rows.toList()
+        snapshotQueryFactory = object : ITrackListQueryFactory {
+            override fun count(): Observable<Int> = Observable.just(tracks.size)
+
+            override fun page(offset: Int, limit: Int): Observable<List<ITrack>> {
+                val start = offset.coerceIn(0, tracks.size)
+                val size = limit.coerceIn(0, tracks.size - start)
+                val page = tracks.subList(start, start + size)
+                return Observable.just(page.map { RemoteTrack(it.toJSONObject()) })
             }
-            val offsetMs = (service.currentTime * 1000).toInt()
-            val context = QueryContext(Messages.Request.PlaySnapshotTracks)
-            val type = PlayQueueType.Snapshot
 
-            service.queryContext?.let {
-                metadataProxy.snapshotPlayQueue().subscribeBy(
-                onNext = {
-                    resetPlayContextAndQueryFactory()
+            override fun offline(): Boolean = true
+        }
+        val query = QueryContext(Metadata.Category.OFFLINE, 0, "", Messages.Request.QueryTracksByCategory)
+        loadQueueAndPlay(query, index)
+    }
 
-                    snapshotQueryFactory = object: ITrackListQueryFactory {
-                        override fun count(): Observable<Int> =
-                            metadataProxy.getPlayQueueTracksCount(type)
+    internal fun copyQueueFrom(server: RemotePlaybackService): Single<Boolean> {
+        val index = server.currentQueueIndex
+        val version = server.queueVersion ?: return Single.just(false)
+        val endpoint = server.wss.connectedEndpoint
+        val offsetMs = (server.currentTime * 1000).toInt()
+        return metadataProxy.snapshotPlayQueue().firstOrError().map { accepted ->
+            if (!accepted || index < 0 || version != server.queueVersion ||
+                endpoint != server.wss.connectedEndpoint) {
+                false
+            } else {
+                resetPlayContextAndQueryFactory()
+                snapshotQueryFactory = object : ITrackListQueryFactory {
+                    override fun count(): Observable<Int> =
+                        metadataProxy.getPlayQueueTracksCount(PlayQueueType.Snapshot)
 
-                        override fun page(offset: Int, limit: Int): Observable<List<ITrack>> =
-                            metadataProxy.getPlayQueueTracks(limit, offset, type)
+                    override fun page(offset: Int, limit: Int): Observable<List<ITrack>> =
+                        metadataProxy.getPlayQueueTracks(limit, offset, PlayQueueType.Snapshot)
 
-                        override fun offline(): Boolean = false
-                    }
-
-                    loadQueueAndPlay(context, index, offsetMs)
-                },
-                onError = {
-                })
+                    override fun offline(): Boolean = false
+                }
+                loadQueueAndPlay(QueryContext(Messages.Request.PlaySnapshotTracks), index, offsetMs)
+                true
             }
         }
     }
@@ -359,6 +382,9 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
                 Log.d(TAG, "state=$state")
                 field = value
                 notifyEventListeners()
+                if (detachable()) {
+                    handler.post(metadataProxyDisconnectRunnable)
+                }
             }
         }
 
@@ -657,7 +683,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
 
             if (uri != null && uri != playContext.nextPlayer?.uri) {
                 playContext.reset(playContext.nextPlayer)
-                playContext.nextPlayer = PlayerWrapper.newInstance()
+                playContext.nextPlayer = PlayerWrapper.newInstance(cacheOnly = playlistQueryFactory.offline())
                 playContext.nextPlayer?.setOnStateChangedListener(onNextPlayerStateChanged)
                 playContext.nextPlayer?.prefetch(uri, playContext.nextMetadata!!)
             }
@@ -726,6 +752,9 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         playContext = newPlayContext
         playContext.currentIndex = startIndex
 
+        if (queryContext !== newParams) {
+            queueEndpoint = Application.appComponent.webSocketService().connectedEndpoint
+        }
         queryContext = newParams
 
         val countMessage = playlistQueryFactory.count() ?: return
@@ -754,7 +783,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
                         val uri = getUri(playContext.currentMetadata)
 
                         if (uri != null) {
-                            playContext.currentPlayer = PlayerWrapper.newInstance()
+                            playContext.currentPlayer = PlayerWrapper.newInstance(cacheOnly = playlistQueryFactory.offline())
                             playContext.currentPlayer?.setOnStateChangedListener(onCurrentPlayerStateChanged)
                             playContext.currentPlayer?.play(uri, playContext.currentMetadata!!, offsetMs)
                         }
@@ -797,6 +826,9 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
                     })
         }
     }
+
+    internal var queueEndpoint: URI? = null
+        private set
 
     override var queryContext: QueryContext? = null
         private set

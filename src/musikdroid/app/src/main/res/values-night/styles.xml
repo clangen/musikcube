@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Musikdroid" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

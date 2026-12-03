@@ -89,7 +89,6 @@ class SystemService : Service() {
         channel.setSound(null, null)
         channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
 
-        notificationManager.deleteNotificationChannel(NOTIFICATION_CHANNEL)
         notificationManager.createNotificationChannel(channel)
 
         prefs = getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
@@ -97,6 +96,10 @@ class SystemService : Service() {
         registerReceivers()
 
         wakeupNow()
+
+        /* a short track can finish before the first debounced update. promote
+        the service before a pending stop command can tear it down. */
+        updateNotification(playback?.playingTrack, playback?.state ?: PlaybackState.Stopped)
     }
 
     override fun onDestroy() {
@@ -106,7 +109,6 @@ class SystemService : Service() {
         super.onDestroy()
         releaseWakeLock()
         unregisterReceivers()
-        notificationManager.deleteNotificationChannel(NOTIFICATION_CHANNEL)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -370,7 +372,7 @@ class SystemService : Service() {
 
     private fun updateNotification(track: ITrack?, state: PlaybackState) {
         val contentIntent = PendingIntent.getActivity(
-            applicationContext, 1, MainActivity.getStartIntent(this), PendingIntent.FLAG_IMMUTABLE)
+            applicationContext, 1, MainActivity.nowPlayingIntent(this), PendingIntent.FLAG_IMMUTABLE)
 
         val title = fallback(track?.title, "-")
         val artist = fallback(track?.artist, "-")
@@ -429,7 +431,6 @@ class SystemService : Service() {
             }
         }
 
-        notificationManager.cancel(NOTIFICATION_ID)
         startForeground(NOTIFICATION_ID, notification.build())
     }
 
@@ -608,7 +609,7 @@ class SystemService : Service() {
                     pb.pause()
 
                     if (switchOnDisconnect && isPlaying) {
-                        Playback.transferPlayback(this@SystemService, Playback.SwitchMode.Transfer)
+                        Playback.copyPhoneQueueToServer(this@SystemService)
                     }
                 }
             }
@@ -665,7 +666,7 @@ class SystemService : Service() {
 
     companion object {
         private const val SESSION_TAG = "musikdroid.SystemService"
-        private const val NOTIFICATION_ID = 0xdeadbeef.toInt()
+        private const val NOTIFICATION_ID = 1
         private const val NOTIFICATION_CHANNEL = "musikdroid"
         private const val HEADSET_HOOK_DEBOUNCE_MS = 500L
         private const val HEADSET_DOUBLE_PAUSE_HACK_DEBOUNCE_MS = 3500L

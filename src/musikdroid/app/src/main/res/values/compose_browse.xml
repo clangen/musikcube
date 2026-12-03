@@ -1,0 +1,19 @@
+<resources>
+    <string name="metadata_query_empty">No results</string>
+    <string name="library_filter_empty">No matches</string>
+    <string name="library_fast_scroll">Fast scroll</string>
+    <string name="library_tracks_empty">No tracks in this library</string>
+    <string name="library_playlists_empty">No playlists in this library</string>
+    <string name="library_playlist_tracks_empty">This playlist has no tracks</string>
+    <string name="library_playlist_untitled">Untitled playlist</string>
+    <string name="library_offline_empty">No tracks cached on this phone</string>
+    <string name="library_offline_play">Play on this phone</string>
+    <string name="library_albums_empty">No albums in this library</string>
+    <string name="library_artists_empty">No artists in this library</string>
+    <string name="library_artist_albums_empty">No albums for this artist</string>
+    <string name="library_album_tracks_empty">This album has no tracks</string>
+    <string name="library_server_changed">Connect to the original library to view this selection.</string>
+    <string name="library_disconnected">Library disconnected</string>
+    <string name="library_request_failed">Couldn’t load music from the library.</string>
+    <string name="library_retry">Try again</string>
+</resources>
