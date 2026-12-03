@@ -80,6 +80,8 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char album_artist_id[] = "album_artist_id";
         inline constexpr char album_id[] = "album_id";
         inline constexpr char all[] = "all";
+        inline constexpr char anchor_id[] = "anchor_id";
+        inline constexpr char anchor_index[] = "anchor_index";
         inline constexpr char api_version[] = "api_version";
         inline constexpr char app_version[] = "app_version";
         inline constexpr char artist[] = "artist";
