@@ -2,13 +2,13 @@
 
 #include "MetadataWriter.h"
 #include <musikcore/library/IndexerTrackMetadata.h>
-#include "Plugins.h"
+#include "PluginRuntime.h"
 #include <musikcore/common/Contract.h>
 #include <musikcore/support/Common.h>
 
 namespace musik { namespace core { namespace plugin {
 
-    TagReader::TagReader(ffi::PluginRegistry::Factory<mc_tag_reader_factory> factory, const std::string& name)
+    TagReader::TagReader(ffi::PluginRegistry::Capability<mc_tag_reader_factory> factory, const std::string& name)
     : factory(std::move(factory))
     , settings(SettingsService(name))
     , services MC_PLUGIN_SERVICES_DEFAULT

@@ -68,7 +68,9 @@ set(musikcore_sources
   api-impl/plugin/PluginPlaybackRemotes.cpp
   api-impl/plugin/TagReader.cpp
   api-impl/plugin/IndexerSource.cpp
-  api-impl/plugin/Plugins.cpp
+  api-impl/plugin/PluginRuntime.cpp
+  api-impl/sdk/equalizer.cpp
+  api-impl/sdk/plugins.cpp
   support/Auddio.cpp
   support/Common.cpp
   support/LastFm.cpp

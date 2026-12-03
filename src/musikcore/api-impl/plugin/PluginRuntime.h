@@ -36,6 +36,7 @@
 
 #include <musikcore/library/LibraryService.h>
 #include <musikcore/message.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,6 +49,8 @@ namespace musik { namespace core { namespace plugin {
     class PluginPlaybackRemotes;
 
     mc_result ValidateCallingThread();
+    void BroadcastEqualizerUpdated();
+    std::optional<std::string> FindPluginName(std::string_view id);
 
     void Initialize(const std::string& pluginDirectory);
 
@@ -63,21 +66,21 @@ namespace musik { namespace core { namespace plugin {
 
     std::vector<std::shared_ptr<audio::Dsp>> CreateDsps();
 
-    std::vector<ffi::PluginRegistry::PluginInfo> ListPlugins();
+    std::vector<ffi::PluginInfo> ListPlugins();
 
-    ffi::PluginRegistry::Factory<mc_playback_remote_factory> FindPlaybackRemoteFactory(std::string_view pluginId);
+    ffi::PluginRegistry::Capability<mc_playback_remote_factory> FindPlaybackRemoteFactory(std::string_view pluginId);
 
-    ffi::PluginRegistry::Factory<mc_output_factory> FindOutputFactory(std::string_view pluginId);
-    ffi::PluginRegistry::Factory<mc_visualizer_factory> FindVisualizerFactory(std::string_view pluginId);
+    std::vector<ffi::PluginRegistry::Provider<mc_output_factory>> ListOutputCapabilities();
+    std::vector<ffi::PluginRegistry::Provider<mc_visualizer_factory>> ListVisualizerCapabilities();
 
-    ffi::PluginRegistry::Factory<mc_analyzer_factory> FindAnalyzerFactory(std::string_view pluginId);
+    ffi::PluginRegistry::Capability<mc_analyzer_factory> FindAnalyzerFactory(std::string_view pluginId);
 
-    ffi::PluginRegistry::Factory<mc_tag_reader_factory> FindTagReaderFactory(std::string_view pluginId);
-    ffi::PluginRegistry::Factory<mc_indexer_source_factory> FindIndexerSourceFactory(std::string_view pluginId);
+    ffi::PluginRegistry::Capability<mc_tag_reader_factory> FindTagReaderFactory(std::string_view pluginId);
+    ffi::PluginRegistry::Capability<mc_indexer_source_factory> FindIndexerSourceFactory(std::string_view pluginId);
 
-    ffi::PluginRegistry::Factory<mc_dsp_factory> FindDspFactory(std::string_view pluginId);
+    ffi::PluginRegistry::Capability<mc_dsp_factory> FindDspFactory(std::string_view pluginId);
 
-    ffi::PluginRegistry::Factory<mc_configuration_api> FindConfiguration(std::string_view pluginId);
+    ffi::PluginRegistry::Capability<mc_configuration_api> FindConfiguration(std::string_view pluginId);
 
     mc_plugin_settings_service SettingsService(const std::string& pluginName);
 

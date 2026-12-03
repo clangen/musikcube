@@ -1,4 +1,4 @@
-#include "Plugin.h"
+#include "PluginModule.h"
 #include <musikcore/common/Contract.h>
 #include "../common/error.h"
 #include <musikcore/plugin/output.h>
@@ -10,6 +10,11 @@
 #include <musikcore/plugin/analyzer.h>
 #include <musikcore/plugin/encoder.h>
 
+#include "../common/primitives.h"
+#include <musikcore/plugin/playback-remote.h>
+#include <musikcore/plugin/visualizer.h>
+#include <musikcore/plugin/settings.h>
+#include <utf8/utf8.h>
 #include <climits>
 #include <cstring>
 #include <unordered_set>
@@ -25,48 +30,8 @@ namespace musik { namespace core { namespace ffi {
         maximum bytes. nonempty views require data. bound metadata copies and
         reject invalid Unicode before passing text to logs or the UI. */
         bool validText(mc_string_view text, size_t maximum = MC_PLUGIN_METADATA_MAX_BYTES) {
-            if (text.length > maximum || (text.length && !text.data)) {
-                return false;
-            }
-            size_t i = 0;
-            while (i < text.length) {
-                const auto first = static_cast<unsigned char>(text.data[i++]);
-                if (!first) {
-                    return false;
-                }
-                if (first < 0x80) {
-                    continue;
-                }
-                /* determine the UTF-8 sequence length from its leading byte. */
-                unsigned remaining = 0;
-                if (first >= 0xc2 && first <= 0xdf) {
-                    remaining = 1;
-                }
-                else if (first >= 0xe0 && first <= 0xef) {
-                    remaining = 2;
-                }
-                else if (first >= 0xf0 && first <= 0xf4) {
-                    remaining = 3;
-                }
-                if (!remaining || remaining > text.length - i) {
-                    return false;
-                }
-                const unsigned minimum = remaining == 1 ? 0x80 : remaining == 2 ? 0x800 : 0x10000;
-                unsigned value = first & (0x7f >> (remaining + 1));
-                while (remaining--) {
-                    const auto byte = static_cast<unsigned char>(text.data[i++]);
-                    if ((byte & 0xc0) != 0x80) {
-                        return false;
-                    }
-                    value = (value << 6) | (byte & 0x3f);
-                }
-                /* reject overlong encodings, values beyond Unicode, and UTF-16
-                surrogates: each sequence must encode a Unicode scalar value. */
-                if (value < minimum || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
-                    return false;
-                }
-            }
-            return true;
+            return text.length <= maximum && valid_text(text) &&
+                (!text.length || utf8::is_valid(text.data, text.data + text.length));
         }
 
         /* accept 1..MC_PLUGIN_ID_MAX_BYTES ASCII characters from [A-Za-z0-9_.-].
@@ -118,56 +83,37 @@ namespace musik { namespace core { namespace ffi {
                     return false;
                 }
                 const auto& table = *static_cast<const mc_configuration_api*>(capability.api);
-                if (table.integer_count && (!table.integers ||
-                    reinterpret_cast<uintptr_t>(table.integers) % alignof(mc_integer_setting)))
+                const auto validArray = [](const auto* fields, size_t count) {
+                    using Field = std::remove_reference_t<decltype(*fields)>;
+                    return !count || (fields && reinterpret_cast<uintptr_t>(fields) % alignof(Field) == 0);
+                };
+                if (!validArray(table.integers, table.integer_count) || !validArray(table.booleans, table.boolean_count) ||
+                    !validArray(table.numbers, table.number_count) || !validArray(table.texts, table.text_count))
                 {
                     return false;
                 }
-                if ((table.boolean_count && (!table.booleans ||
-                        reinterpret_cast<uintptr_t>(table.booleans) % alignof(mc_boolean_setting))) ||
-                    (table.number_count && (!table.numbers ||
-                        reinterpret_cast<uintptr_t>(table.numbers) % alignof(mc_number_setting))) ||
-                    (table.text_count && (!table.texts ||
-                        reinterpret_cast<uintptr_t>(table.texts) % alignof(mc_text_setting))))
-                {
-                    return false;
-                }
-
                 std::unordered_set<std::string_view> keys;
-                for (size_t i = 0; i < table.integer_count; ++i) {
-                    const auto& setting = table.integers[i];
-                    if (!validId(setting.key) || setting.minimum > setting.default_value ||
-                        setting.maximum < setting.default_value ||
-                        !keys.emplace(setting.key.data, setting.key.length).second)
-                    {
-                        return false;
+                const auto validFields = [&](const auto* fields, size_t count, auto validValue) {
+                    for (size_t i = 0; i < count; ++i) {
+                        const auto& field = fields[i];
+                        if (!validId(field.key) || !validValue(field) ||
+                            !keys.emplace(field.key.data, field.key.length).second)
+                        {
+                            return false;
+                        }
                     }
-                }
-                for (size_t i = 0; i < table.boolean_count; ++i) {
-                    const auto& setting = table.booleans[i];
-                    if (!validId(setting.key) || !keys.emplace(setting.key.data, setting.key.length).second) {
-                        return false;
-                    }
-                }
-                for (size_t i = 0; i < table.number_count; ++i) {
-                    const auto& setting = table.numbers[i];
-                    if (!validId(setting.key) || !std::isfinite(setting.default_value) ||
-                        !std::isfinite(setting.minimum) || !std::isfinite(setting.maximum) ||
-                        setting.default_value < setting.minimum || setting.default_value > setting.maximum ||
-                        setting.precision < 0 || !keys.emplace(setting.key.data, setting.key.length).second)
-                    {
-                        return false;
-                    }
-                }
-                for (size_t i = 0; i < table.text_count; ++i) {
-                    const auto& setting = table.texts[i];
-                    if (!validId(setting.key) || !validText(setting.default_value) ||
-                        !keys.emplace(setting.key.data, setting.key.length).second)
-                    {
-                        return false;
-                    }
-                }
-                return true;
+                    return true;
+                };
+                return validFields(table.integers, table.integer_count, [](const auto& field) {
+                    return field.minimum <= field.default_value && field.default_value <= field.maximum;
+                }) && validFields(table.booleans, table.boolean_count, [](const auto&) { return true; }) &&
+                    validFields(table.numbers, table.number_count, [](const auto& field) {
+                        return std::isfinite(field.minimum) && std::isfinite(field.maximum) &&
+                            std::isfinite(field.default_value) && field.minimum <= field.default_value &&
+                            field.default_value <= field.maximum && field.precision >= 0;
+                    }) && validFields(table.texts, table.text_count, [](const auto& field) {
+                        return validText(field.default_value);
+                    });
             }
             if (id == MC_PLUGIN_CAPABILITY_TAG_READER) {
                 return validFactory<mc_tag_reader_factory>(capability, [](const auto& factory, const auto& methods) {
@@ -322,31 +268,34 @@ namespace musik { namespace core { namespace ffi {
     };
 
 
-    std::unique_ptr<Plugin> Plugin::Open(const std::string& filename, PluginRegistry::Logger logger) {
+    std::unique_ptr<PluginModule> PluginModule::Open(const std::string& filename, PluginLogger logger) {
         if (filename.empty() || filename.find('\0') != std::string::npos) {
             return {};
         }
-        auto plugin = std::unique_ptr<Plugin>(new Plugin(filename, std::move(logger)));
+        auto plugin = std::unique_ptr<PluginModule>(new PluginModule(filename, std::move(logger)));
         if (!plugin->native->IsOpen()) {
             return {};
         }
         return plugin;
     }
 
-    Plugin::Plugin(const std::string& filename, PluginRegistry::Logger logger)
+    PluginModule::PluginModule(const std::string& filename, PluginLogger logger)
     : native(std::make_unique<NativeLibrary>(filename))
     , logger(std::move(logger))
     , host { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register }
-    , metadata { filename, {}, {}, {}, {}, false } {
+    , metadata {
+        .filename = filename,
+    }
+    {
         this->api.struct_size = static_cast<uint32_t>(sizeof(this->api));
     }
 
-    Plugin::~Plugin() {
+    PluginModule::~PluginModule() {
         const auto status = this->Stop();
         musik::contract::Assert(status == MC_OK, "Plugin destruction must run on its owning thread");
     }
 
-    mc_result Plugin::ValidateCallingThread() const {
+    mc_result PluginModule::ValidateCallingThread() const {
         if (!this->calls.IsOwnerThread()) {
             return MC_ERROR_WRONG_THREAD;
         }
@@ -354,7 +303,7 @@ namespace musik { namespace core { namespace ffi {
         return MC_OK;
     }
 
-    mc_result Plugin::Stop() {
+    mc_result PluginModule::Stop() {
         if (!this->calls.IsOwnerThread()) {
             return MC_ERROR_WRONG_THREAD;
         }
@@ -388,8 +337,8 @@ namespace musik { namespace core { namespace ffi {
         return MC_OK;
     }
 
-    void MC_CALL Plugin::Log(void* context, mc_log_level level, mc_string_view tag, mc_string_view text) noexcept {
-        auto& plugin = *static_cast<Plugin*>(context);
+    void MC_CALL PluginModule::Log(void* context, mc_log_level level, mc_string_view tag, mc_string_view text) noexcept {
+        auto& plugin = *static_cast<PluginModule*>(context);
         if (plugin.logger && level <= MC_LOG_ERROR && validText(tag) && validText(text, MC_PLUGIN_DIAGNOSTIC_MAX_BYTES))
         {
             PluginCallState::Scope scope(plugin.calls);
@@ -402,7 +351,7 @@ namespace musik { namespace core { namespace ffi {
         }
     }
 
-    mc_result MC_CALL Plugin::CreateError(void*, mc_result code, mc_string_view message, mc_error** error) noexcept {
+    mc_result MC_CALL PluginModule::CreateError(void*, mc_result code, mc_string_view message, mc_error** error) noexcept {
         if (!error) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
@@ -420,12 +369,12 @@ namespace musik { namespace core { namespace ffi {
         }
     }
 
-    void MC_CALL Plugin::DestroyError(void*, mc_error** error) noexcept {
+    void MC_CALL PluginModule::DestroyError(void*, mc_error** error) noexcept {
         mc_error_destroy(error);
     }
 
-    mc_result MC_CALL Plugin::Register(void* context, const mc_plugin_capability* capability) noexcept {
-        auto& plugin = *static_cast<Plugin*>(context);
+    mc_result MC_CALL PluginModule::Register(void* context, const mc_plugin_capability* capability) noexcept {
+        auto& plugin = *static_cast<PluginModule*>(context);
         if (!plugin.calls.IsOwnerThread()) {
             return MC_ERROR_WRONG_THREAD;
         }
@@ -458,16 +407,16 @@ namespace musik { namespace core { namespace ffi {
         });
     }
 
-    bool Plugin::IsSameImage(const Plugin& other) const {
+    bool PluginModule::IsSameImage(const PluginModule& other) const {
         return this->native->IsSame(*other.native);
     }
 
-    bool Plugin::HasId(std::string_view id) const {
+    bool PluginModule::HasId(std::string_view id) const {
         std::lock_guard<std::mutex> lock(this->mutex);
         return !this->metadata.id.empty() && std::string_view(this->metadata.id) == id;
     }
 
-    mc_result Plugin::Identify(mc_error** error) {
+    mc_result PluginModule::Identify(mc_error** error) {
         return exception_barrier(error, [&]() -> mc_result {
             const auto owner = this->ValidateCallingThread();
             if (owner != MC_OK) {
@@ -510,7 +459,7 @@ namespace musik { namespace core { namespace ffi {
             const auto copy = [](mc_string_view text) {
                 return text.length ? std::string(text.data, text.length) : std::string();
             };
-            auto info = this->Describe(false);
+            auto info = this->Describe();
             info.id = copy(this->api.id);
             info.name = copy(this->api.name);
             info.version = copy(this->api.version);
@@ -524,7 +473,7 @@ namespace musik { namespace core { namespace ffi {
         });
     }
 
-    mc_result Plugin::Initialize(mc_error** error) {
+    mc_result PluginModule::Initialize(mc_error** error) {
         return exception_barrier(error, [&]() -> mc_result {
             const auto owner = this->ValidateCallingThread();
             if (owner != MC_OK) {
@@ -554,14 +503,12 @@ namespace musik { namespace core { namespace ffi {
         });
     }
 
-    PluginRegistry::PluginInfo Plugin::Describe(bool enabled) const {
+    PluginInfo PluginModule::Describe() const {
         std::lock_guard<std::mutex> lock(this->mutex);
-        auto result = this->metadata;
-        result.enabled = enabled;
-        return result;
+        return this->metadata;
     }
 
-    std::optional<Plugin::CapabilityTable> Plugin::FindCapability(std::string_view capabilityId) const {
+    std::optional<PluginModule::CapabilityTable> PluginModule::FindCapability(std::string_view capabilityId) const {
         std::lock_guard<std::mutex> lock(this->mutex);
         if (this->phase == Phase::Running) {
             for (const auto& registration : this->registrations) {

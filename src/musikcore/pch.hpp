@@ -106,7 +106,7 @@
 #include <musikcore/library/IndexerTrackMetadata.h>
 #include <musikcore/net/RawWebSocketClient.h>
 #include <musikcore/net/WebSocketClient.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/message-queue.hpp>
 #include <musikcore/audio/PlaybackTypes.h>
 #include <musikcore/common/Filesystem.h>

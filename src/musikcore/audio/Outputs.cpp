@@ -36,7 +36,7 @@
 #include "Outputs.h"
 #include "../api-impl/common/error.h"
 #include "../api-impl/common/primitives.h"
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <algorithm>
@@ -94,18 +94,15 @@ namespace musik { namespace core { namespace audio { namespace outputs {
 
     std::vector<std::shared_ptr<Output>> GetAllOutputs() {
         std::vector<std::shared_ptr<Output>> result;
-        const auto plugins = musik::core::plugin::ListPlugins();
-        if (plugins.empty()) {
+        const auto providers = musik::core::plugin::ListOutputCapabilities();
+        if (providers.empty()) {
             return result;
         }
         const auto prefs = Settings::ForComponent(components::Playback);
-        for (const auto& info : plugins) {
-            const auto factory = musik::core::plugin::FindOutputFactory(info.id);
-            if (factory) {
-                result.push_back(
-                    std::make_shared<Output>(factory, info.id, info.name, prefs->GetString(deviceKey(info.id)),
-                        musik::core::plugin::SettingsService(info.name)));
-            }
+        for (const auto& provider : providers) {
+            const auto& [factory] = provider.capabilities;
+            result.push_back(std::make_shared<Output>(factory, provider.id, provider.name,
+                prefs->GetString(deviceKey(provider.id)), musik::core::plugin::SettingsService(provider.name)));
         }
         std::sort(result.begin(), result.end(), [](const auto& left, const auto& right) {
             return std::string(left->Name()) < right->Name();

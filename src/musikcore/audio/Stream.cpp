@@ -38,7 +38,7 @@
 #include <musikcore/io/LocalFileSource.h>
 #include <musikcore/audio/PlaybackMath.h>
 #include "Dsp.h"
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
 #include <climits>
 #include <musikcore/debug.h>

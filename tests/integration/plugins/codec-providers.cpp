@@ -354,9 +354,10 @@ namespace {
     void run(PluginRegistry& registry, const mc_plugin_services& services, const char* plugin, const std::string& uri,
         bool gme, bool validTrack) {
         const mc_string_view uriView { uri.data(), uri.size() };
-        const auto source = registry.Find<mc_stream_factory>(plugin);
-        const auto codec = registry.Find<mc_decoder_factory>(plugin);
-        check(bool(source) && bool(codec), "stream and decoder factories registered in one DLL");
+        const auto providers = registry.ListCapabilities<mc_stream_factory, mc_decoder_factory, mc_dsp_factory>();
+        check(providers.size() == 1 && providers.front().id == plugin, "one row for a multi-family provider");
+        const auto& [source, codec, dsp] = providers.front().capabilities;
+        check(source && codec && !dsp, "stream and decoder belong to the same provider");
 
         mc_stream stream = MC_STREAM_DEFAULT;
         check(source.Invoke([&](const auto& factory) {
@@ -413,6 +414,22 @@ namespace {
 /* exercise the shipped provider through both registered factories. the test
 injects only the host's source creator and settings, as an embedded host can. */
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--provider-order") {
+        const auto directory = musik::core::sdk::fs::pathFromUtf8(argv[0]).parent_path() / "plugins";
+        const auto gme = directory / musik::core::sdk::fs::pathFromUtf8(argv[2]);
+        const auto openmpt = directory / musik::core::sdk::fs::pathFromUtf8(argv[3]);
+        /* put OpenMPT first by filename, opposite both plugin ID order and staging order. */
+        std::filesystem::rename(gme, directory / ("02-gme" + gme.extension().string()));
+        std::filesystem::rename(openmpt, directory / ("01-openmpt" + openmpt.extension().string()));
+
+        PluginRegistry registry;
+        check(registry.Initialize(musik::core::sdk::fs::pathToUtf8(directory)) == MC_OK, "start registry");
+        const auto providers = registry.ListCapabilities<mc_stream_factory, mc_decoder_factory,
+            mc_encoder_factory, mc_dsp_factory>();
+        check(providers.size() == 2 && providers[0].id == "org.musikcube.decoder.openmpt" &&
+            providers[1].id == "org.musikcube.decoder.gme", "one row per provider in filename discovery order");
+        return 0;
+    }
     check(argc == 3, "expected fixture directory and family");
     const std::string_view family = argv[2];
     const bool gme = family == "gme";
@@ -442,11 +459,7 @@ int main(int argc, char** argv) {
     services.settings = &prefs;
     PluginRegistry registry;
     const auto plugins = (musik::core::sdk::fs::pathFromUtf8(argv[0]).parent_path() / "plugins").u8string();
-    check(registry.Initialize(std::string(plugins.begin(), plugins.end()),
-              [&](const auto& info) {
-                  return info.id == plugin;
-              }) == MC_OK,
-        "start registry");
+    check(registry.Initialize(std::string(plugins.begin(), plugins.end())) == MC_OK, "start registry");
     if (taglib) {
         const auto settings = registry.Find<mc_configuration_api>(plugin);
         check(settings.Invoke([](const auto& schema) {

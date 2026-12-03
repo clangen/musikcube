@@ -51,14 +51,14 @@ namespace musik { namespace core { namespace audio {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(Dsp);
 
-        Dsp(musik::core::ffi::PluginRegistry::Factory<mc_dsp_factory> factory, const mc_plugin_services& services);
+        Dsp(musik::core::ffi::PluginRegistry::Capability<mc_dsp_factory> factory, const mc_plugin_services& services);
         ~Dsp();
 
         bool IsValid() const { return instance != nullptr; }
         mc_result Process(Buffer& buffer);
 
     private:
-        musik::core::ffi::PluginRegistry::Factory<mc_dsp_factory> factory;
+        musik::core::ffi::PluginRegistry::Capability<mc_dsp_factory> factory;
         const mc_dsp_vtable* api = nullptr;
         void* instance = nullptr;
     };

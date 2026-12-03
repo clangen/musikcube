@@ -6,7 +6,7 @@
 #include "../../support/check.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/library/LibraryServices.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/common/Filesystem.h>
 
 #include <atomic>

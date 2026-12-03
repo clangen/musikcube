@@ -13,7 +13,7 @@ namespace musik { namespace core { namespace plugin {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(IndexerSource);
 
-        IndexerSource(ffi::PluginRegistry::Factory<mc_indexer_source_factory> factory,
+        IndexerSource(ffi::PluginRegistry::Capability<mc_indexer_source_factory> factory,
             const std::string& pluginId, const std::string& name, Indexer& indexer);
         ~IndexerSource();
 
@@ -32,7 +32,7 @@ namespace musik { namespace core { namespace plugin {
     private:
         void DestroyInstance() noexcept;
 
-        ffi::PluginRegistry::Factory<mc_indexer_source_factory> factory;
+        ffi::PluginRegistry::Capability<mc_indexer_source_factory> factory;
         Indexer& indexer;
         mc_plugin_settings_service settings;
         mc_plugin_services services;

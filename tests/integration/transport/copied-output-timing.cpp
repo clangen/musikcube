@@ -1,6 +1,6 @@
 #include <musikcore/context.hpp>
 #include <musikcore/audio/PlaybackWorkers.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include "../../support/CopiedOutput.h"
 #include "../../support/plugins/OutputContract.h"
 #include <algorithm>
@@ -118,8 +118,13 @@ int main(int argc, char** argv) {
         options.plugin_directory = { directory.data(), directory.size() };
         musik::core::api::Context context(options);
         Listener listener(read);
-        auto output = std::make_shared<Output>(
-            musik::core::plugin::FindOutputFactory("test.copied.output"), "copied", "Copied output", argv[2]);
+        const auto providers = musik::core::plugin::ListOutputCapabilities();
+        const auto found = std::find_if(providers.begin(), providers.end(), [](const auto& provider) {
+            return provider.id == "test.copied.output";
+        });
+        Require(found != providers.end(), "copied output registered");
+        const auto& [factory] = found->capabilities;
+        auto output = std::make_shared<Output>(factory, "copied", "Copied output", argv[2]);
         PlaybackWorkers workers;
         Require(output->Resume() == MC_OK, "resume output");
         const auto bytes = path.u8string();

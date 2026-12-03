@@ -533,6 +533,7 @@ itself require another ADR.
 - [ADR-0005: let the context own the runtime and its selected services](../adr/0005-context-owned-production-runtime.md)
 - [ADR-0006: own media resources independently of catalogs](../adr/0006-explicit-uri-player-resources.md)
 - [ADR-0007: use a C plugin boundary with session-owned lifetime](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md)
+- [ADR-0014: skip disabled plugin filenames before loading](../adr/0014-disabled-plugin-discovery.md)
 - [ADR-0008: own playback workers within their sessions](../adr/0008-playback-threading-model.md)
 - [ADR-0009: share media services across playback and transcoding](../adr/0009-shared-media-services-for-playback-and-transcoding.md)
 - [ADR-0010: give source-scoped indexing stable identity and durable checkpoints](../adr/0010-indexer-source-identity-and-checkpoints.md)

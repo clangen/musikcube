@@ -72,7 +72,7 @@ namespace musik { namespace core { namespace audio {
     }) {
     }
 
-    Output::Output(ffi::PluginRegistry::Factory<mc_output_factory> factory, std::string id, std::string name,
+    Output::Output(ffi::PluginRegistry::Capability<mc_output_factory> factory, std::string id, std::string name,
         std::string device, mc_plugin_settings_service settings)
     : factory(std::move(factory))
     , id(std::move(id))

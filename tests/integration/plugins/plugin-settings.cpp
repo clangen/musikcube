@@ -1,4 +1,4 @@
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/Common.h>
 #include <filesystem>

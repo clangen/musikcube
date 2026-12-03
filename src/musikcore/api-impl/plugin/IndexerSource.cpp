@@ -1,7 +1,7 @@
 #include "IndexerSource.h"
 
 #include "MetadataWriter.h"
-#include "Plugins.h"
+#include "PluginRuntime.h"
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IndexerTrackMetadata.h>
 #include <musikcore/library/IndexerSourceId.h>
@@ -171,7 +171,7 @@ namespace musik { namespace core { namespace plugin {
         };
     }
 
-    IndexerSource::IndexerSource(ffi::PluginRegistry::Factory<mc_indexer_source_factory> factory,
+    IndexerSource::IndexerSource(ffi::PluginRegistry::Capability<mc_indexer_source_factory> factory,
         const std::string& pluginId, const std::string& name, Indexer& indexer)
     : factory(std::move(factory))
     , indexer(indexer)

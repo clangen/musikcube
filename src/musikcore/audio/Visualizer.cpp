@@ -36,7 +36,7 @@
 #include "Visualizer.h"
 
 #include <musikcore/api-impl/common/error.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/visualizer.h>
 #include <musikcore/log.h>
@@ -59,7 +59,7 @@ using namespace musik::core::audio;
 namespace {
     /* Keep registry entries alive while playback workers use borrowed pointers. */
     struct Visualizer {
-        using Factory = ffi::PluginRegistry::Factory<mc_visualizer_factory>;
+        using Factory = ffi::PluginRegistry::Capability<mc_visualizer_factory>;
 
         Visualizer(Factory factory, const std::string& pluginName)
         : factory(std::move(factory))
@@ -128,15 +128,13 @@ namespace {
         }
 
         std::vector<std::unique_ptr<Visualizer>> discovered;
-        for (const auto& info : plugin::ListPlugins()) {
-            auto factory = plugin::FindVisualizerFactory(info.id);
-            if (factory) {
-                try {
-                    discovered.push_back(std::make_unique<Visualizer>(factory, info.name));
-                }
-                catch (const std::exception&) {
-                    /* One unavailable visualizer must not hide the others. */
-                }
+        for (const auto& provider : plugin::ListVisualizerCapabilities()) {
+            try {
+                const auto& [factory] = provider.capabilities;
+                discovered.push_back(std::make_unique<Visualizer>(factory, provider.name));
+            }
+            catch (const std::exception&) {
+                /* one unavailable visualizer must not hide the others. */
             }
         }
         std::sort(discovered.begin(), discovered.end(), [](const auto& left, const auto& right) {
