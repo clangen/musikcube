@@ -1,6 +1,6 @@
 #pragma once
 
-#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/Filesystem.h>
 
 #include <climits>
 #include <fstream>

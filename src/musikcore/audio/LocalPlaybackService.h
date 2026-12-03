@@ -40,7 +40,7 @@
 
 #include <musikcore/library.hpp>
 #include <musikcore/library/LibraryService.h>
-#include <musikcore/audio/MasterTransport.h>
+#include <musikcore/audio/ITransport.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/message.hpp>
 #include "IPlaybackService.h"
@@ -148,6 +148,9 @@ namespace musik { namespace core { namespace audio {
         musik::core::audio::StreamState GetStreamState() { return this->transport->GetStreamState(); }
 
     private:
+        bool SelectConfiguredTransport();
+        void BindTransportEvents();
+
         void OnStreamEvent(musik::core::audio::StreamState eventType, std::string uri);
         void OnPlaybackEvent(musik::core::audio::PlaybackState eventType);
         void OnTrackChanged(size_t pos, std::optional<api::Track> track);
@@ -187,6 +190,7 @@ namespace musik { namespace core { namespace audio {
         std::optional<api::Track> playingTrack;
 
         std::shared_ptr<musik::core::audio::ITransport> transport;
+        std::optional<TransportType> configuredTransport;
         ITransport::StartMode requestedStartMode { ITransport::StartMode::Immediate };
 
         musik::core::audio::RepeatMode repeatMode;

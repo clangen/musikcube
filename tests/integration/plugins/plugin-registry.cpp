@@ -1,4 +1,4 @@
-#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <musikcore/api-impl/plugin/Plugin.h>

@@ -45,7 +45,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <map>
-#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 #include <functional>
 #include <chrono>

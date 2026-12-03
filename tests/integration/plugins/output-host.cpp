@@ -1,4 +1,4 @@
-#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
 #include <musikcore/audio/Output.h>
 #include <musikcore/audio/Buffer.h>

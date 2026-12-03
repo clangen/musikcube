@@ -1,7 +1,7 @@
 #pragma once
 
 #include <musikcore/common/DeleteDefaults.h>
-#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/Filesystem.h>
 
 #include <chrono>
 #include <filesystem>

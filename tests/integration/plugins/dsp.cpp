@@ -5,7 +5,7 @@
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/audio/Stream.h>
 #include <musikcore/paths.hpp>
-#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/Filesystem.h>
 #include <fstream>
 #include <filesystem>
 #include <musikcore/api-impl/plugin/Plugins.h>
