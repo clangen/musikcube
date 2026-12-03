@@ -19,7 +19,10 @@ target_include_directories(musikcubed BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIE
 if (${BUILD_STANDALONE} MATCHES "true")
   find_vendor_library(EVLIB libev.a)
 else()
-  find_library(EVLIB NAMES ev)
+  # pkgsrc installs libev under include/ev and lib/ev within its prefix.
+  find_library(EVLIB NAMES ev PATH_SUFFIXES ev REQUIRED)
+  find_path(LIBEV_INCLUDE_DIR NAMES ev++.h PATH_SUFFIXES ev REQUIRED)
+  target_include_directories(musikcubed BEFORE PRIVATE "${LIBEV_INCLUDE_DIR}")
 endif()
 
 target_link_libraries(musikcubed PRIVATE musikcore ${EVLIB})
