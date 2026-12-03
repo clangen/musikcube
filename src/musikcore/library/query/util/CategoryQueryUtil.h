@@ -220,7 +220,7 @@ namespace musik { namespace core { namespace library { namespace query {
 
         static const std::string ALBUM_LIST_QUERY =
             "SELECT DISTINCT "
-            "  albums.id, "
+            "  albums.id AS album_id, "
             "  albums.name as album, "
             "  tracks.album_artist_id, "
             "  artists.name as album_artist, "
@@ -233,8 +233,7 @@ namespace musik { namespace core { namespace library { namespace query {
             "  tracks.visible=1 "
             "  {{regular_predicates}} "
             "  {{album_list_filter}} "
-            "{{source_predicate}} "
-            "ORDER BY albums.name ASC ";
+            "{{source_predicate}} ";
 
         /* data types */
 

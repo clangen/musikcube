@@ -38,6 +38,7 @@
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/query/util/CategoryQueryUtil.h>
 #include <musikcore/library/query/AlbumRecord.h>
+#include <optional>
 #include <vector>
 #include <musikcore/db/Connection.h>
 #include <musikcore/common/DeleteDefaults.h>
@@ -78,12 +79,19 @@ namespace musik { namespace core { namespace library { namespace query {
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<AlbumListQuery> DeserializeQuery(const nlohmann::json& request);
 
-            /* AlbumListQuery */
 
         protected:
             /* QueryBase */
             bool OnRun(musik::core::db::Connection &db) override;
 
+        private:
+            struct PageRange {
+                int64_t offset;
+                int64_t limit;
+            };
+
+            std::optional<PageRange> page;
+            int64_t total = 0;
             std::string filter;
             category::PredicateList regular, extended;
             std::shared_ptr<std::vector<AlbumRecord>> result;

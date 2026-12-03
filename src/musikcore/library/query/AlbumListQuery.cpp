@@ -35,6 +35,7 @@
 #include "pch.hpp"
 #include "AlbumListQuery.h"
 #include <musikcore/plugin/library_query_names.h>
+#include <musikcore/library.h>
 #include "util/SourcePredicate.h"
 
 #include <musikcore/db/Statement.h>
@@ -81,7 +82,7 @@ AlbumListQuery::AlbumListQuery(
     const category::PredicateList predicates,
     const std::string& filter)
 {
-    result = std::make_shared<std::vector<AlbumRecord>>();
+    this->result = std::make_shared<std::vector<AlbumRecord>>();
 
     this->filter = filter;
 
@@ -97,9 +98,11 @@ std::shared_ptr<std::vector<AlbumRecord>> AlbumListQuery::GetResult() noexcept {
 }
 
 bool AlbumListQuery::OnRun(Connection& db) {
-    result = std::make_shared<std::vector<AlbumRecord>>();
-    if (this->scope.MatchesNoTracks()) { return true; }
-
+    this->result = std::make_shared<std::vector<AlbumRecord>>();
+    this->total = 0;
+    if (this->scope.MatchesNoTracks()) {
+        return true;
+    }
 
     category::ArgumentList args;
 
@@ -122,10 +125,31 @@ bool AlbumListQuery::OnRun(Connection& db) {
     category::ReplaceAll(query, "{{album_list_filter}}", albumFilter);
 
     category::ApplySourceScope(query, this->scope, "tracks.source_id", args);
+    constexpr auto order = " ORDER BY album, album_id, album_artist_id";
+    if (this->page) {
+        /* count distinct album records in the same snapshot as the page. the left join
+        preserves the total when the requested offset is past the last album. */
+        query = "WITH matches AS MATERIALIZED (" + query +
+            "), page AS (SELECT * FROM matches" + order + " LIMIT ? OFFSET ?)"
+            " SELECT page.*, stats.total FROM (SELECT count(*) AS total FROM matches) stats"
+            " LEFT JOIN page ON 1" + order;
+        args.push_back(category::IdArgument(this->page->limit));
+        args.push_back(category::IdArgument(this->page->offset));
+    }
+    else {
+        query += order;
+    }
     Statement stmt(query.c_str(), db);
     Apply(stmt, args);
 
-    while (stmt.Step() == Row) {
+    int status;
+    while ((status = stmt.Step()) == Row) {
+        if (this->page) {
+            this->total = stmt.ColumnInt64(5);
+            if (stmt.IsNull(0)) {
+                continue;
+            }
+        }
         const int64_t albumId = stmt.ColumnInt64(0);
         std::string albumName = stmt.ColumnText(1);
         AlbumRecord row {
@@ -141,10 +165,10 @@ bool AlbumListQuery::OnRun(Connection& db) {
             },
         };
 
-        result->push_back(std::move(row));
+        this->result->push_back(std::move(row));
     }
 
-    return true;
+    return status == Done;
 }
 
 /* ISerializableQuery */
@@ -158,21 +182,41 @@ std::string AlbumListQuery::SerializeQuery() {
         { "extendedPredicateList", PredicateListToJson(this->extended) }
     };
     query["options"]["scope"] = EncodeScope(this->scope);
+    if (this->page) {
+        query["options"]["offset"] = this->page->offset;
+        query["options"]["limit"] = this->page->limit;
+    }
     return query.dump();
 }
 
 std::string AlbumListQuery::SerializeResult() {
     nlohmann::json result = {
-        { "result", MetadataMapsToJson(*this->result) }
+        { "result", this->page && this->result->empty() ? nlohmann::json::array() : MetadataMapsToJson(*this->result) }
     };
+    if (this->page) {
+        result["total"] = this->total;
+    }
     return result.dump();
 }
 
 void AlbumListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Failed);
     auto json = nlohmann::json::parse(data);
+    const auto& rows = json.at("result");
+    if (this->page) {
+        const auto& total = json.at("total");
+        if (!total.is_number_unsigned() || total.get<uint64_t>() > INT64_MAX || !rows.is_array()) {
+            throw std::invalid_argument("invalid album page result");
+        }
+        const auto count = total.get<int64_t>();
+        const auto remaining = std::max<int64_t>(0, count - this->page->offset);
+        if (rows.size() != static_cast<uint64_t>(std::min(remaining, this->page->limit))) {
+            throw std::invalid_argument("unexpected album page size");
+        }
+        this->total = count;
+    }
     this->result = std::make_shared<std::vector<AlbumRecord>>();
-    MetadataMapsFromJson(json["result"], *this->result);
+    MetadataMapsFromJson(rows, *this->result);
     this->SetStatus(IQuery::Finished);
 }
 
@@ -181,6 +225,19 @@ std::shared_ptr<AlbumListQuery> AlbumListQuery::DeserializeQuery(const nlohmann:
     auto result = std::make_shared<AlbumListQuery>();
     result->filter = options.value("filter", "");
     DecodePredicates(options, result->regular, result->extended);
+    if (options.contains("limit") || options.contains("offset")) {
+        const auto offset = options.find("offset");
+        const auto limit = options.find("limit");
+        if (offset == options.end() || !offset->is_number_integer() || offset->get<uint64_t>() > INT64_MAX ||
+            limit == options.end() || !limit->is_number_integer() || limit->get<uint64_t>() == 0 || limit->get<uint64_t>() > MC_CATEGORY_QUERY_MAX_LIMIT)
+        {
+            throw std::invalid_argument("invalid album page range");
+        }
+        result->page = PageRange {
+            .offset = offset->get<int64_t>(),
+            .limit = limit->get<int64_t>(),
+        };
+    }
     result->SetScope(DecodeScope(options));
     return result;
 }

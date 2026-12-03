@@ -19,6 +19,61 @@ namespace {
     using Json = nlohmann::json;
     using Socket = websocketpp::server<websocketpp::config::asio>;
 
+    bool checkAlbumPages(musik::core::db::Connection& db) {
+        using musik::core::library::query::AlbumListQuery;
+        const auto base = Json::parse(AlbumListQuery().SerializeQuery());
+        const auto run = [&](const Json& options) {
+            auto request = base;
+            request["options"].update(options);
+            const auto query = AlbumListQuery::DeserializeQuery(Json::parse(request.dump()));
+            if (!query->Run(db)) {
+                throw std::runtime_error("album page query failed");
+            }
+            auto response = Json::parse(query->SerializeResult());
+            auto remote = AlbumListQuery::DeserializeQuery(Json::parse(query->SerializeQuery()));
+            remote->DeserializeResult(response.dump());
+            if (Json::parse(remote->SerializeResult()) != response) {
+                throw std::runtime_error("album page did not round trip");
+            }
+            return response;
+        };
+
+        const auto full = run(Json::object());
+        if (full.contains("total") || full.at("result").size() != 3) {
+            return false;
+        }
+        for (int offset = 0; offset < 3; ++offset) {
+            const auto page = run({ { "offset", offset }, { "limit", 1 } });
+            if (page.at("total") != 3 || page.at("result") != Json::array({ full.at("result").at(offset) })) {
+                return false;
+            }
+        }
+        const auto pastEnd = run({ { "offset", 10 }, { "limit", 2 } });
+        const auto filtered = run({ { "offset", 1 }, { "limit", 2 }, { "filter", "rTi" } });
+        const auto scoped = run({ { "offset", 0 }, { "limit", 2 }, { "scope", { { "sources", { 1 } } } } });
+        const auto empty = run({ { "offset", 0 }, { "limit", 2 }, { "scope", { { "sources", Json::array() } } } });
+        if (pastEnd.at("total") != 3 || !pastEnd.at("result").empty() ||
+            filtered.at("total") != 2 || filtered.at("result").at(0).at("id") != 99 ||
+            scoped.at("total") != 1 || scoped.at("result").size() != 1 ||
+            empty.at("total") != 0 || !empty.at("result").empty())
+        {
+            return false;
+        }
+        for (const Json invalid : { Json{{"offset", 1}}, Json{{"limit", 1}}, Json{{"offset", -1}, {"limit", 1}},
+                 Json{{"offset", 0}, {"limit", 0}}, Json{{"offset", 0}, {"limit", 1001}} })
+        {
+            auto request = base;
+            request["options"].update(invalid);
+            try {
+                AlbumListQuery::DeserializeQuery(Json::parse(request.dump()));
+                return false;
+            }
+            catch (const std::invalid_argument&) {
+            }
+        }
+        return true;
+    }
+
     /* prove the existing wire decoders preserve intersected selections and the
     track text filter; accepting command names alone cannot establish parity. */
     bool checkExistingQuerySemantics() {
@@ -116,6 +171,10 @@ namespace {
             albums->GetResult()->at(0).id != 88 || albums->GetResult()->at(1).id != 99)
         {
             std::fprintf(stderr, "remote album search did not return both albums by Artist\n");
+            return false;
+        }
+        if (!checkAlbumPages(db)) {
+            std::fprintf(stderr, "rich album pagination failed\n");
             return false;
         }
         auto androidQuery = nlohmann::json::parse(categories.SerializeQuery());
