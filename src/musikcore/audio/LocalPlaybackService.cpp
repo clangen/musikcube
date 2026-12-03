@@ -42,7 +42,8 @@
 
 #include <musikcore/playback.h>
 #include <musikcore/debug.h>
-#include <musikcore/audio/MasterTransport.h>
+#include <musikcore/audio/CrossfadeTransport.h>
+#include <musikcore/audio/GaplessTransport.h>
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
 #include <musikcore/library/query/PersistedPlayQueueQuery.h>
@@ -121,7 +122,7 @@ LocalPlaybackService::LocalPlaybackService(
 , playQueue(library, this->apiEvents, messageQueue)
 , playbackPrefs(Settings::ForComponent(components::Playback))
 , appPrefs(Settings::ForComponent(components::Settings))
-, transport(transport)
+, transport(std::move(transport))
 , repeatMode(RepeatMode::None)
 , timeChangeMode(TimeChangeMode::Seek)
 , seekPosition(-1.0f)
@@ -143,18 +144,12 @@ LocalPlaybackService::LocalPlaybackService(
                 break;
         }
     });
-    this->transportConnections = { transport->StreamEvent.Subscribe([this](auto state, std::string uri) {
-                                      this->OnStreamEvent(state, std::move(uri));
-                                  }),
-        transport->PlaybackEvent.Subscribe([this](auto state) {
-            this->OnPlaybackEvent(state);
-        }),
-        transport->VolumeChanged.Subscribe([this] {
-            this->OnVolumeChanged();
-        }),
-        transport->TimeChanged.Subscribe([this](double time) {
-            this->OnTimeChanged(time);
-        }) };
+    if (this->transport) {
+        this->BindTransportEvents();
+    }
+    else {
+        this->SelectConfiguredTransport();
+    }
     messageQueue.Register(this);
     this->outputReload = outputs::OnReload([this] {
         this->messageQueue.Debounce(Message::Create(this, MESSAGE_RELOAD_OUTPUT), 500);
@@ -163,10 +158,63 @@ LocalPlaybackService::LocalPlaybackService(
 }
 
 LocalPlaybackService::LocalPlaybackService(IMessageQueue& messageQueue, LibraryService::Shared library)
-: LocalPlaybackService(messageQueue, library, std::make_shared<MasterTransport>()) {}
+: LocalPlaybackService(messageQueue, library, nullptr) {}
 
 LocalPlaybackService::~LocalPlaybackService() {
     this->Shutdown();
+}
+
+bool LocalPlaybackService::SelectConfiguredTransport() {
+    /* an injected transport stays attached when the output changes. */
+    if (this->transport && !this->configuredTransport) {
+        return false;
+    }
+
+    const auto preference = this->playbackPrefs->GetInt(keys::Transport, static_cast<int>(TransportType::Gapless));
+    const auto type = preference == static_cast<int>(TransportType::Crossfade)
+        ? TransportType::Crossfade
+        : TransportType::Gapless;
+    if (this->configuredTransport == type) {
+        return false;
+    }
+
+    std::shared_ptr<ITransport> replacement;
+    if (type == TransportType::Crossfade) {
+        replacement = std::make_shared<CrossfadeTransport>();
+    }
+    else {
+        replacement = std::make_shared<GaplessTransport>();
+    }
+
+    if (this->transport) {
+        const double volume = this->transport->Volume();
+        const bool muted = this->transport->IsMuted();
+        this->transportConnections = {};
+        this->transport->Destroy();
+        replacement->SetVolume(volume);
+        replacement->SetMuted(muted);
+    }
+    this->transport = std::move(replacement);
+    this->configuredTransport = type;
+    this->BindTransportEvents();
+    return true;
+}
+
+void LocalPlaybackService::BindTransportEvents() {
+    this->transportConnections = {
+        .stream = this->transport->StreamEvent.Subscribe([this](auto state, std::string uri) {
+            this->OnStreamEvent(state, std::move(uri));
+        }),
+        .playback = this->transport->PlaybackEvent.Subscribe([this](auto state) {
+            this->OnPlaybackEvent(state);
+        }),
+        .volume = this->transport->VolumeChanged.Subscribe([this] {
+            this->OnVolumeChanged();
+        }),
+        .time = this->transport->TimeChanged.Subscribe([this](double time) {
+            this->OnTimeChanged(time);
+        }),
+    };
 }
 
 bool LocalPlaybackService::Initialize() {
@@ -471,24 +519,15 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
                 : ITransport::StartMode::Immediate;
         }
 
-        /* we generally have a MasterTransport available, but apps may
-        choose to implement their own transport and use it instead, so
-        do this nasty check first... */
-        MasterTransport* masterTransport = dynamic_cast<MasterTransport*>(this->transport.get());
-
-        if (masterTransport) {
-            const TransportType transportType = static_cast<TransportType>(
-                this->playbackPrefs->GetInt(keys::Transport, static_cast<int>(TransportType::Gapless)));
-
-            if (masterTransport->GetType() != transportType) {
-                masterTransport->SwitchTo(transportType);
-            }
-        }
-
-        if (state != PlaybackState::Stopped || pendingStart) {
+        const bool switched = this->SelectConfiguredTransport();
+        const bool restart = state != PlaybackState::Stopped || pendingStart;
+        if (restart) {
             this->Stop();
+        }
+        if (!switched) {
             this->transport->ReloadOutput();
-
+        }
+        if (restart) {
             if (index != PlaybackQueue::NoPosition) {
                 this->PlayAt(index, startMode, time, [this, startMode] {
                     if (startMode != ITransport::StartMode::Wait) {
@@ -504,9 +543,6 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
                     }
                 });
             }
-        }
-        else {
-            this->transport->ReloadOutput();
         }
     }
 }

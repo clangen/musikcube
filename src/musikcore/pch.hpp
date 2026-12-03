@@ -61,7 +61,6 @@
 #include <musikcore/audio/CrossfadeTransport.h>
 #include <musikcore/audio/GaplessTransport.h>
 #include <musikcore/audio/ITransport.h>
-#include <musikcore/audio/MasterTransport.h>
 #include <musikcore/audio/Outputs.h>
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Player.h>

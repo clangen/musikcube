@@ -1,4 +1,3 @@
-#include <musikcore/common/FilesystemPath.h>
 #include "../../support/check.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/api-impl/plugin/Plugins.h>

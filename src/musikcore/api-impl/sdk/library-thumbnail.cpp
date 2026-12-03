@@ -1,7 +1,7 @@
 #include "library-operations.h"
 #include "request.h"
 #include "../common/error.h"
-#include <musikcore/common/FilesystemPath.h>
+#include <musikcore/common/Filesystem.h>
 #include <musikcore/library/RemoteLibraryService.h>
 #include <fstream>
 

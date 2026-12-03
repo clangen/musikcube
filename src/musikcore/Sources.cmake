@@ -4,7 +4,6 @@ set(musikcore_sources
   audio/Crossfader.cpp
   audio/CrossfadeTransport.cpp
   audio/GaplessTransport.cpp
-  audio/MasterTransport.cpp
   audio/Output.cpp
   audio/AudiblePlaybackPosition.cpp
   audio/Outputs.cpp

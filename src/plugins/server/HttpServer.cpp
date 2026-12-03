@@ -51,7 +51,6 @@
 #include <unordered_map>
 #include <string>
 #include <cstdlib>
-#include <musikcore/common/FilesystemPath.h>
 #include <filesystem>
 
 #include <fcntl.h>

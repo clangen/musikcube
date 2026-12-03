@@ -35,6 +35,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <set>
 #include <iostream>
 #include <vector>
@@ -45,21 +46,34 @@
 #include <functional>
 #include <chrono>
 #include <filesystem>
-#include "String.h"
-#include <musikcore/common/FilesystemPath.h>
 
 #ifdef WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <Windows.h>
 #include <io.h>
-#define R_OK 0
 #else
-#define DLLEXPORT
 #include <dirent.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #endif
 
+#include "String.h"
+
 namespace musik { namespace core { namespace sdk { namespace fs {
+
+    static inline std::filesystem::path pathFromUtf8(std::string_view value) {
+    #if defined(__cpp_char8_t)
+        const auto* first = reinterpret_cast<const char8_t*>(value.data());
+        return std::filesystem::path(first, first + value.size());
+    #else
+        return std::filesystem::u8path(value.begin(), value.end());
+    #endif
+    }
 
     static inline std::string pathToUtf8(const std::filesystem::path& path) {
         const auto utf8 = path.u8string();
@@ -70,7 +84,7 @@ namespace musik { namespace core { namespace sdk { namespace fs {
     static inline bool fileExists(const String& fn) {
     #ifdef WIN32
         auto fn16 = musik::core::sdk::str::u8to16(fn.c_str());
-        return _waccess(fn16.c_str(), R_OK) != -1;
+        return _waccess(fn16.c_str(), 0) != -1;
     #else
         return access(fn.c_str(), R_OK) != -1;
     #endif
@@ -87,10 +101,10 @@ namespace musik { namespace core { namespace sdk { namespace fs {
     #ifdef WIN32
         std::wstring path16 = musik::core::sdk::str::u8to16(path.c_str());
         std::string result8;
-        DWORD size = GetFullPathName(path16.c_str(), 0, 0, nullptr);
+        DWORD size = GetFullPathNameW(path16.c_str(), 0, 0, nullptr);
         if (size) {
             wchar_t* dest = new wchar_t[size];
-            if (GetFullPathName(path16.c_str(), size, dest, nullptr)) {
+            if (GetFullPathNameW(path16.c_str(), size, dest, nullptr)) {
                 result8 = musik::core::sdk::str::u16to8(dest);
             }
             delete[] dest;
@@ -139,14 +153,14 @@ namespace musik { namespace core { namespace sdk { namespace fs {
     {
 #ifdef WIN32
         auto path16 = str::u8to16(path.c_str()) + L"*";
-        WIN32_FIND_DATA findData;
-        HANDLE handle = FindFirstFile(path16.c_str(), &findData);
+        WIN32_FIND_DATAW findData;
+        HANDLE handle = FindFirstFileW(path16.c_str(), &findData);
 
         if (handle == INVALID_HANDLE_VALUE) {
             return;
         }
 
-        while (FindNextFile(handle, &findData)) {
+        while (FindNextFileW(handle, &findData)) {
             if (!findData.cFileName) {
                 continue;
             }

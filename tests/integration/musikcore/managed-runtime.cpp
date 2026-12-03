@@ -1370,6 +1370,25 @@ namespace {
             return false;
         }
 
+        /* switching a prepared track to crossfade restores it paused. switching
+        back to gapless prepares it again without starting playback. */
+        const auto switchPausedTransport = [&](mc_output_transport transport, mc_playback_state state) {
+            return SetOutputTransport(transport) == MC_OK && mc_output_reload() == MC_OK &&
+                waitFor(context, host, [&] {
+                    const auto snapshot = playback.Snapshot();
+                    return snapshot && snapshot->state == state && snapshot->stream == MC_PLAYBACK_STREAM_BUFFERED &&
+                        snapshot->volume == 0.0 && snapshot->muted;
+                });
+        };
+        if (playback.Control(MC_PLAYBACK_SET_VOLUME, 0.0) != MC_OK ||
+            playback.Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK ||
+            !switchPausedTransport(MC_OUTPUT_CROSSFADE, MC_PLAYBACK_PAUSED) ||
+            !switchPausedTransport(MC_OUTPUT_GAPLESS, MC_PLAYBACK_PREPARED))
+        {
+            std::fputs("Transport switch lost paused playback, zero volume, or mute\n", stderr);
+            return false;
+        }
+
         mc_result offThread = MC_OK;
         std::thread scheduler([&] { offThread = Indexer(context).Schedule(MC_INDEXER_SCAN_LOCAL); });
         scheduler.join();
