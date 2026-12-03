@@ -28,7 +28,7 @@ function(musikcore_add_api_impl target remote_session_source)
       "${core}/api-impl/sdk/library-thumbnail.cpp"
       "${core}/api-impl/plugin/AudioScratchBuffers.cpp")
   else()
-    list(APPEND sources "${core}/api-impl/sdk/audio-abi-only.cpp")
+    list(APPEND sources "${PROJECT_SOURCE_DIR}/tests/support/abi0/runtime-stubs.cpp")
   endif()
   target_sources(${target} PRIVATE ${sources})
   # Native plugin discovery uses std::filesystem; consumer headers retain their

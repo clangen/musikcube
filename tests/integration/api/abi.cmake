@@ -31,7 +31,7 @@ add_executable(musikcore_abi_dispatch_test
   integration/api/context-allocation.cpp
   unit/musikcore/api-impl/sdk/library-handles.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/context.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/audio-abi-only.cpp"
+  support/abi0/runtime-stubs.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp"
 )
 target_include_directories(musikcore_abi_dispatch_test PRIVATE
