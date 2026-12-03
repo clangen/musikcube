@@ -11,7 +11,7 @@
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/RemoteLibraryService.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/api-impl/plugin/PluginPlaybackRemotes.h>
 #include <musikcore/message-queue.hpp>
 #include <musikcore/debug.h>

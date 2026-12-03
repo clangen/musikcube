@@ -7,7 +7,8 @@
 #include <vector>
 
 namespace musik { namespace core { namespace api {
-    /* Owns one installed plugin's metadata. Copyable and movable. */
+    /* owned catalog row. a skipped plugin has an empty id, name, and version.
+    display its filename and pass that filename to `SetPluginEnabled()`. */
     struct PluginInfo {
         std::string id;
         std::string name;

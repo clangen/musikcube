@@ -5,7 +5,7 @@
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/audio/Visualizer.h>
 #include <musikcore/plugin/media.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/support/Settings.h>
 
 #include <algorithm>
@@ -47,8 +47,11 @@ namespace runtime_tests {
                 if (enabled && !TEST_CHECK(std::string_view(outputs.back()->Name()) == "WASAPI")) {
                     return false;
                 }
-                if (!TEST_CHECK(static_cast<bool>(plugin::FindVisualizerFactory(
-                        "4b0f37f7-96fe-438c-acf2-bbdd53ce1ddf")) == enabled) ||
+                const auto providers = plugin::ListVisualizerCapabilities();
+                const bool hasGdi = std::any_of(providers.begin(), providers.end(), [](const auto& provider) {
+                    return provider.id == "4b0f37f7-96fe-438c-acf2-bbdd53ce1ddf";
+                });
+                if (!TEST_CHECK(hasGdi == enabled) ||
                     !TEST_CHECK(static_cast<bool>(plugin::FindPlaybackRemoteFactory(
                         "e2678930-ecd4-43b8-85e0-e41d634445b2")) == enabled)) {
                     return false;
@@ -63,7 +66,8 @@ namespace runtime_tests {
                     return std::filesystem::path(item.filename).filename().string() == module;
                 };
                 const auto plugin = std::find_if(plugins.begin(), plugins.end(), matches);
-                if (plugin == plugins.end() || plugin->id.empty() || plugin->version.empty() ||
+                if (plugin == plugins.end() || plugin->id.empty() == enabled || plugin->name.empty() == enabled ||
+                    plugin->version.empty() == enabled ||
                     plugin->enabled != enabled || std::count_if(plugins.begin(), plugins.end(), matches) != 1)
                 {
                     std::fprintf(stderr, "Unexpected Windows plugin catalog entry for %s\n", module.data());

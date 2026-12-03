@@ -38,7 +38,7 @@ The server records scope per connection and forwards it into browse queries. App
 
 ### 3. Remove repeated plugin lookup work while preserving family-specific cleanup
 
-The media host now skips disabled entries and looks up four factory types per enabled plugin. Each lookup obtains the capability table and host from the same registry scan. This reduces registry lock acquisitions during media-host construction from eight per entry to four per enabled entry and zero per disabled entry. Startup time was not benchmarked. [Media host construction](../../src/musikcore/api-impl/plugin/PluginMediaService.cpp) · [Factory constructor](../../src/musikcore/api-impl/plugin/PluginRegistry.h) · [Lookup implementations](../../src/musikcore/api-impl/plugin/PluginRegistry.cpp) · [Service forwarding](../../src/musikcore/api-impl/plugin/Plugins.cpp)
+The media host now skips disabled entries and looks up four factory types per enabled plugin. Each lookup obtains the capability table and host from the same registry scan. This reduces registry lock acquisitions during media-host construction from eight per entry to four per enabled entry and zero per disabled entry. Startup time was not benchmarked. [Media host construction](../../src/musikcore/api-impl/plugin/PluginMediaService.cpp) · [Factory constructor](../../src/musikcore/api-impl/plugin/PluginRegistry.h) · [Lookup implementations](../../src/musikcore/api-impl/plugin/PluginRegistry.cpp) · [Service forwarding](../../src/musikcore/api-impl/plugin/PluginRuntime.cpp)
 
 - [x] Resolve the table and host under one registry lock. The lifecycle test checks that an unsupported capability retains its loaded plugin's host and an unknown ID returns neither table nor host.
 - [x] Preserve family-specific cleanup. An output factory may return a partial instance on failure and the host must stop it before destruction. A decoder factory must leave the slot empty on failure. A generic factory cleanup policy would obscure that ownership distinction. The header-only C++ adapter generates a table inside a particular plugin binary, while host validation also has to handle independently built C plugins. [Output contract](../../include/musikcore/plugin/output.h) · [Output owner](../../src/musikcore/audio/Output.cpp) · [Decoder contract](../../include/musikcore/plugin/decoder.h) · [ALSA registration](../../src/plugins/alsaout/alsaout_plugin.cpp)
@@ -84,6 +84,12 @@ The media host now skips disabled entries and looks up four factory types per en
 | C++ plugin registration | Implemented. Decoder, DSP, output, indexer source, and subtrack stream pass their static factory tables to the existing named overloads. The shared helper supplies the capability ID and table size and returns the host's registration result. This removed 20 net lines across five SDK headers. [Typed registration](../../include/musikcore/plugin/registration.hpp) · [Visualizer precedent](../../include/musikcore/plugin/visualizer.hpp) |
 
 The registry's owner-thread reentry check, subscription disconnect's cross-callback wait rule, and media shutdown's active-operation count answer three different lifetime questions. In particular, media shutdown must interrupt blocked operations, wait for admitted calls, then close the retained roots. Preserve these distinctions in any shared implementation. [Plugin call state](../../src/musikcore/api-impl/plugin/PluginCallState.h) · [Subscription disconnect](../../include/musikcore/subscriptions.hpp) · [Media shutdown](../../src/musikcore/api-impl/sdk/media.cpp)
+
+## Plugin loader, registry, and process services
+
+The [plugin host simplification proposal](plugin-host-simplification.md) develops this finding into naming, ownership, and implementation recommendations.
+
+The original three pairs contained 1,954 physical lines. The refactor gives one opened binary the name `PluginModule`, keeps session discovery in `PluginRegistry`, and puts process binding in `PluginRuntime`. Settings now resolve a single plugin name and configuration. Outputs and visualizers enumerate matching capabilities directly. See the linked design for baseline measurements and the UTF-8 cost tradeoff.
 
 ## Original suggested order and verification status
 

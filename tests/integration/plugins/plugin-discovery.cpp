@@ -16,10 +16,11 @@ static void require(bool condition, const char* message) {
     }
 }
 
-/* selection gets copied metadata without exposing loading steps. disabled plugins remain listed without running their hooks. */
+/* a disabled file stays listable by filename even if the native loader could never open it. */
 static void checkDisabled(const std::string& valid) {
     PluginCandidates candidates(musik::core::sdk::fs::pathFromUtf8(valid).parent_path() / "discovery-runs");
     const auto path = candidates.Add(musik::core::sdk::fs::pathFromUtf8(valid), "valid-\xe9\x9f\xb3\xe6\xa5\xbd");
+    fs::resize_file(musik::core::sdk::fs::pathFromUtf8(path), 0);
     unsigned initialized = 0;
     unsigned shutdown = 0;
     PluginRegistry registry([&](mc_log_level, mc_string_view, mc_string_view text) {
@@ -28,17 +29,18 @@ static void checkDisabled(const std::string& valid) {
         shutdown += message == "shutdown";
     });
     require(registry.Initialize(candidates.Directory(),
-                [&](const PluginRegistry::PluginInfo& info) {
-                    require(info.id == "org.musikcube.fixture", "selection receives identity");
+                [&](const std::string& filename) {
+                    require(filename == musik::core::sdk::fs::pathToUtf8(musik::core::sdk::fs::pathFromUtf8(path).filename()),
+                        "selection receives the UTF-8 basename");
                     require(registry.ListPlugins().empty(), "candidate is unpublished during selection");
                     return false;
                 }) == MC_OK,
         "disabled candidate is cataloged");
     const auto catalog = registry.ListPlugins();
-    require(catalog.size() == 1 && !catalog.front().enabled &&
+    require(catalog.size() == 1 && !catalog.front().enabled && catalog.front().id.empty() && catalog.front().name.empty() &&
             musik::core::sdk::fs::pathFromUtf8(catalog.front().filename) ==
                 musik::core::sdk::fs::pathFromUtf8(path),
-        "disabled metadata remains available after candidate unload");
+        "disabled candidate is listed without descriptor metadata");
     require(initialized == 0 && shutdown == 0, "disabled candidate never enters lifecycle hooks");
     require(!registry.Find<mc_output_factory>(catalog.front().id), "disabled plugin cannot supply an output");
     require(registry.Initialize(candidates.Directory()) == MC_ERROR_IN_FLIGHT, "session initializes only once");
@@ -109,8 +111,8 @@ static void checkCallbackFailures(const std::string& valid, const std::string& f
         throw std::runtime_error("log sink failed");
     });
     require(registry.Initialize(candidates.Directory(),
-                [](const auto& info) {
-                    if (info.id == "org.musikcube.failure") {
+                [](const std::string& filename) {
+                    if (filename.starts_with("01-failed")) {
                         throw std::runtime_error("selection failed");
                     }
                     return true;

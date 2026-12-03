@@ -1,7 +1,7 @@
 #include "PluginPlaybackRemotes.h"
 #include <musikcore/api-impl/sdk/playback-handles.h>
 
-#include "Plugins.h"
+#include "PluginRuntime.h"
 #include <musikcore/common/Contract.h>
 #include <musikcore/message.hpp>
 #include <musikcore/audio/LocalPlaybackService.h>
@@ -24,7 +24,7 @@ namespace musik { namespace core { namespace plugin {
         MUSIK_DELETE_COPY_AND_MOVE(Remote);
 
         Remote(mc_context& context, LibraryService::Shared local, audio::LocalPlaybackService& playback, runtime::IMessageQueue& queue,
-            ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory, const std::string& name,
+            ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory, const std::string& name,
             const std::string& id)
         : factory(std::move(factory))
         , id(id)
@@ -339,7 +339,7 @@ namespace musik { namespace core { namespace plugin {
             });
         }
 
-        ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory;
+        ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory;
         std::string id;
         mc_plugin_settings_service settings;
         std::string directory;

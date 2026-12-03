@@ -1,6 +1,6 @@
 #include "PluginMediaService.h"
 
-#include "Plugins.h"
+#include "PluginRuntime.h"
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/common/error.h>
@@ -74,26 +74,13 @@ namespace musik { namespace core { namespace plugin {
         .create_decoder = CreateDecoder,
         .create_encoder = CreateEncoder,
     } {
-        const auto plugins = registry.ListPlugins();
-        /* services contain pointers into these entries. finalize storage before
-        publishing the first address to a factory. */
+        const auto plugins =
+            registry.ListCapabilities<mc_stream_factory, mc_decoder_factory, mc_encoder_factory, mc_dsp_factory>();
+        /* the services table points into its provider. keep each address stable. */
         this->providers.reserve(plugins.size());
         for (const auto& plugin : plugins) {
-            if (!plugin.enabled) {
-                continue;
-            }
-            auto streams = registry.Find<mc_stream_factory>(plugin.id);
-            auto decoders = registry.Find<mc_decoder_factory>(plugin.id);
-            auto encoders = registry.Find<mc_encoder_factory>(plugin.id);
-            auto dsp = registry.Find<mc_dsp_factory>(plugin.id);
-            if (!streams && !decoders && !encoders && !dsp) {
-                continue;
-            }
             auto& provider = this->providers.emplace_back();
-            provider.streams = streams;
-            provider.decoders = decoders;
-            provider.encoders = encoders;
-            provider.dsp = dsp;
+            std::tie(provider.streams, provider.decoders, provider.encoders, provider.dsp) = plugin.capabilities;
             provider.settings = SettingsService(plugin.name);
             provider.services = {
                 .struct_size = sizeof(mc_plugin_services),

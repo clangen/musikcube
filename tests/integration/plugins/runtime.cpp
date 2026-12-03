@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 /* public-C-API consumer: provider negotiation must work through the actual
 shared runtime as well as the private host's focused concurrency tests. */
@@ -55,6 +56,10 @@ static void MC_CALL recordSetting(void* data, const mc_plugin_setting* setting) 
 static void checkSettings() {
     const mc_string_view plugin { "org.musikcube.fixture", 21 };
     Settings defaults;
+    const mc_string_view missing { "missing", 7 };
+    require(mc_plugin_read_settings(missing, recordSetting, &defaults) == MC_ERROR_NOT_FOUND &&
+        mc_plugin_write_settings(missing, nullptr, 0) == MC_ERROR_NOT_FOUND && !defaults.count,
+        "unknown plugin settings report not found");
     require(mc_plugin_read_settings(plugin, recordSetting, &defaults) == MC_OK && defaults.count == 3 &&
         defaults.enabled && defaults.seconds == 2.5 && defaults.label == "default", "read mixed defaults");
 
@@ -115,7 +120,8 @@ int main(int argc, char** argv) {
     std::filesystem::create_directory(runtime / "plugins");
     const auto utf8 = selected.u8string();
     const std::string plugins(utf8.begin(), utf8.end());
-    for (unsigned run = 0; run < 3; ++run) {
+    std::string fixtureFilename;
+    for (unsigned run = 0; run < 5; ++run) {
         mc_context* context = nullptr;
         mc_error* error = nullptr;
         Observations seen;
@@ -142,6 +148,24 @@ int main(int argc, char** argv) {
         }
         require(status == MC_OK, "plugins-only context starts with C provider");
         mc_error_destroy(&error);
+        if (run == 3) {
+            const mc_string_view plugin { "org.musikcube.fixture", 21 };
+            Settings rows;
+            require(mc_plugin_read_settings(plugin, recordSetting, &rows) == MC_ERROR_NOT_FOUND &&
+                mc_plugin_write_settings(plugin, nullptr, 0) == MC_ERROR_NOT_FOUND && !rows.count,
+                "an unopened plugin has no known ID");
+            std::string skipped;
+            require(mc_plugins_list([](void* data, const mc_plugin_info* row) {
+                if (!row->id.length && !row->name.length && !row->version.length && !row->enabled) {
+                    static_cast<std::string*>(data)->assign(row->filename.data, row->filename.length);
+                }
+            }, &skipped) == MC_OK && skipped == fixtureFilename, "skipped candidate retains its filename");
+            require(mc_plugin_set_enabled({ skipped.data(), skipped.size() }, true) == MC_OK,
+                "re-enable skipped candidate by filename");
+            require(mc_context_destroy(&context) == MC_OK, "destroy disabled session");
+            test_host_event_destroy(event);
+            continue;
+        }
         /* logging is asynchronous: one dispatch may precede the log worker.
         wait on the normal runtime wakeup instead of assuming inline delivery. */
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -156,6 +180,23 @@ int main(int argc, char** argv) {
         require(seen.failedInitialize == 1 && seen.failedShutdown == 1, "partial provider state rolled back exactly once");
         if (run == 0) {
             checkSettings();
+        }
+        if (run == 4) {
+            Settings restored;
+            require(mc_plugin_read_settings({ "org.musikcube.fixture", 21 }, recordSetting, &restored) == MC_OK &&
+                restored.count == 3, "re-enabled candidate publishes its settings after restart");
+        }
+        if (run == 2) {
+            require(mc_plugins_list([](void* data, const mc_plugin_info* row) {
+                if (std::string_view(row->id.data, row->id.length) == "org.musikcube.fixture") {
+                    static_cast<std::string*>(data)->assign(row->filename.data, row->filename.length);
+                }
+            }, &fixtureFilename) == MC_OK && !fixtureFilename.empty(), "locate fixture for next session");
+            require(mc_plugin_set_enabled({ fixtureFilename.data(), fixtureFilename.size() }, false) == MC_OK,
+                "disable fixture for next session");
+            Settings current;
+            require(mc_plugin_read_settings({ "org.musikcube.fixture", 21 }, recordSetting, &current) == MC_OK &&
+                current.count == 3, "pending disable preserves live configuration");
         }
         require(mc_context_destroy(&context) == MC_OK && !context, "context shuts down provider session cleanly");
         test_host_event_destroy(event);

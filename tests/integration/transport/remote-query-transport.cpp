@@ -16,7 +16,7 @@
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/WebSocketClient.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/plugin/services.h>
 #include "CoreRuntime.h"
 #include "ApiHost.h"

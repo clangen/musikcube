@@ -6,7 +6,7 @@ function(musikcore_add_api_impl target remote_session_source)
     "${core}/api-impl/common/error.cpp"
     "${core}/api-impl/common/subscriptions.cpp"
     "${core}/api-impl/plugin/PluginRegistry.cpp"
-    "${core}/api-impl/plugin/Plugin.cpp"
+    "${core}/api-impl/plugin/PluginModule.cpp"
     "${core}/api-impl/sdk/context.cpp"
     "${core}/api-impl/sdk/library.cpp"
     "${core}/api-impl/sdk/library-track-reads.cpp"

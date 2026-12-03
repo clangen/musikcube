@@ -48,7 +48,7 @@ namespace musik { namespace core { namespace plugin {
     class PluginLibraryService {
     public:
         PluginLibraryService(mc_context& context, musik::core::LibraryService::Shared library,
-            musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory);
+            musik::core::ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory);
 
         const mc_plugin_library_service& Api() const { return this->api; }
 
@@ -121,7 +121,7 @@ namespace musik { namespace core { namespace plugin {
 
         mc_context& context;
         std::shared_ptr<const musik::core::library::Library> instance;
-        musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory;
+        musik::core::ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory;
         std::mutex admissionMutex;
         bool stopping { false };
         std::stop_source cancelled;

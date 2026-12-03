@@ -14,13 +14,13 @@ namespace musik { namespace core { namespace plugin {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(TagReader);
 
-        TagReader(ffi::PluginRegistry::Factory<mc_tag_reader_factory> factory, const std::string& name);
+        TagReader(ffi::PluginRegistry::Capability<mc_tag_reader_factory> factory, const std::string& name);
 
         bool CanRead(const std::string& extension) const;
         bool Read(const std::string& uri, mc_indexer_track_metadata& store) const;
 
     private:
-        ffi::PluginRegistry::Factory<mc_tag_reader_factory> factory;
+        ffi::PluginRegistry::Capability<mc_tag_reader_factory> factory;
         mc_plugin_settings_service settings;
         mc_plugin_services services;
         std::string dataDirectory;

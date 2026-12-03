@@ -23,10 +23,10 @@ namespace musik { namespace core { namespace plugin {
 
     private:
         struct Provider {
-            ffi::PluginRegistry::Factory<mc_stream_factory> streams;
-            ffi::PluginRegistry::Factory<mc_decoder_factory> decoders;
-            ffi::PluginRegistry::Factory<mc_encoder_factory> encoders;
-            ffi::PluginRegistry::Factory<mc_dsp_factory> dsp;
+            ffi::PluginRegistry::Capability<mc_stream_factory> streams;
+            ffi::PluginRegistry::Capability<mc_decoder_factory> decoders;
+            ffi::PluginRegistry::Capability<mc_encoder_factory> encoders;
+            ffi::PluginRegistry::Capability<mc_dsp_factory> dsp;
             mc_plugin_settings_service settings;
             mc_plugin_services services;
         };

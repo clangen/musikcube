@@ -71,18 +71,18 @@ calls the retired C++ `GetPlugin()` entry point.
      records the completed cutover.
    - [x] **PLG-LOADER-001** Consolidate loading and engine-session ownership in
      `PluginRegistry`. It discovers candidates, validates their C entry tables,
-     initializes them, and publishes capabilities transactionally. `Plugin` owns
+     initializes them, and publishes capabilities transactionally. `PluginModule` owns
      one library's tables/state. Remove `CProviderFiles` and all dependence
-     on `PluginFactory`. Catalog disabled plugins using copied metadata without
-     initializing their engine resources. Preserve existing lifecycle, duplicate-image/ID,
+     on `PluginFactory`. Catalog disabled candidates by filename before opening their native libraries
+     ([ADR-0014](../adr/0014-disabled-plugin-discovery.md)). Preserve existing lifecycle, duplicate-image/ID,
      rollback, owner-thread, and installed-C fixture regressions; adapt lifetime
      checks to session ownership and worker quiescence before shutdown;
      add direct discovery coverage (`plugins.discovery`).
-     - [x] Keep native identification/session state in `Plugin`; consolidate
+     - [x] Keep native identification/session state in `PluginModule`; consolidate
        discovery, loading, and accepted ownership in `PluginRegistry`.
        `CProviderFiles` is removed. `plugins.lifecycle`, `plugins.discovery`,
        `plugins.runtime`, and `plugins.installed` cover direct/installed loading,
-       disabled metadata, duplicate images/IDs, rollback, wrong-thread calls,
+       disabled filenames, duplicate images/IDs, rollback, wrong-thread calls,
        broken candidate links, and context-specific discovery directories on macOS.
      - [x] Add typed lookup for the supported family tables and remove the
        old `PluginFactory` production path. `plugins.discovery`,

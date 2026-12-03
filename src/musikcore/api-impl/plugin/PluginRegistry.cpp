@@ -1,6 +1,6 @@
 #include <musikcore/common/Filesystem.h>
 #include "PluginRegistry.h"
-#include "Plugin.h"
+#include "PluginModule.h"
 #include <musikcore/common/Contract.h>
 #include "../common/error.h"
 
@@ -9,16 +9,7 @@
 #include <filesystem>
 
 namespace musik { namespace core { namespace ffi {
-    namespace {
-        /* filesystem UTF-8 strings use char8_t in C++20, while the ABI uses
-        char bytes. preserve their encoding without a locale-dependent conversion. */
-        std::string pathText(const std::filesystem::path& path) {
-            const auto bytes = path.u8string();
-            return { reinterpret_cast<const char*>(bytes.data()), bytes.size() };
-        }
-    }
-
-    PluginRegistry::PluginRegistry(Logger logger)
+    PluginRegistry::PluginRegistry(PluginLogger logger)
     : logger(std::move(logger)) {
     }
 
@@ -93,14 +84,35 @@ namespace musik { namespace core { namespace ffi {
 
     mc_result PluginRegistry::Load(const std::string& filename, mc_error** error, const Selection& select) {
         return exception_barrier(error, [&]() -> mc_result {
-            Logger sink;
+            /* check preferences before loading: opening a library can run its static initializers. */
+            if (select) {
+                const auto leaf = musik::core::sdk::fs::pathToUtf8(
+                    musik::core::sdk::fs::pathFromUtf8(filename).filename());
+                bool enabled;
+                try {
+                    enabled = select(leaf);
+                }
+                catch (...) {
+                    return fail(MC_ERROR_INTERNAL, "Host plugin selection callback threw an exception", error);
+                }
+                if (!enabled) {
+                    std::lock_guard lock(this->mutex);
+                    this->descriptions.push_back({
+                        .filename = filename,
+                        .enabled = false,
+                    });
+                    return MC_OK;
+                }
+            }
+
+            PluginLogger sink;
             if (this->logger) {
                 sink = [this](mc_log_level level, mc_string_view tag, mc_string_view text) {
                     PluginCallState::Scope scope(this->calls);
                     this->logger(level, tag, text);
                 };
             }
-            auto plugin = Plugin::Open(filename, std::move(sink));
+            auto plugin = PluginModule::Open(filename, std::move(sink));
             if (!plugin) {
                 return fail(MC_ERROR_IO, "Could not load plugin library", error);
             }
@@ -120,7 +132,7 @@ namespace musik { namespace core { namespace ffi {
             if (identified != MC_OK) {
                 return identified;
             }
-            auto info = plugin->Describe(true);
+            auto info = plugin->Describe();
             {
                 std::lock_guard<std::mutex> lock(this->mutex);
                 for (const auto& existing : this->descriptions) {
@@ -130,23 +142,9 @@ namespace musik { namespace core { namespace ffi {
                 }
             }
 
-            if (select) {
-                /* selection is user code too; prevent nested lifecycle changes
-                from invalidating the transaction before publication. */
-                PluginCallState::Scope scope(this->calls);
-                try {
-                    info.enabled = select(info);
-                }
-                catch (...) {
-                    return fail(MC_ERROR_INTERNAL, "Host plugin selection callback threw an exception", error);
-                }
-            }
-
-            if (info.enabled) {
-                const auto initialized = plugin->Initialize(error);
-                if (initialized != MC_OK) {
-                    return initialized;
-                }
+            const auto initialized = plugin->Initialize(error);
+            if (initialized != MC_OK) {
+                return initialized;
             }
 
             /* reserve both vectors before publishing either. allocation failure
@@ -154,10 +152,8 @@ namespace musik { namespace core { namespace ffi {
             {
                 std::lock_guard<std::mutex> lock(this->mutex);
                 this->descriptions.reserve(this->descriptions.size() + 1);
-                if (info.enabled) {
-                    this->plugins.reserve(this->plugins.size() + 1);
-                    this->plugins.push_back(std::move(plugin));
-                }
+                this->plugins.reserve(this->plugins.size() + 1);
+                this->plugins.push_back(std::move(plugin));
                 this->descriptions.push_back(std::move(info));
             }
             return MC_OK;
@@ -176,7 +172,7 @@ namespace musik { namespace core { namespace ffi {
         const fs::directory_iterator end;
         while (!error && cursor != end) {
             const auto path = cursor->path();
-            auto extension = pathText(path.extension());
+            auto extension = musik::core::sdk::fs::pathToUtf8(path.extension());
 #ifdef _WIN32
             std::transform(extension.begin(), extension.end(), extension.begin(), [](char value) {
                 return value >= 'A' && value <= 'Z' ? (char) (value + ('a' - 'A')) : value;
@@ -195,11 +191,11 @@ namespace musik { namespace core { namespace ffi {
                 if (!entryError && regular) {
                     const auto absolute = fs::absolute(path, entryError);
                     if (!entryError) {
-                        files.push_back(pathText(absolute));
+                        files.push_back(musik::core::sdk::fs::pathToUtf8(absolute));
                     }
                 }
                 if (entryError) {
-                    this->LogLoadFailure(pathText(path), MC_ERROR_IO, entryError.message());
+                    this->LogLoadFailure(musik::core::sdk::fs::pathToUtf8(path), MC_ERROR_IO, entryError.message());
                 }
             }
             if (!error) {
@@ -228,24 +224,19 @@ namespace musik { namespace core { namespace ffi {
         return MC_OK;
     }
 
-    std::vector<PluginRegistry::PluginInfo> PluginRegistry::ListPlugins() const {
+    std::vector<PluginInfo> PluginRegistry::ListPlugins() const {
         std::lock_guard<std::mutex> lock(this->mutex);
         return this->descriptions;
     }
 
-    std::pair<const void*, const mc_host_api*> PluginRegistry::FindTable(
-        std::string_view pluginId, const char* capabilityId) const
-    {
-        std::lock_guard<std::mutex> lock(this->mutex);
-        if (this->phase == Phase::Running) {
-            for (const auto& plugin : this->plugins) {
-                if (plugin->HasId(pluginId)) {
-                    const auto table = plugin->FindCapability(capabilityId);
-                    return { table ? table->api : nullptr, &plugin->Host() };
-                }
+    std::optional<std::string> PluginRegistry::FindPluginName(std::string_view pluginId) const {
+        std::lock_guard lock(this->mutex);
+        for (const auto& info : this->descriptions) {
+            if (info.enabled && info.id == pluginId) {
+                return info.name;
             }
         }
-        return {};
+        return std::nullopt;
     }
 
     void PluginRegistry::AssertCanShutdown() const {
@@ -257,7 +248,7 @@ namespace musik { namespace core { namespace ffi {
         if (!this->calls.IsOwnerThread()) {
             return MC_ERROR_WRONG_THREAD;
         }
-        std::vector<std::unique_ptr<Plugin>> plugins;
+        std::vector<std::unique_ptr<PluginModule>> plugins;
         {
             std::lock_guard<std::mutex> lock(this->mutex);
             if (this->phase == Phase::Stopped) {

@@ -47,7 +47,7 @@ namespace {
 work. separate client processes can share the same application data directory. */
 template<typename Work>
 static void withHttpStream(const std::string& directory, const std::string& data, Work work,
-    musik::core::ffi::PluginRegistry::Logger logger = {}) {
+    musik::core::ffi::PluginLogger logger = {}) {
     using musik::core::ffi::PluginRegistry;
     PluginRegistry registry(std::move(logger));
     require(registry.Initialize(directory) == MC_OK, "load registry");

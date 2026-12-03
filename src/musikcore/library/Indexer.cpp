@@ -51,7 +51,7 @@
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/plugin/analyzer.h>
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/api-impl/plugin/MetadataWriter.h>
 #include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/plugin/IndexerSource.h>

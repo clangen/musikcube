@@ -4,9 +4,10 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
     "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
-  target_include_directories(musikcore_codec_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+  target_include_directories(musikcore_codec_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
   target_compile_features(musikcore_codec_providers_test PRIVATE cxx_std_20)
   target_link_libraries(musikcore_codec_providers_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   add_dependencies(musikcube_integration_tests musikcore_codec_providers_test)
@@ -22,17 +23,26 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
         set(scenario subsong_gme)
         set(family gme)
       else()
+        set(openmpt_order_fixture ${provider})
         set(family openmpt)
         set(scenario subsong_openmpt)
       endif()
       add_dependencies(musikcore_codec_providers_test ${provider})
       add_test(NAME musikcore.integration.plugins.${scenario}
-        COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>" --stage
+        COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>" --stage-minimal
         --plugin "$<TARGET_FILE:${provider}>" @origin "${family}")
       set_tests_properties(musikcore.integration.plugins.${scenario} PROPERTIES
         LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
     endif()
   endforeach()
+  if(TARGET gmedecoder AND openmpt_order_fixture)
+    add_test(NAME musikcore.integration.plugins.media_provider_order
+      COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>" --stage-minimal
+      --plugin "$<TARGET_FILE:gmedecoder>" --plugin "$<TARGET_FILE:${openmpt_order_fixture}>"
+      --provider-order "$<TARGET_FILE_NAME:gmedecoder>" "$<TARGET_FILE_NAME:${openmpt_order_fixture}>")
+    set_tests_properties(musikcore.integration.plugins.media_provider_order PROPERTIES
+      LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
+  endif()
 endif()
 
 # exercise the real nested sources through the runtime when their optional libraries are installed.

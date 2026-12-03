@@ -252,7 +252,7 @@ static void checkCleanup(const mc_output_factory& factory) {
 
 /* typed factory views cannot be forged from raw pointers or invoked using a
 callback for a different table. these assertions protect the caller-facing API. */
-using OutputFactory = PluginRegistry::Factory<mc_output_factory>;
+using OutputFactory = PluginRegistry::Capability<mc_output_factory>;
 static_assert(!std::is_constructible_v<OutputFactory, const void*>);
 static_assert(std::is_invocable_v<decltype(&OutputFactory::Invoke), const OutputFactory&,
     std::function<mc_result(const mc_output_factory&)>>);
@@ -267,20 +267,28 @@ static void checkRegistryOwnership(const std::string& source) {
     {
         PluginRegistry disabled;
         require(disabled.Initialize(candidates.Directory(),
-                    [](const auto&) {
+                    [&](const auto&) {
+                        require(!mapped(path), "selection precedes native open");
                         return false;
                     }) == MC_OK,
             "real output can be disabled");
         const auto catalog = disabled.ListPlugins();
         require(catalog.size() == 1 && !catalog.front().enabled && !mapped(path),
-            "disabled output is cataloged and unloaded");
+            "disabled output is cataloged without loading");
+        require(catalog.front().id.empty() && !disabled.FindPluginName(catalog.front().id) &&
+                !disabled.FindPluginName("missing") && disabled.ListCapabilities<mc_output_factory>().empty(),
+            "disabled providers expose no descriptor or capabilities");
         require(!disabled.Find<mc_output_factory>(catalog.front().id), "disabled output cannot be retrieved");
     }
     OutputFactory retained;
     {
         PluginRegistry registry;
         require(registry.Initialize(candidates.Directory()) == MC_OK, "enabled output session initializes");
-        retained = registry.Find<mc_output_factory>(registry.ListPlugins().front().id);
+        const auto providers = registry.ListCapabilities<mc_output_factory>();
+        require(providers.size() == 1 && registry.FindPluginName(providers.front().id) == providers.front().name &&
+                registry.ListCapabilities<mc_visualizer_factory>().empty(),
+            "enumeration selects the requested family and retains its provider identity");
+        retained = std::get<0>(providers.front().capabilities);
         require(bool(retained) && mapped(path), "view refers to a loaded session output");
     }
     require(!mapped(path), "registry destructor unloads despite a retained passive view");

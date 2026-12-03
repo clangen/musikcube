@@ -88,7 +88,7 @@ using PredicateList = musik::core::library::query::category::PredicateList;
 /* DATA PROVIDER */
 
 PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::LibraryService::Shared library,
-    musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory)
+    musik::core::ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory)
 : context(context)
 , instance(musik::core::ffi::CreateLibrary(library))
 , factory(std::move(factory))
@@ -409,7 +409,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
         struct Completion {
-            musik::core::ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory;
+            musik::core::ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory;
             mc_track_query_completion_fn callback;
             void* userData;
         };

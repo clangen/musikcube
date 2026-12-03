@@ -7,16 +7,18 @@
 extern "C" {
 #endif
 
+/* catalog row for a plugin directory entry. a binary skipped at discovery
+has only its filename and saved enablement. use its filename to re-enable it. */
 typedef struct mc_plugin_info {
-    /* Identifier declared by the plugin. */
+    /* plugin ID, empty when the binary was skipped. */
     mc_string_view id;
-    /* Human-readable display name. */
+    /* display name, empty when the binary was skipped. */
     mc_string_view name;
-    /* Version declared by the plugin. */
+    /* plugin version, empty when the binary was skipped. */
     mc_string_view version;
     /* Binary filename within the plugin directory. */
     mc_string_view filename;
-    /* Whether the plugin is enabled in the saved configuration. */
+    /* saved enablement for the next session. toggling it does not load or unload the current binary. */
     bool enabled;
 } mc_plugin_info;
 

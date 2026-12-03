@@ -92,7 +92,7 @@ namespace musik { namespace core { namespace audio {
         MUSIK_DELETE_COPY_AND_MOVE(Output);
 
         Output();
-        Output(ffi::PluginRegistry::Factory<mc_output_factory> factory, std::string id, std::string name,
+        Output(ffi::PluginRegistry::Capability<mc_output_factory> factory, std::string id, std::string name,
             std::string device, mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT);
         ~Output();
 
@@ -150,7 +150,7 @@ namespace musik { namespace core { namespace audio {
         std::optional<uint64_t> ReadAudibleFrame();
         mc_result ReadTiming(mc_output_timing& timing);
 
-        ffi::PluginRegistry::Factory<mc_output_factory> factory;
+        ffi::PluginRegistry::Capability<mc_output_factory> factory;
         std::string id;
         std::string name = "NoOutput";
         std::string device;

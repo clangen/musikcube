@@ -79,6 +79,10 @@ namespace {
 
         void Configure(size_t index) {
             const auto& plugin = this->plugins.at(index);
+            if (plugin.id.empty()) {
+                showNoSchemaDialog(plugin.filename);
+                return;
+            }
             auto fields = api::ReadPluginSettings(plugin.id);
             if (!fields) {
                 showNoSchemaDialog(plugin.name);
@@ -107,8 +111,10 @@ namespace {
 
         EntryPtr GetEntry(ScrollableWindow* window, size_t index) override {
             const auto& plugin = this->plugins.at(index);
-            const auto display = (plugin.enabled ? " [x] " : " [ ] ") +
-                plugin.name + " (" + plugin.filename + ") [v" + plugin.version + "]";
+            const auto label = plugin.id.empty()
+                ? plugin.filename
+                : plugin.name + " (" + plugin.filename + ") [v" + plugin.version + "]";
+            const auto display = (plugin.enabled ? " [x] " : " [ ] ") + label;
             auto entry = std::make_shared<SingleLineEntry>(text::Ellipsize(display, this->GetWidth()));
             entry->SetAttrs(index == window->GetScrollPosition().logicalIndex
                 ? Color::ListItemHighlighted
@@ -122,7 +128,8 @@ namespace {
             /* companions can share a display name. a stable filename tie-break
             keeps the selection on the same plugin when the list is redrawn. */
             std::sort(this->plugins.begin(), this->plugins.end(), [](const auto& left, const auto& right) {
-                const auto byName = sortKey(left.name).compare(sortKey(right.name));
+                const auto byName = sortKey(left.name.empty() ? left.filename : left.name).compare(
+                    sortKey(right.name.empty() ? right.filename : right.name));
                 return byName == 0 ? left.filename < right.filename : byName < 0;
             });
         }

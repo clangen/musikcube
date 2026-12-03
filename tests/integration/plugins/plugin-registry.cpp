@@ -1,7 +1,7 @@
 #include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
-#include <musikcore/api-impl/plugin/Plugin.h>
+#include <musikcore/api-impl/plugin/PluginModule.h>
 #include "../../support/plugins/probe.h"
 #include "../../support/plugins/PluginCandidates.h"
 
@@ -17,7 +17,7 @@
 #include <dlfcn.h>
 #endif
 
-using musik::core::ffi::Plugin;
+using musik::core::ffi::PluginModule;
 using musik::core::ffi::PluginRegistry;
 using musik::core::ffi::PluginCallState;
 
@@ -66,7 +66,7 @@ struct Observations {
     }
 
     /* bind this test's thread-safe counters to the bootstrap logger. */
-    PluginRegistry::Logger Sink() {
+    musik::core::ffi::PluginLogger Sink() {
         return [this](mc_log_level level, mc_string_view tag, mc_string_view text) {
             this->Log(level, tag, text);
         };
@@ -75,7 +75,7 @@ struct Observations {
 
 /* inspect the test-only registration at the private Plugin seam. arbitrary
 capability IDs are not part of the registry's caller-facing lookup API. */
-static const test_probe_api& probe(const Plugin& plugin) {
+static const test_probe_api& probe(const PluginModule& plugin) {
     const auto table = plugin.FindCapability("probe");
     require(table && table->size == sizeof(test_probe_api) && table->version == MC_PLUGIN_ABI_VERSION,
         "fixture registered the expected test table");
@@ -86,7 +86,7 @@ static const test_probe_api& probe(const Plugin& plugin) {
 storage directly on one plugin record without exposing generic registry calls. */
 static void checkPluginLifecycle(const std::string& path) {
     Observations seen;
-    auto plugin = Plugin::Open(path, seen.Sink());
+    auto plugin = PluginModule::Open(path, seen.Sink());
     require(bool(plugin), "native image opens");
     require(!plugin->FindCapability("probe"), "uninitialized registrations are unavailable");
     require(plugin->Initialize() == MC_ERROR_IN_FLIGHT, "initialize requires identification");
@@ -108,13 +108,13 @@ static void checkPluginLifecycle(const std::string& path) {
     require(api.make_error(api.user_data, &detail) == MC_OK && detail, "plugin creates host-owned error storage");
     require(plugin->Stop() == MC_OK && !mapped(path) && seen.shutdown == 1, "owner stops and unloads once");
     require(!plugin->FindCapability("probe"), "stopped registrations are unavailable");
-    require(plugin->Describe(false).id == "org.musikcube.fixture", "metadata survives native unload");
+    require(plugin->Describe().id == "org.musikcube.fixture", "metadata survives native unload");
     const auto message = mc_error_get_message(detail);
     require(std::string(message.data, message.length) == "provider detail", "host error survives native unload");
     mc_error_destroy(&detail);
     require(plugin->Stop() == MC_OK && seen.shutdown == 1, "completed Stop is harmless");
     plugin.reset();
-    require(!Plugin::Open(""), "empty native paths are rejected");
+    require(!PluginModule::Open(""), "empty native paths are rejected");
 }
 
 /* one directory initializes once. copied IDs reject duplicate candidates;
@@ -176,7 +176,7 @@ static void checkIndependentSessions(const std::string& valid) {
 partial state exactly once. diagnostics remain host-owned after rollback. */
 static void checkRejected(const std::string& path, bool initialized, bool hasEntry, mc_result expected) {
     Observations seen;
-    auto plugin = Plugin::Open(path, seen.Sink());
+    auto plugin = PluginModule::Open(path, seen.Sink());
     require(bool(plugin), "fixture image opens");
     mc_error* error = nullptr;
     auto status = plugin->Identify(&error);
@@ -235,7 +235,7 @@ static constexpr int ShutdownUnexpectedlyReturned = 79;
 must terminate before unload because worker cleanup can no longer be trusted. */
 static int checkException(const std::string& stage, const char* path) {
     FatalScope fatalScope;
-    auto plugin = Plugin::Open(path, [](mc_log_level, mc_string_view, mc_string_view) {
+    auto plugin = PluginModule::Open(path, [](mc_log_level, mc_string_view, mc_string_view) {
         std::fputs("fatal-test: unexpected logger\n", stderr);
     });
     require(bool(plugin), "throwing image opens");
@@ -267,8 +267,8 @@ static int checkException(const std::string& stage, const char* path) {
 foreign code, not an artificial test-only call marker. */
 static int checkFatalReentry(const std::string& mode, const char* path) {
     FatalScope fatalScope;
-    Plugin* active = nullptr;
-    auto plugin = Plugin::Open(path, [&](mc_log_level, mc_string_view, mc_string_view text) {
+    PluginModule* active = nullptr;
+    auto plugin = PluginModule::Open(path, [&](mc_log_level, mc_string_view, mc_string_view text) {
         const std::string message(text.data, text.length);
         if (message != (mode == "plugin-shutdown" ? "shutdown" : "initialize")) {
             return;

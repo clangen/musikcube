@@ -35,7 +35,7 @@
 #include "pch.hpp"
 
 #include "Dsp.h"
-#include <musikcore/api-impl/plugin/Plugins.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/audio/Buffer.h>
 #include <musikcore/common/Contract.h>
 
@@ -44,7 +44,7 @@ using namespace musik::core::sdk;
 
 namespace musik { namespace core { namespace audio {
 
-    Dsp::Dsp(musik::core::ffi::PluginRegistry::Factory<mc_dsp_factory> factory, const mc_plugin_services& services)
+    Dsp::Dsp(musik::core::ffi::PluginRegistry::Capability<mc_dsp_factory> factory, const mc_plugin_services& services)
     : factory(std::move(factory)) {
         this->factory.Invoke([&](const mc_dsp_factory& table) {
             const auto status = table.create(table.context, &services, &this->instance, nullptr);

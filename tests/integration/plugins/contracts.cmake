@@ -54,9 +54,10 @@ add_executable(musikcore_decoder_stream_test integration/plugins/decoder-stream.
   "${PROJECT_SOURCE_DIR}/src/musikcore/io/LocalFileSource.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
-target_include_directories(musikcore_decoder_stream_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(musikcore_decoder_stream_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_features(musikcore_decoder_stream_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_decoder_stream_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 if(WIN32)
@@ -75,10 +76,11 @@ set_tests_properties(musikcore.integration.plugins.decoder_stream PROPERTIES LAB
 # compile the same private registry/error implementation without exporting its C++ types.
 add_executable(musikcore_plugin_registry_test integration/plugins/plugin-registry.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_plugin_registry_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_features(musikcore_plugin_registry_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_plugin_registry_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(musikcore_plugin_registry_test PROPERTIES
@@ -103,10 +105,11 @@ endforeach()
 
 add_executable(musikcore_plugin_discovery_test integration/plugins/plugin-discovery.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_plugin_discovery_test PRIVATE
-  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_features(musikcore_plugin_discovery_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_plugin_discovery_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(musikcore_plugin_discovery_test PROPERTIES
@@ -126,11 +129,12 @@ set_tests_properties(musikcore.integration.plugins.discovery PROPERTIES
 # this helper also keeps API-only builds independent of the application targets.
 function(musikcore_add_null_output_contract_test)
   add_executable(musikcore_null_output_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/null-output.cpp"
-    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
   target_include_directories(musikcore_null_output_test PRIVATE
-    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
   target_compile_features(musikcore_null_output_test PRIVATE cxx_std_20)
   target_link_libraries(musikcore_null_output_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   set_target_properties(musikcore_null_output_test PROPERTIES
@@ -216,10 +220,11 @@ add_executable(musikcore_output_host_test integration/plugins/output-host.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/audio/Output.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/audio/AudiblePlaybackPosition.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/audio/VisualizationAudioQueue.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
-target_include_directories(musikcore_output_host_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
+target_include_directories(musikcore_output_host_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_features(musikcore_output_host_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_output_host_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(musikcore_output_host_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
@@ -260,9 +265,10 @@ musikcube_restrict_exports(musikcore_byte_encoder mc_plugin_get_api)
 
 add_executable(musikcore_encoder_test integration/plugins/encoder.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
-  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/Plugin.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
-target_include_directories(musikcore_encoder_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+target_include_directories(musikcore_encoder_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+  "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_features(musikcore_encoder_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_encoder_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(musikcore_encoder_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
