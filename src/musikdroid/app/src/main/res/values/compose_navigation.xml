@@ -1,0 +1,29 @@
+<resources>
+    <string name="settings_theme">Appearance</string>
+    <string-array name="theme_modes">
+        <item>Follow system</item>
+        <item>Light</item>
+        <item>Dark</item>
+    </string-array>
+    <string name="settings_rebuild_confirm">Rebuild the music library on this server?</string>
+    <string name="settings_remote_success">Server request completed.</string>
+    <string name="settings_remote_failure">Server request failed. Try again.</string>
+    <string name="settings_flat_eq">Flat</string>
+    <string name="settings_profile_error">Couldn’t update the saved connection. Check that its name is available.</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_albums">Albums</string>
+    <string name="nav_playlists">Playlists</string>
+    <string name="nav_offline">Offline</string>
+    <string name="nav_tracks">Tracks</string>
+    <string name="nav_artists">Artists</string>
+    <string name="nav_queue">Queue</string>
+    <string name="nav_back">Back</string>
+    <string name="nav_no_server">Choose a musikcube server</string>
+    <string name="nav_auth_failed">Password rejected</string>
+    <string name="nav_cancel">Cancel</string>
+    <string name="saved_profiles">Connection profiles</string>
+    <string name="selected_profile">Profile: %1$s</string>
+    <string name="create_profile">Create profile</string>
+    <string name="new_profile">Save as new profile</string>
+    <string name="save_profile">Save profile %1$s</string>
+</resources>

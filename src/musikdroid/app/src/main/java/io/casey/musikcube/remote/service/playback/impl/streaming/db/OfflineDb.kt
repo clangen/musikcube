@@ -15,6 +15,10 @@ import io.reactivex.schedulers.Schedulers
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 @Database(entities = [OfflineTrack::class], exportSchema = false, version = 1)
 abstract class OfflineDb : RoomDatabase() {
@@ -42,6 +46,30 @@ abstract class OfflineDb : RoomDatabase() {
     }
 
     abstract fun trackDao(): OfflineTrackDao
+
+    /* file eviction can happen outside Room. keep only playable ids in the scroll
+    index and load full metadata for the requested range in that same order. */
+    internal fun availableTrackIds(filter: String): Flow<List<String>> =
+        invalidationTracker.createFlow("OfflineTrack").map {
+            trackDao().browseIndex().use { cursor ->
+                val id = cursor.getColumnIndexOrThrow("externalId")
+                val uri = cursor.getColumnIndexOrThrow("uri")
+                val fields = listOf("title", "artist", "album", "albumArtist", "genre").map(cursor::getColumnIndexOrThrow)
+                buildList {
+                    while (cursor.moveToNext()) {
+                        if ((filter.isEmpty() || fields.any { cursor.getString(it).contains(filter, ignoreCase = true) }) &&
+                            streamProxy.isCached(cursor.getString(uri))) {
+                            add(cursor.getString(id))
+                        }
+                    }
+                }
+            }
+        }.flowOn(Dispatchers.IO)
+
+    internal fun readTracks(ids: List<String>): List<OfflineTrack> {
+        val rows = trackDao().tracksById(ids).associateBy { it.externalId }
+        return ids.mapNotNull(rows::get)
+    }
 
     fun prune() {
         @Suppress("unused")

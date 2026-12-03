@@ -158,7 +158,7 @@ abstract class PlayerWrapper {
             }
         }
 
-        fun newInstance(): PlayerWrapper = GaplessExoPlayerWrapper()
+        fun newInstance(cacheOnly: Boolean): PlayerWrapper = GaplessExoPlayerWrapper(cacheOnly)
 
         fun addActivePlayer(player: PlayerWrapper) {
             Preconditions.throwIfNotOnMainThread()

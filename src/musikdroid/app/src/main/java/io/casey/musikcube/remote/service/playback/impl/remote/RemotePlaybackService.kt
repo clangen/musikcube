@@ -15,7 +15,9 @@ import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy
 import io.casey.musikcube.remote.service.websocket.model.ITrack
 import io.casey.musikcube.remote.service.websocket.model.ITrackListQueryFactory
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteTrack
+import io.casey.musikcube.remote.service.playback.impl.streaming.StreamingPlaybackService
 import io.reactivex.Observable
+import io.reactivex.Single
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -68,7 +70,8 @@ class RemotePlaybackService : IPlaybackService {
     override var queueCount: Int = 0
         private set
 
-    private var queueVersion: Long? = null
+    internal var queueVersion: Long? = null
+        private set
     var currentQueueIndex = -1
         private set
     var queueUsesServerLibrary = false
@@ -118,38 +121,24 @@ class RemotePlaybackService : IPlaybackService {
             .build())
     }
 
-    override fun playFrom(service: IPlaybackService) {
-        service.queryContext?.let {qc ->
-            val time = service.currentTime
-            val index = service.queuePosition
-
-            when (qc.type) {
-                Messages.Request.PlaySnapshotTracks -> {
-                    send(SocketMessage.Builder
-                        .request(Messages.Request.PlaySnapshotTracks)
-                        .addOption(Messages.Key.TIME, time)
-                        .addOption(Messages.Key.INDEX, index)
-                        .build())
-                }
-                Messages.Request.QueryTracks,
-                Messages.Request.QueryTracksByCategory -> {
-                    val request = if (qc.type == Messages.Request.QueryTracks) {
-                        Messages.Request.PlayAllTracks
-                    } else {
-                        Messages.Request.PlayTracksByCategory
-                    }
-                    send(SocketMessage.Builder
-                        .request(request)
-                        .addOption(Messages.Key.CATEGORY, qc.category)
-                        .addOption(Messages.Key.ID, qc.categoryId)
-                        .addOption(Messages.Key.FILTER, qc.filter)
-                        .addOption(Messages.Key.TIME, time)
-                        .addOption(Messages.Key.INDEX, index)
-                        .build())
-                }
-                else -> { }
-            }
+    internal fun copyQueueFrom(phone: StreamingPlaybackService): Single<Boolean> {
+        val context = phone.queryContext ?: return Single.just(false)
+        val type = when (context.type) {
+            Messages.Request.PlaySnapshotTracks -> Messages.Request.PlaySnapshotTracks
+            Messages.Request.QueryTracks -> Messages.Request.PlayAllTracks
+            Messages.Request.QueryTracksByCategory -> Messages.Request.PlayTracksByCategory
+            else -> return Single.just(false)
         }
+        val message = SocketMessage.Builder.request(type)
+            .addOption(Messages.Key.INDEX, phone.queuePosition)
+            .addOption(Messages.Key.TIME, phone.currentTime)
+        if (type != Messages.Request.PlaySnapshotTracks) {
+            message.addOption(Messages.Key.CATEGORY, context.category)
+                .addOption(Messages.Key.ID, context.categoryId)
+                .addOption(Messages.Key.FILTER, context.filter)
+        }
+        return wss.observe(message.build(), client).firstOrError()
+            .map { it.getBooleanOption(Messages.Key.SUCCESS) }
     }
 
     override fun prev() {
@@ -365,6 +354,7 @@ class RemotePlaybackService : IPlaybackService {
     private val client = object : WebSocketService.Client {
         override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {
             if (newState === WebSocketService.State.Connected && wss.supportsRemotePlayback) {
+                notifyStateUpdated()
                 send(SocketMessage.Builder.request(
                     Messages.Request.GetPlaybackOverview.toString()).build())
             }
@@ -380,6 +370,10 @@ class RemotePlaybackService : IPlaybackService {
             }
             if (isPlaybackOverviewMessage(message)) {
                 updatePlaybackOverview(message)
+            }
+            else if (Messages.Broadcast.PlayQueueChanged.matches(message.name)) {
+                /* the queue notification omits its new version and count. */
+                send(SocketMessage.Builder.request(Messages.Request.GetPlaybackOverview).build())
             }
             else if (Messages.Request.GetCurrentTime.matches(message.name)) {
                 if (state == PlaybackState.Playing &&

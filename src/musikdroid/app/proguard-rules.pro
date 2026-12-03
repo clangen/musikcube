@@ -27,8 +27,6 @@
     public *;
 }
 
--keep class androidx.appcompat.widget.SearchView { *; }
-
 -dontwarn org.codehaus.mojo.animal_sniffer.IgnoreJRERequirement
 -dontwarn android.arch.util.paging.CountedDataSource
 -dontwarn android.arch.persistence.room.paging.LimitOffsetDataSource

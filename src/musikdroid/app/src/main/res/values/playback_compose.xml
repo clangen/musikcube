@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_queue_empty">The queue is empty</string>
+    <string name="playback_queue_load_failed">Couldn’t load these tracks</string>
+    <string name="playback_retry">Retry</string>
+    <string name="playback_position">Playback position</string>
+    <string name="playback_phone">Streaming</string>
+    <string name="playback_server">Remote</string>
+    <string name="playback_queue_not_portable">This queue cannot be played on the other device.</string>
+    <string name="playback_transfer_failed">Couldn’t start playback on the other device.</string>
+    <string name="playback_connect_first">Connect to a server to use remote playback.</string>
+    <string name="remote_playback_protocol">This server uses playback API %1$d. Remote playback requires API %2$d or later.</string>
+    <string name="remote_playback_unknown_protocol">This server did not report a playback API version. Remote playback requires API %1$d or later.</string>
+</resources>

@@ -1,6 +1,11 @@
 package io.casey.musikcube.remote
 
 import android.content.Context
+import org.json.JSONArray
+import io.reactivex.observers.TestObserver
+import io.casey.musikcube.remote.service.websocket.model.MetadataPage
+import io.casey.musikcube.remote.service.websocket.model.IAlbum
+import io.casey.musikcube.remote.service.websocket.model.ICategoryValue
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
@@ -21,6 +26,101 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class RemotePlaybackProtocolTest {
+    @Test
+    fun albumAndCategoryPagesUseTheRequestedRangeAndFilter() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = object : ContextWrapper(instrumentation.targetContext) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                baseContext.getSharedPreferences("test.metadata.pages", mode)
+        }
+        val service = WebSocketService(context)
+        val metadata = RemoteMetadataProxy(service)
+        try {
+            instrumentation.runOnMainSync {
+                metadata.attach()
+                service.addInterceptor { request, responder ->
+                    val reply = SocketMessage.Builder.respondTo(request)
+                    val rows = JSONArray().put(JSONObject().put("id", 9).put("value", "Nine"))
+                    when (request.name) {
+                        "query_albums" -> {
+                            assertEquals(32, request.getIntOption("offset"))
+                            assertEquals(1, request.getIntOption("limit"))
+                            assertEquals("nine", request.getStringOption("filter"))
+                            assertEquals("artist", request.getStringOption("category"))
+                            assertEquals(7L, request.getLongOption("category_id"))
+                            reply.withOptions(JSONObject().put("offset", 32).put("limit", 1).put("total", 33).put("data", rows))
+                        }
+                        "query_category" -> {
+                            val offset = request.getIntOption("offset")
+                            assertEquals(1, request.getIntOption("limit"))
+                            val category = request.getStringOption("category")
+                            val page = JSONObject().put("offset", offset).put("total", 33).put("data", rows)
+                            if (category == "playlists") {
+                                assertEquals(32, offset)
+                                assertEquals("nine", request.getStringOption("filter"))
+                            } else {
+                                assertEquals("artist", category)
+                                if (offset == 0) {
+                                    assertEquals(9L, request.getLongOption("anchor_id"))
+                                    page.put("anchor_index", 12).put("data", JSONArray().put(JSONObject().put("id", 1)))
+                                } else {
+                                    assertEquals(12, offset)
+                                }
+                            }
+                            reply.withOptions(page)
+                        }
+                        else -> return@addInterceptor false
+                    }
+                    responder.respond(reply.build())
+                    true
+                }
+            }
+            lateinit var albums: TestObserver<MetadataPage<IAlbum>>
+            lateinit var label: TestObserver<List<String>>
+            lateinit var playlists: TestObserver<MetadataPage<ICategoryValue>>
+            instrumentation.runOnMainSync {
+                albums = metadata.getAlbumPage(32, 1, "nine", "artist", 7).test()
+                label = metadata.getCategoryLabel("artist", 9).test()
+                playlists = metadata.getCategoryPage("playlists", 32, 1, "nine").test()
+            }
+            label.awaitCount(1).assertNoErrors().assertValue(listOf("Nine"))
+            albums.awaitCount(1).assertNoErrors().assertValue { it.total == 33 && it.items.single().id == 9L }
+            playlists.awaitCount(1).assertNoErrors().assertValue { it.total == 33 && it.items.single().value == "Nine" }
+        } finally {
+            instrumentation.runOnMainSync { metadata.destroy() }
+        }
+    }
+
+    @Test
+    fun lastSubscriberReleasesThePendingRequest() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = object : ContextWrapper(instrumentation.targetContext) {
+            override fun getSharedPreferences(name: String, mode: Int) =
+                baseContext.getSharedPreferences("test.local.pending", mode)
+        }
+        instrumentation.runOnMainSync {
+            val service = WebSocketService(context)
+            val client = object : WebSocketService.Client {
+                override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {}
+                override fun onMessageReceived(message: SocketMessage) {}
+                override fun onInvalidPassword() {}
+            }
+            service.addClient(client)
+            try {
+                service.addInterceptor { _, _ -> true }
+                val pending = service.observe(SocketMessage.Builder.request("pending").build(), client)
+                val first = pending.test()
+                val second = pending.test()
+                first.dispose()
+                second.assertNoErrors().assertNotComplete()
+                second.dispose()
+                pending.test().assertError(java.util.concurrent.CancellationException::class.java)
+            } finally {
+                service.removeClient(client)
+            }
+        }
+    }
+
     @Test
     fun onlyAuthenticatedCompatibleConnectionsSendAbsoluteCommands() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -98,6 +198,8 @@ class RemotePlaybackProtocolTest {
                 try {
                     check(connected.await(5, TimeUnit.SECONDS)) { "authentication did not finish" }
                     if (version == 22) {
+                        /* remote controls become available when authentication succeeds, before the overview arrives. */
+                        assertEquals(PlaybackState.Stopped, updates.poll(5, TimeUnit.SECONDS))
                         assertEquals(PlaybackState.Paused, updates.poll(5, TimeUnit.SECONDS))
                     }
                     instrumentation.runOnMainSync {

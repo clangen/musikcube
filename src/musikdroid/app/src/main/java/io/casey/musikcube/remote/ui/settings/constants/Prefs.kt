@@ -2,6 +2,7 @@ package io.casey.musikcube.remote.ui.settings.constants
 
 class Prefs {
     object Key {
+        const val ACTIVE_PROFILE = "active_connection_profile"
         const val ADDRESS = "address"
         const val MAIN_PORT = "port"
         const val AUDIO_PORT = "http_port"
@@ -15,8 +16,8 @@ class Prefs {
         const val TRANSCODER_FORMAT_INDEX = "transcoder_format_index"
         const val DISK_CACHE_SIZE_INDEX = "disk_cache_size_index"
         const val TITLE_ELLIPSIS_MODE_INDEX = "title_ellipsis_mode_index"
-        const val UPDATE_DIALOG_SUPPRESSED_VERSION = "update_dialog_suppressed_version"
         const val TRANSFER_TO_SERVER_ON_HEADSET_DISCONNECT = "transfer_to_server_on_headset_disconnect"
+        const val THEME_MODE = "theme_mode"
         const val DEVICE_ID = "device_id"
     }
 

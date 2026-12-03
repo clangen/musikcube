@@ -8,10 +8,6 @@ annotation class ApplicationScope
 
 @Scope
 @Retention(AnnotationRetention.RUNTIME)
-annotation class ViewScope
-
-@Scope
-@Retention(AnnotationRetention.RUNTIME)
 annotation class ServiceScope
 
 @Scope

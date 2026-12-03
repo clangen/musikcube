@@ -2,6 +2,8 @@ package io.casey.musikcube.remote.service.websocket.model
 
 import io.reactivex.Observable
 
+data class MetadataPage<T>(val total: Int, val items: List<T>)
+
 interface IMetadataProxy {
     enum class State { Disconnected, Connecting, Connected }
 
@@ -13,8 +15,8 @@ interface IMetadataProxy {
     fun observePlayQueue(): Observable<Unit>
     fun observeAuthFailure(): Observable<Unit>
 
-    fun getAlbums(filter: String = ""): Observable<List<IAlbum>>
-    fun getAlbumsForCategory(categoryType: String, categoryId: Long, filter: String = ""): Observable<List<IAlbum>>
+    fun getAlbumPage(offset: Int, limit: Int, filter: String = "", category: String = "", id: Long = 0): Observable<MetadataPage<IAlbum>>
+    fun getCategoryPage(type: String, offset: Int, limit: Int, filter: String = ""): Observable<MetadataPage<ICategoryValue>>
 
     fun getTrackCount(filter: String = ""): Observable<Int>
     fun getTracks(filter: String = ""): Observable<List<ITrack>>
@@ -36,9 +38,7 @@ interface IMetadataProxy {
     fun snapshotPlayQueue(): Observable<Boolean>
     fun invalidatePlayQueueSnapshot()
 
-    fun getPlaylists(): Observable<List<IPlaylist>>
-
-    fun getCategoryValues(type: String, predicateType: String = "", predicateId: Long = -1L, filter: String = ""): Observable<List<ICategoryValue>>
+    fun getCategoryLabel(type: String, id: Long): Observable<List<String>>
 
     fun createPlaylist(playlistName: String, categoryType: String = "", categoryId: Long = -1, filter: String = ""): Observable<Long>
     fun createPlaylist(playlistName: String, tracks: List<ITrack> = ArrayList()): Observable<Long>
