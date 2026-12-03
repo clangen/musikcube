@@ -9,6 +9,7 @@
 #include <vector>
 
 bool context_test_allocation_failures();
+bool context_test_shutdown_retry();
 bool context_test_notification_dispatch_without_allocations();
 
 namespace {
@@ -554,9 +555,47 @@ static bool check_playlist_dispatch(State& state) {
         remote && remoteSuppressed && local && ordered && switched && staleSuppressed;
 }
 
+static bool check_playlist_callback_replacement(State& state) {
+    using namespace musik::core::ffi;
+    LibraryStatus local;
+    local.kind = MC_LIBRARY_LOCAL;
+    if (publish_library_selection(*state.context, {}, std::move(local), true) != MC_OK) {
+        return false;
+    }
+
+    struct Listener {
+        mc_context* context;
+        std::vector<int64_t> original;
+        std::vector<int64_t> replacement;
+    } listener {
+        .context = state.context,
+        .original = {},
+        .replacement = {},
+    };
+    auto replace = [](void* data, mc_playlist_event, int64_t id) {
+        auto& listener = *static_cast<Listener*>(data);
+        listener.original.push_back(id);
+        mc_context_set_playlist_changed_callback(listener.context, [](void* data, mc_playlist_event, int64_t id) {
+            static_cast<Listener*>(data)->replacement.push_back(id);
+        }, data);
+    };
+    if (mc_context_set_playlist_changed_callback(state.context, replace, &listener) != MC_OK) {
+        return false;
+    }
+    publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 1);
+    publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 2);
+    const auto first = mc_context_dispatch(state.context);
+    publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 3);
+    const auto second = mc_context_dispatch(state.context);
+    return mc_context_set_playlist_changed_callback(state.context, nullptr, nullptr) == MC_OK &&
+        first == MC_OK && second == MC_OK && listener.original == std::vector<int64_t> { 1 } &&
+        listener.replacement == std::vector<int64_t> { 3 };
+}
+
 /* Run each lifecycle case independently so context/thread state cannot leak between scenarios. */
 int main() {
     return context_test_allocation_failures() &&
+        context_test_shutdown_retry() &&
         context_test_notification_dispatch_without_allocations() &&
         run_check("completion and cancellation", check_dispatch) &&
         run_check("dispatch rearm", check_dispatch_rearm) &&
@@ -572,5 +611,6 @@ int main() {
         run_check("shutdown signals active worker", check_shutdown_stop_hook) &&
         run_check("mutation cancellation", check_mutation_cancellation) &&
         run_check("online request rejection", check_online_rejection) &&
+        run_check("playlist callback replacement during delivery", check_playlist_callback_replacement) &&
         run_check("playlist order and selection changes", check_playlist_dispatch) ? 0 : 1;
 }

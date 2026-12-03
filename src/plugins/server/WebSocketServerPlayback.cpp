@@ -565,7 +565,7 @@ void WebSocketServer::RespondWithPlayTracks(connection_hdl connection, json& req
     mc_result status = MC_ERROR_INVALID_ARGUMENT;
     if (options.contains(wire::field::ids) && options[wire::field::ids].is_array()) {
         const auto ids = options[wire::field::ids].get<std::vector<int64_t>>();
-        status = library.tracks_by_ids(library.context, ids.data(), ids.size(), &raw);
+        status = library.tracks_by_ids(library.context, nullptr, ids.data(), ids.size(), &raw);
     }
     else if (options.contains(wire::field::external_ids) && options[wire::field::external_ids].is_array()) {
         const auto ids = options[wire::field::external_ids].get<std::vector<std::string>>();
@@ -574,7 +574,7 @@ void WebSocketServer::RespondWithPlayTracks(connection_hdl connection, json& req
         for (const auto& id : ids) {
             views.push_back(stringView(id));
         }
-        status = library.tracks_by_external_ids(library.context, views.data(), views.size(), &raw);
+        status = library.tracks_by_external_ids(library.context, nullptr, views.data(), views.size(), &raw);
     }
     if (status != MC_OK || !raw || (play && !mc_track_list_get_count(raw))) {
         mc_track_list_destroy(&raw);

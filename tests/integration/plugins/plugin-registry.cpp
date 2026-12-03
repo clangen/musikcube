@@ -140,8 +140,10 @@ static void checkSession(const std::string& valid, const std::string& duplicate)
     require(registry.ListPlugins().size() == 1 && seen.initialize == 1 && mapped(path), "one candidate is published");
     require(seen.negotiate == (duplicate.empty() ? 1u : 2u), "native aliases are rejected before entry");
     require(rejected >= unsigned(!duplicate.empty()), "rejected duplicates are diagnosed");
-    require(!registry.Find<mc_output_factory>("org.musikcube.fixture"), "unrelated capability is not cast as output");
-    require(!registry.Find<mc_output_factory>("missing"), "missing plugin gives an empty typed view");
+    const auto unsupported = registry.Find<mc_output_factory>("org.musikcube.fixture");
+    require(!unsupported && unsupported.Host(), "loaded plugin retains its host for an absent capability");
+    const auto missing = registry.Find<mc_output_factory>("missing");
+    require(!missing && !missing.Host(), "missing plugin has neither a table nor a host");
     require(registry.Initialize(candidates.Directory()) == MC_ERROR_IN_FLIGHT, "session cannot reload");
     std::thread worker([&] {
         require(registry.Shutdown() == MC_ERROR_WRONG_THREAD, "worker registry shutdown rejected");

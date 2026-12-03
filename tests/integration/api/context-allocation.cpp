@@ -100,3 +100,43 @@ bool context_test_notification_dispatch_without_allocations() {
     }
     return true;
 }
+
+bool context_test_shutdown_retry() {
+    using namespace musik::core::ffi;
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    mc_context* context = nullptr;
+    if (mc_context_create(&options, &context, nullptr) != MC_OK) {
+        return false;
+    }
+
+    unsigned hooks = 0;
+    unsigned completions = 0;
+    mc_result terminal = MC_OK;
+    mc_request_id request = 0;
+    std::function<void(mc_result)> finish;
+    const auto admitted = reserve_external_request(context, [&](mc_result result, void*) {
+        ++completions;
+        terminal = result;
+    }, nullptr, &request, finish, RequestEffect::Read, {}, nullptr, [&] { ++hooks; });
+    if (admitted != MC_OK) {
+        mc_context_destroy(&context);
+        return false;
+    }
+
+    allocationsUntilFailure = 0;
+    const auto first = mc_context_shutdown(context);
+    allocationsUntilFailure = -1;
+    const bool pending = !hooks && !completions;
+    const auto retry = mc_context_shutdown(context);
+    finish(MC_OK);
+    const auto destroyed = mc_context_destroy(&context);
+    if (first != MC_ERROR_INTERNAL || !pending || retry != MC_OK || destroyed != MC_OK ||
+        hooks != 1 || completions != 1 || terminal != MC_ERROR_CANCELLED)
+    {
+        std::fprintf(stderr, "shutdown allocation failure: first=%d retry=%d destroy=%d hooks=%u completions=%u terminal=%d\n",
+            first, retry, destroyed, hooks, completions, terminal);
+        return false;
+    }
+    return true;
+}

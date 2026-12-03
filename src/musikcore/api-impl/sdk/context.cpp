@@ -302,14 +302,31 @@ namespace {
         }
     }
 
-    bool enter_dispatch(mc_context &context) {
-        const auto thread = std::this_thread::get_id();
-        if (context.dispatching ||
-            (context.dispatcher != std::thread::id{} && context.dispatcher != thread)) return false;
-
-        context.dispatcher = thread;
+    void enter_dispatch(mc_context& context) {
+        context.dispatcher = std::this_thread::get_id();
         context.dispatching = true;
-        return true;
+    }
+
+    /* capture under the context mutex. an earlier callback in the batch can replace
+    this registration and free its user data before the next event. */
+    template<class Callback>
+    auto captureCallback(std::mutex& mutex, const uint64_t& generation, Callback callback, void* data) {
+        return [&mutex, &generation, captured = generation, callback, data](auto... args) {
+            if (!callback) {
+                return false;
+            }
+            {
+                std::lock_guard lock(mutex);
+                if (generation != captured) {
+                    return false;
+                }
+            }
+            musik::core::ffi::exception_barrier(nullptr, [&] {
+                callback(data, args...);
+                return MC_OK;
+            });
+            return true;
+        };
     }
 
     void deliver_ready(mc_context &context, std::unique_lock<std::mutex> &lock) {
@@ -320,30 +337,24 @@ namespace {
             if (entry->state == RequestState::ready) ready.splice(ready.end(), context.requests, entry);
         }
 
-        const auto notifyLibrary = context.libraryNotificationPending
-            ? context.libraryChanged
-            : nullptr;
+        const auto notifyLibrary = captureCallback(context.mutex, context.librarySubscription,
+            context.libraryNotificationPending ? context.libraryChanged : nullptr, context.libraryChangedData);
         const auto selectionChanged = context.librarySelectionChanged;
-        auto* const libraryData = context.libraryChangedData;
-        const auto librarySubscription = context.librarySubscription;
         context.libraryNotificationPending = false;
         context.librarySelectionChanged = false;
 
-        const auto notifyIndexer = context.indexerCallback;
-        auto* const indexerData = context.indexerData;
-        const auto indexerSubscription = context.indexerSubscription;
+        const auto notifyIndexer = captureCallback(context.mutex, context.indexerSubscription,
+            context.indexerCallback, context.indexerData);
         std::vector<std::pair<mc_indexer_event, int>> indexerEvents;
         indexerEvents.swap(context.indexerEvents);
 
-        const auto notifyPlaylist = context.playlistChanged;
-        auto* const playlistData = context.playlistChangedData;
-        const auto playlistSubscription = context.playlistSubscription;
+        const auto notifyPlaylist = captureCallback(context.mutex, context.playlistSubscription,
+            context.playlistChanged, context.playlistChangedData);
         std::vector<std::pair<mc_playlist_event, int64_t>> playlistEvents;
         playlistEvents.swap(context.playlistEvents);
 
-        const auto notifyEqualizer = context.equalizerNotificationPending ? context.equalizerChanged : nullptr;
-        auto* const equalizerData = context.equalizerChangedData;
-        const auto equalizerSubscription = context.equalizerSubscription;
+        const auto notifyEqualizer = captureCallback(context.mutex, context.equalizerSubscription,
+            context.equalizerNotificationPending ? context.equalizerChanged : nullptr, context.equalizerChangedData);
         context.equalizerNotificationPending = false;
 
         /* detach existing slots without allocating during dispatch. callbacks can
@@ -368,54 +379,18 @@ namespace {
         context.notifications.splice(context.notifications.end(), notifications);
         lock.unlock();
 
-        if (notifyLibrary) {
-            /* an earlier observer may replace/remove this callback and release
-            its user_data. only the captured subscription can receive this batch. */
-            lock.lock();
-            const bool subscribed = context.librarySubscription == librarySubscription;
-            lock.unlock();
-            if (subscribed) {
-                musik::core::ffi::exception_barrier(nullptr, [&] {
-                    notifyLibrary(libraryData, selectionChanged);
-                    return MC_OK;
-                });
-            }
-        }
-        for (const auto& event : indexerEvents) {
-            lock.lock();
-            const bool subscribed = notifyIndexer && context.indexerSubscription == indexerSubscription;
-            lock.unlock();
-            if (!subscribed) {
+        notifyLibrary(selectionChanged);
+        for (const auto& [event, progress] : indexerEvents) {
+            if (!notifyIndexer(event, progress)) {
                 break;
             }
-            musik::core::ffi::exception_barrier(nullptr, [&] {
-                notifyIndexer(indexerData, event.first, event.second);
-                return MC_OK;
-            });
         }
-        for (const auto& event : playlistEvents) {
-            lock.lock();
-            const bool subscribed = notifyPlaylist && context.playlistSubscription == playlistSubscription;
-            lock.unlock();
-            if (!subscribed) {
+        for (const auto& [event, playlistId] : playlistEvents) {
+            if (!notifyPlaylist(event, playlistId)) {
                 break;
             }
-            musik::core::ffi::exception_barrier(nullptr, [&] {
-                notifyPlaylist(playlistData, event.first, event.second);
-                return MC_OK;
-            });
         }
-        if (notifyEqualizer) {
-            lock.lock();
-            const bool subscribed = context.equalizerSubscription == equalizerSubscription;
-            lock.unlock();
-            if (subscribed) {
-                musik::core::ffi::exception_barrier(nullptr, [&] {
-                    notifyEqualizer(equalizerData);
-                    return MC_OK;
-                });
-            }
-        }
+        notifyEqualizer();
         while (!ready.empty()) {
             /* remove the active callback first; a preceding callback may stop
             another plugin and cancel its remaining entries in this batch. */
@@ -1112,9 +1087,10 @@ mc_result MC_CALL mc_context_dispatch(mc_context *context) {
         if (!is_dispatcher(*context)) {
             return MC_ERROR_WRONG_THREAD;
         }
-        if (!enter_dispatch(*context)) {
+        if (context->dispatching) {
             return MC_ERROR_BUSY;
         }
+        enter_dispatch(*context);
         auto* runtime = context->stopping ? nullptr : context->runtime.get();
         mc_result status = MC_OK;
         if (runtime) {
@@ -1199,11 +1175,13 @@ mc_result MC_CALL mc_context_shutdown(mc_context *context) {
         if (!is_dispatcher(*context)) {
             return MC_ERROR_WRONG_THREAD;
         }
-        if (!enter_dispatch(*context)) {
+        if (context->dispatching) {
             return MC_ERROR_BUSY;
         }
         std::vector<std::function<void()>> cancelHooks;
+        /* reserve before claiming dispatch so shutdown can retry if allocation fails. */
         cancelHooks.reserve(context->requests.size());
+        enter_dispatch(*context);
         context->stopping = true;
         for (const auto& weak : context->notifications) {
             if (const auto notification = weak.lock()) {

@@ -122,12 +122,15 @@ void TrackMetadataQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<TrackMetadataQuery> TrackMetadataQuery::DeserializeQuery(const std::string& data) {
-    const auto json = nlohmann::json::parse(data);
-    const auto& options = json.at("options");
+std::shared_ptr<TrackMetadataQuery> TrackMetadataQuery::DeserializeQuery(const nlohmann::json& request) {
+    const auto& options = request.at("options");
     const auto& track = options.at("track");
     auto query = std::make_shared<TrackMetadataQuery>(track.at("id").get<int64_t>());
     query->externalId = track.value(constants::Track::EXTERNAL_ID, "");
-    query->type = options.at("type").get<Type>();
+    const auto& type = options.at("type");
+    if (!type.is_number_integer() || (type != Type::Full && type != Type::IdsOnly)) {
+        throw std::invalid_argument("invalid track metadata type");
+    }
+    query->type = type.get<Type>();
     return query;
 }

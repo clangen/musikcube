@@ -33,14 +33,6 @@ namespace musik { namespace core { namespace library { namespace query {
         }
         return result;
     }
-    inline std::vector<CategorySelection> DecodeSelections(
-        const std::vector<std::pair<std::string, int64_t>>& selections) {
-        std::vector<CategorySelection> result;
-        for (const auto& selection : selections) {
-            result.push_back({ selection.first, selection.second });
-        }
-        return result;
-    }
 
     struct TrackSearchQuery {
         TrackSearchQuery(
@@ -70,6 +62,7 @@ namespace musik { namespace core { namespace library { namespace query {
             std::vector<std::vector<std::string>> fields;
             std::optional<mc_replay_gain_values> replayGain;
         };
+
         std::vector<std::string> names;
         std::vector<Row> rows;
         size_t total = 0;

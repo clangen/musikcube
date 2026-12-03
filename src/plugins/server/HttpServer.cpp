@@ -480,11 +480,11 @@ int HttpServer::HandleAudioTrackRequest(
     if (byExternalId) {
         std::string externalId = urlDecode(pathParts.at(2));
         const mc_string_view id { externalId.data(), externalId.size() };
-        library.tracks_by_external_ids(library.context, &id, 1, &rawTracks);
+        library.tracks_by_external_ids(library.context, nullptr, &id, 1, &rawTracks);
     }
     else if (pathParts.at(1) == fragment::id) {
         const int64_t id = std::stoll(urlDecode(pathParts.at(2)));
-        library.tracks_by_ids(library.context, &id, 1, &rawTracks);
+        library.tracks_by_ids(library.context, nullptr, &id, 1, &rawTracks);
     }
 
     musik::core::api::TrackList tracks(rawTracks);

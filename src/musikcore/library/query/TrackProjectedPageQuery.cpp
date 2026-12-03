@@ -139,14 +139,28 @@ void TrackProjectedPageQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 std::shared_ptr<TrackProjectedPageQuery> TrackProjectedPageQuery::DeserializeQuery(
-    const std::string& data)
+    const nlohmann::json& request)
 {
-    const auto options = nlohmann::json::parse(data).at("options");
+    const auto& options = request.at("options");
     const auto filter = options.at("filter").get<std::string>();
-    const auto fields = options.at("fields").get<std::vector<std::string>>();
-    TrackPageQuery page(filter, fields, options.at("offset").get<size_t>(), options.at("limit").get<size_t>());
+    const auto& names = options.at("fields");
+    const auto& offset = options.at("offset");
+    const auto& limit = options.at("limit");
+    if (!names.is_array() || names.empty() || names.size() > MC_TRACK_QUERY_MAX_FIELDS ||
+        !offset.is_number_unsigned() || offset.get<uint64_t>() > INT64_MAX ||
+        !limit.is_number_unsigned() || limit == 0 || limit.get<uint64_t>() > MC_TRACK_QUERY_MAX_LIMIT)
+    {
+        throw std::invalid_argument("invalid track page");
+    }
+    const auto fields = names.get<std::vector<std::string>>();
+    for (const auto& field : fields) {
+        if (field.empty()) {
+            throw std::invalid_argument("empty track page field");
+        }
+    }
+    TrackPageQuery page(filter, fields, offset.get<size_t>(), limit.get<size_t>());
     page.matchMode = options.at("regex").get<bool>() ? TrackMatchMode::Regex : TrackMatchMode::Substring;
-    page.selections = DecodeSelections(options.at("selections").get<std::vector<std::pair<std::string, int64_t>>>());
+    page.selections = DecodeSelections(options.at("selections"));
     page.scope = DecodeScope(options);
     return std::make_shared<TrackProjectedPageQuery>(page);
 }

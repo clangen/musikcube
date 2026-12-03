@@ -12,7 +12,6 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/support/Common.h>
 #include <algorithm>
-#include <cmath>
 #include <deque>
 #include <mutex>
 #include <stdexcept>
@@ -120,16 +119,9 @@ namespace musik { namespace core { namespace plugin {
                     "playback remote callbacks could not be detached");
             }
             if (this->instance && this->started) {
-                try {
-                    const auto status = this->factory.Invoke([&](const auto& api) {
-                        api.instance_api->request_stop(this->instance);
-                        return MC_OK;
-                    });
-                    musik::contract::Assert(status == MC_OK, "playback remote stop failed");
-                }
-                catch (...) {
-                    musik::contract::Assert(false, "playback remote stop threw");
-                }
+                this->factory.InvokeCallback("playback remote stop threw", [&](const auto& api) {
+                    api.instance_api->request_stop(this->instance);
+                });
             }
             if (this->registered) {
                 this->queue.Unregister(this);
@@ -138,40 +130,20 @@ namespace musik { namespace core { namespace plugin {
         }
 
         void CancelPending() noexcept {
-            bool hasCommands;
-            {
-                std::lock_guard lock(this->commandMutex);
-                hasCommands = !this->commands.empty();
+            std::unique_lock lock(this->commandMutex);
+            if (this->commands.empty()) {
+                return;
             }
-            if (hasCommands) {
-                try {
-                    const auto status = this->factory.Invoke([&](const auto&) {
-                        /* a worker may be waiting for a queued command. */
-                        while (true) {
-                            Command command {};
-                            {
-                                std::lock_guard lock(this->commandMutex);
-                                if (this->commands.empty()) {
-                                    break;
-                                }
-                                command = this->commands.front();
-                                this->commands.pop_front();
-                            }
-                            if (command.access) {
-                                command.access(command.userData, MC_ERROR_CANCELLED, nullptr);
-                            }
-                            else {
-                                command.completion(command.userData, MC_ERROR_CANCELLED);
-                            }
-                        }
-                        return MC_OK;
-                    });
-                    musik::contract::Assert(status == MC_OK, "playback remote command cancellation failed");
+            std::deque<Command> pending;
+            pending.swap(this->commands);
+            lock.unlock();
+
+            /* a worker may be waiting for its accepted command before it can stop. */
+            this->factory.InvokeCallback("playback remote command cancellation threw", [&](const auto&) {
+                for (const auto& command : pending) {
+                    command.Complete(MC_ERROR_CANCELLED, nullptr);
                 }
-                catch (...) {
-                    musik::contract::Assert(false, "playback remote command cancellation threw");
-                }
-            }
+            });
         }
 
         void Stop() noexcept {
@@ -199,6 +171,15 @@ namespace musik { namespace core { namespace plugin {
 
     private:
         struct Command {
+            void Complete(mc_result status, mc_playback* playback) const {
+                if (this->access) {
+                    this->access(this->userData, status, playback);
+                }
+                else {
+                    this->completion(this->userData, status);
+                }
+            }
+
             mc_playback_command command;
             double value;
             mc_playback_remote_completion_fn completion;
@@ -226,25 +207,16 @@ namespace musik { namespace core { namespace plugin {
             if (trackStatus != MC_OK && trackStatus != MC_ERROR_NOT_FOUND) {
                 return trackStatus;
             }
-            try {
-                self.factory.Invoke([&](const auto&) {
-                    read(userData, &snapshot, track.Get());
-                    return MC_OK;
-                });
-            }
-            catch (...) {
-                musik::contract::Assert(false, "playback remote state callback threw");
-            }
+            self.factory.InvokeCallback("playback remote state callback threw", [&](const auto&) {
+                read(userData, &snapshot, track.Get());
+            });
             return MC_OK;
         }
 
         static mc_result MC_CALL ControlAsync(void* context, mc_playback_command command, double value,
             mc_playback_remote_completion_fn completion, void* userData)
         {
-            if (!context || !completion || command < MC_PLAYBACK_TOGGLE_PAUSE || command > MC_PLAYBACK_RESUME ||
-                ((command == MC_PLAYBACK_SET_POSITION || command == MC_PLAYBACK_SET_VOLUME) &&
-                    (!std::isfinite(value) || value < 0 || (command == MC_PLAYBACK_SET_VOLUME && value > 1))))
-            {
+            if (!context || !completion || mc_playback::ValidateCommand(command, value) != MC_OK) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             return ffi::exception_barrier(nullptr, [&]() -> mc_result {
@@ -335,20 +307,9 @@ namespace musik { namespace core { namespace plugin {
             else {
                 result = mc_playback_control(this->playback, command.command, command.value);
             }
-            try {
-                this->factory.Invoke([&](const auto&) {
-                    if (command.access) {
-                        command.access(command.userData, result, handle);
-                    }
-                    else {
-                        command.completion(command.userData, result);
-                    }
-                    return MC_OK;
-                });
-            }
-            catch (...) {
-                musik::contract::Assert(false, "playback remote command completion threw");
-            }
+            this->factory.InvokeCallback("playback remote command completion threw", [&](const auto&) {
+                command.Complete(result, handle);
+            });
         }
 
         static void MC_CALL Changed(void* context, mc_playback_event change) {
@@ -366,28 +327,16 @@ namespace musik { namespace core { namespace plugin {
                     event.track = track.Get();
                 }
             }
-            try {
-                self.factory.Invoke([&](const auto& api) {
-                    api.instance_api->changed(self.instance, &event);
-                    return MC_OK;
-                });
-            }
-            catch (...) {
-                musik::contract::Assert(false, "playback remote notification threw");
-            }
+            self.factory.InvokeCallback("playback remote notification threw", [&](const auto& api) {
+                api.instance_api->changed(self.instance, &event);
+            });
         }
 
         static void MC_CALL QueueChanged(void* context) {
             auto& self = *static_cast<Remote*>(context);
-            try {
-                self.factory.Invoke([&](const auto& api) {
-                    api.instance_api->queue_changed(self.instance);
-                    return MC_OK;
-                });
-            }
-            catch (...) {
-                musik::contract::Assert(false, "playback remote queue notification threw");
-            }
+            self.factory.InvokeCallback("playback remote queue notification threw", [&](const auto& api) {
+                api.instance_api->queue_changed(self.instance);
+            });
         }
 
         ffi::PluginRegistry::Factory<mc_playback_remote_factory> factory;

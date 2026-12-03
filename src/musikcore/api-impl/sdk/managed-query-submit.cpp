@@ -20,14 +20,14 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             command->SetScope(*snapshot);
         }
         const auto scopedRequest = scope ? ScopedLibraryRequest::Create(scope, snapshot) : nullptr;
-        auto deliver = [scope, snapshot, scopedRequest, complete = std::move(complete)](mc_result status, void* data) {
-            complete(scope && !scope->AdmitCompletion(snapshot) ? MC_ERROR_CANCELLED : status, data);
+        auto deliver = [scopedRequest, complete = std::move(complete)](mc_result status, void* data) {
+            complete(scopedRequest ? scopedRequest->CompletionStatus(status) : status, data);
         };
         if (view.Kind() == musik::core::LibraryService::Type::Local) {
             const auto status = submit_request(
                 context,
                 [=]() -> mc_result {
-                    if (scope && !scope->IsCurrent(snapshot)) {
+                    if (scopedRequest && !scopedRequest->IsCurrent()) {
                         return MC_ERROR_CANCELLED;
                     }
                     if (!backend->EnqueueAndWait(command, kWaitIndefinite) ||

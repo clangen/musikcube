@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_PLUGIN_OUTPUT_HPP
 #define MUSIKCORE_PLUGIN_OUTPUT_HPP
 
-#include <musikcore/plugin.h>
+#include <musikcore/plugin/registration.hpp>
 #include <musikcore/plugin/output.h>
 
 #include <type_traits>
@@ -41,11 +41,7 @@ namespace musik { namespace core { namespace plugin {
                     Flush };
                 static constexpr mc_output_factory factory { sizeof(mc_output_factory), nullptr, &methods, VisitDevices,
                     ReadDefaultDevice, Create };
-                mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-                capability.id = { MC_PLUGIN_CAPABILITY_OUTPUT, sizeof(MC_PLUGIN_CAPABILITY_OUTPUT) - 1 };
-                capability.api = &factory;
-                capability.api_size = sizeof(factory);
-                return host.register_plugin_capability(host.host_context, &capability);
+                return RegisterOutput(host, factory);
             }
 
         private:

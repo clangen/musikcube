@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <musikcore/db/Connection.h>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/query/util/CategoryQueryUtil.h>
@@ -80,7 +81,7 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<CategoryTrackListQuery> DeserializeQuery(
-                const std::string& data);
+                const nlohmann::json& request);
 
         protected:
             /* QueryBase */

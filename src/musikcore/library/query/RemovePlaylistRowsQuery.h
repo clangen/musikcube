@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/LibraryService.h>
 #include <musikcore/library.h>
@@ -53,7 +54,7 @@ namespace musik { namespace core { namespace library { namespace query {
         std::string SerializeResult() override;
         void DeserializeResult(const std::string& data) override;
         static std::shared_ptr<RemovePlaylistRowsQuery> DeserializeQuery(
-            LibraryService::Shared library, const std::string& data);
+            LibraryService::Shared library, const nlohmann::json& request);
 
     protected:
         bool OnRun(db::Connection& database) override;

@@ -226,15 +226,14 @@ void CategoryTrackListQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<CategoryTrackListQuery> CategoryTrackListQuery::DeserializeQuery(
-    const std::string& data)
+    const nlohmann::json& request)
 {
-    nlohmann::json options = nlohmann::json::parse(data)["options"];
+    const auto& options = request.at("options");
     auto result = std::make_shared<CategoryTrackListQuery>(
-        options["filter"].get<std::string>(),
-        options["sortType"].get<TrackSortType>());
+        options.at("filter").get<std::string>(),
+        DecodeTrackSort(options.at("sortType")));
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);
-    PredicateListFromJson(options["regularPredicateList"], result->regular);
-    PredicateListFromJson(options["extendedPredicateList"], result->extended);
+    DecodePredicates(options, result->regular, result->extended);
     result->ScanPredicateListsForQueryType();
     result->SetScope(DecodeScope(options));
     return result;

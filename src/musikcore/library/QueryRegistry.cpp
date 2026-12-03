@@ -35,6 +35,7 @@
 #include "pch.hpp"
 
 #include "QueryRegistry.h"
+#include <nlohmann/json.hpp>
 #include <musikcore/library/query/TrackProjectedPageQuery.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/SourceListQuery.h>
@@ -62,63 +63,65 @@ using namespace musik::core::library::query;
 
 namespace musik { namespace core { namespace library { namespace QueryRegistry {
     std::shared_ptr<ISerializableQuery> CreateLocalQueryFor(
-        const std::string& name, const std::string& data, LibraryService::Shared library) {
+        const std::string& data, LibraryService::Shared library) {
+        const auto parsed = nlohmann::json::parse(data);
+        const auto& name = parsed.at("name").get_ref<const std::string&>();
         if (name == SourceListQuery::kQueryName) {
-            return SourceListQuery::DeserializeQuery(data, library);
+            return SourceListQuery::DeserializeQuery(parsed, library);
         }
         if (name == AlbumListQuery::kQueryName) {
-            return AlbumListQuery::DeserializeQuery(data);
+            return AlbumListQuery::DeserializeQuery(parsed);
         }
         if (name == AllCategoriesQuery::kQueryName) {
-            return AllCategoriesQuery::DeserializeQuery(data);
+            return AllCategoriesQuery::DeserializeQuery(parsed);
         }
         if (name == AppendPlaylistQuery::kQueryName) {
-            return AppendPlaylistQuery::DeserializeQuery(library, data);
+            return AppendPlaylistQuery::DeserializeQuery(library, parsed);
         }
         if (name == GetPlaylistQuery::kQueryName) {
-            return GetPlaylistQuery::DeserializeQuery(data);
+            return GetPlaylistQuery::DeserializeQuery(parsed);
         }
         if (name == CategoryListQuery::kQueryName || name == CategoryListQuery::kCategoryPageQueryName) {
-            return CategoryListQuery::DeserializeQuery(data);
+            return CategoryListQuery::DeserializeQuery(parsed);
         }
         if (name == CategoryTrackListQuery::kQueryName) {
-            return CategoryTrackListQuery::DeserializeQuery(data);
+            return CategoryTrackListQuery::DeserializeQuery(parsed);
         }
         if (name == DeletePlaylistQuery::kQueryName) {
-            return DeletePlaylistQuery::DeserializeQuery(library, data);
+            return DeletePlaylistQuery::DeserializeQuery(library, parsed);
         }
         if (name == DirectoryTrackListQuery::kQueryName) {
-            return DirectoryTrackListQuery::DeserializeQuery(data);
+            return DirectoryTrackListQuery::DeserializeQuery(parsed);
         }
         if (name == LyricsQuery::kQueryName) {
-            return LyricsQuery::DeserializeQuery(data);
+            return LyricsQuery::DeserializeQuery(parsed);
         }
         if (name == MarkTrackPlayedQuery::kQueryName) {
-            return MarkTrackPlayedQuery::DeserializeQuery(data);
+            return MarkTrackPlayedQuery::DeserializeQuery(parsed);
         }
         if (name == SavePlaylistQuery::kQueryName) {
-            return SavePlaylistQuery::DeserializeQuery(library, data);
+            return SavePlaylistQuery::DeserializeQuery(library, parsed);
         }
         if (name == SearchTrackListQuery::kQueryName) {
-            return SearchTrackListQuery::DeserializeQuery(data);
+            return SearchTrackListQuery::DeserializeQuery(parsed);
         }
         if (name == MovePlaylistRowsQuery::kQueryName) {
-            return MovePlaylistRowsQuery::DeserializeQuery(library, data);
+            return MovePlaylistRowsQuery::DeserializeQuery(library, parsed);
         }
         if (name == RemovePlaylistRowsQuery::kQueryName) {
-            return RemovePlaylistRowsQuery::DeserializeQuery(library, data);
+            return RemovePlaylistRowsQuery::DeserializeQuery(library, parsed);
         }
         if (name == SetTrackRatingQuery::kQueryName) {
-            return SetTrackRatingQuery::DeserializeQuery(data);
+            return SetTrackRatingQuery::DeserializeQuery(parsed);
         }
         if (name == TrackProjectedPageQuery::kQueryName) {
-            return TrackProjectedPageQuery::DeserializeQuery(data);
+            return TrackProjectedPageQuery::DeserializeQuery(parsed);
         }
         if (name == TrackMetadataBatchQuery::kQueryName) {
-            return TrackMetadataBatchQuery::DeserializeQuery(data);
+            return TrackMetadataBatchQuery::DeserializeQuery(parsed);
         }
         if (name == TrackMetadataQuery::kQueryName) {
-            return TrackMetadataQuery::DeserializeQuery(data);
+            return TrackMetadataQuery::DeserializeQuery(parsed);
         }
         return std::shared_ptr<ISerializableQuery>();
     }

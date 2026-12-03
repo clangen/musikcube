@@ -98,7 +98,7 @@ bool AllCategoriesQuery::OnRun(Connection& db) {
 std::string AllCategoriesQuery::SerializeQuery() {
     nlohmann::json output = {
         { "name", kQueryName },
-        { "options", nlohmann::json() }
+        { "options", nlohmann::json::object() }
     };
     return output.dump();
 }
@@ -118,6 +118,11 @@ void AllCategoriesQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<AllCategoriesQuery> AllCategoriesQuery::DeserializeQuery(const std::string& data) {
+std::shared_ptr<AllCategoriesQuery> AllCategoriesQuery::DeserializeQuery(const nlohmann::json& request) {
+    const auto& options = request.at("options");
+    /* older peers serialize an empty request as null. */
+    if (!options.is_object() && !options.is_null()) {
+        throw std::invalid_argument("invalid category field options");
+    }
     return std::make_shared<AllCategoriesQuery>();
 }

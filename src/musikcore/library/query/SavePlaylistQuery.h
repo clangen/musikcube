@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <musikcore/library.h>
 
@@ -97,7 +98,7 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string SerializeResult() override;
             void DeserializeResult(const std::string& data) override;
             static std::shared_ptr<SavePlaylistQuery> DeserializeQuery(
-                musik::core::LibraryService::Shared library, const std::string& data);
+                musik::core::LibraryService::Shared library, const nlohmann::json& request);
 
         protected:
             /* QueryBase */

@@ -492,6 +492,7 @@ namespace {
                     }
                 };
                 unsigned opened = 0, scopeEvents = 0;
+                size_t peerTrackCount = 0;
                 bool reconnecting = false;
                 websocketpp::connection_hdl scopedConnection, observer;
                 bool observerReady = false;
@@ -821,6 +822,16 @@ namespace {
                         }
                         else if (id == "peer-tracks") {
                             if (response.at("options").at("data").empty()) {
+                                finish(false);
+                                return;
+                            }
+                            peerTrackCount = response.at("options").at("data").size();
+                            send(connection, "query_tracks", "peer-count",
+                                { { "count_only", true }, { "limit", 0 }, { "offset", 1 } });
+                        }
+                        else if (id == "peer-count") {
+                            const auto& options = response.at("options");
+                            if (options.at("count") != peerTrackCount || options.at("data") != json::array()) {
                                 finish(false);
                                 return;
                             }

@@ -104,7 +104,7 @@ int main() {
     require(std::any_of(rows.begin(), rows.end(), [](const auto& row) {
         return row.id == 7 && row.label == "Source 7";
     }), "discover unavailable sources from catalog references");
-    auto remote = query::SourceListQuery::DeserializeQuery(sources.SerializeQuery());
+    auto remote = query::SourceListQuery::DeserializeQuery(nlohmann::json::parse(sources.SerializeQuery()));
     remote->DeserializeResult(sources.SerializeResult());
     require(remote->GetResult().size() == rows.size(), "source wire round trip");
     musik::core::library::LocalLibraryService::CreateDatabase(database);

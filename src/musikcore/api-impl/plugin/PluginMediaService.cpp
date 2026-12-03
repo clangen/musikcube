@@ -79,11 +79,14 @@ namespace musik { namespace core { namespace plugin {
         publishing the first address to a factory. */
         this->providers.reserve(plugins.size());
         for (const auto& plugin : plugins) {
+            if (!plugin.enabled) {
+                continue;
+            }
             auto streams = registry.Find<mc_stream_factory>(plugin.id);
             auto decoders = registry.Find<mc_decoder_factory>(plugin.id);
             auto encoders = registry.Find<mc_encoder_factory>(plugin.id);
             auto dsp = registry.Find<mc_dsp_factory>(plugin.id);
-            if (!plugin.enabled || (!streams && !decoders && !encoders && !dsp)) {
+            if (!streams && !decoders && !encoders && !dsp) {
                 continue;
             }
             auto& provider = this->providers.emplace_back();

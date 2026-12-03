@@ -118,3 +118,16 @@ add_test(NAME musikcore.integration.api.library_scope COMMAND musikcore_library_
 set_tests_properties(musikcore.integration.api.library_scope PROPERTIES LABELS "integration;musikcore;library;contract" TIMEOUT 15)
 
 add_dependencies(musikcube_integration_tests musikcore_abi0_c_test musikcore_abi_dispatch_test musikcore_abi_query_test)
+
+add_executable(musikcore_list_completion_test
+  unit/musikcore/api-impl/sdk/list-completion.cpp support/fail-new.cpp)
+target_include_directories(musikcore_list_completion_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+if(MSVC)
+  # Fault the result copy, skipping the debug iterator proxy allocated by the empty vector.
+  target_compile_definitions(musikcore_list_completion_test PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+endif()
+set_target_properties(musikcore_list_completion_test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+  RUNTIME_OUTPUT_DIRECTORY "${MUSIKCORE_ABI0_OUTPUT_DIR}")
+add_dependencies(musikcube_unit_tests musikcore_list_completion_test)
+add_test(NAME musikcore.unit.list_completion COMMAND musikcore_list_completion_test)
+set_tests_properties(musikcore.unit.list_completion PROPERTIES LABELS "unit;musikcore;abi;contract")

@@ -89,7 +89,7 @@ void MarkTrackPlayedQuery::DeserializeResult(const std::string& data) {
         ? IQuery::Finished : IQuery::Failed);
 }
 
-std::shared_ptr<MarkTrackPlayedQuery> MarkTrackPlayedQuery::DeserializeQuery(const std::string& data) {
-    auto options = nlohmann::json::parse(data)["options"];
-    return std::make_shared<MarkTrackPlayedQuery>(options["trackId"].get<int64_t>());
+std::shared_ptr<MarkTrackPlayedQuery> MarkTrackPlayedQuery::DeserializeQuery(const nlohmann::json& request) {
+    const auto& options = request.at("options");
+    return std::make_shared<MarkTrackPlayedQuery>(options.at("trackId").get<int64_t>());
 }

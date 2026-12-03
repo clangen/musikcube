@@ -1,6 +1,6 @@
 #pragma once
 
-#include <musikcore/plugin.h>
+#include <musikcore/plugin/registration.hpp>
 #include <musikcore/plugin/decoder.h>
 
 #include <atomic>
@@ -148,11 +148,7 @@ namespace musik { namespace core { namespace plugin {
                 });
             },
         };
-        mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-        capability.id = { MC_PLUGIN_CAPABILITY_DECODER, sizeof(MC_PLUGIN_CAPABILITY_DECODER) - 1 };
-        capability.api = &factory;
-        capability.api_size = sizeof(factory);
-        return host.register_plugin_capability(host.host_context, &capability);
+        return RegisterDecoder(host, factory);
     }
 
 } } }

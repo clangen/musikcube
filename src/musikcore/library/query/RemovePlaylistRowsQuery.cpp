@@ -149,8 +149,8 @@ void RemovePlaylistRowsQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<RemovePlaylistRowsQuery> RemovePlaylistRowsQuery::DeserializeQuery(
-    LibraryService::Shared library, const std::string& data) {
-    auto options = nlohmann::json::parse(data).at("options");
+    LibraryService::Shared library, const nlohmann::json& request) {
+    const auto& options = request.at("options");
     return std::make_shared<RemovePlaylistRowsQuery>(
         std::move(library), options.at("playlistId").get<int64_t>(), options.at("rows").get<std::vector<size_t>>());
 }

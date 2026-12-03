@@ -47,9 +47,39 @@ namespace musik { namespace core { namespace library { namespace query {
             return result;
         }
 
-        void PredicateListFromJson(const nlohmann::json& input, category::PredicateList& output) {
-            for (auto& it : input) {
-                output.push_back({ it[0], it[1] });
+        void DecodePredicates(const nlohmann::json& options, category::PredicateList& regular,
+            category::PredicateList& extended)
+        {
+            size_t categorySelectionCount = 0;
+            std::set<std::string> categoryFields;
+            for (const char* listName : { "regularPredicateList", "extendedPredicateList" }) {
+                const auto list = options.find(listName);
+                if (list == options.end() || list->is_null()) {
+                    continue;
+                }
+                if (!list->is_array() || list->size() > MC_LIBRARY_FILTER_MAX_SELECTIONS - categorySelectionCount) {
+                    throw std::invalid_argument("invalid category predicates");
+                }
+                categorySelectionCount += list->size();
+                const bool isRegular = std::string_view(listName) == "regularPredicateList";
+                auto& output = isRegular ? regular : extended;
+                for (const auto& predicate : *list) {
+                    if (!predicate.is_array() || predicate.size() != 2 || !predicate[0].is_string() ||
+                        !predicate[1].is_number_integer() || predicate[1].get<int64_t>() < 0) {
+                        throw std::invalid_argument("invalid category predicates");
+                    }
+                    const auto& field = predicate[0].get_ref<const std::string&>();
+                    if (field.empty() || field.find('\0') != std::string::npos ||
+                        (isRegular &&
+                            !category::PREDICATE_TO_COLUMN_MAP.contains(field))) {
+                        throw std::invalid_argument("invalid category predicates");
+                    }
+                    categoryFields.insert(field);
+                    if (categoryFields.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
+                        throw std::invalid_argument("invalid category predicates");
+                    }
+                    output.emplace_back(field, predicate[1].get<int64_t>());
+                }
             }
         }
 

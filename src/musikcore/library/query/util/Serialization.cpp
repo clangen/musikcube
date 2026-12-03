@@ -35,6 +35,8 @@
 #include "pch.hpp"
 #include "Serialization.h"
 #include <musikcore/api-impl/sdk/track-page.h>
+#include <set>
+#include <string_view>
 #include "ReplayGain.h"
 #include "TrackQueryFragments.h"
 
@@ -44,6 +46,39 @@ using namespace musik::core::library::query;
 namespace musik { namespace core { namespace library { namespace query {
 
     namespace serialization {
+        TrackSortType DecodeTrackSort(const nlohmann::json& value) {
+            if (!value.is_number_integer() || value < 0 || value > static_cast<int>(TrackSortType::Duration) ||
+                !kTrackListSortOrderBy.contains(value.get<TrackSortType>()))
+            {
+                throw std::invalid_argument("invalid track sort order");
+            }
+            return value.get<TrackSortType>();
+        }
+
+        std::vector<CategorySelection> DecodeSelections(const nlohmann::json& selections) {
+            if (!selections.is_array() || selections.size() > MC_LIBRARY_FILTER_MAX_SELECTIONS) {
+                throw std::invalid_argument("invalid category selections");
+            }
+            std::vector<CategorySelection> result;
+            std::set<std::string_view> fields;
+            for (const auto& entry : selections) {
+                if (!entry.is_array() || entry.size() != 2 || !entry[0].is_string() ||
+                    !entry[1].is_number_integer() || entry[1].get<int64_t>() < 0)
+                {
+                    throw std::invalid_argument("invalid category selection");
+                }
+                const auto& field = entry[0].get_ref<const std::string&>();
+                fields.insert(field);
+                if (field.empty() || fields.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
+                    throw std::invalid_argument("invalid category selection field");
+                }
+                result.push_back({
+                    .field = field,
+                    .key = entry[1].get<int64_t>(),
+                });
+            }
+            return result;
+        }
 
         nlohmann::json MetadataMapsToJson(const std::vector<AlbumRecord>& input) {
             nlohmann::json result;

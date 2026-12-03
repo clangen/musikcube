@@ -1,7 +1,7 @@
 #pragma once
 
 #include <musikcore/plugin/media.h>
-#include <musikcore/plugin.h>
+#include <musikcore/plugin/registration.hpp>
 
 #include <charconv>
 #include <mutex>
@@ -110,11 +110,7 @@ namespace musik { namespace core { namespace plugin {
                     return *instance ? MC_OK : MC_ERROR_INTERNAL;
                 },
             };
-            mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-            capability.id = { MC_PLUGIN_CAPABILITY_STREAM, sizeof(MC_PLUGIN_CAPABILITY_STREAM) - 1 };
-            capability.api = &factory;
-            capability.api_size = sizeof(factory);
-            return host.register_plugin_capability(host.host_context, &capability);
+            return RegisterStream(host, factory);
         }
 
     private:

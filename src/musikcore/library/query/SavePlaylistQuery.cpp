@@ -465,9 +465,9 @@ void SavePlaylistQuery::DeserializeResult(const std::string& data) {
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::DeserializeQuery(
-    musik::core::LibraryService::Shared library, const std::string& data)
+    musik::core::LibraryService::Shared library, const nlohmann::json& request)
 {
-    auto options = nlohmann::json::parse(data)["options"];
+    const auto& options = request.at("options");
     auto output = std::shared_ptr<SavePlaylistQuery>(new SavePlaylistQuery(library));
     const auto& operation = options.at("op");
     if (!operation.is_number_integer() || operation < static_cast<int>(Operation::Create) ||
@@ -476,20 +476,20 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::DeserializeQuery(
         throw std::invalid_argument("invalid playlist operation");
     }
     output->op = operation.get<Operation>();
-    if (options.contains("owner_source") && !options["owner_source"].is_null()) {
-        if (!options["owner_source"].is_number_integer()) {
+    if (options.contains("owner_source") && !options.at("owner_source").is_null()) {
+        if (!options.at("owner_source").is_number_integer()) {
             throw std::invalid_argument("playlist source ID must be an integer");
         }
-        const auto id = options["owner_source"].get<int64_t>();
+        const auto id = options.at("owner_source").get<int64_t>();
         if (output->op != Operation::Create || id < 0 || id > INT32_MAX) {
             throw std::invalid_argument("invalid playlist owner");
         }
         output->ownerSource = static_cast<int32_t>(id);
     }
-    output->playlistName = options["playlistName"].get<std::string>();
-    output->categoryType = options["categoryType"].get<std::string>();
-    output->playlistId = options["playlistId"].get<int64_t>();
-    output->categoryId = options["categoryId"].get<int64_t>();
+    output->playlistName = options.at("playlistName").get<std::string>();
+    output->categoryType = options.at("categoryType").get<std::string>();
+    output->playlistId = options.at("playlistId").get<int64_t>();
+    output->categoryId = options.at("categoryId").get<int64_t>();
     const auto& tracks = options.at("tracks");
     if (!tracks.is_null()) {
         output->tracks = tracks.get<std::vector<int64_t>>();

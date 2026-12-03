@@ -153,12 +153,12 @@ void DirectoryTrackListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<DirectoryTrackListQuery> DirectoryTrackListQuery::DeserializeQuery(const std::string& data)
+std::shared_ptr<DirectoryTrackListQuery> DirectoryTrackListQuery::DeserializeQuery(const nlohmann::json& request)
 {
-    auto options = nlohmann::json::parse(data)["options"];
+    const auto& options = request.at("options");
     auto result = std::make_shared<DirectoryTrackListQuery>(
-        options["directory"].get<std::string>(),
-        options["filter"].get<std::string>());
+        options.at("directory").get<std::string>(),
+        options.at("filter").get<std::string>());
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);
     result->SetScope(DecodeScope(options));
     return result;

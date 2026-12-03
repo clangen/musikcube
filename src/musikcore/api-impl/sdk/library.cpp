@@ -807,31 +807,13 @@ mc_result MC_CALL mc_library_list_sources_async(mc_context* context, const mc_li
 
 mc_result MC_CALL mc_library_set_scope(mc_library* library, const mc_library_scope* scope) {
     return exception_barrier(nullptr, [&]() -> mc_result {
-        if (!library || !scope || scope->struct_size < sizeof(scope->struct_size)) {
+        if (!library || !scope) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (scope->struct_size > sizeof(*scope)) {
-            return MC_ERROR_UNSUPPORTED;
-        }
         query::LibraryQueryScope value;
-        const auto* filter = read_option(scope, &mc_library_scope::sources, offsetof(mc_library_scope, sources));
-        if (filter) {
-            if (filter->struct_size < sizeof(*filter) || filter->count > MC_LIBRARY_SCOPE_MAX_SOURCES ||
-                (filter->count && !filter->ids))
-            {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            if (filter->struct_size > sizeof(*filter)) {
-                return MC_ERROR_UNSUPPORTED;
-            }
-            std::vector<int32_t> ids;
-            for (size_t i = 0; i < filter->count; ++i) {
-                if (filter->ids[i] < 0) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-                ids.push_back(filter->ids[i]);
-            }
-            value = query::LibraryQueryScope::ForSources(std::move(ids));
+        const auto status = copyLibraryScope(scope, value);
+        if (status != MC_OK) {
+            return status;
         }
         const auto instance = library->instance;
         instance->GetScopeState()->Replace(std::move(value));

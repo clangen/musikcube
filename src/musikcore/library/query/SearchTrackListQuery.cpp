@@ -105,14 +105,15 @@ void SearchTrackListQuery::DeserializeResult(const std::string& data) {
     this->SetStatus(IQuery::Finished);
 }
 
-std::shared_ptr<SearchTrackListQuery> SearchTrackListQuery::DeserializeQuery(const std::string& data) {
-    auto options = nlohmann::json::parse(data)["options"];
+std::shared_ptr<SearchTrackListQuery> SearchTrackListQuery::DeserializeQuery(const nlohmann::json& request) {
+    const auto& options = request.at("options");
     auto result = std::make_shared<SearchTrackListQuery>(
         options.value("matchType", MatchType::Substring),
-        options["filter"].get<std::string>(),
-        options["sortType"].get<TrackSortType>());
-    result->SetSelections(
-        DecodeSelections(options.value("selections", std::vector<std::pair<std::string, int64_t>> {})));
+        options.at("filter").get<std::string>(),
+        DecodeTrackSort(options.at("sortType")));
+    if (options.contains("selections")) {
+        result->SetSelections(DecodeSelections(options.at("selections")));
+    }
     result->ExtractLimitAndOffsetFromDeserializedQuery(options);
     result->SetScope(DecodeScope(options));
     return result;
