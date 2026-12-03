@@ -14,8 +14,6 @@
     <string name="button_close">close</string>
     <string name="button_yes">yes</string>
     <string name="button_del">delete</string>
-    <string name="button_save_as">save as</string>
-    <string name="button_load">load</string>
     <string name="button_rename">rename</string>
     <string name="button_revert">revert</string>
     <string name="status_connecting">connecting</string>

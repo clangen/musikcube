@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
 import android.view.KeyEvent
+import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
         fun nowPlayingIntent(context: Context): Intent =
             Intent(context, MainActivity::class.java)
                 .setAction(ACTION_OPEN)
-                .setData(android.net.Uri.parse(Destination.Queue.uri))
+                .setData(Destination.Queue.uri.toUri())
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }

@@ -1,5 +1,9 @@
 package io.casey.musikcube.remote.ui.playback
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,7 +24,8 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun ArtworkLayout(
-    artworkModifier: Modifier,
+    onArtworkClick: () -> Unit,
+    artworkLabel: String,
     artwork: @Composable (Dp) -> Unit,
     header: @Composable () -> Unit,
     caption: @Composable () -> Unit,
@@ -28,7 +33,9 @@ internal fun ArtworkLayout(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
         val cover: @Composable (Modifier) -> Unit = { modifier ->
-            Column(modifier.then(artworkModifier).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            Column(modifier.clickable(role = Role.Button, onClick = onArtworkClick)
+                .semantics { contentDescription = artworkLabel }
+                .padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 header()
                 BoxWithConstraints(Modifier.weight(1f, fill = false)) {

@@ -23,6 +23,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +52,7 @@ current queue entry or plays the library if the queue is empty. */
 internal fun TransportButtons(service: IPlaybackService, snapshot: PlaybackSnapshot, compact: Boolean) {
     val active = snapshot.state != PlaybackState.Stopped
     val hasQueue = snapshot.queueCount > 0
-    val target = transportButtonModifier(compact).widthIn(min = 48.dp)
+    val target = Modifier.transportButtonSize(compact).widthIn(min = 48.dp)
     val padding = PaddingValues(horizontal = 20.dp)
     val colors = ButtonDefaults.textButtonColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -83,7 +84,7 @@ position locally and releasing the thumb sends the seek to the player. */
 @Composable
 internal fun TransportPosition(service: IPlaybackService, snapshot: PlaybackSnapshot) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var position by remember(snapshot) { mutableStateOf(snapshot.time) }
+    var position by remember(snapshot) { mutableDoubleStateOf(snapshot.time) }
     var seeking by remember(snapshot.track.externalId, snapshot.track.id) { mutableStateOf<Float?>(null) }
     LaunchedEffect(lifecycle, snapshot) {
         if (snapshot.state == PlaybackState.Playing) {
@@ -139,7 +140,7 @@ chips. tapping repeat cycles through off, list, and track. */
 internal fun TransportModes(service: IPlaybackService, snapshot: PlaybackSnapshot) {
     val available = service !is RemotePlaybackService || service.wss.supportsRemotePlayback
 
-    val target = transportButtonModifier()
+    val target = Modifier.transportButtonSize()
     val padding = PaddingValues(horizontal = 3.dp)
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
@@ -160,9 +161,9 @@ internal fun TransportModes(service: IPlaybackService, snapshot: PlaybackSnapsho
 
 /* give transport buttons and mode chips the same visible height as text scales. */
 @Composable
-private fun transportButtonModifier(compact: Boolean = false): Modifier {
+private fun Modifier.transportButtonSize(compact: Boolean = false): Modifier {
     val lineHeight = MaterialTheme.typography.labelLarge.lineHeight
     val height = with(LocalDensity.current) { maxOf(FilterChipDefaults.Height, lineHeight.toDp() + 8.dp) }
-    val target = if (compact) Modifier else Modifier.minimumInteractiveComponentSize()
+    val target = if (compact) this else minimumInteractiveComponentSize()
     return target.height(height)
 }

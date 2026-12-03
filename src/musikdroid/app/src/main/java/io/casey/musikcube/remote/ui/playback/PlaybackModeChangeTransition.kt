@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import io.casey.musikcube.remote.service.playback.PlaybackState
 import io.casey.musikcube.remote.ui.shared.Artwork
 import io.casey.musikcube.remote.ui.shared.rememberAlbumArtwork
@@ -29,8 +27,8 @@ private data class OutputCover(val remote: Boolean, val url: String?)
 internal fun PlaybackModeChangeTransition(remote: Boolean, snapshot: PlaybackSnapshot, side: Dp) {
     val cover = OutputCover(remote, if (snapshot.state != PlaybackState.Stopped) snapshot.artUrl(Size.Mega) else null)
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-    val window = LocalConfiguration.current
-    val pixels = with(LocalDensity.current) { minOf(window.screenWidthDp, window.screenHeightDp).dp.roundToPx().coerceAtLeast(1) }
+    val window = LocalWindowInfo.current.containerSize
+    val pixels = minOf(window.width, window.height).coerceAtLeast(1)
     AnimatedContent(
         targetState = cover,
         contentKey = { it.remote },
