@@ -670,6 +670,32 @@ namespace {
                                 finish(false);
                                 return;
                             }
+                            send(connection, "query_albums", "album-page", { { "limit", 1 }, { "offset", 0 } });
+                        }
+                        else if (id == "album-page") {
+                            const auto& page = response.at("options");
+                            if (page.at("category") != "album" || page.at("total") < 1 ||
+                                page.at("data").size() != 1 || page.at("offset") != 0 || page.at("limit") != 1)
+                            {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_albums", "past-last-album",
+                                { { "limit", 1 }, { "offset", page.at("total") } });
+                        }
+                        else if (id == "past-last-album") {
+                            const auto& page = response.at("options");
+                            if (page.at("data") != json::array() || page.at("total") != page.at("offset")) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_albums", "invalid-album-page", { { "limit", 1 } });
+                        }
+                        else if (id == "invalid-album-page") {
+                            if (response.at("options").value("success", true)) {
+                                finish(false);
+                                return;
+                            }
                             send(connection, "list_categories", "categories", json::object());
                         }
                         else if (id == "categories") {
