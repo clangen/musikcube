@@ -1,5 +1,9 @@
 set (DAEMON_SRCS
   ./main.cpp
+  ./daemon.cpp
+  ./lock.cpp
+  ./loop.cpp
+  ./ipc.cpp
 )
 
 set(musikcube_INSTALL_DIR ${HOMEBREW_PREFIX})

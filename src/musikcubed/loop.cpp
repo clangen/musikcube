@@ -1,0 +1,189 @@
+/* runs the SDK and signal callbacks on libev and handles incoming playback and status requests. */
+#include "loop.h"
+#include "ipc.h"
+#include "commands.h"
+
+#include <cmath>
+#include <csignal>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <unistd.h>
+#include <ev++.h>
+#include <musikcore/musikcore.hpp>
+
+namespace api = musik::core::api;
+
+static const char* indexerName(mc_indexer_state state) {
+    switch (state) {
+        case MC_INDEXER_IDLE:
+            return "idle";
+        case MC_INDEXER_INDEXING:
+            return "indexing";
+        case MC_INDEXER_STOPPING:
+            return "stopping";
+        case MC_INDEXER_STOPPED:
+            return "stopped";
+    }
+    return "unknown";
+}
+
+static const char* playbackName(mc_playback_state state) {
+    switch (state) {
+        case MC_PLAYBACK_STOPPED:
+            return "stopped";
+        case MC_PLAYBACK_PREPARED:
+            return "prepared";
+        case MC_PLAYBACK_PAUSED:
+            return "paused";
+        case MC_PLAYBACK_PLAYING:
+            return "playing";
+    }
+    return "unknown";
+}
+
+static std::string statusText(api::Context& context, const std::string& lockPath) {
+    std::ostringstream output;
+    output << "\n  musikcubed is running with pid " << getpid() << "\n\n  lockfile: " << lockPath << '\n';
+    auto playback = context.GetPlayback();
+    mc_indexer_state state {};
+    const auto result = mc_indexer_get_state(context.Get(), &state);
+    output << "  indexer: " << (result == MC_OK ? indexerName(state) : "unavailable") << '\n';
+    try {
+        const auto snapshot = playback.Snapshot();
+        output << "  playback: " << (snapshot ? playbackName(snapshot->state) : "unavailable") << '\n';
+        if (snapshot) {
+            output << "    volume: " << std::lround(snapshot->volume * 100) << "%"
+                   << (snapshot->muted ? " (muted)" : "") << '\n';
+        }
+        if (const auto track = playback.CurrentTrackMetadata()) {
+            output << "    current track:\n";
+            for (const auto& [label, value] :
+                { std::pair { "title", track->Title() }, { "artist", track->Artist() }, { "album", track->Album() } })
+            {
+                if (!value.empty()) {
+                    output << "      " << label << ": " << value << '\n';
+                }
+            }
+        }
+    }
+    catch (const api::Error& error) {
+        output << "  playback status error: " << error.what() << '\n';
+    }
+
+    return output.str();
+}
+
+class DaemonLoop {
+public:
+    explicit DaemonLoop(const std::string& lockPath)
+    : lockPath(lockPath) {
+        this->musikcoreWakeup.set<DaemonLoop, &DaemonLoop::Dispatch>(this);
+        this->interrupt.set<DaemonLoop, &DaemonLoop::Quit>(this);
+        this->terminate.set<DaemonLoop, &DaemonLoop::Quit>(this);
+        this->rescan.set<DaemonLoop, &DaemonLoop::Rescan>(this);
+        this->musikcoreWakeup.start();
+        this->interrupt.start(SIGINT);
+        this->terminate.start(SIGTERM);
+        this->rescan.start(SIGUSR1);
+    }
+
+    static void MC_CALL Wake(void* data) { static_cast<DaemonLoop*>(data)->musikcoreWakeup.send(); }
+
+    int Run(api::Context& context, const std::function<void()>& ready) {
+        this->context = &context;
+        ipc::Listener ipcRequests(this->loop, [this](std::string_view request) {
+            return this->HandleIpcCommand(request);
+        });
+        ready();
+        this->musikcoreWakeup.send();
+        this->loop.run();
+        this->context = nullptr;
+        return this->status == MC_OK ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+
+private:
+    void Dispatch(ev::async&, int) {
+        this->status = this->context->Dispatch();
+        if (this->status != MC_OK) {
+            this->loop.break_loop(ev::ALL);
+        }
+    }
+
+    void Quit(ev::sig&, int) { this->loop.break_loop(ev::ALL); }
+
+    void Rescan(ev::sig&, int) {
+        const auto status = api::Indexer(*this->context).Schedule(MC_INDEXER_SCAN_ALL);
+        if (status == MC_OK) {
+            api::WriteLog(MC_LOG_INFO, "daemon", "received SIGUSR1, rescanning the library");
+        }
+        else {
+            api::WriteLog(MC_LOG_ERROR, "daemon", "could not schedule a library rescan");
+        }
+    }
+
+    ipc::Reply HandleIpcCommand(std::string_view request) try {
+        if (request == command::Status) {
+            return {
+                .success = true,
+                .text = statusText(*this->context, this->lockPath),
+            };
+        }
+        const auto control = command::parsePlayback(request);
+        if (!control) {
+            return {
+                .success = false,
+                .text = "invalid playback command or argument\n",
+            };
+        }
+        const auto result = this->context->GetPlayback().Control(control->control, control->value);
+        if (result != MC_OK) {
+            return {
+                .success = false,
+                .text = std::string(api::Error(result).what()) + "\n",
+            };
+        }
+        return {
+            .success = true,
+            .text = {},
+        };
+    }
+
+    catch (const api::Error& error) {
+        return {
+            .success = false,
+            .text = std::string(error.what()) + "\n",
+        };
+    }
+
+    const std::string& lockPath;
+    ev::default_loop loop;
+    ev::async musikcoreWakeup { this->loop };
+    ev::sig interrupt { this->loop };
+    ev::sig terminate { this->loop };
+    ev::sig rescan { this->loop };
+    api::Context* context {};
+    mc_result status { MC_OK };
+};
+
+static void MC_CALL logToConsole(void*, mc_log_level, mc_string_view tag, mc_string_view text) {
+    std::cerr << api::AsStringView(tag) << ": " << api::AsStringView(text) << '\n';
+}
+
+int runDaemonLoop(const std::string& lockPath, bool foreground, const std::function<void()>& ready) {
+    DaemonLoop loop(lockPath);
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.flags = MC_CONTEXT_ENABLE_LOGGING | MC_CONTEXT_START_LOCAL;
+    options.wakeup = DaemonLoop::Wake;
+    options.wakeup_user_data = &loop;
+    options.log = foreground ? logToConsole : nullptr;
+    api::Context context(options);
+
+    const api::Settings prefs { MC_SETTINGS_APPLICATION };
+    if (prefs.GetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, true)) {
+        api::Indexer(context).Schedule(MC_INDEXER_SCAN_ALL);
+    }
+
+    const int result = loop.Run(context, ready);
+    return context.Close() == MC_OK ? result : EXIT_FAILURE;
+}
