@@ -445,17 +445,28 @@ void WebSocketServer::RespondWithQueryCategory(connection_hdl connection, json& 
     }
     const auto [regular, extended] = queryPredicates(predicates);
     const auto outputType = category == "playlists" ? 3 : (regularCategory(category) ? 1 : 2);
+    json queryOptions = {
+        { "trackField", category },
+        { "filter", options.value(wire::field::filter, "") },
+        { "matchType", 1 },
+        { "outputType", outputType },
+        { "regularPredicateList", regular },
+        { "extendedPredicateList", extended },
+        { "scope", options.value("scope", json { { "sources", nullptr } }) },
+    };
+    const bool paged = options.contains(wire::field::offset) || options.contains(wire::field::limit) ||
+        options.contains(wire::field::anchor_id);
+    if (paged) {
+        for (const auto field : { wire::field::offset, wire::field::limit }) {
+            if (options.contains(field)) {
+                queryOptions[field] = options.at(field);
+            }
+        }
+        queryOptions["anchorId"] = options.value(wire::field::anchor_id, json(-1));
+    }
     const auto output = this->RunLibraryQuery({
-        { "name", MC_LIBRARY_QUERY_CATEGORIES },
-        { "options", {
-            { "trackField", category },
-            { "filter", options.value(wire::field::filter, "") },
-            { "matchType", 1 },
-            { "outputType", outputType },
-            { "regularPredicateList", regular },
-            { "extendedPredicateList", extended },
-            { "scope", options.value("scope", json { { "sources", nullptr } }) },
-        } },
+        { "name", paged ? MC_LIBRARY_QUERY_CATEGORY_PAGE : MC_LIBRARY_QUERY_CATEGORIES },
+        { "options", std::move(queryOptions) },
     });
     if (!output) {
         this->RespondWithFailure(connection, request);
@@ -468,10 +479,17 @@ void WebSocketServer::RespondWithQueryCategory(connection_hdl connection, json& 
             { wire::field::value, row.at("value") },
         });
     }
-    this->RespondWithOptions(connection, request, {
+    json response = {
         { wire::field::category, category },
-        { wire::field::data, rows },
-    });
+        { wire::field::data, std::move(rows) },
+    };
+    if (paged) {
+        response[wire::field::offset] = options.at(wire::field::offset);
+        response[wire::field::limit] = options.at(wire::field::limit);
+        response[wire::field::total] = output->at("total");
+        response[wire::field::anchor_index] = output->at("anchorIndex");
+    }
+    this->RespondWithOptions(connection, request, response);
 }
 
 mc_track_list* WebSocketServer::ResolvePlaylistTracks(json& options) {

@@ -708,6 +708,50 @@ namespace {
                                 finish(false);
                                 return;
                             }
+                            send(connection, "query_category", "artist-page",
+                                { { "category", "artist" }, { "limit", 1 }, { "offset", 0 } });
+                        }
+                        else if (id == "artist-page") {
+                            const auto& page = response.at("options");
+                            if (page.at("total") < 1 || page.at("anchor_index") != -1 ||
+                                page.at("limit") != 1 || page.at("offset") != 0 || page.at("data").size() != 1)
+                            {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_category", "artist-anchor", {
+                                { "category", "artist" }, { "limit", 1 }, { "offset", page.at("total") },
+                                { "anchor_id", page.at("data").at(0).at("id") },
+                            });
+                        }
+                        else if (id == "artist-anchor") {
+                            const auto& page = response.at("options");
+                            if (page.at("data") != json::array() || page.at("offset") != page.at("total") ||
+                                page.at("anchor_index") != 0)
+                            {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_category", "playlist-page", {
+                                { "category", "playlists" }, { "offset", 0 }, { "limit", 1 }, { "anchor_id", playlistId },
+                            });
+                        }
+                        else if (id == "playlist-page") {
+                            const auto& page = response.at("options");
+                            if (page.at("category") != "playlists" || page.at("data").size() != 1 ||
+                                page.at("anchor_index") < 0 || page.at("anchor_index") >= page.at("total"))
+                            {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "query_category", "invalid-category-page",
+                                { { "category", "playlists" }, { "limit", 1 } });
+                        }
+                        else if (id == "invalid-category-page") {
+                            if (response.at("options").value("success", true)) {
+                                finish(false);
+                                return;
+                            }
                             send(connection, "set_library_scope", "empty-scope", { { "sources", json::array() } });
                         }
                         else if (id == "empty-scope") {
