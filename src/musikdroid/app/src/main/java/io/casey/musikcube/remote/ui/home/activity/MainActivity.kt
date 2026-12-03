@@ -1,12 +1,16 @@
 package io.casey.musikcube.remote.ui.home.activity
 
+import android.Manifest
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.core.net.toUri
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
@@ -17,16 +21,28 @@ import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import io.casey.musikcube.remote.ui.navigation.Destination
 import io.casey.musikcube.remote.ui.appshell.AppShell
+import io.casey.musikcube.remote.Application
 import kotlinx.coroutines.channels.Channel
 
 class MainActivity : ComponentActivity() {
     private val navigation = Channel<String>(Channel.UNLIMITED)
+
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            Application.appComponent.webSocketService().reconnect()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
         if (savedInstanceState == null) {
             receiveNavigation(intent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+            ) {
+                localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }
         }
         setContent {
             val dark = useDarkTheme()
