@@ -310,14 +310,20 @@ void WebSocketServer::RespondWithQueryAlbums(connection_hdl connection, json& re
         });
     }
     const auto [regular, extended] = queryPredicates(predicates);
+    json queryOptions = {
+        { "filter", options.value(wire::field::filter, "") },
+        { "regularPredicateList", regular },
+        { "extendedPredicateList", extended },
+        { "scope", options.value("scope", json { { "sources", nullptr } }) },
+    };
+    for (const auto field : { wire::field::offset, wire::field::limit }) {
+        if (options.contains(field)) {
+            queryOptions[field] = options.at(field);
+        }
+    }
     const auto output = this->RunLibraryQuery({
         { "name", MC_LIBRARY_QUERY_ALBUMS },
-        { "options", {
-            { "filter", options.value(wire::field::filter, "") },
-            { "regularPredicateList", regular },
-            { "extendedPredicateList", extended },
-            { "scope", options.value("scope", json { { "sources", nullptr } }) },
-        } },
+        { "options", std::move(queryOptions) },
     });
     if (!output) {
         this->RespondWithFailure(connection, request);
@@ -327,10 +333,16 @@ void WebSocketServer::RespondWithQueryAlbums(connection_hdl connection, json& re
     for (const auto& album : output->at("result")) {
         rows.push_back(albumToJson(album));
     }
-    this->RespondWithOptions(connection, request, {
+    json response = {
         { wire::field::category, wire::field::album },
-        { wire::field::data, rows },
-    });
+        { wire::field::data, std::move(rows) },
+    };
+    if (output->contains("total")) {
+        response[wire::field::total] = output->at("total");
+        response[wire::field::offset] = options.at(wire::field::offset);
+        response[wire::field::limit] = options.at(wire::field::limit);
+    }
+    this->RespondWithOptions(connection, request, response);
 }
 
 mc_track_list* WebSocketServer::QueryTracksByCategory(json& request, int& limit, int& offset) {
