@@ -106,8 +106,8 @@ mc_output_select_driver
 mc_output_set_transport
 mc_path_read
 mc_play_queue_destroy
-mc_play_queue_get_current_index
 mc_play_queue_get_count
+mc_play_queue_get_current_index
 mc_play_queue_get_ids
 mc_play_queue_get_retained_index
 mc_play_queue_get_revision
