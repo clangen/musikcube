@@ -316,7 +316,7 @@ class ComposeNavigationTest {
 
                 /* a fresh Glide request cannot complete while returning Home. only artwork
                    already owned by the playback host can paint the incoming frames. */
-                scenario.onActivity { Glide.with(it).pauseRequests() }
+                scenario.onActivity { Glide.with(it.window.decorView).pauseRequests() }
                 ui.mainClock.autoAdvance = false
                 try {
                     scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -328,7 +328,7 @@ class ComposeNavigationTest {
                     assertTrue("cover missing on Home", artworkSamples() > loaded * 9 / 10)
                 } finally {
                     ui.mainClock.autoAdvance = true
-                    scenario.onActivity { Glide.with(it).resumeRequests() }
+                    scenario.onActivity { Glide.with(it.window.decorView).resumeRequests() }
                 }
             }
         }
@@ -403,6 +403,17 @@ class ComposeNavigationTest {
             fun rows(data: JSONArray) = reply(JSONObject().put("data", data))
 
             val options = msg.optJSONObject("options") ?: JSONObject()
+            fun page(all: JSONArray): JSONObject {
+                val offset = options.getInt("offset")
+                val limit = options.getInt("limit")
+                val data = JSONArray()
+                for (index in offset until minOf(all.length(), offset + limit)) {
+                    data.put(all.get(index))
+                }
+                return JSONObject().put("data", data).put("offset", offset)
+                    .put("limit", limit).put("total", all.length())
+            }
+
             when (msg.getString("name")) {
                 "authenticate" -> reply(JSONObject().put("authenticated", true)
                     .put("environment", JSONObject().put("api_version", 22)))
@@ -418,7 +429,7 @@ class ComposeNavigationTest {
                                 .put("title", if (selected) "Test record" else "Browse record $index"))
                         }
                     }
-                    rows(albums)
+                    reply(page(albums))
                 }
                 "query_category" -> {
                     val values = JSONArray()
@@ -427,7 +438,7 @@ class ComposeNavigationTest {
                     } else if (options.optString("category") == "playlists") {
                         values.put(JSONObject().put("id", 71).put("value", "Road music"))
                     }
-                    rows(values)
+                    reply(page(values).put("anchor_index", -1))
                 }
                 "query_tracks" -> {
                     if (options.optBoolean("count_only")) {
@@ -444,15 +455,21 @@ class ComposeNavigationTest {
                 "play_all_tracks" -> allTrackCommands.add(options)
                 "query_tracks_by_category" -> when {
                     options.optString("category") == "album" && options.optLong("id") == 42L -> {
-                        albumRequests.incrementAndGet()
-                        albumReplies.add {
+                        if (options.optBoolean("count_only")) {
+                            albumRequests.incrementAndGet()
+                            albumReplies.add { reply(JSONObject().put("count", 1)) }
+                        } else {
                             rows(JSONArray().put(JSONObject().put("id", 11)
                                 .put("album", "Test record").put("title", "Opening track")))
                         }
                     }
                     options.optString("category") == "playlists" && options.optLong("id") == 71L -> {
                         val track = JSONObject().put("id", 11).put("title", "Same track")
-                        rows(JSONArray().put(track).put(track))
+                        if (options.optBoolean("count_only")) {
+                            reply(JSONObject().put("count", 2))
+                        } else {
+                            reply(page(JSONArray().put(track).put(track)))
+                        }
                     }
                 }
                 "play_tracks_by_category" -> playCommands.add(options)

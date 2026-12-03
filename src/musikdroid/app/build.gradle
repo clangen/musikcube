@@ -16,7 +16,7 @@ if (firebaseEnabled) {
 }
 
 android {
-    namespace 'io.casey.musikcube.remote'
+    namespace = 'io.casey.musikcube.remote'
 
     compileSdk { version = release(37) }
 
@@ -52,8 +52,8 @@ android {
     }
 
     buildFeatures {
-        buildConfig true
-        compose true
+        buildConfig = true
+        compose = true
     }
 }
 

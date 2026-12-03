@@ -25,7 +25,7 @@ internal fun TrackList(
     albumNumbers: Boolean = false,
     count: IMetadataProxy.() -> Observable<Int>,
     load: IMetadataProxy.(Int, Int) -> Observable<List<ITrack>>,
-    playAt: IPlaybackService.(Int) -> Unit,
+    playTrackAt: IPlaybackService.(Int) -> Unit,
 ) {
     val page = metadataQuery(endpointId, "track-list") {
         count().map { size -> if (size > 0) listOf(size to this) else emptyList() }
@@ -39,7 +39,7 @@ internal fun TrackList(
                 val number = if (albumNumbers && track != null && track.trackNum > 0) track.trackNum else index + 1
                 PressableRow(
                     enabled = track != null,
-                    onClick = { result.session.play { playAt(index) } },
+                    onClick = { result.session.play { playTrackAt(index) } },
                     leadingContent = { TrackNumber(number) },
                     supportingContent = { Text(track?.artist.orEmpty(), maxLines = 1) },
                 ) {
