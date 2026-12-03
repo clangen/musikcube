@@ -3,7 +3,7 @@ musikcube_add_plugin(ffmpegdecoder
   FfmpegDecoder.cpp
 )
 
-target_link_libraries(ffmpegdecoder PRIVATE musikcube_ffmpeg)
+musikcube_link_ffmpeg(ffmpegdecoder)
 
 if(MSVC)
   target_compile_definitions(ffmpegdecoder PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

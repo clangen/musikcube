@@ -12,7 +12,8 @@ else()
   find_library(MP3LAME NAMES mp3lame)
 endif()
 
-target_link_libraries(stockencoders PRIVATE musikcube_ffmpeg ${MP3LAME})
+musikcube_link_ffmpeg(stockencoders)
+target_link_libraries(stockencoders PRIVATE ${MP3LAME})
 
 if(MSVC)
   target_compile_definitions(stockencoders PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)

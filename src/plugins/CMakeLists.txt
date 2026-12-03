@@ -25,8 +25,18 @@ endforeach()
 if(BUILD_STANDALONE)
   target_include_directories(musikcube_ffmpeg BEFORE INTERFACE ${VENDOR_INCLUDE_DIRECTORIES})
 elseif(NOT WIN32)
-  target_include_directories(musikcube_ffmpeg INTERFACE /usr/include/ffmpeg /usr/local/include/ffmpeg)
+  # some distributions install the libav* headers under include/ffmpeg.
+  find_path(FFMPEG_INCLUDE_DIR NAMES libavcodec/avcodec.h PATH_SUFFIXES ffmpeg REQUIRED)
 endif()
+
+function(musikcube_link_ffmpeg target)
+  if(NOT WIN32 AND NOT BUILD_STANDALONE)
+    # direct includes precede those inherited from an interface target. put the selected
+    # FFmpeg ahead of generic include paths that may contain a different installation.
+    target_include_directories(${target} BEFORE PRIVATE "${FFMPEG_INCLUDE_DIR}")
+  endif()
+  target_link_libraries(${target} PRIVATE musikcube_ffmpeg)
+endfunction()
 
 # preserve the installed Windows plugin filenames and their build target names.
 if(WIN32)
