@@ -32,6 +32,8 @@ namespace playback_fixture {
     using HoldCompletion = void (*)(bool);
     using WaitCapture = bool (*)(CaptureEvent, unsigned);
     using WaitCaptureFrames = bool (*)(std::size_t, unsigned);
+    using FramePredicate = bool (*)(const CapturedFrame&);
+    using WaitCaptureSignal = bool (*)(std::size_t, FramePredicate, unsigned);
     using CountCapture = std::size_t (*)();
     using StoreCapture = void (*)(bool);
 }

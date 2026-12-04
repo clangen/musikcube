@@ -25,12 +25,12 @@ if (positionals.length !== 1 || !Number.isSafeInteger(batches) || batches < 1 ||
 const source = resolve(__dirname, '../..');
 const build = resolve(buildArgument);
 const workloads = {
-  metadata: { id: 'incremental-wav-distinct-comments-v1', files: 5000, tracks: 1, extension: 'wav',
-    description: '5000 new WAVs per scan; unique comments, 1000 artists, 2000 albums; includes a 3 second idle wait' },
-  gme: { id: 'incremental-nsf-16-tracks-v1', files: 1000, tracks: 16, extension: 'nsf',
-    description: '1000 new NSF files per scan, 16 tracks each; includes a 3 second idle wait' },
-  openmpt: { id: 'incremental-mod-two-subsongs-v1', files: 2500, tracks: 2, extension: 'mod',
-    description: '2500 new MOD files per scan, two subsongs each; includes a 3 second idle wait' },
+  metadata: { id: 'incremental-wav-distinct-comments-v2', files: 5000, tracks: 1, extension: 'wav',
+    description: '5000 new WAVs per scan; unique comments, 1000 artists, 2000 albums; ends at scan completion and context shutdown' },
+  gme: { id: 'incremental-nsf-16-tracks-v2', files: 1000, tracks: 16, extension: 'nsf',
+    description: '1000 new NSF files per scan, 16 tracks each; ends at scan completion and context shutdown' },
+  openmpt: { id: 'incremental-mod-two-subsongs-v2', files: 2500, tracks: 2, extension: 'mod',
+    description: '2500 new MOD files per scan, two subsongs each; ends at scan completion and context shutdown' },
 };
 const selected = workloads[values.workload];
 const workload = selected.id;
@@ -141,13 +141,14 @@ for (let batch = 0; batch < batches; ++batch) {
   const expected = (batch + 1) * selected.files * selected.tracks;
   console.log(`Indexing ${expected} tracks...`);
   const started = performance.now();
-  run(staged, [media, plugins], { env: { ...process.env, APPDATA: profile, USERPROFILE: profile, XDG_CONFIG_HOME: profile },
+  run(staged, [media, plugins, String((batch + 1) * selected.files)], { env: { ...process.env, APPDATA: profile, USERPROFILE: profile, XDG_CONFIG_HOME: profile },
     timeout: 300000 });
   const seconds = (performance.now() - started) / 1000;
   const database = join(profile, 'musikcube', '1', 'musik.db');
   if (!existsSync(database)) throw new Error(`Missing indexed catalog: ${database}`);
   const condition = values.workload === 'metadata' ? 'source_id=0' : 'source_id<>0';
-  const count = Number(run('sqlite3', ['-readonly', database, `SELECT count(*) FROM tracks WHERE ${condition}`]).trim());
+  /* a clean shutdown can remove WAL sidecars. SQLite may need to create them to read the catalog. */
+  const count = Number(run('sqlite3', [database, `SELECT count(*) FROM tracks WHERE ${condition}`]).trim());
   if (count !== expected) throw new Error(`Expected ${expected} tracks; found ${count}`);
   const previous = baseline?.samples.find(sample => sample.tracks === count);
   const sample = { tracks: count, seconds: Number(seconds.toFixed(3)) };

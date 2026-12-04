@@ -125,7 +125,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET mpris)
         "$<TARGET_FILE:musikcore_mpris_stall>" stall)
     set_tests_properties(musikcore.integration.plugins.mpris_artwork_stall PROPERTIES
       LABELS "integration;musikcore;plugins;contract" TIMEOUT 20)
-    add_executable(musikcore_mpris_runtime_test "${CMAKE_CURRENT_LIST_DIR}/mpris-runtime.cpp" host-wakeup.cpp)
+    add_executable(musikcore_mpris_runtime_test "${CMAKE_CURRENT_LIST_DIR}/mpris-runtime.cpp")
     target_include_directories(musikcore_mpris_runtime_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(musikcore_mpris_runtime_test PRIVATE "$<TARGET_PROPERTY:mpris,INTERFACE_COMPILE_DEFINITIONS>")
     target_compile_features(musikcore_mpris_runtime_test PRIVATE cxx_std_20)

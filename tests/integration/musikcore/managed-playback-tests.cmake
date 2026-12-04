@@ -14,20 +14,6 @@ if(TARGET nullout AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET ta
   set_tests_properties(musikcore.integration.plugin.playback_reload PROPERTIES
     LABELS "integration;musikcore;plugin;playback" FIXTURES_REQUIRED indexed_catalog TIMEOUT 30)
 
-  # use the shipping null device's pacing, locks and timing implementation.
-  # the test build also signals the harness when a paced write returns.
-  add_library(musikcore_observed_nullout SHARED
-    "${PROJECT_SOURCE_DIR}/src/plugins/nullout/plugin.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/observed-null-output.cpp")
-  target_compile_features(musikcore_observed_nullout PRIVATE cxx_std_17)
-  target_compile_definitions(musikcore_observed_nullout PRIVATE MC_BUILDING_PLUGIN MUSIKCORE_TEST_OBSERVE_NULL_WRITES)
-  target_include_directories(musikcore_observed_nullout PRIVATE "${PROJECT_SOURCE_DIR}/include")
-  target_link_libraries(musikcore_observed_nullout PRIVATE Threads::Threads)
-  set_target_properties(musikcore_observed_nullout PROPERTIES OUTPUT_NAME nullout
-    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/observed-nullout"
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/observed-nullout"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/observed-nullout")
-
   add_executable(musikcore_managed_runtime_test "${CMAKE_CURRENT_LIST_DIR}/managed-runtime.cpp")
   target_link_libraries(musikcore_managed_runtime_test PRIVATE musikcore Threads::Threads ${CMAKE_DL_LIBS})
   target_compile_features(musikcore_managed_runtime_test PRIVATE cxx_std_20)

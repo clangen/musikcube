@@ -72,7 +72,6 @@ async function main() {
         await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
         const filterMs = performance.now() - filterStarted;
 
-        await delay(400);
         const idle = terminal.processStats();
         const idleStarted = performance.now();
         await delay(2000);

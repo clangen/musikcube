@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include <atomic>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -39,10 +40,10 @@ namespace {
         return true;
     }
 
-    void receive(HPCON console, HANDLE appInput) {
+    void receive(HPCON console, HANDLE appInput, const std::atomic<bool>& stopping) {
         auto input = GetStdHandle(STD_INPUT_HANDLE);
         char kind;
-        while (readBytes(input, &kind, 1)) {
+        while (!stopping.load() && readBytes(input, &kind, 1)) {
             unsigned char args[4];
             if (!readBytes(input, reinterpret_cast<char*>(args), sizeof(args))) {
                 break;
@@ -139,7 +140,8 @@ namespace {
                     std::fprintf(pid, "%lu\n", info.dwProcessId);
                     std::fclose(pid);
                 }
-                std::thread input(receive, console, appInput.get());
+                std::atomic<bool> stopping { false };
+                std::thread input([&] { receive(console, appInput.get(), stopping); });
                 HANDLE waits[] = { process.get(), input.native_handle() };
                 if (WaitForMultipleObjects(2, waits, false, INFINITE) == WAIT_OBJECT_0) {
                     GetExitCodeProcess(process.get(), &status);
@@ -148,9 +150,23 @@ namespace {
                     TerminateJobObject(job.get(), 1);
                 }
 
-                /* the child has stopped, so interrupt whichever pipe operation remains. */
-                while (WaitForSingleObject(input.native_handle(), 10) == WAIT_TIMEOUT) {
-                    CancelSynchronousIo(input.native_handle());
+                /* cancellation only affects an outstanding syscall. the input thread may be
+                between reading a frame header and reading its data when cancellation runs. */
+                stopping = true;
+                const auto deadline = GetTickCount64() + 5000;
+                for (;;) {
+                    if (!CancelSynchronousIo(input.native_handle()) && GetLastError() != ERROR_NOT_FOUND) {
+                        std::fprintf(stderr, "could not cancel console input: %lu\n", GetLastError());
+                        std::abort();
+                    }
+                    const auto wait = WaitForSingleObject(input.native_handle(), 10);
+                    if (wait == WAIT_OBJECT_0) {
+                        break;
+                    }
+                    if (wait != WAIT_TIMEOUT || GetTickCount64() >= deadline) {
+                        std::fprintf(stderr, "console input failed to stop after cancellation (wait %lu)\n", wait);
+                        std::abort();
+                    }
                 }
                 input.join();
             }

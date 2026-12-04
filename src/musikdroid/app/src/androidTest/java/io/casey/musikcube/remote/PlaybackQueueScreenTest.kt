@@ -64,10 +64,11 @@ class PlaybackQueueScreenTest {
     fun rejectedHandoffKeepsControlAndPlaybackOnTheServer() = withPlaybackServer { server, prefs ->
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         awaitText(context.getString(R.string.playback_transfer_move_from_server)).assertIsDisplayed().performClick()
-        compose.waitUntil(5_000) { server.snapshotReplies.isNotEmpty() }
+        compose.waitForIdle()
+        val reply = requireNotNull(server.snapshotReplies.poll(5, TimeUnit.SECONDS)) { "expected a handoff request" }
         assertFalse(prefs.getBoolean(Prefs.Key.STREAMING_PLAYBACK, false))
         assertEquals(0, server.pauses.get())
-        requireNotNull(server.snapshotReplies.poll(5, TimeUnit.SECONDS)).invoke(false)
+        reply(false)
 
         awaitText(context.getString(R.string.playback_transfer_failed))
         assertFalse(prefs.getBoolean(Prefs.Key.STREAMING_PLAYBACK, false))

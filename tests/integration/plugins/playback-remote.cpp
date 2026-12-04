@@ -22,6 +22,29 @@ static void require(bool condition, const char* message) {
     }
 }
 
+/* every awaited marker is written by a synchronous owner callback. dispatch
+makes those markers visible before returning, even if several wakeups coalesce. */
+template<class Predicate>
+static void waitForEvents(musik::core::api::Context& context, test_host_event* wake,
+    const std::string& path, Predicate matches, const char* message)
+{
+    using namespace std::chrono;
+    const auto deadline = steady_clock::now() + seconds(5);
+    for (;;) {
+        require(context.Dispatch() == MC_OK, "dispatch pending plugin callbacks");
+        std::ifstream input(path);
+        const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        if (matches(events)) {
+            return;
+        }
+        const auto remaining = ceil<milliseconds>(deadline - steady_clock::now()).count();
+        if (remaining <= 0 || !test_host_event_wait_for(wake, static_cast<unsigned>(remaining))) {
+            std::fprintf(stderr, "remote fixture events at deadline:\n%s", events.c_str());
+            require(false, message);
+        }
+    }
+}
+
 /* a remote starts only with playback, then joins before the plugin unloads. */
 int main(int argc, char** argv) {
     const auto root = std::filesystem::path(std::getenv("XDG_CONFIG_HOME") ? std::getenv("XDG_CONFIG_HOME") : std::getenv("APPDATA"));
@@ -50,18 +73,9 @@ int main(int argc, char** argv) {
         options.wakeup = test_host_event_signal;
         options.wakeup_user_data = startupWakeup.get();
         musik::core::api::Context broken(options);
-        bool healthyCommand = false;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (!healthyCommand && std::chrono::steady_clock::now() < deadline) {
-            require(broken.Dispatch() == MC_OK, "dispatch healthy remote after peer failure");
-            std::ifstream input(path);
-            const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-            healthyCommand = events.find("\ncommand\n") != std::string::npos;
-            if (!healthyCommand) {
-                test_host_event_wait_for(startupWakeup.get(), 100);
-            }
-        }
-        require(healthyCommand, "healthy remote continues after peer failure");
+        waitForEvents(broken, startupWakeup.get(), path, [](const std::string& events) {
+            return events.find("\ncommand\n") != std::string::npos;
+        }, "healthy remote continues after peer failure");
         require(broken.Close() == MC_OK, "close after remote startup failure");
         std::ifstream input(path);
         const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
@@ -142,19 +156,10 @@ int main(int argc, char** argv) {
     mc_playback* playback = nullptr;
     require(mc_context_get_playback(context.Get(), &playback) == MC_OK, "open playback");
     require(mc_playback_queue_clear(playback) == MC_OK, "clear queue");
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    bool delivered = false;
-    while (!delivered && std::chrono::steady_clock::now() < deadline) {
-        require(context.Dispatch() == MC_OK, "dispatch playback change");
-        std::ifstream input(path);
-        const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        delivered = events.find("volume\n") != std::string::npos && events.find("queue\n") != std::string::npos &&
+    waitForEvents(context, wakeup.get(), path, [](const std::string& events) {
+        return events.find("volume\n") != std::string::npos && events.find("queue\n") != std::string::npos &&
             events.find("command\n") != std::string::npos;
-        if (!delivered) {
-            test_host_event_wait_for(wakeup.get(), 100);
-        }
-    }
-    require(delivered, "remote receives playback and queue changes");
+    }, "remote receives playback and queue changes");
     mc_playback_destroy(&playback);
     require(context.Close() == MC_OK, "close context");
     std::ifstream input(path);
@@ -254,18 +259,9 @@ int main(int argc, char** argv) {
     /* dispatch commands while the worker is submitting, then close during activity. */
     std::ofstream(path, std::ios::trunc).close();
     musik::core::api::Context live(options);
-    bool ranConcurrently = false;
-    const auto liveDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!ranConcurrently && std::chrono::steady_clock::now() < liveDeadline) {
-        require(live.Dispatch() == MC_OK, "dispatch while worker submits commands");
-        std::ifstream input(path);
-        const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        ranConcurrently = events.find("running\n") != std::string::npos;
-        if (!ranConcurrently) {
-            test_host_event_wait_for(wakeup.get(), 100);
-        }
-    }
-    require(ranConcurrently, "dispatch overlaps worker submissions");
+    waitForEvents(live, wakeup.get(), path, [](const std::string& events) {
+        return events.find("running\n") != std::string::npos;
+    }, "dispatch overlaps worker submissions");
     require(live.Close() == MC_OK, "close after concurrent dispatch");
     std::ifstream liveInput(path);
     const std::string liveEvents((std::istreambuf_iterator<char>(liveInput)), std::istreambuf_iterator<char>());
@@ -284,20 +280,11 @@ int main(int argc, char** argv) {
     setenv("MUSIKCORE_TEST_REMOTE_DISCONNECT", "1", 1);
 #endif
     musik::core::api::Context disconnected(options);
-    bool commandCompleted = false;
-    const auto disconnectDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!commandCompleted && std::chrono::steady_clock::now() < disconnectDeadline) {
-        require(disconnected.Dispatch() == MC_OK, "dispatch command after disconnect");
-        std::ifstream input(path);
-        const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    waitForEvents(disconnected, wakeup.get(), path, [](const std::string& events) {
         const auto disconnect = events.find("disconnected\n");
         const auto completion = events.find("command\n");
-        commandCompleted = disconnect != std::string::npos && completion != std::string::npos && disconnect < completion;
-        if (!commandCompleted) {
-            test_host_event_wait_for(wakeup.get(), 100);
-        }
-    }
-    require(commandCompleted, "accepted command completes after client disconnect");
+        return disconnect != std::string::npos && completion != std::string::npos && disconnect < completion;
+    }, "accepted command completes after client disconnect");
     require(disconnected.Close() == MC_OK, "close after disconnected client");
 
     /* a remote can read local category fields on its network worker. */
@@ -337,18 +324,9 @@ int main(int argc, char** argv) {
     /* a dispatched access can use the public playback API on the owner thread. */
     std::ofstream(path, std::ios::trunc).close();
     musik::core::api::Context activeAccess(options);
-    bool accessCompleted = false;
-    const auto accessDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!accessCompleted && std::chrono::steady_clock::now() < accessDeadline) {
-        require(activeAccess.Dispatch() == MC_OK, "dispatch playback access");
-        std::ifstream current(path);
-        const std::string currentEvents((std::istreambuf_iterator<char>(current)), std::istreambuf_iterator<char>());
-        accessCompleted = currentEvents.find("access-ok\n") != std::string::npos;
-        if (!accessCompleted) {
-            test_host_event_wait_for(wakeup.get(), 100);
-        }
-    }
-    require(accessCompleted, "playback access runs on the owner thread");
+    waitForEvents(activeAccess, wakeup.get(), path, [](const std::string& events) {
+        return events.find("access-ok\n") != std::string::npos;
+    }, "playback access runs on the owner thread");
     require(activeAccess.Close() == MC_OK, "close after playback access");
 
     /* the indexer service uses the same owner-thread command and shutdown
@@ -378,16 +356,10 @@ int main(int argc, char** argv) {
 
     std::ofstream(path, std::ios::trunc).close();
     musik::core::api::Context activeIndexer(options);
-    bool indexerCompleted = false;
-    const auto indexerDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!indexerCompleted && std::chrono::steady_clock::now() < indexerDeadline) {
-        require(activeIndexer.Dispatch() == MC_OK, "dispatch plugin indexer scheduling");
-        indexerCompleted = readEvents().find("command\n") != std::string::npos;
-        if (!indexerCompleted) {
-            test_host_event_wait_for(wakeup.get(), 100);
-        }
-    }
-    require(indexerCompleted && activeIndexer.Close() == MC_OK, "plugin indexer scheduling completes");
+    waitForEvents(activeIndexer, wakeup.get(), path, [](const std::string& events) {
+        return events.find("command\n") != std::string::npos;
+    }, "plugin indexer scheduling completes");
+    require(activeIndexer.Close() == MC_OK, "close after indexer scheduling");
     const auto indexed = readEvents();
     const auto completedAt = indexed.find("command\n");
     require(indexed.find("command\n", completedAt + 1) == std::string::npos &&

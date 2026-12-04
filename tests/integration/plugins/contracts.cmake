@@ -128,6 +128,20 @@ set_tests_properties(musikcore.integration.plugins.discovery PROPERTIES
 # use the production DLL as the test subject; the host compiles only loader code.
 # this helper also keeps API-only builds independent of the application targets.
 function(musikcore_add_null_output_contract_test)
+  # use the shipping null device's pacing, locks and timing implementation.
+  # the test build also signals the harness at admission or completion of a paced write.
+  add_library(musikcore_observed_nullout SHARED
+    "${PROJECT_SOURCE_DIR}/src/plugins/nullout/plugin.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/support/observed-null-output.cpp")
+  target_compile_features(musikcore_observed_nullout PRIVATE cxx_std_17)
+  target_compile_definitions(musikcore_observed_nullout PRIVATE MC_BUILDING_PLUGIN MUSIKCORE_TEST_OBSERVE_NULL_WRITES)
+  target_include_directories(musikcore_observed_nullout PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(musikcore_observed_nullout PRIVATE Threads::Threads)
+  set_target_properties(musikcore_observed_nullout PROPERTIES OUTPUT_NAME nullout
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/observed-nullout"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/observed-nullout"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/observed-nullout")
+
   add_executable(musikcore_null_output_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/null-output.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
@@ -139,12 +153,17 @@ function(musikcore_add_null_output_contract_test)
   target_link_libraries(musikcore_null_output_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   set_target_properties(musikcore_null_output_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-  add_dependencies(musikcore_null_output_test nullout)
+  add_dependencies(musikcore_null_output_test nullout musikcore_observed_nullout)
   add_dependencies(musikcube_integration_tests musikcore_null_output_test)
   add_test(NAME musikcore.integration.plugins.null_output
     COMMAND musikcore_null_output_test "$<TARGET_FILE:nullout>")
   set_tests_properties(musikcore.integration.plugins.null_output PROPERTIES
     LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 30)
+
+  add_test(NAME musikcore.integration.plugins.null_output_cancellation
+    COMMAND musikcore_null_output_test --cancel-admitted "$<TARGET_FILE:musikcore_observed_nullout>")
+  set_tests_properties(musikcore.integration.plugins.null_output_cancellation PROPERTIES
+    LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 15)
 
   # each child must hit the always-on fatal contract before the active DLL
   # can unload. this runs unchanged in Release and sanitizer configurations.

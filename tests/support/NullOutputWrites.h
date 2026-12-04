@@ -10,11 +10,12 @@
 #include <dlfcn.h>
 #endif
 
-/* subscribe to paced writes only while a managed runtime test needs to
-observe audio progress. every other wait uses the real host notifications. */
+/* observe admission or completion of a paced write in the instrumented sink. */
 class NullOutputWrites {
 public:
-    explicit NullOutputWrites(const std::filesystem::path& path) {
+    enum class Stage { Admitted, Completed };
+
+    explicit NullOutputWrites(const std::filesystem::path& path, Stage stage = Stage::Completed) : stage(stage) {
 #ifdef _WIN32
         this->module = LoadLibraryW(path.c_str());
         if (this->module) {
@@ -36,7 +37,7 @@ public:
     NullOutputWrites& operator=(const NullOutputWrites&) = delete;
 
     ~NullOutputWrites() {
-        this->observe(nullptr, nullptr);
+        this->observe(false, nullptr, nullptr);
 #ifdef _WIN32
         FreeLibrary(this->module);
 #else
@@ -47,20 +48,21 @@ public:
     class Subscription {
     public:
         Subscription(const NullOutputWrites& writes, mc_wakeup_fn callback, void* data) : writes(writes) {
-            this->writes.observe(callback, data);
+            this->writes.observe(writes.stage == Stage::Admitted, callback, data);
         }
 
         Subscription(const Subscription&) = delete;
         Subscription& operator=(const Subscription&) = delete;
 
-        ~Subscription() { this->writes.observe(nullptr, nullptr); }
+        ~Subscription() { this->writes.observe(false, nullptr, nullptr); }
 
     private:
         const NullOutputWrites& writes;
     };
 
 private:
-    using Observe = void (MC_CALL*)(mc_wakeup_fn, void*);
+    using Observe = void (MC_CALL*)(bool, mc_wakeup_fn, void*);
+    Stage stage;
     Observe observe = nullptr;
 #ifdef _WIN32
     HMODULE module = nullptr;

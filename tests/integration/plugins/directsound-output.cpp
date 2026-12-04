@@ -112,21 +112,18 @@ int main(int argc, char** argv) {
         drainer.join();
         require(drainResult == MC_ERROR_CANCELLED, "interrupted drain reports cancellation");
 
-        require(api.prepare(instance, &options, &callbacks, nullptr) == MC_OK, "prepare for paused stop race");
-        require(api.pause(instance) == MC_OK, "pause before stop race");
+        require(native.Prepare(options, callbacks) == MC_OK, "prepare for paused stop race");
+        require(native.Pause() == MC_OK, "pause before stop race");
         buffer.pcm = { sizeof(mc_pcm_view), data.data(), 1, options.format };
-        require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "queue paused audio before stop race");
-        std::atomic<bool> stopFinished { false };
-        std::thread stopper([&] {
-            require(api.stop(instance) == MC_OK, "stop paused output");
-            stopFinished = true;
-        });
-        while (!stopFinished.load()) {
-            const auto result = api.drain(instance, nullptr);
-            require(result == MC_ERROR_IN_FLIGHT || result == MC_ERROR_CANCELLED, "paused drain during stop");
-        }
-        stopper.join();
-        require(api.drain(instance, nullptr) == MC_ERROR_CANCELLED, "stopped drain reports cancellation");
+        require(native.QueueAudioBuffer(buffer) == MC_OK, "queue paused audio before stop race");
+        output_wait_test::armed = true;
+        std::thread pausedDrainer([&] { drainResult = native.Drain(); });
+        require(output_wait_test::entered.try_acquire_for(std::chrono::seconds(5)),
+            "paused drain holds the device lock while stop begins");
+        require(native.Stop() == MC_OK, "stop paused output");
+        pausedDrainer.join();
+        require(drainResult == MC_ERROR_IN_FLIGHT, "paused drain observes outstanding PCM before stop");
+        require(native.Drain() == MC_ERROR_CANCELLED, "stopped drain reports cancellation");
         api.destroy(instance);
     } else std::puts("No default DirectSound endpoint; playback checks skipped.");
     plugin.shutdown(pluginState);

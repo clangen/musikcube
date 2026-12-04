@@ -121,10 +121,27 @@ namespace {
         return static_cast<bool>(stream);
     }
 
-    bool prepareMedia(const std::filesystem::path& first, const std::filesystem::path& second, bool crossfade) {
+    /* the polarity change marks the end of the replacement passage. it comes
+    after the HTTP fixture's gated refill so the continuity check spans it. */
+    constexpr auto replacementPassageFrames = crossfadeLength / 2;
+
+    bool replacementMarker(const CapturedFrame& frame) {
+        return frame.right < -0.05f;
+    }
+
+    bool outgoingSignal(const CapturedFrame& frame) {
+        return frame.left > 0.05f;
+    }
+
+    bool prepareMedia(const std::filesystem::path& first, const std::filesystem::path& second,
+        bool crossfade, bool markReplacement)
+    {
         if (crossfade) {
             return writeWave(first, crossfadeLength, [](auto) { return StereoFrame { signalLevel, 0 }; }) &&
-                writeWave(second, crossfadeLength, [](auto) { return StereoFrame { 0, signalLevel }; });
+                writeWave(second, crossfadeLength, [markReplacement](auto frame) {
+                    const int16_t level = markReplacement && frame >= replacementPassageFrames ? -signalLevel : signalLevel;
+                    return StereoFrame { 0, level };
+                });
         }
 
         return writeWave(first, gaplessFirst, ramp) &&
@@ -461,11 +478,11 @@ namespace {
     /* the old track is on the left and its replacement is on the right.
     a paused fade worker would leave the replacement running at zero gain. */
     bool replacePausedCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
-        PausedReplacement action, ReadCapture read, WaitCaptureFrames waitFrames)
+        PausedReplacement action, ReadCapture read, WaitCaptureSignal waitSignal)
     {
         CrossfadeTransport transport;
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!waitFrames(sampleRate / 4, 3000) || transport.Pause() != MC_OK) {
+        if (!waitSignal(0, outgoingSignal, 3000) || transport.Pause() != MC_OK) {
             return false;
         }
         if (action == PausedReplacement::Stop) {
@@ -495,8 +512,8 @@ namespace {
 
         const auto start = read(nullptr, 0);
         transport.Start(second.string(), {}, ITransport::StartMode::Immediate);
-        if (!waitFrames(start + sampleRate, 3000)) {
-            std::fputs("Playback did not resume with the replacement track\n", stderr);
+        if (!waitSignal(start, replacementMarker, 8000)) {
+            std::fputs("Replacement PCM never reached its polarity marker\n", stderr);
             return false;
         }
         std::vector<CapturedFrame> frames(read(nullptr, 0));
@@ -520,13 +537,13 @@ namespace {
     /* seeking resumes playback. after seeking past an overlap, the chosen
     track must return to full gain and the previous track must stay silent. */
     bool seekPausedCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
-        ReadCapture read, WaitCapture wait, WaitCaptureFrames waitFrames)
+        ReadCapture read, WaitCapture wait, WaitCaptureSignal waitSignal)
     {
         CrossfadeTransport transport;
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!waitFrames(sampleRate / 4, 3000)) {
-            std::fprintf(stderr, "First track did not reach %d capture frames (captured %zu)\n",
-                sampleRate / 4, read(nullptr, 0));
+        if (!waitSignal(0, [](const CapturedFrame& frame) { return frame.left > 0.05f; }, 3000)) {
+            std::fprintf(stderr, "First track never became audible (captured %zu)\n",
+                read(nullptr, 0));
             return false;
         }
         transport.Start(second.string(), {}, ITransport::StartMode::Immediate);
@@ -541,22 +558,15 @@ namespace {
         }
         const auto start = read(nullptr, 0);
         transport.SetPosition(2.0);
-        if (!waitFrames(start + 2 * sampleRate, 4500)) {
-            std::fprintf(stderr, "Seek to 2s: capture frames before=%zu now=%zu target=%zu, "
-                "playback state=%d stream state=%d position=%.3fs\n", start, read(nullptr, 0), start + 2 * sampleRate,
-                static_cast<int>(transport.GetPlaybackState()), static_cast<int>(transport.GetStreamState()),
-                transport.Position());
-            return false;
-        }
-        std::vector<CapturedFrame> frames(read(nullptr, 0));
-        read(frames.data(), frames.size());
-        const bool reachedFullGain = std::any_of(frames.begin() + start, frames.end(), [](const auto& frame) {
+        const auto fullGain = [](const CapturedFrame& frame) {
             return frame.right > 0.475f && std::abs(frame.left) < sampleTolerance;
-        });
-        if (!reachedFullGain || transport.GetPlaybackState() != musik::core::audio::PlaybackState::Playing) {
-            std::fprintf(stderr, "After seek: reached full gain=%d, playback state=%d, stream state=%d, "
-                "last sample=(%.6f, %.6f)\n", reachedFullGain, static_cast<int>(transport.GetPlaybackState()),
-                static_cast<int>(transport.GetStreamState()), frames.back().left, frames.back().right);
+        };
+        const bool reachedFullGain = waitSignal(start, fullGain, 4500);
+        const auto state = transport.GetPlaybackState();
+        if (!reachedFullGain || state != musik::core::audio::PlaybackState::Playing) {
+            std::fprintf(stderr, "After seek: full gain=%d, frames before=%zu now=%zu, state=%d stream=%d position=%.3fs\n",
+                reachedFullGain, start, read(nullptr, 0), static_cast<int>(state),
+                static_cast<int>(transport.GetStreamState()), transport.Position());
             return false;
         }
         return true;
@@ -873,21 +883,7 @@ namespace {
         return true;
     }
 
-    /* URI players bypass the library playback service. an unsuccessful
-    device command must reach this caller with its previous state intact. */
-    bool checkUriControls(const std::filesystem::path& file, SetControlFailure setFailure,
-        WaitCaptureFrames waitFrames)
-    {
-        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
-        options.services = MC_SERVICE_PLUGINS;
-        api::Context context(options);
-        api::Player player(context);
-        const auto path = file.u8string();
-        if (player.Play(std::string(path.begin(), path.end())) != MC_OK || !waitFrames(sampleRate / 4, 3000)) {
-            std::fputs("URI player did not reach the capture device\n", stderr);
-            return false;
-        }
-
+    bool checkUriControlErrors(api::Player& player, SetControlFailure setFailure) {
         setFailure(ControlFailure::Pause);
         if (player.Pause() != MC_ERROR_IO || player.Snapshot().state != MC_PLAYER_PLAYING) {
             std::fputs("URI player lost the device pause error or changed state\n", stderr);
@@ -904,7 +900,32 @@ namespace {
             return false;
         }
         setFailure(ControlFailure::None);
-        return player.Resume() == MC_OK && player.Stop() == MC_OK;
+        return player.Resume() == MC_OK;
+    }
+
+    /* URI players bypass the library playback service. an unsuccessful
+    device command must reach this caller with its previous state intact. */
+    bool checkUriControls(SetControlFailure setFailure) {
+        runtime::MessageQueue host;
+        auto options = TestHostOptions(host);
+        options.services = MC_SERVICE_PLUGINS;
+        api::Context context(options);
+        api::Player player(context);
+        player.SetCallback([](void*, const mc_player_snapshot*) {});
+        mc_player_state state {};
+        /* the source supplies playable audio, then blocks until stopped so
+        EOF cannot race the host's control commands. */
+        const bool playing = player.Play(stalledDuringPlayback) == MC_OK &&
+            AwaitTestHost(host, [&] {
+                context.Dispatch();
+                state = player.Snapshot().state;
+                return state == MC_PLAYER_PLAYING || state == MC_PLAYER_FAILED || state == MC_PLAYER_FINISHED;
+            }) && state == MC_PLAYER_PLAYING;
+        if (!playing) {
+            std::fprintf(stderr, "URI player never reached playing (state %d)\n", static_cast<int>(state));
+            return false;
+        }
+        return checkUriControlErrors(player, setFailure) && player.Stop() == MC_OK;
     }
 
     /* a plugin can hold a write until Stop. the control thread must stay
@@ -1155,7 +1176,7 @@ namespace {
     }
 
     bool failPreparedCrossfade(const std::filesystem::path& first, WaitCapture wait, void (*release)(),
-        ReadCapture read, WaitCaptureFrames waitFrames)
+        ReadCapture read, WaitCaptureSignal waitSignal)
     {
         std::mutex mutex;
         std::condition_variable changed;
@@ -1178,9 +1199,10 @@ namespace {
         }
         transport.PrepareNextTrack(stalledSource, {});
         /* hold the next decoder in open until the active output has rendered
-        another block, then fail that open and check playback continues. */
+        more of the current track, then fail that open and check playback continues. */
         const bool opening = wait(CaptureEvent::SourceOpening, 3000);
-        const bool advancedWhileOpening = opening && waitFrames(read(nullptr, 0) + 2048, 3000);
+        const auto currentTrack = [](const CapturedFrame& frame) { return frame.left > 0.05f; };
+        const bool advancedWhileOpening = opening && waitSignal(read(nullptr, 0), currentTrack, 3000);
         release();
         if (!advancedWhileOpening) {
             std::fputs("Active output stalled while preparing the next source\n", stderr);
@@ -1195,7 +1217,7 @@ namespace {
             return false;
         }
         const auto before = read(nullptr, 0);
-        const bool continued = waitFrames(before + 2048, 3000);
+        const bool continued = waitSignal(before, currentTrack, 3000);
         transport.Destroy();
         return continued && Output::InstanceCount() == 0;
     }
@@ -1411,6 +1433,10 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (mode == "uri_control_failure") {
+        const auto inject = moduleSymbol<SetControlFailure>(module.get(), "SetPcmControlFailure");
+        return inject && checkUriControls(inject) ? 0 : 1;
+    }
     if (stalledPlayback) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         return wait && checkStalledPlayback(mode == "stalled_failure", wait) ? 0 : 1;
@@ -1428,7 +1454,7 @@ int main(int argc, char** argv) {
     const auto second = std::filesystem::path(argv[3]) / "second.wav";
     const bool longTracks = manualGapless || crossfade || retiredFade || failedNextFade || pausedReplacement || pausedSeek ||
         (pausedFade && !shortPaused);
-    if (!stress && !sourceOpen && !outputFailure && !prepareMedia(first, second, longTracks)) {
+    if (!stress && !sourceOpen && !outputFailure && !prepareMedia(first, second, longTracks, manualGapless || pausedReplacement)) {
         std::fputs("Could not generate the PCM fixtures\n", stderr);
         return 1;
     }
@@ -1439,11 +1465,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (mode == "uri_control_failure") {
-        const auto inject = moduleSymbol<SetControlFailure>(module.get(), "SetPcmControlFailure");
-        const auto waitFrames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
-        return inject && waitFrames && checkUriControls(first, inject, waitFrames) ? 0 : 1;
-    }
 
     CoreRuntime runtime;
     musik::core::plugin::BindServices(&runtime.Queue());
@@ -1473,14 +1494,17 @@ int main(int argc, char** argv) {
         return inject && checkDeviceControls(first, crossfadeControls, runtime, inject) ? 0 : 1;
     }
     if (manualGapless) {
-        const auto waitFrames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
+        const auto waitSignal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
         GaplessTransport transport;
         const char* server = std::getenv("MUSIKCORE_PCM_TEST_SERVER");
         const auto uri = [server](const std::filesystem::path& path) {
             return server ? std::string(server) + "/" + path.filename().string() : path.string();
         };
         transport.Start(uri(first), {}, ITransport::StartMode::Immediate);
-        if (!waitFrames || !waitFrames(sampleRate / 4, 3000)) return 1;
+        if (!waitSignal || !waitSignal(0, outgoingSignal, 3000)) {
+            std::fputs("Missing outgoing PCM before gapless replacement\n", stderr);
+            return 1;
+        }
         transport.PrepareNextTrack(uri(first), {});
         if (mode == "replace_paused_gapless" && transport.Pause() != MC_OK) return 1;
         const auto before = read(nullptr, 0);
@@ -1489,15 +1513,17 @@ int main(int argc, char** argv) {
         if (server) {
             std::puts("replacement requested");
             std::fflush(stdout);
-            const auto countAudible = moduleSymbol<CountCapture>(module.get(), "AudiblePcmCapture");
-            const auto waitAudible = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitAudiblePcmFrames");
-            if (!countAudible || !waitAudible || !waitAudible(countAudible() + sampleRate / 4, 5000)) {
+            if (!waitSignal(before, [](const CapturedFrame& frame) { return frame.right > 0.05f; }, 5000)) {
+                std::fputs("Missing incoming PCM before HTTP refill\n", stderr);
                 return 1;
             }
             std::puts("replacement audible");
             std::fflush(stdout);
         }
-        if (!waitFrames(after + 2 * sampleRate, 6000)) return 1;
+        if (!waitSignal(before, replacementMarker, 8000)) {
+            std::fputs("Gapless replacement PCM never reached its polarity marker\n", stderr);
+            return 1;
+        }
         std::vector<CapturedFrame> frames(read(nullptr, 0));
         read(frames.data(), frames.size());
         const auto boundary = mode == "replace_paused_gapless" ? before : after;
@@ -1511,9 +1537,13 @@ int main(int argc, char** argv) {
             std::fputs("Replacement onset differs from the source PCM\n", stderr);
             return 1;
         }
-        if (std::any_of(onset, frames.end(), [expected](const auto& frame) {
-            return frame.underrun || std::abs(frame.right - expected) > sampleTolerance;
-        })) {
+        const auto marker = std::find_if(onset, frames.end(), replacementMarker);
+        if (static_cast<size_t>(marker - onset) != replacementPassageFrames ||
+            marker == frames.end() || std::abs(marker->right + expected) > sampleTolerance ||
+            std::any_of(onset, marker, [expected](const auto& frame) {
+                return frame.underrun || std::abs(frame.right - expected) > sampleTolerance;
+            }))
+        {
             std::fputs("Missing or altered replacement PCM after onset\n", stderr);
             return 1;
         }
@@ -1521,7 +1551,7 @@ int main(int argc, char** argv) {
         return audible && !stale ? 0 : 1;
     }
     if (pausedReplacement) {
-        const auto frames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
+        const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
         auto action = PausedReplacement::Direct;
         if (mode == "replace_stopped_crossfade") {
             action = PausedReplacement::Stop;
@@ -1529,12 +1559,12 @@ int main(int argc, char** argv) {
         else if (mode == "replace_failed_crossfade") {
             action = PausedReplacement::FailedOpen;
         }
-        return frames && replacePausedCrossfade(first, second, action, read, frames) ? 0 : 1;
+        return signal && replacePausedCrossfade(first, second, action, read, signal) ? 0 : 1;
     }
     if (pausedSeek) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
-        const auto frames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
-        return wait && frames && seekPausedCrossfade(first, second, read, wait, frames) ? 0 : 1;
+        const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
+        return wait && signal && seekPausedCrossfade(first, second, read, wait, signal) ? 0 : 1;
     }
     if (blockedControl) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
@@ -1560,8 +1590,8 @@ int main(int argc, char** argv) {
     if (failedNextFade) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         const auto release = moduleSymbol<void (*)()>(module.get(), "ReleasePcmSourceOpen");
-        const auto frames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
-        return wait && release && frames && failPreparedCrossfade(first, wait, release, read, frames) ? 0 : 1;
+        const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
+        return wait && release && signal && failPreparedCrossfade(first, wait, release, read, signal) ? 0 : 1;
     }
 
     if (retiredFade) {

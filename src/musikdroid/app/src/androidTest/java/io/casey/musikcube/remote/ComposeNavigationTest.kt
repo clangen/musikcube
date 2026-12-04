@@ -15,6 +15,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.casey.musikcube.remote.ui.home.activity.MainActivity
 import io.casey.musikcube.remote.ui.settings.constants.Prefs
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
@@ -196,8 +199,9 @@ class ComposeNavigationTest {
         listContaining("Browse record 0").performScrollToIndex(35)
         awaitText("Browse record 35").assertIsDisplayed()
         awaitText("Test record").performClick()
-        ui.waitUntil(5_000) { server.albumReplies.isNotEmpty() }
-        val reply = server.albumReplies.poll()
+        /* let Compose open the detail page before blocking on its server request. */
+        ui.waitForIdle()
+        val reply = server.albumReplies.poll(5, TimeUnit.SECONDS)
         assertNotNull("expected a request scoped to album 42", reply)
         scenario.recreate()
         awaitText("Test record").assertIsDisplayed()
@@ -225,8 +229,8 @@ class ComposeNavigationTest {
                 .putExtra(SearchManager.QUERY, "A+B / live"))
         }
         awaitText("Filtered record").performClick()
-        ui.waitUntil(5_000) { server.albumReplies.isNotEmpty() }
-        server.albumReplies.remove().invoke()
+        ui.waitForIdle()
+        requireNotNull(server.albumReplies.poll(5, TimeUnit.SECONDS)) { "expected a filtered album request" }.invoke()
         awaitText("Opening track").assertIsDisplayed()
         scenario.onActivity { it.startActivity(MainActivity.nowPlayingIntent(it)) }
         awaitText("Queue").assertIsDisplayed()
@@ -245,7 +249,8 @@ class ComposeNavigationTest {
         ui.onNode(isPopup()).assertExists()
         awaitText("Save as new profile").performClick()
         val name = "Compose test profile"
-        val dao = Application.appComponent.connectionsDb().connectionsDao()
+        val db = Application.appComponent.connectionsDb()
+        val dao = db.connectionsDao()
         try {
             ui.onNode(hasSetTextAction() and hasText(
                 InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.connection_name)
@@ -257,7 +262,13 @@ class ComposeNavigationTest {
             assertEquals("draft.example", dao.query(name)?.hostname)
             host.performScrollTo().performTextReplacement("updated.example")
             ui.onNodeWithContentDescription("Save profile $name").performScrollTo().performClick()
-            ui.waitUntil(5_000) { dao.query(name)?.hostname == "updated.example" }
+            runBlocking {
+                withTimeout(5_000) {
+                    db.invalidationTracker.createFlow("Connection").first {
+                        dao.query(name)?.hostname == "updated.example"
+                    }
+                }
+            }
             host.performScrollTo().performTextReplacement("another.example")
             ui.onNodeWithText("Profile: $name").performScrollTo().performClick()
             awaitText(name).performScrollTo().performClick()

@@ -182,6 +182,18 @@ namespace {
                 [&] { return this->frameCount >= frames; });
         }
 
+        bool WaitSignal(std::size_t cursor, FramePredicate matches, unsigned timeoutMs) {
+            std::unique_lock lock(this->mutex);
+            return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
+                while (cursor < this->frames.size()) {
+                    if (matches(this->frames[cursor++])) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        }
+
         bool WaitAudibleFrames(std::size_t frames, unsigned timeoutMs) {
             std::unique_lock lock(this->mutex);
             return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs),
@@ -733,6 +745,10 @@ extern "C" MC_PLUGIN_API std::size_t OutstandingPcmCapture() {
 
 extern "C" MC_PLUGIN_API bool WaitPcmCaptureFrames(std::size_t frames, unsigned timeoutMs) {
     return capture().WaitFrames(frames, timeoutMs);
+}
+
+extern "C" MC_PLUGIN_API bool WaitPcmCaptureSignal(std::size_t start, FramePredicate matches, unsigned timeoutMs) {
+    return capture().WaitSignal(start, matches, timeoutMs);
 }
 
 extern "C" MC_PLUGIN_API bool WaitAudiblePcmFrames(std::size_t frames, unsigned timeoutMs) {
