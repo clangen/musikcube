@@ -116,8 +116,8 @@ target_include_directories(musikcube_windows INTERFACE
   "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/win32_include"
-  "${MUSIKCUBE_ASIO_STAGE}/asio-wintls/include"
-  "${MUSIKCUBE_ASIO_STAGE}/asio/asio/include")
+  "${wintls_SOURCE_DIR}/include"
+  "${asio_SOURCE_DIR}/asio/include")
 
 target_compile_definitions(musikcube_windows INTERFACE
   WIN32 UNICODE _UNICODE _SCL_SECURE_NO_WARNINGS

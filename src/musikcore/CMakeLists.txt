@@ -9,15 +9,18 @@ include_directories(
   .
   ..
   ../3rdparty/include
+  "${kissfft_SOURCE_DIR}"
+  "${kissfft_SOURCE_DIR}/tools"
   ../3rdparty/include/md5
-  ../3rdparty/include/sqlite
+  "${sqlean_SOURCE_DIR}/src"
+  "${sqlite_SOURCE_DIR}/sqlite"
 )
 
 add_library(musikcore_objects OBJECT ${musikcore_sources}
-  ../3rdparty/src/sqlean/unicode/extension.c
-  ../3rdparty/src/sqlite/sqlite3.c
-  ../3rdparty/src/kiss_fft.c
-  ../3rdparty/src/kiss_fftr.c
+  "${sqlean_SOURCE_DIR}/src/unicode/extension.c"
+  "${sqlite_SOURCE_DIR}/sqlite/sqlite3.c"
+  "${kissfft_SOURCE_DIR}/kiss_fft.c"
+  "${kissfft_SOURCE_DIR}/tools/kiss_fftr.c"
   ../3rdparty/src/md5.c)
 
 set_target_properties(musikcore_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -26,9 +29,9 @@ target_compile_features(musikcore_objects PRIVATE cxx_std_20)
 target_link_libraries(musikcore_objects PRIVATE ${MUSIKCORE_PLATFORM_LIBRARIES})
 target_include_directories(musikcore_objects BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
 
+set_source_files_properties("${sqlean_SOURCE_DIR}/src/unicode/extension.c" PROPERTIES COMPILE_DEFINITIONS SQLITE_CORE)
+
 if(WIN32)
-  # sqlean is embedded in musikcore.dll. suppress its standalone extension exports.
-  set_source_files_properties(../3rdparty/src/sqlean/unicode/extension.c PROPERTIES COMPILE_DEFINITIONS SQLITE_CORE)
   target_compile_definitions(musikcore_objects PRIVATE _CRT_SECURE_NO_DEPRECATE SQLITE_THREADSAFE)
   windows_project_sources(musikcore_objects)
 endif()

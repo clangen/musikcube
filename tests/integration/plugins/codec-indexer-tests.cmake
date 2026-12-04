@@ -58,7 +58,7 @@ if(APPLE)
 endif()
 add_executable(musikcore_indexer_gate_test "${CMAKE_CURRENT_LIST_DIR}/indexer-gate.cpp" host-wakeup.cpp)
 target_include_directories(musikcore_indexer_gate_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-  "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite")
+  "${sqlite_SOURCE_DIR}/sqlite")
 target_link_libraries(musikcore_indexer_gate_test PRIVATE ${core_fixture_library} Threads::Threads)
 target_compile_features(musikcore_indexer_gate_test PRIVATE cxx_std_20)
 if(WIN32)
@@ -105,7 +105,7 @@ if(TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
   add_executable(musikcore_indexer_providers_test
     "${CMAKE_CURRENT_LIST_DIR}/indexer-providers.cpp" host-wakeup.cpp)
   target_include_directories(musikcore_indexer_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-    "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite")
+    "${sqlite_SOURCE_DIR}/sqlite")
   target_link_libraries(musikcore_indexer_providers_test PRIVATE ${core_fixture_library} Threads::Threads)
   target_compile_features(musikcore_indexer_providers_test PRIVATE cxx_std_20)
   if(WIN32)

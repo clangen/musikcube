@@ -38,7 +38,7 @@
 #include <cursespp/SingleLineEntry.h>
 #include <cursespp/MultiLineEntry.h>
 #include <cursespp/ScrollableWindow.h>
-#include <utf8/utf8/unchecked.h>
+#include <utf8/unchecked.h>
 
 using namespace cursespp;
 

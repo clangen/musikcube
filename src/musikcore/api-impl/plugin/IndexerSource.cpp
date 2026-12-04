@@ -9,7 +9,7 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/support/Common.h>
-#include <utf8/utf8.h>
+#include <utf8.h>
 #include <limits>
 #include <cstring>
 #include <stdexcept>

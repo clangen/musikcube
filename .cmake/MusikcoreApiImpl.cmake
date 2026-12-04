@@ -36,7 +36,7 @@ function(musikcore_add_api_impl target remote_session_source)
   target_compile_features(${target} PRIVATE cxx_std_17)
   set_source_files_properties(${sources} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
   target_include_directories(${target} PUBLIC "${PROJECT_SOURCE_DIR}/include")
-  target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite")
+  target_include_directories(${target} PRIVATE "${sqlite_SOURCE_DIR}/sqlite")
   target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
   get_target_property(kind ${target} TYPE)
