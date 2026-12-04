@@ -85,13 +85,6 @@ function main(args) {
     for (const program of ['make', 'wget', 'tar', 'perl']) check(program, probe(program));
   }
 
-  const submodules = ['src/3rdparty/asio/asio/include/asio.hpp'];
-  if (process.platform === 'win32') submodules.push('src/3rdparty/asio-wintls/include/wintls.hpp');
-  for (const path of submodules) {
-    if (!existsSync(join(__dirname, '..', path))) {
-      missing.push('Missing ' + path + '. Run git submodule update --init --recursive.');
-    }
-  }
   for (const program of ['ninja', 'ccache']) {
     const version = probe(program);
     if (version) check(program, version);

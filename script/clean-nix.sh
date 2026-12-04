@@ -1,7 +1,9 @@
 #!/bin/sh
+cd "$(dirname "$0")/.." || exit 1
 make clean 2> /dev/null
 rm -rf bin 2> /dev/null
-rm -rf build 2> /dev/null
+# removing build also clears both staged clones under build/asio-sources/.
+rm -rf build || exit 1
 find . -name CMakeCache.txt -delete
 find . -name CMakeFiles -type d -exec rm -rf "{}" \; 2> /dev/null
 rm -f Makefile

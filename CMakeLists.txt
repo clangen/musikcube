@@ -9,6 +9,7 @@ include(.cmake/StaticMsvcRuntime.cmake)
 
 project(musikcube)
 
+include(.cmake/StageAsio.cmake)
 include(.cmake/ConfigureCxx.cmake)
 
 set (musikcube_VERSION_MAJOR 4)

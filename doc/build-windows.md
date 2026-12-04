@@ -2,15 +2,15 @@
 
 Install Git, Node.js, and Visual Studio 2026 with the Desktop development with C++ workload, including the x64 compiler and a Windows SDK. Keep the checkout path free of spaces for the FFmpeg build. The supported Visual Studio configurations are **Debug x64** and **Release x64**.
 
-Clone with submodules so the Asio sources are available. From the checkout root, run the vendor build once before building the solution.
+From the checkout root, run the vendor build once before building the solution.
 
 ```powershell
-git clone --recurse-submodules https://github.com/clangen/musikcube.git
+git clone https://github.com/clangen/musikcube.git
 Set-Location musikcube
 node .\script\build-vendor-libraries.js
 ```
 
-For an existing checkout, run `git submodule update --init --recursive` before building. The vendor script downloads pinned sources and portable build tools, so the first run needs internet access. It uses MSVC to compile the libraries and a repo-local MSYS2 shell for FFmpeg's build. It installs no system-wide tools. Sources, caches, headers, libraries, and runtime DLLs are stored under the ignored `vendor\` directory.
+The first CMake configure clones the pinned Asio and asio-wintls sources into `build/asio-sources` and needs internet access. The vendor script downloads pinned sources and portable build tools, so the first run needs internet access. It uses MSVC to compile the libraries and a repo-local MSYS2 shell for FFmpeg's build. It installs no system-wide tools. Sources, caches, headers, libraries, and runtime DLLs are stored under the ignored `vendor\` directory.
 
 Run `node script/doctor.js` to check the Windows build environment before building. The vendor build installs NASM in portable MSYS2 for FFmpeg. If supplying your own MSYS2 with `--msys-root`, install the `nasm` package there. The vendor script also accepts `--preflight` for vendor-specific checks and `--help` for its options. Windows uses WinHTTP and Schannel by default. To build with the optional curl or OpenSSL backends, first run the vendor script with `--library curl` or `--library openssl`, then configure with `MUSIKCORE_USE_WINDOWS_HTTP_CLIENT=OFF` or `MUSIKCORE_USE_ASIO_WINTLS=OFF`, respectively.
 
