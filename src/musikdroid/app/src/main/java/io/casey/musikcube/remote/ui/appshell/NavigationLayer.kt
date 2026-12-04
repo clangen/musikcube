@@ -61,12 +61,13 @@ internal fun NavigationLayer(
         }
         NavEntry(visit, contentKey = visit.id, metadata = metadata) {
             if (visit == empty) {
+                if (homeFlip != null) { QueueFlipTransition(homeFlip) }
                 return@NavEntry
             }
             CompositionLocalProvider(LocalTitleOverflow provides titleOverflow) {
                 if (page == Destination.Queue) {
                     if (homeFlip != null) {
-                        QueueFlipTransition(visit, router, homeFlip)
+                        QueueCardFace(visit, router, homeFlip)
                     } else {
                         QueueSheetTransition(visit, router)
                     }

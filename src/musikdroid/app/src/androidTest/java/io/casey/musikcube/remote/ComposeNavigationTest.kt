@@ -137,6 +137,24 @@ class ComposeNavigationTest {
         }
     }
 
+    @Test fun returningFromSettingsRevealsQueueWithoutFlipping() = withLibrary { _, scenario ->
+        ui.onNodeWithContentDescription("Queue").performClick()
+        val empty = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.playback_queue_empty)
+        val width = awaitText(empty).fetchSemanticsNode().boundsInRoot.width
+        ui.onNodeWithContentDescription("settings").performClick()
+        awaitText("Connection profiles").assertExists()
+
+        ui.mainClock.autoAdvance = false
+        try {
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            val widths = transitionWidths(hasText(empty))
+            assertTrue("expected to see the queue during Back", widths.isNotEmpty())
+            widths.forEach { assertEquals("queue rotated while returning from Settings", width, it, 1f) }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
     private fun transitionWidths(face: SemanticsMatcher): List<Float> = buildList {
         repeat(17) {
             ui.mainClock.advanceTimeBy(32)
