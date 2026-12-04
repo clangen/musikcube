@@ -87,7 +87,7 @@ const passed = !result.error && (expectAbort
 
 /* successful runs leave no state; failures retain their isolated evidence. */
 if (passed) rmSync(root, { recursive: true });
-else console.error(`Test failed; isolated fixture retained at ${root}`);
+else console.error(`Test failed (${result.signal || `exit ${result.status}`}); isolated fixture retained at ${root}`);
 if (result.error) console.error(result.error.message);
 
 process.exitCode = passed ? 0 : result.status || 1;

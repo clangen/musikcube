@@ -26,15 +26,16 @@ namespace playback_fixture {
     using ReadCapture = std::size_t (*)(CapturedFrame*, std::size_t);
 
     enum class CaptureEvent {
-        HeldCompletion, Stop, Resumed, Balanced, Overlap, SourceOpening, SourceInterrupted,
+        FirstFrame, HeldCompletion, Stop, Resumed, Balanced, Overlap, SourceOpening, SourceInterrupted,
         SecondPrepared, HeldRetiredQueue, SourceReleased, OnlyOneOutputPaused, Draining, Preparing
     };
     using HoldCompletion = void (*)(bool);
-    using WaitCapture = bool (*)(CaptureEvent, unsigned);
-    using WaitCaptureFrames = bool (*)(std::size_t, unsigned);
+    enum class Observation { Current, Await };
+    using WaitCapture = bool (*)(CaptureEvent, Observation);
+    using WaitCaptureFrames = bool (*)(std::size_t);
     using FramePredicate = bool (*)(const CapturedFrame&);
     using SetCaptureWindow = void (*)(std::size_t, FramePredicate);
-    using WaitCaptureSignal = bool (*)(std::size_t, FramePredicate, unsigned);
+    using WaitCaptureSignal = bool (*)(std::size_t, FramePredicate);
     using CountCapture = std::size_t (*)();
     using StoreCapture = void (*)(bool);
 }

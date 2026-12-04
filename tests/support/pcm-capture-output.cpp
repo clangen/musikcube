@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
@@ -31,7 +30,6 @@
 
 namespace {
     using namespace playback_fixture;
-    using namespace std::chrono_literals;
 
     constexpr size_t framesPerBlock = 240;
     constexpr std::size_t queueCapacity = 4;
@@ -120,15 +118,16 @@ namespace {
 
         }
 
-        bool Wait(CaptureEvent event, unsigned timeoutMs) {
+        bool Wait(CaptureEvent event, Observation observation) {
             std::unique_lock lock(this->mutex);
-            return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
+            const auto observed = [&] {
                 switch (event) {
+                    case CaptureEvent::FirstFrame: return this->frameCount > 0;
                     case CaptureEvent::Preparing: return this->preparing;
                     case CaptureEvent::Draining: return this->draining;
                     case CaptureEvent::HeldCompletion: return this->heldCompletion;
-                    case CaptureEvent::Stop: return this->interrupted;
-                    case CaptureEvent::Resumed: return this->frameCount > this->framesAtStop;
+                    case CaptureEvent::Stop: return this->stopObserved;
+                    case CaptureEvent::Resumed: return this->stopObserved && this->frameCount > this->framesAtStop;
                     case CaptureEvent::Balanced: return this->submitted == this->returned;
                     case CaptureEvent::Overlap: return this->overlap;
                     case CaptureEvent::SourceOpening: return this->sourceOpening;
@@ -145,7 +144,12 @@ namespace {
 
                 }
                 return false;
-            });
+            };
+            if (observation == Observation::Current) {
+                return observed();
+            }
+            this->changed.wait(lock, observed);
+            return true;
         }
 
         ControlFailure controlFailure = ControlFailure::None;
@@ -180,15 +184,16 @@ namespace {
             this->changed.notify_all();
         }
 
-        bool WaitFrames(std::size_t frames, unsigned timeoutMs) {
+        bool WaitFrames(std::size_t frames) {
             std::unique_lock lock(this->mutex);
-            return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+            this->changed.wait(lock,
                 [&] { return this->frameCount >= frames; });
+            return true;
         }
 
-        bool WaitSignal(std::size_t cursor, FramePredicate matches, unsigned timeoutMs) {
+        bool WaitSignal(std::size_t cursor, FramePredicate matches) {
             std::unique_lock lock(this->mutex);
-            return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
+            this->changed.wait(lock, [&] {
                 while (cursor < this->frames.size()) {
                     if (matches(this->frames[cursor++])) {
                         return true;
@@ -196,15 +201,18 @@ namespace {
                 }
                 return false;
             });
+            return true;
         }
 
-        bool WaitAudibleFrames(std::size_t frames, unsigned timeoutMs) {
+        bool WaitAudibleFrames(std::size_t frames) {
             std::unique_lock lock(this->mutex);
-            return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+            this->changed.wait(lock,
                 [&] { return this->audibleFrames >= frames; });
+            return true;
         }
 
         void MarkStopped(bool started) {
+            this->stopObserved |= started;
             this->interrupted |= started;
             this->framesAtStop = this->frameCount;
         }
@@ -241,6 +249,9 @@ namespace {
         std::condition_variable changed;
         std::vector<Channel*> channels;
         bool interrupted {};
+        bool stopObserved {};
+        bool holdFlush {};
+        bool flushing {};
         std::size_t submitted {};
         bool failOnStall {};
         bool secondPrepared {};
@@ -631,7 +642,17 @@ namespace {
             return MC_OK;
         }
 
-        mc_result Flush() { return MC_ERROR_UNSUPPORTED; }
+        mc_result Flush() {
+            auto& sink = capture();
+            std::unique_lock lock(sink.mutex);
+            if (sink.holdFlush) {
+                sink.flushing = true;
+                sink.changed.notify_all();
+                sink.changed.wait(lock, [&] { return !sink.holdFlush; });
+                sink.flushing = false;
+            }
+            return MC_ERROR_UNSUPPORTED;
+        }
         mc_result Drain() {
             auto& sink = capture();
             std::unique_lock lock(sink.mutex);
@@ -754,24 +775,24 @@ extern "C" MC_PLUGIN_API void HoldPcmCompletion(bool hold) {
     capture().HoldCompletion(hold);
 }
 
-extern "C" MC_PLUGIN_API bool WaitPcmCapture(CaptureEvent event, unsigned timeoutMs) {
-    return capture().Wait(event, timeoutMs);
+extern "C" MC_PLUGIN_API bool WaitPcmCapture(CaptureEvent event, Observation observation) {
+    return capture().Wait(event, observation);
 }
 
 extern "C" MC_PLUGIN_API std::size_t OutstandingPcmCapture() {
     return capture().Outstanding();
 }
 
-extern "C" MC_PLUGIN_API bool WaitPcmCaptureFrames(std::size_t frames, unsigned timeoutMs) {
-    return capture().WaitFrames(frames, timeoutMs);
+extern "C" MC_PLUGIN_API bool WaitPcmCaptureFrames(std::size_t frames) {
+    return capture().WaitFrames(frames);
 }
 
-extern "C" MC_PLUGIN_API bool WaitPcmCaptureSignal(std::size_t start, FramePredicate matches, unsigned timeoutMs) {
-    return capture().WaitSignal(start, matches, timeoutMs);
+extern "C" MC_PLUGIN_API bool WaitPcmCaptureSignal(std::size_t start, FramePredicate matches) {
+    return capture().WaitSignal(start, matches);
 }
 
-extern "C" MC_PLUGIN_API bool WaitAudiblePcmFrames(std::size_t frames, unsigned timeoutMs) {
-    return capture().WaitAudibleFrames(frames, timeoutMs);
+extern "C" MC_PLUGIN_API bool WaitAudiblePcmFrames(std::size_t frames) {
+    return capture().WaitAudibleFrames(frames);
 }
 
 extern "C" MC_PLUGIN_API void StorePcmCapture(bool enabled) {
@@ -788,4 +809,17 @@ extern "C" MC_PLUGIN_API void SetPcmCaptureWindow(size_t queued, FramePredicate 
 
 extern "C" MC_PLUGIN_API void WaitForCapturedSpectrum() {
     spectrumDelivered.wait(false);
+}
+
+extern "C" MC_PLUGIN_API void HoldPcmFlush(bool hold) {
+    auto& sink = capture();
+    std::lock_guard lock(sink.mutex);
+    sink.holdFlush = hold;
+    sink.changed.notify_all();
+}
+
+extern "C" MC_PLUGIN_API void WaitForHeldPcmFlush() {
+    auto& sink = capture();
+    std::unique_lock lock(sink.mutex);
+    sink.changed.wait(lock, [&] { return sink.flushing; });
 }
