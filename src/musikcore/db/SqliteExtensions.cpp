@@ -36,8 +36,10 @@
 #pragma warning(push, 0)
 #endif
 extern "C" {
-    #include <sqlean/unicode/extension.h>
-    #include <sqlite/sqlite3.h>
+    /* sqlean is linked into the core and calls SQLite directly. */
+    #define SQLITE_CORE
+    #include <unicode/extension.h>
+    #undef SQLITE_CORE
 }
 #include <musikcore/db/SqliteExtensions.h>
 #ifdef _MSC_VER

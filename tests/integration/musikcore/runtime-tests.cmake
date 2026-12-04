@@ -7,7 +7,7 @@ add_executable(musikcore_runtime_hardening_test
   "${CMAKE_CURRENT_LIST_DIR}/runtime-hardening-indexer.cpp"
   host-wakeup.cpp)
 target_include_directories(musikcore_runtime_hardening_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
-  "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite" ${VENDOR_INCLUDE_DIRECTORIES})
+  "${sqlite_SOURCE_DIR}/sqlite" ${VENDOR_INCLUDE_DIRECTORIES})
 target_link_libraries(musikcore_runtime_hardening_test PRIVATE ${core_fixture_library} Threads::Threads)
 if(WIN32)
   target_link_libraries(musikcore_runtime_hardening_test PRIVATE musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)

@@ -1,0 +1,70 @@
+diff --git a/source/utf8/checked.h b/source/utf8/checked.h
+index cc1ec47..69dad24 100644
+--- a/source/utf8/checked.h
++++ b/source/utf8/checked.h
+@@ -233,12 +233,16 @@ namespace utf8
+     template <typename u16bit_iterator, typename octet_iterator>
+     u16bit_iterator utf8to16 (octet_iterator start, octet_iterator end, u16bit_iterator result)
+     {
+-        while (start < end) {
++        while (start != end) {
+             uint32_t cp = utf8::next(start, end);
+             if (cp > 0xffff) { //make a surrogate pair
+-                *result++ = static_cast<uint16_t>((cp >> 10)   + internal::LEAD_OFFSET);
++                *result++ = static_cast<uint16_t>((cp >> 10) + internal::LEAD_OFFSET);
+                 *result++ = static_cast<uint16_t>((cp & 0x3ff) + internal::TRAIL_SURROGATE_MIN);
+             }
++            /* clangen added this check -- wcwidth barfs on these particular
++            control characters, so let's represent them as a question mark. */
++            else if (cp < 32 || (cp >= 0x7f && cp < 0xa0))
++                *result++ = static_cast<uint16_t>('?');
+             else
+                 *result++ = static_cast<uint16_t>(cp);
+         }
+@@ -257,7 +261,7 @@ namespace utf8
+     template <typename octet_iterator, typename u32bit_iterator>
+     u32bit_iterator utf8to32 (octet_iterator start, octet_iterator end, u32bit_iterator result)
+     {
+-        while (start < end)
++        while (start != end)
+             (*result++) = utf8::next(start, end);
+ 
+         return result;
+@@ -265,11 +269,16 @@ namespace utf8
+ 
+     // The iterator class
+     template <typename octet_iterator>
+-    class iterator : public std::iterator <std::bidirectional_iterator_tag, uint32_t> {
++    class iterator {
+       octet_iterator it;
+       octet_iterator range_start;
+       octet_iterator range_end;
+       public:
++      using iterator_category = std::bidirectional_iterator_tag;
++      using value_type = uint32_t;
++      using difference_type = std::ptrdiff_t;
++      using pointer = uint32_t*;
++      using reference = uint32_t&;
+       iterator () {}
+       explicit iterator (const octet_iterator& octet_it,
+                          const octet_iterator& range_start,
+diff --git a/source/utf8/unchecked.h b/source/utf8/unchecked.h
+index cb24271..f347710 100644
+--- a/source/utf8/unchecked.h
++++ b/source/utf8/unchecked.h
+@@ -176,9 +176,14 @@ namespace utf8
+ 
+         // The iterator class
+         template <typename octet_iterator>
+-          class iterator : public std::iterator <std::bidirectional_iterator_tag, uint32_t> { 
++          class iterator {
+             octet_iterator it;
+             public:
++            using iterator_category = std::bidirectional_iterator_tag;
++            using value_type = uint32_t;
++            using difference_type = std::ptrdiff_t;
++            using pointer = uint32_t*;
++            using reference = uint32_t&;
+             iterator () {}
+             explicit iterator (const octet_iterator& octet_it): it(octet_it) {}
+             // the default "big three" are OK

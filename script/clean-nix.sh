@@ -2,7 +2,7 @@
 cd "$(dirname "$0")/.." || exit 1
 make clean 2> /dev/null
 rm -rf bin 2> /dev/null
-# removing build also clears both staged clones under build/asio-sources/.
+# removing build also clears the staged sources under build/third-party/.
 rm -rf build || exit 1
 find . -name CMakeCache.txt -delete
 find . -name CMakeFiles -type d -exec rm -rf "{}" \; 2> /dev/null

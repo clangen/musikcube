@@ -43,8 +43,8 @@ interfaces before any system header declares stat or seek. */
 #include <musikcore/common/HttpClient.h>
 #include <musikcore/common/String.h>
 #include <musikcore/plugin.h>
-#include <../../3rdparty/include/nlohmann/json.hpp>
-#include <../../3rdparty/include/websocketpp/base64/base64.hpp>
+#include <nlohmann/json.hpp>
+#include <websocketpp/base64/base64.hpp>
 
 #include <algorithm>
 #include <charconv>

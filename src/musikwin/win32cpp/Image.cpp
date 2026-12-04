@@ -44,7 +44,7 @@
 #include <boost/gil/extension/io/dynamic_io.hpp>
 #include <boost/gil/extension/io/png_dynamic_io.hpp>
 
-#include <utf8/utf8.h>
+#include <utf8.h>
 
 //////////////////////////////////////////////////////////////////////////////
 

@@ -10,7 +10,7 @@
 #ifdef _MSC_VER
 #pragma warning(push, 0)
 #endif
-    #include <utf8/utf8.h>
+    #include <utf8.h>
     #ifdef WIN32
         #include <wcwidth.h>
     #endif

@@ -3,16 +3,12 @@ set(output_dir "${PROJECT_BINARY_DIR}/bin/abi0")
 file(MAKE_DIRECTORY "${output_dir}/plugins")
 
 add_library(musikcore_abi0_sqlite STATIC
-  "${PROJECT_SOURCE_DIR}/src/3rdparty/src/sqlite/sqlite3.c"
-  "${PROJECT_SOURCE_DIR}/src/3rdparty/src/sqlean/unicode/extension.c"
+  "${sqlite_SOURCE_DIR}/sqlite/sqlite3.c"
+  "${sqlean_SOURCE_DIR}/src/unicode/extension.c"
 )
-target_include_directories(musikcore_abi0_sqlite PRIVATE "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
-target_include_directories(musikcore_abi0_sqlite PUBLIC "${PROJECT_SOURCE_DIR}/src/3rdparty/include/sqlite")
+target_include_directories(musikcore_abi0_sqlite PUBLIC "${sqlite_SOURCE_DIR}/sqlite" "${sqlean_SOURCE_DIR}/src")
 target_compile_definitions(musikcore_abi0_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION)
-if(WIN32)
-  set_source_files_properties("${PROJECT_SOURCE_DIR}/src/3rdparty/src/sqlean/unicode/extension.c"
-    PROPERTIES COMPILE_DEFINITIONS SQLITE_CORE)
-endif()
+set_source_files_properties("${sqlean_SOURCE_DIR}/src/unicode/extension.c" PROPERTIES COMPILE_DEFINITIONS SQLITE_CORE)
 target_link_libraries(musikcore_abi0_sqlite PRIVATE Threads::Threads)
 set_target_properties(musikcore_abi0_sqlite PROPERTIES
   POSITION_INDEPENDENT_CODE ON
@@ -36,14 +32,14 @@ add_library(musikcore_abi0 SHARED
 musikcore_add_api_impl(musikcore_abi0 "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/remote-session-abi-only.cpp")
 target_include_directories(musikcore_abi0 PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcore" "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
 target_compile_definitions(musikcore_abi0 PRIVATE MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK ASIO_STANDALONE _WEBSOCKETPP_CPP11_TYPE_TRAITS_ _WEBSOCKETPP_CPP11_RANDOM_DEVICE_)
-target_include_directories(musikcore_abi0 BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES} "${MUSIKCUBE_ASIO_STAGE}/asio/asio/include")
+target_include_directories(musikcore_abi0 BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES} "${asio_SOURCE_DIR}/asio/include")
 target_link_libraries(musikcore_abi0 PRIVATE musikcore_abi0_sqlite)
 if(WIN32 AND NOT DEFINED MUSIKCORE_USE_ASIO_WINTLS)
   option(MUSIKCORE_USE_ASIO_WINTLS "Use Windows TLS for the WebSocket client" ON)
 endif()
 if(WIN32 AND MUSIKCORE_USE_ASIO_WINTLS)
   target_compile_definitions(musikcore_abi0 PRIVATE MUSIKCORE_USE_ASIO_WINTLS UNICODE _UNICODE)
-  target_include_directories(musikcore_abi0 PRIVATE "${MUSIKCUBE_ASIO_STAGE}/asio-wintls/include")
+  target_include_directories(musikcore_abi0 PRIVATE "${wintls_SOURCE_DIR}/include")
 endif()
 add_library(musikcore_cpp_abi0 INTERFACE)
 target_link_libraries(musikcore_cpp_abi0 INTERFACE musikcore_abi0)

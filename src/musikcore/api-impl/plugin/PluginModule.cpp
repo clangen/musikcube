@@ -14,7 +14,7 @@
 #include <musikcore/plugin/playback-remote.h>
 #include <musikcore/plugin/visualizer.h>
 #include <musikcore/plugin/settings.h>
-#include <utf8/utf8.h>
+#include <utf8.h>
 #include <climits>
 #include <cstring>
 #include <unordered_set>
