@@ -161,6 +161,7 @@ namespace {
                 this->raceMode = true;
                 this->worker = std::thread([this] {
                     while (!this->stopping.load()) {
+                        const auto before = this->finished.load();
                         const auto status = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this);
                         if (status == MC_OK) {
                             std::lock_guard lock(this->mutex);
@@ -169,10 +170,13 @@ namespace {
                         }
                         else if (status == MC_ERROR_QUEUE_FULL) {
                             std::unique_lock lock(this->mutex);
-                            const auto before = this->finished.load();
-                            this->changed.wait_for(lock, std::chrono::seconds(5), [&] {
+                            if (!this->changed.wait_for(lock, std::chrono::seconds(5), [&] {
                                 return this->stopping.load() || this->finished.load() != before;
-                            });
+                            })) {
+                                std::fprintf(stderr, "remote queue full at deadline: accepted=%u completed=%u\n",
+                                    this->accepted.load(), this->finished.load());
+                                std::abort();
+                            }
                         }
                         else if (status == MC_ERROR_CANCELLED) {
                             break;

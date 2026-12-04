@@ -597,14 +597,14 @@ mc_result DirectSoundOutput::Drain() {
     if (s.stopped) {
         return MC_ERROR_CANCELLED;
     }
-    if (s.paused && s.host.outstanding) {
-        return MC_ERROR_IN_FLIGHT;
-    }
 #ifdef MUSIKCUBE_TEST_OUTPUT_WAIT
     if (s.host.outstanding) {
         output_wait_test::AtDeviceWait();
     }
 #endif
+    if (s.paused && s.host.outstanding) {
+        return MC_ERROR_IN_FLIGHT;
+    }
     s.changed.wait(lock, [&] {
         return s.stopped || s.failure != MC_OK || !s.host.outstanding;
     });

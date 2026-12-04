@@ -11,7 +11,7 @@
 #include <mutex>
 
 #ifdef MUSIKCORE_TEST_OBSERVE_NULL_WRITES
-void NotifyNullOutputWrite() noexcept;
+void NotifyNullOutputWrite(bool admitted) noexcept;
 #endif
 
 namespace {
@@ -88,6 +88,9 @@ namespace {
             const auto endFrame = this->timingEstimator.Submit(pcm.frame_count);
             this->timingEstimator.Publish(endFrame,
                 std::chrono::duration_cast<std::chrono::nanoseconds>(deadline.time_since_epoch()).count());
+#ifdef MUSIKCORE_TEST_OBSERVE_NULL_WRITES
+            NotifyNullOutputWrite(true);
+#endif
             try {
                 this->wake.wait_until(lock, deadline, [&] {
                     return this->stopped;
@@ -103,7 +106,7 @@ namespace {
             lock.unlock();
             this->Complete(buffer.token, outcome);
 #ifdef MUSIKCORE_TEST_OBSERVE_NULL_WRITES
-            NotifyNullOutputWrite();
+            NotifyNullOutputWrite(false);
 #endif
             lock.lock();
             this->active = false;

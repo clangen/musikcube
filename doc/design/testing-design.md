@@ -974,7 +974,8 @@ Run `node tests/scripts/benchmark-indexer.js <build-dir> --baseline <file>`
 to compare incremental indexing against a saved baseline. It creates batches
 of 5,000 WAV files with distinct comments, uses an isolated catalog and the
 production indexer, and records each scan under `<build-dir>/indexer-benchmark`.
-Each timing includes a three-second idle wait and rechecks the existing files.
+Each v2 timing includes process startup, the full scan of the fixture directories,
+and shutdown after scan completion. Capture a fresh v2 baseline before comparing runs.
 Save a baseline locally and compare on the same machine, accounting for
 filesystem cache and background load.
 Use `--workload gme` for 1,000 synthetic NSF containers with 16 tracks each

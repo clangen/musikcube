@@ -1,5 +1,6 @@
 #include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
+#include "../../support/NullOutputWrites.h"
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include <type_traits>
 #include "../../support/plugins/PluginCandidates.h"
@@ -200,37 +201,34 @@ static void checkAdmission(const mc_output_factory& factory) {
         require(
             output.Drain() == MC_OK && returned.records[prior].token == token, "completion preserves token identity");
     }
+    const auto count = returned.count.load();
+    require(output.Stop() == MC_OK && output.Stop() == MC_OK, "stop is idempotent");
+    require(output.Drain() == MC_ERROR_CANCELLED && output.QueueAudioBuffer(51, 1) == MC_ERROR_CANCELLED,
+        "stopped sink rejects new deliveries and drain");
+    require(returned.count == count, "rejected delivery leaves ownership with the caller");
 }
 
-/* cancellation is bounded even for a minute of PCM. a start signal precedes
-queue entry, so allow either stop-before-admission or accepted-and-cancelled;
-the timeout bounds the test rather than claiming an internal admission event. */
-static void checkStop(const mc_output_factory& factory) {
+/* the observed build signals while the producer still holds the sink mutex.
+stop can acquire that mutex as soon as the producer enters its paced wait. */
+static void checkStop(const mc_output_factory& factory, const NullOutputWrites& writes) {
     Returns returned;
     Output output(factory);
     require(output.Prepare(returned, 60000) == MC_OK, "prepare a minute-sized block");
-    std::promise<void> started;
-    auto start = started.get_future();
-    auto producer = std::async(std::launch::async, [&] {
-        started.set_value();
-        return output.QueueAudioBuffer(50, 60000);
-    });
-    require(start.wait_for(seconds(5)) == std::future_status::ready, "producer begins before cancellation");
+    std::promise<void> admitted;
+    auto admission = admitted.get_future();
+    const NullOutputWrites::Subscription subscription(writes, [](void* data) {
+        static_cast<std::promise<void>*>(data)->set_value();
+    }, &admitted);
+    auto producer = std::async(std::launch::async, [&] { return output.QueueAudioBuffer(50, 60000); });
+    require(admission.wait_for(seconds(5)) == std::future_status::ready, "buffer admitted before cancellation");
     require(output.Stop() == MC_OK, "stop interrupts the producer wait");
-    const auto countAtStop = returned.count.load();
+    require(returned.count == 1 && returned.records[0].token == 50 && returned.records[0].status == MC_ERROR_CANCELLED,
+        "stop returns the accepted token with cancellation before returning");
     require(producer.wait_for(seconds(5)) == std::future_status::ready, "producer returns after stop");
-    const auto status = producer.get();
-    require(returned.count == countAtStop, "no completion callback occurs after stop returns");
-    if (status == MC_OK) {
-        require(
-            returned.count == 1 && returned.records[0].token == 50 && returned.records[0].status == MC_ERROR_CANCELLED,
-            "accepted delivery returns its token with cancellation");
-    }
-    else {
-        require(status == MC_ERROR_CANCELLED && returned.count == 0, "stop before admission produces no completion");
-    }
+    require(producer.get() == MC_OK && returned.count == 1, "accepted buffer completed exactly once");
     require(output.Stop() == MC_OK && output.Drain() == MC_ERROR_CANCELLED, "stop is idempotent and closes drain");
-    require(output.QueueAudioBuffer(51, 1) == MC_ERROR_CANCELLED, "stopped sink rejects new deliveries");
+    require(output.QueueAudioBuffer(51, 1) == MC_ERROR_CANCELLED && returned.count == 1,
+        "stopped sink rejects new deliveries without a callback");
 }
 
 /* valid arguments may fail at the device boundary. the host owns recovery
@@ -346,6 +344,22 @@ int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]).find("--fatal-") == 0) {
         return checkFatalReentry(std::string(argv[1]).substr(sizeof("--fatal-") - 1), argv[2]);
     }
+    if (argc == 3 && std::string_view(argv[1]) == "--cancel-admitted") {
+        PluginCandidates candidates(candidateRoot / "admission");
+        const auto path = candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[2]), "nullout");
+        const NullOutputWrites writes(musik::core::sdk::fs::pathFromUtf8(path), NullOutputWrites::Stage::Admitted);
+        PluginRegistry registry;
+        require(registry.Initialize(candidates.Directory()) == MC_OK, "open observed sink");
+        const auto catalog = registry.ListPlugins();
+        require(catalog.size() == 1, "find observed sink");
+        const auto capability = registry.Find<mc_output_factory>(catalog.front().id);
+        require(capability.Invoke([&](const mc_output_factory& factory) {
+            checkStop(factory, writes);
+            return MC_OK;
+        }) == MC_OK, "exercise stop after admission");
+        require(registry.Shutdown() == MC_OK, "close observed sink");
+        return 0;
+    }
     require(argc == 2, "expected the production nullout DLL path");
     checkRegistryOwnership(argv[1]);
     for (unsigned run = 0; run < 2; ++run) {
@@ -366,7 +380,6 @@ int main(int argc, char** argv) {
             output_contract::Check(factory, nullptr, contractOptions);
             checkPacing(factory);
             checkAdmission(factory);
-            checkStop(factory);
             checkCleanup(factory);
             return MC_OK;
         }) == MC_OK,

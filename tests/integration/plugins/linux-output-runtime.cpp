@@ -75,18 +75,25 @@ int main(int argc, char** argv) {
     }
     require(musik::core::api::SelectOutputDevice(argv[1], argv[2]) == MC_OK, "select native output");
     require(musik::core::api::ReadOutputConfiguration().selectedDriver == argv[1], "selected output is active");
+    mc_player_state state = MC_PLAYER_STOPPED;
     musik::core::api::Player player(context);
+    require(player.SetCallback([](void* data, const mc_player_snapshot* snapshot) {
+        *static_cast<mc_player_state*>(data) = snapshot->state;
+    }, &state) == MC_OK, "subscribe to player state");
     require(player.Play(filename.string()) == MC_OK, "start playback");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
     for (;;) {
-        const auto state = player.Snapshot().state;
+        require(context.Dispatch() == MC_OK, "dispatch playback events");
         require(state != MC_PLAYER_FAILED, "playback pipeline failed");
         if (state == MC_PLAYER_FINISHED) {
             break;
         }
-        require(std::chrono::steady_clock::now() < deadline, "playback did not finish");
-        test_host_event_wait_for(wake.get(), 100);
-        require(context.Dispatch() == MC_OK, "dispatch playback events");
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (remaining <= 0 || !test_host_event_wait_for(wake.get(), static_cast<unsigned>(remaining))) {
+            std::fprintf(stderr, "%s/%s last player state: %d\n", argv[1], argv[2], static_cast<int>(state));
+            require(false, "playback did not finish");
+        }
     }
     require(context.Shutdown() == MC_OK, "shutdown output runtime");
 }

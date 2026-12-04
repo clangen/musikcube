@@ -1,64 +1,81 @@
-#include <musikcore/musikcore.h>
+#include <musikcore/musikcore.hpp>
+#include "host-wakeup.h"
 
 #include <chrono>
 #include <cstdio>
-#include <cstring>
-#include <thread>
+#include <cstdlib>
+#include <memory>
+#include <string_view>
 
 namespace {
-    int completed = 0;
-    bool cancelled = false;
+    struct Scan {
+        int expectedFiles;
+        int lastFinished = -1;
+        bool finished = false;
+        bool cancelled = false;
 
-    void MC_CALL onIndexEvent(void*, mc_indexer_event event, int updates) {
-        if (event == MC_INDEXER_FINISHED) {
-            std::printf("terminal %u %d\n", event, updates);
-            ++completed;
+        static void MC_CALL OnEvent(void* data, mc_indexer_event event, int scanned) {
+            auto& scan = *static_cast<Scan*>(data);
+            if (event == MC_INDEXER_FINISHED) {
+                /* startup can finish an empty scan before the fixture path is registered. */
+                scan.lastFinished = scanned;
+                if (scanned >= scan.expectedFiles) {
+                    scan.finished = true;
+                }
+            }
+            else if (event == MC_INDEXER_CANCELLED) {
+                scan.cancelled = true;
+            }
         }
-        else if (event == MC_INDEXER_CANCELLED) {
-            cancelled = true;
-        }
-    }
+    };
 }
 
-/* match the captured baseline: wait three seconds after the final scan so
-queued startup work has time to begin before the isolated process exits. */
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::fputs("expected media and plugin directories\n", stderr);
+    using namespace musik::core::api;
+    using namespace std::chrono;
+    if (argc != 4 || std::atoi(argv[3]) <= 0) {
+        std::fputs("expected media directory, plugin directory, and fixture file count\n", stderr);
         return 1;
     }
-
+    Scan scan {
+        .expectedFiles = std::atoi(argv[3]),
+    };
+    std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)>
+        wake(test_host_event_create(), test_host_event_destroy);
+    if (!wake) {
+        return 1;
+    }
+    const std::string_view plugins(argv[2]);
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_INDEXER;
     options.flags = MC_CONTEXT_START_LOCAL | MC_CONTEXT_ENABLE_LOGGING;
-    options.plugin_directory = { argv[2], std::strlen(argv[2]) };
-    mc_context* context = nullptr;
-    if (mc_context_create(&options, &context, nullptr) != MC_OK ||
-        mc_indexer_set_callback(context, onIndexEvent, nullptr) != MC_OK ||
-        mc_indexer_add_path(context, { argv[1], std::strlen(argv[1]) }) != MC_OK ||
-        mc_indexer_schedule(context, MC_INDEXER_SCAN_LOCAL) != MC_OK)
-    {
-        return 1;
-    }
-
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(5);
-    int idleChecks = 0;
-    while (std::chrono::steady_clock::now() < deadline) {
-        mc_indexer_state state;
-        if (mc_context_dispatch(context) != MC_OK || mc_indexer_get_state(context, &state) != MC_OK) {
+    options.plugin_directory = { plugins.data(), plugins.size() };
+    options.wakeup = test_host_event_signal;
+    options.wakeup_user_data = wake.get();
+    try {
+        Context context(options);
+        Indexer indexer(context);
+        if (indexer.SetCallback(Scan::OnEvent, &scan) != MC_OK || indexer.AddPath(argv[1]) != MC_OK ||
+            indexer.Schedule(MC_INDEXER_SCAN_LOCAL) != MC_OK)
+        {
             return 1;
         }
-        if (completed && state == MC_INDEXER_IDLE) {
-            if (++idleChecks >= 30) {
+
+        const auto deadline = steady_clock::now() + minutes(5);
+        while (context.Dispatch() == MC_OK && !scan.cancelled) {
+            if (scan.finished) {
+                return context.Close() == MC_OK ? 0 : 1;
+            }
+            const auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
+            if (left <= 0 || !test_host_event_wait_for(wake.get(), static_cast<unsigned>(left))) {
                 break;
             }
         }
-        else {
-            idleChecks = 0;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::fprintf(stderr, "scan incomplete: expected %d files, last finish %d, cancelled %d\n",
+            scan.expectedFiles, scan.lastFinished, scan.cancelled);
     }
-    const bool finished = completed && !cancelled && idleChecks >= 30;
-    const auto destroyed = mc_context_destroy(&context);
-    return finished && destroyed == MC_OK ? 0 : 1;
+    catch (const Error& error) {
+        std::fprintf(stderr, "benchmark failed: %s\n", error.what());
+    }
+    return 1;
 }

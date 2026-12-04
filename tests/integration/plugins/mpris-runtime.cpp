@@ -1,5 +1,7 @@
 #include <musikcore/musikcore.hpp>
-#include "../../support/host-wakeup.h"
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
 #include SDBUS_HEADER
 #include <chrono>
 #include <cstdio>
@@ -69,14 +71,24 @@ static Metadata readMetadata(sd_bus* bus, const std::string& name) {
 }
 
 int main() {
-    const std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> wake(
-        test_host_event_create(), test_host_event_destroy);
-    require(bool(wake), "create owner wakeup");
+    /* the owner must wake for both the core dispatch queue and D-Bus signals. */
+    int wake[2];
+    require(pipe(wake) == 0, "create owner wake pipe");
+    for (int fd : wake) {
+        require(fcntl(fd, F_SETFL, O_NONBLOCK) == 0, "make wake pipe nonblocking");
+    }
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_PLAYBACK;
     options.flags = MC_CONTEXT_START_LOCAL;
-    options.wakeup = test_host_event_signal;
-    options.wakeup_user_data = wake.get();
+    options.wakeup = [](void* data) {
+        const char byte = 1;
+        ssize_t count;
+        do {
+            count = write(*static_cast<int*>(data), &byte, sizeof(byte));
+        } while (count < 0 && errno == EINTR);
+        require(count == 1 || errno == EAGAIN, "signal owner wake pipe");
+    };
+    options.wakeup_user_data = &wake[1];
     Context context(options);
     auto playback = context.GetPlayback();
     sd_bus* bus = nullptr;
@@ -85,14 +97,47 @@ int main() {
     const auto name = std::string("org.mpris.MediaPlayer2.musikcube.instance") + std::to_string(getpid());
     const char* object = "/org/mpris/MediaPlayer2";
     const char* player = "org.mpris.MediaPlayer2.Player";
+    bool propertiesChanged = false;
+    sd_bus_slot* signals = nullptr;
+    const auto match = "type='signal',sender='" + name + "',path='" + object +
+        "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='" + player + "'";
+    require(sd_bus_add_match(bus, &signals, match.c_str(), [](sd_bus_message*, void* data, sd_bus_error*) {
+        *static_cast<bool*>(data) = true;
+        return 0;
+    }, &propertiesChanged) >= 0, "subscribe to MPRIS property changes");
+    require(playback.SetChangedCallback([](void*, mc_playback_event) {}, nullptr) == MC_OK,
+        "enqueue owner notifications for playback changes");
     const auto wait = [&](auto predicate) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (std::chrono::steady_clock::now() < deadline) {
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(10);
+        while (steady_clock::now() < deadline) {
             require(context.Dispatch() == MC_OK, "dispatch owner work");
+            int processed;
+            do {
+                processed = sd_bus_process(bus, nullptr);
+            } while (processed > 0 && steady_clock::now() < deadline);
+            require(processed >= 0, "process D-Bus signals");
             if (predicate()) {
                 return true;
             }
-            test_host_event_wait_for(wake.get(), 50);
+
+            const auto remaining = ceil<milliseconds>(deadline - steady_clock::now()).count();
+            if (remaining <= 0) {
+                break;
+            }
+            const int events = sd_bus_get_events(bus);
+            require(events >= 0, "read D-Bus poll interests");
+            pollfd inputs[] = { { wake[0], POLLIN, 0 }, { sd_bus_get_fd(bus), static_cast<short>(events), 0 } };
+            const int result = poll(inputs, 2, static_cast<int>(remaining));
+            if (result < 0 && errno == EINTR) {
+                continue;
+            }
+            require(result >= 0, "wait for owner or D-Bus work");
+            if (inputs[0].revents & POLLIN) {
+                char bytes[256];
+                require(read(wake[0], bytes, sizeof(bytes)) > 0, "consume owner wake");
+            }
+            require(!(inputs[1].revents & (POLLERR | POLLHUP | POLLNVAL)), "D-Bus session remains connected");
         }
         return false;
     };
@@ -108,6 +153,10 @@ int main() {
     require(playback.Play(tracks, 0) == MC_OK, "start track");
     Metadata first;
     require(wait([&] {
+        if (!propertiesChanged) {
+            return false;
+        }
+        propertiesChanged = false;
         first = readMetadata(bus, name);
         return first.title == "Morning Light" && first.artwork.starts_with("file://") && !first.track.empty();
     }), "D-Bus receives current title, identity, and artwork");
@@ -162,5 +211,8 @@ int main() {
 
     require(context.Close() == MC_OK, "shutdown joins the D-Bus worker");
     require(!std::ifstream(firstArtwork), "shutdown removes the temporary artwork");
+    sd_bus_slot_unref(signals);
     sd_bus_flush_close_unref(bus);
+    close(wake[0]);
+    close(wake[1]);
 }

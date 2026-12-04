@@ -4,21 +4,22 @@
 
 namespace {
     std::mutex mutex;
+    bool admission = false;
     mc_wakeup_fn wake = nullptr;
     void* context = nullptr;
 }
 
-/* the managed runtime fixture subscribes only while waiting for a device write.
-unregistering joins any callback before its host state leaves scope. */
-extern "C" MC_PLUGIN_API void MC_CALL ObserveNullOutputWrites(mc_wakeup_fn callback, void* data) {
+/* unregistering joins any callback before its test state leaves scope. */
+extern "C" MC_PLUGIN_API void MC_CALL ObserveNullOutputWrites(bool atAdmission, mc_wakeup_fn callback, void* data) {
     std::lock_guard lock(mutex);
+    admission = atAdmission;
     wake = callback;
     context = data;
 }
 
-void NotifyNullOutputWrite() noexcept {
+void NotifyNullOutputWrite(bool atAdmission) noexcept {
     std::lock_guard lock(mutex);
-    if (wake) {
+    if (wake && admission == atAdmission) {
         wake(context);
     }
 }
