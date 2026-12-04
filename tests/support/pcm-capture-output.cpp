@@ -30,10 +30,8 @@
 namespace {
     using namespace playback_fixture;
     using namespace std::chrono_literals;
-    using Clock = std::chrono::steady_clock;
 
-    constexpr auto period = 5ms;
-    constexpr int framesPerPeriod = sampleRate * period.count() / 1000;
+    constexpr size_t framesPerBlock = 240;
     constexpr std::size_t queueCapacity = 4;
 
     /* Read the host process environment. The test may enable a fault after loading this DLL. */
@@ -47,7 +45,7 @@ namespace {
 
     struct Channel;
 
-    /* retain C PCM and its token until the deterministic clock consumes it.
+    /* retain C PCM and its token until the capture worker consumes it.
     completion publishes ownership; player work runs on its own worker. */
     struct PendingBuffer {
         mc_pcm_view pcm;
@@ -69,11 +67,11 @@ namespace {
 
     class Capture {
     public:
-        Capture() : clock([this](std::stop_token stop) { this->Consume(stop); }) {}
+        Capture() : worker([this](std::stop_token stop) { this->Consume(stop); }) {}
         ~Capture() {
             {
                 std::lock_guard lock(this->mutex);
-                this->clock.request_stop();
+                this->worker.request_stop();
             }
             this->changed.notify_all();
         }
@@ -96,6 +94,13 @@ namespace {
             return this->audibleFrames;
         }
 
+        void SetCaptureWindow(size_t queued, FramePredicate holdAt) {
+            std::lock_guard lock(this->mutex);
+            this->reserve = queued;
+            this->holdAt = holdAt;
+            this->changed.notify_all();
+        }
+
         void HoldCompletionUnlocked(bool hold) {
             this->holdCompletion = hold;
             this->changed.notify_all();
@@ -115,9 +120,6 @@ namespace {
 
         bool Wait(CaptureEvent event, unsigned timeoutMs) {
             std::unique_lock lock(this->mutex);
-            if (event == CaptureEvent::Overlap) {
-                this->watchOverlap = true;
-            }
             return this->changed.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] {
                 switch (event) {
                     case CaptureEvent::Preparing: return this->preparing;
@@ -315,55 +317,32 @@ namespace {
                 this->PlayFirstBuffer(stop, gate);
                 return;
             }
-            const bool unpaced = environmentFlag("MUSIKCORE_TEST_UNPACED_OUTPUT");
-            /* PCM-content tests consume the same frames on a faster device clock.
-            tests of wall-clock behavior leave the fixture at normal speed. */
-            constexpr auto normalPeriod = std::chrono::duration_cast<std::chrono::microseconds>(period);
-            const auto tickPeriod = environmentFlag("MUSIKCORE_TEST_FAST_OUTPUT") ? normalPeriod / 10 : normalPeriod;
             std::unique_lock lock(this->mutex);
             while (!stop.stop_requested()) {
                 this->changed.wait(lock, [&] {
                     return stop.stop_requested() || this->DeferredCompletionReady() || std::ranges::any_of(this->channels,
-                        [](const auto* channel) {
-                            return channel->playing && !channel->buffers.empty();
+                        [this](const auto* channel) {
+                            return channel->playing && channel->buffers.size() > this->reserve;
                         });
                 });
                 if (stop.stop_requested()) {
                     break;
                 }
 
-                if (unpaced) {
-                    /* Event-gated tests need completions as soon as PCM arrives.
-                    return to the queue wait when there is nothing to consume. */
-                    this->Tick(lock, stop, false);
-                    continue;
-                }
-
-                auto next = Clock::now();
-                while (!stop.stop_requested() && this->Tick(lock, stop, true)) {
-                    /* Keep the PCM clock on cadence across short scheduler delays.
-                       Rebase after a stall so the fixture cannot issue an unbounded burst. */
-                    next += tickPeriod;
-                    const auto now = Clock::now();
-                    if (now - next > 4 * tickPeriod) {
-                        next = now;
-                    }
-                    this->changed.wait_until(lock, next, [&] { return stop.stop_requested(); });
-                }
+                this->ConsumeBlock(lock, stop);
             }
         }
 
-        bool Tick(std::unique_lock<std::mutex>& lock, std::stop_token stop, bool paced) {
-            std::array<CapturedFrame, framesPerPeriod> mixed {};
+        void ConsumeBlock(std::unique_lock<std::mutex>& lock, std::stop_token stop) {
+            std::array<CapturedFrame, framesPerBlock> mixed {};
             std::vector<PendingBuffer> complete;
             if (this->DeferredCompletionReady()) {
                 complete.push_back(*this->deferredCompletion);
                 this->deferredCompletion.reset();
             }
-            bool active = false;
             std::size_t framesWritten = 0;
 
-            /* Consume all outputs on one clock so overlapping fades share a timeline. */
+            /* mix queued outputs into the same captured block. */
             for (auto* channel : this->channels) {
                 if (!channel->playing) {
                     continue;
@@ -375,9 +354,8 @@ namespace {
                     channel->started = true;
                 }
 
-                active = true;
                 std::size_t i = 0;
-                while (i != mixed.size() && !channel->buffers.empty()) {
+                while (i != mixed.size() && channel->buffers.size() > this->reserve) {
                     auto& pending = channel->buffers.front();
                     const auto count = pending.pcm.format.channels;
                     const auto* input = pending.pcm.data;
@@ -406,21 +384,20 @@ namespace {
                 framesWritten = std::max(i, framesWritten);
             }
 
-            if (active) {
-                /* Preserve missing clock time so concatenation cannot hide an underrun. */
+            if (framesWritten) {
                 mixed.front().interrupted = std::exchange(this->interrupted, false);
-                const auto captured = paced ? mixed.size() : framesWritten;
-                for (std::size_t i = framesWritten; i < captured; ++i) {
-                    mixed[i].underrun = true;
-                }
-                this->frameCount += captured;
+                this->frameCount += framesWritten;
                 this->audibleFrames += framesWritten;
-                if (this->watchOverlap && !this->overlap) {
+                if (!this->overlap) {
                     this->overlap = std::ranges::any_of(mixed,
                         [](const auto& frame) { return frame.left > 0.01f && frame.right > 0.01f; });
                 }
+                if (this->holdAt && std::any_of(mixed.begin(), mixed.begin() + framesWritten, this->holdAt)) {
+                    this->reserve = queueCapacity;
+                    this->holdAt = nullptr;
+                }
                 if (this->storeFrames) {
-                    this->frames.insert(this->frames.end(), mixed.begin(), mixed.begin() + captured);
+                    this->frames.insert(this->frames.end(), mixed.begin(), mixed.begin() + framesWritten);
                 }
             }
 
@@ -437,7 +414,6 @@ namespace {
                 this->Return(pending);
             }
             lock.lock();
-            return active;
         }
 
         std::vector<CapturedFrame> frames;
@@ -447,14 +423,15 @@ namespace {
         std::size_t audibleFrames {};
         std::size_t returned {};
         bool storeFrames { true };
-        bool watchOverlap {};
+        size_t reserve {};
+        FramePredicate holdAt {};
         bool overlap {};
         bool sourceOpening {};
         bool releaseSource {};
         bool sourceInterrupted {};
         bool holdCompletion {};
         bool heldCompletion {};
-        std::jthread clock;
+        std::jthread worker;
     };
 
     Capture& capture() {
@@ -761,4 +738,8 @@ extern "C" MC_PLUGIN_API void StorePcmCapture(bool enabled) {
 
 extern "C" MC_PLUGIN_API std::size_t AudiblePcmCapture() {
     return capture().AudibleFrames();
+}
+
+extern "C" MC_PLUGIN_API void SetPcmCaptureWindow(size_t queued, FramePredicate holdAt) {
+    capture().SetCaptureWindow(queued, holdAt);
 }

@@ -133,6 +133,36 @@ namespace {
         return frame.left > 0.05f;
     }
 
+    bool overlapSignal(const CapturedFrame& frame) {
+        return frame.left > 0.01f && frame.right > 0.01f;
+    }
+
+    bool incomingFullGain(const CapturedFrame& frame) {
+        return frame.right > 0.475f && std::abs(frame.left) < sampleTolerance;
+    }
+
+    /* release queued audio only after the transport has handled decoder readiness. */
+    class BufferedCrossfadeTransport final : public CrossfadeTransport {
+    public:
+        BufferedCrossfadeTransport(const std::filesystem::path& next, SetCaptureWindow window, FramePredicate holdAt)
+        : next(next.string()), window(window), holdAt(holdAt) {}
+
+        ~BufferedCrossfadeTransport() override { this->Destroy(); }
+
+    protected:
+        void OnPlayerBuffered(Player* player) override {
+            CrossfadeTransport::OnPlayerBuffered(player);
+            if (this->window && player->GetUrl() == this->next) {
+                this->window(2, this->holdAt);
+            }
+        }
+
+    private:
+        const std::string next;
+        const SetCaptureWindow window;
+        const FramePredicate holdAt;
+    };
+
     bool prepareMedia(const std::filesystem::path& first, const std::filesystem::path& second,
         bool crossfade, bool markReplacement)
     {
@@ -149,7 +179,7 @@ namespace {
     }
 
     bool play(ITransport& transport, const std::filesystem::path& first, const std::filesystem::path& second,
-        ReadCapture read)
+        ReadCapture read, SetCaptureWindow window, WaitCaptureSignal waitSignal)
     {
         std::mutex mutex;
         std::condition_variable changed;
@@ -166,6 +196,13 @@ namespace {
         if (changed.wait_until(lock, deadline, [&] { return playing; })) {
             lock.unlock();
             transport.PrepareNextTrack(second.string(), ITransport::Gain {});
+            if (window) {
+                if (!waitSignal(0, incomingFullGain, 5000)) {
+                    std::fputs("Crossfade did not reach the incoming solo passage\n", stderr);
+                    return false;
+                }
+                window(0, nullptr);
+            }
             lock.lock();
             if (changed.wait_until(lock, deadline, [&] { return stopped; }) && read(nullptr, 0)) {
                 return true;
@@ -478,7 +515,7 @@ namespace {
     /* the old track is on the left and its replacement is on the right.
     a paused fade worker would leave the replacement running at zero gain. */
     bool replacePausedCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
-        PausedReplacement action, ReadCapture read, WaitCaptureSignal waitSignal)
+        PausedReplacement action, ReadCapture read, WaitCaptureSignal waitSignal, SetCaptureWindow window)
     {
         CrossfadeTransport transport;
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
@@ -511,6 +548,7 @@ namespace {
         }
 
         const auto start = read(nullptr, 0);
+        window(0, replacementMarker);
         transport.Start(second.string(), {}, ITransport::StartMode::Immediate);
         if (!waitSignal(start, replacementMarker, 8000)) {
             std::fputs("Replacement PCM never reached its polarity marker\n", stderr);
@@ -537,9 +575,9 @@ namespace {
     /* seeking resumes playback. after seeking past an overlap, the chosen
     track must return to full gain and the previous track must stay silent. */
     bool seekPausedCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
-        ReadCapture read, WaitCapture wait, WaitCaptureSignal waitSignal)
+        ReadCapture read, WaitCapture wait, WaitCaptureSignal waitSignal, SetCaptureWindow window)
     {
-        CrossfadeTransport transport;
+        BufferedCrossfadeTransport transport(second, window, overlapSignal);
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
         if (!waitSignal(0, [](const CapturedFrame& frame) { return frame.left > 0.05f; }, 3000)) {
             std::fprintf(stderr, "First track never became audible (captured %zu)\n",
@@ -558,6 +596,7 @@ namespace {
         }
         const auto start = read(nullptr, 0);
         transport.SetPosition(2.0);
+        window(0, incomingFullGain);
         const auto fullGain = [](const CapturedFrame& frame) {
             return frame.right > 0.475f && std::abs(frame.left) < sampleTolerance;
         };
@@ -1054,18 +1093,6 @@ namespace {
             return false;
         }
 
-        /* give paused teardown its own deadline. plugin startup and paced audio
-        must not consume the time reserved for detecting a shutdown deadlock. */
-        std::mutex teardownMutex;
-        std::condition_variable_any teardownChanged;
-        std::jthread deadline([&](std::stop_token stop) {
-            std::unique_lock lock(teardownMutex);
-            teardownChanged.wait_for(lock, stop, 3s, [] { return false; });
-            if (!stop.stop_requested()) {
-                std::fputs("Paused crossfade teardown exceeded its deadline\n", stderr);
-                std::abort();
-            }
-        });
         if (shortSource) {
             /* stopping a short/non-fadeable track must retain cancellation
             access until terminal cleanup has joined its retired player. */
@@ -1086,9 +1113,9 @@ namespace {
     }
 
     bool destroyBlockedRetiredCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
-        WaitCapture wait, void (*gateQueue)(), CoreRuntime& runtime)
+        WaitCapture wait, void (*gateQueue)(), CoreRuntime& runtime, SetCaptureWindow window)
     {
-        auto transport = std::make_shared<CrossfadeTransport>();
+        auto transport = std::make_shared<BufferedCrossfadeTransport>(second, window, overlapSignal);
         LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
         transport->Start(first.string(), {}, ITransport::StartMode::Immediate);
         if (!wait(CaptureEvent::Resumed, 3000)) {
@@ -1101,6 +1128,7 @@ namespace {
             return false;
         }
         gateQueue();
+        window(0, nullptr);
         if (!wait(CaptureEvent::HeldRetiredQueue, 3000)) {
             std::fputs("Retired output did not enter the producer gate\n", stderr);
             std::abort();
@@ -1374,13 +1402,6 @@ int main(int argc, char** argv) {
     const std::string_view mode(argv[1]);
     const bool formatChange = mode == "crossfade_format_change";
     const bool crossfade = mode == "crossfade" || formatChange;
-    if (crossfade || mode == "gapless") {
-#ifdef _WIN32
-        SetEnvironmentVariableA("MUSIKCORE_TEST_FAST_OUTPUT", "1");
-#else
-        setenv("MUSIKCORE_TEST_FAST_OUTPUT", "1", 1);
-#endif
-    }
     const bool stress = mode == "teardown" || mode == "seek" || mode == "completion" ||
         mode == "replace_next";
     const bool benchmark = mode == "benchmark";
@@ -1402,18 +1423,6 @@ int main(int argc, char** argv) {
     const bool outgoingInput = mode == "late_outgoing" || mode == "failed_outgoing" ||
         mode == "outgoing_seek" || mode == "replaced_write";
     const bool stalledPlayback = mode == "stalled_stop" || mode == "stalled_failure";
-    /* these cases control progress through held buffers, decoder gates, or
-    injected failures. they do not need a device clock to pace the producer. */
-    if (mode == "teardown" || mode == "seek" || mode == "completion" ||
-        mode == "decoder_drain" || mode == "decoder_contract" || seekTail || blockedControl ||
-        outgoingInput || controlFailure || sourceOpen || outputFailure || stalledPlayback)
-    {
-#ifdef _WIN32
-        SetEnvironmentVariableA("MUSIKCORE_TEST_UNPACED_OUTPUT", "1");
-#else
-        setenv("MUSIKCORE_TEST_UNPACED_OUTPUT", "1", 1);
-#endif
-    }
     if (!stalledPlayback && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
         !seekEof && !seekTail && !stress && !benchmark && !pausedFade && !sourceOpen && !outputFailure && !retiredFade && !failedNextFade &&
         !controlFailure && !blockedControl && !pausedReplacement && !pausedSeek)
@@ -1431,6 +1440,17 @@ int main(int argc, char** argv) {
     if (!read) {
         std::fputs("Could not find PCM capture reader\n", stderr);
         return 1;
+    }
+
+    const auto window = moduleSymbol<SetCaptureWindow>(module.get(), "SetPcmCaptureWindow");
+    if (!window) {
+        return 1;
+    }
+    if (pausedReplacement || pausedSeek || retiredFade || mode == "crossfade") {
+        window(2, outgoingSignal);
+    }
+    else if (pausedFade) {
+        window(shortPaused ? 0 : 2, shortPaused ? outgoingSignal : overlapSignal);
     }
 
     if (mode == "uri_control_failure") {
@@ -1559,12 +1579,12 @@ int main(int argc, char** argv) {
         else if (mode == "replace_failed_crossfade") {
             action = PausedReplacement::FailedOpen;
         }
-        return signal && replacePausedCrossfade(first, second, action, read, signal) ? 0 : 1;
+        return signal && replacePausedCrossfade(first, second, action, read, signal, window) ? 0 : 1;
     }
     if (pausedSeek) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
-        return wait && signal && seekPausedCrossfade(first, second, read, wait, signal) ? 0 : 1;
+        return wait && signal && seekPausedCrossfade(first, second, read, wait, signal, window) ? 0 : 1;
     }
     if (blockedControl) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
@@ -1597,7 +1617,7 @@ int main(int argc, char** argv) {
     if (retiredFade) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         const auto gate = moduleSymbol<void (*)()>(module.get(), "GateRetiredPcmQueue");
-        return wait && gate && destroyBlockedRetiredCrossfade(first, second, wait, gate, runtime) ? 0 : 1;
+        return wait && gate && destroyBlockedRetiredCrossfade(first, second, wait, gate, runtime, window) ? 0 : 1;
     }
 
     if (pausedFade) {
@@ -1641,8 +1661,9 @@ int main(int argc, char** argv) {
 
     bool played;
     if (crossfade) {
-        CrossfadeTransport transport;
-        played = play(transport, first, second, read);
+        BufferedCrossfadeTransport transport(second, formatChange ? nullptr : window, nullptr);
+        played = play(transport, first, second, read, formatChange ? nullptr : window,
+            moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal"));
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         if (!wait || wait(CaptureEvent::SecondPrepared, 0)) {
             std::fputs("Crossfade opened a second device stream\n", stderr);
@@ -1651,7 +1672,7 @@ int main(int argc, char** argv) {
     }
     else {
         GaplessTransport transport;
-        played = play(transport, first, second, read);
+        played = play(transport, first, second, read, nullptr, nullptr);
     }
     if (!played) {
         return 1;

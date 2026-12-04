@@ -81,6 +81,9 @@ namespace musik { namespace core { namespace audio {
             musik::core::audio::PlaybackState GetPlaybackState() override;
             musik::core::audio::StreamState GetStreamState() override;
 
+        protected:
+            void OnPlayerBuffered(Player* player) override;
+
         private:
             using Lock = std::unique_lock<std::recursive_mutex>;
             using OutputPtr = std::shared_ptr<musik::core::audio::Output>;
@@ -118,7 +121,6 @@ namespace musik { namespace core { namespace audio {
             void ClearTail();
             void FadeWhileOpening(Player::Shared track);
 
-            void OnPlayerBuffered(Player* player) override;
             void OnPlayerStarted(Player* player) override;
             void OnPlayerFinished(Player* player) override;
             void OnPlayerOpenFailed(Player* player) override;
