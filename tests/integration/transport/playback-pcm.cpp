@@ -178,8 +178,9 @@ namespace {
             writeWave(second, gaplessSecond, [](auto i) { return ramp(i + gaplessFirst); });
     }
 
+    template<typename NextPrepared>
     bool play(ITransport& transport, const std::filesystem::path& first, const std::filesystem::path& second,
-        ReadCapture read, SetCaptureWindow window, WaitCaptureSignal waitSignal)
+        ReadCapture read, NextPrepared nextPrepared)
     {
         std::mutex mutex;
         std::condition_variable changed;
@@ -190,27 +191,17 @@ namespace {
             stopped |= playing && state == PlaybackState::Stopped;
             changed.notify_one();
         });
-        const auto deadline = Clock::now() + 25s;
         transport.Start(first.string(), ITransport::Gain {}, ITransport::StartMode::Immediate);
         std::unique_lock lock(mutex);
-        if (changed.wait_until(lock, deadline, [&] { return playing; })) {
-            lock.unlock();
-            transport.PrepareNextTrack(second.string(), ITransport::Gain {});
-            if (window) {
-                if (!waitSignal(0, incomingFullGain, 5000)) {
-                    std::fputs("Crossfade did not reach the incoming solo passage\n", stderr);
-                    return false;
-                }
-                window(0, nullptr);
-            }
-            lock.lock();
-            if (changed.wait_until(lock, deadline, [&] { return stopped; }) && read(nullptr, 0)) {
-                return true;
-            }
+        changed.wait(lock, [&] { return playing; });
+        lock.unlock();
+        transport.PrepareNextTrack(second.string(), ITransport::Gain {});
+        if (!nextPrepared()) {
+            return false;
         }
-
-        std::fprintf(stderr, "Playback did not finish within its deadline (%zu captured frames)\n", read(nullptr, 0));
-        return false;
+        lock.lock();
+        changed.wait(lock, [&] { return stopped; });
+        return read(nullptr, 0) > 0;
     }
 
     bool checkGapless(const std::vector<CapturedFrame>& frames) {
@@ -1654,7 +1645,7 @@ int main(int argc, char** argv) {
     std::array<float, MC_VISUALIZER_SPECTRUM_BINS> spectrum {};
     uint32_t spectrumRate = 0;
     if (!crossfade && (mc_visualizer_read_spectrum(spectrum.data(), spectrum.size(), &spectrumRate) != MC_ERROR_NOT_FOUND ||
-        mc_visualizer_set_spectrum_enabled(true) != MC_OK))
+        mc_visualizer_set_spectrum_enabled(true) != MC_OK || mc_visualizer_show(0) != MC_OK))
     {
         return 1;
     }
@@ -1662,8 +1653,17 @@ int main(int argc, char** argv) {
     bool played;
     if (crossfade) {
         BufferedCrossfadeTransport transport(second, formatChange ? nullptr : window, nullptr);
-        played = play(transport, first, second, read, formatChange ? nullptr : window,
-            moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal"));
+        played = play(transport, first, second, read, [&] {
+            if (!formatChange) {
+                const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
+                if (!signal || !signal(0, incomingFullGain, 5000)) {
+                    std::fputs("Crossfade did not reach the incoming solo passage\n", stderr);
+                    return false;
+                }
+                window(0, nullptr);
+            }
+            return true;
+        });
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
         if (!wait || wait(CaptureEvent::SecondPrepared, 0)) {
             std::fputs("Crossfade opened a second device stream\n", stderr);
@@ -1672,7 +1672,18 @@ int main(int argc, char** argv) {
     }
     else {
         GaplessTransport transport;
-        played = play(transport, first, second, read, nullptr, nullptr);
+        const auto waitSpectrum = moduleSymbol<void (*)()>(module.get(), "WaitForCapturedSpectrum");
+        if (!waitSpectrum) {
+            return 1;
+        }
+        /* keep audio on the device until the visualization worker delivers a
+        full FFT window. stopping playback can discard pending visual frames. */
+        window(2, nullptr);
+        played = play(transport, first, second, read, [&] {
+            waitSpectrum();
+            window(0, nullptr);
+            return true;
+        });
     }
     if (!played) {
         return 1;

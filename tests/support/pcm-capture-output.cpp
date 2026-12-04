@@ -3,9 +3,11 @@
 
 #include <musikcore/plugin/stream.h>
 #include <musikcore/plugin/output.hpp>
+#include <musikcore/plugin/visualizer.hpp>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -656,6 +658,42 @@ namespace {
         mc_output_callbacks callbacks = MC_OUTPUT_CALLBACKS_DEFAULT;
     };
 
+    std::atomic<bool> spectrumDelivered { false };
+
+    class CaptureVisualizer {
+    public:
+        static constexpr mc_visualizer_inputs Inputs = MC_VISUALIZER_INPUT_SPECTRUM;
+
+        explicit CaptureVisualizer(const mc_plugin_services&) {}
+
+        static const char* Name() { return "Capture spectrum"; }
+
+        mc_result Show() {
+            spectrumDelivered.store(false);
+            this->visible.store(true);
+            return MC_OK;
+        }
+
+        mc_result Hide() {
+            this->visible.store(false);
+            return MC_OK;
+        }
+
+        mc_result IsVisible(bool& value) const {
+            value = this->visible.load();
+            return MC_OK;
+        }
+
+        mc_result WriteSpectrum(const float*, size_t, uint32_t) {
+            spectrumDelivered.store(true);
+            spectrumDelivered.notify_all();
+            return MC_OK;
+        }
+
+    private:
+        std::atomic<bool> visible { false };
+    };
+
     mc_result MC_CALL initialize(const mc_host_api* host, void** state, mc_error**) {
         *state = nullptr;
         const mc_plugin_capability capability {
@@ -664,7 +702,11 @@ namespace {
             .api = &gatedFactory,
             .api_size = sizeof(gatedFactory),
         };
-        const auto status = host->register_plugin_capability(host->host_context, &capability);
+        const auto registered = host->register_plugin_capability(host->host_context, &capability);
+        if (registered != MC_OK) {
+            return registered;
+        }
+        const auto status = musik::core::plugin::RegisterVisualizer<CaptureVisualizer>(*host);
         return status == MC_OK ? musik::core::plugin::RegisterOutput<CaptureOutput>(*host) : status;
     }
     void MC_CALL shutdown(void*) {}
@@ -742,4 +784,8 @@ extern "C" MC_PLUGIN_API std::size_t AudiblePcmCapture() {
 
 extern "C" MC_PLUGIN_API void SetPcmCaptureWindow(size_t queued, FramePredicate holdAt) {
     capture().SetCaptureWindow(queued, holdAt);
+}
+
+extern "C" MC_PLUGIN_API void WaitForCapturedSpectrum() {
+    spectrumDelivered.wait(false);
 }
