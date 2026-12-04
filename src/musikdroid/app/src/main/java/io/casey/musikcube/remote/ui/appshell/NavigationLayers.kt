@@ -67,8 +67,9 @@ internal fun NavigationLayers(router: Router) {
             /* this is the lower layer. the lower layer keeps the originating page visible
             as the queue opens or closes. home flips with the queue. other pages stay still beneath it. */
             val baseModifier = if (playerIndex < 0) Modifier else Modifier.clearAndSetSemantics {}
+            val restingAngle = if (playerIndex >= 0) 180f else 0f
             NavigationLayer(base, router, push, lift, titleOverflow, modifier = baseModifier.graphicsLayer {
-                val angle = if (homeOrigin) flipAngle.value?.value ?: 0f else 0f
+                val angle = if (homeOrigin) flipAngle.value?.value ?: restingAngle else 0f
                 rotationY = minOf(angle, 90f)
                 alpha = if (angle < 90f) 1f else 0f
                 cameraDistance = 28f * density
