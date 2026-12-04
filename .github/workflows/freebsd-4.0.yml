@@ -28,7 +28,7 @@ jobs:
           mem: 8192
           copyback: false
           prepare: |
-            pkg install -y bash cmake ninja pkgconf node24 ncurses terminfo-db curl libev \
+            pkg install -y bash cmake git ninja pkgconf node24 ncurses terminfo-db curl libev \
               libogg libvorbis libmicrohttpd ffmpeg lame alsa-lib sndio taglib libopenmpt libgme
           run: |
             set -eu

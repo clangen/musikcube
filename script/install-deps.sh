@@ -58,7 +58,7 @@ if [ $OS == "Darwin" ]; then
 fi
 if [ $OS == "FreeBSD" ]; then
   echo "detected freebsd"
-  pkg install ncurses curl libvorbis libogg libmicrohttpd ffmpeg alsa-lib cmake sndio libev taglib bash libopenmpt
+  pkg install git ncurses curl libvorbis libogg libmicrohttpd ffmpeg alsa-lib cmake sndio libev taglib bash libopenmpt
   portsnap fetch
   portsnap extract
   cd /usr/ports/audio/lame
