@@ -1,4 +1,5 @@
 <resources>
+    <string name="settings_ui_scale">Interface scale</string>
     <string name="settings_theme">Appearance</string>
     <string-array name="theme_modes">
         <item>Follow system</item>
