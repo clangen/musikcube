@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.sp
 import io.casey.musikcube.remote.R
 
 private fun TextStyle.compact() = copy(
-    fontSize = (fontSize.value - 1.5f).sp,
-    lineHeight = (lineHeight.value - 2f).sp,
+    fontSize = (fontSize.value - 0.5f).sp,
+    lineHeight = (lineHeight.value - 1f).sp,
 )
 
 private val compactTypography = Typography().run {
