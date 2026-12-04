@@ -46,7 +46,7 @@ requiring a complete build-system rewrite before the first test can run.
 - Make the public API and plugin SDK executable contracts.
 - Catch ownership, lifetime, error, event-ordering, and teardown defects.
 - Test the actual shared-library and dynamic-plugin boundaries.
-- Make async tests deterministic and deadline-based, without arbitrary sleeps.
+- Synchronize async tests on observable events and bound the test process with CTest.
 - Run the default suite without real audio hardware, network access, or user
   library data.
 - Isolate every test from user settings and production databases.
@@ -339,14 +339,14 @@ Each committed fixture should have a short manifest describing:
 - Expected duration, sample rate, channels, and tags.
 - Why a generated fixture is insufficient.
 
-### No arbitrary sleeps
+### Synchronizing asynchronous tests
 
-Tests must not use sleeps to wait for async state. They wait for a specific
-event, request ID, state predicate, or condition with a bounded deadline.
-
-A shared event waiter should report queued events and current state on timeout.
-Timeouts are safety nets, not synchronization mechanisms. Default tests should
-normally complete far before their timeout.
+Record a completed event under the same synchronization used by its observer so
+a late subscriber can still see it. For repeated operations, associate the event
+with the request or record a generation before starting the operation. If the
+test must act during a callback, hold the worker at that callback until the test
+releases it. To check what a synchronous call guarantees on return, inspect the
+state immediately. CTest bounds the whole process if an event never arrives.
 
 ### No default hardware or network dependency
 
@@ -954,7 +954,7 @@ The transport tests use this to force overlapping seeks, stop and output reload
 with buffers outstanding, and replacement of a prepared next track. Other cases
 stop a job during its last notification, interrupt a blocked retired fade,
 destroy a paused crossfade, and cancel a source while its provider is opening it. These tests exercise
-the production player and decoder with a synthetic output clock.
+the production player and decoder with a capture output that processes queued PCM as fast as the consumer allows.
 
 Run `cmake --build <build-dir> --target musikcube_playback_benchmark` for the
 headless Linux/macOS playback baseline. Each sample runs in a fresh process

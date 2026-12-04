@@ -3,6 +3,7 @@
 #include <musikcore/debug.h>
 #include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/audio/LocalPlaybackService.h>
+#include <musikcore/audio/Visualizer.h>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/library.hpp>
 #include <musikcore/playback.hpp>
@@ -30,6 +31,7 @@ public:
     }
     /* Stop library workers before unloading plugins and shutting down debugging. */
     ~CoreRuntime() {
+        musik::core::audio::vis::Shutdown();
         musik::core::library::Shutdown();
         musik::core::plugin::UnbindServices();
         musik::core::plugin::Shutdown();

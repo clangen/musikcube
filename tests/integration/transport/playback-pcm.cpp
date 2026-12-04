@@ -42,7 +42,6 @@ namespace {
     using namespace musik::core;
     using namespace musik::core::audio;
     using namespace playback_fixture;
-    using namespace std::chrono_literals;
     using Clock = std::chrono::steady_clock;
 
     void* openModule(const std::filesystem::path& path) {
@@ -294,10 +293,9 @@ namespace {
         return true;
     }
 
-    bool stressPlayback(std::string_view mode, const std::filesystem::path& file,
+    bool stressPlayback(void* module, std::string_view mode, const std::filesystem::path& file,
         ReadCapture read, HoldCompletion hold, WaitCapture wait, CountCapture outstanding)
     {
-        constexpr unsigned deadlineMs = 3000;
         constexpr int repetitions = 12;
         constexpr int seekSeconds = 4;
         const auto track = [seekSeconds](auto frame) {
@@ -311,23 +309,26 @@ namespace {
         for (int iteration = 0; iteration < (mode == "seek" ? 1 : repetitions); ++iteration) {
             hold(true);
             transport.Start(file.string(), ITransport::Gain {}, ITransport::StartMode::Immediate);
-            if (!wait(CaptureEvent::HeldCompletion, deadlineMs)) {
+            if (!wait(CaptureEvent::HeldCompletion, Observation::Await)) {
                 hold(false);
                 std::fputs("Output never held a buffer completion\n", stderr);
                 return false;
             }
 
             if (mode == "seek") {
-                transport.SetPosition(1);
-                if (!wait(CaptureEvent::Stop, deadlineMs)) {
+                const auto holdFlush = moduleSymbol<HoldCompletion>(module, "HoldPcmFlush");
+                const auto waitFlush = moduleSymbol<void (*)()>(module, "WaitForHeldPcmFlush");
+                if (!holdFlush || !waitFlush) {
                     hold(false);
-                    std::fputs("First seek did not reach the output flush\n", stderr);
                     return false;
                 }
-                transport.SetPosition(seekSeconds);
+                holdFlush(true);
+                transport.SetPosition(1);
+                waitFlush();
                 const auto before = read(nullptr, 0);
-                hold(false);
-                if (!wait(CaptureEvent::Resumed, deadlineMs)) {
+                transport.SetPosition(seekSeconds);
+                holdFlush(false);
+                if (!wait(CaptureEvent::Resumed, Observation::Await)) {
                     std::fputs("Output did not resume after the latest seek\n", stderr);
                     return false;
                 }
@@ -351,7 +352,7 @@ namespace {
                 }
                 hold(false);
             }
-            if (!wait(CaptureEvent::Balanced, deadlineMs) || outstanding() != 0) {
+            if (!wait(CaptureEvent::Balanced, Observation::Await) || outstanding() != 0) {
                 std::fprintf(stderr, "Output still owns PCM after iteration %d\n", iteration);
                 return false;
             }
@@ -391,7 +392,7 @@ namespace {
         player->Play();
 
         std::unique_lock lock(listener.mutex);
-        const bool started = listener.changed.wait_for(lock, 3s, [&] { return listener.started; });
+        listener.changed.wait(lock, [&] { return listener.started; });
         lock.unlock();
         player.reset();
 
@@ -408,13 +409,12 @@ namespace {
         listener.release = true;
         listener.changed.notify_all();
         lock.unlock();
-        return closing.get() && started;
+        return closing.get();
     }
 
     bool replacePreparedTrack(const std::filesystem::path& directory, ReadCapture read,
         HoldCompletion hold, WaitCapture wait, WaitCaptureFrames waitFrames)
     {
-        constexpr unsigned deadlineMs = 5000;
         constexpr std::size_t firstFrames = sampleRate + 137;
         constexpr std::size_t nextFrames = sampleRate / 2;
         const auto first = directory / "current.wav";
@@ -430,7 +430,7 @@ namespace {
         GaplessTransport transport;
         hold(true);
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::HeldCompletion, deadlineMs)) {
+        if (!wait(CaptureEvent::HeldCompletion, Observation::Await)) {
             hold(false);
             return false;
         }
@@ -440,7 +440,7 @@ namespace {
         transport.PrepareNextTrack(superseded.string(), {});
         transport.PrepareNextTrack(next.string(), {});
         hold(false);
-        const bool captured = waitFrames(firstFrames + nextFrames, deadlineMs);
+        const bool captured = waitFrames(firstFrames + nextFrames);
         transport.Stop();
         if (!captured) {
             return false;
@@ -487,10 +487,9 @@ namespace {
             changed.notify_all();
         });
         transport.Start(file.string(), {}, ITransport::StartMode::Immediate);
-        bool observed;
         {
             std::unique_lock lock(mutex);
-            observed = changed.wait_for(lock, 3s, [&] { return failures || finished; });
+            changed.wait(lock, [&] { return failures || finished; });
         }
         transport.Destroy();
 #ifdef _WIN32
@@ -498,7 +497,7 @@ namespace {
 #else
         unsetenv(key);
 #endif
-        return observed && failures == 1 && !finished && Output::InstanceCount() == 0;
+        return failures == 1 && !finished && Output::InstanceCount() == 0;
     }
 
     enum class PausedReplacement { Direct, Stop, FailedOpen };
@@ -510,7 +509,7 @@ namespace {
     {
         CrossfadeTransport transport;
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!waitSignal(0, outgoingSignal, 3000) || transport.Pause() != MC_OK) {
+        if (!waitSignal(0, outgoingSignal) || transport.Pause() != MC_OK) {
             return false;
         }
         if (action == PausedReplacement::Stop) {
@@ -530,8 +529,8 @@ namespace {
                 }
             });
             transport.Start((first.parent_path() / "absent.wav").string(), {}, ITransport::StartMode::Immediate);
-            if (failure.get_future().wait_for(3s) != std::future_status::ready ||
-                transport.GetPlaybackState() != musik::core::audio::PlaybackState::Stopped || claimedPlaying.load())
+            failure.get_future().get();
+            if (transport.GetPlaybackState() != musik::core::audio::PlaybackState::Stopped || claimedPlaying.load())
             {
                 std::fputs("Failed replacement did not stop cleanly from pause\n", stderr);
                 return false;
@@ -541,7 +540,7 @@ namespace {
         const auto start = read(nullptr, 0);
         window(0, replacementMarker);
         transport.Start(second.string(), {}, ITransport::StartMode::Immediate);
-        if (!waitSignal(start, replacementMarker, 8000)) {
+        if (!waitSignal(start, replacementMarker)) {
             std::fputs("Replacement PCM never reached its polarity marker\n", stderr);
             return false;
         }
@@ -570,13 +569,13 @@ namespace {
     {
         BufferedCrossfadeTransport transport(second, window, overlapSignal);
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!waitSignal(0, [](const CapturedFrame& frame) { return frame.left > 0.05f; }, 3000)) {
+        if (!waitSignal(0, [](const CapturedFrame& frame) { return frame.left > 0.05f; })) {
             std::fprintf(stderr, "First track never became audible (captured %zu)\n",
                 read(nullptr, 0));
             return false;
         }
         transport.Start(second.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::Overlap, 3000)) {
+        if (!wait(CaptureEvent::Overlap, Observation::Await)) {
             std::fprintf(stderr, "No crossfade overlap after starting second track (captured %zu frames)\n", read(nullptr, 0));
             return false;
         }
@@ -591,7 +590,7 @@ namespace {
         const auto fullGain = [](const CapturedFrame& frame) {
             return frame.right > 0.475f && std::abs(frame.left) < sampleTolerance;
         };
-        const bool reachedFullGain = waitSignal(start, fullGain, 4500);
+        const bool reachedFullGain = waitSignal(start, fullGain);
         const auto state = transport.GetPlaybackState();
         if (!reachedFullGain || state != musik::core::audio::PlaybackState::Playing) {
             std::fprintf(stderr, "After seek: full gain=%d, frames before=%zu now=%zu, state=%d stream=%d position=%.3fs\n",
@@ -626,7 +625,8 @@ namespace {
         });
         transport.Start(file.string(), {}, start);
         const auto expected = prepare ? musik::core::audio::PlaybackState::Prepared : musik::core::audio::PlaybackState::Paused;
-        return ready.wait_for(3s) == std::future_status::ready && command == MC_OK &&
+        ready.get();
+        return command == MC_OK &&
             transport.GetPlaybackState() == expected && transport.Resume() == MC_OK;
     }
 
@@ -651,9 +651,7 @@ namespace {
             }
         });
         transport->Start(file.string(), {}, ITransport::StartMode::Immediate);
-        if (started.get_future().wait_for(3s) != std::future_status::ready) {
-            return false;
-        }
+        started.get_future().get();
         connection = {};
 
         setFailure(ControlFailure::Pause);
@@ -738,11 +736,11 @@ namespace {
         }
         /* the fixture signals from inside the decoder's first input read.
         shutdown must wake that call and destroy its source before plugin unload. */
-        if (player.Play(stalledDecoderInput) != MC_OK || !wait(CaptureEvent::SourceOpening, 3000)) {
+        if (player.Play(stalledDecoderInput) != MC_OK || !wait(CaptureEvent::SourceOpening, Observation::Await)) {
             return false;
         }
-        return context.Shutdown() == MC_OK && wait(CaptureEvent::SourceInterrupted, 500) &&
-            wait(CaptureEvent::SourceReleased, 500);
+        return context.Shutdown() == MC_OK && wait(CaptureEvent::SourceInterrupted, Observation::Await) &&
+            wait(CaptureEvent::SourceReleased, Observation::Await);
     }
 
     /* feed the two mixer inputs independently so the outgoing decoder can
@@ -790,11 +788,11 @@ namespace {
                 return false;
             }
             hold(true);
-            const bool preparing = feed(*a.input, 0) && event(CaptureEvent::Preparing, 3000);
+            const bool preparing = feed(*a.input, 0) && event(CaptureEvent::Preparing, Observation::Await);
             mixer->StartTransition(outgoing, current);
             a.input->Revoke();
             hold(false);
-            if (!preparing || !feed(*b.input, 1) || !wait(frames, 3000)) {
+            if (!preparing || !feed(*b.input, 1) || !wait(frames)) {
                 return false;
             }
             std::vector<CapturedFrame> captured(read(nullptr, 0));
@@ -811,19 +809,19 @@ namespace {
             return false;
         }
         const bool fail = mode == "failed_outgoing";
-        if (fail && (!feed(*a.input, 0) || !feed(*b.input, 1) || !wait(frames, 2000) ||
+        if (fail && (!feed(*a.input, 0) || !feed(*b.input, 1) || !wait(frames) ||
             a.input->StopAfterFailure() != MC_OK))
         {
             return false;
         }
-        if (!feed(*b.input, 1) || !wait(fail ? 2 * frames : frames, 2000)) {
+        if (!feed(*b.input, 1) || !wait(fail ? 2 * frames : frames)) {
             std::fputs("Current audio did not reach the device with the outgoing input unavailable\n", stderr);
             return false;
         }
         if (fail) {
             return true;
         }
-        if (!feed(*a.input, 0) || !feed(*b.input, 1) || !wait(2 * frames, 2000)) {
+        if (!feed(*a.input, 0) || !feed(*b.input, 1) || !wait(2 * frames)) {
             std::fputs("Late outgoing input could not rejoin the fade\n", stderr);
             return false;
         }
@@ -854,20 +852,20 @@ namespace {
             }
         });
         transport.Start(fail ? failedDuringPlayback : stalledDuringPlayback, {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::SourceOpening, 5000)) {
+        if (!wait(CaptureEvent::SourceOpening, Observation::Await)) {
             std::fputs("Decoder never reached its mid-track read gate\n", stderr);
             return false;
         }
         if (!fail) {
             transport.Stop();
-            if (!wait(CaptureEvent::SourceInterrupted, 0)) {
+            if (!wait(CaptureEvent::SourceInterrupted, Observation::Current)) {
                 std::fputs("Explicit Stop returned before interrupting the reader\n", stderr);
                 return false;
             }
         }
-        if (!wait(CaptureEvent::SourceInterrupted, 2000) ||
-            stopped.get_future().wait_for(2s) != std::future_status::ready ||
-            !wait(CaptureEvent::Balanced, 2000) || !wait(CaptureEvent::SourceReleased, 2000) ||
+        stopped.get_future().get();
+        if (!wait(CaptureEvent::SourceInterrupted, Observation::Await) ||
+            !wait(CaptureEvent::Balanced, Observation::Await) || !wait(CaptureEvent::SourceReleased, Observation::Await) ||
             !destroyed || (fail && !failed))
         {
             std::fputs("Blocked decoder outlived Stop or device failure, or missed terminal events\n", stderr);
@@ -899,11 +897,11 @@ namespace {
         }
         auto track = workers.Start(std::make_unique<Player>(stalledDecoderInput, output, Player::Drain::Yes, listener, Player::Gain {}));
         track->Play();
-        const bool blocked = wait(CaptureEvent::HeldCompletion, 3000) && wait(CaptureEvent::SourceOpening, 3000);
+        const bool blocked = wait(CaptureEvent::HeldCompletion, Observation::Await) && wait(CaptureEvent::SourceOpening, Observation::Await);
         track->RequestStop(Player::Drain::Yes);
-        const bool draining = blocked && wait(CaptureEvent::Draining, 3000);
+        const bool draining = blocked && wait(CaptureEvent::Draining, Observation::Await);
         hold(false);
-        const bool balanced = wait(CaptureEvent::Balanced, 3000);
+        const bool balanced = wait(CaptureEvent::Balanced, Observation::Await);
         previous.ProcessCompletions();
         if (!balanced || !draining || sink.outcome != MC_OK) {
             std::fprintf(stderr, "interrupted decoder lost output drain (blocked=%d, drain=%d, completion=%d)\n",
@@ -964,7 +962,7 @@ namespace {
         GaplessTransport transport;
         transport.Start(file.string(), {}, ITransport::StartMode::Immediate);
         gateQueue();
-        if (!wait(CaptureEvent::HeldRetiredQueue, 3000)) {
+        if (!wait(CaptureEvent::HeldRetiredQueue, Observation::Await)) {
             std::fputs("Output never entered the blocked write\n", stderr);
             return false;
         }
@@ -975,10 +973,6 @@ namespace {
             transport.Stop();
             return result;
         });
-        if (control.wait_for(3s) != std::future_status::ready) {
-            std::fputs("A blocked write made Pause and Stop unreachable\n", stderr);
-            std::abort();
-        }
         return control.get() == MC_ERROR_IN_FLIGHT &&
             transport.GetPlaybackState() == musik::core::audio::PlaybackState::Stopped;
     }
@@ -1020,7 +1014,6 @@ namespace {
     bool benchmarkPlayback(const std::filesystem::path& first, const std::filesystem::path& second,
         StoreCapture store, WaitCaptureFrames waitFrames, CountCapture audible)
     {
-        constexpr unsigned deadlineMs = 10000;
         constexpr auto frames = gaplessFirst + gaplessSecond;
         store(false);
         ProcessUsage before {};
@@ -1032,7 +1025,7 @@ namespace {
             GaplessTransport transport;
             transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
             transport.PrepareNextTrack(second.string(), {});
-            if (!waitFrames(frames, deadlineMs)) {
+            if (!waitFrames(frames)) {
                 transport.Stop();
                 return false;
             }
@@ -1055,7 +1048,6 @@ namespace {
     bool destroyPausedCrossfade(const std::filesystem::path& first, const std::filesystem::path& second,
         WaitCapture wait, SetControlFailure setFailure, CoreRuntime& runtime, bool throughService, bool shortSource)
     {
-        constexpr unsigned overlapDeadlineMs = 18000;
         auto transport = std::make_shared<CrossfadeTransport>();
         std::unique_ptr<LocalPlaybackService> service;
         if (throughService) {
@@ -1066,8 +1058,8 @@ namespace {
         if (!shortSource) {
             transport->PrepareNextTrack(second.string(), {});
         }
-        const auto ready = shortSource ? CaptureEvent::Resumed : CaptureEvent::Overlap;
-        if (!wait(ready, overlapDeadlineMs)) {
+        const auto ready = shortSource ? CaptureEvent::FirstFrame : CaptureEvent::Overlap;
+        if (!wait(ready, Observation::Await)) {
             std::fputs("Output never reached the requested playback state\n", stderr);
             return false;
         }
@@ -1079,7 +1071,7 @@ namespace {
             }
             setFailure(ControlFailure::None);
         }
-        if (transport->Pause() != MC_OK || !wait(CaptureEvent::OnlyOneOutputPaused, 0)) {
+        if (transport->Pause() != MC_OK || !wait(CaptureEvent::OnlyOneOutputPaused, Observation::Current)) {
             std::fputs("Could not pause the output teardown fixture\n", stderr);
             return false;
         }
@@ -1109,18 +1101,18 @@ namespace {
         auto transport = std::make_shared<BufferedCrossfadeTransport>(second, window, overlapSignal);
         LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
         transport->Start(first.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::Resumed, 3000)) {
+        if (!wait(CaptureEvent::FirstFrame, Observation::Await)) {
             std::fputs("First crossfade output did not start\n", stderr);
             return false;
         }
         transport->Start(second.string(), {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::Overlap, 3000)) {
+        if (!wait(CaptureEvent::Overlap, Observation::Await)) {
             std::fputs("Replacement did not overlap the outgoing track\n", stderr);
             return false;
         }
         gateQueue();
         window(0, nullptr);
-        if (!wait(CaptureEvent::HeldRetiredQueue, 3000)) {
+        if (!wait(CaptureEvent::HeldRetiredQueue, Observation::Await)) {
             std::fputs("Retired output did not enter the producer gate\n", stderr);
             std::abort();
         }
@@ -1137,10 +1129,7 @@ namespace {
         });
         {
             std::unique_lock lock(mutex);
-            if (!changed.wait_for(lock, 3s, [&] { return destroyed; })) {
-                std::fputs("Retired crossfade shutdown waited on the fader before interrupting its output\n", stderr);
-                std::abort();
-            }
+            changed.wait(lock, [&] { return destroyed; });
         }
         shutdown.join();
         return Output::InstanceCount() == 0;
@@ -1153,17 +1142,17 @@ namespace {
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
         /* let the initial fade-in finish so any later decrease comes from
         retiring this track. count real PCM, excluding device underruns. */
-        if (!waitAudible(static_cast<size_t>(Crossfader::Duration * sampleRate) + 1, 5000)) {
+        if (!waitAudible(static_cast<size_t>(Crossfader::Duration * sampleRate) + 1)) {
             std::fputs("Outgoing track never completed its fade-in\n", stderr);
             return false;
         }
         const auto before = read(nullptr, 0);
         transport.Start(stalledSource, {}, ITransport::StartMode::Immediate);
-        if (!wait(CaptureEvent::SourceOpening, 3000)) {
+        if (!wait(CaptureEvent::SourceOpening, Observation::Await)) {
             return false;
         }
         /* observe retirement before cleanup can stop the output itself. */
-        const bool retired = wait(CaptureEvent::Stop, 3000) && wait(CaptureEvent::Balanced, 3000);
+        const bool retired = wait(CaptureEvent::Stop, Observation::Await) && wait(CaptureEvent::Balanced, Observation::Await);
         std::vector<CapturedFrame> captured(read(nullptr, 0));
         read(captured.data(), captured.size());
         transport.Stop();
@@ -1211,23 +1200,20 @@ namespace {
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
         {
             std::unique_lock lock(mutex);
-            if (!changed.wait_for(lock, 3s, [&] { return playing; })) {
-                std::fputs("Current track never reached Playing\n", stderr);
-                return false;
-            }
+            changed.wait(lock, [&] { return playing; });
         }
         transport.PrepareNextTrack(stalledSource, {});
         /* hold the next decoder in open until the active output has rendered
         more of the current track, then fail that open and check playback continues. */
-        const bool opening = wait(CaptureEvent::SourceOpening, 3000);
+        const bool opening = wait(CaptureEvent::SourceOpening, Observation::Await);
         const auto currentTrack = [](const CapturedFrame& frame) { return frame.left > 0.05f; };
-        const bool advancedWhileOpening = opening && waitSignal(read(nullptr, 0), currentTrack, 3000);
+        const bool advancedWhileOpening = opening && waitSignal(read(nullptr, 0), currentTrack);
         release();
         if (!advancedWhileOpening) {
             std::fputs("Active output stalled while preparing the next source\n", stderr);
             return false;
         }
-        if (!wait(CaptureEvent::SourceReleased, 3000)) {
+        if (!wait(CaptureEvent::SourceReleased, Observation::Await)) {
             std::fputs("Failed prepared source did not finish cleanup\n", stderr);
             return false;
         }
@@ -1236,7 +1222,7 @@ namespace {
             return false;
         }
         const auto before = read(nullptr, 0);
-        const bool continued = waitSignal(before, currentTrack, 3000);
+        const bool continued = waitSignal(before, currentTrack);
         transport.Destroy();
         return continued && Output::InstanceCount() == 0;
     }
@@ -1244,7 +1230,6 @@ namespace {
     bool seekWhileDraining(const std::filesystem::path& file, ReadCapture read,
         HoldCompletion hold, WaitCapture wait)
     {
-        constexpr auto deadline = 3000;
         constexpr double seconds = 0.025;
         if (!writeWave(file, sampleRate / 10, ramp)) {
             return false;
@@ -1264,26 +1249,22 @@ namespace {
         transport.Start(file.string(), {}, ITransport::StartMode::Immediate);
         {
             std::unique_lock lock(mutex);
-            if (!changed.wait_for(lock, 3s, [&] { return decodedEof; })) {
-                hold(false);
-                std::fputs("Short track never reached decoded EOF\n", stderr);
-                return false;
-            }
+            changed.wait(lock, [&] { return decodedEof; });
         }
-        if (!wait(CaptureEvent::HeldCompletion, deadline)) {
+        if (!wait(CaptureEvent::HeldCompletion, Observation::Await)) {
             hold(false);
             std::fputs("Short track did not retain output at decoded EOF\n", stderr);
             return false;
         }
         const auto before = read(nullptr, 0);
         transport.SetPosition(seconds);
-        if (!wait(CaptureEvent::Stop, deadline)) {
+        if (!wait(CaptureEvent::Stop, Observation::Await)) {
             hold(false);
             std::fputs("Accepted seek during AlmostDone never flushed output\n", stderr);
             return false;
         }
         hold(false);
-        if (!wait(CaptureEvent::Resumed, deadline)) {
+        if (!wait(CaptureEvent::Resumed, Observation::Await)) {
             std::fputs("Seek during AlmostDone never resumed PCM\n", stderr);
             return false;
         }
@@ -1361,18 +1342,17 @@ namespace {
     }
 
     bool cancelSourceOpen(WaitCapture wait, void (*release)()) {
-        constexpr unsigned deadlineMs = 3000;
         auto stream = Stream::Create();
         bool opened = false;
         std::thread loader([&] { opened = stream->OpenStream(stalledSource, nullptr); });
-        const bool opening = wait(CaptureEvent::SourceOpening, deadlineMs);
+        const bool opening = wait(CaptureEvent::SourceOpening, Observation::Await);
         if (opening) {
             stream->Interrupt();
         }
         release();
         loader.join();
 
-        if (!opening || opened || !wait(CaptureEvent::SourceInterrupted, 0)) {
+        if (!opening || opened || !wait(CaptureEvent::SourceInterrupted, Observation::Current)) {
             std::fputs("Cancellation did not reach the source published after Interrupt\n", stderr);
             return false;
         }
@@ -1512,7 +1492,7 @@ int main(int argc, char** argv) {
             return server ? std::string(server) + "/" + path.filename().string() : path.string();
         };
         transport.Start(uri(first), {}, ITransport::StartMode::Immediate);
-        if (!waitSignal || !waitSignal(0, outgoingSignal, 3000)) {
+        if (!waitSignal || !waitSignal(0, outgoingSignal)) {
             std::fputs("Missing outgoing PCM before gapless replacement\n", stderr);
             return 1;
         }
@@ -1524,14 +1504,14 @@ int main(int argc, char** argv) {
         if (server) {
             std::puts("replacement requested");
             std::fflush(stdout);
-            if (!waitSignal(before, [](const CapturedFrame& frame) { return frame.right > 0.05f; }, 5000)) {
+            if (!waitSignal(before, [](const CapturedFrame& frame) { return frame.right > 0.05f; })) {
                 std::fputs("Missing incoming PCM before HTTP refill\n", stderr);
                 return 1;
             }
             std::puts("replacement audible");
             std::fflush(stdout);
         }
-        if (!waitSignal(before, replacementMarker, 8000)) {
+        if (!waitSignal(before, replacementMarker)) {
             std::fputs("Gapless replacement PCM never reached its polarity marker\n", stderr);
             return 1;
         }
@@ -1639,7 +1619,7 @@ int main(int argc, char** argv) {
             return hold && wait && frames && replacePreparedTrack(argv[3], read, hold, wait, frames) ? 0 : 1;
         }
         const auto outstanding = moduleSymbol<CountCapture>(module.get(), "OutstandingPcmCapture");
-        return hold && wait && outstanding && stressPlayback(mode, first, read, hold, wait, outstanding) ? 0 : 1;
+        return hold && wait && outstanding && stressPlayback(module.get(), mode, first, read, hold, wait, outstanding) ? 0 : 1;
     }
 
     std::array<float, MC_VISUALIZER_SPECTRUM_BINS> spectrum {};
@@ -1647,6 +1627,7 @@ int main(int argc, char** argv) {
     if (!crossfade && (mc_visualizer_read_spectrum(spectrum.data(), spectrum.size(), &spectrumRate) != MC_ERROR_NOT_FOUND ||
         mc_visualizer_set_spectrum_enabled(true) != MC_OK || mc_visualizer_show(0) != MC_OK))
     {
+        std::fputs("Could not initialize the capture visualizer and spectrum meter\n", stderr);
         return 1;
     }
 
@@ -1656,7 +1637,7 @@ int main(int argc, char** argv) {
         played = play(transport, first, second, read, [&] {
             if (!formatChange) {
                 const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
-                if (!signal || !signal(0, incomingFullGain, 5000)) {
+                if (!signal || !signal(0, incomingFullGain)) {
                     std::fputs("Crossfade did not reach the incoming solo passage\n", stderr);
                     return false;
                 }
@@ -1665,7 +1646,7 @@ int main(int argc, char** argv) {
             return true;
         });
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
-        if (!wait || wait(CaptureEvent::SecondPrepared, 0)) {
+        if (!wait || wait(CaptureEvent::SecondPrepared, Observation::Current)) {
             std::fputs("Crossfade opened a second device stream\n", stderr);
             return 1;
         }
