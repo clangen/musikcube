@@ -83,6 +83,7 @@ jobs:
             Testing/Temporary/LastTest.log
             tests/**/library-fixtures/**/log.txt
             tests/**/isolated/**/log.txt
+            tests/**/isolated/**/coreaudio-output.sample.txt
             tests/**/isolated/**/uri-player.sample.txt
           if-no-files-found: ignore
           retention-days: 7
