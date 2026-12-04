@@ -10,6 +10,10 @@
 #include <cstring>
 #include <mutex>
 
+#ifdef MUSIKCORE_TEST_OBSERVE_NULL_WRITES
+void NotifyNullOutputWrite() noexcept;
+#endif
+
 namespace {
     using Clock = std::chrono::steady_clock;
     constexpr char PluginId[] = "0d45a986-24f1-4253-9fc2-b432353a1eea";
@@ -98,6 +102,9 @@ namespace {
             const auto outcome = this->stopped ? MC_ERROR_CANCELLED : MC_OK;
             lock.unlock();
             this->Complete(buffer.token, outcome);
+#ifdef MUSIKCORE_TEST_OBSERVE_NULL_WRITES
+            NotifyNullOutputWrite();
+#endif
             lock.lock();
             this->active = false;
             this->wake.notify_all();

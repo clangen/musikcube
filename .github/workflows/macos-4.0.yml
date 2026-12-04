@@ -81,6 +81,7 @@ jobs:
           name: macos-test-diagnostics
           path: |
             Testing/Temporary/LastTest.log
+            tests/**/bin/tui-*/failure/transport.sample.txt
             tests/**/library-fixtures/**/log.txt
             tests/**/isolated/**/log.txt
             tests/**/isolated/**/coreaudio-output.sample.txt

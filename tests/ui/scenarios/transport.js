@@ -1,59 +1,119 @@
 const { createServer } = require('node:net');
-const { once } = require('node:events');
+const { performance } = require('node:perf_hooks');
+const { once, EventEmitter } = require('node:events');
 
-/* the output opens a loopback connection when its clock starts. release it
-   after the terminal displays buffering, even if the connection arrives later. */
+/* the device connects when PCM is queued. keep the first buffer until the
+terminal has actually drawn buffering, then let the device complete it. */
 async function openOutputGate() {
-  let release;
-  const ready = new Promise(resolve => { release = resolve; });
+  const events = new EventEmitter();
+  const history = [];
+  const start = performance.now();
+  const trace = message => history.push(Math.round(performance.now() - start) + 'ms ' + message);
+  let device;
+  let released = false;
+  let completed = false;
+  let error;
+  function record(message) {
+    trace(message);
+    events.emit('update');
+  }
+  function fail(message) {
+    error = message;
+    record(message);
+  }
+
   const server = createServer(socket => {
-    socket.on('error', () => socket.destroy());
-    ready.then(() => socket.end('1'));
+    device = socket;
+    record('first PCM queued');
+    socket.on('data', bytes => {
+      if (bytes.toString() === '1') {
+        completed = true;
+        record('first PCM completed');
+      } else if (bytes.toString() === 'C') {
+        fail('first PCM cancelled');
+      } else {
+        fail('first PCM completion failed');
+      }
+    });
+    socket.on('error', cause => fail(cause.message));
+    socket.on('close', () => {
+      if (!completed && !error) fail('output disconnected before completing PCM');
+    });
+    if (released) socket.write('1');
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return {
     port: String(server.address().port),
-    release,
-    close() { release(); server.close(); },
+    events,
+    history,
+    trace,
+    get completed() { return completed; },
+    get error() { return error; },
+    release() {
+      released = true;
+      record('driver released first PCM');
+      device?.write('1');
+    },
+    close() {
+      device?.destroy();
+      server.close();
+    },
   };
 }
 
-/* Hold the first audio buffer and observe the transport through startup and controls. */
-async function checkTransport(terminal, queuedTrack, startOutput) {
-  const states = [];
-  const directive = /\$(?:title|artist|album|state)\b/;
-  let leakedDirective = false;
-  const observe = () => {
+async function checkTransport(terminal, queuedTrack, gate) {
+  const startup = [];
+  let state;
+  let leaking = false;
+  let starting = true;
+  function readTransport() {
     const screen = terminal.screen.text();
-    leakedDirective ||= directive.test(screen) || directive.test(terminal.transcript.toString());
-    const line = screen.split('\n').find(row => /\bshuffle\s*$/.test(row));
-    const status = line?.match(/^\s*(buffering|paused|playing)\b/);
-    if (status) {
-      const state = line.includes(queuedTrack) ? status[1] : 'missing metadata';
-      if (states.at(-1) !== state) states.push(state);
+    const row = screen.split('\n').find(line => /\bshuffle\s*$/.test(line));
+    const status = row?.trimStart().match(/^(buffering|playing|paused)\b/)?.[1];
+    const next = status ? (row.includes(queuedTrack) ? status : 'missing metadata') :
+      screen.includes('playback is stopped') ? 'stopped' : undefined;
+    if (next && next !== state) {
+      gate.trace('screen ' + next);
+      if (starting && (next !== 'stopped' || startup.length)) startup.push(next);
     }
-  };
-  terminal.events.on('update', observe);
-  try {
-    terminal.send('\r');
-    await terminal.expect('buffering ' + queuedTrack);
-    startOutput();
-    await terminal.expect('playing ' + queuedTrack);
-  } finally {
-    terminal.events.off('update', observe);
+    state = next;
+    leaking ||= /\$(?:title|artist|album|state)\b/.test(screen + '\n' + terminal.transcript.toString());
   }
-  if (states.join(',') !== 'buffering,playing') {
-    throw new Error('Unexpected transport transition: ' + states.join(' → '));
-  }
-  if (leakedDirective) throw new Error('Transport displayed an unresolved format directive');
 
-  terminal.send('\x10');
-  await terminal.expect('paused ' + queuedTrack);
-  terminal.send('\x10');
-  await terminal.expect('playing ' + queuedTrack);
-  terminal.send('\x18');
-  await terminal.expect('playback is stopped');
+  /* terminal reads and output acknowledgments can arrive in either order.
+  every wait checks the latched state after subscribing and on each event. */
+  const deviceUpdate = () => terminal.events.emit('update');
+  gate.events.on('update', deviceUpdate);
+  terminal.events.on('update', readTransport);
+  readTransport();
+  async function expect(description, ready) {
+    await terminal.waitFor(() => gate.error || leaking || ready(), description);
+    if (gate.error) throw new Error(gate.error);
+    if (leaking) throw new Error('Unresolved format directive in transport');
+  }
+  async function command(name, key, expected) {
+    gate.trace(name);
+    terminal.send(key);
+    await expect(name + ' to show ' + expected, () => state === expected);
+  }
+  try {
+    await command('start', '\r', 'buffering');
+    gate.release();
+    await expect('first PCM completion and playing metadata', () => gate.completed && state === 'playing');
+    starting = false;
+    if (startup.join(',') !== 'buffering,playing') {
+      throw new Error('Unexpected startup sequence ' + startup.join(' -> '));
+    }
+    await command('pause', '\x10', 'paused');
+    await command('resume', '\x10', 'playing');
+    await command('stop', '\x18', 'stopped');
+  } catch (error) {
+    throw new Error(error.message + '\nTransport events: ' + gate.history.join(' -> '));
+  } finally {
+    terminal.events.off('update', readTransport);
+    gate.events.off('update', deviceUpdate);
+  }
 }
 
 module.exports = { checkTransport, openOutputGate };
