@@ -1,10 +1,10 @@
 /* Stage isolated libraries and run the selected PTY workflow. */
 
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const { basename, dirname, join, resolve } = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { parseArgs } = require('node:util');
+const { parseArgs, promisify } = require('node:util');
 const { sampleVariants, printMetrics, cpuMillisecondsPerTick } = require('./benchmark');
 const { Terminal } = require('./terminal');
 const { withRuntime } = require('./artifacts');
@@ -188,7 +188,7 @@ async function checkWorkflow(runtime, database, screenshots,
         terminal.send(DOWN);
       }
       await appendToQueue(terminal, queuedTrack);
-      if (scenario === 'transport') await checkTransport(terminal, queuedTrack, outputGate.release);
+      if (scenario === 'transport') await checkTransport(terminal, queuedTrack, outputGate);
       if (scenario === 'queue') await checkQueue(terminal, queuedTrack);
       if (scenario === 'all' || scenario === 'playlists') {
         await checkPlaylists(terminal, queuedTrack);
@@ -219,7 +219,18 @@ async function checkWorkflow(runtime, database, screenshots,
     await terminal.expectExit();
     return result;
   } catch (error) {
-    terminal.saveArtifacts(join(runtime, 'failure'));
+    const directory = join(runtime, 'failure');
+    terminal.saveArtifacts(directory);
+    if (outputGate && process.platform === 'darwin' && !terminal.result) {
+      try {
+        const pid = fs.readFileSync(terminal.pidFile, 'utf8').trim();
+        if (!/^[1-9]\d*$/.test(pid)) throw new Error('missing app PID');
+        await promisify(execFile)('/usr/bin/sample', [pid, '1', '10', '-file', join(directory, 'transport.sample.txt')],
+          { timeout: 5000 });
+      } catch (cause) {
+        console.error('Could not sample the failed transport test:', cause.message);
+      }
+    }
     throw new Error(`${error.message}\n${terminal.screen.text()}\nPTY output tail ${JSON.stringify(terminal.transcript.toString())}`);
   } finally {
     outputGate?.close();

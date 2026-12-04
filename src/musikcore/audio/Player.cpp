@@ -260,6 +260,9 @@ void Player::WriteTrack() {
                     this->listener.OnPlayerStarted(this);
                 }
             }
+            else {
+                musik::debug::warning(TAG, "decoder could not seek to " + std::to_string(seek) + " seconds");
+            }
             /* a second seek can arrive while the first one flushes the device. */
             if (!this->seekToPosition.compare_exchange_strong(seek, -1.0)) {
                 continue;

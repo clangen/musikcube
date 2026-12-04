@@ -12,6 +12,8 @@
 #include <deque>
 #include <asio/ip/tcp.hpp>
 #include <asio/read.hpp>
+#include <asio/write.hpp>
+#include <cstdio>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -191,7 +193,7 @@ namespace {
             this->framesAtStop = this->frameCount;
         }
 
-        void Return(const PendingBuffer& pending) {
+        mc_result Return(const PendingBuffer& pending) {
             mc_result outcome;
             {
                 std::lock_guard lock(this->mutex);
@@ -211,6 +213,7 @@ namespace {
             --pending.owner->callbacksInFlight;
             ++this->returned;
             this->changed.notify_all();
+            return outcome;
         }
 
         std::size_t Outstanding() {
@@ -238,27 +241,69 @@ namespace {
                 (this->sourceOpening || this->deferredCompletion->owner->stopped);
         }
 
-        void Consume(std::stop_token stop) {
-            if (this->transportGate) {
-                /* the PTY driver releases the first buffer after displaying buffering.
-                shutdown cancels the read if the scenario ends before then. */
-                asio::io_context io;
-                asio::ip::tcp::socket socket(io);
-                const auto port = static_cast<unsigned short>(std::stoi(this->transportGate));
-                char release = 0;
-                socket.async_connect({ asio::ip::address_v4::loopback(), port }, [&](auto error) {
-                    if (!error) {
-                        asio::async_read(socket, asio::buffer(&release, 1), [](auto, auto) {});
-                    }
+        /* the UI driver owns this device clock. one completed block is enough
+        to start playback; leave subsequent blocks queued for pause and stop. */
+        void PlayFirstBuffer(std::stop_token stop, const char* gate) {
+            std::unique_lock lock(this->mutex);
+            const auto playable = [&] {
+                return std::ranges::find_if(this->channels, [](const Channel* channel) {
+                    return channel->playing && !channel->buffers.empty();
                 });
-                std::stop_callback cancel(stop, [&] { io.stop(); });
-                io.run();
-                if (release != '1') {
-                    return;
-                }
+            };
+            this->changed.wait(lock, [&] { return stop.stop_requested() || playable() != this->channels.end(); });
+            if (stop.stop_requested()) {
+                return;
             }
-            const bool unpaced = environmentFlag("MUSIKCORE_TEST_UNPACED_OUTPUT") &&
-                !this->transportGate;
+            lock.unlock();
+
+            asio::io_context io;
+            asio::ip::tcp::socket socket(io);
+            const auto port = static_cast<unsigned short>(std::stoi(gate));
+            char release = 0;
+            socket.async_connect({ asio::ip::address_v4::loopback(), port }, [&](auto error) {
+                if (!error) {
+                    asio::async_read(socket, asio::buffer(&release, 1), [](auto, auto) {});
+                }
+            });
+            std::stop_callback cancel(stop, [&] { io.stop(); });
+            io.run();
+            if (release != '1') {
+                if (!stop.stop_requested()) {
+                    std::fputs("UI output: could not obtain driver release\n", stderr);
+                }
+                return;
+            }
+
+            lock.lock();
+            const auto channel = playable();
+            if (channel == this->channels.end()) {
+                std::fputs("UI output: queued PCM disappeared before release\n", stderr);
+                return;
+            }
+            auto pending = (*channel)->buffers.front();
+            (*channel)->buffers.pop_front();
+            ++(*channel)->callbacksInFlight;
+            lock.unlock();
+
+            const auto outcome = this->Return(pending);
+            if (outcome != MC_OK) {
+                release = outcome == MC_ERROR_CANCELLED ? 'C' : 'E';
+                std::fprintf(stderr, "UI output: first token %llu completed with status %d\n",
+                    static_cast<unsigned long long>(pending.token), static_cast<int>(outcome));
+            }
+            asio::error_code error;
+            asio::write(socket, asio::buffer(&release, 1), error);
+            if (error) {
+                std::fprintf(stderr, "UI output: acknowledgment failed (%s)\n", error.message().c_str());
+            }
+        }
+
+        void Consume(std::stop_token stop) {
+            if (const auto* gate = std::getenv("MUSIKCORE_TEST_TRANSPORT_GATE")) {
+                this->PlayFirstBuffer(stop, gate);
+                return;
+            }
+            const bool unpaced = environmentFlag("MUSIKCORE_TEST_UNPACED_OUTPUT");
             /* PCM-content tests consume the same frames on a faster device clock.
             tests of wall-clock behavior leave the fixture at normal speed. */
             constexpr auto normalPeriod = std::chrono::duration_cast<std::chrono::microseconds>(period);
@@ -267,8 +312,8 @@ namespace {
             while (!stop.stop_requested()) {
                 this->changed.wait(lock, [&] {
                     return stop.stop_requested() || this->DeferredCompletionReady() || std::ranges::any_of(this->channels,
-                        [this](const auto* channel) {
-                            return channel->playing && !channel->buffers.empty() && !(this->transportGate && this->returned);
+                        [](const auto* channel) {
+                            return channel->playing && !channel->buffers.empty();
                         });
                 });
                 if (stop.stop_requested()) {
@@ -380,12 +425,9 @@ namespace {
                 this->Return(pending);
             }
             lock.lock();
-            /* one completion lets the TUI show playing. leave the remaining PCM
-            queued until stop so the track cannot end between pause and resume. */
-            return active && !(this->transportGate && this->returned);
+            return active;
         }
 
-        const char* transportGate = std::getenv("MUSIKCORE_TEST_TRANSPORT_GATE");
         std::vector<CapturedFrame> frames;
         std::optional<PendingBuffer> deferredCompletion;
         std::size_t framesAtStop {};

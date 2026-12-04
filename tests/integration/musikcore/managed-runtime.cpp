@@ -1,3 +1,4 @@
+#include "../../support/NullOutputWrites.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/ServerSettings.h>
 #include <asio/io_context.hpp>
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <source_location>
 #include <thread>
 
 namespace {
@@ -34,6 +36,14 @@ namespace {
             host.changed.notify_one();
         }
 
+        static void MC_CALL WriteReturned(void* data) {
+            auto& host = *static_cast<Host*>(data);
+            ++host.writes;
+            Wake(data);
+        }
+
+        size_t WriteCount() const { return this->writes.load(); }
+
         size_t Generation() const {
             std::lock_guard lock(this->mutex);
             return this->generation;
@@ -48,23 +58,37 @@ namespace {
         mutable std::mutex mutex;
         std::condition_variable changed;
         size_t generation = 0;
+        std::atomic<size_t> writes { 0 };
     };
 
     template<typename Predicate>
-    bool waitFor(Context& context, Host& host, Predicate ready) {
-        const auto deadline = std::chrono::steady_clock::now() + 5s;
+    bool waitFor(Context& context, Host& host, Predicate ready,
+        std::source_location caller = std::source_location::current())
+    {
+        const auto initial = host.Generation();
+        const auto start = std::chrono::steady_clock::now();
+        const auto deadline = start + 5s;
+        size_t dispatches = 0;
         while (std::chrono::steady_clock::now() < deadline) {
             const auto observed = host.Generation();
-            if (context.Dispatch() != MC_OK) {
+            const auto result = context.Dispatch();
+            ++dispatches;
+            if (result != MC_OK) {
+                std::fprintf(stderr, "%s:%u: host dispatch failed (%d)\n", caller.file_name(), caller.line(), result);
                 return false;
             }
             if (ready()) {
                 return true;
             }
             if (!host.WaitSince(observed, deadline)) {
-                return false;
+                break;
             }
         }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start);
+        std::fprintf(stderr, "%s:%u: timed out after %lldms; host dispatches=%zu wakeups=%zu\n",
+            caller.file_name(), caller.line(), static_cast<long long>(elapsed.count()), dispatches,
+            host.Generation() - initial);
         return false;
     }
 
@@ -1033,36 +1057,29 @@ namespace {
         return awaitSaved();
     }
 
-    bool waitForAudiblePlayback(Context& context, Host& host, Playback& playback) {
-        /* the device clock advances between dispatcher events. sample it like a
-        playback time display, while still servicing work as soon as the host wakes. */
-        using Clock = std::chrono::steady_clock;
-        constexpr auto sampleInterval = 1000ms / 30;
-        const auto deadline = Clock::now() + 5s;
+    bool waitForAudiblePlayback(Context& context, Host& host, Playback& playback, const NullOutputWrites& output) {
+        const auto initialWrites = host.WriteCount();
+        const NullOutputWrites::Subscription writes(output, Host::WriteReturned, &host);
         auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
-        mc_result result;
-        for (;;) {
-            const auto observed = host.Generation();
-            if (context.Dispatch() != MC_OK) {
-                return false;
-            }
+        mc_result result = MC_OK;
+        /* ordinary clock progress has no playback event. sample the public
+        position after the null device returns PCM, just as a real device would. */
+        const bool observed = waitFor(context, host, [&] {
             result = mc_playback_get_snapshot(playback.Get(), &snapshot);
-            if (result == MC_OK && snapshot.state == MC_PLAYBACK_PLAYING && snapshot.position > 0) {
-                return true;
-            }
-            const auto now = Clock::now();
-            if (now >= deadline || result != MC_OK) {
-                break;
-            }
-            host.WaitSince(observed, std::min(deadline, now + sampleInterval));
+            return result != MC_OK || (snapshot.state == MC_PLAYBACK_PLAYING && snapshot.position > 0);
+        });
+        if (observed && result == MC_OK) {
+            return true;
         }
-        std::fprintf(stderr, "No audible playback: snapshot result=%d, state=%u, stream=%u, "
-            "position=%.3fs, duration=%.3fs\n", result, snapshot.state, snapshot.stream,
-            snapshot.position, snapshot.duration);
+        std::fprintf(stderr, "no audible playback: returned writes=%zu snapshot result=%d state=%u "
+            "stream=%u position=%.3fs duration=%.3fs\n", host.WriteCount() - initialWrites, result,
+            snapshot.state, snapshot.stream, snapshot.position, snapshot.duration);
         return false;
     }
 
-    bool checkRemoteAudio(Context& context, Host& host, Playback& playback, std::string_view format, bool rangeFallback) {
+    bool checkRemoteAudio(Context& context, Host& host, Playback& playback, const NullOutputWrites& output,
+        std::string_view format, bool rangeFallback)
+    {
         const auto localLibrary = context.GetLibrary();
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK ||
             !waitFor(context, host, [&] { return context.GetLibraryStatus().state == MC_LIBRARY_CONNECTED; }))
@@ -1125,7 +1142,7 @@ namespace {
             return false;
         }
 
-        if (!waitForAudiblePlayback(context, host, playback)) {
+        if (!waitForAudiblePlayback(context, host, playback, output)) {
             std::fputs("Remote HTTP audio did not reach the headless output\n", stderr);
             return false;
         }
@@ -1153,7 +1170,7 @@ namespace {
                 });
             if (!waitFor(context, host, [&] { return nextOpened.has_value(); }) ||
                 nextOpened != MC_OK || nextTrack.Size() != 1 || playback.Play(remoteTrack, 0) != MC_OK ||
-                !waitForAudiblePlayback(context, host, playback))
+                !waitForAudiblePlayback(context, host, playback, output))
             {
                 std::fputs("Could not prime the outgoing remote track\n", stderr);
                 return false;
@@ -1265,12 +1282,8 @@ namespace {
             return false;
         }
 
-        /* null output has no device-specific settings. listing/enabling it
-        still works; configuration reports absence rather than a fake schema. */
-        if (ApplyPluginSettings(null->id) != MC_OK) {
-            std::fprintf(stderr, "C null output settings apply must succeed as a no-op\n");
-            return false;
-        }
+        /* applying output settings schedules a reload. the paused-playback
+        check below exercises that operation while observing the restart. */
         const auto schema = ReadPluginSettings(null->id);
         const auto written = WritePluginSetting(null->id, sampleRate, configuredRate);
         if (schema || written != MC_ERROR_UNSUPPORTED) {
@@ -1297,6 +1310,126 @@ namespace {
             }
         }
     };
+
+    bool checkPlayback(Context& context, Host& host, Playback& playback, const TrackList& tracks,
+        bool remoteAudio, std::string_view format, bool rangeFallback)
+    {
+        const auto inState = [&](mc_playback_state state) {
+            const auto snapshot = playback.Snapshot();
+            return snapshot && snapshot->state == state;
+        };
+        if (!inState(MC_PLAYBACK_STOPPED) || playback.Control(MC_PLAYBACK_PAUSE) != MC_OK ||
+            playback.Control(MC_PLAYBACK_RESUME) != MC_OK || !inState(MC_PLAYBACK_STOPPED))
+        {
+            std::fputs("Explicit pause/resume changed stopped playback\n", stderr);
+            return false;
+        }
+        if (playback.Play(tracks, 0) != MC_OK ||
+            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PLAYING); }))
+        {
+            std::fputs("Managed playback did not start\n", stderr);
+            return false;
+        }
+        const auto plugins = ListPlugins();
+        const auto selectedOutput = std::ranges::find(plugins, "Null Output", &PluginInfo::name);
+        if (selectedOutput == plugins.end()) {
+            return false;
+        }
+        const auto pluginPath = std::filesystem::u8path(ReadPath(MC_PATH_PLUGINS)) /
+            std::filesystem::u8path(selectedOutput->filename);
+        const NullOutputWrites output(pluginPath);
+        const auto checkControl = [&](const char* step, mc_playback_command command, mc_playback_state expected) {
+            const auto start = std::chrono::steady_clock::now();
+            const auto before = playback.Snapshot();
+            const auto beforeTrack = playback.CurrentTrack();
+            const auto initialWrites = host.WriteCount();
+            const NullOutputWrites::Subscription writes(output, Host::WriteReturned, &host);
+            /* control takes the same lock as the paced write. if busy, retry
+            when a write returns. local success must already be visible before
+            dispatching queued work such as an unrelated output reload. */
+            mc_result result;
+            unsigned attempts = 0;
+            do {
+                const auto observed = host.Generation();
+                ++attempts;
+                result = playback.Control(command);
+                if (result != MC_ERROR_IN_FLIGHT || std::chrono::steady_clock::now() >= start + 5s ||
+                    !host.WaitSince(observed, start + 5s))
+                {
+                    break;
+                }
+            } while (true);
+
+            const auto after = playback.Snapshot();
+            if (result == MC_OK && after && after->state == expected) {
+                return true;
+            }
+
+            const auto afterTrack = playback.CurrentTrack();
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start);
+            std::fprintf(stderr, "%s: command=%u result=%d attempts=%u elapsed=%lldms returned writes=%zu "
+                "expected=%u before/after state=%u/%u stream=%u/%u track=%lld/%lld position=%.3f/%.3fs\n",
+                step, command, result, attempts, static_cast<long long>(elapsed.count()),
+                host.WriteCount() - initialWrites, expected, before ? before->state : 0, after ? after->state : 0,
+                before ? before->stream : 0, after ? after->stream : 0,
+                static_cast<long long>(beforeTrack ? beforeTrack->Id() : 0),
+                static_cast<long long>(afterTrack ? afterTrack->Id() : 0),
+                before ? before->position : -1, after ? after->position : -1);
+            return false;
+        };
+
+        const auto awaitReload = [&](const char* step, mc_result result, mc_playback_state expected, bool muted) {
+            std::optional<mc_playback_snapshot> last;
+            if (result == MC_OK && waitFor(context, host, [&] {
+                last = playback.Snapshot();
+                return last && last->state == expected && (!muted ||
+                    (last->stream == MC_PLAYBACK_STREAM_BUFFERED && last->volume == 0.0 && last->muted));
+            })) {
+                return true;
+            }
+            const auto current = playback.Snapshot();
+            std::fprintf(stderr, "%s: reload result=%d expected=%u last/current state=%u/%u "
+                "stream=%u/%u volume=%.3f muted=%d\n", step, result, expected,
+                last ? last->state : 0, current ? current->state : 0, last ? last->stream : 0,
+                current ? current->stream : 0, current ? current->volume : -1, current && current->muted);
+            return false;
+        };
+        const auto reloadPausedOutput = [&](const char* step) {
+            return awaitReload(step, ApplyPluginSettings(selectedOutput->id), MC_PLAYBACK_PREPARED, false);
+        };
+        if (!checkControl("pause playing track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
+            !checkControl("pause already paused track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
+            !checkControl("resume paused track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING) ||
+            !checkControl("resume already playing track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING) ||
+            !checkControl("pause before reload", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
+            !reloadPausedOutput("reload after first pause") ||
+            !checkControl("pause prepared track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PREPARED) ||
+            !checkControl("resume prepared track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING) ||
+            !checkControl("pause after prepared resume", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
+            !reloadPausedOutput("reload after prepared resume"))
+        {
+            return false;
+        }
+
+        /* switching a prepared track to crossfade restores it paused. switching
+        back to gapless prepares it again without starting playback. */
+        const auto switchPausedTransport = [&](mc_output_transport transport, mc_playback_state state) {
+            const auto selected = SetOutputTransport(transport);
+            const char* step = transport == MC_OUTPUT_CROSSFADE ? "switch to crossfade" : "switch to gapless";
+            return awaitReload(step, selected == MC_OK ? mc_output_reload() : selected, state, true);
+        };
+        if (playback.Control(MC_PLAYBACK_SET_VOLUME, 0.0) != MC_OK ||
+            playback.Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK ||
+            !switchPausedTransport(MC_OUTPUT_CROSSFADE, MC_PLAYBACK_PAUSED) ||
+            !switchPausedTransport(MC_OUTPUT_GAPLESS, MC_PLAYBACK_PREPARED))
+        {
+            std::fputs("Transport switch lost paused playback, zero volume, or mute\n", stderr);
+            return false;
+        }
+
+        return !remoteAudio || checkRemoteAudio(context, host, playback, output, format, rangeFallback);
+    }
 
     bool checkRuntime(
         const mc_context_options& options, Host& host, std::optional<Library>& retained, bool equalizer,
@@ -1379,94 +1512,7 @@ namespace {
             return false;
         }
         auto playback = context.GetPlayback();
-        const auto inState = [&](mc_playback_state state) {
-            const auto snapshot = playback.Snapshot();
-            return snapshot && snapshot->state == state;
-        };
-        if (!inState(MC_PLAYBACK_STOPPED) || playback.Control(MC_PLAYBACK_PAUSE) != MC_OK ||
-            playback.Control(MC_PLAYBACK_RESUME) != MC_OK || !inState(MC_PLAYBACK_STOPPED))
-        {
-            std::fputs("Explicit pause/resume changed stopped playback\n", stderr);
-            return false;
-        }
-        if (playback.Play(tracks, 0) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PLAYING); }))
-        {
-            std::fputs("Managed playback did not start\n", stderr);
-            return false;
-        }
-        /* repeated commands must preserve the current state immediately. actual
-        transitions may need the host to dispatch a playback notification. */
-        const auto checkControl = [&](const char* step, mc_playback_command command,
-            mc_playback_state expected, bool dispatch) {
-            auto result = playback.Control(command);
-            /* pause and resume can yield to an output write. there is no host
-            notification for that lock becoming available, so retry only that
-            transient result for up to five seconds. */
-            if (command == MC_PLAYBACK_PAUSE || command == MC_PLAYBACK_RESUME) {
-                const auto deadline = std::chrono::steady_clock::now() + 5s;
-                while (result == MC_ERROR_IN_FLIGHT && std::chrono::steady_clock::now() < deadline) {
-                    if (context.Dispatch() != MC_OK) {
-                        return false;
-                    }
-                    result = playback.Control(command);
-                }
-            }
-            auto observed = playback.Snapshot();
-            const auto ready = [&] {
-                observed = playback.Snapshot();
-                return observed && observed->state == expected;
-            };
-            if (result == MC_OK && (dispatch ? waitFor(context, host, ready) : observed && observed->state == expected)) {
-                return true;
-            }
-            std::fprintf(stderr, "%s: command result=%d, expected state=%u, observed state=%d "
-                "(stream=%d, position=%.3fs, duration=%.3fs)\n", step, static_cast<int>(result), expected,
-                observed ? static_cast<int>(observed->state) : -1, observed ? static_cast<int>(observed->stream) : -1,
-                observed ? observed->position : 0.0, observed ? observed->duration : 0.0);
-            return false;
-        };
-        const auto plugins = ListPlugins();
-        const auto selectedOutput = std::ranges::find(plugins, "Null Output", &PluginInfo::name);
-        if (selectedOutput == plugins.end()) {
-            return false;
-        }
-        const auto reloadPausedOutput = [&] {
-            return ApplyPluginSettings(selectedOutput->id) == MC_OK && waitFor(context, host, [&] {
-                const auto snapshot = playback.Snapshot();
-                return snapshot && snapshot->state == MC_PLAYBACK_PREPARED;
-            });
-        };
-        if (!checkControl("pause playing track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
-            !checkControl("pause already paused track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, false) ||
-            !checkControl("resume paused track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, true) ||
-            !checkControl("resume already playing track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, false) ||
-            !checkControl("pause before reload", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
-            !reloadPausedOutput() ||
-            !checkControl("pause prepared track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PREPARED, false) ||
-            !checkControl("resume prepared track", MC_PLAYBACK_RESUME, MC_PLAYBACK_PLAYING, true) ||
-            !checkControl("pause after prepared resume", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED, true) ||
-            !reloadPausedOutput())
-        {
-            return false;
-        }
-
-        /* switching a prepared track to crossfade restores it paused. switching
-        back to gapless prepares it again without starting playback. */
-        const auto switchPausedTransport = [&](mc_output_transport transport, mc_playback_state state) {
-            return SetOutputTransport(transport) == MC_OK && mc_output_reload() == MC_OK &&
-                waitFor(context, host, [&] {
-                    const auto snapshot = playback.Snapshot();
-                    return snapshot && snapshot->state == state && snapshot->stream == MC_PLAYBACK_STREAM_BUFFERED &&
-                        snapshot->volume == 0.0 && snapshot->muted;
-                });
-        };
-        if (playback.Control(MC_PLAYBACK_SET_VOLUME, 0.0) != MC_OK ||
-            playback.Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK ||
-            !switchPausedTransport(MC_OUTPUT_CROSSFADE, MC_PLAYBACK_PAUSED) ||
-            !switchPausedTransport(MC_OUTPUT_GAPLESS, MC_PLAYBACK_PREPARED))
-        {
-            std::fputs("Transport switch lost paused playback, zero volume, or mute\n", stderr);
+        if (!checkPlayback(context, host, playback, tracks, remoteAudio, format, rangeFallback)) {
             return false;
         }
 
@@ -1479,9 +1525,6 @@ namespace {
         }
 
         if (remoteAudio) {
-            if (!checkRemoteAudio(context, host, playback, format, rangeFallback)) {
-                return false;
-            }
             if (format.empty()) {
                 /* a failed restart keeps the new settings and stops the old
                 listener; callers can correct the port and restart it. */
@@ -1536,7 +1579,10 @@ namespace {
             }
         }
         else if (playback.Play(tracks, 0) != MC_OK ||
-            !waitFor(context, host, [&] { return inState(MC_PLAYBACK_PLAYING); }))
+            !waitFor(context, host, [&] {
+                const auto snapshot = playback.Snapshot();
+                return snapshot && snapshot->state == MC_PLAYBACK_PLAYING;
+            }))
         {
             return false;
         }
