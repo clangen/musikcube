@@ -3,7 +3,7 @@
 # decoder prebuffering otherwise hides the point at which a byte read blocks.
 if(TARGET httpdatastream)
   target_sources(musikcore_decoder_stream_test PRIVATE "${PROJECT_SOURCE_DIR}/tests/integration/plugins/http-read.cpp")
-  target_include_directories(musikcore_decoder_stream_test PRIVATE "${PROJECT_SOURCE_DIR}/src/3rdparty/asio/asio/include")
+  target_include_directories(musikcore_decoder_stream_test PRIVATE "${MUSIKCUBE_ASIO_STAGE}/asio/asio/include")
   target_compile_definitions(musikcore_decoder_stream_test PRIVATE MUSIKCORE_TEST_HTTP_SOURCE ASIO_STANDALONE)
   add_dependencies(musikcore_decoder_stream_test httpdatastream)
   add_test(NAME musikcore.integration.plugins.progressive_http_read

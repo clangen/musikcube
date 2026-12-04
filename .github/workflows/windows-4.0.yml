@@ -19,7 +19,6 @@ jobs:
       - name: Check out musikcube
         uses: actions/checkout@v5
         with:
-          submodules: recursive
           persist-credentials: false
 
       - name: Check out bindings
