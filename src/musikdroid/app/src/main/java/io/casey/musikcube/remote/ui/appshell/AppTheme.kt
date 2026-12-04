@@ -1,29 +1,17 @@
 package io.casey.musikcube.remote.ui.appshell
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.casey.musikcube.remote.R
+import io.casey.musikcube.remote.ui.settings.rememberUiScalePercent
 
-private fun TextStyle.compact() = copy(
-    fontSize = (fontSize.value - 0.5f).sp,
-    lineHeight = (lineHeight.value - 1f).sp,
-)
-
-private val compactTypography = Typography().run {
-    copy(
-        headlineSmall = headlineSmall.compact(), titleLarge = titleLarge.compact(),
-        titleMedium = titleMedium.compact(), titleSmall = titleSmall.compact(),
-        bodyLarge = bodyLarge.compact(), bodyMedium = bodyMedium.compact(), bodySmall = bodySmall.compact(),
-        labelLarge = labelLarge.compact(), labelMedium = labelMedium.compact(),
-    )
-}
+private const val BaseUiScale = 1.05f
 
 private val compactShapes = Shapes(
     extraSmall = RoundedCornerShape(3.dp), small = RoundedCornerShape(6.dp),
@@ -50,5 +38,12 @@ internal fun AppTheme(dark: Boolean, content: @Composable () -> Unit) {
         )
     }
 
-    MaterialExpressiveTheme(colorScheme = colors, typography = compactTypography, shapes = compactShapes, content = content)
+    val systemDensity = LocalDensity.current
+    val scalePercent = rememberUiScalePercent()
+    val appDensity = remember(systemDensity, scalePercent) {
+        Density(systemDensity.density * BaseUiScale * (scalePercent / 100f), systemDensity.fontScale)
+    }
+    CompositionLocalProvider(LocalDensity provides appDensity) {
+        MaterialExpressiveTheme(colorScheme = colors, shapes = compactShapes, content = content)
+    }
 }

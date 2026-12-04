@@ -90,6 +90,11 @@ internal fun SettingsScreen(open: (Destination) -> Unit) {
     ) {
         Choice(draft, R.string.settings_theme, R.array.theme_modes, Key.THEME_MODE, ThemeMode.System.ordinal)
 
+        val scale = rememberUiScalePercent()
+        Choice(R.string.settings_ui_scale, scaleOptions.map { "$it%" }, scaleOptions.indexOf(scale)) { index ->
+            preferences().edit { putInt(Key.UI_SCALE_PERCENT, scaleOptions[index]) }
+        }
+
         Text(stringResource(R.string.edit_connection_info))
         Column(Modifier.padding(start = 16.dp)) {
             ConnectionFields(viewModel())
@@ -131,6 +136,19 @@ internal fun SettingsScreen(open: (Destination) -> Unit) {
 private fun Choice(draft: SettingsDraft, label: Int, array: Int, key: String, default: Int) {
     val entries = stringArrayResource(array)
     val selected = draft.getInt(key, default).coerceIn(entries.indices)
+    Choice(label, entries.asList(), selected) { draft.setInt(key, it) }
+}
+
+private const val defaultScalePercent = 100
+private val scaleOptions = listOf(85, 90, 95, defaultScalePercent, 105, 110, 115, 120, 125)
+
+@Composable
+internal fun rememberUiScalePercent(): Int = rememberPreference(Key.UI_SCALE_PERCENT) { prefs ->
+    prefs.getInt(Key.UI_SCALE_PERCENT, defaultScalePercent).takeIf { it in scaleOptions } ?: defaultScalePercent
+}
+
+@Composable
+private fun Choice(label: Int, entries: List<String>, selected: Int, select: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
 
     Column {
@@ -141,7 +159,7 @@ private fun Choice(draft: SettingsDraft, label: Int, array: Int, key: String, de
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 entries.forEachIndexed { index, entry ->
                     DropdownMenuItem(text = { Text(entry) }, onClick = {
-                        draft.setInt(key, index)
+                        select(index)
                         expanded = false
                     })
                 }
