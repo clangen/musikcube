@@ -9,6 +9,9 @@
 #include "../../support/plugins/PluginCandidates.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <sys/wait.h>
+#include <unistd.h>
 
 using musik::core::audio::Output;
 using musik::core::ffi::PluginRegistry;
@@ -58,6 +61,34 @@ catalog is involved in the decoder-to-hardware integration case. */
 static void littleEndian(std::ostream& output, uint32_t value, unsigned bytes) {
     for (unsigned i = 0; i < bytes; ++i) {
         output.put(static_cast<char>((value >> (i * 8)) & 255));
+    }
+}
+
+/* capture the worker before asking for a snapshot, which may need a lock
+held by the stalled thread. the isolated runner retains the report on failure. */
+static void sampleThreads() {
+    const auto pid = std::to_string(getpid());
+    const auto* root = std::getenv("XDG_CONFIG_HOME");
+    const auto path = std::string(root ? root : ".") + "/coreaudio-output.sample.txt";
+    const auto child = fork();
+    if (child == 0) {
+        execl("/usr/bin/sample", "sample", pid.c_str(), "1", "10", "-file", path.c_str(),
+            static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    if (child < 0) {
+        std::perror("fork sample");
+        return;
+    }
+    int status;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) {
+            std::perror("waitpid sample");
+            return;
+        }
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        std::fprintf(stderr, "CoreAudio thread sample failed (wait status %d)\n", status);
     }
 }
 
@@ -138,6 +169,12 @@ static void checkPublicPlayback(const std::string& directory) {
             {
                 std::fprintf(stderr, "CoreAudio %s: expected state %u, observed %u\n",
                     operation, expected, observed.state);
+                if (observed.state != MC_PLAYER_FAILED) {
+                    sampleThreads();
+                    const auto current = player.Snapshot();
+                    std::fprintf(stderr, "CoreAudio current state=%u position=%.3fs; last callback state=%u position=%.3fs\n",
+                        current.state, current.position, observed.state, observed.position);
+                }
                 std::abort();
             }
         }
