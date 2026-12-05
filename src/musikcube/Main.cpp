@@ -51,7 +51,7 @@
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
-#include <app/util/PlaybackDestination.h>
+#include <app/util/LibraryMode.h>
 
 #include <musikcore/message.hpp>
 #include <app/util/Locale.h>
@@ -136,20 +136,23 @@ int main(int argc, char* argv[]) {
     setenv("TERMINFO_DIRS", terminfoDirs.c_str(), 1);
 #endif
 
+    /* the context outlives the app and every view that borrows it. */
+    ConsoleLogger consoleLogger;
+    mc_context_options apiOptions = MC_CONTEXT_OPTIONS_DEFAULT;
+    apiOptions.flags = MC_CONTEXT_ENABLE_LOGGING;
+    apiOptions.log = ConsoleLogger::OnLog;
+    apiOptions.log_user_data = &consoleLogger;
+    apiOptions.wakeup_user_data = &Window::MessageQueue();
+    apiOptions.wakeup = [](void* data) {
+        auto& queue = *static_cast<runtime::IMessageQueue*>(data);
+        queue.Broadcast(runtime::Message::Create(nullptr, cube::message::DispatchCoreRequests));
+    };
+
+    auto context = CreateLibraryContext(apiOptions, prefs);
+    auto& musikcore = *context;
+
     {
-        /* The context outlives the app and every view that borrows it. */
-        ConsoleLogger consoleLogger;
-        mc_context_options apiOptions = MC_CONTEXT_OPTIONS_DEFAULT;
-        apiOptions.flags = MC_CONTEXT_ENABLE_LOGGING;
-        apiOptions.log = ConsoleLogger::OnLog;
-        apiOptions.log_user_data = &consoleLogger;
-        apiOptions.wakeup_user_data = &Window::MessageQueue();
-        apiOptions.wakeup = [](void* data) {
-            auto& queue = *static_cast<runtime::IMessageQueue*>(data);
-            queue.Broadcast(runtime::Message::Create(nullptr, cube::message::DispatchCoreRequests));
-        };
-        api::Context musikcore(apiOptions);
-        musik::cube::RestorePlaybackDestination(musikcore, prefs);
+        const auto libraryModeResult = musik::cube::ApplySavedLibraryMode(musikcore, prefs);
         Window::SetNavigationKeys(Hotkeys::NavigationKeys());
 
 #ifdef WIN32
@@ -216,6 +219,10 @@ int main(int argc, char* argv[]) {
 
         mainLayout->Start();
 
+        if (libraryModeResult != MC_OK) {
+            musik::cube::ShowLibraryModeError();
+        }
+
         app.SetKeyHandler([&](const std::string& kn) -> bool {
             if (app.IsOverlayVisible()) {
                 return false;
@@ -235,5 +242,5 @@ int main(int argc, char* argv[]) {
 #endif
     }
 
-    return 0;
+    return CloseLibraryContext(musikcore, prefs) == MC_OK ? 0 : 1;
 }

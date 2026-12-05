@@ -4,6 +4,7 @@
 #include "loop.h"
 
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdlib>
 #include <ctime>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -57,15 +59,15 @@ int stopDaemon() {
     return EXIT_SUCCESS;
 }
 
-pid_t runningDaemonPid() {
-    const auto path = lockfilePath();
+static pid_t readDaemonPid(const std::string& path, bool& owned) {
+    owned = false;
     const auto guard = path + ".guard";
     const int fd = open(guard.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd == -1) {
         return NOT_RUNNING;
     }
 
-    const bool owned = flock(fd, LOCK_SH | LOCK_NB) == -1 && errno == EWOULDBLOCK;
+    owned = flock(fd, LOCK_SH | LOCK_NB) == -1 && errno == EWOULDBLOCK;
     close(fd);
     if (!owned) {
         return NOT_RUNNING;
@@ -79,6 +81,29 @@ pid_t runningDaemonPid() {
         }
     }
     return NOT_RUNNING;
+}
+
+pid_t runningDaemonPid() {
+    bool owned;
+    return readDaemonPid(lockfilePath(), owned);
+}
+
+static bool waitForStartingDaemon(const std::string& path) {
+    using namespace std::chrono_literals;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    do {
+        bool owned;
+        if (readDaemonPid(path, owned) != NOT_RUNNING) {
+            return true;
+        }
+        if (!owned) {
+            return false;
+        }
+        /* the owner publishes its PID atomically once its IPC listener is ready. */
+        std::this_thread::sleep_for(50ms);
+    } while (std::chrono::steady_clock::now() < deadline);
+    std::cerr << "musikcubed did not become ready within 5 seconds\n";
+    return false;
 }
 
 /* The parent waits for a readiness byte. Any startup failure closes the pipe. */
@@ -136,7 +161,7 @@ int startDaemon(bool foreground) {
         DaemonLock lock(lockPath);
         if (!lock.Acquired()) {
             std::cerr << "\n  musikcubed is already starting or running\n";
-            return foreground || runningDaemonPid() != NOT_RUNNING ? EXIT_SUCCESS : EXIT_FAILURE;
+            return foreground || waitForStartingDaemon(lockPath) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
 
         /* Keep ownership across fork while the parent waits for readiness. */

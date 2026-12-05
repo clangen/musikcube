@@ -25,7 +25,7 @@ const { checkBrowse } = require('../scenarios/browse');
 const { checkSettings } = require('../scenarios/settings');
 
 /* Stage the production app/assets with only the plugins required to index the generated fixture. */
-function stageRuntime(runtime, binaryDir, { settings, lyrics }) {
+function stageRuntime(runtime, binaryDir, { settings, lyrics, localDaemon }) {
   const stage = (source, destination) => {
     if (isWindows) fs.cpSync(source, destination, { recursive: true });
     else fs.symlinkSync(fs.realpathSync(source), destination);
@@ -37,7 +37,7 @@ function stageRuntime(runtime, binaryDir, { settings, lyrics }) {
     }
   }
 
-  for (const name of [isWindows ? 'musikcube-cmd.exe' : 'musikcube', seederName]) {
+  for (const name of [isWindows ? 'musikcube-cmd.exe' : 'musikcube', seederName, ...(localDaemon ? ['musikcubed'] : [])]) {
     fs.copyFileSync(join(binaryDir, name), join(runtime, name));
   }
 
@@ -102,8 +102,7 @@ async function checkWorkflow(runtime, database, screenshots,
   settings.AutoUpdateCheck = false;
   if (remotePort) {
     settings.RemoteLibraryHostname = '127.0.0.1';
-    settings.RemoteLibraryWssPort = 1;
-    settings.RemoteLibraryConnectLocal = true;
+    settings.RemoteLibraryWssPort = remotePort;
     settings.RemoteLibraryViewed = true;
     fs.writeFileSync(join(fixture, 'musikcube', 'playback.json'), JSON.stringify({ Volume: 0.8 }));
   }
@@ -120,7 +119,20 @@ async function checkWorkflow(runtime, database, screenshots,
   }
   const staged = pilot ? [] : fs.readdirSync(join(runtime, 'plugins'));
   const hasServer = staged.some(name => /^(?:lib)?server\./.test(name));
-  if (hasServer || remotePort) {
+  const localDaemon = scenario === 'local-daemon';
+  const daemonExecutable = join(runtime, 'musikcubed');
+  let daemonMetadataPort;
+  if (localDaemon) {
+    const [metadataPort, audioPort] = await require('../scenarios/local-daemon').daemonPorts();
+    daemonMetadataPort = metadataPort;
+    fs.writeFileSync(join(fixture, 'musikcube', 'plugin_remoteserver.json'), JSON.stringify({
+      websocket_server_enabled: true,
+      http_server_enabled: false,
+      websocket_server_port: metadataPort,
+      http_server_port: audioPort,
+      password: 'local-daemon-test',
+    }));
+  } else if (hasServer || remotePort) {
     fs.writeFileSync(join(fixture, 'musikcube', 'plugin_remoteserver.json'),
       JSON.stringify({ websocket_server_enabled: false, http_server_enabled: false, websocket_server_port: remotePort }));
   }
@@ -131,6 +143,7 @@ async function checkWorkflow(runtime, database, screenshots,
     MUSIKCUBE_SEARCH_DATA: dirname(database),
     LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8',
   };
+  if (localDaemon) env.MUSIKCUBED_LOCKFILE_OVERRIDE = join(runtime, 'daemon.lock');
   delete env.LANGUAGE;
   if (scenario === 'term') {
     if (termValue === undefined) delete env.TERM;
@@ -146,7 +159,7 @@ async function checkWorkflow(runtime, database, screenshots,
     env.MUSIKCUBE_SEARCH_CACHE_DIAGNOSTICS = '1';
   }
 
-  const launch = () => new Terminal(runtime, env, 18, 140, { windowsHost });
+  const launch = () => new Terminal(runtime, env, localDaemon ? 28 : 18, 140, { windowsHost });
   let terminal = launch();
 
   /* Wait for the final intended row before capturing; an earlier matching
@@ -172,7 +185,7 @@ async function checkWorkflow(runtime, database, screenshots,
     if (pilot || scenario === 'search' || scenario === 'all') {
       Object.assign(result, await checkSearch(terminal, { pilot, windows, cache, openSearch, capture }));
       if (!pilot && scenario === 'search') await checkSortOrder(terminal);
-    } else if (!['settings', 'playback-mode', 'term'].includes(scenario)) {
+    } else if (!['settings', 'playback-mode', 'local-daemon', 'term'].includes(scenario)) {
       terminal.send(openSearch);
       await terminal.expect(FIRST_TRACK);
     }
@@ -201,14 +214,19 @@ async function checkWorkflow(runtime, database, screenshots,
     if (!pilot && (scenario === 'all' || scenario === 'settings')) {
       await checkSettings(terminal, { staged, hasServer });
     }
+    const restart = async beforeLaunch => {
+      terminal.send('\x04');
+      await terminal.expectExit();
+      await terminal.close();
+      await beforeLaunch?.();
+      terminal = launch();
+      return terminal;
+    };
     if (!pilot && scenario === 'playback-mode') {
-      await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, async () => {
-        terminal.send('\x04');
-        await terminal.expectExit();
-        await terminal.close();
-        terminal = launch();
-        return terminal;
-      });
+      await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, restart);
+    }
+    if (!pilot && localDaemon) {
+      await require('../scenarios/local-daemon').checkLocalDaemon(terminal, restart, daemonExecutable, env, daemonMetadataPort);
     }
     if (!pilot && scenario === 'locale') await checkLocale(terminal);
     if (!pilot && scenario === 'lyrics') await checkLyrics(terminal);
@@ -235,6 +253,7 @@ async function checkWorkflow(runtime, database, screenshots,
   } finally {
     outputGate?.close();
     await terminal.close();
+    if (localDaemon) await promisify(execFile)(daemonExecutable, ['--stop'], { env, timeout: 8000 });
   }
 }
 
@@ -262,7 +281,7 @@ async function main(defaultScenario) {
   });
 
   if (values.help) {
-    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|browse|settings|playback-mode|locale|lyrics|transport|term|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
+    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|browse|settings|playback-mode|local-daemon|locale|lyrics|transport|term|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
     return;
   }
   if (isWindows && !values['conpty-host']) {
@@ -272,7 +291,7 @@ async function main(defaultScenario) {
     throw new Error('Windows builds do not provide the ABI-only search pilot');
   }
 
-  if (!['search', 'queue', 'playlists', 'browse', 'settings', 'playback-mode', 'locale', 'lyrics', 'transport', 'term', 'all'].includes(values.scenario)) {
+  if (!['search', 'queue', 'playlists', 'browse', 'settings', 'playback-mode', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'all'].includes(values.scenario)) {
     throw new Error('Unknown UI scenario: ' + values.scenario);
   }
   if (values.scenario === 'transport' && !values['capture-output']) {
@@ -322,7 +341,10 @@ async function main(defaultScenario) {
     /* Stage each implementation separately to prevent loading the wrong core
        library while retaining the same library for comparison runs. */
     const lyrics = values.scenario === 'lyrics';
-    stageRuntime(runtime, resolve(values['bin-dir']), { settings: ['all', 'settings'].includes(values.scenario), lyrics });
+    const localDaemon = values.scenario === 'local-daemon';
+    stageRuntime(runtime, resolve(values['bin-dir']), {
+      settings: ['all', 'settings', 'local-daemon'].includes(values.scenario), lyrics, localDaemon,
+    });
     if (values.scenario === 'locale') stageLocale(runtime);
     if (values.scenario === 'transport') {
       const output = fs.realpathSync(values['capture-output']);

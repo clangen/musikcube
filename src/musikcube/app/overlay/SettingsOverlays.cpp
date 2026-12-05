@@ -125,17 +125,22 @@ void musik::cube::SettingsOverlays::ShowLocaleOverlay(std::function<void()> call
 }
 
 void musik::cube::SettingsOverlays::ShowLibraryTypeOverlay(
-    mc_library_kind current, std::function<void(mc_library_kind)> callback)
+    LibraryMode current, std::function<void(LibraryMode)> callback)
 {
     using Adapter = cursespp::SimpleScrollAdapter;
     using ListOverlay = cursespp::ListOverlay;
 
     auto adapter = std::make_shared<Adapter>();
     adapter->SetSelectable(true);
-    adapter->AddEntry(_TSTR("settings_library_type_local"));
-    adapter->AddEntry(_TSTR("settings_library_type_remote"));
-
-    const int selectedIndex = current == MC_LIBRARY_LOCAL ? 0 : 1;
+    const auto modes = AvailableLibraryModes();
+    size_t selectedIndex = 0;
+    for (size_t index = 0; index < modes.size(); ++index) {
+        const auto mode = modes[index];
+        adapter->AddEntry(_TSTR(LibraryModeLabel(mode)));
+        if (mode == current) {
+            selectedIndex = index;
+        }
+    }
 
     auto dialog = std::make_shared<ListOverlay>();
 
@@ -143,8 +148,10 @@ void musik::cube::SettingsOverlays::ShowLibraryTypeOverlay(
         .SetTitle(_TSTR("settings_library_type_overlay_title"))
         .SetSelectedIndex(selectedIndex)
         .SetItemSelectedCallback(
-            [callback](ListOverlay*, IScrollAdapterPtr, size_t index) {
-                callback(index == 0 ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE);
+            [callback, modes](ListOverlay*, IScrollAdapterPtr, size_t index) {
+                if (index < modes.size()) {
+                    callback(modes[index]);
+                }
             });
 
     cursespp::App::Overlays().Push(dialog);

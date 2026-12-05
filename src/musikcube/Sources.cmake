@@ -32,6 +32,7 @@ set(musikcube_sources
   app/util/ConsoleLogger.cpp
   app/util/GlobalHotkeys.cpp
   app/util/Hotkeys.cpp
+  app/util/LibraryMode.cpp
   app/util/MagicConstants.cpp
   app/util/SettingKeys.cpp
   app/util/Rating.cpp

@@ -51,7 +51,7 @@
 
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>
-#include <app/util/PlaybackDestination.h>
+#include <app/util/LibraryMode.h>
 #include <app/util/SettingKeys.h>
 #include <app/overlay/ColorThemeOverlay.h>
 #include <app/overlay/LastFmOverlay.h>
@@ -189,14 +189,20 @@ void SettingsLayout::OnCheckboxChanged(cursespp::Checkbox* cb, bool checked) {
 }
 
 void SettingsLayout::OnLibraryTypeDropdownActivated(cursespp::TextLabel* label) {
-    SettingsOverlays::ShowLibraryTypeOverlay(this->musikcore.GetLibraryStatus().kind,
-        [this](mc_library_kind kind) {
-            if (this->musikcore.SelectLibrary(kind) == MC_OK) {
-                cube::RestorePlaybackDestination(this->musikcore, this->prefs);
-                this->LoadSettings();
-                if (kind == MC_LIBRARY_REMOTE) {
-                    this->OnRemoteConnectionActivated(nullptr);
-                }
+    SettingsOverlays::ShowLibraryTypeOverlay(GetLibraryMode(this->musikcore, this->prefs),
+        [this](LibraryMode mode) {
+            const bool enteringDaemon = mode == LibraryMode::LocalViaDaemon &&
+                GetLibraryMode(this->musikcore, this->prefs) != mode;
+            const auto result = SelectLibraryMode(this->musikcore, this->prefs, mode);
+            this->LoadSettings();
+            if (result != MC_OK) {
+                ShowLibraryModeError();
+            }
+            else if (mode == LibraryMode::Remote) {
+                this->OnRemoteConnectionActivated(nullptr);
+            }
+            else if (enteringDaemon) {
+                ShowLocalDaemonInformation();
             }
         });
 }
@@ -307,8 +313,9 @@ void SettingsLayout::OnLayout() {
 
     /* top row (library config) */
     this->libraryTypeDropdown->MoveAndResize(1, 1, cx / 2 - 1, kLabelHeight);
-    int optionsY;
-    if (this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL) {
+    int optionsY = BOTTOM(this->libraryTypeDropdown) + 1;
+    const auto mode = GetLibraryMode(this->musikcore, this->prefs);
+    if (mode == LibraryMode::Local) {
         this->remoteConnectionDropdown->Hide();
         this->localLibraryLayout->MoveAndResize(3, 2, cx - 6, std::min(10, cy / 2));
         this->localLibraryLayout->Show();
@@ -316,9 +323,14 @@ void SettingsLayout::OnLayout() {
     }
     else {
         this->localLibraryLayout->Hide();
-        this->remoteConnectionDropdown->MoveAndResize(3, BOTTOM(this->libraryTypeDropdown), cx - 4, kLabelHeight);
-        this->remoteConnectionDropdown->Show();
-        optionsY = BOTTOM(this->remoteConnectionDropdown) + 1;
+        if (mode == LibraryMode::Remote) {
+            this->remoteConnectionDropdown->MoveAndResize(3, BOTTOM(this->libraryTypeDropdown), cx - 4, kLabelHeight);
+            this->remoteConnectionDropdown->Show();
+            optionsY = BOTTOM(this->remoteConnectionDropdown) + 1;
+        }
+        else {
+            this->remoteConnectionDropdown->Hide();
+        }
     }
 
     /* bottom row (dropdowns, checkboxes) */
@@ -338,8 +350,14 @@ void SettingsLayout::OnLayout() {
 #endif
     this->hotkeyDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
 
-    if (serverAvailable) {
-        this->serverDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
+    if (this->serverAvailable) {
+        if (mode == LibraryMode::LocalViaDaemon) {
+            this->serverDropdown->Hide();
+        }
+        else {
+            this->serverDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
+            this->serverDropdown->Show();
+        }
     }
 
     y = optionsY;
@@ -601,11 +619,8 @@ void SettingsLayout::LoadSettings() {
     this->transportDropdown->SetText(arrow + _TSTR("settings_transport_type") + transportName);
 
     /* library type */
-    const auto libraryType = this->musikcore.GetLibraryStatus().kind;
-
-    std::string libraryTypeLabel = libraryType == MC_LIBRARY_LOCAL
-        ? _TSTR("settings_library_type_local")
-        : _TSTR("settings_library_type_remote");
+    const auto mode = GetLibraryMode(this->musikcore, this->prefs);
+    const auto libraryTypeLabel = _TSTR(LibraryModeLabel(mode));
 
     this->libraryTypeDropdown->SetText(arrow + _TSTR("settings_library_type") + libraryTypeLabel);
 

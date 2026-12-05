@@ -44,6 +44,7 @@
 
 #include <musikcore/message.hpp>
 
+#include <app/util/LibraryMode.h>
 #include <app/overlay/BrowseOverlays.h>
 #include <app/overlay/PlayQueueOverlays.h>
 #include <app/util/Hotkeys.h>
@@ -109,8 +110,10 @@ void LibraryLayout::OnVisibilityChanged(bool visible) {
     LayoutBase::OnVisibilityChanged(visible);
 
     const auto status = this->musikcore.GetLibraryStatus();
-    if (visible && status.kind == MC_LIBRARY_REMOTE && status.state == MC_LIBRARY_CONNECTED) {
-        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED, true);
+    if (visible && status.state == MC_LIBRARY_CONNECTED &&
+        GetLibraryMode(this->musikcore, this->prefs) == LibraryMode::Remote)
+    {
+        this->prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED, true);
     }
 }
 

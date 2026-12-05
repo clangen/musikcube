@@ -60,7 +60,6 @@ namespace musik { namespace cube {
             void InitializeWindows();
             void SyncSettingsAndLayout();
 
-            void OnLocalConnectionChanged(cursespp::Checkbox*, bool local);
             void OnTlsCheckboxChanged(cursespp::Checkbox* cb, bool checked);
             void OnActivateTranscoderFormat(cursespp::TextLabel* tl);
             void OnActivateTranscoderBitrate(cursespp::TextLabel* tl);
@@ -70,7 +69,7 @@ namespace musik { namespace cube {
             musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
             std::shared_ptr<cursespp::TextLabel> httpPortLabel, wssPortLabel, hostLabel, pwLabel;
             std::shared_ptr<cursespp::TextInput> httpPortInput, wssPortInput, hostInput, pwInput;
-            std::shared_ptr<cursespp::Checkbox> localCheckbox, tlsCheckbox, untrustedHttpCheckbox, transcoderCheckbox;
+            std::shared_ptr<cursespp::Checkbox> tlsCheckbox, untrustedHttpCheckbox, transcoderCheckbox;
             std::shared_ptr<cursespp::TextLabel> transcoderFormatDropdown, transcoderBitrateDropdown, playbackModeDropdown;
     };
 } }

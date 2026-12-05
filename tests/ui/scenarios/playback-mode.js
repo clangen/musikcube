@@ -42,7 +42,8 @@ async function openRemoteConnection(terminal) {
     terminal.send('\r');
     await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ remote\s+│/.test(line)),
       'library type choices');
-    terminal.send(DOWN + '\r');
+    const steps = terminal.screen.text().includes('local via daemon') ? 2 : 1;
+    terminal.send(DOWN.repeat(steps) + '\r');
   } else {
     await clickLabel(terminal, 'configure connection');
   }
@@ -52,14 +53,13 @@ async function openRemoteConnection(terminal) {
 async function closeRemoteConnection(terminal) {
   await terminal.expect('transcode audio');
   terminal.send('\x1b');
-  await terminal.expect('musikcube version', { absent: 'connect to local server / daemon' });
+  await terminal.expect('musikcube version', { absent: 'remote connection (Esc to save and close)' });
 }
 
 async function toggleRemotePlayback(terminal, checked) {
   await terminal.expect(`playback mode: ${checked ? 'remote' : 'streaming'}`);
-  const local = terminal.screen.text().includes('[x] connect to local server / daemon');
-  /* tab past playback mode to the first checkbox, then shift-tab back and open it. */
-  terminal.send('\t'.repeat(local ? 5 : 11) + '\x1b[Z\r');
+  /* tab past playback mode to the hostname field, then shift-tab back and open it. */
+  terminal.send('\t'.repeat(10) + '\x1b[Z\r');
   await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ remote\s+│/.test(line)),
     'playback destination choices');
   terminal.send((checked ? UP : DOWN) + '\r');
@@ -101,7 +101,8 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   terminal.send('\x1b[Z\r');
   await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ local\s+│/.test(line)),
     'library selection menu');
-  terminal.send(UP + '\r');
+  const steps = terminal.screen.text().includes('local via daemon') ? 2 : 1;
+  terminal.send(UP.repeat(steps) + '\r');
   await terminal.expect('library type: local');
   terminal.send('a');
   await terminal.expect('play queue');
@@ -142,27 +143,10 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await openRemoteConnection(terminal);
   await terminal.expect('playback mode: streaming');
   await terminal.expect('(streaming audio)');
-  await terminal.expect('[x] connect to local server / daemon', { absent: 'hostname:' });
-  terminal.send(' ');
-  await terminal.expect('[ ] connect to local server / daemon');
-  await terminal.expect('metadata port: 1_');
-  terminal.send(' ');
-  await terminal.expect('[x] connect to local server / daemon', { absent: 'hostname:' });
-  terminal.send(' ');
-  await terminal.waitFor(() => {
-    const rows = terminal.screen.text().split('\n');
-    const top = rows.findIndex(row => row.includes('remote connection (Esc to save and close)'));
-    return top >= 0 &&
-      rows[top + 4]?.includes('hostname:') &&
-      rows[top + 5]?.includes('metadata port: 1_') &&
-      rows[top + 6]?.includes('audio port:') &&
-      rows[top + 7]?.includes('password:') &&
-      rows[top + 9]?.includes('use tls') &&
-      rows[top + 10]?.includes('allow untrusted https certificates') &&
-      rows[top + 12]?.includes('transcode audio');
-  }, 'remote connection fields aligned after reopening');
-  terminal.send(' ');
-  await terminal.expect('[x] connect to local server / daemon', { absent: 'hostname:' });
+  await terminal.expect('hostname:', { absent: 'connect to local server / daemon' });
+  await terminal.expect('metadata port:');
+  await terminal.expect('audio port:');
+  await terminal.expect('password:');
   await closeRemoteConnection(terminal);
   terminal.send('a');
   await terminal.expect('play queue');

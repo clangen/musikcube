@@ -122,7 +122,11 @@ async function check() {
     assert(!existsSync(lockfile));
     rmSync(blocked, { recursive: true });
 
-    await run('--start');
+    /* competing launchers should report success only after an owner is ready. */
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      await run('--start');
+      assert(existsSync(lockfile));
+    }));
     assert(existsSync(lockfile));
     assert.match((await run('--running')).stdout, /is running with pid/);
     await run('--stop');

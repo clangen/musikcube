@@ -95,7 +95,7 @@ bool RemoteLibrarySettingsLayout::KeyPress(const std::string& key) {
 
 void RemoteLibrarySettingsLayout::Layout() {
     const int width = std::min(60, Screen::GetWidth());
-    const int height = std::min(this->localCheckbox->IsChecked() ? 11 : 19, Screen::GetHeight());
+    const int height = std::min(17, Screen::GetHeight());
     this->MoveAndResize((Screen::GetWidth() - width) / 2, (Screen::GetHeight() - height) / 2, width, height);
     const int labelWidth = longestStringLength({
         "settings_library_type_remote_hostname",
@@ -110,24 +110,20 @@ void RemoteLibrarySettingsLayout::Layout() {
     int const cx = this->GetContentWidth();
     int const inputWidth = std::min((int) 32, (int) (cx - labelWidth - 1));
     int y = 1;
-    this->localCheckbox->MoveAndResize(1, y++, cx - 2, 1);
+    this->hostLabel->MoveAndResize(0, y, labelWidth, 1);
+    this->hostInput->MoveAndResize(labelWidth + 1, y++, inputWidth, 1);
+    this->wssPortLabel->MoveAndResize(0, y, labelWidth, 1);
+    this->wssPortInput->MoveAndResize(labelWidth + 1, y++, 5, 1);
+    this->httpPortLabel->MoveAndResize(0, y, labelWidth, 1);
+    this->httpPortInput->MoveAndResize(labelWidth + 1, y++, 5, 1);
+    this->pwLabel->MoveAndResize(0, y, labelWidth, 1);
+    this->pwInput->MoveAndResize(labelWidth + 1, y++, inputWidth, 1);
+
     ++y;
-    if (!this->localCheckbox->IsChecked()) {
-        this->hostLabel->MoveAndResize(0, y, labelWidth, 1);
-        this->hostInput->MoveAndResize(labelWidth + 1, y++, inputWidth, 1);
-        this->wssPortLabel->MoveAndResize(0, y, labelWidth, 1);
-        this->wssPortInput->MoveAndResize(labelWidth + 1, y++, 5, 1);
-        this->httpPortLabel->MoveAndResize(0, y, labelWidth, 1);
-        this->httpPortInput->MoveAndResize(labelWidth + 1, y++, 5, 1);
-        this->pwLabel->MoveAndResize(0, y, labelWidth, 1);
-        this->pwInput->MoveAndResize(labelWidth + 1, y++, inputWidth, 1);
+    this->tlsCheckbox->MoveAndResize(1, y++, checkboxWidth, 1);
+    this->untrustedHttpCheckbox->MoveAndResize(1, y++, cx - 2, 1);
 
-        ++y;
-        this->tlsCheckbox->MoveAndResize(1, y++, checkboxWidth, 1);
-        this->untrustedHttpCheckbox->MoveAndResize(1, y++, cx - 2, 1);
-
-        ++y;
-    }
+    ++y;
     this->transcoderCheckbox->MoveAndResize(1, y++, cx - 2, 1);
     this->transcoderFormatDropdown->MoveAndResize(5, y++, cx - 6, 1);
     this->transcoderBitrateDropdown->MoveAndResize(5, y++, cx - 6, 1);
@@ -174,29 +170,6 @@ void RemoteLibrarySettingsLayout::UpdatePlaybackModeLabel() {
         (remote ? _TSTR("settings_library_type_remote") : _TSTR("settings_playback_streaming")));
 }
 
-void RemoteLibrarySettingsLayout::OnLocalConnectionChanged(Checkbox*, bool local) {
-    // Expand and position the fields before AddWindow shows their panels.
-    if (!local && this->IsVisible()) {
-        this->Layout();
-    }
-
-    for (const auto& control : std::initializer_list<IWindowPtr>{
-        this->hostInput, this->pwInput, this->wssPortInput, this->httpPortInput,
-        this->tlsCheckbox, this->untrustedHttpCheckbox, this->hostLabel, this->pwLabel,
-        this->wssPortLabel, this->httpPortLabel })
-    {
-        if (local) {
-            this->RemoveWindow(control);
-        }
-        else {
-            this->AddWindow(control);
-        }
-    }
-    if (local && this->IsVisible()) {
-        this->Layout();
-    }
-}
-
 void RemoteLibrarySettingsLayout::OnTlsCheckboxChanged(cursespp::Checkbox* cb, bool checked) {
     if (checked) {
         SettingsOverlays::CheckShowTlsWarningDialog();
@@ -239,12 +212,7 @@ void RemoteLibrarySettingsLayout::InitializeWindows() {
 
     this->playbackModeDropdown = std::make_shared<TextLabel>();
     this->playbackModeDropdown->Activated.connect(this, &RemoteLibrarySettingsLayout::OnPlaybackModeActivated);
-    this->localCheckbox = std::make_shared<Checkbox>();
-    this->localCheckbox->SetText(_TSTR("settings_remote_connect_local"));
-    this->localCheckbox->CheckChanged.connect(this, &RemoteLibrarySettingsLayout::OnLocalConnectionChanged);
-
     int order = 0;
-    this->localCheckbox->SetFocusOrder(order++);
     this->hostInput->SetFocusOrder(order++);
     this->wssPortInput->SetFocusOrder(order++);
     this->httpPortInput->SetFocusOrder(order++);
@@ -255,9 +223,6 @@ void RemoteLibrarySettingsLayout::InitializeWindows() {
     this->transcoderFormatDropdown->SetFocusOrder(order++);
     this->transcoderBitrateDropdown->SetFocusOrder(order++);
     this->playbackModeDropdown->SetFocusOrder(order++);
-
-    style(*this->localCheckbox);
-    this->AddWindow(this->localCheckbox);
 
     style(*this->hostLabel);
     this->AddWindow(this->hostLabel);
@@ -298,9 +263,6 @@ void RemoteLibrarySettingsLayout::LoadSettings() {
     auto const password = prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD, "");
     auto const wssTls = prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_TLS, false);
     auto const httpTls = prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_TLS, false);
-    const bool local = prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
-    this->localCheckbox->SetChecked(local);
-    this->OnLocalConnectionChanged(this->localCheckbox.get(), local);
     this->hostInput->SetText(host);
     this->wssPortInput->SetText(std::to_string(wssPort));
     this->tlsCheckbox->SetChecked(wssTls || httpTls);
@@ -353,15 +315,12 @@ void RemoteLibrarySettingsLayout::SaveSettings() {
     }
 
     /* Replacing an unchanged connection would invalidate queued track origins. */
-    const bool local = this->localCheckbox->IsChecked();
-    const bool changed = local != prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false) ||
-        host != prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME, "127.0.0.1") ||
+    const bool changed = host != prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME, "127.0.0.1") ||
         wssPort != prefs.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, MC_REMOTE_DEFAULT_WEBSOCKET_PORT) ||
         password != prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD) ||
         useTls != prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_TLS);
 
     prefs.Write({
-        api::Setting(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, local),
         api::Setting(MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME, host),
         api::Setting(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, wssPort),
         api::Setting(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_PORT, httpPort),

@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <app/util/LibraryMode.h>
 #include <musikcore/context.h>
 
 #include <functional>
@@ -44,7 +45,7 @@ namespace musik { namespace cube {
 
         void ShowLocaleOverlay(std::function<void()> callback);
 
-        void ShowLibraryTypeOverlay(mc_library_kind current, std::function<void(mc_library_kind)> callback);
+        void ShowLibraryTypeOverlay(LibraryMode current, std::function<void(LibraryMode)> callback);
 
         void CheckShowFirstRunDialog();
 

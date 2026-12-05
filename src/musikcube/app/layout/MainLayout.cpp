@@ -44,6 +44,7 @@
 #include <musikcore/message.hpp>
 #include <musikcore/common/version.h>
 
+#include <app/util/LibraryMode.h>
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
 #include <app/layout/ConsoleLayout.h>
@@ -146,6 +147,10 @@ void MainLayout::UpdateTopBannerText() {
         updateSyncingText(this->topBanner.get(), this->syncUpdateCount);
     }
     else if (status.kind == MC_LIBRARY_REMOTE) {
+        if (GetLibraryMode(this->musikcore, this->prefs) == LibraryMode::LocalViaDaemon) {
+            this->topBanner->SetText(_TSTR("library_local_daemon_connected_banner"), cursespp::text::AlignCenter);
+            return;
+        }
         updateRemoteLibraryConnectedText(this->topBanner.get(), status, this->playback.Status().destination);
     }
 }
