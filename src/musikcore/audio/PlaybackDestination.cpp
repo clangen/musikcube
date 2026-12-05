@@ -1,5 +1,6 @@
-#include "playback-destination.h"
-#include <musikcore/net/RemotePlayback.h>
+#include "PlaybackDestination.h"
+#include <musikcore/api-impl/sdk/playback-events.h>
+#include <musikcore/net/RemotePlaybackService.h>
 #include <musikcore/audio/LocalPlaybackService.h>
 
 using namespace musik::core;
@@ -72,7 +73,7 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
             });
         }
     };
-    auto replacement = net::RemotePlayback::Open(service, [post](mc_playback_event event) {
+    auto replacement = net::RemotePlaybackService::Open(service, [post](mc_playback_event event) {
         post([event](PlaybackDestination& destination) {
             if (event == MC_PLAYBACK_CHANGED_TARGET) {
                 /* a connection or availability change invalidates everything the app is displaying. */

@@ -19,8 +19,8 @@ namespace musik { namespace core { namespace plugin {
 
         void OnBeforeScan();
         void OnAfterScan();
-        mc_indexer_scan_decision Scan(Indexer* writer, const char** paths, unsigned count);
-        void ScanTrack(Indexer* writer, const char* externalId, int64_t lastModified);
+        mc_indexer_scan_decision Scan(const char** paths, unsigned count);
+        void ScanTrack(const char* externalId, int64_t lastModified);
         bool NeedsTrackScan();
         void Interrupt();
         bool HasStableIds();

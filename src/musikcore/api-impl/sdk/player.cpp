@@ -4,7 +4,7 @@
 #include <cmath>
 
 using musik::core::ffi::exception_barrier;
-using musik::core::audio::PlayerCommand;
+using musik::core::ffi::PlayerCommand;
 
 template<typename Operation>
 static mc_result withSession(const mc_player& player, Operation operation) {

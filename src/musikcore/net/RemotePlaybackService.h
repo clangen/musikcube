@@ -1,7 +1,7 @@
 #pragma once
 
 #include <musikcore/detail/state-version.hpp>
-#include <musikcore/api-impl/sdk/playback-handles.h>
+#include <musikcore/api-impl/sdk/play-queue.h>
 #include <musikcore/audio/IPlaybackService.h>
 #include <atomic>
 #include <condition_variable>
@@ -26,9 +26,9 @@ namespace musik { namespace core { namespace net {
 
     /* mirrors a single remote player. snapshots are updated only by the server;
     commands never wait for a reply or advance the local mirror optimistically. */
-    class RemotePlayback final : public audio::IPlaybackService, public std::enable_shared_from_this<RemotePlayback> {
+    class RemotePlaybackService final : public audio::IPlaybackService, public std::enable_shared_from_this<RemotePlaybackService> {
     public:
-        static std::shared_ptr<RemotePlayback> Open(const std::shared_ptr<library::RemoteLibraryService>& service,
+        static std::shared_ptr<RemotePlaybackService> Open(const std::shared_ptr<library::RemoteLibraryService>& service,
             std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged);
 
         void Retire();
@@ -64,7 +64,7 @@ namespace musik { namespace core { namespace net {
 
         using Clock = std::chrono::steady_clock;
 
-        RemotePlayback(const std::shared_ptr<library::RemoteLibraryService>& service,
+        RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
             std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged);
         bool AcceptOverview(WebSocketClient& client, const nlohmann::json& data,
             std::vector<mc_playback_event>& events, bool& queueChanged);

@@ -1,7 +1,7 @@
 #pragma once
 
-#include <musikcore/audio/UriPlayer.h>
+#include <musikcore/api-impl/sdk/uri-player.h>
 
 struct mc_player {
-    std::shared_ptr<musik::core::audio::UriPlayer> session;
+    std::shared_ptr<musik::core::ffi::UriPlayer> session;
 };

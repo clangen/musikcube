@@ -33,7 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
-#include <musikcore/net/RemotePlayback.h>
+#include <musikcore/net/RemotePlaybackService.h>
 
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/config.h>
@@ -457,7 +457,7 @@ void RemoteLibraryService::OnClientStateChanged(Client* client, State newState, 
 }
 
 void RemoteLibraryService::OnClientMessage(const nlohmann::json& message) {
-    if (RemotePlayback::IsPlaybackMessage(message)) {
+    if (RemotePlaybackService::IsPlaybackMessage(message)) {
         this->NotifyPlayback(&message);
     }
 }
@@ -474,7 +474,7 @@ void RemoteLibraryService::SchedulePlaybackCheck() {
     }
 }
 
-void RemoteLibraryService::ObservePlayback(const std::shared_ptr<net::RemotePlayback>& observer) {
+void RemoteLibraryService::ObservePlayback(const std::shared_ptr<net::RemotePlaybackService>& observer) {
     {
         std::lock_guard lock(this->playbackMutex);
         this->playbackObservers.emplace_back(observer);
@@ -484,7 +484,7 @@ void RemoteLibraryService::ObservePlayback(const std::shared_ptr<net::RemotePlay
 }
 
 void RemoteLibraryService::NotifyPlayback(const nlohmann::json* message) {
-    std::vector<std::shared_ptr<RemotePlayback>> observers;
+    std::vector<std::shared_ptr<RemotePlaybackService>> observers;
     {
         std::lock_guard lock(this->playbackMutex);
         std::erase_if(this->playbackObservers, [&](const auto& weak) {

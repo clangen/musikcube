@@ -12,9 +12,9 @@ set(musikcore_sources
   runtime/ContextManagedServices.cpp
   api-impl/sdk/online.cpp
   audio/PlaybackQueue.cpp
-  api-impl/sdk/playback-destination.cpp
+  audio/PlaybackDestination.cpp
   api-impl/sdk/playback-events.cpp
-  audio/UriPlayer.cpp
+  api-impl/sdk/uri-player.cpp
   audio/Player.cpp
   audio/Stream.cpp
   audio/Dsp.cpp
@@ -62,11 +62,12 @@ set(musikcore_sources
   library/query/util/CategorySerialization.cpp
   library/IndexerTrackMetadata.cpp
   net/RawWebSocketClient.cpp
-  net/RemotePlayback.cpp
+  net/RemotePlaybackService.cpp
   net/WebSocketClient.cpp
   api-impl/plugin/PluginMediaService.cpp
   api-impl/plugin/PluginPlaybackRemotes.cpp
   api-impl/plugin/TagReader.cpp
+  api-impl/plugin/Analyzer.cpp
   api-impl/plugin/IndexerSource.cpp
   api-impl/plugin/PluginRuntime.cpp
   api-impl/sdk/equalizer.cpp

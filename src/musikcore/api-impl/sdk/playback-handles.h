@@ -10,25 +10,9 @@
 #include <memory>
 #include <vector>
 
-#include "playback-destination.h"
-
-struct TrackListData;
-
-/* a caller's snapshot of the queue. when a user moves or removes a displayed row, the SDK
-checks its session and queue version so an intervening edit cannot redirect the action to another track. */
-struct mc_play_queue {
-    std::shared_ptr<const TrackListData> tracks;
-    std::weak_ptr<const void> lifetime;
-    musik::core::StateVersion destinationVersion = {};
-    musik::core::StateVersion connectionVersion = {};
-    musik::core::StateVersion queueVersion = {};
-    size_t currentIndex = SIZE_MAX;
-    size_t retainedIndex = SIZE_MAX;
-    bool shuffled = false;
-};
-
 namespace musik { namespace core { namespace audio {
     class LocalPlaybackService;
+    class PlaybackDestination;
     class PlaybackEvents;
     struct LiveObserver;
     struct QueueObserver;
@@ -49,10 +33,7 @@ struct mc_playback final {
 
     template<class Operation> mc_result WithService(Operation&& operation) const;
 
-    musik::core::StateVersion DestinationVersion() const {
-        const auto route = this->destination.lock();
-        return route ? route->SelectionVersion() : musik::core::StateVersion{};
-    }
+    musik::core::StateVersion DestinationVersion() const;
 
     mc_result SetQueueChangedCallback(mc_play_queue_changed_fn callback, void* data);
 

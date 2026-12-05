@@ -1,7 +1,7 @@
 #include "PlaybackQueue.h"
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
-#include <musikcore/api-impl/sdk/playback-handles.h>
+#include <musikcore/api-impl/sdk/play-queue.h>
 #include <musikcore/message.hpp>
 #include <musikcore/debug.h>
 #include <musikcore/library/Indexer.h>

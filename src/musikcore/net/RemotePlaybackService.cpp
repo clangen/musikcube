@@ -1,8 +1,7 @@
 #include "pch.hpp"
-#include <musikcore/net/RemotePlayback.h>
+#include <musikcore/net/RemotePlaybackService.h>
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
-#include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/net/ServerWebSocketProtocol.h>
 #include <musikcore/debug.h>
@@ -38,22 +37,22 @@ namespace musik { namespace core { namespace net {
         return status;
     }
 
-    RemotePlayback::RemotePlayback(const std::shared_ptr<library::RemoteLibraryService>& service,
+    RemotePlaybackService::RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
         std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
     : service(service)
     , changed(std::move(changed))
     , queueChanged(std::move(queueChanged)) {
     }
 
-    std::shared_ptr<RemotePlayback> RemotePlayback::Open(const std::shared_ptr<library::RemoteLibraryService>& service,
+    std::shared_ptr<RemotePlaybackService> RemotePlaybackService::Open(const std::shared_ptr<library::RemoteLibraryService>& service,
         std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
     {
-        auto playback = std::shared_ptr<RemotePlayback>(new RemotePlayback(service, std::move(changed), std::move(queueChanged)));
+        auto playback = std::shared_ptr<RemotePlaybackService>(new RemotePlaybackService(service, std::move(changed), std::move(queueChanged)));
         service->ObservePlayback(playback);
         return playback;
     }
 
-    void RemotePlayback::Retire() {
+    void RemotePlaybackService::Retire() {
         std::lock_guard lock(this->mutex);
         this->status = MC_ERROR_STALE_SNAPSHOT;
         /* release the queue's library on the owner thread while the selection
@@ -62,7 +61,7 @@ namespace musik { namespace core { namespace net {
         this->metadataChanged.notify_all();
     }
 
-    mc_playback_status RemotePlayback::GetStatus() const {
+    mc_playback_status RemotePlaybackService::GetStatus() const {
         std::lock_guard lock(this->mutex);
         mc_playback_status sampled = MC_PLAYBACK_STATUS_DEFAULT;
         sampled.destination = MC_PLAYBACK_DESTINATION_REMOTE;
@@ -72,7 +71,7 @@ namespace musik { namespace core { namespace net {
         return sampled;
     }
 
-    mc_result RemotePlayback::GetSnapshot(mc_playback_snapshot& output) {
+    mc_result RemotePlaybackService::GetSnapshot(mc_playback_snapshot& output) {
         std::lock_guard lock(this->mutex);
         if (this->status != MC_OK) {
             return this->status;
@@ -87,7 +86,7 @@ namespace musik { namespace core { namespace net {
         return MC_OK;
     }
 
-    mc_result RemotePlayback::CurrentTrack(mc_track_ref& track) {
+    mc_result RemotePlaybackService::CurrentTrack(mc_track_ref& track) {
         std::lock_guard lock(this->mutex);
         if (this->status != MC_OK) {
             return this->status;
@@ -104,7 +103,7 @@ namespace musik { namespace core { namespace net {
         return MC_OK;
     }
 
-    mc_result RemotePlayback::CurrentMetadata(mc_track_page& page) {
+    mc_result RemotePlaybackService::CurrentMetadata(mc_track_page& page) {
         std::lock_guard lock(this->mutex);
         if (this->status != MC_OK) {
             return this->status;
@@ -127,7 +126,7 @@ namespace musik { namespace core { namespace net {
         return MC_OK;
     }
 
-    mc_result RemotePlayback::GetQueueSnapshot(mc_play_queue& output) {
+    mc_result RemotePlaybackService::GetQueueSnapshot(mc_play_queue& output) {
         std::lock_guard lock(this->mutex);
         if (this->status != MC_OK) {
             return this->status;
@@ -139,7 +138,7 @@ namespace musik { namespace core { namespace net {
         return MC_OK;
     }
 
-    mc_result RemotePlayback::Send(const char* name, Json options, StateVersion expectedConnectionVersion, StateVersion queueVersion,
+    mc_result RemotePlaybackService::Send(const char* name, Json options, StateVersion expectedConnectionVersion, StateVersion queueVersion,
         std::optional<std::vector<int64_t>> trackIds)
     {
         auto owner = this->service.lock();
@@ -157,7 +156,7 @@ namespace musik { namespace core { namespace net {
             name, std::move(options), this->connectionVersion, nullptr, std::move(trackIds));
     }
 
-    mc_result RemotePlayback::Control(mc_playback_command command, double value) {
+    mc_result RemotePlaybackService::Control(mc_playback_command command, double value) {
         switch (command) {
             case MC_PLAYBACK_TOGGLE_PAUSE:
                 return this->Send(wire::request::pause_or_resume, Json::object(), {});
@@ -198,7 +197,7 @@ namespace musik { namespace core { namespace net {
         }
     }
 
-    mc_result RemotePlayback::SendTracks(const char* name, const TrackListData& tracks, Json options) {
+    mc_result RemotePlaybackService::SendTracks(const char* name, const TrackListData& tracks, Json options) {
         if (!tracks.library) {
             return MC_ERROR_NOT_FOUND;
         }
@@ -212,11 +211,11 @@ namespace musik { namespace core { namespace net {
             tracks.library->ConnectionVersion(), {}, tracks.ids);
     }
 
-    mc_result RemotePlayback::Play(const TrackListData& tracks, size_t index) {
+    mc_result RemotePlaybackService::Play(const TrackListData& tracks, size_t index) {
         return this->SendTracks(wire::request::play_tracks, tracks, { { wire::field::index, index } });
     }
 
-    mc_result RemotePlayback::Insert(const TrackListData& tracks, mc_playback_track_action placement) {
+    mc_result RemotePlaybackService::Insert(const TrackListData& tracks, mc_playback_track_action placement) {
         switch (placement) {
             case MC_PLAYBACK_TRACK_PLAY_NEXT:
                 return this->SendTracks(wire::request::add_queue_tracks, tracks, { { wire::field::position, wire::placement::after_current } });
@@ -229,19 +228,19 @@ namespace musik { namespace core { namespace net {
         }
     }
 
-    mc_result RemotePlayback::ReplaceQueue(const TrackListData& tracks) {
+    mc_result RemotePlaybackService::ReplaceQueue(const TrackListData& tracks) {
         return this->SendTracks(wire::request::replace_queue_tracks, tracks, Json::object());
     }
 
-    mc_result RemotePlayback::HotSwapQueue(const TrackListData& tracks, size_t index) {
+    mc_result RemotePlaybackService::HotSwapQueue(const TrackListData& tracks, size_t index) {
         return this->SendTracks(wire::request::replace_queue_tracks, tracks, { { wire::field::current_queue_index, index } });
     }
 
-    mc_result RemotePlayback::ClearQueue() {
+    mc_result RemotePlaybackService::ClearQueue() {
         return this->Send(wire::request::clear_queue, Json::object(), {});
     }
 
-    mc_result RemotePlayback::SendQueueEdit(const char* action, const mc_play_queue& queue, size_t from, size_t to) {
+    mc_result RemotePlaybackService::SendQueueEdit(const char* action, const mc_play_queue& queue, size_t from, size_t to) {
         if (queue.lifetime.lock().get() != this) {
             return MC_ERROR_STALE_SNAPSHOT;
         }
@@ -255,19 +254,19 @@ namespace musik { namespace core { namespace net {
         return this->Send(action, std::move(options), queue.connectionVersion, queue.queueVersion);
     }
 
-    mc_result RemotePlayback::PlayQueueEntry(const mc_play_queue& queue, size_t index) {
+    mc_result RemotePlaybackService::PlayQueueEntry(const mc_play_queue& queue, size_t index) {
         return this->SendQueueEdit(wire::request::play_at_index, queue, index, 0);
     }
 
-    mc_result RemotePlayback::MoveQueueEntry(const mc_play_queue& queue, size_t from, size_t to) {
+    mc_result RemotePlaybackService::MoveQueueEntry(const mc_play_queue& queue, size_t from, size_t to) {
         return this->SendQueueEdit(wire::request::move_queue_entry, queue, from, to);
     }
 
-    mc_result RemotePlayback::RemoveQueueEntry(const mc_play_queue& queue, size_t index) {
+    mc_result RemotePlaybackService::RemoveQueueEntry(const mc_play_queue& queue, size_t index) {
         return this->SendQueueEdit(wire::request::remove_queue_entry, queue, index, 0);
     }
 
-    void RemotePlayback::Refresh(WebSocketClient& client) {
+    void RemotePlaybackService::Refresh(WebSocketClient& client) {
         if (this->overviewId.empty()) {
             if (sendPlaybackRequest(client,
                     wire::request::get_playback_overview, Json::object(), this->connectionVersion, &this->overviewId) != MC_OK)
@@ -278,7 +277,7 @@ namespace musik { namespace core { namespace net {
         }
     }
 
-    bool RemotePlayback::UpdateQueuePosition() {
+    bool RemotePlaybackService::UpdateQueuePosition() {
         const auto current = this->pending.current < 0 ? SIZE_MAX : static_cast<size_t>(this->pending.current);
         const auto retained = this->pending.retained < 0 ? SIZE_MAX : static_cast<size_t>(this->pending.retained);
         const bool changed = this->queue.currentIndex != current || this->queue.retainedIndex != retained ||
@@ -289,7 +288,7 @@ namespace musik { namespace core { namespace net {
         return changed;
     }
 
-    bool RemotePlayback::ContinueQueueRead(WebSocketClient& client) {
+    bool RemotePlaybackService::ContinueQueueRead(WebSocketClient& client) {
         if (!this->pending.localLibrary || this->pending.ids.size() == this->pending.count) {
             /* each queue version owns one immutable result. a position update can
             publish new row numbers while older snapshots keep using these IDs. */
@@ -336,7 +335,7 @@ namespace musik { namespace core { namespace net {
         return false;
     }
 
-    bool RemotePlayback::AcceptOverview(WebSocketClient& client, const Json& data,
+    bool RemotePlaybackService::AcceptOverview(WebSocketClient& client, const Json& data,
         std::vector<mc_playback_event>& events, bool& queueChanged)
     {
         mc_playback_snapshot sample = MC_PLAYBACK_SNAPSHOT_DEFAULT;
@@ -436,7 +435,7 @@ namespace musik { namespace core { namespace net {
         return true;
     }
 
-    bool RemotePlayback::AcceptPage(WebSocketClient& client, const Json& data) {
+    bool RemotePlaybackService::AcceptPage(WebSocketClient& client, const Json& data) {
         this->pageId.clear();
         if (data.value(wire::field::success, true) && data.at(wire::field::queue_version).is_number_unsigned() &&
             data.at(wire::field::queue_version) == this->pending.queueVersion.Value() &&
@@ -455,7 +454,7 @@ namespace musik { namespace core { namespace net {
         return false;
     }
 
-    mc_result RemotePlayback::ReadQueueMetadata(StateVersion connectionVersion, StateVersion queueVersion, size_t offset, size_t count,
+    mc_result RemotePlaybackService::ReadQueueMetadata(StateVersion connectionVersion, StateVersion queueVersion, size_t offset, size_t count,
         const std::vector<std::string>& fields, const std::atomic_bool& cancelled, library::query::ProjectedTrackPage& out)
     {
         auto owner = this->service.lock();
@@ -544,7 +543,7 @@ namespace musik { namespace core { namespace net {
         return MC_OK;
     }
 
-    bool RemotePlayback::IsPlaybackMessage(const Json& message) {
+    bool RemotePlaybackService::IsPlaybackMessage(const Json& message) {
         const auto& type = message.at(wire::field::type);
         if (type == wire::type::broadcast) {
             const auto& name = message.at(wire::field::name);
@@ -554,7 +553,7 @@ namespace musik { namespace core { namespace net {
             message.at(wire::field::id).get_ref<const std::string&>().starts_with(playbackRequestPrefix);
     }
 
-    void RemotePlayback::Update(WebSocketClient& client, const Json* message) {
+    void RemotePlaybackService::Update(WebSocketClient& client, const Json* message) {
         std::unique_lock lock(this->mutex);
         if (this->status == MC_ERROR_STALE_SNAPSHOT) {
             return;

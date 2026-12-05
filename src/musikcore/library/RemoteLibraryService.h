@@ -52,7 +52,7 @@
 #include <functional>
 
 namespace musik { namespace core { namespace net {
-    class RemotePlayback;
+    class RemotePlaybackService;
 } } }
 
 namespace musik { namespace core { namespace library {
@@ -131,7 +131,7 @@ namespace musik { namespace core { namespace library {
             void Connect();
             void Disconnect();
             const musik::core::net::WebSocketClient& WebSocketClient() const;
-            void ObservePlayback(const std::shared_ptr<net::RemotePlayback>& observer);
+            void ObservePlayback(const std::shared_ptr<net::RemotePlaybackService>& observer);
             Client& WebSocketClient() { return this->wsc; }
             enum class ConnectionQueryStatus { Accepted, Busy, Unavailable };
             ConnectionQueryStatus EnqueueForConnection(Query query, StateVersion connectionVersion, Callback callback);
@@ -175,7 +175,7 @@ namespace musik { namespace core { namespace library {
 
             musik::core::runtime::IMessageQueue* messageQueue;
             std::mutex playbackMutex;
-            std::vector<std::weak_ptr<net::RemotePlayback>> playbackObservers;
+            std::vector<std::weak_ptr<net::RemotePlaybackService>> playbackObservers;
             musik::core::net::WebSocketClient wsc;
 
             std::string identifier;

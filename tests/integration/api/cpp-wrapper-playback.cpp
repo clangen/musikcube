@@ -1,6 +1,8 @@
 #include "cpp-wrapper-cases.h"
 #include <musikcore/api-impl/sdk/playback-handles.h>
-#include <musikcore/api-impl/sdk/playback-destination.h>
+#include <musikcore/audio/PlaybackDestination.h>
+#include <musikcore/api-impl/sdk/playback-events.h>
+#include <musikcore/api-impl/sdk/uri-player.h>
 #include <musikcore/musikcore.hpp>
 #include "../../support/TestTransport.h"
 #include "../../support/CoreRuntime.h"
@@ -50,6 +52,17 @@ namespace wrapper_tests {
        queue-state drift are detected without hardware. */
     bool checkPlaybackCommands() {
         using namespace musik::core;
+        {
+            ffi::UriPlayer player;
+            mc_player_snapshot snapshot = MC_PLAYER_SNAPSHOT_DEFAULT;
+            if (player.SetCallback([](void*, const mc_player_snapshot*) {}, nullptr) != MC_ERROR_UNSUPPORTED ||
+                player.SetCallback(nullptr, nullptr) != MC_OK ||
+                player.Control(ffi::PlayerCommand::Volume, 0.5) != MC_OK ||
+                player.Snapshot(snapshot) != MC_OK || snapshot.volume != 0.5 || player.Close() != MC_OK)
+            {
+                return playbackFailure(__LINE__);
+            }
+        }
         const auto local = musik::core::library::DefaultLocalService();
         const auto remote = musik::core::library::DefaultRemoteService();
         const auto source = OpenFixtureLibrary();

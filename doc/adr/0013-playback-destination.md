@@ -16,7 +16,7 @@ playback handles and subscriptions follow that choice. An application with
 multiple connections can supply the server’s library when it selects Remote.
 Changing the browser alone leaves that destination in place. The SDK delegates
 transport and queue operations to the selected `IPlaybackService`.
-`LocalPlaybackService` drives the audio engine. `RemotePlayback` implements the
+`LocalPlaybackService` drives the audio engine. `RemotePlaybackService` implements the
 same interface over the authenticated library connection and reads the latest
 state reported by the server. Playback handles issued to plugins remain bound to the engine that issued them.
 

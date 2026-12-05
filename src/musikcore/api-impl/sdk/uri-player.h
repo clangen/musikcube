@@ -1,21 +1,18 @@
 #pragma once
 
 #include <musikcore/detail/state-version.hpp>
-#include "PlaybackWorkers.h"
+#include <musikcore/audio/PlaybackWorkers.h>
 #include <musikcore/message.hpp>
 #include <musikcore/player.h>
 
-namespace musik { namespace core { namespace runtime {
-    class MessageQueue;
-} } }
-
-namespace musik { namespace core { namespace audio {
+namespace musik { namespace core { namespace ffi {
     enum class PlayerCommand { Pause, Resume, Stop, Seek, Volume };
 
     /* one independently controlled URI and its playback workers. */
-    class UriPlayer final : public runtime::IMessageTarget, private Player::EventListener {
+    class UriPlayer final : public runtime::IMessageTarget, private audio::Player::EventListener {
     public:
-        explicit UriPlayer(std::shared_ptr<runtime::MessageQueue> queue);
+        /* a queue-less session exposes state through snapshots only. */
+        explicit UriPlayer(std::shared_ptr<runtime::IMessageQueue> queue = {});
         ~UriPlayer() override;
         mc_result Close();
         void Shutdown();
@@ -38,7 +35,7 @@ namespace musik { namespace core { namespace audio {
         void Finish(audio::Player* sender, mc_player_state terminal);
         void Notify();
 
-        const std::shared_ptr<runtime::MessageQueue> queue;
+        const std::shared_ptr<runtime::IMessageQueue> queue;
         const std::thread::id owner;
         std::shared_ptr<audio::Output> output;
         audio::Player::Shared track;

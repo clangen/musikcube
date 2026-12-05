@@ -1,8 +1,7 @@
-#include "UriPlayer.h"
+#include "uri-player.h"
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/audio/Outputs.h>
 #include <musikcore/audio/PlaybackWorkers.h>
-#include <musikcore/message-queue.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -10,7 +9,7 @@
 #include <string>
 #include <thread>
 
-namespace musik { namespace core { namespace audio {
+namespace musik { namespace core { namespace ffi {
     namespace {
         /* file URIs require decoding before the regular-file fallback. provider
         URIs keep their spelling; catalog credential URIs belong to track APIs. */
@@ -88,11 +87,13 @@ namespace musik { namespace core { namespace audio {
         };
     }
 
-    UriPlayer::UriPlayer(std::shared_ptr<runtime::MessageQueue> queue)
+    UriPlayer::UriPlayer(std::shared_ptr<runtime::IMessageQueue> queue)
     : queue(std::move(queue))
     , owner(std::this_thread::get_id())
     , output(audio::outputs::SelectedOutput()) {
-        this->queue->Register(this);
+        if (this->queue) {
+            this->queue->Register(this);
+        }
     }
 
     UriPlayer::~UriPlayer() { this->Shutdown(); }
@@ -119,13 +120,15 @@ namespace musik { namespace core { namespace audio {
         if (!this->active.exchange(false)) {
             return;
         }
-        this->callback = nullptr;
-        this->data = nullptr;
         /* workers can still publish their final state while joining. */
         this->workers.Close();
         this->track.reset();
         this->output.reset();
-        this->queue->Unregister(this);
+        this->callback = nullptr;
+        this->data = nullptr;
+        if (this->queue) {
+            this->queue->Unregister(this);
+        }
     }
 
     mc_result UriPlayer::Play(mc_string_view view) {
@@ -215,6 +218,9 @@ namespace musik { namespace core { namespace audio {
         if (status != MC_OK) {
             return status;
         }
+        if (!this->queue) {
+            return callback ? MC_ERROR_UNSUPPORTED : MC_OK;
+        }
         std::lock_guard lock(this->mutex);
         this->callbackVersion.Advance();
         this->queue->Remove(this);
@@ -287,9 +293,8 @@ namespace musik { namespace core { namespace audio {
     }
 
     void UriPlayer::Notify() {
-        if (this->active.load() && !this->pending) {
-            /* decoder workers signal the queue; foreign callbacks never
-            run on those workers or on an audio output callback. */
+        if (this->queue && this->active.load() && !this->pending) {
+            /* snapshot readers can wait for a host wakeup even without registering a callback. */
             this->queue->Post(std::make_shared<ChangeMessage>(this, Changed, this->callbackVersion));
             this->pending = true;
         }

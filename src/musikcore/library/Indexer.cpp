@@ -51,11 +51,11 @@
 #include <musikcore/support/Common.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
-#include <musikcore/plugin/analyzer.h>
+#include <musikcore/api-impl/plugin/Analyzer.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
-#include <musikcore/api-impl/plugin/MetadataWriter.h>
 #include <musikcore/common/Contract.h>
 #include <musikcore/api-impl/plugin/IndexerSource.h>
+#include <musikcore/api-impl/plugin/TagReader.h>
 #include <limits>
 #include <stdexcept>
 #include <musikcore/audio/Stream.h>
@@ -671,7 +671,7 @@ mc_indexer_scan_decision Indexer::SyncSource(
             /* finish setup before entering plugin code that may read slow files.
             the first mutation starts a new batch. */
             this->trackTransaction.reset();
-            result = source->Scan(this, pathsList, (unsigned int) paths.size());
+            result = source->Scan(pathsList, (unsigned int) paths.size());
         }
         catch (...) {
             debug::error("Indexer", "failed to index " + std::to_string(source->SourceId()));
@@ -706,7 +706,7 @@ mc_indexer_scan_decision Indexer::SyncSource(
                     /* release the read statement before plugin i/o or writes.
                     keyset traversal also permits removing the current track. */
                     tracks.ResetAndUnbind();
-                    source->ScanTrack(this, externalId.c_str(), lastModified);
+                    source->ScanTrack(externalId.c_str(), lastModified);
                     if (this->trackTransaction &&
                         std::chrono::steady_clock::now() - this->lastBatchCommit >= MAX_BATCH_DURATION)
                     {
@@ -1038,49 +1038,8 @@ void Indexer::ProcessAddRemoveQueue() {
 }
 
 
-namespace {
-    struct AnalyzerInstance {
-        void* instance = nullptr;
-        const mc_analyzer_vtable* api = nullptr;
-        mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
-        mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
-
-        ~AnalyzerInstance() {
-            if (instance) {
-                api->destroy(instance);
-            }
-        }
-    };
-}
-
 void Indexer::RunAnalyzers() {
-    const std::string dataDirectory = GetDataDirectory();
-    std::vector<std::unique_ptr<AnalyzerInstance>> analyzers;
-    for (const auto& plugin : musik::core::plugin::ListPlugins()) {
-        const auto factory = musik::core::plugin::FindAnalyzerFactory(plugin.id);
-        if (!plugin.enabled || !factory) {
-            continue;
-        }
-        auto analyzer = std::make_unique<AnalyzerInstance>();
-        analyzer->settings = musik::core::plugin::SettingsService(plugin.name);
-        analyzer->services.data_directory = { dataDirectory.data(), dataDirectory.size() };
-        analyzer->services.settings = &analyzer->settings;
-        analyzer->services.media = &musik::core::plugin::Media();
-        const auto status = factory.Invoke([&](const mc_analyzer_factory& table) {
-            analyzer->api = table.instance_api;
-            const auto result = table.create(table.context, &analyzer->services, &analyzer->instance, nullptr);
-            musik::contract::Assert(result == MC_OK || !analyzer->instance,
-                "failed analyzer factory returned an instance");
-            return result;
-        });
-        if (status != MC_OK) {
-            musik::debug::error(TAG, "could not create analyzer " + plugin.name +
-                " (" + std::to_string(status) + ")");
-            return;
-        }
-        musik::contract::Assert(analyzer->instance, "analyzer factory returned no instance");
-        analyzers.push_back(std::move(analyzer));
-    }
+    const auto analyzers = plugin::Analyzer::CreateAll();
     if (analyzers.empty()) {
         return;
     }
@@ -1101,12 +1060,9 @@ void Indexer::RunAnalyzers() {
         if (metadata.Step() == db::Row) {
             tracks::ParseFullTrackMetadata(track, metadata);
             metadata.ResetAndUnbind();
-            const auto writer = musik::core::plugin::CreateMetadataWriter(track);
-            std::vector<AnalyzerInstance*> started;
-            std::vector<AnalyzerInstance*> running;
+            std::vector<plugin::Analyzer*> running;
             for (const auto& analyzer : analyzers) {
-                started.push_back(analyzer.get());
-                if (analyzer->api->begin(analyzer->instance, &writer, nullptr) == MC_OK) {
+                if (analyzer->Begin(track)) {
                     running.push_back(analyzer.get());
                 }
             }
@@ -1125,19 +1081,8 @@ void Indexer::RunAnalyzers() {
             if (!running.empty() && stream && !this->Bail() && stream->OpenStream(track.GetString(constants::Track::FILENAME), nullptr)) {
                 audio::Buffer* buffer = nullptr;
                 while (!this->Bail() && !running.empty() && (buffer = stream->GetNextProcessedOutputBuffer())) {
-                    const mc_pcm_view pcm {
-                        .struct_size = sizeof(mc_pcm_view),
-                        .data = buffer->BufferPointer(),
-                        .frame_count = static_cast<size_t>(buffer->Samples() / buffer->Channels()),
-                        .format = {
-                            .struct_size = sizeof(mc_audio_format),
-                            .sample_rate = static_cast<uint32_t>(buffer->SampleRate()),
-                            .channels = static_cast<uint32_t>(buffer->Channels()),
-                            .channel_layout = 0,
-                        },
-                    };
-                    std::erase_if(running, [&](AnalyzerInstance* analyzer) {
-                        return analyzer->api->process(analyzer->instance, &pcm, &writer, nullptr) != MC_OK;
+                    std::erase_if(running, [&](plugin::Analyzer* analyzer) {
+                        return !analyzer->Process(*buffer, track);
                     });
                     /* analyzers consume each slice synchronously, so the next
                     decode can reuse the same bounded pool. */
@@ -1153,11 +1098,10 @@ void Indexer::RunAnalyzers() {
 
             /* analyzers share one track record. if any fails, discard every
             analyzer's edits for this track so partial results are not saved. */
-            const bool commit = decoded && !this->Bail() && running.size() == started.size();
+            const bool commit = decoded && !this->Bail() && running.size() == analyzers.size();
             bool success = commit;
-            for (auto* analyzer : started) {
-                const auto result = analyzer->api->finish(analyzer->instance, &writer, commit ? 1 : 0, nullptr);
-                if (result != MC_OK) {
+            for (const auto& analyzer : analyzers) {
+                if (!analyzer->Finish(track, commit)) {
                     success = false;
                 }
             }

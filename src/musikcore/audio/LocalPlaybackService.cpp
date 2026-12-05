@@ -37,7 +37,7 @@
 #include "LocalPlaybackService.h"
 #include "Outputs.h"
 #include <musikcore/api-impl/sdk/playback-events.h>
-#include <musikcore/api-impl/sdk/playback-handles.h>
+#include <musikcore/api-impl/sdk/play-queue.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 
 #include <musikcore/playback.h>

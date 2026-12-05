@@ -1,3 +1,4 @@
+#include <musikcore/audio/PlaybackDestination.h>
 #include <musikcore/detail/state-version.hpp>
 #include "playback-events.h"
 #include "playback-handles.h"

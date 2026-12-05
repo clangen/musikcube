@@ -1,13 +1,20 @@
 #ifndef MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK
 #include <musikcore/audio/LocalPlaybackService.h>
 #endif
+#include <musikcore/audio/PlaybackDestination.h>
 #include "playback-handles.h"
+#include "play-queue.h"
 #include "library-handles.h"
 
 #include "../common/error.h"
 #include <cmath>
 
 using namespace musik::core::audio;
+
+musik::core::StateVersion mc_playback::DestinationVersion() const {
+    const auto route = this->destination.lock();
+    return route ? route->SelectionVersion() : musik::core::StateVersion{};
+}
 
 template<class Operation>
 mc_result mc_playback::WithService(Operation&& operation) const {

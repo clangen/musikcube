@@ -275,7 +275,7 @@ namespace musik { namespace core { namespace plugin {
         this->failed = this->failed || result != MC_OK;
     }
 
-    mc_indexer_scan_decision IndexerSource::Scan(Indexer* writer, const char** paths, unsigned count) {
+    mc_indexer_scan_decision IndexerSource::Scan(const char** paths, unsigned count) {
         if (this->failed) {
             return MC_INDEXER_SCAN_ROLLBACK;
         }
@@ -284,7 +284,7 @@ namespace musik { namespace core { namespace plugin {
         for (unsigned i = 0; i < count; ++i) {
             views.push_back({ paths[i], std::strlen(paths[i]) });
         }
-        IndexerWriterScope scope(*writer, *this);
+        IndexerWriterScope scope(this->indexer, *this);
         const auto table = scope.Table();
         const auto result = this->factory.Invoke([&](const auto& factory) {
             return factory.instance_api->scan(this->instance, views.data(), views.size(), &table, &this->decision, nullptr);
@@ -293,11 +293,11 @@ namespace musik { namespace core { namespace plugin {
         return this->failed ? MC_INDEXER_SCAN_ROLLBACK : MC_INDEXER_SCAN_COMMIT;
     }
 
-    void IndexerSource::ScanTrack(Indexer* writer, const char* id, int64_t lastModified) {
+    void IndexerSource::ScanTrack(const char* id, int64_t lastModified) {
         if (this->failed) {
             return;
         }
-        IndexerWriterScope scope(*writer, *this);
+        IndexerWriterScope scope(this->indexer, *this);
         const auto table = scope.Table();
         this->failed = this->factory.Invoke([&](const auto& factory) {
             return factory.instance_api->validate_track(this->instance, { id, std::strlen(id) }, lastModified, &table, nullptr);

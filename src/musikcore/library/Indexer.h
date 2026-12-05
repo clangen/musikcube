@@ -36,8 +36,7 @@
 
 #include <musikcore/detail/state-version.hpp>
 #include <musikcore/db/Connection.h>
-#include <musikcore/api-impl/plugin/TagReader.h>
-#include <musikcore/api-impl/plugin/IndexerSource.h>
+#include <musikcore/plugin/indexer.h>
 
 #include <musikcore/subscriptions.hpp>
 #include <cstdint>
@@ -59,11 +58,16 @@
 #include <map>
 #include <chrono>
 
-struct mc_indexer_track_metadata;
-
 namespace musik { namespace core {
 
-    namespace audio { class Stream; }
+    namespace audio {
+        class Stream;
+    }
+
+    namespace plugin {
+        class IndexerSource;
+        class TagReader;
+    }
 
     /* owns the local catalog's indexing worker and provider sources. callers
     schedule work here and observe progress through its notifications; remote
