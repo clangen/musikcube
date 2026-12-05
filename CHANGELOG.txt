@@ -1,16 +1,31 @@
 4.0.0
 
 * rebuilt musikcore's application and plugin SDKs around separate C APIs, with
-  header-only C++ wrappers. this breaks compatibility with older SDKs and
-  plugins. external plugins need to be ported and rebuilt.
+  header-only C++ wrappers. apps and plugins built with older SDKs need to be
+  ported and rebuilt.
 * moved the terminal app onto the public SDK.
-* added browsing and playlists by library source, including audio cds, tracker
+* added remote playback control to the terminal app. when browsing a remote
+  library, you can stream audio to this machine or control playback on the
+  server. update the server and remote clients together for 4.0.0.
+* added a local via daemon mode on Unix. the terminal app starts or connects
+  to a local musikcubed instance so playback can continue after the app closes.
+* added command-line playback controls and live status for musikcubed.
+* added browsing and playlists by library source, including audio CDs, tracker
   modules, and game music.
-* improved responsiveness when browsing large local and remote libraries with
-  paged category and track queries and concurrent catalog reads.
-* Added the projectM visualizer on Windows, macOS, and Linux.
+* improved responsiveness when browsing large local and remote libraries, and
+  reduced how often views refresh during metadata scans.
+* reworked audio output to mix crossfades on a single output stream and keep
+  devices open across seeks and remote track changes.
+* added the projectM visualizer on Windows, macOS, and Linux.
+* added ASIO output and WASAPI exclusive mode on Windows.
+* switched CoreAudio output to AudioUnit on macOS and updated PulseAudio output
+  to use native callbacks on Linux.
+* fixed MPRIS seeking and improved now-playing metadata and playback updates
+  on Linux.
+* rebuilt the musikdroid interface with paged library browsing, larger text,
+  and adjustable interface scaling. migrated to Jetpack Compose with coroutines.
 * updated standalone packaging and automated builds for Windows x64, macOS
-  arm64, and Linux x64 and ARM.
+  arm64, and Linux x64 and ARM. added automated FreeBSD builds and tests.
 
 --------------------------------------------------------------------------------
 
