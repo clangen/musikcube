@@ -11,7 +11,7 @@
 #include <atomic>
 #include <string>
 
-namespace musik { namespace core { namespace library { class Library; } } }
+namespace musik { namespace core { namespace library { namespace backend { class ConfiguredLibraries; } class Library; } } }
 
 namespace musik { namespace core { namespace ffi {
 
@@ -42,6 +42,7 @@ namespace musik { namespace core { namespace ffi {
         virtual mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>&) {
             return MC_ERROR_UNSUPPORTED;
         }
+        virtual library::backend::ConfiguredLibraries* ConfiguredLibraryInstances() { return nullptr; }
         virtual mc_result ReconnectRemote() = 0;
         virtual mc_result IndexerState(mc_indexer_state* state) const = 0;
         virtual mc_result IndexerPaths(mc_indexer_paths_fn callback, void* data) = 0;
@@ -80,7 +81,8 @@ namespace musik { namespace core { namespace ffi {
     std::shared_ptr<const musik::core::library::Library> context_library(const mc_context& context);
     mc_result set_context_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status);
-    void publish_indexer_event(mc_context& context, mc_indexer_event event, int updates);
+    uint64_t change_indexer_source(mc_context& context);
+    void publish_indexer_event(mc_context& context, uint64_t source, mc_indexer_event event, int updates);
     void publish_playlist_event(mc_context& context, mc_playlist_event event, int64_t playlistId);
     void publish_equalizer_event(mc_context& context);
     mc_result publish_library_selection(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,

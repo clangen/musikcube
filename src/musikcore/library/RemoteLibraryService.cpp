@@ -326,42 +326,7 @@ void RemoteLibraryService::OnQueryCompleted(const std::string& messageId, Query 
 
 void RemoteLibraryService::RunQuery(QueryContextPtr context) {
     std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-#if 0
-    this->RunQueryOnLoopback(context);
-#else
     this->RunQueryOnWebSocketClient(context);
-#endif
-}
-
-void RemoteLibraryService::RunQueryOnLoopback(QueryContextPtr context) {
-    if (context) {
-        /* do everything via loopback to the local library for testing. we do, however,
-        go through the motions by serializing the inbound query to a string, then
-        bouncing through the QueryRegistry to create a new instance, run the query
-        locally, serialize the result, then deserialize it again to emulate the entire
-        round trip. */
-
-        auto localLibrary = musik::core::library::DefaultLocalService();
-        localLibrary->SetMessageQueue(*this->messageQueue);
-
-        auto localQuery = QueryRegistry::CreateLocalQueryFor(
-            context->query->SerializeQuery(), localLibrary);
-
-        if (!localQuery) {
-            OnQueryCompleted(context);
-            return;
-        }
-
-        localLibrary->EnqueueAndWait(
-            localQuery,
-            kWaitIndefinite,
-            [this, context, localQuery](auto result) {
-            if (localQuery->GetStatus() == IQuery::Finished) {
-                context->query->DeserializeResult(localQuery->SerializeResult());
-            }
-            this->OnQueryCompleted(context);
-        });
-    }
 }
 
 void RemoteLibraryService::RunQueryOnWebSocketClient(QueryContextPtr context) {

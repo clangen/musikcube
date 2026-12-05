@@ -4,6 +4,7 @@
 #include <musikcore/library/Library.h>
 #include <musikcore/library.h>
 #include <atomic>
+#include <mutex>
 #include <musikcore/library/TrackListData.h>
 #include <stop_token>
 

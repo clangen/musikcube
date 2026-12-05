@@ -94,3 +94,7 @@ add_test(NAME musikcore.integration.api.backend_parity COMMAND "${CMAKE_COMMAND}
   ${indexed_arguments} -DBACKEND_PARITY=ON -P "${indexed_script}")
 set_tests_properties(musikcore.integration.api.backend_parity PROPERTIES
   LABELS "integration;musikcore;api;transport;contract" TIMEOUT 90)
+add_test(NAME musikcore.integration.api.typed_backend_search COMMAND "${CMAKE_COMMAND}"
+  ${indexed_arguments} "${indexed_seed}" -DBACKEND_SEARCH=ON -P "${indexed_script}")
+set_tests_properties(musikcore.integration.api.typed_backend_search PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)

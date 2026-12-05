@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "HttpServer.h"
+#include "WebSocketLibraryQuery.h"
 #include "musikcore/common/Filesystem.h"
 #include "Constants.h"
 #include "Util.h"
@@ -476,15 +477,15 @@ int HttpServer::HandleAudioTrackRequest(
 
     bool byExternalId = (pathParts.at(1) == fragment::external_id);
     mc_track_list* rawTracks = nullptr;
-    const auto& library = *server->context.library;
+    const auto& library = server->context.library;
     if (byExternalId) {
         std::string externalId = urlDecode(pathParts.at(2));
         const mc_string_view id { externalId.data(), externalId.size() };
-        library.tracks_by_external_ids(library.context, nullptr, &id, 1, &rawTracks);
+        rawTracks = ResolveLibraryExternalIds(library, &id, 1);
     }
     else if (pathParts.at(1) == fragment::id) {
         const int64_t id = std::stoll(urlDecode(pathParts.at(2)));
-        library.tracks_by_ids(library.context, nullptr, &id, 1, &rawTracks);
+        mc_library_make_track_list(library.Get(), &id, 1, &rawTracks);
     }
 
     musik::core::api::TrackList tracks(rawTracks);
@@ -499,11 +500,10 @@ int HttpServer::HandleAudioTrackRequest(
     range.limit = 1;
     range.fields = fields;
     range.field_count = sizeof(fields) / sizeof(fields[0]);
-    mc_track_page* rawPage = nullptr;
-    if (tracks && tracks.Size() &&
-        library.read_tracks(library.context, tracks.Get(), &range, &rawPage) == MC_OK)
-    {
-        musik::core::api::TrackPage page(rawPage);
+    if (tracks && tracks.Size()) {
+        const mc_library_read_track_list payload { tracks.Get(), range, true };
+        const musik::core::api::TrackPage page(WaitForLibraryQuery<mc_track_page>(server->context.library,
+            LibraryQuery(MC_LIBRARY_OPERATION_READ_TRACK_LIST, payload)));
         if (!page || !page.Size()) {
             response = MHD_create_response_from_buffer(0, nullptr, MHD_RESPMEM_PERSISTENT);
             return MHD_HTTP_NOT_FOUND;
@@ -595,14 +595,12 @@ int HttpServer::HandleThumbnailRequest(
     if (consumed != pathParts.at(1).size() || id <= 0) {
         return status;
     }
-    const auto& library = *server->context.library;
-    const auto read = [](mc_result result, mc_byte_view bytes, const mc_error*, void* data) {
-        auto& output = *static_cast<MHD_Response**>(data);
-        if (result == MC_OK) {
-            output = MHD_create_response_from_buffer(bytes.length, const_cast<uint8_t*>(bytes.data), MHD_RESPMEM_MUST_COPY);
-        }
-    };
-    if (library.read_thumbnail(library.context, id, read, &response) == MC_OK && response) {
+    response = WaitForLibraryValue<MHD_Response*>(server->context.library,
+        LibraryQuery(MC_LIBRARY_OPERATION_READ_THUMBNAIL, id), [](const mc_library_query_result& result) {
+            const auto& bytes = *static_cast<const mc_byte_view*>(result.payload);
+            return MHD_create_response_from_buffer(bytes.length, const_cast<uint8_t*>(bytes.data), MHD_RESPMEM_MUST_COPY);
+        }).value_or(nullptr);
+    if (response) {
         status = MHD_HTTP_OK;
         MHD_add_response_header(response, "Cache-Control", "public, max-age=31536000");
         MHD_add_response_header(response, "Content-Type", "image/jpeg");

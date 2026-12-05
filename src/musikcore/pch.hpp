@@ -78,7 +78,6 @@
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/LocalLibraryConstants.h>
-#include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
 #include <musikcore/library/query/AppendPlaylistQuery.h>

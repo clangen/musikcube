@@ -130,7 +130,7 @@ std::shared_ptr<Settings> Settings::ForPlugin(const std::string& pluginName) {
 
     if (pluginCache.find(name) == pluginCache.end()) {
         pluginCache[name] = std::shared_ptr<Settings>(
-            new Settings(name, Settings::ModeAutoSave));
+            new Settings(FILENAME(name), Settings::ModeAutoSave));
     }
 
     return pluginCache[name];
@@ -157,14 +157,18 @@ std::shared_ptr<Settings> Settings::ForComponent(
         }
     }
 
-    std::shared_ptr<Settings> prefs(new Settings(c, mode));
+    std::shared_ptr<Settings> prefs(new Settings(FILENAME(c), mode));
     componentCache[key] = prefs;
     return prefs;
 }
 
-Settings::Settings(const std::string& component, Mode mode) {
+std::shared_ptr<Settings> Settings::OpenFile(const std::string& filename) {
+    return std::shared_ptr<Settings>(new Settings(filename, ModeAutoSave));
+}
+
+Settings::Settings(std::string filename, Mode mode) {
     this->mode = mode;
-    this->component = component;
+    this->filename = std::move(filename);
     this->Load();
 }
 
@@ -249,7 +253,7 @@ bool Settings::SetValues(const nlohmann::json& values, bool persist) {
     auto updated = this->json.is_object() ? this->json : json::object();
     updated.update(values);
     if (persist && (this->mode == ModeReadOnly ||
-        !stringToFile(FILENAME(this->component), updated.dump(2))))
+        !stringToFile(this->filename, updated.dump(2))))
     {
         return false;
     }
@@ -277,13 +281,13 @@ void Settings::Remove(const std::string& key) {
 }
 
 void Settings::Load() {
-    std::string str = fileToString(FILENAME(this->component));
+    std::string str = fileToString(this->filename);
     if (str.size()) {
         try {
             this->json = json::parse(str);
         }
         catch (...) {
-            debug::error(TAG, u8fmt("error loading %s.json", component.c_str()).c_str());
+            debug::error(TAG, u8fmt("error loading %s", this->filename.c_str()).c_str());
             this->json = json::parse("{ }");
         }
     }
@@ -301,7 +305,7 @@ bool Settings::Flush() {
     if (this->mode == ModeReadOnly) {
         return false;
     }
-    return stringToFile(FILENAME(this->component), this->json.dump(2));
+    return stringToFile(this->filename, this->json.dump(2));
 }
 
 namespace {

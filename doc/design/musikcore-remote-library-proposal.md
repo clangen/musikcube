@@ -10,6 +10,13 @@ completion dispatch, and shutdown. Library selection returns an opaque
 context stays alive when the app switches libraries. The C++ wrapper owns
 the handle through a move-only `Library`.
 
+One context can retain several explicit remote library handles at the same time.
+Each configured instance uses its own remote session and connection generation.
+Selecting a library changes the active view. Requests already submitted through
+another library retain their original session, and reconnecting one session
+affects only that library. The [pluggable library backends HLD](musikcore-library-backends-hld.md#backend-factories-and-library-instances)
+defines the proposed factory contract for creating these instances.
+
 Only library discovery, connection settings, and switching need to know
 the backend type. Search, browse, metadata reads, and library edits take
 a library handle or a handle derived from it. They expose the same input,

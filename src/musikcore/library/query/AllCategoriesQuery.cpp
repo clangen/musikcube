@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "AllCategoriesQuery.h"
+#include <musikcore/plugin/library_query_names.h>
 #include <algorithm>
 #include <utility>
 
@@ -54,7 +55,7 @@ using namespace musik::core::db;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
 
-const std::string AllCategoriesQuery::kQueryName = "AllCategoriesQuery";
+const std::string AllCategoriesQuery::kQueryName = MC_LIBRARY_QUERY_ALL_CATEGORIES;
 
 AllCategoriesQuery::AllCategoriesQuery() {
     this->result = std::make_shared<CategoryValues>();

@@ -9,21 +9,21 @@ namespace musik { namespace core { namespace ffi { namespace detail {
     mc_result ScheduleManagedQuery(const library::Library& view, mc_context* context,
         std::shared_ptr<query::QueryBase> command, std::function<mc_result()> collect, RequestCompletion complete,
         void* data, mc_request_id* request, RequestEffect effect, std::shared_ptr<musik::core::library::LibraryScopeState> scope,
-        const void* owner)
+        const void* owner, std::shared_ptr<const query::LibraryQueryScope> snapshot)
     {
         const auto backend = view.Service();
         if (!backend) {
             return MC_ERROR_UNSUPPORTED;
         }
-        const auto snapshot = scope ? scope->Capture() : nullptr;
-        if (snapshot) {
+        if (scope && !snapshot) {
+            snapshot = scope->Capture();
             command->SetScope(*snapshot);
         }
         const auto scopedRequest = scope ? ScopedLibraryRequest::Create(scope, snapshot) : nullptr;
         auto deliver = [scopedRequest, complete = std::move(complete)](mc_result status, void* data) {
             complete(scopedRequest ? scopedRequest->CompletionStatus(status) : status, data);
         };
-        if (view.Kind() == musik::core::LibraryService::Type::Local) {
+        if (view.Reader()) {
             const auto status = submit_request(
                 context,
                 [=]() -> mc_result {
@@ -45,7 +45,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         }
 
         const auto remote = std::static_pointer_cast<RemoteLibraryService>(backend);
-        const auto canceled = (owner || scope) ? std::make_shared<std::atomic_bool>(false) : nullptr;
+        const auto canceled = context && (owner || scope) ? std::make_shared<std::atomic_bool>(false) : nullptr;
         std::function<void()> discard;
         if (canceled) {
             discard = [remote, command] {
@@ -53,13 +53,14 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             };
         }
         std::function<void(mc_result)> finish;
-        const auto status = reserve_external_request(
-            context, std::move(deliver), data, request, finish, effect, canceled, owner, std::move(discard));
-        if (status != MC_OK) {
-            return status;
+        if (context) {
+            const auto status = reserve_external_request(context, std::move(deliver), data, request, finish,
+                effect, canceled, owner, std::move(discard));
+            if (status != MC_OK) return status;
+            if (scopedRequest) scopedRequest->Bind(context, *request);
         }
-        if (scopedRequest) {
-            scopedRequest->Bind(context, *request);
+        else {
+            finish = [deliver = std::move(deliver), data](mc_result status) { deliver(status, data); };
         }
 
         /* reserve first so that even immediate admission failures reach the context dispatcher. */

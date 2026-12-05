@@ -54,8 +54,6 @@
 
 static const std::string TAG = "LocalLibraryService";
 
-using musik::core::sdk::fs::pathToUtf8;
-
 namespace fs = std::filesystem;
 
 using namespace musik::core;
@@ -94,17 +92,29 @@ class LocalLibraryService::QueryCompletedMessage: public Message {
 };
 
 LibraryService::Shared LocalLibraryService::Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer) {
-    LibraryService::Shared lib(new LocalLibraryService(name, id, messageQueue, enableIndexer));
-    return lib;
+    LocalLibraryConfiguration configuration;
+    configuration.enableIndexer = enableIndexer;
+    return LibraryService::Shared(new LocalLibraryService(std::move(name), id, messageQueue, configuration));
 }
 
-LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer)
+std::shared_ptr<LocalLibraryService> LocalLibraryService::CreateConfigured(std::string name, int id,
+    MessageQueue& queue, const LocalLibraryConfiguration& configuration)
+{
+    if (configuration.directory.empty()) {
+        throw std::invalid_argument("configured SQLite library requires a directory");
+    }
+    return std::shared_ptr<LocalLibraryService>(new LocalLibraryService(std::move(name), id, &queue, configuration));
+}
+
+LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* messageQueue,
+    const LocalLibraryConfiguration& configuration)
 : messageQueue(messageQueue)
+, directory(NormalizeDir(configuration.directory.empty() ? GetDataDirectory() + std::to_string(id) : configuration.directory))
 , id(id)
-, name(name)
+, name(std::move(name))
 , exit(false)
 , indexer(nullptr) {
-    this->identifier = std::to_string(id);
+    fs::create_directories(sdk::fs::pathFromUtf8(this->directory));
 
     const auto filename = this->GetDatabaseFilename();
     if (this->db.Open(filename) != SQLITE_OK || sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0) {
@@ -115,8 +125,8 @@ LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue*
 
     /* querying an existing catalog must not start scanners or load providers. */
     std::unique_ptr<core::Indexer> indexer;
-    if (enableIndexer) {
-        indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
+    if (configuration.enableIndexer) {
+        indexer = std::make_unique<core::Indexer>(this->directory, filename, configuration);
         this->sources = indexer->GetSources();
     }
 
@@ -138,9 +148,6 @@ LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue*
 
 LocalLibraryService::~LocalLibraryService() {
     this->Close();
-    if (this->messageQueue) {
-        this->messageQueue->Unregister(this);
-    }
 }
 
 int LocalLibraryService::Id() {
@@ -172,6 +179,10 @@ void LocalLibraryService::Close() {
         this->queueCondition.notify_all();
         thread->join();
         delete thread;
+        if (this->messageQueue) {
+            this->messageQueue->Unregister(this);
+            this->messageQueue = nullptr;
+        }
     }
 }
 
@@ -206,20 +217,7 @@ bool LocalLibraryService::IsConfigured() {
 }
 
 std::string LocalLibraryService::GetLibraryDirectory() {
-    std::string directory(musik::core::GetDataDirectory());
-
-    if (!this->identifier.empty()) {
-        directory.append(this->identifier + "/" );
-    }
-
-    fs::path dir(musik::core::sdk::fs::pathFromUtf8(directory));
-    if(!fs::exists(dir)){
-        fs::create_directories(dir);
-    }
-
-    directory = pathToUtf8(dir);
-
-    return directory;
+    return this->directory;
 }
 
 std::string LocalLibraryService::GetDatabaseFilename() {
@@ -295,7 +293,7 @@ void LocalLibraryService::ThreadProc() {
     while (!this->exit) {
         auto query = GetNextQuery();
         if (query) {
-            this->RunQuery(query);
+            this->RunQuery(query, !(query->query->GetOptions() & LocalQuery::SuppressCompletionBroadcast));
             this->queueCondition.notify_all();
         }
     }

@@ -1,5 +1,5 @@
-#include <musikcore/plugin.h>
 #include <musikcore/plugin/library.h>
+#include <musikcore/plugin.h>
 #include <musikcore/plugin/media.h>
 #include <musikcore/plugin/audio.h>
 #include <musikcore/plugin/visualizer.h>
@@ -133,6 +133,13 @@ static void checkEntryValidation(void) {
 
 /* compile and inspect each new initializer from a strict C11 translation unit. */
 int main(void) {
+    mc_library_factory backend = MC_LIBRARY_FACTORY_DEFAULT;
+    mc_library_vtable backendMethods = MC_LIBRARY_VTABLE_DEFAULT;
+    mc_library_request request = MC_LIBRARY_REQUEST_DEFAULT;
+    mc_library_result result = MC_LIBRARY_RESULT_DEFAULT;
+    require(backend.struct_size == sizeof(backend) && backendMethods.struct_size == sizeof(backendMethods), "library factory");
+    require(request.struct_size == sizeof(request) && result.struct_size == sizeof(result) &&
+        request.version == result.version, "library request and result");
     checkEntryValidation();
     const mc_cancel_token cancel = MC_CANCEL_TOKEN_DEFAULT;
     const mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
@@ -151,7 +158,7 @@ int main(void) {
     const mc_indexer_source_info source = MC_INDEXER_SOURCE_INFO_DEFAULT;
     const mc_plugin_indexer_service source_host = MC_PLUGIN_INDEXER_SERVICE_DEFAULT;
     const mc_plugin_playback_service playback_service = MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT;
-    const mc_plugin_library_service library_service = MC_PLUGIN_LIBRARY_SERVICE_DEFAULT;
+    const mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
     const mc_plugin_settings_service settings_service = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
     const mc_plugin_media_service media_service = MC_PLUGIN_MEDIA_SERVICE_DEFAULT;
     const mc_indexer_source_vtable source_methods = MC_INDEXER_SOURCE_VTABLE_DEFAULT;
@@ -193,9 +200,9 @@ int main(void) {
     require(playback_service.struct_size == sizeof(playback_service) && !playback_service.read_state &&
             !playback_service.control_async && !playback_service.with_playback_async,
         "playback service");
-    require(library_service.struct_size == sizeof(library_service) && !library_service.search_tracks &&
-            !library_service.read_tracks_async && !library_service.run_query,
-        "library service");
+    require(services.struct_size == sizeof(services) && !services.library &&
+        !services.request_context && !services.library_submit_operation_async,
+        "plugin services default must not supply a library handle");
     require(settings_service.struct_size == sizeof(settings_service) && !settings_service.context &&
             !settings_service.write_values,
         "settings service");

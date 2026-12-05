@@ -69,19 +69,77 @@ namespace websocket_json {
         return metadata;
     }
 
-    json albumToJson(const json& album) {
-        const auto& metadata = album.at("metadata");
-        const auto integer = [&](const char* name) -> int64_t {
-            const auto value = metadata.value(name, std::string());
-            return value.empty() ? int64_t { 0 } : std::stoll(value);
-        };
-        return {
-            { wire::field::title, album.at("value") },
-            { wire::field::id, album.at("id") },
-            { wire::field::thumbnail_id, integer("thumbnail_id") },
-            { wire::field::album_artist_id, integer("album_artist_id") },
-            { wire::field::album_artist, metadata.value("album_artist", "") },
-        };
+    static std::string string(mc_string_view value) {
+        return std::string(value.data ? value.data : "", value.length);
+    }
+
+    json categoryFieldsToJson(const mc_library_category_fields& fields, bool raw) {
+        json rows = raw ? json() : json::array();
+        for (size_t i = 0; i < fields.count; ++i) {
+            if (raw) {
+                rows.push_back({ { "id", 0 }, { "value", string(fields.fields[i]) },
+                    { "type", "category" }, { "source_id", nullptr } });
+            }
+            else {
+                rows.push_back(string(fields.fields[i]));
+            }
+        }
+        return json { { raw ? "result" : wire::field::data, std::move(rows) } };
+    }
+
+    json categoryPageToJson(const mc_library_category_page& page, bool raw, bool paged) {
+        json rows = raw ? json() : json::array();
+        for (size_t i = 0; i < page.count; ++i) {
+            const auto& entry = page.entries[i];
+            json row { { "id", entry.key }, { "value", string(entry.value) } };
+            if (raw) {
+                row["type"] = string(entry.type);
+                row["source_id"] = entry.source_id >= 0 ? json(entry.source_id) : json();
+            }
+            rows.push_back(std::move(row));
+        }
+        json output { { raw ? "result" : wire::field::data, std::move(rows) } };
+        if (paged) {
+            output[wire::field::total] = page.total;
+            output[raw ? "anchorIndex" : wire::field::anchor_index] =
+                page.anchor_index == SIZE_MAX ? -1 : static_cast<int64_t>(page.anchor_index);
+        }
+        return output;
+    }
+
+    json albumListToJson(const mc_library_album_list& albums, bool raw, bool paged) {
+        json rows = raw && !paged ? json() : json::array();
+        for (size_t i = 0; i < albums.count; ++i) {
+            const auto& entry = albums.entries[i];
+            if (raw) {
+                rows.push_back({
+                    { "id", entry.id },
+                    { "value", string(entry.title) },
+                    { "type", "album" },
+                    { "metadata", {
+                        { "album_id", std::to_string(entry.id) },
+                        { "album", string(entry.title) },
+                        { "album_artist_id", std::to_string(entry.artist_id) },
+                        { "album_artist", string(entry.artist) },
+                        { "thumbnail_id", std::to_string(entry.thumbnail_id) },
+                    } },
+                });
+            }
+            else {
+                rows.push_back({
+                    { wire::field::title, string(entry.title) },
+                    { wire::field::id, entry.id },
+                    { wire::field::thumbnail_id, entry.thumbnail_id },
+                    { wire::field::album_artist_id, entry.artist_id },
+                    { wire::field::album_artist, string(entry.artist) },
+                });
+            }
+        }
+        json output { { raw ? "result" : wire::field::data, std::move(rows) } };
+        if (paged) {
+            output[wire::field::total] = albums.total;
+        }
+        return output;
     }
 
     bool validFields(const json& options) {
@@ -149,6 +207,57 @@ namespace websocket_json {
             { wire::field::count, rows.size() },
             { wire::field::data, std::move(rows) },
         };
+    }
+
+    json trackSearchToJson(const mc_track_list* tracks) {
+        json ids = json::array(), headers = json::array(), durations, playlistIds = json::array();
+        for (size_t i = 0; i < mc_track_list_get_count(tracks); ++i) {
+            ids.push_back(mc_track_list_get_id(tracks, i));
+            const auto playlistId = mc_track_list_get_playlist_track_id(tracks, i);
+            if (playlistId > 0) {
+                playlistIds.push_back(playlistId);
+            }
+            if (mc_track_list_starts_album(tracks, i)) {
+                headers.push_back(i);
+                durations[std::to_string(i)] = mc_track_list_get_album_duration(tracks, i);
+            }
+        }
+        return {
+            { "result", {
+                { "trackList", std::move(ids) },
+                { "headers", std::move(headers) },
+                { "durations", std::move(durations) },
+                { "playlistTrackIds", std::move(playlistIds) },
+            } },
+        };
+    }
+
+    json libraryTrackPageToJson(const mc_track_page* page, bool projected) {
+        auto encoded = pageToJson(page, true);
+        if (projected) {
+            return { { "projectedPage", {
+                { "fields", std::move(encoded.at(wire::field::fields)) },
+                { "rows", std::move(encoded.at(wire::field::data)) },
+                { "total", encoded.at(wire::field::total) },
+            } } };
+        }
+        json rows;
+        const auto& fields = encoded.at(wire::field::fields);
+        for (auto& row : encoded.at(wire::field::data)) {
+            const auto id = row.at("id").get<int64_t>();
+            json output = {
+                { "id", id },
+                { "replayGain", row.value("replayGain", json { { "explicitPresence", true } }) },
+            };
+            auto& values = row.at("values");
+            for (size_t i = 0; i < fields.size(); ++i) {
+                if (!values[i].empty()) {
+                    output[fields[i].get<std::string>()] = std::move(values[i][0]);
+                }
+            }
+            rows[std::to_string(id)] = std::move(output);
+        }
+        return { { "result", std::move(rows) } };
     }
 
     std::string fieldText(const mc_track_page* page, size_t row, size_t field) {

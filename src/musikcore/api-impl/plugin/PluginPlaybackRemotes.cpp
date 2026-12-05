@@ -6,7 +6,8 @@
 #include <musikcore/message.hpp>
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/library.hpp>
-#include <musikcore/api-impl/plugin/PluginLibraryService.h>
+#include <musikcore/api-impl/sdk/library-operation-submit.h>
+#include <musikcore/api-impl/sdk/request.h>
 #include <musikcore/plugin/indexer.h>
 #include <musikcore/debug.h>
 #include <musikcore/api-impl/common/error.h>
@@ -33,7 +34,7 @@ namespace musik { namespace core { namespace plugin {
         , queue(queue)
         , service(playback)
         , context(context)
-        , libraryService(context, std::move(local), this->factory)
+        , hostedLibrary { ffi::CreateLibrary(local) }
         {
             this->services.settings = &this->settings;
             this->services.media = &Media();
@@ -48,7 +49,9 @@ namespace musik { namespace core { namespace plugin {
             this->indexerService.schedule_async = ScheduleIndexerAsync;
             this->services.indexer = &this->indexerService;
             this->services.playback = &this->playbackService;
-            this->services.library = &this->libraryService.Api();
+            this->services.library = &this->hostedLibrary;
+            this->services.request_context = this;
+            this->services.library_submit_operation_async = LibrarySubmitOperationAsync;
 
             if (mc_playback::Open(playback, &this->playback) != MC_OK) {
                 throw std::runtime_error("could not open playback for remote");
@@ -102,11 +105,11 @@ namespace musik { namespace core { namespace plugin {
         std::string_view Id() const { return this->id; }
 
         void RequestStop() noexcept {
-            this->libraryService.CancelReads();
             {
                 std::lock_guard lock(this->commandMutex);
                 this->accepting = false;
             }
+            ffi::cancel_owned_requests(this->context, this);
             if (this->stopRequested) {
                 return;
             }
@@ -170,6 +173,25 @@ namespace musik { namespace core { namespace plugin {
         }
 
     private:
+        static mc_result MC_CALL LibrarySubmitOperationAsync(void* requestContext, const mc_library* library,
+            const mc_library_request* request, mc_library_query_completion_fn completion, void* userData,
+            mc_request_id* outRequest)
+        {
+            if (outRequest) {
+                *outRequest = 0;
+            }
+            if (!requestContext) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            auto& self = *static_cast<Remote*>(requestContext);
+            std::lock_guard lock(self.commandMutex);
+            if (!self.accepting) {
+                return MC_ERROR_CANCELLED;
+            }
+            return ffi::submit_library_operation(&self.context, library, request, completion, userData,
+                outRequest, &self);
+        }
+
         struct Command {
             void Complete(mc_result status, mc_playback* playback) const {
                 if (this->access) {
@@ -346,7 +368,7 @@ namespace musik { namespace core { namespace plugin {
         runtime::IMessageQueue& queue;
         audio::LocalPlaybackService& service;
         mc_context& context;
-        plugin::PluginLibraryService libraryService;
+        mc_library hostedLibrary;
         mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
         mc_plugin_playback_service playbackService = MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT;
         mc_plugin_indexer_service indexerService = MC_PLUGIN_INDEXER_SERVICE_DEFAULT;

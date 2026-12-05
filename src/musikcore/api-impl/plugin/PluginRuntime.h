@@ -42,7 +42,7 @@
 #include <vector>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 
-namespace musik { namespace core { namespace audio { class Dsp; } } }
+namespace musik { namespace core { class Settings; namespace audio { class Dsp; } } }
 
 namespace musik { namespace core { namespace plugin {
 
@@ -71,6 +71,7 @@ namespace musik { namespace core { namespace plugin {
     ffi::PluginRegistry::Capability<mc_playback_remote_factory> FindPlaybackRemoteFactory(std::string_view pluginId);
 
     std::vector<ffi::PluginRegistry::Provider<mc_output_factory>> ListOutputCapabilities();
+    std::vector<ffi::PluginRegistry::Provider<mc_library_factory>> ListLibraryBackendFactories();
     std::vector<ffi::PluginRegistry::Provider<mc_visualizer_factory>> ListVisualizerCapabilities();
 
     ffi::PluginRegistry::Capability<mc_analyzer_factory> FindAnalyzerFactory(std::string_view pluginId);
@@ -83,6 +84,7 @@ namespace musik { namespace core { namespace plugin {
     ffi::PluginRegistry::Capability<mc_configuration_api> FindConfiguration(std::string_view pluginId);
 
     mc_plugin_settings_service SettingsService(const std::string& pluginName);
+    mc_plugin_settings_service SettingsService(musik::core::Settings& settings);
 
     void ValidateShutdown();
     void UnbindServices();

@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "TrackProjectedPageQuery.h"
 #include <musikcore/library/query/util/Serialization.h>
 #include <algorithm>
@@ -51,7 +52,7 @@ using namespace musik::core::library;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
 
-const std::string TrackProjectedPageQuery::kQueryName = "TrackPageQuery";
+const std::string TrackProjectedPageQuery::kQueryName = MC_LIBRARY_QUERY_TRACK_PAGE;
 
 TrackProjectedPageQuery::TrackProjectedPageQuery(const TrackPageQuery& query)
 : filter(query.search)

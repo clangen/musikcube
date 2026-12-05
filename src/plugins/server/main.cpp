@@ -111,7 +111,7 @@ namespace {
             this->context.dataDirectory.assign(services.data_directory.data ? services.data_directory.data : "",
                 services.data_directory.length);
             this->context.host = services.host;
-            this->context.library = services.library;
+            this->context.library = LibraryOperations(services);
             this->context.media = services.media;
             this->context.scratch = services.audio_scratch;
             this->context.playback = services.playback;

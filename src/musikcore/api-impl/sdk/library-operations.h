@@ -6,15 +6,10 @@ namespace musik { namespace core { namespace library {
     mc_result ReadPageNow(const Library& view, const query::TrackPageQuery& query, query::ProjectedTrackPage& page,
         const std::atomic_bool& canceled);
 
-    mc_result QueryTracks(const Library& view, mc_context* context, const query::TrackPageQuery& query,
-        mc_track_query_completion_fn completion, void* data, mc_request_id* request);
-
-    mc_result Search(const Library& view, mc_context* context, const query::TrackSearchQuery& query,
-        mc_track_search_completion_fn completion, void* data, mc_request_id* request);
-
     mc_result ReadPage(const Library& view, mc_context* context, std::vector<int64_t> ids,
         std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn completion, void* data,
-        mc_request_id* request, const void* owner = nullptr, size_t total = 0);
+        mc_request_id* request, const void* owner = nullptr, size_t total = 0,
+        query::TrackVisibility visibility = query::TrackVisibility::VisibleOnly);
 
     mc_result OpenPlaylist(const Library& view, mc_context* context, int64_t playlistId,
         mc_track_search_completion_fn completion, void* data, mc_request_id* request);
@@ -59,9 +54,6 @@ namespace musik { namespace core { namespace library {
 
     mc_result ListAlbums(const Library& view, mc_context* context, std::string filter,
         mc_album_list_completion_fn completion, void* data, mc_request_id* request);
-
-    mc_result ReadThumbnailAsync(const Library& view, mc_context* context, int64_t id,
-        mc_thumbnail_completion_fn completion, void* data, mc_request_id* request);
 
     mc_result ReadThumbnail(const Library& view, int64_t id, std::vector<uint8_t>& bytes, std::stop_token canceled);
 

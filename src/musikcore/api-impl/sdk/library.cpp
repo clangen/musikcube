@@ -1,6 +1,7 @@
 #include <musikcore/library.h>
 
 #include "library-operations.h"
+#include "library-operation-submit.h"
 #include "async-library-read.h"
 #include "../common/subscription-handle.h"
 
@@ -79,10 +80,15 @@ mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* 
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         musik::core::ffi::LibraryStatus status;
         if (library) {
-            status.kind = library->instance->Kind() == musik::core::LibraryService::Type::Local
-                ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE;
+            const auto kind = library->instance->Kind();
+            if (kind == musik::core::LibraryService::Type::Provider && !library->instance->IsOpen()) {
+                return MC_ERROR_NOT_FOUND;
+            }
+            status.kind = kind == musik::core::LibraryService::Type::Provider ? MC_LIBRARY_PROVIDER :
+                (kind == musik::core::LibraryService::Type::Local ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE);
             status.configured = true;
-            if (status.kind == MC_LIBRARY_LOCAL || library->instance->Matches(library->instance->Service().get()))
+            if (status.kind == MC_LIBRARY_LOCAL || status.kind == MC_LIBRARY_PROVIDER ||
+                library->instance->Matches(library->instance->Service().get()))
             {
                 status.state = MC_LIBRARY_CONNECTED;
             }
@@ -136,10 +142,17 @@ mc_result MC_CALL mc_library_read_thumbnail_async(mc_context* context, const mc_
     }
     return exception_barrier(nullptr, [&]() -> mc_result {
         const auto instance = library ? library->instance : context_library(*context);
-        if (!instance) {
-            return MC_ERROR_NOT_FOUND;
-        }
-        return ReadThumbnailAsync(*instance, context, thumbnail_id, completion, user_data, out_request);
+        return SubmitOperation(instance, context,
+            musik::core::library::BackendRequest(MC_LIBRARY_OPERATION_READ_THUMBNAIL, thumbnail_id),
+            [completion, user_data](mc_result status, musik::core::library::LibraryBackendResult result,
+                const mc_error* error) {
+                mc_byte_view view {};
+                if (status == MC_OK) {
+                    const auto& bytes = std::get<std::vector<uint8_t>>(result);
+                    view = { bytes.data(), bytes.size() };
+                }
+                completion(status, view, error, user_data);
+            }, out_request);
     });
 }
 
@@ -533,12 +546,24 @@ mc_result MC_CALL mc_library_query_tracks_async(mc_context* context, const mc_li
         if (!copyFields(fields, count, limits.max_fields, names)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        query::TrackPageQuery page(term, names, offset, page_limit);
-        page.includeTotal = true;
-        page.matchMode = browse.track_match_mode == MC_TRACK_SEARCH_REGEX ? query::TrackMatchMode::Regex
-                                                                          : query::TrackMatchMode::Substring;
-        page.selections = std::move(selections);
-        return QueryTracks(*instance, context, page, completion, user_data, out_request);
+        std::vector<mc_string_view> projected;
+        projected.reserve(names.size());
+        for (const auto& name : names) {
+            projected.push_back({ name.data(), name.size() });
+        }
+        auto page = mc_track_query MC_TRACK_QUERY_DEFAULT;
+        page.filter = browse;
+        page.fields = projected.data();
+        page.field_count = projected.size();
+        page.offset = offset;
+        page.limit = page_limit;
+        return SubmitOperation(instance, context,
+            musik::core::library::BackendRequest(MC_LIBRARY_OPERATION_QUERY_TRACKS, page),
+            [completion, user_data](mc_result status, musik::core::library::LibraryBackendResult result,
+                const mc_error* error) {
+                const auto tracks = std::get_if<std::unique_ptr<mc_track_page>>(&result);
+                completion(status, tracks ? tracks->release() : nullptr, error, user_data);
+            }, out_request);
     });
 }
 
@@ -554,19 +579,86 @@ mc_result MC_CALL mc_library_open_track_search_async(mc_context* context, const 
             return MC_ERROR_INVALID_ARGUMENT;
         }
 
-        const auto browse = read_option(search, &mc_track_search::filter, offsetof(mc_track_search, filter));
-        const auto order = read_option(search, &mc_track_search::order, offsetof(mc_track_search, order));
-        query::TrackSearchQuery command("", query::TrackMatchMode::Substring, query::TrackSortType::Album);
-        const auto validation = copyTrackSearch(browse, order, command);
-        if (validation != MC_OK) {
-            return validation;
-        }
+        auto options = mc_library_track_search MC_LIBRARY_TRACK_SEARCH_DEFAULT;
+        options.options.filter = read_option(search, &mc_track_search::filter, offsetof(mc_track_search, filter));
+        options.options.order = read_option(search, &mc_track_search::order, offsetof(mc_track_search, order));
         const auto instance = library ? library->instance : context_library(*context);
         if (!instance) {
-            return MC_ERROR_NOT_FOUND;
+            query::TrackSearchQuery command("", query::TrackMatchMode::Substring, query::TrackSortType::Album);
+            const auto status = copyTrackSearch(options.options.filter, options.options.order, command);
+            return status == MC_OK ? MC_ERROR_NOT_FOUND : status;
         }
-        return Search(*instance, context, command, completion, user_data, out_request);
+        return SubmitOperation(instance, context,
+            musik::core::library::BackendRequest(MC_LIBRARY_OPERATION_TRACK_SEARCH, options),
+            [completion, user_data](mc_result status, musik::core::library::LibraryBackendResult result,
+                const mc_error* error) {
+                const auto tracks = std::get_if<std::unique_ptr<mc_track_list>>(&result);
+                completion(status, tracks ? tracks->release() : nullptr, error, user_data);
+            }, out_request);
     });
+}
+
+mc_result musik::core::ffi::submit_library_operation(mc_context* context, const mc_library* library,
+    const mc_library_request* request, mc_library_query_completion_fn completion,
+    void* user_data, mc_request_id* out_request, const void* owner)
+{
+    return exception_barrier(nullptr, [&]() -> mc_result {
+        if (!out_request) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        *out_request = 0;
+        if (!context || !library || !request || request->struct_size != sizeof(*request) || !completion) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        if (request->version != MC_LIBRARY_QUERY_VERSION_1) {
+            return MC_ERROR_UNSUPPORTED;
+        }
+        return SubmitOperation(library->instance, context, *request,
+            [operation = request->operation, completion, user_data](mc_result status,
+                musik::core::library::LibraryBackendResult value, const mc_error* error) {
+                if (status != MC_OK) {
+                    completion(status, nullptr, error, user_data);
+                    return;
+                }
+                auto result = mc_library_query_result MC_LIBRARY_QUERY_RESULT_DEFAULT;
+                result.operation = operation;
+                mc_byte_view bytes {};
+                if (auto* tracks = std::get_if<std::unique_ptr<mc_track_list>>(&value)) {
+                    result.payload = tracks->release();
+                }
+                else if (auto* page = std::get_if<std::unique_ptr<mc_track_page>>(&value)) {
+                    result.payload = page->release();
+                }
+                else if (const auto* image = std::get_if<std::vector<uint8_t>>(&value)) {
+                    bytes = { image->data(), image->size() };
+                    result.payload = &bytes;
+                }
+                else if (auto* shared = std::get_if<std::shared_ptr<void>>(&value)) {
+                    result.payload = shared->get();
+                }
+                else if (auto* scalar = std::get_if<int64_t>(&value)) {
+                    result.payload = scalar;
+                }
+                completion(MC_OK, &result, nullptr, user_data);
+            }, out_request, {}, owner);
+    });
+}
+
+mc_result MC_CALL mc_library_submit_operation_async(mc_context* context, const mc_library* library,
+    const mc_library_request* request, mc_library_query_completion_fn completion, void* user_data,
+    mc_request_id* out_request)
+{
+    return submit_library_operation(context, library, request, completion, user_data, out_request, nullptr);
+}
+
+bool MC_CALL mc_track_list_belongs_to(const mc_track_list* tracks, const mc_library* library) {
+    return tracks && tracks->data && tracks->data->library && library && library->instance &&
+        tracks->data->library->SameLibrary(*library->instance);
+}
+
+bool MC_CALL mc_track_ref_belongs_to(const mc_track_ref* track, const mc_library* library) {
+    return track && track->library && library && library->instance &&
+        track->library->SameLibrary(*library->instance);
 }
 
 size_t MC_CALL mc_track_list_get_count(const mc_track_list* tracks) {

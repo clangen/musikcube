@@ -594,6 +594,10 @@ MC_API mc_result MC_CALL mc_library_remove_playlist_rows_async(
 MC_API size_t MC_CALL mc_track_list_get_count(const mc_track_list *tracks);
 
 /* zero for an invalid index or a queue occurrence without an accessible library. */
+/* compare a result's origin with a library without requesting metadata. */
+MC_API bool MC_CALL mc_track_list_belongs_to(const mc_track_list* tracks, const mc_library* library);
+MC_API bool MC_CALL mc_track_ref_belongs_to(const mc_track_ref* track, const mc_library* library);
+
 MC_API int64_t MC_CALL mc_track_list_get_id(const mc_track_list *tracks, size_t track_index);
 /* stable ID of this entry when the tracks came from opening a playlist. zero for other results,
    an invalid index, or a remote server that does not provide entry IDs. Replacing

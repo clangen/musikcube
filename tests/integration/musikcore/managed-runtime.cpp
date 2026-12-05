@@ -351,12 +351,24 @@ namespace {
 
     /* a generated MP3 has no exact length until flush. once cached, a new
     request for its last byte must return precisely that byte as a 206 response. */
-    bool checkEncodedResponse(int64_t trackId, bool rangeFallback) {
+    bool checkEncodedResponse(Context& context, Host& host, int64_t trackId, bool rangeFallback) {
         const auto config = ReadServerConfiguration();
         if (!config) {
             return false;
         }
-        const auto [originalHeaders, wav] = fetchAudio(config->audioPort, "/audio/id/" + std::to_string(trackId));
+        const auto fetch = [&](const std::string& path, std::string_view range = {}, std::string_view agent = {}) {
+            std::pair<std::string, std::string> result;
+            std::atomic_bool ready { false };
+            std::jthread client([&] {
+                result = fetchAudio(config->audioPort, path, range, agent);
+                ready = true;
+                Host::Wake(&host);
+            });
+            const auto completed = waitFor(context, host, [&] { return ready.load(); });
+            client.join();
+            return completed ? std::move(result) : std::pair<std::string, std::string>();
+        };
+        const auto [originalHeaders, wav] = fetch("/audio/id/" + std::to_string(trackId));
         const std::string nameHeader = "X-musikcube-Filename-Override: ";
         const auto name = originalHeaders.find(nameHeader);
         if (name == std::string::npos || wav.compare(0, 4, "RIFF") != 0) {
@@ -369,7 +381,7 @@ namespace {
         /* musikdroid's proxy marks a download complete only at the advertised
         length. its first request already needs the finalized gapless header. */
         constexpr std::string_view androidAgent = "Dalvik/2.1.0 (Linux; U; Android 15)";
-        const auto [androidHeaders, mp3] = fetchAudio(config->audioPort, external + "80", {}, androidAgent);
+        const auto [androidHeaders, mp3] = fetch(external + "80", {}, androidAgent);
         if (androidHeaders.find(" 200 ") == std::string::npos || mp3.empty() ||
             androidHeaders.find("Content-Length: " + std::to_string(mp3.size()) + "\r\n") == std::string::npos ||
             mp3.substr(0, 512).find("Info") == std::string::npos)
@@ -377,7 +389,7 @@ namespace {
             std::fputs("Android proxy did not get a complete, gapless MP3 on its first request\n", stderr);
             return false;
         }
-        const auto [androidRange, firstBytes] = fetchAudio(config->audioPort, external + "80", "bytes=0-255", androidAgent);
+        const auto [androidRange, firstBytes] = fetch(external + "80", "bytes=0-255", androidAgent);
         if (androidRange.find(" 206 ") == std::string::npos ||
             androidRange.find("Content-Range: bytes 0-255/" + std::to_string(mp3.size()) + "\r\n") == std::string::npos ||
             firstBytes != mp3.substr(0, 256))
@@ -391,7 +403,7 @@ namespace {
             std::fputs("Audio response MIME does not match the original or encoded track\n", stderr);
             return false;
         }
-        const auto [headers, bytes] = fetchAudio(config->audioPort, external + "112",
+        const auto [headers, bytes] = fetch(external + "112",
             rangeFallback ? "bytes=0-" : "");
         const bool knownLength = headers.find("\r\nContent-Length:") != std::string::npos;
         const bool refreshHeader = headers.find("X-musikcube-Estimated-Content-Length: true") != std::string::npos;
@@ -402,7 +414,7 @@ namespace {
             return false;
         }
         const auto last = std::to_string(bytes.size() - 1);
-        const auto [cached, tail] = fetchAudio(config->audioPort, external + "112", "bytes=" + last + "-" + last);
+        const auto [cached, tail] = fetch(external + "112", "bytes=" + last + "-" + last);
         if (config->cacheCount || config->synchronousTranscoding || rangeFallback) {
             if (cached.find(" 206 ") == std::string::npos || tail.size() != 1 || tail.back() != bytes.back()) {
                 std::fputs("Completed MP3 did not serve its final byte\n", stderr);
@@ -416,7 +428,7 @@ namespace {
         /* choose a fresh bitrate so the cache cannot satisfy this seek. only a
         synchronous encode or an explicit fallback may turn it into a byte range. */
         const auto uncached = "/audio/id/" + std::to_string(trackId) + "?bitrate=96&format=mp3";
-        const auto [rangeHeaders, rangeBytes] = fetchAudio(config->audioPort, uncached, "bytes=10-12");
+        const auto [rangeHeaders, rangeBytes] = fetch(uncached, "bytes=10-12");
         if (rangeFallback || config->synchronousTranscoding) {
             if (rangeHeaders.find(" 206 ") == std::string::npos ||
                 rangeHeaders.find("Content-Range: bytes 10-12/") == std::string::npos || rangeBytes.size() != 3)
@@ -517,6 +529,7 @@ namespace {
                 };
                 unsigned opened = 0, scopeEvents = 0;
                 size_t peerTrackCount = 0;
+                int64_t legacyPlaylist = 0;
                 bool reconnecting = false;
                 websocketpp::connection_hdl scopedConnection, observer;
                 bool observerReady = false;
@@ -691,6 +704,67 @@ namespace {
                             if (page.at("fields") != json::array({ "title" }) || page.at("count") != 1 ||
                                 page.at("data").at(0).at("values").size() != 1 || page.at("total") < 1)
                             {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "send_raw_query", "legacy-track-search", {
+                                { "raw_query_data", R"({"name":"SearchTrackListQuery","options":{"filter":"Morning Light","matchType":1,"sortType":0,"limit":1,"offset":0,"selections":[]}})" },
+                            });
+                        }
+                        else if (id == "legacy-track-search") {
+                            const auto actual = json::parse(response.at("options").at("raw_query_data").template get<std::string>());
+                            const json expected = { { "result", {
+                                { "trackList", json::array({ expectedId }) },
+                                { "headers", json::array({ 0 }) },
+                                { "durations", { { "0", tracks.AlbumDurationSeconds(0) } } },
+                                { "playlistTrackIds", json::array() },
+                            } } };
+                            if (actual != expected) {
+                                finish(false);
+                                return;
+                            }
+                            const json create = {
+                                { "name", "SavePlaylistQuery" },
+                                { "options", {
+                                    { "op", 1 }, { "playlistId", -1 }, { "playlistName", "Legacy raw playlist" },
+                                    { "categoryType", "" }, { "categoryId", -1 },
+                                    { "tracks", json::array({ expectedId, expectedId }) },
+                                } },
+                            };
+                            send(connection, "send_raw_query", "legacy-playlist-save", { { "raw_query_data", create.dump() } });
+                        }
+                        else if (id == "legacy-playlist-save") {
+                            const auto result = json::parse(response.at("options").at("raw_query_data").template get<std::string>());
+                            legacyPlaylist = result.at("playlistId").template get<int64_t>();
+                            if (result.at("result") != true || legacyPlaylist <= 0 || result.at("failure") != MC_ERROR_IO) {
+                                finish(false);
+                                return;
+                            }
+                            const json read = {
+                                { "name", "GetPlaylistQuery" },
+                                { "options", { { "playlistId", legacyPlaylist }, { "limit", -1 }, { "offset", 0 } } },
+                            };
+                            send(connection, "send_raw_query", "legacy-playlist-read", { { "raw_query_data", read.dump() } });
+                        }
+                        else if (id == "legacy-playlist-read") {
+                            const auto output = json::parse(response.at("options").at("raw_query_data").template get<std::string>());
+                            const auto& result = output.at("result");
+                            const auto& entries = result.at("playlistTrackIds");
+                            if (result.at("trackList") != json::array({ expectedId, expectedId }) ||
+                                entries.size() != 2 || entries[0] <= 0 || entries[1] <= 0 || entries[0] == entries[1])
+                            {
+                                finish(false);
+                                return;
+                            }
+                            const json remove = {
+                                { "name", "DeletePlaylistQuery" },
+                                { "options", { { "playlistId", legacyPlaylist } } },
+                            };
+                            send(connection, "send_raw_query", "legacy-playlist-delete", { { "raw_query_data", remove.dump() } });
+                        }
+                        else if (id == "legacy-playlist-delete") {
+                            const auto result = json::parse(response.at("options").at("raw_query_data").template get<std::string>());
+                            if (result.at("result") != true) {
                                 finish(false);
                                 return;
                             }
@@ -1131,7 +1205,7 @@ namespace {
             return false;
         }
 
-        if (format == "mp3" && !checkEncodedResponse(remoteTrack.Id(0), rangeFallback)) {
+        if (format == "mp3" && !checkEncodedResponse(context, host, remoteTrack.Id(0), rangeFallback)) {
             return false;
         }
 

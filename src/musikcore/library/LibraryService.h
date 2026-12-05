@@ -56,7 +56,7 @@ namespace musik { namespace core {
         using QueryPtr = std::shared_ptr<musik::core::db::IQuery>;
         using Callback = std::function<void(QueryPtr)>;
 
-        enum class Type : int { Local = 1, Remote = 2 };
+        enum class Type : int { Local = 1, Remote = 2, Provider = 3 };
 
         enum class ConnectionState : int { Disconnected = 0, Connected = 1, Connecting = 2, AuthenticationFailure = 3 };
 

@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "GetPlaylistQuery.h"
 
 #include <musikcore/library/LocalLibraryConstants.h>
@@ -56,7 +57,7 @@ using namespace musik::core::library::constants;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
 
-const std::string GetPlaylistQuery::kQueryName = "GetPlaylistQuery";
+const std::string GetPlaylistQuery::kQueryName = MC_LIBRARY_QUERY_OPEN_PLAYLIST;
 
 GetPlaylistQuery::GetPlaylistQuery(int64_t playlistId) {
     this->playlistId = playlistId;

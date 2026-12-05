@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "TrackMetadataQuery.h"
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
@@ -54,7 +55,7 @@ using namespace musik::core::library;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
 
-const std::string TrackMetadataQuery::kQueryName = "TrackMetadataQuery";
+const std::string TrackMetadataQuery::kQueryName = MC_LIBRARY_QUERY_TRACK_METADATA;
 
 TrackMetadataQuery::TrackMetadataQuery(int64_t id) noexcept : id(id) {
 }

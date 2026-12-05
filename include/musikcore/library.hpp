@@ -1,6 +1,7 @@
 #ifndef MUSIKCORE_LIBRARY_HPP
 #define MUSIKCORE_LIBRARY_HPP
 
+#include <musikcore/plugin/library-operation.h>
 #include <musikcore/context.hpp>
 #include <musikcore/detail/async.hpp>
 #include <musikcore/detail/duration.hpp>
@@ -455,6 +456,12 @@ namespace musik { namespace core { namespace api {
         };
         std::unique_ptr<mc_library, Deleter> library;
     };
+
+    inline mc_result SubmitOperation(Context& context, const Library& library, const mc_library_request& request,
+        mc_library_query_completion_fn completion, void* data, mc_request_id* id)
+    {
+        return mc_library_submit_operation_async(context.Get(), library.Get(), &request, completion, data, id);
+    }
 
     inline Library TrackRef::Origin() const {
         mc_library* library = nullptr;

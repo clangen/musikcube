@@ -6,6 +6,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../../.cmake/RestrictExports.cmake")
 # obtain public include paths from the relocated package, without linking it.
 find_package(musikcore CONFIG REQUIRED)
 get_target_property(public_headers musikcore::musikcore INTERFACE_INCLUDE_DIRECTORIES)
+add_library(library_backend_fixture MODULE library-backend.c)
+musikcube_restrict_exports(library_backend_fixture mc_plugin_get_api)
+target_include_directories(library_backend_fixture PRIVATE ${public_headers})
+target_compile_definitions(library_backend_fixture PRIVATE MC_BUILDING_PLUGIN)
+set_target_properties(library_backend_fixture PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+
 add_library(provider_fixture MODULE provider.c)
 musikcube_restrict_exports(provider_fixture mc_plugin_get_api)
 target_include_directories(provider_fixture PRIVATE ${public_headers})

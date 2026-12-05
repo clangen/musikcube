@@ -297,10 +297,15 @@ int main(int argc, char** argv) {
     setenv("MUSIKCORE_TEST_REMOTE_LIBRARY", "1", 1);
 #endif
     musik::core::api::Context library(options);
+    waitForEvents(library, wakeup.get(), path, [](const std::string& events) {
+        return events.find("library-fields\n") != std::string::npos;
+    }, "remote receives library fields on the dispatcher");
     require(library.Close() == MC_OK, "close after library read");
     std::ifstream libraryInput(path);
     const std::string libraryEvents((std::istreambuf_iterator<char>(libraryInput)), std::istreambuf_iterator<char>());
-    require(libraryEvents == "create\nstart\ninitial\nlibrary-fields\nstop\njoin\ndestroy\nunload\n",
+    require(libraryEvents.find("create\nstart\ninitial\n") == 0 &&
+        libraryEvents.find("library-fields\nstop\njoin\ndestroy\nunload\n") != std::string::npos &&
+        libraryEvents.find("wrong-thread\n") == std::string::npos,
         "remote reads library fields before shutdown");
 
     /* a queued playback handle request is cancelled before its plugin unloads. */

@@ -33,8 +33,9 @@ enum {
 typedef void (MC_CALL *mc_indexer_paths_fn)(void* user_data, const mc_string_view* paths, size_t count);
 typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, mc_indexer_event event, int updates);
 
-/* Operations target the host's local catalog even when a remote catalog is
-   selected. Contexts without a local indexer return MC_ERROR_UNSUPPORTED. */
+/* Operations target the selected configured library's indexer. Legacy Local
+   and Remote selections use the host's local catalog. A selection without an
+   indexer returns MC_ERROR_UNSUPPORTED. */
 /* use the managed context dispatcher thread for indexer access. other threads
    return MC_ERROR_WRONG_THREAD; a stopped runtime returns MC_ERROR_BUSY. */
 MC_API mc_result MC_CALL mc_indexer_get_state(const mc_context* context, mc_indexer_state* state);

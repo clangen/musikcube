@@ -2,6 +2,7 @@
 
 #include <musikcore/detail/state-version.hpp>
 #include "LibraryService.h"
+#include <musikcore/api-impl/library/LibraryOperationHandler.h>
 #include "LibraryScopeState.h"
 #include "TrackMetadataCache.h"
 #include "query/SqliteTrackReader.h"
@@ -19,12 +20,31 @@ namespace musik { namespace core { namespace library {
         Library(std::string locator, LibraryService::Type kind)
         : locator(std::move(locator))
         , kind(kind)
+        , operationHandler(DispatchBuiltinLibraryRequest)
         , reader(kind == LibraryService::Type::Local ? std::make_shared<query::SqliteTrackReader>(this->locator + "/musik.db")
                                                      : nullptr) {}
-        explicit Library(const std::shared_ptr<LocalLibraryService>& local);
-        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion);
+        Library(std::string locator, LibraryOperationHandler handler, std::shared_ptr<const std::atomic_bool> origin,
+            std::string configuredId = {})
+        : locator(std::move(locator))
+        , kind(LibraryService::Type::Provider)
+        , configuredId(std::move(configuredId))
+        , operationHandler(std::move(handler))
+        , providerOrigin(std::move(origin)) {}
+
+        explicit Library(const std::shared_ptr<LocalLibraryService>& local, std::string configuredId = {});
+        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion,
+            std::string configuredId = {});
         Library(const Library&) = delete;
         Library& operator=(const Library&) = delete;
+
+        const std::string& ConfiguredId() const { return this->configuredId; }
+        const LibraryOperationHandler& OperationHandler() const { return this->operationHandler; }
+        bool IsOpen() const {
+            if (this->providerOrigin) {
+                return this->providerOrigin->load();
+            }
+            return !this->service || this->Matches(this->service.get());
+        }
 
         const std::string& Locator() const { return this->locator; }
         LibraryService::Type Kind() const { return this->kind; }
@@ -33,7 +53,7 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
         StateVersion ConnectionVersion() const { return this->connectionVersion; }
         bool SameLibrary(const Library& other) const {
-            return this == &other || (this->service && this->service == other.service &&
+            return this == &other || (this->providerOrigin && this->providerOrigin == other.providerOrigin) || (this->service && this->service == other.service &&
                 this->connectionVersion == other.connectionVersion);
         }
         bool Matches(const LibraryService* selected) const;
@@ -43,6 +63,9 @@ namespace musik { namespace core { namespace library {
         mutable TrackMetadataCache metadata;
         const std::string locator;
         const LibraryService::Type kind;
+        const std::string configuredId;
+        const LibraryOperationHandler operationHandler;
+        const std::shared_ptr<const std::atomic_bool> providerOrigin;
         const std::shared_ptr<LibraryService> service;
         const std::shared_ptr<const query::SqliteTrackReader> reader;
         const StateVersion connectionVersion = {};

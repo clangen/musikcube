@@ -4,7 +4,7 @@
 #include <musikcore/plugin/indexer.h>
 #include <string>
 
-namespace musik { namespace core { class Indexer; } }
+namespace musik { namespace core { class Indexer; class Settings; } }
 
 namespace musik { namespace core { namespace plugin {
 
@@ -14,7 +14,7 @@ namespace musik { namespace core { namespace plugin {
         MUSIK_DELETE_COPY_AND_MOVE(IndexerSource);
 
         IndexerSource(ffi::PluginRegistry::Capability<mc_indexer_source_factory> factory,
-            const std::string& pluginId, const std::string& name, Indexer& indexer);
+            const std::string& pluginId, const std::string& name, Indexer& indexer, const std::string& catalogDirectory);
         ~IndexerSource();
 
         void OnBeforeScan();
@@ -34,6 +34,7 @@ namespace musik { namespace core { namespace plugin {
 
         ffi::PluginRegistry::Capability<mc_indexer_source_factory> factory;
         Indexer& indexer;
+        std::shared_ptr<Settings> settingStore;
         mc_plugin_settings_service settings;
         mc_plugin_services services;
         mc_plugin_indexer_service sourceHost;

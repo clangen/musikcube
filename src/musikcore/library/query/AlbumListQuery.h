@@ -72,6 +72,8 @@ namespace musik { namespace core { namespace library { namespace query {
             /* IQuery */
             std::string Name() override { return kQueryName; }
             std::shared_ptr<std::vector<AlbumRecord>> GetResult() noexcept;
+            void SetPage(size_t offset, size_t limit);
+            size_t GetTotal() const noexcept { return this->total; }
 
             /* ISerializableQuery */
             std::string SerializeQuery() override;

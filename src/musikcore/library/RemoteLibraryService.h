@@ -150,7 +150,6 @@ namespace musik { namespace core { namespace library {
             using QueryList = std::list<QueryContextPtr>;
 
             void RunQuery(QueryContextPtr context);
-            void RunQueryOnLoopback(QueryContextPtr context);
             void RunQueryOnWebSocketClient(QueryContextPtr context);
 
             void OnQueryCompleted(const std::string& messageId, Query query);

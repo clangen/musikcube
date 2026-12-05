@@ -1,4 +1,5 @@
 #include "mpris.h"
+#include "../LibraryQuery.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -6,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <unistd.h>
+#include <vector>
 
 namespace {
     std::string field(const musik::core::api::TrackPage& page, const char* name) {
@@ -42,11 +44,6 @@ namespace {
         return result;
     }
 
-    struct ImageWrite {
-        int fd = -1;
-        bool written = false;
-    };
-
     struct TemporaryArtwork {
         char path[32] = "/tmp/musikcube-mpris-XXXXXX";
         int fd = -1;
@@ -63,23 +60,27 @@ namespace {
         }
     };
 
-    void MC_CALL writeImage(mc_result status, mc_byte_view image, const mc_error*, void* data) noexcept {
-        auto& output = *static_cast<ImageWrite*>(data);
-        if (status != MC_OK || !image.data || !image.length) {
-            return;
-        }
+    bool writeImage(int fd, const std::vector<uint8_t>& image) noexcept {
         size_t offset = 0;
-        while (offset < image.length) {
-            const auto written = write(output.fd, image.data + offset, image.length - offset);
+        while (offset < image.size()) {
+            const auto written = write(fd, image.data() + offset, image.size() - offset);
             if (written < 0 && errno == EINTR) {
                 continue;
             }
             if (written <= 0) {
-                return;
+                return false;
             }
             offset += static_cast<size_t>(written);
         }
-        output.written = true;
+        return !image.empty();
+    }
+
+    std::vector<uint8_t> readArtwork(const LibraryOperations& library, const mc_library* origin, int64_t id) {
+        return WaitForLibraryValue<std::vector<uint8_t>>(library,
+            LibraryQuery(MC_LIBRARY_OPERATION_READ_THUMBNAIL, id), [](const mc_library_query_result& result) {
+                const auto& bytes = *static_cast<const mc_byte_view*>(result.payload);
+                return std::vector<uint8_t>(bytes.data, bytes.data + bytes.length);
+            }, nullptr, origin).value_or(std::vector<uint8_t> {});
     }
 
 }
@@ -171,16 +172,15 @@ void MPRISRemote::RefreshArtwork() noexcept {
         std::string nextPath;
         std::string nextUri;
         TemporaryArtwork temporary;
-        if (id > 0 && origin && this->library && this->library->read_library_thumbnail) {
+        if (id > 0 && origin && this->library.Get()) {
             temporary.fd = mkstemp(temporary.path);
             temporary.created = temporary.fd >= 0;
-            ImageWrite image { .fd = temporary.fd, .written = false };
-            if (image.fd >= 0) {
-                const auto status = this->library->read_library_thumbnail(
-                    this->library->context, origin->Get(), id, writeImage, &image);
-                const int closed = close(image.fd);
+            if (temporary.fd >= 0) {
+                const auto image = readArtwork(this->library, origin->Get(), id);
+                const bool written = writeImage(temporary.fd, image);
+                const int closed = close(temporary.fd);
                 temporary.fd = -1;
-                if (status == MC_OK && image.written && closed == 0) {
+                if (written && closed == 0) {
                     nextPath = temporary.path;
                     nextUri = fileUri(nextPath);
                 }

@@ -5,6 +5,7 @@
 #include <musikcore/plugin/decoder.h>
 #include <musikcore/plugin/tag.h>
 #include <musikcore/plugin/indexer.h>
+#include <musikcore/plugin/library.h>
 #include <cmath>
 #include <musikcore/plugin/dsp.h>
 #include <musikcore/plugin/analyzer.h>
@@ -119,6 +120,12 @@ namespace musik { namespace core { namespace ffi {
             if (id == MC_PLUGIN_CAPABILITY_TAG_READER) {
                 return validFactory<mc_tag_reader_factory>(capability, [](const auto& factory, const auto& methods) {
                     return factory.can_read && methods.read;
+                });
+            }
+            if (id == MC_PLUGIN_CAPABILITY_LIBRARY) {
+                return validFactory<mc_library_factory>(capability, [](const auto& factory, const auto& methods) {
+                    return factory.struct_size >= sizeof(factory) && methods.submit_operation &&
+                        methods.cancel && methods.quiesce;
                 });
             }
             if (id == MC_PLUGIN_CAPABILITY_INDEXER_SOURCE) {

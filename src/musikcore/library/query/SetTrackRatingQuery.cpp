@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "SetTrackRatingQuery.h"
 
 #ifdef _MSC_VER
@@ -47,7 +48,7 @@ using namespace musik::core::db;
 using namespace musik::core::library::query;
 using namespace musik::core::sdk;
 
-const std::string SetTrackRatingQuery::kQueryName = "SetTrackRatingQuery";
+const std::string SetTrackRatingQuery::kQueryName = MC_LIBRARY_QUERY_SET_TRACK_RATING;
 
 SetTrackRatingQuery::SetTrackRatingQuery(int64_t trackId, int rating) noexcept {
     this->trackId = trackId;

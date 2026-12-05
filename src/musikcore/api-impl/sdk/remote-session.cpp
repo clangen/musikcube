@@ -1,3 +1,5 @@
+#include <musikcore/api-impl/library/ConfiguredLibraries.h>
+#include <musikcore/library/LibraryServices.h>
 #include <musikcore/library.h>
 
 #include "../common/error.h"
@@ -309,3 +311,86 @@ mc_result MC_CALL mc_remote_session_open_library(const mc_remote_session *sessio
     }
     return OpenLibraryHandle(session->library, out_library);
 }
+
+namespace musik { namespace core { namespace library { namespace backend {
+    namespace {
+        class ConfiguredRemote final : public OpenLibraryInstance {
+        public:
+            explicit ConfiguredRemote(std::string id) : id(std::move(id)) {}
+            ~ConfiguredRemote() override { mc_remote_session_destroy(&this->session); }
+
+            mc_result OpenView(Library::Shared& view) override {
+                const auto service = this->session ? this->session->library : DefaultRemoteService();
+                const auto generation = service->WebSocketClient().ConnectionVersion();
+                view = generation == StateVersion {} ? nullptr : std::make_shared<Library>(service, generation, this->id);
+                return view ? MC_OK : MC_ERROR_NOT_FOUND;
+            }
+
+            mc_remote_session* RemoteSession() override { return this->session; }
+            mc_result Create(const mc_remote_options& options) {
+                return mc_remote_session_create(&options, &this->session);
+            }
+
+        private:
+            const std::string id;
+            mc_remote_session* session = nullptr;
+        };
+
+        bool readPort(const nlohmann::json& values, const char* key, uint16_t& port) {
+            const auto value = values.find(key);
+            if (value == values.end()) {
+                return true;
+            }
+            if (!value->is_number_unsigned() || value->get<uint64_t>() > UINT16_MAX) {
+                return false;
+            }
+            port = value->get<uint16_t>();
+            return true;
+        }
+    }
+
+    mc_result RegisterRemoteFactory(ConfiguredLibraries& libraries) {
+        return libraries.RegisterFactory(RemoteFactoryId, [](const LibraryConfiguration& configuration,
+            std::unique_ptr<OpenLibraryInstance>& output) -> mc_result
+        {
+            auto instance = std::make_unique<ConfiguredRemote>(configuration.id);
+            const auto settings = nlohmann::json::parse(configuration.settings, nullptr, false);
+            if (!settings.is_object()) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            if (configuration.id != "remote" || !settings.empty()) {
+                try {
+                    const auto host = settings.at("host").get<std::string>();
+                    const auto password = settings.value("password", std::string());
+                    auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+                    options.host = { host.data(), host.size() };
+                    options.password = { password.data(), password.size() };
+                    options.websocket_tls = settings.value("websocket_tls", false);
+                    options.http_tls = settings.value("http_tls", false);
+                    options.http_tls_allow_untrusted_certificate = settings.value("http_tls_allow_untrusted_certificate", false);
+                    if (!readPort(settings, "websocket_port", options.websocket_port) ||
+                        !readPort(settings, "http_port", options.http_port))
+                    {
+                        return MC_ERROR_INVALID_ARGUMENT;
+                    }
+                    const auto limit = settings.find("max_pending_queries");
+                    if (limit != settings.end()) {
+                        if (!limit->is_number_unsigned()) {
+                            return MC_ERROR_INVALID_ARGUMENT;
+                        }
+                        options.max_pending_queries = limit->get<uint64_t>();
+                    }
+                    const auto status = instance->Create(options);
+                    if (status != MC_OK) {
+                        return status;
+                    }
+                }
+                catch (const nlohmann::json::exception&) {
+                    return MC_ERROR_INVALID_ARGUMENT;
+                }
+            }
+            output = std::move(instance);
+            return MC_OK;
+        });
+    }
+} } } }

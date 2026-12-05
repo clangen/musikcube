@@ -64,6 +64,7 @@ mc_library_save_playlist_from_tracks_async
 mc_library_scope_destroy
 mc_library_scope_read
 mc_library_set_scope
+mc_library_submit_operation_async
 mc_library_subscribe_scope
 mc_locale_list
 mc_locale_load
@@ -170,6 +171,7 @@ mc_subscription_destroy
 mc_track_list_destroy
 mc_track_list_get_album_duration
 mc_track_list_get_cached_track
+mc_track_list_belongs_to
 mc_track_list_get_count
 mc_track_list_get_id
 mc_track_list_get_playlist_track_id
@@ -187,6 +189,7 @@ mc_track_page_get_string_at
 mc_track_page_get_total
 mc_track_page_get_value_count
 mc_track_ref_destroy
+mc_track_ref_belongs_to
 mc_track_ref_get_id
 mc_track_ref_get_library
 mc_track_ref_read_async

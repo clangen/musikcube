@@ -1,6 +1,7 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
+#include <musikcore/plugin/library_query_names.h>
 #include <musikcore/db/Statement.h>
 #include <nlohmann/json.hpp>
 #include <vector>
@@ -17,7 +18,7 @@ namespace musik { namespace core { namespace library { namespace query {
             std::string label;
         };
 
-        inline static const std::string kQueryName = "SourceListQuery";
+        inline static const std::string kQueryName = MC_LIBRARY_QUERY_SOURCES;
 
         explicit SourceListQuery(const LibraryService::Shared& library = {}) {
             if (library) {

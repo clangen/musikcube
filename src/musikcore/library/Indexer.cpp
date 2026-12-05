@@ -71,7 +71,6 @@
 constexpr const char* TAG = "Indexer";
 constexpr size_t TRANSACTION_INTERVAL = 300;
 constexpr auto MAX_BATCH_DURATION = std::chrono::milliseconds(250);
-static FILE* logFile = nullptr;
 
 #ifdef __arm__
 constexpr int DEFAULT_MAX_THREADS = 2;
@@ -95,32 +94,26 @@ using namespace musik::core::library::query;
 using Thread = std::unique_ptr<std::thread>;
 
 
-static void openLogFile() {
-    if (!logFile) {
-        std::string path = GetDataDirectory() + "/indexer_log.txt";
-#ifdef WIN32
-        logFile = _wfopen(u8to16(path).c_str(), L"w");
-#else
-        logFile = fopen(path.c_str(), "w");
-#endif
-    }
+static std::string scanPath(const std::string& path) {
+    return path.find("://") == std::string::npos ? NormalizeDir(path) : path;
 }
 
-static void closeLogFile() noexcept {
-    if (logFile) {
-        fclose(logFile);
-        logFile = nullptr;
-    }
-}
-
-Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
+Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename,
+    const LocalLibraryConfiguration& configuration)
 : state(StateStopped)
 , thread(nullptr)
 , incrementalUrisScanned(0)
 , totalUrisScanned(0)
-, prefs(Settings::ForComponent(prefs::components::Settings)) {
-    if (prefs->GetBool(prefs::keys::IndexerLogEnabled, false) && !logFile) {
-        openLogFile();
+, prefs(configuration.directory.empty()
+    ? Settings::ForComponent(prefs::components::Settings)
+    : Settings::OpenFile(libraryPath + "indexer.json")) {
+    if (this->prefs->GetBool(prefs::keys::IndexerLogEnabled, false)) {
+        const auto path = (configuration.directory.empty() ? GetDataDirectory() : libraryPath) + "indexer_log.txt";
+#ifdef WIN32
+        this->logFile.reset(_wfopen(u8to16(path).c_str(), L"w"));
+#else
+        this->logFile.reset(fopen(path.c_str(), "w"));
+#endif
     }
 
     for (const auto& info : musik::core::plugin::ListPlugins()) {
@@ -132,10 +125,15 @@ Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
             this->tagReaders.push_back(std::make_shared<musik::core::plugin::TagReader>(factory, info.name));
         }
 
+        const auto& enabled = configuration.enabledSourcePlugins;
+        if (enabled && std::find(enabled->begin(), enabled->end(), info.id) == enabled->end()) {
+            continue;
+        }
         if (const auto factory = musik::core::plugin::FindIndexerSourceFactory(info.id)) {
             try {
                 this->sources.push_back(
-                    std::make_shared<musik::core::plugin::IndexerSource>(factory, info.id, info.name, *this));
+                    std::make_shared<musik::core::plugin::IndexerSource>(factory, info.id, info.name, *this,
+                        configuration.directory.empty() ? std::string() : libraryPath));
             }
             catch (const std::runtime_error& error) {
                 const auto message = "could not start indexer source " + info.name + ": " + error.what();
@@ -163,10 +161,44 @@ Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
     while (stmt.Step() == db::Row) {
         this->paths.push_back(stmt.ColumnText(0));
     }
+    if (configuration.scanUris) {
+        std::vector<std::string> desired;
+        for (const auto& uri : *configuration.scanUris) {
+            auto path = scanPath(uri);
+            if (std::find(desired.begin(), desired.end(), path) == desired.end()) {
+                desired.push_back(std::move(path));
+            }
+        }
+        db::ScopedTransaction transaction(connection);
+        try {
+            for (const auto& previous : this->paths) {
+                if (std::find(desired.begin(), desired.end(), previous) == desired.end()) {
+                    db::Statement remove("DELETE FROM paths WHERE path=?", connection);
+                    remove.BindText(0, previous);
+                    if (remove.Step() != db::Done) {
+                        throw std::runtime_error("could not remove catalog scan root");
+                    }
+                }
+            }
+            for (const auto& path : desired) {
+                if (std::find(this->paths.begin(), this->paths.end(), path) == this->paths.end()) {
+                    db::Statement insert("INSERT INTO paths (path) VALUES (?)", connection);
+                    insert.BindText(0, path);
+                    if (insert.Step() != db::Done) {
+                        throw std::runtime_error("could not add catalog scan root");
+                    }
+                }
+            }
+            this->paths = std::move(desired);
+        }
+        catch (...) {
+            transaction.Cancel();
+            throw;
+        }
+    }
 }
 
 Indexer::~Indexer() {
-    closeLogFile();
     this->Shutdown();
 }
 
@@ -291,7 +323,7 @@ bool Indexer::Schedule(SyncType type, musik::core::plugin::IndexerSource* source
 void Indexer::AddPath(const std::string& path) {
     Indexer::AddRemoveContext context;
     context.add = true;
-    context.path = NormalizeDir(path);
+    context.path = scanPath(path);
 
     {
         std::unique_lock<decltype(this->stateMutex)> lock(this->stateMutex);
@@ -307,7 +339,7 @@ void Indexer::AddPath(const std::string& path) {
 void Indexer::RemovePath(const std::string& path) {
     Indexer::AddRemoveContext context;
     context.add = false;
-    context.path = NormalizeDir(path);
+    context.path = scanPath(path);
 
     {
         std::unique_lock<decltype(this->stateMutex)> lock(this->stateMutex);
@@ -354,6 +386,7 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
     }
 
     std::vector<std::string> paths;
+    std::vector<std::string> sourcePaths;
     std::vector<int64_t> pathIds;
 
     /* resolve all the path and path ids (required for local files */
@@ -363,9 +396,14 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
         try {
             const int64_t id = stmt.ColumnInt64(0);
             std::string path = stmt.ColumnText(1);
+            if (path.find("://") != std::string::npos) {
+                sourcePaths.push_back(path);
+                continue;
+            }
             std::fs::path dir(musik::core::sdk::fs::pathFromUtf8(path));
 
             if (std::fs::exists(dir)) {
+                sourcePaths.push_back(path);
                 paths.push_back(path);
                 pathIds.push_back(id);
             }
@@ -400,7 +438,7 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
             it->OnAfterScan();
             break;
         }
-        if (this->SyncSource(it.get(), paths) == MC_INDEXER_SCAN_ROLLBACK && this->trackTransaction) {
+        if (this->SyncSource(it.get(), sourcePaths) == MC_INDEXER_SCAN_ROLLBACK && this->trackTransaction) {
             this->trackTransaction->Cancel();
         }
         {
@@ -421,8 +459,8 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
 
     /* process local files */
     if (type != SyncType::Sources) {
-        if (logFile) {
-            fprintf(logFile, "\n\nSYNCING LOCAL FILES:\n");
+        if (this->logFile) {
+            fprintf(this->logFile.get(), "\n\nSYNCING LOCAL FILES:\n");
         }
 
         /* read metadata from the files  */
@@ -485,7 +523,7 @@ void Indexer::ReadMetadataFromFile(
         return;
     }
 
-    #define APPEND_LOG(x) if (logFile) { fprintf(logFile, "    - [%s] %s\n", x, pathToUtf8(file).c_str()); }
+    #define APPEND_LOG(x) if (this->logFile) { fprintf(this->logFile.get(), "    - [%s] %s\n", x, pathToUtf8(file).c_str()); }
 
     mc_indexer_track_metadata track;
 
@@ -698,8 +736,8 @@ mc_indexer_scan_decision Indexer::SyncSource(
                         break;
                     }
                     previousId = tracks.ColumnInt64(0);
-                    if (logFile) {
-                        fprintf(logFile, "    - %s\n", tracks.ColumnText(1));
+                    if (this->logFile) {
+                        fprintf(this->logFile.get(), "    - %s\n", tracks.ColumnText(1));
                     }
                     const std::string externalId = tracks.ColumnText(2);
                     const int64_t lastModified = tracks.ColumnInt64(3);

@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "MarkTrackPlayedQuery.h"
 
 #ifdef _MSC_VER
@@ -47,7 +48,7 @@ using namespace musik::core::db;
 using namespace musik::core::library::query;
 using namespace musik::core::sdk;
 
-const std::string MarkTrackPlayedQuery::kQueryName = "MarkTrackPlayedQuery";
+const std::string MarkTrackPlayedQuery::kQueryName = MC_LIBRARY_QUERY_MARK_TRACK_PLAYED;
 
 MarkTrackPlayedQuery::MarkTrackPlayedQuery(const int64_t trackId) noexcept {
     this->trackId = trackId;

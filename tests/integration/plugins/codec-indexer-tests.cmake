@@ -56,7 +56,8 @@ set_target_properties(musikcore_indexer_gate PROPERTIES
 if(APPLE)
   set_target_properties(musikcore_indexer_gate PROPERTIES SUFFIX ".dylib")
 endif()
-add_executable(musikcore_indexer_gate_test "${CMAKE_CURRENT_LIST_DIR}/indexer-gate.cpp" host-wakeup.cpp)
+add_executable(musikcore_indexer_gate_test "${CMAKE_CURRENT_LIST_DIR}/indexer-gate.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/configured-catalogs.cpp" host-wakeup.cpp)
 target_include_directories(musikcore_indexer_gate_test PRIVATE "${PROJECT_SOURCE_DIR}/src"
   "${sqlite_SOURCE_DIR}/sqlite")
 target_link_libraries(musikcore_indexer_gate_test PRIVATE ${core_fixture_library} Threads::Threads)
@@ -67,7 +68,7 @@ if(WIN32)
 endif()
 add_dependencies(musikcore_indexer_gate_test musikcore_indexer_gate)
 add_dependencies(musikcube_integration_tests musikcore_indexer_gate_test)
-foreach(mode IN ITEMS cancel fail database ignore playlist playlist-validation)
+foreach(mode IN ITEMS cancel fail database ignore playlist playlist-validation catalogs)
   add_test(NAME musikcore.integration.plugins.indexer_${mode}
     COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_indexer_gate_test>" --stage
     --plugin "$<TARGET_FILE:musikcore_indexer_gate>" "${mode}")

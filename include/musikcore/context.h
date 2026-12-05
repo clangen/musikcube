@@ -35,7 +35,9 @@ typedef uint32_t mc_library_kind;
 enum {
     MC_LIBRARY_LOCAL = 0,
     MC_LIBRARY_REMOTE = 1,
-    MC_LIBRARY_NONE = 2
+    MC_LIBRARY_NONE = 2,
+    /* a configured library supplied by a backend plugin. */
+    MC_LIBRARY_PROVIDER = 3
 };
 
 typedef uint32_t mc_library_connection_state;

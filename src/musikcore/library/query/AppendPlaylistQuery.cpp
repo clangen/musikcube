@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "AppendPlaylistQuery.h"
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/library/query/util/PlaylistOrder.h>
@@ -60,7 +61,7 @@ using namespace musik::core::library::constants;
 using namespace musik::core::sdk;
 using namespace musik::core::runtime;
 
-const std::string AppendPlaylistQuery::kQueryName = "AppendPlaylistQuery";
+const std::string AppendPlaylistQuery::kQueryName = MC_LIBRARY_QUERY_APPEND_PLAYLIST;
 
 static std::string INSERT_PLAYLIST_TRACK_QUERY =
     "INSERT INTO playlist_tracks (track_external_id, source_id, playlist_id, sort_order) "

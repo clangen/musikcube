@@ -9,6 +9,7 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/support/Common.h>
+#include <musikcore/support/Settings.h>
 #include <utf8.h>
 #include <limits>
 #include <cstring>
@@ -172,13 +173,16 @@ namespace musik { namespace core { namespace plugin {
     }
 
     IndexerSource::IndexerSource(ffi::PluginRegistry::Capability<mc_indexer_source_factory> factory,
-        const std::string& pluginId, const std::string& name, Indexer& indexer)
+        const std::string& pluginId, const std::string& name, Indexer& indexer, const std::string& catalogDirectory)
     : factory(std::move(factory))
     , indexer(indexer)
-    , settings(SettingsService(name))
+    , settingStore(catalogDirectory.empty()
+        ? Settings::ForPlugin(name)
+        : Settings::OpenFile(catalogDirectory + "source_" + pluginId + ".json"))
+    , settings(SettingsService(*this->settingStore))
     , services MC_PLUGIN_SERVICES_DEFAULT
     , sourceHost MC_PLUGIN_INDEXER_SERVICE_DEFAULT
-    , dataDirectory(GetDataDirectory())
+    , dataDirectory(catalogDirectory.empty() ? GetDataDirectory() : catalogDirectory)
     , pluginId(pluginId) {
         /* the source may retain these services until its instance is destroyed. */
         this->services.settings = &this->settings;

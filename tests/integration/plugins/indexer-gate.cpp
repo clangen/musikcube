@@ -56,6 +56,8 @@ namespace {
     }
 }
 
+int checkConfiguredCatalogs(mc_context* context);
+
 /* only checkpointed tracks survive a cancelled or failed C-provider scan. */
 int main(int argc, char** argv) {
     require(argc == 2, "expected indexer fixture mode");
@@ -78,6 +80,9 @@ int main(int argc, char** argv) {
     options.log = Events::Log;
     options.log_user_data = &events;
     Context context(options);
+    if (std::string_view(argv[1]) == "catalogs") {
+        return checkConfiguredCatalogs(context.Get());
+    }
     if (std::string_view(argv[1]) == "database" || std::string_view(argv[1]) == "ignore") {
         /* reject the second track after the first has been checkpointed. */
         const auto path = (musik::core::sdk::fs::pathFromUtf8(ReadPath(MC_PATH_DATA)) / "1" / "musik.db").u8string();

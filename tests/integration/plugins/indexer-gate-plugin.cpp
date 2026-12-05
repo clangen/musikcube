@@ -11,6 +11,7 @@
 namespace {
     struct Source {
         const mc_host_api* host;
+        const mc_plugin_settings_service* settings;
         std::mutex mutex;
         std::condition_variable changed;
         bool interrupted = false;
@@ -28,7 +29,7 @@ namespace {
             services->indexer->request_rescan(services->indexer->context);
             return MC_ERROR_IO;
         }
-        *output = new (std::nothrow) Source { static_cast<const mc_host_api*>(context) };
+        *output = new (std::nothrow) Source { static_cast<const mc_host_api*>(context), services->settings };
         return *output ? MC_OK : MC_ERROR_INTERNAL;
     }
 
@@ -96,10 +97,30 @@ namespace {
         return result;
     }
 
-    mc_result MC_CALL scan(void* instance, const mc_string_view*, size_t, const mc_indexer_writer* writer,
+    mc_result MC_CALL scan(void* instance, const mc_string_view* paths, size_t pathCount, const mc_indexer_writer* writer,
         mc_indexer_scan_decision* decision, mc_error**)
     {
         auto& source = *static_cast<Source*>(instance);
+        const char* mode = std::getenv("MUSIKCORE_TEST_INDEX_MODE");
+        if (mode && std::strcmp(mode, "catalogs") == 0) {
+            if (pathCount != 1) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            mc_setting_entry setting {};
+            setting.key = { "last_uri", 8 };
+            setting.value.type = MC_SETTING_TEXT;
+            setting.value.data.text = paths[0];
+            if (source.settings->write_values(source.settings->context, &setting, 1) != MC_OK) {
+                return MC_ERROR_IO;
+            }
+            const std::string uri(paths[0].data, paths[0].length);
+            auto status = save(*writer, uri.c_str());
+            if (status == MC_OK) {
+                status = writer->checkpoint(writer->context, 1);
+            }
+            *decision = MC_INDEXER_SCAN_COMMIT;
+            return status;
+        }
         /* the host must reject a foreign record before touching its contents. */
         if (writer->save(writer->context, reinterpret_cast<const mc_indexer_track_metadata*>(1), { "bad", 3 }) !=
             MC_ERROR_INVALID_ARGUMENT)
@@ -121,7 +142,6 @@ namespace {
         if (result == MC_OK) {
             result = writer->checkpoint(writer->context, 1);
         }
-        const char* mode = std::getenv("MUSIKCORE_TEST_INDEX_MODE");
         if (result == MC_OK && mode && std::strcmp(mode, "playlist-validation") == 0) {
             *decision = MC_INDEXER_SCAN_COMMIT;
             return MC_OK;

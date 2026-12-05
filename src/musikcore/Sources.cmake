@@ -31,7 +31,7 @@ set(musikcore_sources
   library/Indexer.cpp
   library/LibraryServices.cpp
   library/LocalLibraryService.cpp
-  api-impl/plugin/PluginLibraryService.cpp
+  api-impl/library/SqliteFactory.cpp
   library/QueryRegistry.cpp
   library/RemoteLibraryService.cpp
   library/query/AllCategoriesQuery.cpp

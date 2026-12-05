@@ -305,6 +305,12 @@ other library views. The remote routing proposal describes the data flow
 and compatibility rules.
 [Remote library routing proposal](musikcore-remote-library-proposal.md)
 
+The [pluggable library backends proposal](musikcore-library-backends-hld.md)
+extends this model with typed plugin requests and WebSocket-owned translation.
+Each backend factory can open multiple independent library instances in a single
+context, including connections to multiple musikcube servers. Applications
+select a library by instance identity and use the same named operations.
+
 ### Stage D: final topology
 
 After musikcube and in-tree plugins migrate:

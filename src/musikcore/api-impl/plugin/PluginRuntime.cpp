@@ -211,6 +211,11 @@ namespace musik { namespace core { namespace plugin {
         return findCapability<mc_playback_remote_factory>(pluginId);
     }
 
+    std::vector<ffi::PluginRegistry::Provider<mc_library_factory>> ListLibraryBackendFactories() {
+        return pluginRegistry ? pluginRegistry->ListCapabilities<mc_library_factory>()
+            : std::vector<ffi::PluginRegistry::Provider<mc_library_factory>>();
+    }
+
     std::vector<ffi::PluginRegistry::Provider<mc_output_factory>> ListOutputCapabilities() {
         return pluginRegistry ? pluginRegistry->ListCapabilities<mc_output_factory>()
             : std::vector<ffi::PluginRegistry::Provider<mc_output_factory>>();
@@ -308,9 +313,13 @@ namespace musik { namespace core { namespace plugin {
     }
 
     mc_plugin_settings_service SettingsService(const std::string& pluginName) {
+        return SettingsService(*Settings::ForPlugin(pluginName));
+    }
+
+    mc_plugin_settings_service SettingsService(Settings& settings) {
         return {
             .struct_size = sizeof(mc_plugin_settings_service),
-            .context = Settings::ForPlugin(pluginName).get(),
+            .context = &settings,
             .read_integer = readInteger,
             .read_boolean = readBoolean,
             .read_number = readNumber,

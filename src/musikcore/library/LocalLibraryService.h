@@ -45,9 +45,18 @@
 #include <thread>
 #include <mutex>
 #include <condition_variable>
+#include <optional>
 #include <string>
 
 namespace musik { namespace core { namespace library {
+
+    struct LocalLibraryConfiguration {
+        std::string directory;
+        bool enableIndexer = false;
+        /* omitted settings keep persisted roots and enable all available sources. */
+        std::optional<std::vector<std::string>> scanUris;
+        std::optional<std::vector<std::string>> enabledSourcePlugins;
+    };
 
     /* owns a local catalog, its query worker and optional indexer. */
     class LocalLibraryService :
@@ -61,6 +70,8 @@ namespace musik { namespace core { namespace library {
             using MessageQueue = musik::core::runtime::IMessageQueue;
 
             static LibraryService::Shared Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer = true);
+            static std::shared_ptr<LocalLibraryService> CreateConfigured(std::string name, int id,
+                MessageQueue& queue, const LocalLibraryConfiguration& configuration);
 
             LocalLibraryService(const LocalLibraryService&) = delete;
             virtual ~LocalLibraryService();
@@ -79,7 +90,9 @@ namespace musik { namespace core { namespace library {
 
             /* call after provider bindings and catalog ownership are ready. */
             void ResumePendingMigrationScan();
-            ConnectionState GetConnectionState() const override { return ConnectionState::Connected; }
+            ConnectionState GetConnectionState() const override {
+                return this->exit ? ConnectionState::Disconnected : ConnectionState::Connected;
+            }
             Type GetType() const override { return Type::Local; }
             void Close() override;
 
@@ -107,7 +120,8 @@ namespace musik { namespace core { namespace library {
             using QueryContextPtr = std::shared_ptr<QueryContext>;
             using QueryList = std::list<QueryContextPtr>;
 
-            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer); /* ctor */
+            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue,
+                const LocalLibraryConfiguration& configuration);
 
             void RunQuery(QueryContextPtr context, bool notify = true);
             void ThreadProc();
@@ -117,7 +131,7 @@ namespace musik { namespace core { namespace library {
 
             musik::core::runtime::IMessageQueue* messageQueue;
 
-            std::string identifier;
+            const std::string directory;
             int id;
             std::string name;
 

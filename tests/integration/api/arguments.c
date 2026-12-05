@@ -21,6 +21,9 @@ static void MC_CALL page_done(mc_result status, mc_track_page* page, const mc_er
 static void MC_CALL result_done(mc_result status, mc_track_list* result, const mc_error* error, void* data) {
     (void)status; (void)error; (void)data; ++callbacks; mc_track_list_destroy(&result);
 }
+static void MC_CALL thumbnail_done(mc_result status, mc_byte_view image, const mc_error* error, void* data) {
+    (void)status; (void)image; (void)error; (void)data; ++callbacks;
+}
 /* Count list completions; rejected submissions must never reach this callback. */
 static void MC_CALL list_done(mc_result status, const mc_playlist_entry* entries, size_t count,
     const mc_error* error, void* data) {
@@ -187,6 +190,8 @@ int main(void) {
     search.filter.track_filter = name;
     search.order = UINT32_MAX;
     REJECT(mc_library_open_track_search_async(context, library, &search, result_done, NULL, &request), MC_ERROR_UNSUPPORTED);
+    REJECT(mc_library_read_thumbnail_async(context, library, 0, thumbnail_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_read_thumbnail_async(context, library, 1, thumbnail_done, NULL, &request), MC_ERROR_UNSUPPORTED);
     REJECT(mc_library_open_category_async(context, library, oversized, 1, MC_TRACK_SEARCH_ALBUM, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_open_directory_async(context, library, malformed, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_open_playlist_async(context, library, 0, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);

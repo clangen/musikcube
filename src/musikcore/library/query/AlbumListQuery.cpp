@@ -173,6 +173,13 @@ bool AlbumListQuery::OnRun(Connection& db) {
 
 /* ISerializableQuery */
 
+void AlbumListQuery::SetPage(size_t offset, size_t limit) {
+    this->page = PageRange {
+        .offset = static_cast<int64_t>(offset),
+        .limit = static_cast<int64_t>(limit),
+    };
+}
+
 std::string AlbumListQuery::SerializeQuery() {
     nlohmann::json query;
     query["name"] = kQueryName;
@@ -233,10 +240,7 @@ std::shared_ptr<AlbumListQuery> AlbumListQuery::DeserializeQuery(const nlohmann:
         {
             throw std::invalid_argument("invalid album page range");
         }
-        result->page = PageRange {
-            .offset = offset->get<int64_t>(),
-            .limit = limit->get<int64_t>(),
-        };
+        result->SetPage(offset->get<size_t>(), limit->get<size_t>());
     }
     result->SetScope(DecodeScope(options));
     return result;

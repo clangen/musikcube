@@ -1,4 +1,5 @@
 #include <musikcore/musikcore.hpp>
+#include <musikcore/plugin/library-operation.h>
 #include "host-wakeup.h"
 #include <sqlite3.h>
 #include <cstdio>
@@ -6,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 
 void TestFailNextAllocation();
 
@@ -96,6 +98,96 @@ namespace {
         const auto dispatch = [&](unsigned expected) {
             return test_host_event_wait(event.get()) && context.Dispatch() == MC_OK && calls == expected;
         };
+
+        struct SearchReply {
+            unsigned& calls;
+            mc_result& status;
+            api::TrackList& tracks;
+            std::thread::id owner = std::this_thread::get_id();
+            bool ownerThread = false;
+        } searchReply { calls, status, search };
+        const mc_track_search_completion_fn receiveSearch = [](mc_result result, mc_track_list* value,
+            const mc_error*, void* data) {
+            auto& reply = *static_cast<SearchReply*>(data);
+            ++reply.calls;
+            reply.ownerThread = reply.owner == std::this_thread::get_id();
+            reply.status = result;
+            reply.tracks = api::TrackList(value);
+        };
+        auto searchOptions = mc_track_search MC_TRACK_SEARCH_DEFAULT;
+        searchOptions.order = UINT32_MAX;
+        mc_request_id searchRequest = 1;
+        if (mc_library_open_track_search_async(context.Get(), library.Get(), &searchOptions, receiveSearch,
+                &searchReply, &searchRequest) != MC_ERROR_UNSUPPORTED || searchRequest != 0 || calls != 0)
+        {
+            return false;
+        }
+
+        /* legacy callers may send only the prefix; its omitted fields use the
+        named SDK defaults before the typed request is executed. */
+        searchOptions.struct_size = sizeof(searchOptions.struct_size);
+        if (mc_library_open_track_search_async(context.Get(), library.Get(), &searchOptions, receiveSearch,
+                &searchReply, &searchRequest) != MC_OK || searchRequest == 0 || !dispatch(1) ||
+            !searchReply.ownerThread || status != MC_OK || search.Size() != 3 || search.Id(0) != 1 ||
+            search.AlbumDurationSeconds(0) != 3)
+        {
+            return false;
+        }
+
+        if (mc_library_open_track_search_async(context.Get(), library.Get(), &searchOptions, receiveSearch,
+                &searchReply, &searchRequest) != MC_OK || searchRequest == 0)
+        {
+            return false;
+        }
+        auto emptySources = mc_library_source_filter MC_LIBRARY_SOURCE_FILTER_DEFAULT;
+        auto emptyScope = mc_library_scope MC_LIBRARY_SCOPE_DEFAULT;
+        emptyScope.sources = &emptySources;
+        library.SetScope(emptyScope);
+        if (!dispatch(2) || !searchReply.ownerThread || status != MC_ERROR_CANCELLED || search) {
+            return false;
+        }
+        library.ClearScope();
+        calls = 0;
+
+        struct PageReply {
+            decltype(receive)& callback;
+        } pageReply { receive };
+        const auto receivePage = [](mc_result status, const mc_library_query_result* result,
+            const mc_error*, void* data) {
+            auto& reply = *static_cast<PageReply*>(data);
+            const auto* page = result && result->operation == MC_LIBRARY_OPERATION_QUERY_TRACKS ? result : nullptr;
+            reply.callback(status, api::TrackPage(page ? static_cast<mc_track_page*>(page->payload) : nullptr), {});
+        };
+        const mc_string_view title = { MC_TRACK_FIELD_TITLE, sizeof(MC_TRACK_FIELD_TITLE) - 1 };
+        auto projection = mc_track_query MC_TRACK_QUERY_DEFAULT;
+        projection.fields = &title;
+        projection.field_count = 1;
+        projection.limit = 2;
+        auto typed = mc_library_request MC_LIBRARY_REQUEST_DEFAULT;
+        typed.operation = MC_LIBRARY_OPERATION_QUERY_TRACKS;
+        typed.payload = &projection;
+        typed.payload_size = sizeof(projection) - 1;
+        typed.scope = &emptyScope;
+        mc_request_id pageRequest = 1;
+        if (mc_library_submit_operation_async(context.Get(), library.Get(), &typed, receivePage, &pageReply, &pageRequest) !=
+                MC_ERROR_INVALID_ARGUMENT || pageRequest != 0 || calls != 0)
+        {
+            return false;
+        }
+        typed.payload_size = sizeof(projection);
+        pageRequest = 1;
+        if (mc_library_submit_operation_async(nullptr, library.Get(), &typed,
+                receivePage, &pageReply, &pageRequest) != MC_ERROR_INVALID_ARGUMENT || pageRequest != 0 || calls != 0)
+        {
+            return false;
+        }
+        if (musik::core::api::SubmitOperation(context, library, typed, receivePage, &pageReply, &pageRequest) != MC_OK ||
+            pageRequest == 0 || !dispatch(1) || status != MC_OK || !page || page.Size() != 0 || page.Total() != 0)
+        {
+            return false;
+        }
+        calls = 0;
+
         /* Missing and explicit-empty metadata must remain distinguishable so
            bindings can represent absence without guessing from string length. */
         api::QueryTracks(context, library, { {}, { MC_TRACK_FIELD_TITLE, "empty", "multi", "missing" } }, receive);

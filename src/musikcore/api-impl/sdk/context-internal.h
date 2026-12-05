@@ -90,6 +90,7 @@ struct mc_context {
     } library;
 
     struct IndexerState {
+        uint64_t source = 0;
         mc_indexer_event_fn callback = nullptr;
         void* userData = nullptr;
         uint64_t generation = 0;

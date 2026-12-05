@@ -35,6 +35,8 @@
 #include <musikcore/net/ServerWebSocketProtocol.h>
 #include "WebSocketServer.h"
 #include "WebSocketJson.h"
+#include "WebSocketLibraryQuery.h"
+#include "WebSocketLibraryQuery.h"
 #include <musikcore/equalizer.h>
 #include <musikcore/output.h>
 
@@ -305,7 +307,7 @@ void WebSocketServer::RespondWithSetVolume(connection_hdl connection, json& requ
 }
 
 mc_result WebSocketServer::BuildPlaybackOverview(mc_playback* playback, json& options) const {
-    const auto& library = *this->context.library;
+    const auto* library = this->context.library.Get();
     auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
     auto status = mc_playback_get_snapshot(playback, &snapshot);
     Queue queue;
@@ -327,10 +329,7 @@ mc_result WebSocketServer::BuildPlaybackOverview(mc_playback* playback, json& op
         return status;
     }
     musik::core::api::TrackList tracks(rawTracks);
-    const int64_t* ids = nullptr;
-    size_t resolvedCount = 0;
-    const bool serverIds = tracks.Get() &&
-        library.get_track_ids(library.context, tracks.Get(), &ids, &resolvedCount) == MC_OK;
+    const bool serverIds = mc_track_list_belongs_to(tracks.Get(), library);
     options = playbackOverviewToJson(snapshot, queue.get(), serverIds);
     if (current && mc_track_page_get_count(current.get())) {
         mc_track_ref* raw = nullptr;
@@ -341,7 +340,7 @@ mc_result WebSocketServer::BuildPlaybackOverview(mc_playback* playback, json& op
         musik::core::api::TrackRef active(raw);
         /* playback already owns this metadata; querying a remote origin here
         could wait on this same WebSocket worker. */
-        const auto id = library.get_track_id(library.context, active.Get());
+        const auto id = mc_track_ref_belongs_to(active.Get(), library) ? mc_track_ref_get_id(active.Get()) : 0;
         options[wire::field::playing_track] = playingTrackToJson(current.get(), id);
     }
     return MC_OK;
@@ -451,8 +450,13 @@ void WebSocketServer::ReadQueueMetadata(connection_hdl connection, json& request
     reply->queueVersion = queueVersion;
 
     auto* pending = reply.release();
-    const auto& library = *this->context.library;
-    const auto status = library.read_tracks_async(library.context, tracks, &range, QueueResponseCompleted, pending);
+    const mc_library_read_track_list payload { tracks, range, false };
+    const auto query = LibraryQuery(MC_LIBRARY_OPERATION_READ_TRACK_LIST, payload);
+    mc_request_id id = 0;
+    const auto status = this->context.library.SubmitOperation(query,
+        [](mc_result status, const mc_library_query_result* result, const mc_error* error, void* data) {
+            QueueResponseCompleted(status, result ? static_cast<mc_track_page*>(result->payload) : nullptr, error, data);
+        }, pending, &id);
     if (status != MC_OK) {
         std::unique_ptr<QueueResponse> rejected(pending);
         this->RespondWithFailure(connection, request, status);
@@ -495,20 +499,18 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
         mc_track_list* raw = nullptr;
         auto status = mc_play_queue_get_tracks(queue, &raw);
         musik::core::api::TrackList tracks(raw);
-        const int64_t* ids = nullptr;
-        size_t size = 0;
-        const auto& library = *this->context.library;
-        if (status == MC_OK) {
-            status = library.get_track_ids(library.context, tracks.Get(), &ids, &size);
+        if (status == MC_OK && !mc_track_list_belongs_to(tracks.Get(), this->context.library.Get())) {
+            status = MC_ERROR_NOT_FOUND;
         }
         if (status != MC_OK) {
             this->RespondWithFailure(connection, request, status);
             return;
         }
+        const auto size = tracks.Size();
         const size_t start = std::min<size_t>(offset, size);
         const auto length = std::min({ size - start, wire::MaxPageSize, static_cast<size_t>(limit) });
         for (size_t i = 0; i < length; ++i) {
-            data.push_back(ids[start + i]);
+            data.push_back(tracks.Id(start + i));
         }
     }
     else if (queue && static_cast<size_t>(offset) < count) {
@@ -532,11 +534,7 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
                 range.fields = names.data();
                 range.field_count = names.size();
             }
-            const int64_t* ids = nullptr;
-            size_t size = 0;
-            const auto& library = *this->context.library;
-            const bool serverIds = projected &&
-                library.get_track_ids(library.context, tracks.Get(), &ids, &size) == MC_OK;
+            const bool serverIds = projected && mc_track_list_belongs_to(tracks.Get(), this->context.library.Get());
             this->ReadQueueMetadata(connection, request, tracks.Get(), range, idsOnly, serverIds, queueVersion);
             return;
         }
@@ -560,12 +558,12 @@ void WebSocketServer::RespondWithPlayTracks(connection_hdl connection, json& req
     const bool play = request.at(wire::field::name) == wire::request::play_tracks;
     const auto index = options.value(wire::field::index, size_t { 0 });
     const auto time = options.value(wire::field::time, 0.0);
-    const auto& library = *context.library;
+    const auto& library = this->context.library;
     mc_track_list* raw = nullptr;
     mc_result status = MC_ERROR_INVALID_ARGUMENT;
     if (options.contains(wire::field::ids) && options[wire::field::ids].is_array()) {
         const auto ids = options[wire::field::ids].get<std::vector<int64_t>>();
-        status = library.tracks_by_ids(library.context, nullptr, ids.data(), ids.size(), &raw);
+        status = mc_library_make_track_list(library.Get(), ids.data(), ids.size(), &raw);
     }
     else if (options.contains(wire::field::external_ids) && options[wire::field::external_ids].is_array()) {
         const auto ids = options[wire::field::external_ids].get<std::vector<std::string>>();
@@ -574,7 +572,8 @@ void WebSocketServer::RespondWithPlayTracks(connection_hdl connection, json& req
         for (const auto& id : ids) {
             views.push_back(stringView(id));
         }
-        status = library.tracks_by_external_ids(library.context, nullptr, views.data(), views.size(), &raw);
+        raw = ResolveLibraryExternalIds(library, views.data(), views.size());
+        status = raw ? MC_OK : MC_ERROR_NOT_FOUND;
     }
     if (status != MC_OK || !raw || (play && !mc_track_list_get_count(raw))) {
         mc_track_list_destroy(&raw);

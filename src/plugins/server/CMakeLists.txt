@@ -10,7 +10,10 @@ musikcube_add_plugin(server
   Util.cpp
   WebSocketServer.cpp
   WebSocketServerLibrary.cpp
+  WebSocketServerLibraryBrowse.cpp
   WebSocketServerPlayback.cpp
+  WebSocketServerPlaylists.cpp
+  WebSocketServerTracks.cpp
 )
 
 target_include_directories(server BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/include")

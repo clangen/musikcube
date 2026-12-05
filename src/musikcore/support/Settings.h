@@ -65,6 +65,8 @@ namespace musik { namespace core {
             static std::shared_ptr<Settings>
                 ForComponent(const std::string& c, Mode mode = ModeAutoSave);
 
+            static std::shared_ptr<Settings> OpenFile(const std::string& filename);
+
             ~Settings();
 
             void Save();
@@ -107,12 +109,12 @@ namespace musik { namespace core {
             void Remove(const std::string& key);
 
         private:
-            Settings(const std::string& component, Mode mode);
+            Settings(std::string filename, Mode mode);
             void Load();
 
             std::mutex mutex;
             nlohmann::json json;
-            std::string component;
+            std::string filename;
             Mode mode;
     };
 

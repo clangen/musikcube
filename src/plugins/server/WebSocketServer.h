@@ -153,8 +153,6 @@ class WebSocketServer {
         void RespondWithFailure(connection_hdl connection, json& request, std::optional<mc_result> result = {});
         void RespondWithSuccess(connection_hdl connection, const std::string& name, const std::string& id);
 
-        std::optional<json> RunLibraryQuery(const json& query);
-        mc_track_list* QueryTrackList(json query);
         void RespondWithLibraryQuery(connection_hdl connection, json& request);
         void RespondWithSetVolume(connection_hdl connection, json& request);
         mc_result BuildPlaybackOverview(mc_playback* playback, json& options) const;

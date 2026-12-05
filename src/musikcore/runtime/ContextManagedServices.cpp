@@ -1,3 +1,4 @@
+#include <musikcore/api-impl/library/ConfiguredLibraries.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/api-impl/sdk/playback-events.h>
@@ -161,7 +162,20 @@ namespace musik { namespace core { namespace ffi {
                     (services & MC_SERVICE_INDEXER) != 0, !(flags & MC_CONTEXT_START_LOCAL));
                 this->local = musik::core::library::DefaultLocalService();
                 this->remote = std::static_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
-                this->indexer = this->local->Indexer();
+                this->configuredLibraries = std::make_unique<library::backend::ConfiguredLibraries>([this](const std::string& id) {
+                    if (this->explicitLibrary && this->explicitLibrary->ConfiguredId() == id) {
+                        this->SelectLibrary(MC_LIBRARY_LOCAL);
+                    }
+                });
+                auto& catalog = *this->configuredLibraries;
+                if (library::backend::RegisterSqliteFactory(catalog, *this->queue, (services & MC_SERVICE_INDEXER) != 0) != MC_OK ||
+                    library::backend::RegisterRemoteFactory(catalog) != MC_OK ||
+                    (this->pluginsInitialized && library::backend::RegisterPluginLibraryFactories(catalog) != MC_OK) ||
+                    catalog.Configure({ "local", "Local", library::backend::SqliteFactoryId, "{}" }) != MC_OK ||
+                    catalog.Configure({ "remote", "Remote", library::backend::RemoteFactoryId, "{}" }) != MC_OK)
+                {
+                    throw std::runtime_error("Could not register configured libraries");
+                }
 
                 const auto prefs = Settings::ForComponent(prefs::components::Settings);
                 const auto libraryType = prefs->GetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Local));
@@ -175,14 +189,7 @@ namespace musik { namespace core { namespace ffi {
             if (services & MC_SERVICE_PLAYBACK) {
                 this->playback = std::make_unique<audio::LocalPlaybackService>(*this->queue, this->active);
             }
-            if (this->indexer) {
-                this->indexStarted = this->indexer->Started.Subscribe([this] { this->OnIndexStarted(); });
-                this->indexProgress = this->indexer->Progress.Subscribe([this](int updates) { this->OnIndexProgress(updates); });
-                this->indexFinished = this->indexer->Finished.Subscribe([this](int updates) { this->OnIndexFinished(updates); });
-                this->indexCancelled = this->indexer->Cancelled.Subscribe([this](int updates) {
-                    publish_indexer_event(*this->context, MC_INDEXER_CANCELLED, updates);
-                });
-            }
+            this->BindIndexer(this->local ? this->local->Indexer() : nullptr);
             if (this->active) {
                 this->PublishSelection(true);
             }
@@ -227,12 +234,17 @@ namespace musik { namespace core { namespace ffi {
             });
         }
 
+        library::backend::ConfiguredLibraries* ConfiguredLibraryInstances() override {
+            return this->configuredLibraries.get();
+        }
+
         void Dispatch() override {
             this->queue->Dispatch();
         }
 
         void ProcessMessage(runtime::IMessage& message) override {
-            if (this->explicitLibrary && !this->explicitInvalid &&
+            if (this->explicitLibrary && this->explicitLibrary->Kind() != LibraryService::Type::Provider &&
+                !this->explicitInvalid &&
                 !this->explicitLibrary->Matches(this->active.get()))
             {
                 /* A reconnect cannot rebind the selected handle to the new connection. */
@@ -387,13 +399,9 @@ namespace musik { namespace core { namespace ffi {
                 }
             }
             this->players.clear();
-            if (this->indexer) {
-                Cleanup([&] { this->indexer->Shutdown(); }, failure);
-                this->indexStarted.Reset();
-                this->indexProgress.Reset();
-                this->indexFinished.Reset();
-                this->indexCancelled.Reset();
-                this->indexer = nullptr;
+            this->BindIndexer(nullptr);
+            if (this->local && this->local->Indexer()) {
+                Cleanup([&] { this->local->Indexer()->Shutdown(); }, failure);
             }
             this->remoteStateChanged.Reset();
             this->explicitStateChanged.Reset();
@@ -408,7 +416,10 @@ namespace musik { namespace core { namespace ffi {
                 Cleanup([&] { this->playback->Shutdown(); }, failure);
             }
 
+            this->configuredLibraries.reset();
+
             if (this->pluginsInitialized) {
+                library::backend::DrainPluginLibraryRequests(*this->context);
                 /* visualizer APIs can acquire providers without Playback. retire
                 their cache for every provider session, after any player workers. */
                 Cleanup([] { musik::core::audio::vis::Shutdown(); }, failure);
@@ -444,6 +455,7 @@ namespace musik { namespace core { namespace ffi {
             this->explicitStateChanged.Reset();
             this->explicitLibrary.reset();
             if (changed) {
+                this->BindIndexer(this->local->Indexer());
                 this->SwitchLibrary(selected);
                 this->PublishSelection(true);
             }
@@ -463,6 +475,21 @@ namespace musik { namespace core { namespace ffi {
 
         mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>& library) override {
             const auto& origin = library;
+            if (origin && origin->Kind() == LibraryService::Type::Provider) {
+                if (!origin->IsOpen()) {
+                    return MC_ERROR_NOT_FOUND;
+                }
+                const bool changed = this->explicitLibrary != origin;
+                this->explicitStateChanged.Reset();
+                this->explicitLibrary = origin;
+                this->explicitInvalid = false;
+                this->BindIndexer(nullptr);
+                LibraryStatus status;
+                status.kind = MC_LIBRARY_PROVIDER;
+                status.state = MC_LIBRARY_CONNECTED;
+                status.configured = true;
+                return publish_library_selection(*this->context, origin, std::move(status), changed);
+            }
             if (!origin || !origin->Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
@@ -481,6 +508,11 @@ namespace musik { namespace core { namespace ffi {
             }
             this->SwitchLibrary(std::move(selected));
             this->explicitLibrary = library;
+            /* legacy remote selections manage the host's local scanner. each
+            explicitly configured library supplies its own optional scanner. */
+            const bool legacyRemote = this->active->GetType() == LibraryService::Type::Remote &&
+                (origin->ConfiguredId().empty() || origin->ConfiguredId() == "remote");
+            this->BindIndexer(legacyRemote ? this->local->Indexer() : this->active->Indexer());
             this->explicitInvalid = false;
             this->explicitStateChanged = std::move(observer);
             return publish_library_selection(*this->context, library, CaptureLibraryStatus(this->active), true);
@@ -521,7 +553,15 @@ namespace musik { namespace core { namespace ffi {
 
         void PublishSelection(bool selectionChanged) {
             auto status = CaptureLibraryStatus(this->active);
-            auto identity = status.state == MC_LIBRARY_CONNECTED ? CreateLibrary(this->active) : nullptr;
+            library::Library::Shared identity;
+            if (status.state == MC_LIBRARY_CONNECTED) {
+                const char* id = this->active == this->local ? "local" : "remote";
+                const auto opened = this->configuredLibraries->OpenView(id, identity);
+                if (opened != MC_OK) {
+                    /* the connection may disappear between the status and view snapshots. */
+                    status.state = MC_LIBRARY_DISCONNECTED;
+                }
+            }
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }
 
@@ -534,16 +574,25 @@ namespace musik { namespace core { namespace ffi {
             }
         }
 
-        void OnIndexStarted() {
-            publish_indexer_event(*this->context, MC_INDEXER_STARTED, 0);
-        }
-
-        void OnIndexProgress(int updates) {
-            publish_indexer_event(*this->context, MC_INDEXER_PROGRESS, updates);
-        }
-
-        void OnIndexFinished(int updates) {
-            publish_indexer_event(*this->context, MC_INDEXER_FINISHED, updates);
+        void BindIndexer(Indexer* indexer) {
+            if (this->indexer == indexer) {
+                return;
+            }
+            const auto source = change_indexer_source(*this->context);
+            this->indexStarted.Reset();
+            this->indexProgress.Reset();
+            this->indexFinished.Reset();
+            this->indexCancelled.Reset();
+            this->indexer = indexer;
+            if (indexer) {
+                const auto publish = [context = this->context, source](mc_indexer_event event, int count) {
+                    publish_indexer_event(*context, source, event, count);
+                };
+                this->indexStarted = indexer->Started.Subscribe([publish] { publish(MC_INDEXER_STARTED, 0); });
+                this->indexProgress = indexer->Progress.Subscribe([publish](int count) { publish(MC_INDEXER_PROGRESS, count); });
+                this->indexFinished = indexer->Finished.Subscribe([publish](int count) { publish(MC_INDEXER_FINISHED, count); });
+                this->indexCancelled = indexer->Cancelled.Subscribe([publish](int count) { publish(MC_INDEXER_CANCELLED, count); });
+            }
         }
 
         const std::shared_ptr<runtime::MessageQueue> queue = std::make_shared<runtime::MessageQueue>();
@@ -569,6 +618,7 @@ namespace musik { namespace core { namespace ffi {
         api::Subscriptions<int>::Connection indexFinished;
         api::Subscriptions<int>::Connection indexCancelled;
         bool pluginsInitialized = false;
+        std::unique_ptr<library::backend::ConfiguredLibraries> configuredLibraries;
         bool librariesInitialized = false;
         bool ownsLogging = false;
         std::atomic<bool> stopping { false };

@@ -1,7 +1,9 @@
+#include "library-operation-submit.h"
 #include "library-operations.h"
 #include "request.h"
 #include "../common/error.h"
 #include <musikcore/common/Filesystem.h>
+#include <musikcore/plugin/library-operation.h>
 #include <musikcore/library/RemoteLibraryService.h>
 #include <fstream>
 
@@ -13,8 +15,8 @@ namespace musik { namespace core { namespace library {
         if (!view.Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
-        constexpr size_t MaxThumbnailBytes = 8 * 1024 * 1024;
-        if (view.Kind() == musik::core::LibraryService::Type::Remote) {
+        constexpr size_t MaxThumbnailBytes = MC_LIBRARY_MAX_THUMBNAIL_BYTES;
+        if (!view.Reader()) {
             const auto remote = std::static_pointer_cast<RemoteLibraryService>(view.Service());
             if (!view.Matches(remote.get()) || !remote->ReadThumbnail(id, bytes, MaxThumbnailBytes, canceled) ||
                 !view.Matches(remote.get()))
@@ -22,6 +24,9 @@ namespace musik { namespace core { namespace library {
                 return MC_ERROR_IO;
             }
             return bytes.empty() ? MC_ERROR_NOT_FOUND : MC_OK;
+        }
+        if (view.Service()->GetConnectionState() != LibraryService::ConnectionState::Connected) {
+            return MC_ERROR_IO;
         }
         const auto file = sdk::fs::pathFromUtf8(view.Locator()) / "thumbs" / (std::to_string(id) + ".jpg");
         std::ifstream stream(file, std::ios::binary | std::ios::ate);
@@ -38,26 +43,36 @@ namespace musik { namespace core { namespace library {
         bytes.resize(static_cast<size_t>(size));
         stream.seekg(0);
         stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
-        return stream ? MC_OK : MC_ERROR_IO;
+        return stream && view.Service()->GetConnectionState() == LibraryService::ConnectionState::Connected
+            ? MC_OK : MC_ERROR_IO;
     }
 
-    mc_result ReadThumbnailAsync(const Library& view, mc_context* context, int64_t id,
-        mc_thumbnail_completion_fn completion, void* data, mc_request_id* request)
+    mc_result QueueThumbnailRead(Library::Shared view, mc_context* context, int64_t id,
+        LibraryBackendCompletion completion, mc_request_id* request, const void* owner)
     {
-        if (!view.Service()) {
+        if (!view->Service()) {
             return MC_ERROR_UNSUPPORTED;
+        }
+        if (!context) {
+            std::vector<uint8_t> bytes;
+            const auto status = ReadThumbnail(*view, id, bytes, {});
+            completion(status, std::move(bytes), nullptr);
+            return MC_OK;
         }
         const auto bytes = std::make_shared<std::vector<uint8_t>>();
         const auto stop = std::make_shared<std::stop_source>();
         return ffi::submit_request(context,
-            [origin = view.shared_from_this(), id, bytes, stop] {
-                return ReadThumbnail(*origin, id, *bytes, stop->get_token());
+            [view = std::move(view), id, bytes, stop]() -> mc_result {
+                return ReadThumbnail(*view, id, *bytes, stop->get_token());
             },
-            [completion, bytes](mc_result status, void* userData) {
+            [completion = std::move(completion), bytes](mc_result status, void*) {
                 const ffi::CompletionError error(status, "Load album artwork");
-                completion(status, status == MC_OK ? mc_byte_view { bytes->data(), bytes->size() } : mc_byte_view {},
-                    error.Get(), userData);
+                LibraryBackendResult result;
+                if (status == MC_OK) {
+                    result = std::move(*bytes);
+                }
+                completion(status, std::move(result), error.Get());
             },
-            data, request, {}, ffi::RequestEffect::Read, nullptr, [stop] { stop->request_stop(); });
+            nullptr, request, {}, ffi::RequestEffect::Read, owner, [stop] { stop->request_stop(); });
     }
 } } }

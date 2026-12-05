@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "TrackMetadataBatchQuery.h"
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
@@ -57,7 +58,7 @@ using namespace musik::core::library;
 using namespace musik::core::library::query;
 using namespace musik::core::library::query::serialization;
 
-const std::string TrackMetadataBatchQuery::kQueryName = "TrackMetadataBatchQuery";
+const std::string TrackMetadataBatchQuery::kQueryName = MC_LIBRARY_QUERY_TRACK_METADATA_BATCH;
 
 TrackMetadataBatchQuery::TrackMetadataBatchQuery(std::unordered_set<int64_t> trackIds,
     std::vector<std::string> projection)

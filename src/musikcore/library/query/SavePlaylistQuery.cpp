@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "SavePlaylistQuery.h"
 #include "CategoryTrackListQuery.h"
 
@@ -54,7 +55,7 @@ using namespace musik::core::runtime;
 
 /* CONSTANTS */
 
-const std::string SavePlaylistQuery::kQueryName = "SavePlaylistQuery";
+const std::string SavePlaylistQuery::kQueryName = MC_LIBRARY_QUERY_SAVE_PLAYLIST;
 
 static std::string CREATE_PLAYLIST_QUERY =
     "INSERT INTO playlists (name,source_id) VALUES (?,?);";
@@ -84,10 +85,12 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Save(
     musik::core::LibraryService::Shared library,
     const std::string& playlistName,
     const std::string& categoryType,
-    int64_t categoryId)
+    int64_t categoryId,
+    std::optional<int32_t> ownerSource)
 {
-    return std::shared_ptr<SavePlaylistQuery>(
-        new SavePlaylistQuery(library, playlistName, categoryType, categoryId));
+    auto query = std::shared_ptr<SavePlaylistQuery>(new SavePlaylistQuery(library, playlistName, categoryType, categoryId));
+    query->ownerSource = ownerSource;
+    return query;
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Replace(
@@ -97,6 +100,14 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Replace(
 {
     return std::shared_ptr<SavePlaylistQuery>(
         new SavePlaylistQuery(library, playlistId, std::move(tracks)));
+}
+
+std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Replace(
+    LibraryService::Shared library, int64_t playlistId, const std::string& categoryType, int64_t categoryId)
+{
+    auto query = std::shared_ptr<SavePlaylistQuery>(new SavePlaylistQuery(std::move(library), playlistId, categoryType, categoryId));
+    query->op = Operation::Replace;
+    return query;
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::Rename(

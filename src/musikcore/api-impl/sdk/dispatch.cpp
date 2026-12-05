@@ -283,7 +283,8 @@ namespace musik { namespace core { namespace ffi {
                         continue;
                     }
                     if (current->state != RequestState::ready) {
-                        current->result = MC_ERROR_CANCELLED;
+                        current->result = current->state == RequestState::running &&
+                            current->effect == RequestEffect::Mutation ? MC_ERROR_OUTCOME_UNKNOWN : MC_ERROR_CANCELLED;
                         if (current->cancel) {
                             current->cancel->store(true);
                         }

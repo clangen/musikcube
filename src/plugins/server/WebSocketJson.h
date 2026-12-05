@@ -1,6 +1,7 @@
 #pragma once
 
 #include <musikcore/library.h>
+#include <musikcore/plugin/library-operation.h>
 #include <musikcore/playback.h>
 #include <nlohmann/json.hpp>
 #include <memory>
@@ -33,7 +34,12 @@ namespace websocket_json {
 
     nlohmann::json playingTrackToJson(const mc_track_page* page, int64_t serverId);
 
-    nlohmann::json albumToJson(const nlohmann::json& album);
+    nlohmann::json trackSearchToJson(const mc_track_list* tracks);
+    nlohmann::json libraryTrackPageToJson(const mc_track_page* page, bool projected);
+
+    nlohmann::json categoryFieldsToJson(const mc_library_category_fields& fields, bool raw);
+    nlohmann::json categoryPageToJson(const mc_library_category_page& page, bool raw, bool paged);
+    nlohmann::json albumListToJson(const mc_library_album_list& albums, bool raw, bool paged);
 
     bool validFields(const nlohmann::json& options);
     std::vector<mc_string_view> requestedFields(const nlohmann::json& options);

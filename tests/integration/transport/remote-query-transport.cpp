@@ -1,3 +1,4 @@
+#include <musikcore/api-impl/library/ConfiguredLibraries.h>
 #include "TestTransport.h"
 
 #include <musikcore/audio/LocalPlaybackService.h>
@@ -13,7 +14,8 @@
 #include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/library/query/DeletePlaylistQuery.h>
 #include <musikcore/library/LibraryServices.h>
-#include <musikcore/api-impl/plugin/PluginLibraryService.h>
+#include <musikcore/api-impl/sdk/library-operation-submit.h>
+#include <musikcore/api-impl/sdk/request.h>
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/WebSocketClient.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
@@ -74,7 +76,8 @@ namespace {
             /* Bind a dynamic loopback port and select real typed-query forwarding or controlled mock replies. */
             explicit Server(bool library = false, musik::core::LibraryService::Shared local = {},
                 std::string version = {}, bool closeAfterAuthentication = false, bool holdFirstProjection = false,
-                PlaybackScript playbackScript = {}, std::function<bool()> accept = {})
+                PlaybackScript playbackScript = {}, std::function<bool()> accept = {}, std::string password = {},
+                unsigned albumSeconds = 10)
             {
                 this->socket.clear_access_channels(websocketpp::log::alevel::all);
                 this->socket.init_asio(&this->io);
@@ -111,11 +114,11 @@ namespace {
                     this->heldChanged.notify_all();
                 });
                 this->socket.set_message_handler([this, library, local, version = std::move(version),
-                    closeAfterAuthentication, holdFirstProjection, playbackScript = std::move(playbackScript)](auto connection, auto message) {
+                    closeAfterAuthentication, holdFirstProjection, albumSeconds, password = std::move(password), playbackScript = std::move(playbackScript)](auto connection, auto message) {
                     const nlohmann::json request = nlohmann::json::parse(message->get_payload());
                     auto reply = nlohmann::json { { "id", request.at("id") }, { "name", request.at("name") }, { "type", "response" } };
                     if (request.at("name") == "authenticate") {
-                        reply["options"]["authenticated"] = true;
+                        reply["options"]["authenticated"] = password.empty() || request.at("options").at("password") == password;
                         if (playbackScript) {
                             reply["options"]["environment"]["api_version"] = 22;
                         }
@@ -181,7 +184,12 @@ namespace {
                         an absent second track so missing values remain observable. */
                         const auto query = nlohmann::json::parse(request.at("options").at("raw_query_data").get<std::string>());
                         if (query.at("name") == SearchTrackListQuery::kQueryName) {
-                            reply["options"]["raw_query_data"] = R"({"result":{"headers":[0],"durations":{"0":10},"trackList":[42,17]}})";
+                            reply["options"]["raw_query_data"] = nlohmann::json {
+                                { "result", {
+                                    { "headers", { 0 } }, { "durations", { { "0", albumSeconds } } },
+                                    { "trackList", { 42, 17 } }
+                                } }
+                            }.dump();
                             if (query.at("options").at("filter") == "Invalid IDs") {
                                 reply["options"]["raw_query_data"] = R"({"result":{"headers":[],"durations":{},"trackList":[0]}})";
                             }
@@ -314,7 +322,11 @@ namespace {
 
             bool WaitForArtworkRequest() {
                 std::unique_lock lock(this->heldMutex);
-                return this->heldChanged.wait_for(lock, std::chrono::seconds(5), [this] { return this->httpHeld; });
+                if (!this->heldChanged.wait_for(lock, std::chrono::seconds(5), [this] { return this->httpHeld; })) {
+                    return false;
+                }
+                this->httpHeld = false;
+                return true;
             }
 
             void HoldMetadata(int64_t id) { this->heldMetadataId = id; }
@@ -1264,7 +1276,7 @@ namespace {
 
     /* use the same typed backend on both sides of a real socket to expose
     serialization losses independently of library differences. */
-    bool checkBackendParity(const char* database) {
+    bool checkBackendParity(const char* database, bool searchOnly = false) {
         using namespace musik::core;
         using namespace musik::core::api;
         // Exercise restoration across the first connection to the fixture server.
@@ -1329,6 +1341,79 @@ namespace {
             return failure(__LINE__);
         }
 
+        if (searchOnly) {
+            int64_t first = 0;
+            for (const auto& target : { local, remote }) {
+                TrackList named, typed;
+                mc_result status = MC_ERROR_INTERNAL;
+                size_t calls = 0;
+                const auto wait = [&](size_t count) {
+                    return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == count; }) &&
+                        status == MC_OK;
+                };
+                OpenTrackSearch(context, *target, {}, [&](mc_result outcome, TrackList value, std::string_view) {
+                    named = std::move(value);
+                    status = outcome;
+                    ++calls;
+                });
+                if (!wait(1) || !named.Size() || (first && named.Id(0) != first)) {
+                    return failure(__LINE__);
+                }
+                first = named.Id(0);
+
+                auto options = mc_library_track_search MC_LIBRARY_TRACK_SEARCH_DEFAULT;
+                options.limit = 1;
+                mc_request_id request = 0;
+                const auto owner = std::this_thread::get_id();
+                bool dispatchedOnOwner = false;
+                if (library::SubmitOperation(target->Get()->instance, context.Get(),
+                        library::BackendRequest(MC_LIBRARY_OPERATION_TRACK_SEARCH, options),
+                        [&](mc_result outcome, library::LibraryBackendResult value, const mc_error*) {
+                            auto* tracks = std::get_if<std::unique_ptr<mc_track_list>>(&value);
+                            typed = TrackList(tracks ? tracks->release() : nullptr);
+                            dispatchedOnOwner = std::this_thread::get_id() == owner;
+                            status = outcome;
+                            ++calls;
+                        }, &request) != MC_OK ||
+                    !request || !wait(2) || !dispatchedOnOwner || typed.Size() != 1 || typed.Id(0) != first)
+                {
+                    return failure(__LINE__);
+                }
+
+                OpenTrackSearch(context, *target, {}, [&](mc_result outcome, TrackList value, std::string_view) {
+                    named = std::move(value);
+                    status = outcome;
+                    ++calls;
+                });
+                library::LibraryBackendResult workerResult;
+                mc_result workerStatus = MC_ERROR_INTERNAL;
+                std::thread worker([&] {
+                    workerStatus = library::ExecuteLibraryOperation(target->Get()->instance,
+                        library::BackendRequest(MC_LIBRARY_OPERATION_TRACK_SEARCH, options), workerResult);
+                });
+                worker.join();
+                const auto workerTracks = std::get_if<std::unique_ptr<mc_track_list>>(&workerResult);
+                if (workerStatus != MC_OK || !workerTracks || mc_track_list_get_count(workerTracks->get()) != 1 ||
+                    mc_track_list_get_id(workerTracks->get(), 0) != first || calls != 2)
+                {
+                    return failure(__LINE__);
+                }
+                if (!wait(3) || named.Id(0) != first) {
+                    return failure(__LINE__);
+                }
+            }
+            auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+            options.services = MC_SERVICE_NONE;
+            mc_context* secondContext = nullptr;
+            const auto secondAdmission = mc_context_create(&options, &secondContext, nullptr);
+            if (secondAdmission != MC_ERROR_BUSY || secondContext) {
+                mc_context_destroy(&secondContext);
+                return failure(__LINE__);
+            }
+            return true;
+        }
+
+        std::vector<std::pair<int64_t, uint64_t>> localSearchRows;
         for (const auto& library : { local, remote }) {
             context.SetLibrary(*library);
             auto matches = std::make_shared<std::optional<bool>>();
@@ -1416,6 +1501,16 @@ namespace {
                 });
             if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && multiStatus.has_value(); }) ||
                 multiStatus != MC_OK || multiTracks.Size() != 2) {
+                return failure(__LINE__);
+            }
+            std::vector<std::pair<int64_t, uint64_t>> searchRows;
+            for (size_t i = 0; i < multiTracks.Size(); ++i) {
+                searchRows.emplace_back(multiTracks.Id(i), multiTracks.AlbumDurationSeconds(i));
+            }
+            if (library == local) {
+                localSearchRows = std::move(searchRows);
+            }
+            else if (searchRows != localSearchRows) {
                 return failure(__LINE__);
             }
             std::vector<mc_category_selection> alternatives;
@@ -2277,6 +2372,126 @@ namespace {
     }
     /* keep protocol rejection distinct from a network failure and preserve
     callback-scoped version details even if the caller releases the session. */
+    bool checkConfiguredRemotes() {
+        using namespace musik::core;
+        using namespace musik::core::api;
+        namespace backend = musik::core::library::backend;
+        Server home(true, {}, {}, false, true, {}, {}, "home-key");
+        Server studio(true, {}, {}, false, true, {}, {}, "studio-key", 20);
+        runtime::MessageQueue host;
+        auto options = TestHostOptions(host);
+        options.services = MC_SERVICE_LIBRARY;
+        options.flags = MC_CONTEXT_START_LOCAL;
+        Context context(options);
+        backend::ConfiguredLibraries* catalog = nullptr;
+        if (backend::GetConfiguredLibraries(context.Get(), catalog) != MC_OK || !catalog) {
+            return failure(__LINE__);
+        }
+        const auto add = [&](const char* id, const Server& server, const char* password) {
+            const auto settings = nlohmann::json {
+                { "host", "127.0.0.1" }, { "websocket_port", server.Port() }, { "password", password }
+            };
+            return catalog->Configure({ id, "Remote library", backend::RemoteFactoryId, settings.dump() });
+        };
+        if (add("home", home, "home-key") != MC_OK || add("studio", studio, "studio-key") != MC_OK ||
+            add("home", studio, "studio-key") != MC_ERROR_BUSY)
+        {
+            return failure(__LINE__);
+        }
+        std::vector<std::string> ids;
+        catalog->Enumerate([&](const auto& id, const auto&, const auto&) { ids.push_back(id); });
+        if (ids != std::vector<std::string> { "home", "local", "remote", "studio" }) {
+            return failure(__LINE__);
+        }
+        const auto wait = [&](auto ready) {
+            return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && ready(); });
+        };
+        const auto connect = [&](const char* id, library::Library::Shared& view) {
+            backend::OpenLibraryInstance* opened = nullptr;
+            if (catalog->Open(id, opened) != MC_OK || !opened->RemoteSession()) {
+                return false;
+            }
+            std::optional<mc_result> result;
+            mc_request_id request = 0;
+            const auto receive = [](mc_result status, mc_remote_state, const mc_error*, void* data) {
+                *static_cast<std::optional<mc_result>*>(data) = status;
+            };
+            return mc_remote_session_connect_async(context.Get(), opened->RemoteSession(), receive, &result,
+                &request) == MC_OK && wait([&] { return result.has_value(); }) && *result == MC_OK &&
+                catalog->OpenView(id, view) == MC_OK;
+        };
+        library::Library::Shared first, second;
+        if (!connect("home", first) || !connect("studio", second) || first->SameLibrary(*second)) {
+            return failure(__LINE__);
+        }
+        library::Library::Shared sibling;
+        backend::OpenLibraryInstance* invalid = nullptr;
+        if (catalog->Configure({ "invalid", "Remote library", backend::RemoteFactoryId,
+                R"({"host":"127.0.0.1","websocket_port":65536})" }) != MC_OK ||
+            catalog->Open("invalid", invalid) != MC_ERROR_INVALID_ARGUMENT || invalid ||
+            catalog->OpenView("home", sibling) != MC_OK || !sibling->SameLibrary(*first))
+        {
+            return failure(__LINE__);
+        }
+        api::Library homeView(new mc_library { first }), studioView(new mc_library { second });
+        homeView.SelectSources({ 1 });
+        studioView.SelectSources({ 2 });
+        std::optional<mc_result> homeStatus, studioStatus;
+        TrackList studioResult, savedHome;
+        OpenTrackSearch(context, homeView, {}, [&](mc_result status, TrackList list, std::string_view) {
+            homeStatus = status;
+            savedHome = std::move(list);
+        });
+        if (!wait([&] { return homeStatus.has_value(); }) || *homeStatus != MC_OK || savedHome.Size() != 2) {
+            return failure(__LINE__);
+        }
+        homeStatus.reset();
+        OpenTrackSearch(context, homeView, { kHeldSearch }, [&](mc_result status, TrackList, std::string_view) {
+            homeStatus = status;
+        });
+        OpenTrackSearch(context, studioView, { kHeldSearch }, [&](mc_result status, TrackList list, std::string_view) {
+            studioStatus = status;
+            studioResult = std::move(list);
+        });
+        backend::OpenLibraryInstance* opened = nullptr;
+        if (!home.WaitForHeldReply() || !studio.WaitForHeldReply() || catalog->Select("studio", context.Get()) != MC_OK ||
+            catalog->Open("home", opened) != MC_OK || mc_remote_session_disconnect(opened->RemoteSession()) != MC_OK ||
+            !wait([&] { return homeStatus.has_value(); }) || *homeStatus == MC_OK || studioStatus)
+        {
+            return failure(__LINE__);
+        }
+        library::Library::Shared reconnected;
+        if (!connect("home", reconnected) || first->SameLibrary(*reconnected) || !home.ReleaseHeld(false) ||
+            !home.WaitForReleasedReply() || !studio.ReleaseHeld(false) || !wait([&] { return studioStatus.has_value(); }) ||
+            *studioStatus != MC_OK || studioResult.Size() != 2 || savedHome.Id(0) != studioResult.Id(0) || savedHome.AlbumDurationSeconds(0) != 10 || studioResult.AlbumDurationSeconds(0) != 20)
+        {
+            return failure(__LINE__);
+        }
+        homeStatus.reset();
+        OpenTrackSearch(context, homeView, {}, [&](mc_result status, TrackList, std::string_view) {
+            homeStatus = status;
+        });
+        if (!wait([&] { return homeStatus.has_value(); }) || *homeStatus == MC_OK ||
+            sibling->GetScopeState()->Capture()->SourceIds().has_value())
+        {
+            return failure(__LINE__);
+        }
+        api::Library fresh(new mc_library { reconnected });
+        homeStatus.reset();
+        OpenTrackSearch(context, fresh, { kHeldSearch }, [&](mc_result status, TrackList, std::string_view) {
+            homeStatus = status;
+        });
+        if (!home.WaitForHeldReply() || catalog->Close("home") != MC_OK ||
+            !wait([&] { return homeStatus.has_value(); }) || *homeStatus == MC_OK ||
+            !second->Matches(second->Service().get()) || savedHome.Id(0) != 42 ||
+            studioView.GetScope().Get()->sources->ids[0] != 2)
+        {
+            return failure(__LINE__);
+        }
+        library::Library::Shared reopened;
+        return connect("home", reopened) && reopened->ConfiguredId() == first->ConfiguredId() &&
+            first->ConfiguredId() == "home" && !reopened->SameLibrary(*reconnected);
+    }
     bool checkRemoteVersions() {
         using namespace musik::core;
         using namespace musik::core::api;
@@ -2367,15 +2582,22 @@ namespace {
         return wait([&] { return status.has_value(); }) && status == MC_OK && session.State() == MC_REMOTE_CONNECTED;
     }
 
-    bool checkPlaylistInsertion(const mc_plugin_library_service& host, musik::core::db::Connection& db) {
+    bool checkPlaylistInsertion(const std::function<mc_result(const mc_library_request&)>& submit,
+        musik::core::db::Connection& db)
+    {
         using namespace musik::core::db;
         constexpr int64_t playlist = 987657;
         const int64_t abc[] { 987661, 987662, 987663 };
         const int64_t x = 987664;
+        const auto append = [&](const int64_t* tracks, size_t count, int32_t offset) {
+            const mc_library_append_playlist payload { .id = playlist, .tracks = tracks, .count = count,
+                .offset = offset };
+            return submit(musik::core::library::BackendRequest(MC_LIBRARY_OPERATION_APPEND_PLAYLIST, payload));
+        };
         if (db.Execute("INSERT INTO playlists (id,name) VALUES (987657,'Order')") != Okay ||
             db.Execute("INSERT INTO tracks (id,external_id,visible) VALUES "
                 "(987661,'A',1),(987662,'B',1),(987663,'C',1),(987664,'X',1)") != Okay ||
-            host.append_playlist(host.context, playlist, abc, 3, 0) != MC_OK)
+            append(abc, 3, 0) != MC_OK)
         {
             return failure(__LINE__);
         }
@@ -2388,13 +2610,10 @@ namespace {
         };
 
         /* deletion leaves B and C with keys 1 and 2. visible offset 1 now means before C. */
-        constexpr std::string_view removeA = R"({"name":"RemovePlaylistRowsQuery","options":{"playlistId":987657,"rows":[0]}})";
-        bool removed = false;
-        const auto receive = [](void* data, mc_string_view text) {
-            *static_cast<bool*>(data) = nlohmann::json::parse(text.data, text.data + text.length).at("result") == MC_OK;
-        };
-        if (host.run_query(host.context, { removeA.data(), removeA.size() }, receive, &removed) != MC_OK || !removed ||
-            host.append_playlist(host.context, playlist, &x, 1, 1) != MC_OK || !orderIs("B,X,C"))
+        const size_t firstRow = 0;
+        const mc_library_playlist_rows remove { .id = playlist, .rows = &firstRow, .count = 1 };
+        if (submit(musik::core::library::BackendRequest(MC_LIBRARY_OPERATION_REMOVE_PLAYLIST_ROWS, remove)) != MC_OK ||
+            append(&x, 1, 1) != MC_OK || !orderIs("B,X,C"))
         {
             return failure(__LINE__);
         }
@@ -2403,14 +2622,14 @@ namespace {
         const int64_t duplicates[] { abc[0], abc[0] };
         if (db.Execute("INSERT INTO playlist_tracks (playlist_id,track_external_id,source_id,sort_order) "
                 "VALUES (987657,'hidden-fixture',0,1),(987657,'unresolved',0,1)") != Okay ||
-            host.append_playlist(host.context, playlist, duplicates, 2, 1) != MC_OK ||
+            append(duplicates, 2, 1) != MC_OK ||
             !orderIs("B,hidden-fixture,unresolved,A,A,X,C"))
         {
             return failure(__LINE__);
         }
 
         const int64_t invalid[] { x, INT64_MAX };
-        if (host.append_playlist(host.context, playlist, invalid, 2, 0) == MC_OK ||
+        if (append(invalid, 2, 0) == MC_OK ||
             !orderIs("B,hidden-fixture,unresolved,A,A,X,C"))
         {
             return failure(__LINE__);
@@ -2419,8 +2638,8 @@ namespace {
         /* normalize exhausted 64-bit sort keys, then append past the visible end. */
         if (db.Execute("UPDATE playlist_tracks SET sort_order=9223372036854775807 "
                 "WHERE playlist_id=987657 AND track_external_id='C'") != Okay ||
-            host.append_playlist(host.context, playlist, &x, 1, -1) != MC_OK ||
-            host.append_playlist(host.context, playlist, abc, 1, INT32_MAX) != MC_OK ||
+            append(&x, 1, -1) != MC_OK ||
+            append(abc, 1, INT32_MAX) != MC_OK ||
             !orderIs("B,hidden-fixture,unresolved,A,A,X,C,X,A"))
         {
             return failure(__LINE__);
@@ -2430,7 +2649,7 @@ namespace {
 
     /* cancellation releases the transport slot before the old reply arrives. */
     bool checkLibraryHostReadCancellation(musik::core::api::Context& context,
-        musik::core::runtime::MessageQueue& host, const std::string& fixture)
+        musik::core::runtime::MessageQueue& host)
     {
         using namespace musik::core;
         using namespace musik::core::api;
@@ -2515,24 +2734,52 @@ namespace {
         Outcome admitted;
         Outcome afterLateReply;
 
-        /* use a real registered plugin so completions pass through the same
-        lifecycle guard as callbacks owned by a running playback remote. */
-        ffi::PluginRegistry registry;
-        const auto directory = musik::core::sdk::fs::pathFromUtf8(fixture).parent_path();
-        if (registry.Initialize(musik::core::sdk::fs::pathToUtf8(directory)) != MC_OK) {
-            return failure(__LINE__);
-        }
-        const auto factory = registry.Find<mc_playback_remote_factory>("org.musikcube.test.playback-remote");
-        if (!factory) {
-            return failure(__LINE__);
-        }
         auto local = musik::core::library::DefaultLocalService();
-        plugin::PluginLibraryService first(*context.Get(), local, factory);
-        plugin::PluginLibraryService second(*context.Get(), local, factory);
-        auto firstServices = mc_plugin_services MC_PLUGIN_SERVICES_DEFAULT;
-        auto secondServices = mc_plugin_services MC_PLUGIN_SERVICES_DEFAULT;
-        firstServices.library = &first.Api();
-        secondServices.library = &second.Api();
+        struct PluginRequests {
+            std::mutex mutex;
+            bool stopping = false;
+        } searchAdmission, first, second;
+        const mc_library hostedLibrary { ffi::CreateLibrary(local) };
+        const auto stopRequests = [&](PluginRequests& owner) {
+            {
+                std::lock_guard lock(owner.mutex);
+                owner.stopping = true;
+            }
+            ffi::cancel_owned_requests(*context.Get(), &owner);
+        };
+        const auto submitOwned = [&](PluginRequests& owner, const mc_library* library,
+            const mc_library_request* query, mc_library_query_completion_fn done, void* data, mc_request_id* id) -> mc_result {
+            std::lock_guard lock(owner.mutex);
+            if (owner.stopping) {
+                *id = 0;
+                return MC_ERROR_CANCELLED;
+            }
+            return ffi::submit_library_operation(context.Get(), library, query, done, data, id, &owner);
+        };
+        const auto runTyped = [&](const mc_library_request& query,
+            std::function<void(const mc_library_query_result&)> receive = {}) -> mc_result {
+            struct Completion {
+                std::function<void(const mc_library_query_result&)> receive;
+                std::optional<mc_result> status;
+            } pending { std::move(receive), {} };
+            mc_request_id request = 0;
+            const auto admitted = submitOwned(first, &hostedLibrary, &query,
+                [](mc_result status, const mc_library_query_result* result, const mc_error*, void* data) {
+                    auto& pending = *static_cast<Completion*>(data);
+                    if (result && pending.receive) {
+                        pending.receive(*result);
+                    }
+                    pending.status = status;
+                }, &pending, &request);
+            if (admitted != MC_OK) {
+                return admitted;
+            }
+            if (!wait([&] { return pending.status.has_value(); })) {
+                stopRequests(first);
+                return MC_ERROR_INTERNAL;
+            }
+            return *pending.status;
+        };
 
         /* direct plugin lookups must still see hidden tracks, while searches stay filtered. */
         const auto localLibrary = std::dynamic_pointer_cast<library::LocalLibraryService>(local);
@@ -2545,7 +2792,6 @@ namespace {
         {
             return failure(__LINE__);
         }
-        const auto& hiddenHost = first.Api();
         /* rejected replacement must neither report success nor rename the
         source-owned playlist after its contents fail validation. */
         if (fixtureDb.Execute("INSERT INTO playlists (id, name, source_id) VALUES (987655, 'Keep title', 7)") !=
@@ -2554,11 +2800,12 @@ namespace {
             return failure(__LINE__);
         }
         const int64_t mismatchedId = 987654;
-        int64_t savedId = -1;
-        if (hiddenHost.save_playlist(hiddenHost.context, 987655, { "Wrong title", 11 }, &mismatchedId, 1, &savedId) !=
-                MC_ERROR_INVALID_ARGUMENT ||
-            savedId != 0 ||
-            hiddenHost.rename_playlist(hiddenHost.context, 987656, { "Missing", 7 }) != MC_ERROR_NOT_FOUND)
+        const mc_library_save_playlist badSave {
+            .id = 987655, .name = { "Wrong title", 11 }, .tracks = &mismatchedId, .count = 1,
+        };
+        const mc_library_rename_playlist missing { .id = 987656, .name = { "Missing", 7 } };
+        if (runTyped(library::BackendRequest(MC_LIBRARY_OPERATION_SAVE_PLAYLIST, badSave)) != MC_ERROR_INVALID_ARGUMENT ||
+            runTyped(library::BackendRequest(MC_LIBRARY_OPERATION_RENAME_PLAYLIST, missing)) != MC_ERROR_NOT_FOUND)
         {
             return failure(__LINE__);
         }
@@ -2568,7 +2815,7 @@ namespace {
                 return failure(__LINE__);
             }
         }
-        if (!checkPlaylistInsertion(hiddenHost, fixtureDb)) {
+        if (!checkPlaylistInsertion([&](const auto& query) { return runTyped(query); }, fixtureDb)) {
             return failure(__LINE__);
         }
         const mc_string_view externalId { "hidden-fixture", 14 };
@@ -2579,7 +2826,9 @@ namespace {
         hiddenRange.limit = 1;
         const auto readsHidden = [&](mc_track_list* tracks) {
             mc_track_page* page = nullptr;
-            const auto status = hiddenHost.read_tracks(hiddenHost.context, tracks, &hiddenRange, &page);
+            const mc_library_read_track_list payload { tracks, hiddenRange, true };
+            const auto status = runTyped(library::BackendRequest(MC_LIBRARY_OPERATION_READ_TRACK_LIST, payload),
+                [&](const auto& result) { page = static_cast<mc_track_page*>(result.payload); });
             mc_track_list_destroy(&tracks);
             const auto title = page ? mc_track_page_get_string(page, 0, 0) : mc_string_view {};
             const bool found = status == MC_OK && title.length == 14 &&
@@ -2591,35 +2840,81 @@ namespace {
         auto scope = mc_library_scope MC_LIBRARY_SCOPE_DEFAULT;
         scope.sources = &sources;
         mc_track_list* hiddenRaw = nullptr;
-        if (hiddenHost.tracks_by_external_ids(hiddenHost.context, &scope, &externalId, 1, &hiddenRaw) != MC_OK ||
+        const mc_library_external_ids lookup { .ids = &externalId, .count = 1 };
+        auto lookupQuery = library::BackendRequest(MC_LIBRARY_OPERATION_RESOLVE_EXTERNAL_IDS, lookup);
+        lookupQuery.scope = &scope;
+        if (runTyped(lookupQuery, [&](const auto& result) { hiddenRaw = static_cast<mc_track_list*>(result.payload); }) != MC_OK ||
             !hiddenRaw || !readsHidden(hiddenRaw))
         {
             return failure(__LINE__);
         }
         const int64_t hiddenId = 987654;
         hiddenRaw = nullptr;
-        if (hiddenHost.tracks_by_ids(hiddenHost.context, &scope, &hiddenId, 1, &hiddenRaw) != MC_OK ||
+        if (mc_library_make_track_list(&hostedLibrary, &hiddenId, 1, &hiddenRaw) != MC_OK ||
             !hiddenRaw || !readsHidden(hiddenRaw))
         {
             return failure(__LINE__);
         }
-        auto search = mc_track_search MC_TRACK_SEARCH_DEFAULT;
+        auto payload = mc_library_track_search MC_LIBRARY_TRACK_SEARCH_DEFAULT;
+        auto& search = payload.options;
+        const auto submitSearch = [&](const mc_library_scope* selection, mc_track_list*& output, bool stop = false) {
+            auto envelope = library::BackendRequest(MC_LIBRARY_OPERATION_TRACK_SEARCH, payload);
+            envelope.scope = selection;
+            struct Completion {
+                mc_track_list*& output;
+                std::optional<mc_result> status;
+                unsigned calls = 0;
+            } completed { output, {} };
+            mc_request_id request = 0;
+            const auto admitted = submitOwned(searchAdmission, &hostedLibrary, &envelope,
+                [](mc_result status, const mc_library_query_result* result, const mc_error*, void* data) {
+                    auto& completed = *static_cast<Completion*>(data);
+                    completed.output = result ? static_cast<mc_track_list*>(result->payload) : nullptr;
+                    completed.status = status;
+                    ++completed.calls;
+                }, &completed, &request);
+            if (admitted != MC_OK) {
+                return admitted;
+            }
+            if (stop) {
+                stopRequests(searchAdmission);
+                if (completed.calls != 1 || context.Dispatch() != MC_OK || completed.calls != 1) {
+                    return static_cast<mc_result>(MC_ERROR_INTERNAL);
+                }
+                return *completed.status;
+            }
+            const bool delivered = AwaitTestHost(host, [&] {
+                return context.Dispatch() == MC_OK && completed.status.has_value();
+            });
+            if (!delivered) {
+                ffi::cancel_owned_requests(*context.Get(), &searchAdmission);
+                return static_cast<mc_result>(MC_ERROR_INTERNAL);
+            }
+            return *completed.status;
+        };
         mc_track_list* scoped = nullptr;
-        if (hiddenHost.search_tracks(hiddenHost.context, &scope, &search, -1, 0, &scoped) != MC_OK ||
+        if (submitSearch(&scope, scoped) != MC_OK ||
             !scoped || mc_track_list_get_count(scoped) != 0)
         {
             return failure(__LINE__);
         }
         mc_track_list_destroy(&scoped);
-        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &scoped) != MC_OK ||
+        if (submitSearch(nullptr, scoped) != MC_OK ||
             !scoped || !mc_track_list_get_count(scoped))
         {
             return failure(__LINE__);
         }
         mc_track_list_destroy(&scoped);
+        payload.limit = 1;
+        if (submitSearch(nullptr, scoped) != MC_OK || !scoped || mc_track_list_get_count(scoped) != 1) {
+            mc_track_list_destroy(&scoped);
+            return failure(__LINE__);
+        }
+        mc_track_list_destroy(&scoped);
+        payload.limit = -1;
         search.filter.track_filter = { "Hidden fixture", 14 };
         mc_track_list* searchResult = nullptr;
-        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_OK ||
+        if (submitSearch(nullptr, searchResult) != MC_OK ||
             !searchResult || mc_track_list_get_count(searchResult) != 0)
         {
             mc_track_list_destroy(&searchResult);
@@ -2634,7 +2929,7 @@ namespace {
             submittedSearches += query->Name() == library::query::SearchTrackListQuery::kQueryName;
         });
         sources.count = 1;
-        if (hiddenHost.search_tracks(hiddenHost.context, &scope, &search, -1, 0, &searchResult) !=
+        if (submitSearch(&scope, searchResult) !=
                 MC_ERROR_INVALID_ARGUMENT || searchResult)
         {
             return failure(__LINE__);
@@ -2645,14 +2940,14 @@ namespace {
         };
         search.filter.selections = &invalidSelection;
         search.filter.selection_count = 1;
-        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
+        if (submitSearch(nullptr, searchResult) != MC_ERROR_INVALID_ARGUMENT ||
             searchResult)
         {
             return failure(__LINE__);
         }
         invalidSelection.key = 0;
         invalidSelection.field = { nullptr, 6 };
-        if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
+        if (submitSearch(nullptr, searchResult) != MC_ERROR_INVALID_ARGUMENT ||
             searchResult)
         {
             return failure(__LINE__);
@@ -2660,6 +2955,15 @@ namespace {
         host.Dispatch();
         if (submittedSearches) return failure(__LINE__);
         searchObserver.Reset();
+
+        search.filter = mc_library_filter MC_LIBRARY_FILTER_DEFAULT;
+        const auto settled = submitSearch(nullptr, searchResult, true);
+        mc_track_list_destroy(&searchResult);
+        if ((settled != MC_OK && settled != MC_ERROR_CANCELLED) ||
+            submitSearch(nullptr, searchResult) != MC_ERROR_CANCELLED || searchResult)
+        {
+            return failure(__LINE__);
+        }
 
         /* identical artwork IDs in different libraries must not silently use
         the host's local library for a remote track. */
@@ -2676,102 +2980,135 @@ namespace {
         if (mc_library_make_track_list(remoteLibrary.Get(), &hiddenId, 1, &sameIdFromPeer) != MC_OK) {
             return failure(__LINE__);
         }
-        const int64_t* resolvedIds = nullptr;
-        size_t resolvedCount = 0;
-        const auto resolution = hiddenHost.get_track_ids(hiddenHost.context, sameIdFromPeer, &resolvedIds, &resolvedCount);
+        const bool sameOrigin = mc_track_list_belongs_to(sameIdFromPeer, &hostedLibrary);
         mc_track_list_destroy(&sameIdFromPeer);
-        if (resolution != MC_ERROR_NOT_FOUND || resolvedIds || resolvedCount) {
+        if (sameOrigin) {
             return failure(__LINE__);
         }
         hiddenRaw = nullptr;
         mc_track_ref* hiddenTrack = nullptr;
         mc_library* localOrigin = nullptr;
-        if (hiddenHost.tracks_by_ids(hiddenHost.context, nullptr, &hiddenId, 1, &hiddenRaw) != MC_OK ||
+        if (mc_library_make_track_list(&hostedLibrary, &hiddenId, 1, &hiddenRaw) != MC_OK ||
             mc_track_list_get_ref(hiddenRaw, 0, &hiddenTrack) != MC_OK ||
             mc_track_ref_get_library(hiddenTrack, &localOrigin) != MC_OK ||
-            hiddenHost.get_track_ids(hiddenHost.context, hiddenRaw, &resolvedIds, &resolvedCount) != MC_OK ||
-            resolvedCount != 1 || resolvedIds[0] != hiddenId ||
-            hiddenHost.get_track_id(hiddenHost.context, hiddenTrack) != hiddenId)
+            !mc_track_list_belongs_to(hiddenRaw, &hostedLibrary) ||
+            mc_track_list_get_count(hiddenRaw) != 1 || mc_track_list_get_id(hiddenRaw, 0) != hiddenId ||
+            !mc_track_ref_belongs_to(hiddenTrack, &hostedLibrary) || mc_track_ref_get_id(hiddenTrack) != hiddenId)
         {
             return failure(__LINE__);
         }
         mc_track_list_destroy(&hiddenRaw);
         mc_track_ref_destroy(&hiddenTrack);
-        struct Artwork { std::string bytes; unsigned callbacks = 0; };
-        const auto receiveArtwork = [](mc_result status, mc_byte_view bytes, const mc_error*, void* user) {
-            auto& output = *static_cast<Artwork*>(user);
-            if (status == MC_OK) {
-                output.bytes.assign(reinterpret_cast<const char*>(bytes.data), bytes.length);
-            }
-            ++output.callbacks;
-        };
         remoteLibrary.SelectSources({});
         if (mc_library_set_scope(localOrigin, &emptyScope) != MC_OK) {
             return failure(__LINE__);
         }
-        Artwork localArtwork;
-        auto localRead = std::async(std::launch::async, [&] {
-            return hiddenHost.read_library_thumbnail(hiddenHost.context, localOrigin, hiddenId,
-                receiveArtwork, &localArtwork);
-        });
-        if (localRead.wait_for(std::chrono::seconds(5)) != std::future_status::ready || localRead.get() != MC_OK ||
-            localArtwork.callbacks != 1 || localArtwork.bytes != "local artwork")
+        struct SdkArtwork {
+            std::string bytes;
+            std::thread::id callbackThread;
+            mc_result status = MC_ERROR_INTERNAL;
+            unsigned callbacks = 0;
+            bool hasError = false;
+            bool hasImage = false;
+        } sdkLocalArtwork, sdkRemoteArtwork, sdkMissingArtwork, sdkShortArtwork, sdkCanceledArtwork;
+        const auto receiveSdkArtwork = [](mc_result status, mc_byte_view bytes, const mc_error* error, void* user) {
+            auto& output = *static_cast<SdkArtwork*>(user);
+            output.callbackThread = std::this_thread::get_id();
+            output.status = status;
+            output.hasError = error && mc_error_get_code(error) == status;
+            output.hasImage = bytes.data || bytes.length;
+            if (bytes.data && bytes.length) {
+                output.bytes.assign(reinterpret_cast<const char*>(bytes.data), bytes.length);
+            }
+            ++output.callbacks;
+        };
+        const auto waitForSdkArtwork = [&](const SdkArtwork& artwork, mc_result status, std::string_view bytes) {
+            return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && artwork.callbacks > 0; }) &&
+                artwork.callbacks == 1 && artwork.callbackThread == std::this_thread::get_id() &&
+                artwork.status == status && artwork.hasError == (status != MC_OK) &&
+                artwork.hasImage == (status == MC_OK) && artwork.bytes == bytes;
+        };
+        const auto readSdkArtwork = [&](const mc_library* origin, int64_t id, SdkArtwork& output,
+            mc_result status, std::string_view bytes)
+        {
+            mc_request_id request = 0;
+            return mc_library_read_thumbnail_async(context.Get(), origin, id, receiveSdkArtwork, &output, &request) == MC_OK &&
+                request != 0 && output.callbacks == 0 && waitForSdkArtwork(output, status, bytes);
+        };
+        if (!readSdkArtwork(localOrigin, hiddenId, sdkLocalArtwork, MC_OK, "local artwork") ||
+            !readSdkArtwork(remoteLibrary.Get(), hiddenId, sdkRemoteArtwork, MC_OK, "remote artwork") ||
+            !readSdkArtwork(remoteLibrary.Get(), 987656, sdkMissingArtwork, MC_ERROR_NOT_FOUND, "") ||
+            !readSdkArtwork(remoteLibrary.Get(), 987657, sdkShortArtwork, MC_ERROR_IO, ""))
         {
             return failure(__LINE__);
         }
-        Artwork remoteArtwork;
-        auto remoteRead = std::async(std::launch::async, [&] {
-            return hiddenHost.read_library_thumbnail(hiddenHost.context, remoteLibrary.Get(), hiddenId,
-                receiveArtwork, &remoteArtwork);
-        });
-        if (remoteRead.wait_for(std::chrono::seconds(5)) != std::future_status::ready || remoteRead.get() != MC_OK ||
-            remoteArtwork.callbacks != 1 || remoteArtwork.bytes != "remote artwork")
+        mc_request_id sdkArtworkRequest = 0;
+        if (mc_library_read_thumbnail_async(context.Get(), remoteLibrary.Get(), 987655, receiveSdkArtwork,
+                &sdkCanceledArtwork, &sdkArtworkRequest) != MC_OK || sdkArtworkRequest == 0 ||
+            !server.WaitForArtworkRequest() || mc_request_cancel(context.Get(), sdkArtworkRequest) != MC_OK ||
+            !waitForSdkArtwork(sdkCanceledArtwork, MC_ERROR_CANCELLED, ""))
         {
             return failure(__LINE__);
         }
-        Artwork shortArtwork;
-        auto shortRead = std::async(std::launch::async, [&] {
-            return hiddenHost.read_library_thumbnail(hiddenHost.context, remoteLibrary.Get(), 987657,
-                receiveArtwork, &shortArtwork);
-        });
-        if (shortRead.wait_for(std::chrono::seconds(5)) != std::future_status::ready || shortRead.get() != MC_ERROR_IO ||
-            shortArtwork.callbacks != 0)
+        SdkArtwork localArtwork, remoteArtwork, shortArtwork, interruptedArtwork;
+        const auto submitArtwork = [&](PluginRequests& owner, const mc_library* origin, int64_t id,
+            SdkArtwork& output) {
+            const auto query = library::BackendRequest(MC_LIBRARY_OPERATION_READ_THUMBNAIL, id);
+            mc_request_id request = 0;
+            return submitOwned(owner, origin, &query,
+                [](mc_result status, const mc_library_query_result* result, const mc_error* error, void* data) {
+                    auto& output = *static_cast<SdkArtwork*>(data);
+                    output.callbackThread = std::this_thread::get_id();
+                    output.status = status;
+                    output.hasError = error && mc_error_get_code(error) == status;
+                    if (const auto* bytes = result ? static_cast<const mc_byte_view*>(result->payload) : nullptr) {
+                        output.hasImage = bytes->data && bytes->length;
+                        output.bytes.assign(reinterpret_cast<const char*>(bytes->data), bytes->length);
+                    }
+                    ++output.callbacks;
+                }, &output, &request);
+        };
+        if (submitArtwork(first, localOrigin, hiddenId, localArtwork) != MC_OK ||
+            !waitForSdkArtwork(localArtwork, MC_OK, "local artwork") ||
+            submitArtwork(first, remoteLibrary.Get(), hiddenId, remoteArtwork) != MC_OK ||
+            !waitForSdkArtwork(remoteArtwork, MC_OK, "remote artwork") ||
+            submitArtwork(first, remoteLibrary.Get(), 987657, shortArtwork) != MC_OK ||
+            !waitForSdkArtwork(shortArtwork, MC_ERROR_IO, ""))
         {
             return failure(__LINE__);
         }
-        plugin::PluginLibraryService interrupted(*context.Get(), local, factory);
-        Artwork interruptedArtwork;
-        auto pendingArtwork = std::async(std::launch::async, [&] {
-            return interrupted.Api().read_library_thumbnail(interrupted.Api().context,
-                remoteLibrary.Get(), 987655, receiveArtwork, &interruptedArtwork);
-        });
-        if (!server.WaitForArtworkRequest()) {
-            return failure(__LINE__);
-        }
-        interrupted.CancelReads();
-        if (pendingArtwork.wait_for(std::chrono::seconds(5)) != std::future_status::ready ||
-            pendingArtwork.get() != MC_ERROR_CANCELLED || interruptedArtwork.callbacks != 0)
+        PluginRequests interrupted;
+        if (submitArtwork(interrupted, remoteLibrary.Get(), 987655, interruptedArtwork) != MC_OK ||
+            !server.WaitForArtworkRequest())
         {
+            stopRequests(interrupted);
             return failure(__LINE__);
         }
-        plugin::PluginLibraryService stopped(*context.Get(), local, factory);
-        stopped.CancelReads();
-        if (stopped.Api().read_library_thumbnail(stopped.Api().context, localOrigin, hiddenId,
-            receiveArtwork, &localArtwork) != MC_ERROR_CANCELLED || localArtwork.callbacks != 1)
+        stopRequests(interrupted);
+        if (!waitForSdkArtwork(interruptedArtwork, MC_ERROR_CANCELLED, "") ||
+            submitArtwork(interrupted, localOrigin, hiddenId, localArtwork) != MC_ERROR_CANCELLED ||
+            localArtwork.callbacks != 1)
         {
             return failure(__LINE__);
         }
         mc_library_destroy(&localOrigin);
 
         /* duplicate and absent playlist entries must count only rows actually removed. */
-        const mc_library_playlist_entry_key entries[] {
+        const mc_library_playlist_entry entries[] {
             { .external_id = externalId, .position = 0 },
             { .external_id = externalId, .position = 0 },
         };
-        size_t removed = 0;
-        if (hiddenHost.remove_playlist_entries(hiddenHost.context, 987654, entries, 2, &removed) != MC_OK ||
-            removed != 1 ||
-            hiddenHost.remove_playlist_entries(hiddenHost.context, 987654, entries, 1, &removed) != MC_OK || removed != 0)
+        auto remove = mc_library_remove_playlist_entries { .id = 987654, .entries = entries, .count = 2 };
+        int64_t removed = -1;
+        const auto collectRemoved = [&](const auto& result) { removed = *static_cast<const int64_t*>(result.payload); };
+        if (runTyped(library::BackendRequest(MC_LIBRARY_OPERATION_REMOVE_PLAYLIST_ENTRIES, remove), collectRemoved) != MC_OK ||
+            removed != 1)
+        {
+            return failure(__LINE__);
+        }
+        remove.count = 1;
+        if (runTyped(library::BackendRequest(MC_LIBRARY_OPERATION_REMOVE_PLAYLIST_ENTRIES, remove), collectRemoved) != MC_OK ||
+            removed != 0)
         {
             return failure(__LINE__);
         }
@@ -2780,20 +3117,24 @@ namespace {
         }
 
         /* only registered queries run; malformed input and forged SQL never reach the database. */
-        const auto& localHost = first.Api();
         std::string response;
         unsigned callbacks = 0;
-        struct QueryReply {
-            std::string* text;
-            unsigned* callbacks;
-        } reply { &response, &callbacks };
-        const auto receive = [](void* data, mc_string_view text) {
-            auto& result = *static_cast<QueryReply*>(data);
-            result.text->assign(text.data, text.length);
-            ++*result.callbacks;
-        };
-        const auto invoke = [&](std::string_view input) {
-            return localHost.run_query(localHost.context, { input.data(), input.size() }, receive, &reply);
+        const auto invoke = [&](std::string_view input) -> mc_result {
+            try {
+                auto query = library::QueryRegistry::CreateLocalQueryFor(std::string(input), local);
+                if (!query) {
+                    return MC_ERROR_UNSUPPORTED;
+                }
+                response = query->SerializeQuery();
+                ++callbacks;
+                return MC_OK;
+            }
+            catch (const std::invalid_argument&) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            catch (const nlohmann::json::exception&) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
         };
         if (invoke(R"({"name":"AllCategoriesQuery","options":null})") != MC_OK || callbacks != 1 ||
             nlohmann::json::parse(response, nullptr, false).is_discarded())
@@ -2845,7 +3186,8 @@ namespace {
         range.fields = &field;
         range.field_count = 1;
 
-        const auto complete = [](mc_result status, mc_track_page* page, const mc_error*, void* data) {
+        const auto complete = [](mc_result status, const mc_library_query_result* result, const mc_error*, void* data) {
+            auto* page = result ? static_cast<mc_track_page*>(result->payload) : nullptr;
             auto& outcome = *static_cast<Outcome*>(data);
             std::string title;
             if (status == MC_OK && page && mc_track_page_get_count(page)) {
@@ -2860,9 +3202,11 @@ namespace {
             ++outcome.calls;
             outcome.changed.notify_all();
         };
-        const auto submit = [&](const mc_plugin_services& services, Outcome& outcome) {
-            const auto& api = *services.library;
-            const auto status = api.read_tracks_async(api.context, tracks.Get(), &range, complete, &outcome);
+        const auto submit = [&](PluginRequests& owner, Outcome& outcome) {
+            const mc_library_read_track_list payload { tracks.Get(), range, false };
+            const auto query = library::BackendRequest(MC_LIBRARY_OPERATION_READ_TRACK_LIST, payload);
+            mc_request_id request = 0;
+            const auto status = submitOwned(owner, &hostedLibrary, &query, complete, &outcome, &request);
             std::lock_guard lock(outcome.mutex);
             outcome.submission = status;
             outcome.submitted = true;
@@ -2880,11 +3224,11 @@ namespace {
         };
 
         /* accepted requests are settled before the remote can be destroyed. */
-        std::thread firstWorker(submit, std::cref(firstServices), std::ref(cancelled));
+        std::thread firstWorker(submit, std::ref(first), std::ref(cancelled));
         const bool held = server.WaitForHeldReply();
         const bool firstSubmitted = awaitSubmission(cancelled);
         if (!held || !firstSubmitted) {
-            first.CancelReads();
+            stopRequests(first);
             session.Disconnect();
         }
         firstWorker.join();
@@ -2894,7 +3238,7 @@ namespace {
             }
             return failure(__LINE__);
         }
-        first.CancelReads();
+        stopRequests(first);
         {
             std::lock_guard lock(cancelled.mutex);
             if (cancelled.calls != 1 || cancelled.status != MC_ERROR_CANCELLED || cancelled.wrongThread) {
@@ -2904,16 +3248,16 @@ namespace {
         }
 
         /* a different host shares this session's one-slot transport. */
-        std::thread secondWorker(submit, std::cref(secondServices), std::ref(admitted));
+        std::thread secondWorker(submit, std::ref(second), std::ref(admitted));
         const bool secondSubmitted = awaitSubmission(admitted);
         if (!secondSubmitted) {
-            second.CancelReads();
+            stopRequests(second);
         }
         secondWorker.join();
         if (!secondSubmitted || admitted.submission != MC_OK || !completed(admitted) ||
             admitted.calls != 1 || admitted.status != MC_OK || admitted.title != "Origin" || admitted.wrongThread)
         {
-            second.CancelReads();
+            stopRequests(second);
             server.ReleaseHeld(false);
             return failure(__LINE__);
         }
@@ -2923,17 +3267,17 @@ namespace {
         if (!server.ReleaseHeld(false) || !server.WaitForReleasedReply()) {
             return failure(__LINE__);
         }
-        std::thread thirdWorker(submit, std::cref(secondServices), std::ref(afterLateReply));
+        std::thread thirdWorker(submit, std::ref(second), std::ref(afterLateReply));
         const bool thirdSubmitted = awaitSubmission(afterLateReply);
         if (!thirdSubmitted) {
-            second.CancelReads();
+            stopRequests(second);
         }
         thirdWorker.join();
         if (!thirdSubmitted || afterLateReply.submission != MC_OK || !completed(afterLateReply) ||
             afterLateReply.calls != 1 || afterLateReply.status != MC_OK ||
             afterLateReply.title != "Origin" || afterLateReply.wrongThread || cancelled.calls != 1)
         {
-            second.CancelReads();
+            stopRequests(second);
             return failure(__LINE__);
         }
         return session.Disconnect() == MC_OK;
@@ -3636,7 +3980,7 @@ namespace {
         {
             return failure(__LINE__);
         }
-        if (!checkLibraryHostReadCancellation(context, host, fixture)) {
+        if (!checkLibraryHostReadCancellation(context, host)) {
             return failure(__LINE__);
         }
 
@@ -3652,9 +3996,14 @@ namespace {
     }
 }
 
+bool CheckLibraryBackendPlugin();
+
 /* Run parity, managed runtime, or malformed-response scenarios in an isolated runtime. */
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::strcmp(argv[1], "--library-backend-plugin") == 0) {
+            return CheckLibraryBackendPlugin() ? 0 : 1;
+        }
         if (argc == 2 && std::strcmp(argv[1], "--serve-tui-playback") == 0) {
             return serveTuiPlayer();
         }
@@ -3672,6 +4021,12 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::strcmp(argv[1], "--parity") == 0) {
             return argc == 3 && checkBackendParity(argv[2]) ? 0 : 1;
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--backend-search") == 0) {
+            return argc == 3 && checkBackendParity(argv[2], true) ? 0 : 1;
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--configured-remotes") == 0) {
+            return checkConfiguredRemotes() ? 0 : 1;
         }
         if (argc > 1 && std::strcmp(argv[1], "--versions") == 0) {
             return checkRemoteVersions() ? 0 : 1;

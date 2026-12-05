@@ -1,3 +1,4 @@
+#include <musikcore/api-impl/library/ConfiguredLibraries.h>
 #include "context-internal.h"
 #include "../common/error.h"
 
@@ -165,3 +166,19 @@ namespace musik { namespace core { namespace ffi {
         return context.track_query_limits;
     }
 } } }
+
+mc_result musik::core::library::backend::GetConfiguredLibraries(mc_context* context, ConfiguredLibraries*& libraries) {
+    libraries = nullptr;
+    if (!context) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    std::lock_guard lock(context->mutex);
+    if (!is_dispatcher(*context)) {
+        return MC_ERROR_WRONG_THREAD;
+    }
+    if (context->stopping) {
+        return MC_ERROR_BUSY;
+    }
+    libraries = context->runtime ? context->runtime->ConfiguredLibraryInstances() : nullptr;
+    return libraries ? MC_OK : MC_ERROR_UNSUPPORTED;
+}

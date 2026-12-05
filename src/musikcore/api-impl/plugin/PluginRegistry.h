@@ -7,6 +7,7 @@
 #include <musikcore/plugin/decoder.h>
 #include <musikcore/plugin/tag.h>
 #include <musikcore/plugin/indexer.h>
+#include <musikcore/plugin/library.h>
 #include <musikcore/plugin/dsp.h>
 #include <musikcore/plugin/playback-remote.h>
 #include <musikcore/plugin/analyzer.h>
@@ -171,6 +172,9 @@ namespace musik { namespace core { namespace ffi {
             }
             else if constexpr (std::is_same_v<T, mc_indexer_source_factory>) {
                 return MC_PLUGIN_CAPABILITY_INDEXER_SOURCE;
+            }
+            else if constexpr (std::is_same_v<T, mc_library_factory>) {
+                return MC_PLUGIN_CAPABILITY_LIBRARY;
             }
             else if constexpr (std::is_same_v<T, mc_encoder_factory>) {
                 return MC_PLUGIN_CAPABILITY_ENCODER;

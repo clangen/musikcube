@@ -1,6 +1,7 @@
 #pragma once
 
-#include <musikcore/plugin/library.h>
+#include "../LibraryQuery.h"
+#include <musikcore/plugin/library-operation.h>
 #include <musikcore/plugin/playback-remote.hpp>
 #include <musikcore/playback.hpp>
 
@@ -111,7 +112,7 @@ private:
     /* host-owned services remain valid until this remote is destroyed. */
     const mc_host_api* host = nullptr;
     const mc_plugin_playback_service* remote = nullptr;
-    const mc_plugin_library_service* library = nullptr;
+    LibraryOperations library;
 
     /* owned playback handle; used and released on the owner thread. */
     std::optional<musik::core::api::Playback> ownerPlayback;

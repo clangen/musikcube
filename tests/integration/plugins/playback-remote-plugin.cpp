@@ -1,5 +1,5 @@
 #include <musikcore/plugin/playback-remote.hpp>
-#include <musikcore/plugin/library.h>
+#include <musikcore/plugin/library-operation.h>
 #include <musikcore/plugin/indexer.h>
 
 #include <cstdio>
@@ -35,7 +35,7 @@ namespace {
     public:
         explicit TestRemote(const mc_plugin_services& services)
         : host(*services.playback)
-        , library(*services.library)
+        , services(services)
         , indexer(services.indexer) {
             record("create\n");
             /* constructors cannot enqueue work before the host starts the remote. */
@@ -88,19 +88,20 @@ namespace {
                 return result;
             }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_LIBRARY")) {
-                if (this->library.list_category_fields(nullptr, nullptr, LibraryFields, this) != MC_ERROR_INVALID_ARGUMENT ||
-                    this->library.list_category_fields(this->library.context, nullptr, nullptr, this) != MC_ERROR_INVALID_ARGUMENT ||
-                    this->library.delete_playlist(this->library.context, 0) != MC_ERROR_INVALID_ARGUMENT)
+                auto query = mc_library_request MC_LIBRARY_REQUEST_DEFAULT;
+                query.operation = MC_LIBRARY_OPERATION_LIST_CATEGORY_FIELDS;
+                mc_request_id request = 0;
+                if (services.library_submit_operation_async(services.request_context, nullptr, &query, LibraryFields, this, &request) !=
+                        MC_ERROR_INVALID_ARGUMENT ||
+                    services.library_submit_operation_async(services.request_context, services.library, &query, nullptr, this, &request) !=
+                        MC_ERROR_INVALID_ARGUMENT)
                 {
                     return MC_ERROR_PLUGIN;
                 }
-                /* library work runs on a network worker and returns its fields inline. */
+                /* submit on the network worker and deliver fields on the owner. */
                 mc_result result = MC_ERROR_INTERNAL;
                 std::thread reader([&] {
-                    result = this->library.list_category_fields(this->library.context, nullptr, LibraryFields, this);
-                    if (result == MC_OK) {
-                        result = this->library.delete_playlist(this->library.context, 999999);
-                    }
+                    result = services.library_submit_operation_async(services.request_context, services.library, &query, LibraryFields, this, &request);
                 });
                 reader.join();
                 return result;
@@ -302,16 +303,18 @@ namespace {
         }
 
         /* the callback receives views that are valid for this call only. */
-        static void MC_CALL LibraryFields(mc_result result, const mc_string_view* fields,
-            size_t count, const mc_error*, void*)
+        static void MC_CALL LibraryFields(mc_result status, const mc_library_query_result* result,
+            const mc_error*, void* data)
         {
+            static_cast<TestRemote*>(data)->CheckOwner();
+            const auto* fields = result ? static_cast<const mc_library_category_fields*>(result->payload) : nullptr;
             bool artist = false;
-            for (size_t i = 0; i < count; ++i) {
-                if (std::string_view(fields[i].data, fields[i].length) == "artist") {
+            for (size_t i = 0; fields && i < fields->count; ++i) {
+                if (std::string_view(fields->fields[i].data, fields->fields[i].length) == "artist") {
                     artist = true;
                 }
             }
-            record(result == MC_OK && artist ? "library-fields\n" : "library-error\n");
+            record(status == MC_OK && artist ? "library-fields\n" : "library-error\n");
         }
 
         /* the read is inline and provides a valid playback snapshot. */
@@ -345,7 +348,7 @@ namespace {
         }
 
         const mc_plugin_playback_service& host;
-        const mc_plugin_library_service& library;
+        const mc_plugin_services& services;
         const mc_plugin_indexer_service* indexer;
         const std::thread::id owner { std::this_thread::get_id() };
         std::thread worker;

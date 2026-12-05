@@ -58,12 +58,17 @@ namespace musik { namespace core { namespace library { namespace query {
                 musik::core::LibraryService::Shared library,
                 const std::string& playlistName,
                 const std::string& categoryType,
-                int64_t categoryId);
+                int64_t categoryId,
+                std::optional<int32_t> ownerSource = std::nullopt);
 
             static std::shared_ptr<SavePlaylistQuery> Replace(
                 musik::core::LibraryService::Shared library,
                 const int64_t playlistId,
                 std::vector<int64_t> tracks);
+
+            static std::shared_ptr<SavePlaylistQuery> Replace(
+                musik::core::LibraryService::Shared library, int64_t playlistId,
+                const std::string& categoryType, int64_t categoryId);
 
             static std::shared_ptr<SavePlaylistQuery> Rename(
                 musik::core::LibraryService::Shared library,

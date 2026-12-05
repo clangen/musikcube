@@ -1,5 +1,8 @@
 #include "library-track-reads.h"
 #include "managed-query-submit.h"
+#include "../common/library-filter.h"
+#include <musikcore/library/query/CategoryTrackListQuery.h>
+#include <musikcore/library/query/DirectoryTrackListQuery.h>
 
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/TrackMetadataBatchQuery.h>
@@ -9,8 +12,8 @@ namespace musik { namespace core { namespace ffi { namespace detail {
     namespace query = library::query;
 
     mc_result QueryRemoteTracks(library::Library::Shared view, mc_context* context,
-        const query::TrackPageQuery& request, mc_track_query_completion_fn completion, void* data,
-        mc_request_id* outRequest)
+        const query::TrackPageQuery& request, TrackPageCompletion completion, void* data,
+        mc_request_id* outRequest, std::shared_ptr<const query::LibraryQueryScope> scope, const void* owner)
     {
         const auto command = std::make_shared<query::TrackProjectedPageQuery>(request);
         return submitManaged<mc_track_page>(
@@ -24,20 +27,23 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                 output = std::move(page);
                 return MC_OK;
             },
-            completion, data, outRequest, RequestEffect::Read, view->GetScopeState());
+            std::move(completion), data, outRequest, RequestEffect::Read, view->GetScopeState(), owner, std::move(scope));
     }
 
     mc_result SearchRemoteTracks(library::Library::Shared view, mc_context* context,
-        const query::TrackSearchQuery& request, mc_track_search_completion_fn completion, void* data,
-        mc_request_id* outRequest)
+        const query::TrackSearchQuery& request, TrackSearchCompletion completion,
+        mc_request_id* outRequest, std::shared_ptr<const query::LibraryQueryScope> scope, const void* owner)
     {
         const auto command = query::MakeTrackSearchQuery(request);
+        command->SetScope(request.scope);
         return submitManaged<mc_track_list>(
             *view, context, "Search library", command,
-            [view](auto& search, auto& output) {
+            [view, limit = request.limit](auto& search, auto& output) -> mc_result {
+                const auto& rows = search.GetResult();
+                if (!rows.playlistTrackIds.empty() || (limit >= 0 && rows.ids.size() > size_t(limit))) return MC_ERROR_IO;
                 return MakeOrderedResult(search, view, output);
             },
-            completion, data, outRequest, RequestEffect::Read, view->GetScopeState());
+            std::move(completion), nullptr, outRequest, RequestEffect::Read, view->GetScopeState(), owner, std::move(scope));
     }
 
     mc_result ReadRemotePage(library::Library::Shared view, mc_context* context, std::vector<int64_t> ids,
@@ -97,3 +103,69 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             completion, data, request, RequestEffect::Read, {}, owner);
     }
 } } } }
+
+namespace musik { namespace core { namespace library {
+    using namespace ffi;
+
+    mc_result HandleTrackListQuery(Library::Shared view, mc_context* context, const mc_library_request& envelope,
+        LibraryBackendCompletion completion, mc_request_id* request, const void* owner)
+    {
+        const auto payloadOf = [&]<typename T>() -> const T* {
+            if (!envelope.payload || envelope.payload_size != sizeof(T) ||
+                reinterpret_cast<uintptr_t>(envelope.payload) % alignof(T) != 0)
+            {
+                return nullptr;
+            }
+            return static_cast<const T*>(envelope.payload);
+        };
+        std::shared_ptr<query::TrackListQueryBase> command;
+        int32_t limit = -1, offset = 0;
+        if (envelope.operation == MC_LIBRARY_OPERATION_CATEGORY_TRACKS) {
+            const auto* input = payloadOf.operator()<mc_library_category_tracks>();
+            if (!input || input->order > MC_TRACK_SEARCH_DURATION || input->filter.track_match_mode != MC_TRACK_SEARCH_SUBSTRING) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            std::string filter;
+            std::vector<query::CategorySelection> selections;
+            const auto status = copyLibraryFilter(input->filter, filter, selections);
+            if (status != MC_OK) {
+                return status;
+            }
+            query::category::PredicateList predicates;
+            for (auto& selection : selections) {
+                predicates.emplace_back(std::move(selection.field), selection.key);
+            }
+            command = std::make_shared<query::CategoryTrackListQuery>(std::move(predicates), filter,
+                static_cast<query::TrackSortType>(input->order));
+            limit = input->limit;
+            offset = input->offset;
+        }
+        else {
+            const auto* input = payloadOf.operator()<mc_library_directory_tracks>();
+            if (!input || !valid_text(input->directory) || !valid_text(input->filter)) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            command = std::make_shared<query::DirectoryTrackListQuery>(
+                std::string(input->directory.data ? input->directory.data : "", input->directory.length),
+                std::string(input->filter.data ? input->filter.data : "", input->filter.length));
+            limit = input->limit;
+            offset = input->offset;
+        }
+        command->SetLimitAndOffset(limit, offset);
+        const auto scope = view->GetScopeState();
+        const auto snapshot = scope->Capture();
+        query::LibraryQueryScope selection = *snapshot;
+        if (envelope.scope) {
+            const auto status = copyLibraryScope(envelope.scope, selection);
+            if (status != MC_OK) {
+                return status;
+            }
+        }
+        command->SetScope(std::move(selection));
+        return ffi::detail::submitManaged<mc_track_list>(*view, context, "Read matching tracks", std::move(command),
+            [view](auto& result, auto& output) { return ffi::detail::MakeOrderedResult(result, view, output); },
+            [completion = std::move(completion)](mc_result status, mc_track_list* tracks, const mc_error* error, void*) {
+                completion(status, std::unique_ptr<mc_track_list>(tracks), error);
+            }, nullptr, request, RequestEffect::Read, scope, owner, snapshot);
+    }
+} } }

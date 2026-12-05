@@ -1763,16 +1763,15 @@ disconnect/execution races; the accepted-command policy avoids that machinery.
 
 #### Scoped services and configuration
 
-Host-provided per-instance tables use `mc_plugin_library_service`,
-`mc_plugin_playback_service`, `mc_plugin_indexer_service`,
+Host-provided per-instance tables use `mc_plugin_playback_service`,
+`mc_plugin_indexer_service`,
 `mc_plugin_media_service`, `mc_plugin_settings_service`, and
-`mc_plugin_audio_scratch_service`. The service bundle exposes `playback` and
-`indexer`; bootstrap logging/registration remains `mc_host_api`. General scans
+`mc_plugin_audio_scratch_service`. The service bundle exposes `playback`, `indexer`, and a
+borrowed `library` for typed library submission. Bootstrap logging and
+registration use `mc_host_api`. General scans
 use `indexer.schedule_async`; source plugins receive only their own
 `indexer.request_rescan` callback. Application wrappers and plugin services are
-separate ownership boundaries. The existing private C++ adapter owners are
-`PluginLibraryService` and `PluginMediaService`; there is no C++ class solely to
-mirror every C table. Bootstrap remains `mc_host_api`, while capability IDs and
+separate ownership boundaries. The private `PluginMediaService` adapter owns the media table. Bootstrap remains `mc_host_api`, while capability IDs and
 provider factory names identify provider roles. General scheduling is absent for
 source-only services and uses the same owner-command queue, completion, and
 shutdown cancellation when granted to playback remotes. Experimental SDK renames

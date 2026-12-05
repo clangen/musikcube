@@ -4,11 +4,18 @@
 
 using namespace musik::core::ffi::dispatch;
 
-void musik::core::ffi::publish_indexer_event(mc_context& context, mc_indexer_event event, int updates) {
+uint64_t musik::core::ffi::change_indexer_source(mc_context& context) {
+    std::lock_guard lock(context.mutex);
+    ++context.indexer.generation;
+    context.indexer.events.clear();
+    return ++context.indexer.source;
+}
+
+void musik::core::ffi::publish_indexer_event(mc_context& context, uint64_t source, mc_indexer_event event, int updates) {
     bool wake = false;
     {
         std::lock_guard<std::mutex> lock(context.mutex);
-        if (context.stopping || !context.indexer.callback) {
+        if (context.stopping || !context.indexer.callback || context.indexer.source != source) {
             return;
         }
         if (event == MC_INDEXER_PROGRESS && !context.indexer.events.empty() &&

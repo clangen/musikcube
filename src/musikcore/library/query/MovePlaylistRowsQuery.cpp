@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/support/Messages.h>
@@ -47,7 +48,7 @@ using namespace musik::core::library::query;
 
 #include "MovePlaylistRowsQuery.h"
 
-const std::string MovePlaylistRowsQuery::kQueryName = "MovePlaylistRowsQuery";
+const std::string MovePlaylistRowsQuery::kQueryName = MC_LIBRARY_QUERY_MOVE_PLAYLIST_ROWS;
 
 MovePlaylistRowsQuery::MovePlaylistRowsQuery(
     LibraryService::Shared library, int64_t playlistId, std::vector<size_t> rows, size_t destination)

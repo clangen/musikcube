@@ -68,11 +68,29 @@ if(WIN32)
     musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
 endif()
 add_dependencies(musikcube_integration_tests musikcore_remote_query_transport_test)
+add_library(musikcore_library_backend_fixture MODULE "${PROJECT_SOURCE_DIR}/tests/support/plugins/library-backend.c")
+target_include_directories(musikcore_library_backend_fixture PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(musikcore_library_backend_fixture PRIVATE MC_BUILDING_PLUGIN)
+set_target_properties(musikcore_library_backend_fixture PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
+  RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests/bin/library-backend"
+  LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/tests/bin/library-backend"
+  SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
+target_sources(musikcore_remote_query_transport_test PRIVATE "${CMAKE_CURRENT_LIST_DIR}/library-backend-plugin.cpp")
+add_dependencies(musikcore_remote_query_transport_test musikcore_library_backend_fixture)
+add_test(NAME musikcore.integration.plugins.library_backend_instances COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --plugin "$<TARGET_FILE:musikcore_library_backend_fixture>"
+  --library-backend-plugin)
+set_tests_properties(musikcore.integration.plugins.library_backend_instances PROPERTIES
+  LABELS "integration;musikcore;plugins;library;contract" TIMEOUT 20)
 add_test(NAME musikcore.abi.remote_query_transport COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage)
 set_tests_properties(musikcore.abi.remote_query_transport PROPERTIES
   LABELS "integration;musikcore;abi;contract"
   TIMEOUT 20)
+add_test(NAME musikcore.integration.api.configured_remote_instances COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --configured-remotes)
+set_tests_properties(musikcore.integration.api.configured_remote_instances PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" TIMEOUT 30)
 add_test(NAME musikcore.integration.api.managed_remote COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --managed
   "$<TARGET_FILE:musikcore_playback_remote_fixture>")

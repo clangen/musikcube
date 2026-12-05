@@ -34,8 +34,9 @@
 
 #pragma once
 
+#include "../LibraryQuery.h"
 #include <musikcore/plugin.h>
-#include <musikcore/plugin/library.h>
+#include <musikcore/library.h>
 #include <musikcore/plugin/playback-remote.h>
 #include <musikcore/plugin/indexer.h>
 #include "Settings.h"
@@ -81,7 +82,7 @@ struct Context {
 
     std::string dataDirectory;
     const mc_host_api* host { nullptr };
-    const mc_plugin_library_service* library { nullptr };
+    LibraryOperations library;
     const mc_plugin_media_service* media { nullptr };
     const mc_plugin_audio_scratch_service* scratch { nullptr };
     const mc_plugin_playback_service* playback { nullptr };

@@ -50,6 +50,7 @@
 #pragma warning(pop)
 
 #include <filesystem>
+#include <cstdio>
 #include <thread>
 #include <condition_variable>
 #include <deque>
@@ -63,6 +64,7 @@ struct mc_indexer_track_metadata;
 
 namespace musik { namespace core {
 
+    namespace library { struct LocalLibraryConfiguration; }
     namespace audio { class Stream; }
 
     /* owns the local catalog's indexing worker and provider sources. callers
@@ -86,7 +88,8 @@ namespace musik { namespace core {
 
             Indexer(
                 const std::string& libraryPath,
-                const std::string& dbFilename);
+                const std::string& dbFilename,
+                const library::LocalLibraryConfiguration& configuration);
 
             Indexer(const Indexer&) = delete;
 
@@ -181,6 +184,7 @@ namespace musik { namespace core {
 
             db::Connection dbConnection;
             std::string libraryPath;
+            std::unique_ptr<FILE, decltype(&fclose)> logFile { nullptr, &fclose };
             std::vector<std::pair<int32_t, std::string>> sourceDescriptions;
             std::string dbFilename;
             std::atomic<State> state;

@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/plugin/library_query_names.h>
 #include "DeletePlaylistQuery.h"
 
 #include <musikcore/db/ScopedTransaction.h>
@@ -53,7 +54,7 @@ using namespace musik::core::db;
 using namespace musik::core::library::query;
 using namespace musik::core::runtime;
 
-const std::string DeletePlaylistQuery::kQueryName = "DeletePlaylistQuery";
+const std::string DeletePlaylistQuery::kQueryName = MC_LIBRARY_QUERY_DELETE_PLAYLIST;
 
 static std::string DELETE_PLAYLIST_TRACKS_QUERY =
     "DELETE FROM playlist_tracks WHERE playlist_id=?;";
