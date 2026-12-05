@@ -1267,7 +1267,8 @@ namespace {
     bool checkBackendParity(const char* database) {
         using namespace musik::core;
         using namespace musik::core::api;
-        CoreRuntime runtime;
+        // Exercise restoration across the first connection to the fixture server.
+        CoreRuntime runtime(/*connectRemote=*/false);
         auto& host = runtime.Queue();
         const auto settings = musik::core::Settings::ForComponent(prefs::components::Settings);
         settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Local));
@@ -1838,8 +1839,8 @@ namespace {
         settings->SetBool(prefs::keys::ResumePlaybackOnStartup, false);
         settings->SetBool(prefs::keys::SaveSessionOnExit, true);
         audio::LocalPlaybackService service(playbackMessages, appRemote, transport);
-        service.Initialize();
-        if (service.Queue().Ids() != savedIds || transport->starts != 0) {
+        if (appRemote->GetConnectionState() != LibraryService::ConnectionState::Disconnected ||
+            !service.Initialize() || service.Queue().Ids() != savedIds || transport->starts != 0) {
             return failure(__LINE__);
         }
         const auto stoppedTransport = std::make_shared<TestTransport>();
@@ -1868,7 +1869,12 @@ namespace {
             playbackMessages.Dispatch();
             return transport->starts == 1;
         }) || service.Queue().CurrentIndex() != 1 || transport->position != 12.5 ||
-            transport->lastStartMode != audio::ITransport::StartMode::Wait) return failure(__LINE__);
+            transport->lastStartMode != audio::ITransport::StartMode::Wait) {
+            std::fprintf(stderr, "Remote restore: starts=%d index=%d position=%g mode=%d state=%d\n",
+                int(transport->starts), int(service.Queue().CurrentIndex()), transport->position,
+                int(transport->lastStartMode), int(appRemote->GetConnectionState()));
+            return failure(__LINE__);
+        }
         service.Stop();
         settings->SetBool(prefs::keys::SaveSessionOnExit, false);
         if (stoppedTransport->starts || editedTransport->starts) return failure(__LINE__);

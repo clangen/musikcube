@@ -15,11 +15,11 @@
 class CoreRuntime final {
 public:
     /* Start debug, plugin, and library services in application order, rolling back partial initialization. */
-    CoreRuntime() {
+    explicit CoreRuntime(bool connectRemote = true) {
         musik::debug::Start();
         try {
             musik::core::plugin::Initialize({});
-            musik::core::library::Initialize(this->queue);
+            musik::core::library::Initialize(this->queue, true, connectRemote);
         }
         catch (...) {
             musik::core::library::Shutdown();
@@ -42,9 +42,9 @@ public:
     CoreRuntime(CoreRuntime&&) = delete;
     CoreRuntime& operator=(CoreRuntime&&) = delete;
     /* Return the fixture-owned host queue; callers must not retain it beyond the fixture's lifetime. */
-    musik::core::runtime::MessageQueue& Queue() noexcept { return this->queue; }
+    musik::core::runtime::MessageQueue& Queue() noexcept { return *this->queue; }
 private:
-    musik::core::runtime::MessageQueue queue;
+    std::shared_ptr<musik::core::runtime::MessageQueue> queue = std::make_shared<musik::core::runtime::MessageQueue>();
 };
 
 std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(
