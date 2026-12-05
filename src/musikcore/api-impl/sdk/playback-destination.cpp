@@ -13,7 +13,8 @@ PlaybackDestination::PlaybackDestination(std::shared_ptr<runtime::IMessageQueue>
         this->localObserver = localEngine->Events().lock()->Subscribe([](void* data, mc_playback_event event) {
             auto& selection = *static_cast<PlaybackDestination*>(data);
             if (!selection.remote) {
-                selection.events->Notify(event);
+                const auto events = selection.events;
+                events->DeliverOnOwner(event);
             }
         }, this);
         /* two rows can share the same loaded track. moving between them still changes the queue highlight. */
@@ -78,7 +79,7 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
                 destination.NotifyAll();
             }
             else {
-                destination.events->Notify(event);
+                destination.events->DeliverOnOwner(event);
             }
         });
     }, [post] {
