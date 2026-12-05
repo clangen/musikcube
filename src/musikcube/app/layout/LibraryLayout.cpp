@@ -417,11 +417,12 @@ void LibraryLayout::OnPlaylistChanged(mc_playlist_event event, int64_t playlistI
 }
 
 void LibraryLayout::OnIndexerEvent(mc_indexer_event event, int updates) {
-    if (event == MC_INDEXER_PROGRESS || event == MC_INDEXER_FINISHED) {
+    const bool scanEnded = event == MC_INDEXER_FINISHED || event == MC_INDEXER_CANCELLED;
+    if (event == MC_INDEXER_PROGRESS || scanEnded) {
         this->browseLayout->OnIndexerProgress(updates);
         this->directoryLayout->OnIndexerProgress(updates);
     }
-    if (event == MC_INDEXER_FINISHED) {
+    if (scanEnded) {
         this->trackSearchLayout->OnIndexerFinished(updates);
     }
 }

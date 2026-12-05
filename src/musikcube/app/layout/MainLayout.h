@@ -50,6 +50,7 @@
 #include <app/util/UpdateCheck.h>
 
 #include <sigslot/sigslot.h>
+#include <optional>
 
 namespace musik {
     namespace cube {
@@ -76,6 +77,8 @@ namespace musik {
 
             private:
                 void OnIndexerEvent(mc_indexer_event event, int updates);
+                void CancelIndexerRefresh();
+                void RefreshIndexerViews(mc_indexer_event event, int updates);
                 void UpdateWindowTitle();
                 void OnLibraryChanged(bool selectionChanged);
 
@@ -101,6 +104,7 @@ namespace musik {
                 musik::core::api::Playback playback;
                 bool shortcutsFocused;
                 int syncUpdateCount;
+                std::optional<int> pendingIndexerProgress;
                 musik::core::api::Context& musikcore;
                 UpdateCheck updateCheck;
         };

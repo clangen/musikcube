@@ -232,6 +232,7 @@ void MainLayout::Start() {
 }
 
 void MainLayout::Shutdown() {
+    this->CancelIndexerRefresh();
     this->playback.SetChangedCallback(nullptr);
     api::Indexer(this->musikcore).SetCallback(nullptr);
     this->musikcore.SetLibraryChangedCallback(nullptr);
@@ -247,6 +248,15 @@ void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
 
     if (type == message::DispatchCoreRequests) {
         this->musikcore.Dispatch();
+    }
+    else if (type == message::RefreshIndexerProgress) {
+        const auto updates = this->pendingIndexerProgress;
+        this->pendingIndexerProgress.reset();
+        if (updates && this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL &&
+            api::Indexer(this->musikcore).State() == MC_INDEXER_INDEXING)
+        {
+            this->RefreshIndexerViews(MC_INDEXER_PROGRESS, *updates);
+        }
     }
     else if (type == message::JumpToConsole) {
         this->SetLayout(consoleLayout);
@@ -311,6 +321,7 @@ void MainLayout::SwitchToLibraryLayout() {
 }
 
 void MainLayout::OnLibraryChanged(bool) {
+    this->CancelIndexerRefresh();
     const auto currentLayout = this->GetLayout();
     const bool showingLibrary = currentLayout == this->libraryLayout ||
         currentLayout == this->libraryNotConnectedLayout;
@@ -333,14 +344,32 @@ void MainLayout::OnIndexerEvent(mc_indexer_event event, int updates) {
         return;
     }
 
+    if (event == MC_INDEXER_PROGRESS) {
+        constexpr int refreshIntervalMs = 10000;
+        /* keep the newest count without moving the deadline during a busy scan. */
+        if (!this->pendingIndexerProgress) {
+            this->Post(message::RefreshIndexerProgress, 0, 0, refreshIntervalMs);
+        }
+        this->pendingIndexerProgress = updates;
+        return;
+    }
+
+    /* start and terminal events render immediately and supersede queued progress. */
+    this->CancelIndexerRefresh();
+    this->RefreshIndexerViews(event, updates);
+}
+
+void MainLayout::CancelIndexerRefresh() {
+    if (this->pendingIndexerProgress) {
+        this->Remove(message::RefreshIndexerProgress);
+        this->pendingIndexerProgress.reset();
+    }
+}
+
+void MainLayout::RefreshIndexerViews(mc_indexer_event event, int updates) {
+    this->syncUpdateCount = updates;
     if (this->libraryLayout) {
         this->libraryLayout->OnIndexerEvent(event, updates);
-    }
-    if (event == MC_INDEXER_STARTED) {
-        this->syncUpdateCount = 0;
-    }
-    else if (event == MC_INDEXER_PROGRESS) {
-        this->syncUpdateCount = updates;
     }
     this->Layout();
 }

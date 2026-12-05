@@ -63,6 +63,7 @@ namespace musik {
             static const int JumpToPlayQueue        = First + 16;
             static const int FocusBrowseFilter      = First + 21;
             static const int DispatchCoreRequests    = First + 22;
+            static const int RefreshIndexerProgress  = First + 23;
 
         }
     }
