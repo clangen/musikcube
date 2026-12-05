@@ -151,7 +151,6 @@ namespace musik { namespace core {
             void SyncDelete();
             void SyncCleanup();
 
-            void SyncPlaylistTracksOrder();
 
             mc_indexer_scan_decision SyncSource(
                 musik::core::plugin::IndexerSource* source,

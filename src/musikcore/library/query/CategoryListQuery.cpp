@@ -200,6 +200,31 @@ static std::string makeTrackFilter(
 void CategoryListQuery::QueryRegular(musik::core::db::Connection &db) {
     category::ArgumentList args;
 
+    if (this->paged && this->trackField == "genre" &&
+        this->regular.empty() && this->extended.empty() && this->trackSearch.empty())
+    {
+        /* collect genre membership once. the correlated category join otherwise
+        checks the same track membership separately for each genre. */
+        std::string sql = "WITH eligible_tracks AS ";
+        sql += this->scope.IsUnrestricted() ? "NOT MATERIALIZED" : "MATERIALIZED";
+        sql += " (SELECT id, visual_genre_id FROM tracks WHERE visible=1";
+        sql += category::SourcePredicate(this->scope, "tracks.source_id", args);
+        sql += ") SELECT genres.id, genres.name, genres.sort_order, NULL FROM genres JOIN ("
+               " SELECT visual_genre_id AS id FROM eligible_tracks"
+               " UNION SELECT track_genres.genre_id FROM eligible_tracks"
+               " JOIN track_genres ON eligible_tracks.id=track_genres.track_id"
+               ") AS visible_genres ON visible_genres.id=genres.id WHERE 1";
+        if (!this->filter.empty()) {
+            sql += " AND LOWER(genres.name) " + getMatchType(this->matchType) + " ?";
+            if (this->matchType == MatchType::Substring) {
+                sql += " ESCAPE '\\'";
+            }
+            args.push_back(category::StringArgument(this->FilterPattern()));
+        }
+        this->QueryPage(db, std::move(sql), std::move(args));
+        return;
+    }
+
     /* order of operations with args is important! otherwise bind params
     will be out of order! */
     auto prop = category::REGULAR_PROPERTY_MAP[this->trackField];

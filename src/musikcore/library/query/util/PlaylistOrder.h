@@ -7,6 +7,16 @@
 
 namespace musik { namespace core { namespace library { namespace query {
 
+    /* compact existing playlists in display order by occurrence id. */
+    inline int CompactPlaylistPositions(db::Connection& db) {
+        return db.Execute(
+            "WITH ranked AS MATERIALIZED ("
+            " SELECT pt.id, row_number() OVER (PARTITION BY pt.playlist_id ORDER BY pt.sort_order,pt.id)-1 AS position"
+            " FROM playlist_tracks pt JOIN playlists p ON p.id=pt.playlist_id"
+            ") UPDATE playlist_tracks SET sort_order=ranked.position FROM ranked"
+            " WHERE playlist_tracks.id=ranked.id AND playlist_tracks.sort_order IS NOT ranked.position");
+    }
+
     /* reserve consecutive sort keys inside the caller's write transaction. offsets
     refer to displayed rows. hidden or unresolved occurrences keep their relative order. */
     inline std::optional<int64_t> ReservePlaylistPositions(

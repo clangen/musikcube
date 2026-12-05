@@ -290,7 +290,9 @@ namespace musik { namespace core { namespace library { namespace query {
         }
 
         inline std::string GenreSelection(const std::string& alias, const std::string& parameter) {
-            return "EXISTS (SELECT 1 FROM json_each(" + parameter + ") WHERE value IN (" + GenreIdsForTrack(alias) + "))";
+            return alias + ".id IN (WITH selected_genres AS MATERIALIZED (SELECT value FROM json_each(" + parameter +
+                ")) SELECT t.id FROM selected_genres JOIN tracks t ON t.visual_genre_id=selected_genres.value"
+                " UNION SELECT tg.track_id FROM selected_genres JOIN track_genres tg ON tg.genre_id=selected_genres.value)";
         }
 
         extern std::string JoinRegular(
