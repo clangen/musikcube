@@ -152,7 +152,7 @@ namespace musik { namespace core { namespace ffi {
                 /* only session initialization needs plugin rollback. discovery
                 rejection must not initialize the default registry during cleanup. */
                 this->pluginsInitialized = true;
-                musik::core::plugin::Initialize(pluginDirectory);
+                musik::core::plugin::Initialize(pluginDirectory, &context);
             }
             if (services & MC_SERVICE_LIBRARY) {
                 this->librariesInitialized = true;

@@ -100,7 +100,7 @@ namespace musik { namespace core { namespace ffi {
 
         /* logging may run on provider workers; consume text during the call
         and synchronize mutable state owned by the supplied sink. */
-        explicit PluginRegistry(PluginLogger logger = {});
+        explicit PluginRegistry(PluginLogger logger = {}, const mc_dispatch* dispatch = nullptr);
 
         ~PluginRegistry();
 
@@ -202,6 +202,7 @@ namespace musik { namespace core { namespace ffi {
         void LogLoadFailure(const std::string& filename, mc_result status, const std::string& message) const;
 
         PluginLogger logger;
+        const mc_dispatch* const dispatch;
         mutable PluginCallState calls;
         mutable std::mutex mutex;
         Phase phase = Phase::Created;

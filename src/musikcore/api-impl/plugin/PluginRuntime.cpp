@@ -34,6 +34,8 @@
 
 #include "pch.hpp"
 #include <stdexcept>
+#include <atomic>
+#include <musikcore/context.h>
 #include "PluginRuntime.h"
 #include "PluginMediaService.h"
 #include "PluginPlaybackRemotes.h"
@@ -128,7 +130,26 @@ namespace musik { namespace core { namespace plugin {
         playbackRemotesOwner = {};
     }
 
-    void Initialize(const std::string& pluginDirectory) {
+    namespace {
+        /* discovery can unload a rejected module. allow posts only after every
+        module that could supply a callback is guaranteed to stay loaded. */
+        std::atomic<mc_context*> dispatchContext { nullptr };
+
+        template<auto Post>
+        mc_result MC_CALL postPluginCallback(void* data, mc_dispatch_fn callback, void* userData) {
+            auto* context = static_cast<std::atomic<mc_context*>*>(data)->load();
+            return context ? Post(context, callback, userData) : MC_ERROR_BUSY;
+        }
+
+        const mc_dispatch dispatcher {
+            .struct_size = sizeof(mc_dispatch),
+            .context = &dispatchContext,
+            .post_async = postPluginCallback<mc_context_post_async>,
+            .post_sync = postPluginCallback<mc_context_post_sync>,
+        };
+    }
+
+    void Initialize(const std::string& pluginDirectory, mc_context* context) {
         {
             std::lock_guard lock(playbackRemotesMutex);
             musik::contract::Assert(pluginSessionOwner == std::thread::id {}, "plugin session is already active");
@@ -152,7 +173,7 @@ namespace musik { namespace core { namespace plugin {
         pluginRegistry = std::make_unique<musik::core::ffi::PluginRegistry>(
             [](mc_log_level level, mc_string_view tag, mc_string_view text) {
                 mc_log_write(level, tag, text);
-            });
+            }, context ? &dispatcher : nullptr);
         const auto settings = Settings::ForComponent(prefs::components::Plugins);
         const auto status = pluginRegistry->Initialize(directory, [&](const std::string& filename) {
             return settings->GetBool(filename, true);
@@ -160,6 +181,7 @@ namespace musik { namespace core { namespace plugin {
         if (status != MC_OK) {
             throw std::runtime_error("Could not initialize C plugin registry: " + std::to_string(status));
         }
+        dispatchContext.store(context);
         mediaHost = std::make_unique<PluginMediaService>(*pluginRegistry);
     }
 
@@ -339,6 +361,7 @@ namespace musik { namespace core { namespace plugin {
             },
             failure);
         /* workers have stopped, so cached factories can release provider state. */
+        dispatchContext.store(nullptr);
         mediaHost.reset();
         musik::contract::Assert(audio::Output::InstanceCount() == 0,
             "output instances must be destroyed before plugin unload");

@@ -329,6 +329,23 @@ int main(int argc, char** argv) {
     }, "playback access runs on the owner thread");
     require(activeAccess.Close() == MC_OK, "close after playback access");
 
+    std::ofstream(path, std::ios::trunc).close();
+#ifdef _WIN32
+    _putenv_s("MUSIKCORE_TEST_REMOTE_POST", "1");
+#else
+    setenv("MUSIKCORE_TEST_REMOTE_POST", "1", 1);
+#endif
+    musik::core::api::Context posted(options);
+    waitForEvents(posted, wakeup.get(), path, [](const std::string& events) {
+        return events.find("posted\n") != std::string::npos && events.find("wrong-thread\n") == std::string::npos;
+    }, "plugin worker reads playback through a sync post and queues an async callback");
+    require(posted.Close() == MC_OK, "close after plugin worker posts");
+#ifdef _WIN32
+    _putenv_s("MUSIKCORE_TEST_REMOTE_POST", "");
+#else
+    unsetenv("MUSIKCORE_TEST_REMOTE_POST");
+#endif
+
     /* the indexer service uses the same owner-thread command and shutdown
     contract, independently of the playback service table. */
 #ifdef _WIN32

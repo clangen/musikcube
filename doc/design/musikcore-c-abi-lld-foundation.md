@@ -195,6 +195,11 @@ The worker join, hook barrier, and terminal drain implement the shutdown
 contract in ADR-0002; the host drains/cancels its posted dispatch tasks before
 destroying the context.
 
+- [x] Applications and loaded plugins can post callbacks to the same dispatcher.
+  `musikcore.abi.dispatch` covers worker waits, inline calls, and shutdown.
+  `musikcore.integration.plugins.playback_remote_lifecycle` exercises both
+  operations from a loaded plugin worker.
+
 ### Request registry
 
 Each accepted operation records its callback, user data, and nonzero

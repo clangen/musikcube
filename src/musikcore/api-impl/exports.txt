@@ -6,6 +6,8 @@ mc_context_dispatch
 mc_context_get_library
 mc_context_get_playback
 mc_context_get_services
+mc_context_post_async
+mc_context_post_sync
 mc_context_read_library_status
 mc_context_reconnect_remote_library
 mc_context_select_library

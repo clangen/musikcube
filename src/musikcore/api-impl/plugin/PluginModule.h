@@ -48,7 +48,8 @@ namespace musik { namespace core { namespace ffi {
 
         ~PluginModule();
 
-        static std::unique_ptr<PluginModule> Open(const std::string& filename, PluginLogger logger = {});
+        static std::unique_ptr<PluginModule> Open(const std::string& filename, PluginLogger logger = {},
+            const mc_dispatch* dispatch = nullptr);
         bool IsSameImage(const PluginModule& other) const;
         bool HasId(std::string_view id) const;
         PluginInfo Describe() const;
@@ -71,7 +72,7 @@ namespace musik { namespace core { namespace ffi {
             uint32_t version;
         };
 
-        explicit PluginModule(const std::string& filename, PluginLogger logger);
+        explicit PluginModule(const std::string& filename, PluginLogger logger, const mc_dispatch* dispatch);
 
         mc_result ValidateCallingThread() const;
 

@@ -44,6 +44,13 @@ This provides a serial delivery contract instead of making callers tolerate
 reentrant teardown. Unsolicited notifications are a separate planned surface;
 request completion does not depend on notification polling.
 
+Applications and plugins can also post their own callbacks. An asynchronous post
+queues the callback even on the dispatcher thread. A synchronous post returns
+the callback result and runs inline if the caller already owns the dispatcher.
+Shutdown runs accepted posts before joining workers or unloading plugins, since a
+worker may be waiting for its callback. The host must keep dispatching while
+workers make blocking calls.
+
 ## Alternatives considered
 
 - Synchronous calls would block UI/event-loop threads and make remote operations

@@ -3,7 +3,10 @@
 
 #include <musikcore/context.h>
 
+#include <memory>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,6 +73,49 @@ namespace musik { namespace core { namespace api {
         mc_context *Get() noexcept { return context; }
         const mc_context *Get() const noexcept { return context; }
         mc_result Dispatch() { return mc_context_dispatch(context); }
+
+        /** queue work on the dispatcher. the context owns the callable until it returns. */
+        template<typename Function> mc_result PostAsync(Function&& callback) {
+            using Task = std::decay_t<Function>;
+            auto* task = new Task(std::forward<Function>(callback));
+            const auto result = mc_context_post_async(this->context, [](void* data) -> mc_result {
+                std::unique_ptr<Task> owned(static_cast<Task*>(data));
+                try {
+                    (*owned)();
+                    return MC_OK;
+                }
+                catch (...) {
+                    return MC_ERROR_INTERNAL;
+                }
+            }, task);
+            if (result != MC_OK) {
+                delete task;
+            }
+            return result;
+        }
+
+        /** run on the dispatcher and wait. a void callable returns MC_OK;
+         * a callable returning mc_result passes its result back to the caller. */
+        template<typename Function> mc_result PostSync(Function&& callback) {
+            auto run = [&callback]() -> mc_result {
+                if constexpr (std::is_void_v<std::invoke_result_t<Function&>>) {
+                    callback();
+                    return MC_OK;
+                }
+                else {
+                    return callback();
+                }
+            };
+            return mc_context_post_sync(this->context, [](void* data) -> mc_result {
+                try {
+                    return (*static_cast<decltype(run)*>(data))();
+                }
+                catch (...) {
+                    return MC_ERROR_INTERNAL;
+                }
+            }, &run);
+        }
+
         mc_result Cancel(mc_request_id request) { return mc_request_cancel(context, request); }
         mc_result Close() { return mc_context_destroy(&context); }
         mc_result Shutdown() { return mc_context_shutdown(context); }

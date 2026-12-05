@@ -35,6 +35,7 @@ namespace {
     public:
         explicit TestRemote(const mc_plugin_services& services)
         : host(*services.playback)
+        , dispatch(services.host->struct_size >= sizeof(mc_host_api) ? services.host->dispatch : nullptr)
         , library(*services.library)
         , indexer(services.indexer) {
             record("create\n");
@@ -74,6 +75,26 @@ namespace {
             /* the owner can provide the initial state before any change event. */
             if (host.read_state(host.context, InitialState, this) != MC_OK) {
                 return MC_ERROR_PLUGIN;
+            }
+            if (std::getenv("MUSIKCORE_TEST_REMOTE_POST")) {
+                if (!this->dispatch) {
+                    return MC_ERROR_UNSUPPORTED;
+                }
+                this->worker = std::thread([this] {
+                    const auto status = this->dispatch->post_sync(this->dispatch->context, [](void* data) -> mc_result {
+                        auto& self = *static_cast<TestRemote*>(data);
+                        self.CheckOwner();
+                        return self.host.read_state(self.host.context, InitialState, &self);
+                    }, this);
+                    if (status == MC_OK) {
+                        this->dispatch->post_async(this->dispatch->context, [](void* data) -> mc_result {
+                            static_cast<TestRemote*>(data)->CheckOwner();
+                            record("posted\n");
+                            return MC_OK;
+                        }, this);
+                    }
+                });
+                return MC_OK;
             }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_INDEXER")) {
                 return this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this);
@@ -345,6 +366,7 @@ namespace {
         }
 
         const mc_plugin_playback_service& host;
+        const mc_dispatch* dispatch;
         const mc_plugin_library_service& library;
         const mc_plugin_indexer_service* indexer;
         const std::thread::id owner { std::this_thread::get_id() };
@@ -364,6 +386,11 @@ namespace {
     };
 
     mc_result MC_CALL initialize(const mc_host_api* host, void**, mc_error**) {
+        if (host->struct_size >= sizeof(mc_host_api) && host->dispatch && host->dispatch->post_async(host->dispatch->context,
+                [](void*) -> mc_result { return MC_OK; }, nullptr) != MC_ERROR_BUSY)
+        {
+            return MC_ERROR_PLUGIN;
+        }
         if (std::getenv("MUSIKCORE_TEST_REMOTE_THROW") || std::getenv("MUSIKCORE_TEST_REMOTE_THROW_START")) {
             /* a broken plugin publishes an uncertain instance and throws across C. */
             static const mc_playback_remote_vtable methods {

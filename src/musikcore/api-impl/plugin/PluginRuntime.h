@@ -52,7 +52,7 @@ namespace musik { namespace core { namespace plugin {
     void BroadcastEqualizerUpdated();
     std::optional<std::string> FindPluginName(std::string_view id);
 
-    void Initialize(const std::string& pluginDirectory);
+    void Initialize(const std::string& pluginDirectory, mc_context* context = nullptr);
 
     void BindServices(musik::core::runtime::IMessageQueue* messageQueue);
 

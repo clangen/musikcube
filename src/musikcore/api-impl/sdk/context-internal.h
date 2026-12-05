@@ -64,6 +64,7 @@ struct mc_context {
         bool wakeupPending = false;
         size_t wakeupsInFlight = 0;
         bool active = false;
+        std::vector<std::function<void()>> posts;
         std::list<std::weak_ptr<musik::core::ffi::ContextNotification>> notifications;
         std::list<std::weak_ptr<musik::core::ffi::ContextNotification>> notificationBatch;
     } dispatch;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 
 using namespace musik::core::ffi::dispatch;
 
@@ -117,6 +118,8 @@ namespace {
 
     void deliver_ready(mc_context &context, std::unique_lock<std::mutex> &lock) {
         /* Take the current batch so callbacks can enqueue work for a later dispatch. */
+        decltype(context.dispatch.posts) posts;
+        posts.swap(context.dispatch.posts);
         auto &ready = context.work.completionBatch;
         for (auto it = context.work.requests.begin(); it != context.work.requests.end();) {
             auto entry = it++;
@@ -151,6 +154,10 @@ namespace {
         /* Rearm before invoking callbacks so concurrent producers can wake the next dispatch. */
         context.dispatch.wakeupPending = false;
         lock.unlock();
+
+        for (auto& post : posts) {
+            post();
+        }
 
         for (auto it = notifications.begin(); it != notifications.end();) {
             if (const auto notification = it->lock()) {
@@ -386,6 +393,64 @@ mc_result musik::core::ffi::create_context_notification(mc_context* context,
     });
 }
 
+namespace {
+    mc_result enqueuePost(mc_context& context, std::unique_lock<std::mutex>& lock, std::function<void()> post) {
+        if (context.dispatch.posts.size() >= max_requests) {
+            return MC_ERROR_QUEUE_FULL;
+        }
+        context.dispatch.posts.push_back(std::move(post));
+        const bool notify = select_wakeup(context);
+        lock.unlock();
+        if (notify) {
+            signal_host(context);
+        }
+        return MC_OK;
+    }
+}
+
+mc_result MC_CALL mc_context_post_async(mc_context* context, mc_dispatch_fn callback, void* userData) {
+    return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
+        if (!context || !callback) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        std::unique_lock lock(context->mutex);
+        if (context->stopping) {
+            return MC_ERROR_BUSY;
+        }
+        return enqueuePost(*context, lock, [callback, userData] {
+            musik::core::ffi::exception_barrier(nullptr, [&] { return callback(userData); });
+        });
+    });
+}
+
+mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_fn callback, void* userData) {
+    return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
+        if (!context || !callback) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
+        std::unique_lock lock(context->mutex);
+        if (context->stopping || context->dispatch.owner == std::thread::id {}) {
+            return MC_ERROR_BUSY;
+        }
+        const auto run = [callback, userData] {
+            return musik::core::ffi::exception_barrier(nullptr, [&] { return callback(userData); });
+        };
+        if (is_dispatcher(*context)) {
+            /* protect even an inline call outside dispatch from reentrant destruction. */
+            const bool active = std::exchange(context->dispatch.active, true);
+            lock.unlock();
+            const auto result = run();
+            lock.lock();
+            context->dispatch.active = active;
+            return result;
+        }
+        auto task = std::make_shared<std::packaged_task<mc_result()>>(run);
+        auto result = task->get_future();
+        const auto status = enqueuePost(*context, lock, [task] { (*task)(); });
+        return status == MC_OK ? result.get() : status;
+    });
+}
+
 mc_result MC_CALL mc_context_dispatch(mc_context *context) {
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         if (!context) return MC_ERROR_INVALID_ARGUMENT;
@@ -523,8 +588,14 @@ mc_result MC_CALL mc_context_shutdown(mc_context *context) {
         }
         context->work.changed.notify_all();
 
-        /* Let the worker and in-flight wakeups finish before calling host code. */
+        /* a plugin or worker being joined below may be waiting for its post.
+        finish accepted calls while their services and plugin code are still alive. */
+        decltype(context->dispatch.posts) posts;
+        posts.swap(context->dispatch.posts);
         lock.unlock();
+        for (auto& post : posts) {
+            post();
+        }
         for (const auto& cancel : cancelHooks) {
             try {
                 cancel();

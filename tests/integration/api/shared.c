@@ -86,6 +86,11 @@ cleanup:
     return passed;
 }
 
+static mc_result MC_CALL count_post(void* data) {
+    ++*(unsigned*) data;
+    return MC_ERROR_NOT_FOUND;
+}
+
 /* Verify version negotiation, sized-option defaults, singleton admission, and repeatable teardown. */
 static int check_context_lifecycle(void) {
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
@@ -154,7 +159,10 @@ static int check_context_lifecycle(void) {
     if (context) goto cleanup;
 
     if (mc_context_create(&options, &context, &error) != MC_OK || !context || error) goto cleanup;
-    if (mc_context_dispatch(context) != MC_OK ||
+    unsigned posts = 0;
+    if (mc_context_post_async(context, count_post, &posts) != MC_OK || posts != 0 ||
+        mc_context_dispatch(context) != MC_OK || posts != 1 ||
+        mc_context_post_sync(context, count_post, &posts) != MC_ERROR_NOT_FOUND || posts != 2 ||
         mc_request_cancel(context, 1) != MC_ERROR_NOT_FOUND ||
         mc_context_shutdown(context) != MC_OK) goto cleanup;
     mc_context_destroy(&context);

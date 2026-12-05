@@ -269,21 +269,23 @@ namespace musik { namespace core { namespace ffi {
     };
 
 
-    std::unique_ptr<PluginModule> PluginModule::Open(const std::string& filename, PluginLogger logger) {
+    std::unique_ptr<PluginModule> PluginModule::Open(const std::string& filename, PluginLogger logger,
+        const mc_dispatch* dispatch)
+    {
         if (filename.empty() || filename.find('\0') != std::string::npos) {
             return {};
         }
-        auto plugin = std::unique_ptr<PluginModule>(new PluginModule(filename, std::move(logger)));
+        auto plugin = std::unique_ptr<PluginModule>(new PluginModule(filename, std::move(logger), dispatch));
         if (!plugin->native->IsOpen()) {
             return {};
         }
         return plugin;
     }
 
-    PluginModule::PluginModule(const std::string& filename, PluginLogger logger)
+    PluginModule::PluginModule(const std::string& filename, PluginLogger logger, const mc_dispatch* dispatch)
     : native(std::make_unique<NativeLibrary>(filename))
     , logger(std::move(logger))
-    , host { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register }
+    , host { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register, dispatch }
     , metadata {
         .filename = filename,
     }

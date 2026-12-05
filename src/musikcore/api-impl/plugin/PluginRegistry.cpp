@@ -9,8 +9,9 @@
 #include <filesystem>
 
 namespace musik { namespace core { namespace ffi {
-    PluginRegistry::PluginRegistry(PluginLogger logger)
-    : logger(std::move(logger)) {
+    PluginRegistry::PluginRegistry(PluginLogger logger, const mc_dispatch* dispatch)
+    : logger(std::move(logger))
+    , dispatch(dispatch) {
     }
 
     PluginRegistry::~PluginRegistry() {
@@ -112,7 +113,7 @@ namespace musik { namespace core { namespace ffi {
                     this->logger(level, tag, text);
                 };
             }
-            auto plugin = PluginModule::Open(filename, std::move(sink));
+            auto plugin = PluginModule::Open(filename, std::move(sink), this->dispatch);
             if (!plugin) {
                 return fail(MC_ERROR_IO, "Could not load plugin library", error);
             }

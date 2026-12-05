@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_PLUGIN_H
 #define MUSIKCORE_PLUGIN_H
 
-#include <musikcore/abi.h>
+#include <musikcore/dispatch.h>
 #include <musikcore/log.h>
 
 #ifdef __cplusplus
@@ -66,9 +66,15 @@ typedef struct mc_host_api {
     MC_ERROR_IN_FLIGHT outside initialize, or MC_ERROR_INVALID_ARGUMENT for a bad
     descriptor/duplicate ID. */
     mc_result (MC_CALL* register_plugin_capability)(void* host_context, const mc_plugin_capability* capability);
+
+    /**
+     * optional dispatcher for plugin workers. check struct_size before reading
+     * this field. posts during discovery or shutdown return MC_ERROR_BUSY.
+     */
+    const mc_dispatch* dispatch;
 } mc_host_api;
 
-#define MC_HOST_API_DEFAULT { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL }
+#define MC_HOST_API_DEFAULT { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL, NULL }
 
 /* metadata views are UTF-8, limited to MC_PLUGIN_METADATA_MAX_BYTES (IDs use
 MC_PLUGIN_ID_MAX_BYTES), and refer to immutable plugin storage through shutdown.
@@ -123,7 +129,7 @@ static inline mc_result mc_plugin_validate_host_api(
     {
         return MC_ERROR_UNSUPPORTED;
     }
-    if (!host || host->struct_size < sizeof(*host) || host->abi_version != host_abi_version ||
+    if (!host || host->struct_size < offsetof(mc_host_api, dispatch) || host->abi_version != host_abi_version ||
         !host->log || !host->create_error || !host->destroy_error || !host->register_plugin_capability ||
         !out_plugin || out_plugin->struct_size < sizeof(*out_plugin))
     {

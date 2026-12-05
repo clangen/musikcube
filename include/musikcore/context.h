@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_CONTEXT_H
 #define MUSIKCORE_CONTEXT_H
 
-#include <musikcore/abi.h>
+#include <musikcore/dispatch.h>
 #include <musikcore/log.h>
 #include <stdbool.h>
 
@@ -192,6 +192,25 @@ MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_p
    Accepted submissions deliver exactly one completion, including on shutdown.
    Handles must remain valid for the duration of concurrent calls using them. */
 MC_API mc_result MC_CALL mc_context_dispatch(mc_context *context);
+
+/**
+ * queue a callback from any thread. on success it runs once, during dispatch or
+ * at the start of shutdown. its return value is ignored. keep user_data alive
+ * until the callback finishes. a worker's callback can run before this function
+ * returns. a full queue returns MC_ERROR_QUEUE_FULL, and shutdown rejects new
+ * posts with MC_ERROR_BUSY. a rejected callback never runs.
+ */
+MC_API mc_result MC_CALL mc_context_post_async(mc_context* context, mc_dispatch_fn callback, void* user_data);
+
+/**
+ * run a callback on the dispatcher thread and return its result. calls from that
+ * thread run inline. a worker waits until dispatch or shutdown runs its callback.
+ * keep the context alive until this returns. do not wait while holding a lock
+ * the dispatcher needs, or from a wakeup hook or real-time audio callback.
+ * returns MC_ERROR_BUSY before a dispatcher thread is bound or once shutdown begins.
+ */
+MC_API mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_fn callback, void* user_data);
+
 /* Selects cancellation if no terminal result exists. A mutation already
    submitted to its backend returns MC_ERROR_IN_FLIGHT and still completes. */
 MC_API mc_result MC_CALL mc_request_cancel(mc_context *context, mc_request_id request);

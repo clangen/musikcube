@@ -94,6 +94,9 @@ static void checkEntryValidation(void) {
     host.struct_size = sizeof(uint32_t);
     require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "truncated host is rejected");
+    host.struct_size = offsetof(mc_host_api, dispatch);
+    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_OK,
+        "hosts without the optional dispatcher still pass entry validation");
     host.struct_size = sizeof(host);
     host.log = NULL;
     require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,

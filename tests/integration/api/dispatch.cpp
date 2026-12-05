@@ -1,5 +1,6 @@
 #include "request.h"
 #include <musikcore/online.h>
+#include <musikcore/context.hpp>
 
 #include <chrono>
 #include <condition_variable>
@@ -592,9 +593,61 @@ static bool check_playlist_callback_replacement(State& state) {
         listener.replacement == std::vector<int64_t> { 3 };
 }
 
+static bool check_posts(State& state) {
+    const auto owner = std::this_thread::get_id();
+    auto read = [](void* data) -> mc_result {
+        auto& state = *static_cast<State*>(data);
+        ++state.completions;
+        state.completion_thread = std::this_thread::get_id();
+        return MC_ERROR_NOT_FOUND;
+    };
+    if (mc_context_post_sync(state.context, read, &state) != MC_ERROR_BUSY ||
+        mc_context_post_async(state.context, nullptr, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+        mc_context_post_sync(nullptr, read, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+        mc_context_dispatch(state.context) != MC_OK)
+    {
+        return false;
+    }
+    mc_result fromWorker;
+    std::thread worker([&] { fromWorker = mc_context_post_sync(state.context, read, &state); });
+    wait_for_wakeups(state, 1);
+    const auto result = mc_context_dispatch(state.context);
+    worker.join();
+    if (result != MC_OK || fromWorker != MC_ERROR_NOT_FOUND || state.completions != 1 ||
+        state.completion_thread != owner)
+    {
+        return false;
+    }
+    auto shutdown = [](void* data) { return mc_context_shutdown(static_cast<State*>(data)->context); };
+    if (mc_context_post_sync(state.context, shutdown, &state) != MC_ERROR_BUSY ||
+        mc_context_post_async(state.context, read, &state) != MC_OK || state.completions != 1 ||
+        mc_context_dispatch(state.context) != MC_OK || state.completions != 2)
+    {
+        return false;
+    }
+    std::thread waitingAtShutdown([&] { fromWorker = mc_context_post_sync(state.context, read, &state); });
+    wait_for_wakeups(state, 3);
+    const auto stopped = mc_context_shutdown(state.context);
+    waitingAtShutdown.join();
+    return stopped == MC_OK && fromWorker == MC_ERROR_NOT_FOUND && state.completions == 3 &&
+        state.completion_thread == owner && mc_context_post_async(state.context, read, &state) == MC_ERROR_BUSY;
+}
+
+static bool check_cpp_posts() {
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    musik::core::api::Context context(options);
+    int value = 0;
+    return context.PostAsync([&value, owned = std::make_unique<int>(1)] { value = *owned; }) == MC_OK &&
+        value == 0 && context.Dispatch() == MC_OK && value == 1 &&
+        context.PostSync([&value] { ++value; }) == MC_OK && value == 2 &&
+        context.PostSync([] { return MC_ERROR_NOT_FOUND; }) == MC_ERROR_NOT_FOUND;
+}
+
 /* Run each lifecycle case independently so context/thread state cannot leak between scenarios. */
 int main() {
-    return context_test_allocation_failures() &&
+    return check_cpp_posts() && run_check("context posts", check_posts) &&
+        context_test_allocation_failures() &&
         context_test_shutdown_retry() &&
         context_test_notification_dispatch_without_allocations() &&
         run_check("completion and cancellation", check_dispatch) &&
