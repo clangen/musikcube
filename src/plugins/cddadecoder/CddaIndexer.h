@@ -17,7 +17,7 @@
 current device request. Its saved IDs include both drive and disc identity. */
 class CddaIndexer {
 public:
-    CddaIndexer(const mc_host_api& host, const mc_plugin_services& services);
+    CddaIndexer(const mc_plugin_host& host, const mc_plugin_services& services);
     ~CddaIndexer();
 
     static const std::string& Key();

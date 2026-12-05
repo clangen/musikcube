@@ -9,7 +9,7 @@ namespace musik { namespace core { namespace plugin {
 
     /* T supplies static Name() (with process-lifetime storage) and Inputs, a services constructor, Show,
     Hide, IsVisible, and the WritePcm/WriteSpectrum methods selected by Inputs. */
-    template<typename T> mc_result RegisterVisualizer(const mc_host_api& host) {
+    template<typename T> mc_result RegisterVisualizer(const mc_plugin_host& host) {
         static_assert(std::is_nothrow_destructible_v<T>, "visualizer destruction must not throw");
         static constexpr mc_plugin_visualizer_vtable methods {
             sizeof(mc_plugin_visualizer_vtable),

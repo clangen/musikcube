@@ -10,7 +10,7 @@
 
 namespace {
     struct Source {
-        const mc_host_api* host;
+        const mc_plugin_host* host;
         std::mutex mutex;
         std::condition_variable changed;
         bool interrupted = false;
@@ -28,7 +28,7 @@ namespace {
             services->indexer->request_rescan(services->indexer->context);
             return MC_ERROR_IO;
         }
-        *output = new (std::nothrow) Source { static_cast<const mc_host_api*>(context) };
+        *output = new (std::nothrow) Source { static_cast<const mc_plugin_host*>(context) };
         return *output ? MC_OK : MC_ERROR_INTERNAL;
     }
 
@@ -190,7 +190,7 @@ namespace {
         source.changed.notify_all();
     }
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void**, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void**, mc_error**) {
         static const mc_indexer_source_vtable operations {
             .struct_size = sizeof(mc_indexer_source_vtable),
             .destroy = destroy,
@@ -203,7 +203,7 @@ namespace {
         };
         /* the fixture has one session, and registration owns no resources. */
         static mc_indexer_source_factory factory = MC_INDEXER_SOURCE_FACTORY_DEFAULT;
-        factory.context = const_cast<mc_host_api*>(host);
+        factory.context = const_cast<mc_plugin_host*>(host);
         factory.instance_api = &operations;
         factory.create = create;
         mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
@@ -217,9 +217,9 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto result = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto result = mc_plugin_host_validate(version, host, plugin, error);
     if (result != MC_OK) {
         return result;
     }

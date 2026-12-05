@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     const auto entry = reinterpret_cast<mc_plugin_get_api_fn>(dlsym(image, "mc_plugin_get_api"));
     require(entry != nullptr, "find plugin entry");
 
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;

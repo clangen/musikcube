@@ -154,7 +154,7 @@ namespace {
         WebSocketServer webSocketServer;
     };
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void**, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void**, mc_error**) {
         const auto configured = musik::core::plugin::RegisterConfiguration(*host, configuration());
         if (configured != MC_OK) {
             return configured;
@@ -166,9 +166,9 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto status = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

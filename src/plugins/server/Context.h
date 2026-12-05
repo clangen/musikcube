@@ -80,7 +80,7 @@ struct Context {
     }
 
     std::string dataDirectory;
-    const mc_host_api* host { nullptr };
+    const mc_plugin_host* host { nullptr };
     const mc_plugin_library_service* library { nullptr };
     const mc_plugin_media_service* media { nullptr };
     const mc_plugin_audio_scratch_service* scratch { nullptr };

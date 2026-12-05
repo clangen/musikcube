@@ -86,7 +86,7 @@ namespace musik { namespace core { namespace plugin {
     /* register a C++ codec with the host. Codec supplies CanHandle, Open,
     Decode, Seek, GetDuration, and SetPreferredSampleRate. calls on a codec
     are serialized; the wrapper owns each instance from create through destroy. */
-    template<typename Codec> mc_result RegisterDecoder(const mc_host_api& host) {
+    template<typename Codec> mc_result RegisterDecoder(const mc_plugin_host& host) {
         using Instance = detail::DecoderInstance<Codec>;
         static const mc_decoder_vtable methods {
             sizeof(mc_decoder_vtable),

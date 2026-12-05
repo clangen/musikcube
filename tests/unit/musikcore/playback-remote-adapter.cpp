@@ -46,7 +46,7 @@ static mc_result MC_CALL capture(void* context, const mc_plugin_capability* capa
 /* failed startup remains recoverable only if stop and join can still run. */
 int main() {
     const mc_playback_remote_factory* factory = nullptr;
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.host_context = &factory;
     host.register_plugin_capability = capture;
     require(musik::core::plugin::RegisterPlaybackRemote<TestRemote>(host) == MC_OK && factory,

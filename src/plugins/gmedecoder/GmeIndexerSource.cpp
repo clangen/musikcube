@@ -54,7 +54,7 @@ constexpr size_t kMaxBatchFiles = 300;
 constexpr auto kMaxBatchDuration = std::chrono::milliseconds(250);
 
 
-GmeIndexerSource::GmeIndexerSource(const mc_host_api& host, const mc_plugin_services& services)
+GmeIndexerSource::GmeIndexerSource(const mc_plugin_host& host, const mc_plugin_services& services)
 : services(host, services) {}
 
 const std::string& GmeIndexerSource::Label() {

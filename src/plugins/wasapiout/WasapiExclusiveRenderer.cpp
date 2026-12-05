@@ -52,7 +52,7 @@ using Microsoft::WRL::ComPtr;
 namespace {
     class ExclusiveRenderer final : public wasapi::Renderer {
     public:
-        explicit ExclusiveRenderer(const mc_host_api* host) : host(host) {}
+        explicit ExclusiveRenderer(const mc_plugin_host* host) : host(host) {}
 
         ~ExclusiveRenderer() override {
             if (this->client) {
@@ -316,7 +316,7 @@ namespace {
             return result;
         }
 
-        const mc_host_api* host;
+        const mc_plugin_host* host;
         ComPtr<IMMDevice> endpoint;
         ComPtr<IAudioClient> client;
         ComPtr<IAudioRenderClient> render;
@@ -338,6 +338,6 @@ namespace {
     };
 }
 
-std::unique_ptr<wasapi::Renderer> wasapi::MakeExclusiveRenderer(const mc_host_api* host) noexcept {
+std::unique_ptr<wasapi::Renderer> wasapi::MakeExclusiveRenderer(const mc_plugin_host* host) noexcept {
     return std::unique_ptr<Renderer>(new (std::nothrow) ExclusiveRenderer(host));
 }

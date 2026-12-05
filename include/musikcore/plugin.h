@@ -46,7 +46,7 @@ required and must not throw. text and descriptor arguments are consumed during
 the call; registered tables follow the capability lifetime above. log tags use
 the metadata byte limit; messages use MC_PLUGIN_DIAGNOSTIC_MAX_BYTES. invalid log views are
 ignored; create_error rejects them. these are not real-time APIs. */
-typedef struct mc_host_api {
+typedef struct mc_plugin_host {
     /* readable table bytes; check before accessing a trailing field. */
     uint32_t struct_size;
     /* provider ABI supported by this host; default MC_PLUGIN_ABI_VERSION. */
@@ -72,9 +72,9 @@ typedef struct mc_host_api {
      * this field. posts during discovery or shutdown return MC_ERROR_BUSY.
      */
     const mc_dispatch* dispatch;
-} mc_host_api;
+} mc_plugin_host;
 
-#define MC_HOST_API_DEFAULT { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL, NULL }
+#define MC_PLUGIN_HOST_DEFAULT { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL, NULL }
 
 /* metadata views are UTF-8, limited to MC_PLUGIN_METADATA_MAX_BYTES (IDs use
 MC_PLUGIN_ID_MAX_BYTES), and refer to immutable plugin storage through shutdown.
@@ -102,7 +102,7 @@ typedef struct mc_plugin_api {
     /* initialize and register capabilities. out_plugin_context points to a
     null slot: assign plugin-owned state before any further fallible work.
     optional error transfers ownership to the host. required, default null. */
-    mc_result (MC_CALL* initialize)(const mc_host_api* host, void** out_plugin_context, mc_error** out_error);
+    mc_result (MC_CALL* initialize)(const mc_plugin_host* host, void** out_plugin_context, mc_error** out_error);
     /* called once with the state returned by initialize, including on failure.
     accept null for failed allocation; release state and join workers here.
     must not throw: the host terminates before unloading if cleanup throws. */
@@ -118,8 +118,8 @@ host minor versions are accepted when they supply this SDK's required prefix/cal
 host calls, or plugin-table mutation. out_error is optional, points to an empty
 slot, and is cleared. after success, assign MC_PLUGIN_API_DEFAULT to out_plugin
 before filling metadata/hooks; validation does not initialize the table. */
-static inline mc_result mc_plugin_validate_host_api(
-    uint32_t host_abi_version, const mc_host_api* host, mc_plugin_api* out_plugin, mc_error** out_error)
+static inline mc_result mc_plugin_host_validate(
+    uint32_t host_abi_version, const mc_plugin_host* host, mc_plugin_api* out_plugin, mc_error** out_error)
 {
     if (out_error) {
         *out_error = NULL;
@@ -129,7 +129,7 @@ static inline mc_result mc_plugin_validate_host_api(
     {
         return MC_ERROR_UNSUPPORTED;
     }
-    if (!host || host->struct_size < offsetof(mc_host_api, dispatch) || host->abi_version != host_abi_version ||
+    if (!host || host->struct_size < offsetof(mc_plugin_host, dispatch) || host->abi_version != host_abi_version ||
         !host->log || !host->create_error || !host->destroy_error || !host->register_plugin_capability ||
         !out_plugin || out_plugin->struct_size < sizeof(*out_plugin))
     {
@@ -139,7 +139,7 @@ static inline mc_result mc_plugin_validate_host_api(
 }
 
 typedef mc_result (MC_CALL* mc_plugin_get_api_fn)(
-    uint32_t host_abi_version, const mc_host_api* host, mc_plugin_api* out_plugin, mc_error** out_error);
+    uint32_t host_abi_version, const mc_plugin_host* host, mc_plugin_api* out_plugin, mc_error** out_error);
 
 /* define MC_BUILDING_PLUGIN when compiling the provider.
 the only provider export. only host log/error functions may be used here.
@@ -149,7 +149,7 @@ required fields and ABI compatibility before invoking initialize. */
 MC_PLUGIN_API
 #endif
 mc_result MC_CALL mc_plugin_get_api(
-    uint32_t host_abi_version, const mc_host_api* host, mc_plugin_api* out_plugin, mc_error** out_error);
+    uint32_t host_abi_version, const mc_plugin_host* host, mc_plugin_api* out_plugin, mc_error** out_error);
 
 #ifdef __cplusplus
 }

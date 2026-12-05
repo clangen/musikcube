@@ -35,7 +35,7 @@ namespace {
     public:
         explicit TestRemote(const mc_plugin_services& services)
         : host(*services.playback)
-        , dispatch(services.host->struct_size >= sizeof(mc_host_api) ? services.host->dispatch : nullptr)
+        , dispatch(services.host->struct_size >= sizeof(mc_plugin_host) ? services.host->dispatch : nullptr)
         , library(*services.library)
         , indexer(services.indexer) {
             record("create\n");
@@ -385,8 +385,8 @@ namespace {
 
     };
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void**, mc_error**) {
-        if (host->struct_size >= sizeof(mc_host_api) && host->dispatch && host->dispatch->post_async(host->dispatch->context,
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void**, mc_error**) {
+        if (host->struct_size >= sizeof(mc_plugin_host) && host->dispatch && host->dispatch->post_async(host->dispatch->context,
                 [](void*) -> mc_result { return MC_OK; }, nullptr) != MC_ERROR_BUSY)
         {
             return MC_ERROR_PLUGIN;
@@ -421,9 +421,9 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto status = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

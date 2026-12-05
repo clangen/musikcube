@@ -224,7 +224,7 @@ private:
     }
 
     const mc_plugin_settings_service* settingsService;
-    const mc_host_api* host;
+    const mc_plugin_host* host;
     ProjectMSettings incomingSettings;
     size_t receivedSettings { 0 };
     std::mutex control;

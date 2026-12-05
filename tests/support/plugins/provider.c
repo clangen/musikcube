@@ -59,12 +59,12 @@ static mc_result MC_CALL rejected_is_visible(void* instance, bool* visible) {
 /* each initialized session owns its host pointer and table. the native image
 can serve two independent hosts without mutable process-global engine state. */
 typedef struct fixture_state {
-    const mc_host_api* host;
+    const mc_plugin_host* host;
     test_probe_api probe;
 } fixture_state;
 
 /* lifecycle diagnostics remain host-owned observations after native unload. */
-static void note(const mc_host_api* host, const char* message) {
+static void note(const mc_plugin_host* host, const char* message) {
     mc_string_view text = { message, strlen(message) };
     host->log(host->host_context, MC_LOG_INFO, tag, text);
 }
@@ -108,7 +108,7 @@ static mc_result MC_CALL register_again(void* context) {
 
 /* assign partial state before other fallible work; shutdown can then clean it
 when registration or initialization fails. no allocation happens in entry. */
-static mc_result MC_CALL initialize(const mc_host_api* host, void** context, mc_error** error) {
+static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, mc_error** error) {
     fixture_state* state = calloc(1, sizeof(fixture_state));
     *context = state;
     if (!state) {
@@ -275,14 +275,14 @@ MC_PLUGIN_API mc_result MC_CALL not_a_plugin(void) {
 }
 #else
 MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* output, mc_error** error) {
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* output, mc_error** error) {
     /* reject an unknown host major before reading its table layout. */
     if (MC_ABI_VERSION_MAJOR(version) != MC_ABI_VERSION_MAJOR(MC_PLUGIN_ABI_VERSION) ||
         MC_ABI_VERSION_MINOR(version) < MC_ABI_VERSION_MINOR(MC_PLUGIN_ABI_VERSION))
     {
         return MC_ERROR_UNSUPPORTED;
     }
-    if (!host || host->struct_size < sizeof(mc_host_api) || !host->log || !host->create_error || !host->destroy_error ||
+    if (!host || host->struct_size < sizeof(mc_plugin_host) || !host->log || !host->create_error || !host->destroy_error ||
         !host->register_plugin_capability || !output || output->struct_size < sizeof(mc_plugin_api) ||
         version != host->abi_version)
     {

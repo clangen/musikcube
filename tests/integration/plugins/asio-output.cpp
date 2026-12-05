@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
     Require(library != nullptr, "load plugin");
     const auto entry = reinterpret_cast<mc_plugin_get_api_fn>(GetProcAddress(library, "mc_plugin_get_api"));
     Require(entry != nullptr, "find plugin entry point");
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;

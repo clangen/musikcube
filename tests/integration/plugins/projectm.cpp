@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
     const auto presets = ProjectMPresetDirectory(reinterpret_cast<void*>(entry));
     require(std::filesystem::canonical(presets) == expectedPresets, "find presets beside plugin");
     require(std::filesystem::exists(presets / "README.md"), "stage bundled preset collection");
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;

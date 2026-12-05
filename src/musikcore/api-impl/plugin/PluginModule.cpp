@@ -285,7 +285,7 @@ namespace musik { namespace core { namespace ffi {
     PluginModule::PluginModule(const std::string& filename, PluginLogger logger, const mc_dispatch* dispatch)
     : native(std::make_unique<NativeLibrary>(filename))
     , logger(std::move(logger))
-    , host { sizeof(mc_host_api), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register, dispatch }
+    , host { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register, dispatch }
     , metadata {
         .filename = filename,
     }

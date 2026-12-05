@@ -241,7 +241,7 @@ This future mechanism must preserve the separation selected in ADR-0002.
 `mc_error` is core-owned. Synchronous public functions optionally return it on
 failure. The request owns its error until the terminal callback returns.
 
-Plugins create detailed errors through `mc_host_api::create_error`; they never
+Plugins create detailed errors through `mc_plugin_host::create_error`; they never
 allocate an `mc_error` directly.
 
 Every exported C function catches all C++ exceptions and translates them to a

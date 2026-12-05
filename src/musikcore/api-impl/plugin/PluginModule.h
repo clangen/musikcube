@@ -53,7 +53,7 @@ namespace musik { namespace core { namespace ffi {
         bool IsSameImage(const PluginModule& other) const;
         bool HasId(std::string_view id) const;
         PluginInfo Describe() const;
-        const mc_host_api& Host() const { return this->host; }
+        const mc_plugin_host& Host() const { return this->host; }
 
         mc_result Identify(mc_error** error = nullptr);
         mc_result Initialize(mc_error** error = nullptr);
@@ -84,7 +84,7 @@ namespace musik { namespace core { namespace ffi {
         const std::unique_ptr<NativeLibrary> native;
         const PluginLogger logger;
         mutable PluginCallState calls;
-        const mc_host_api host;
+        const mc_plugin_host host;
         mc_plugin_api api {};
         PluginInfo metadata;
         void* pluginContext = nullptr;

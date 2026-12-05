@@ -80,7 +80,7 @@ namespace {
     }
 
     template<size_t N>
-    void reportWait(const mc_host_api& host, const char (&reason)[N]) {
+    void reportWait(const mc_plugin_host& host, const char (&reason)[N]) {
         if (host.log) {
             host.log(host.host_context, MC_LOG_VERBOSE, { "HttpDataStream", 14 }, { reason, N - 1 });
         }
@@ -111,7 +111,7 @@ const mc_configuration_api& HttpDataStream::Configuration() {
 }
 
 mc_result HttpDataStream::Create(
-    LruDiskCache& cache, const mc_host_api& host, const mc_plugin_services& services, void** instance)
+    LruDiskCache& cache, const mc_plugin_host& host, const mc_plugin_services& services, void** instance)
 {
     if (!services.settings || !services.data_directory.length) {
         return MC_ERROR_UNSUPPORTED;
@@ -140,7 +140,7 @@ mc_result HttpDataStream::Create(
     return MC_OK;
 }
 
-HttpDataStream::HttpDataStream(LruDiskCache& cache, const mc_host_api& host, Options options)
+HttpDataStream::HttpDataStream(LruDiskCache& cache, const mc_plugin_host& host, Options options)
 : cache(cache)
 , host(host)
 , options(std::move(options)) {

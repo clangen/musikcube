@@ -219,7 +219,7 @@ struct WasapiOutput::State {
         HANDLE requestEvent = nullptr;
     };
 
-    explicit State(const mc_host_api* host) : host(host) {
+    explicit State(const mc_plugin_host* host) : host(host) {
         this->sync.stopEvent = CreateEventW(nullptr, TRUE, TRUE, nullptr);
         if (!this->sync.stopEvent) {
             throw std::runtime_error("cannot create WASAPI stop event");
@@ -607,7 +607,7 @@ struct WasapiOutput::State {
     /* volume is read by control callers while the worker applies changes. */
     std::atomic<double> volume { 1.0 };
     TimingSnapshot timing;
-    const mc_host_api* host;
+    const mc_plugin_host* host;
     std::unique_ptr<wasapi::Renderer> renderer;
     ComPtr<IMMDeviceEnumerator> enumerator;
     ComPtr<NotificationClient> notification;

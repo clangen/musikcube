@@ -210,7 +210,7 @@ namespace {
         bool active = false;
     };
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void** state, mc_error** error) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void** state, mc_error** error) {
         if (error) {
             *error = nullptr;
         }
@@ -226,9 +226,9 @@ namespace {
 /* one immutable factory can serve independent engine sessions. entry and
 initialize start no workers; buffer pacing runs on the calling producer thread. */
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto status = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

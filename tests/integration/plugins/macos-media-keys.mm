@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
         auto entry = reinterpret_cast<mc_plugin_get_api_fn>(dlsym(library, "mc_plugin_get_api"));
         require(entry != nullptr, "C plugin entry exists");
 
-        auto host = mc_host_api MC_HOST_API_DEFAULT;
+        auto host = mc_plugin_host MC_PLUGIN_HOST_DEFAULT;
         host.log = logMessage;
         host.create_error = createError;
         host.destroy_error = destroyError;

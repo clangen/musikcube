@@ -3,7 +3,7 @@
 #include <musikcore/plugin/visualizer.hpp>
 
 namespace {
-    mc_result MC_CALL Initialize(const mc_host_api* host, void** state, mc_error**) {
+    mc_result MC_CALL Initialize(const mc_plugin_host* host, void** state, mc_error**) {
         *state = nullptr;
         return musik::core::plugin::RegisterVisualizer<ProjectMBackend>(*host);
     }
@@ -12,9 +12,9 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto result = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto result = mc_plugin_host_validate(version, host, plugin, error);
     if (result != MC_OK) {
         return result;
     }

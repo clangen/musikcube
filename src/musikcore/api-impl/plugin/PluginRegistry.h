@@ -50,7 +50,7 @@ namespace musik { namespace core { namespace ffi {
             /* reports whether lookup found the table. */
             explicit operator bool() const noexcept { return this->api != nullptr; }
 
-            const mc_host_api* Host() const noexcept { return this->host; }
+            const mc_plugin_host* Host() const noexcept { return this->host; }
 
             /* an operation can reset the view through which it was called. */
             mc_result Invoke(const std::function<mc_result(const T&)>& operation) const {
@@ -86,7 +86,7 @@ namespace musik { namespace core { namespace ffi {
             }
 
             const T* api = nullptr;
-            const mc_host_api* host = nullptr;
+            const mc_plugin_host* host = nullptr;
             PluginCallState* calls = nullptr;
         };
 

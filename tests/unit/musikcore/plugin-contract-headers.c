@@ -60,64 +60,64 @@ static mc_result MC_CALL register_plugin_capability(void* context, const mc_plug
 /* one shared helper owns version/prefix checks. reject malformed inputs without
 mutating the plugin table, accept future host minors, and preserve output tails. */
 static void checkEntryValidation(void) {
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.log = log_message;
     host.create_error = create_error;
     host.destroy_error = destroy_error;
     host.register_plugin_capability = register_plugin_capability;
     mc_plugin_api plugin = MC_PLUGIN_API_DEFAULT;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_OK,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_OK,
         "valid host passes entry validation");
     require(plugin.struct_size == sizeof(plugin) && plugin.abi_version == MC_PLUGIN_ABI_VERSION && !plugin.initialize,
         "entry validation preserves the caller table");
 
     /* compatibility uses major/minor independently of application ABI versions. */
-    require(mc_plugin_validate_host_api(MC_ABI_VERSION_ENCODE(1, 0), &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
+    require(mc_plugin_host_validate(MC_ABI_VERSION_ENCODE(1, 0), &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
         "different plugin ABI major is rejected");
     require(
-        mc_plugin_validate_host_api(0, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED, "missing plugin ABI is rejected");
+        mc_plugin_host_validate(0, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED, "missing plugin ABI is rejected");
     host.abi_version = MC_ABI_VERSION_ENCODE(0, 0);
-    require(mc_plugin_validate_host_api(host.abi_version, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
+    require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
         "older host minor is rejected");
     host.abi_version = MC_ABI_VERSION_ENCODE(0, 2);
-    require(mc_plugin_validate_host_api(host.abi_version, &host, &plugin, NULL) == MC_OK,
+    require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_OK,
         "newer compatible host minor is accepted");
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "host argument and table must agree on the negotiated version");
     host.abi_version = MC_PLUGIN_ABI_VERSION;
 
     /* invalid prefixes and missing callbacks fail before touching output fields. */
     plugin.name.length = 123;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, NULL, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT &&
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, NULL, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT &&
             plugin.name.length == 123,
         "null host leaves output unchanged");
     host.struct_size = sizeof(uint32_t);
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "truncated host is rejected");
-    host.struct_size = offsetof(mc_host_api, dispatch);
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_OK,
+    host.struct_size = offsetof(mc_plugin_host, dispatch);
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_OK,
         "hosts without the optional dispatcher still pass entry validation");
     host.struct_size = sizeof(host);
     host.log = NULL;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "missing log callback is rejected");
     host.log = log_message;
     host.create_error = NULL;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "missing error allocator is rejected");
     host.create_error = create_error;
     host.destroy_error = NULL;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "missing error destructor is rejected");
     host.destroy_error = destroy_error;
     host.register_plugin_capability = NULL;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "missing registrar is rejected");
     host.register_plugin_capability = register_plugin_capability;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT,
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "null output table is rejected");
     plugin.struct_size = sizeof(uint32_t);
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT &&
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT &&
             plugin.name.length == 123,
         "truncated output table is unchanged");
 
@@ -128,7 +128,7 @@ static void checkEntryValidation(void) {
     } extended = { MC_PLUGIN_API_DEFAULT, 1234 };
     extended.api.struct_size = sizeof(extended);
     mc_error* error = NULL;
-    require(mc_plugin_validate_host_api(MC_PLUGIN_ABI_VERSION, &host, &extended.api, &error) == MC_OK && !error &&
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &extended.api, &error) == MC_OK && !error &&
             extended.tail == 1234 && extended.api.struct_size == sizeof(extended),
         "entry validation preserves the caller prefix and future storage");
     require(bootstrap_calls == 0, "entry validation calls no host services");

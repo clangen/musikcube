@@ -59,7 +59,7 @@ static void openmptLogFunc(const char* message, void* userdata) {
     static_cast<OpenMptIndexerSource*>(userdata)->Log(message);
 }
 
-OpenMptIndexerSource::OpenMptIndexerSource(const mc_host_api& host, const mc_plugin_services& services)
+OpenMptIndexerSource::OpenMptIndexerSource(const mc_plugin_host& host, const mc_plugin_services& services)
 : services(host, services) {}
 
 const std::string& OpenMptIndexerSource::Label() {

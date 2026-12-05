@@ -120,7 +120,7 @@ struct MeasuredOutput : TestOutput {
 there is no core linkage, private header access, or adapter-owned runtime object. */
 template<typename T> static const mc_output_factory& factoryFor() {
     const mc_output_factory* factory = nullptr;
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.host_context = &factory;
     host.register_plugin_capability = [](void* context, const mc_plugin_capability* capability) -> mc_result {
         require(std::string(capability->id.data, capability->id.length) == MC_PLUGIN_CAPABILITY_OUTPUT,

@@ -23,7 +23,7 @@ namespace musik { namespace core { namespace plugin {
         tables live in the plugin image and import no core implementation symbols. */
         template<typename T> class OutputAdapter {
         public:
-            static mc_result Register(const mc_host_api& host) noexcept {
+            static mc_result Register(const mc_plugin_host& host) noexcept {
                 static_assert(std::is_nothrow_destructible_v<T>, "output destruction must not throw");
                 static_assert(noexcept(std::declval<T&>().Stop()), "output Stop must be noexcept");
                 static_assert(noexcept(std::declval<T&>().QueueAudioBuffer(std::declval<const mc_output_buffer&>())),
@@ -205,7 +205,7 @@ namespace musik { namespace core { namespace plugin {
 
     usage during plugin initialization:
         return musik::core::plugin::RegisterOutput<MyOutput>(*host); */
-    template<typename T> mc_result RegisterOutput(const mc_host_api& host) noexcept {
+    template<typename T> mc_result RegisterOutput(const mc_plugin_host& host) noexcept {
         return detail::OutputAdapter<T>::Register(host);
     }
 

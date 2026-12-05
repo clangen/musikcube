@@ -267,7 +267,7 @@ and mutable timing methods; adapters own no implicit lifecycle policy.
 - [x] **SDK-002** Define the single `mc_plugin_get_api` entry point. Fixture and
   external-provider export audits enforce that surface; C providers use host
   callbacks without importing core symbols.
-- [x] **SDK-003** Define sized `mc_host_api` and `mc_plugin_api` tables with
+- [x] **SDK-003** Define sized `mc_plugin_host` and `mc_plugin_api` tables with
   documented fields, byte limits, and default initializers. Initialize receives
   the host table and returns opaque per-session state; shutdown owns its cleanup,
   including partial/null state after failure. `plugins.lifecycle` verifies

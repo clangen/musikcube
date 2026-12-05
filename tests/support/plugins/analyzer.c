@@ -107,7 +107,7 @@ static mc_result MC_CALL finish(void* instance, const mc_metadata_writer* writer
 
 
 /* publish one factory with no plugin-owned shared state. */
-static mc_result MC_CALL initialize(const mc_host_api* host, void** context, mc_error** error) {
+static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, mc_error** error) {
     (void) context;
     (void) error;
     static const mc_analyzer_vtable methods = {
@@ -134,9 +134,9 @@ static mc_result MC_CALL initialize(const mc_host_api* host, void** context, mc_
 static void MC_CALL shutdown_plugin(void* context) { (void) context; }
 
 MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const mc_result status = mc_plugin_validate_host_api(version, host, plugin, error);
+    const mc_result status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

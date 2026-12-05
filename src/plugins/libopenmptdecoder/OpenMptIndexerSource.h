@@ -46,7 +46,7 @@
 
 class OpenMptIndexerSource {
 public:
-    OpenMptIndexerSource(const mc_host_api& host, const mc_plugin_services& services);
+    OpenMptIndexerSource(const mc_plugin_host& host, const mc_plugin_services& services);
 
     static const std::string& Key();
     static const std::string& Label();

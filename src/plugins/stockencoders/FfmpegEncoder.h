@@ -58,7 +58,7 @@ using AVCodecCompat = AVCodec;
 class FfmpegEncoder {
 
     public:
-        FfmpegEncoder(const std::string& format, const mc_host_api& host);
+        FfmpegEncoder(const std::string& format, const mc_plugin_host& host);
 
         void Release();
         bool Initialize(const mc_stream& out, size_t rate, size_t channels, size_t bitrate);
@@ -79,7 +79,7 @@ class FfmpegEncoder {
         AVFrame* ReallocFrame(AVFrame* original, AVSampleFormat format, int samplesPerChannel, int sampleRate);
         int SendReceiveAndWriteFrame(AVFrame* frame);
 
-        mc_host_api logHost;
+        mc_plugin_host logHost;
         bool isValid;
         mc_stream out = MC_STREAM_DEFAULT;
         AVAudioFifo* outputFifo;

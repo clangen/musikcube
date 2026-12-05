@@ -31,7 +31,7 @@ namespace {
     }
 }
 
-CddaIndexer::CddaIndexer(const mc_host_api&, const mc_plugin_services& services)
+CddaIndexer::CddaIndexer(const mc_plugin_host&, const mc_plugin_services& services)
 : mediaMonitor(std::make_unique<CddaMediaMonitor>(*services.indexer)) {
     /* Include discs already present when the source starts. */
     services.indexer->request_rescan(services.indexer->context);

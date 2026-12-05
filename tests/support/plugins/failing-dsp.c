@@ -20,7 +20,7 @@ static mc_result MC_CALL create(void* context, const mc_plugin_services* service
     return MC_OK;
 }
 
-static mc_result MC_CALL initialize(const mc_host_api* host, void** state, mc_error** error) {
+static mc_result MC_CALL initialize(const mc_plugin_host* host, void** state, mc_error** error) {
     (void) error;
     *state = NULL;
     static const mc_dsp_vtable methods = { sizeof(mc_dsp_vtable), destroy, process };
@@ -35,9 +35,9 @@ static mc_result MC_CALL initialize(const mc_host_api* host, void** state, mc_er
 static void MC_CALL shutdown_plugin(void* state) { (void) state; }
 
 MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    mc_result status = mc_plugin_validate_host_api(version, host, plugin, error);
+    mc_result status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

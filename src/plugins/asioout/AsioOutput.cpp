@@ -517,6 +517,6 @@ namespace {
     };
 }
 
-mc_result asio::RegisterOutput(const mc_host_api& host) noexcept {
+mc_result asio::RegisterOutput(const mc_plugin_host& host) noexcept {
     return musik::core::plugin::RegisterOutput<AsioOutput>(host);
 }

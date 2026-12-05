@@ -21,7 +21,7 @@ namespace {
     }
     /* this fixture is loaded by one host per process. log calls reveal whether
     the real engine boundary forwards invalid work or inserts cleanup in order. */
-    const mc_host_api* host = nullptr;
+    const mc_plugin_host* host = nullptr;
 
     void record(const char* message, size_t size) {
         host->log(host->host_context, MC_LOG_INFO, { "output-test", 11 }, { message, size });
@@ -261,7 +261,7 @@ namespace {
         return host->register_plugin_capability(host->host_context, &record);
     }
 
-    mc_result MC_CALL initialize(const mc_host_api* api, void** state, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* api, void** state, mc_error**) {
         host = api;
         *state = nullptr;
         auto fixtureHost = *api;
@@ -274,8 +274,8 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error) {
-    const auto result = mc_plugin_validate_host_api(version, host, plugin, error);
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error) {
+    const auto result = mc_plugin_host_validate(version, host, plugin, error);
     if (result != MC_OK) {
         return result;
     }

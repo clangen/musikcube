@@ -144,7 +144,7 @@ static mc_result MC_CALL create(
     return MC_OK;
 }
 
-static mc_result MC_CALL start(const mc_host_api* host, void** context, mc_error** error) {
+static mc_result MC_CALL start(const mc_plugin_host* host, void** context, mc_error** error) {
     (void) error;
     fixture* state = calloc(1, sizeof(*state));
     if (!state) {
@@ -169,9 +169,9 @@ static void MC_CALL stop(void* context) {
 }
 
 MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const mc_result status = mc_plugin_validate_host_api(version, host, plugin, error);
+    const mc_result status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

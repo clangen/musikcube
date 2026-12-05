@@ -228,7 +228,7 @@ static int64_t seekCallback(void* opaque, int64_t offset, int whence) {
     return musik::core::plugin::seekStream(stream, offset, whence, actual) == MC_OK ? actual : AVERROR(EINVAL);
 }
 
-FfmpegEncoder::FfmpegEncoder(const std::string& format, const mc_host_api& host)
+FfmpegEncoder::FfmpegEncoder(const std::string& format, const mc_plugin_host& host)
 : logHost(host)
 , format(format) {
     this->isValid = false;

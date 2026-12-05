@@ -715,7 +715,7 @@ namespace {
         std::atomic<bool> visible { false };
     };
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void** state, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void** state, mc_error**) {
         *state = nullptr;
         const mc_plugin_capability capability {
             .struct_size = sizeof(mc_plugin_capability),
@@ -734,9 +734,9 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto result = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto result = mc_plugin_host_validate(version, host, plugin, error);
     if (result != MC_OK) {
         return result;
     }

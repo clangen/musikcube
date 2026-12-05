@@ -362,7 +362,7 @@ service. Plugins use the C provider ABI and are built with the same release.
   capacity/availability. `plugins.null_output` tests unavailable-device recovery
   with explicit host cleanup; production engine input enforcement is covered
   by PLG-OUTPUT-HOST-001. Bootstrap
-  checks are centralized in `mc_plugin_validate_host_api`, covered by strict
+  checks are centralized in `mc_plugin_host_validate`, covered by strict
   `plugins.contract_headers` compatibility/prefix/default tests.
 - [x] **STR-001** Define stream table operations with `uint64_t` positions,
   partial reads, EOF, seek, and interruption. Exercised on macOS by
@@ -850,7 +850,7 @@ boundaries; this checklist records compatibility changes and their validation.
 - [x] **LIBLAY-003** Rename the six plugin service tables and default initializers,
   their in-tree consumers and the `playback`/`indexer` bundle fields. Use
   `PluginLibraryService` and `PluginMediaService` for existing C++ owners.
-  Keep bootstrap `mc_host_api` and provider capability IDs unchanged. The
+  Keep bootstrap `mc_plugin_host` and provider capability IDs unchanged. The
   application ABI remains unchanged; the experimental plugin SDK requires
   rebuilding plugins and has no compatibility aliases.
 - [x] **LIBLAY-004** Move general scheduling from playback into the indexer service.

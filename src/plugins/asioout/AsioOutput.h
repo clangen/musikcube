@@ -5,5 +5,5 @@
 #include <musikcore/plugin.h>
 
 namespace asio {
-    mc_result RegisterOutput(const mc_host_api& host) noexcept;
+    mc_result RegisterOutput(const mc_plugin_host& host) noexcept;
 }

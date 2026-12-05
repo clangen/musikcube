@@ -45,7 +45,7 @@ namespace musik { namespace core { namespace plugin {
             return true;
         }
 
-        static mc_result Register(const mc_host_api& host) {
+        static mc_result Register(const mc_plugin_host& host) {
             static const mc_stream_vtable methods {
                 sizeof(mc_stream_vtable),
                 [](void* p) {
@@ -197,7 +197,7 @@ namespace musik { namespace core { namespace plugin {
     };
 
     /* register the stream that exposes a decoder's individual subtracks. */
-    template<typename Format> mc_result RegisterSubtrackSource(const mc_host_api& host) {
+    template<typename Format> mc_result RegisterSubtrackSource(const mc_plugin_host& host) {
         return SubtrackSource<Format>::Register(host);
     }
 

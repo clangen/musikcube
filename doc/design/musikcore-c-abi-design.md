@@ -941,7 +941,7 @@ Each plugin exports one well-known symbol:
 ```c
 MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     uint32_t host_abi_version,
-    const mc_host_api *host,
+    const mc_plugin_host *host,
     mc_plugin_api *out_plugin,
     mc_error **out_error);
 ```
@@ -972,12 +972,12 @@ typedef struct mc_plugin_api {
     mc_string_view version;
     mc_string_view author;
     mc_result (MC_CALL *initialize)(
-        const mc_host_api *host, void **out_plugin_context, mc_error **out_error);
+        const mc_plugin_host *host, void **out_plugin_context, mc_error **out_error);
     void (MC_CALL *shutdown)(void *plugin_context);
 } mc_plugin_api;
 ```
 
-Plugin entry implementations call `mc_plugin_validate_host_api` before using
+Plugin entry implementations call `mc_plugin_host_validate` before using
 the host table. This header-only C helper centralizes ABI, mandatory callback,
 and struct-capacity checks without allocating, invoking callbacks, or mutating
 the plugin table. After success, assign `MC_PLUGIN_API_DEFAULT` and fill the
@@ -1767,12 +1767,12 @@ Host-provided per-instance tables use `mc_plugin_library_service`,
 `mc_plugin_playback_service`, `mc_plugin_indexer_service`,
 `mc_plugin_media_service`, `mc_plugin_settings_service`, and
 `mc_plugin_audio_scratch_service`. The service bundle exposes `playback` and
-`indexer`; bootstrap logging/registration remains `mc_host_api`. General scans
+`indexer`; bootstrap logging/registration remains `mc_plugin_host`. General scans
 use `indexer.schedule_async`; source plugins receive only their own
 `indexer.request_rescan` callback. Application wrappers and plugin services are
 separate ownership boundaries. The existing private C++ adapter owners are
 `PluginLibraryService` and `PluginMediaService`; there is no C++ class solely to
-mirror every C table. Bootstrap remains `mc_host_api`, while capability IDs and
+mirror every C table. Bootstrap remains `mc_plugin_host`, while capability IDs and
 provider factory names identify provider roles. General scheduling is absent for
 source-only services and uses the same owner-command queue, completion, and
 shutdown cancellation when granted to playback remotes. Experimental SDK renames

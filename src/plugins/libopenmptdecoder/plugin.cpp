@@ -41,7 +41,7 @@
 const mc_configuration_api& OpenMptIndexerConfiguration();
 
 namespace {
-    mc_result MC_CALL initialize(const mc_host_api* host, void**, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void**, mc_error**) {
         auto status = musik::core::plugin::RegisterIndexerSource<OpenMptIndexerSource>(*host);
         if (status != MC_OK) {
             return status;
@@ -59,8 +59,8 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error) {
-    const auto status = mc_plugin_validate_host_api(version, host, plugin, error);
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error) {
+    const auto status = mc_plugin_host_validate(version, host, plugin, error);
     if (status != MC_OK) {
         return status;
     }

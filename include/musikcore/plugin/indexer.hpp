@@ -127,7 +127,7 @@ namespace musik { namespace core { namespace plugin {
     /* reads a source's saved options and sends diagnostics through its host. */
     class IndexerServices {
     public:
-        IndexerServices(const mc_host_api& host, const mc_plugin_services& services)
+        IndexerServices(const mc_plugin_host& host, const mc_plugin_services& services)
         : host(host), settings(*services.settings) {}
 
         bool Boolean(const char* key, bool fallback) const {
@@ -183,7 +183,7 @@ namespace musik { namespace core { namespace plugin {
         }
 
     private:
-        const mc_host_api& host;
+        const mc_plugin_host& host;
         const mc_plugin_settings_service& settings;
     };
 
@@ -192,7 +192,7 @@ namespace musik { namespace core { namespace plugin {
     template<typename Source>
     class IndexerSourceAdapter {
     public:
-        static mc_result Register(const mc_host_api& host) {
+        static mc_result Register(const mc_plugin_host& host) {
             static const mc_indexer_source_factory factory {
                 sizeof(mc_indexer_source_factory), nullptr, &Operations(), Create,
             };
@@ -312,7 +312,7 @@ namespace musik { namespace core { namespace plugin {
     };
 
     /* register a C++ source without exposing its adapter or factory lifetime. */
-    template<typename Source> mc_result RegisterIndexerSource(const mc_host_api& host) {
+    template<typename Source> mc_result RegisterIndexerSource(const mc_plugin_host& host) {
         return IndexerSourceAdapter<Source>::Register(host);
     }
 

@@ -97,7 +97,7 @@ public:
 
 private:
     const mc_plugin_settings_service* settingsService;
-    const mc_host_api* host;
+    const mc_plugin_host* host;
     std::mutex control;
     std::mutex startup;
     std::condition_variable changed;

@@ -147,8 +147,8 @@ namespace {
     /* active streams share a cache index for this engine session. the registry
     keeps the immutable factory and its cache alive through the last destroy. */
     struct Provider {
-        explicit Provider(const mc_host_api& host) : host(host) {}
-        const mc_host_api& host;
+        explicit Provider(const mc_plugin_host& host) : host(host) {}
+        const mc_plugin_host& host;
         LruDiskCache cache;
         mc_stream_factory factory {
             .struct_size = sizeof(mc_stream_factory),
@@ -163,7 +163,7 @@ namespace {
         return HttpDataStream::Create(provider.cache, provider.host, services, instance);
     }
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void** context, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, mc_error**) {
         return call([&]() -> mc_result {
             auto* provider = new Provider(*host);
             *context = provider;
@@ -182,8 +182,8 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error) {
-    const auto result = mc_plugin_validate_host_api(version, host, plugin, error);
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error) {
+    const auto result = mc_plugin_host_validate(version, host, plugin, error);
     if (result != MC_OK) {
         return result;
     }

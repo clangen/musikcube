@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
     const auto entry = reinterpret_cast<mc_plugin_get_api_fn>(GetProcAddress(library, "mc_plugin_get_api"));
     Require(entry != nullptr, "C plugin entry exists");
 
-    mc_host_api host = MC_HOST_API_DEFAULT;
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.log = Log;
     host.create_error = Error;
     host.destroy_error = DestroyError;

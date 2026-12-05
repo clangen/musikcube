@@ -48,7 +48,7 @@ struct Music_Emu;
 
 class GmeIndexerSource {
 public:
-    GmeIndexerSource(const mc_host_api& host, const mc_plugin_services& services);
+    GmeIndexerSource(const mc_plugin_host& host, const mc_plugin_services& services);
 
     static const std::string& Key();
     static const std::string& Label();

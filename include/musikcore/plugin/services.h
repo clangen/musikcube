@@ -6,7 +6,7 @@
 
 typedef struct mc_plugin_media_service mc_plugin_media_service;
 typedef struct mc_plugin_indexer_service mc_plugin_indexer_service;
-typedef struct mc_host_api mc_host_api;
+typedef struct mc_plugin_host mc_plugin_host;
 typedef struct mc_plugin_playback_service mc_plugin_playback_service;
 typedef struct mc_plugin_library_service mc_plugin_library_service;
 
@@ -37,7 +37,7 @@ struct mc_plugin_services {
     const mc_plugin_indexer_service* indexer;
 
     /* bootstrap callbacks, required for indexer sources and valid through destroy. */
-    const mc_host_api* host;
+    const mc_plugin_host* host;
 
     /* granted playback operations; valid until the plugin instance is destroyed. */
     const mc_plugin_playback_service* playback;

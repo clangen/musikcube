@@ -9,13 +9,13 @@
 /* a temporary factory expires before the host finishes using it. */
 template<typename T, typename = void> struct CanRegisterEncoder : std::false_type {};
 template<typename T> struct CanRegisterEncoder<T, std::void_t<decltype(
-    musik::core::plugin::RegisterEncoder(std::declval<const mc_host_api&>(), std::declval<T>()))>> : std::true_type {};
+    musik::core::plugin::RegisterEncoder(std::declval<const mc_plugin_host&>(), std::declval<T>()))>> : std::true_type {};
 static_assert(CanRegisterEncoder<mc_encoder_factory&>::value);
 static_assert(!CanRegisterEncoder<mc_encoder_factory&&>::value);
 
 /* record which host was passed to each independently constructed source. */
 struct TestSource {
-    explicit TestSource(const mc_host_api& host, const mc_plugin_services&) : host(&host) {}
+    explicit TestSource(const mc_plugin_host& host, const mc_plugin_services&) : host(&host) {}
     static const std::string& Key() { static const std::string key = "test"; return key; }
     static const std::string& Label() {
         static const std::string label = "Test music";
@@ -30,7 +30,7 @@ struct TestSource {
     void Interrupt() {}
     bool HasStableIds() const { return true; }
     bool NeedsTrackScan() const { return false; }
-    const mc_host_api* host;
+    const mc_plugin_host* host;
     int64_t lastModified { 0 };
 };
 
@@ -69,13 +69,13 @@ int main() {
     }
     const mc_indexer_source_factory* firstFactory = nullptr;
     const mc_indexer_source_factory* secondFactory = nullptr;
-    mc_host_api first = MC_HOST_API_DEFAULT;
-    mc_host_api second = MC_HOST_API_DEFAULT;
+    mc_plugin_host first = MC_PLUGIN_HOST_DEFAULT;
+    mc_plugin_host second = MC_PLUGIN_HOST_DEFAULT;
     first.host_context = &firstFactory;
     second.host_context = &secondFactory;
     first.register_plugin_capability = capture;
     second.register_plugin_capability = capture;
-    mc_host_api rejecting = MC_HOST_API_DEFAULT;
+    mc_plugin_host rejecting = MC_PLUGIN_HOST_DEFAULT;
     rejecting.register_plugin_capability = reject;
     if (musik::core::plugin::RegisterIndexerSource<TestSource>(rejecting) != MC_ERROR_INVALID_ARGUMENT) {
         return EXIT_FAILURE;

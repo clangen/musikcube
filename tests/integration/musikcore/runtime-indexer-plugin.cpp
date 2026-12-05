@@ -20,7 +20,7 @@ namespace {
     /* overlap a cancelled scan's interrupt with the following provider reset. */
     class Source {
     public:
-        Source(const mc_host_api&, const mc_plugin_services& services) : host(*services.indexer) {
+        Source(const mc_plugin_host&, const mc_plugin_services& services) : host(*services.indexer) {
             if (!this->host.request_rescan || this->host.schedule_async) {
                 throw std::runtime_error("source service must grant only source-bound rescans");
             }
@@ -88,7 +88,7 @@ namespace {
         const mc_plugin_indexer_service& host;
     };
 
-    mc_result MC_CALL initialize(const mc_host_api* host, void**, mc_error**) {
+    mc_result MC_CALL initialize(const mc_plugin_host* host, void**, mc_error**) {
         return musik::core::plugin::RegisterIndexerSource<Source>(*host);
     }
 
@@ -97,9 +97,9 @@ namespace {
 }
 
 extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
-    uint32_t version, const mc_host_api* host, mc_plugin_api* plugin, mc_error** error)
+    uint32_t version, const mc_plugin_host* host, mc_plugin_api* plugin, mc_error** error)
 {
-    const auto result = mc_plugin_validate_host_api(version, host, plugin, error);
+    const auto result = mc_plugin_host_validate(version, host, plugin, error);
     if (result != MC_OK) {
         return result;
     }

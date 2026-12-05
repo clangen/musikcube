@@ -12,7 +12,7 @@ namespace musik { namespace core { namespace plugin {
     /* registers a C++ playback remote without requiring a virtual base class.
     Remote receives instance services and implements Changed, QueueChanged,
     Start, RequestStop, and Join. The host stops and joins before destruction. */
-    template<typename Remote> mc_result RegisterPlaybackRemote(const mc_host_api& host) {
+    template<typename Remote> mc_result RegisterPlaybackRemote(const mc_plugin_host& host) {
         static_assert(std::is_nothrow_destructible_v<Remote>, "playback remote destruction must not throw");
         static_assert(noexcept(std::declval<Remote&>().Changed(std::declval<const mc_plugin_playback_event&>())),
             "playback remote notification must not throw");

@@ -62,5 +62,5 @@ namespace wasapi {
     };
 
     std::unique_ptr<Renderer> MakeSharedRenderer() noexcept;
-    std::unique_ptr<Renderer> MakeExclusiveRenderer(const mc_host_api* host) noexcept;
+    std::unique_ptr<Renderer> MakeExclusiveRenderer(const mc_plugin_host* host) noexcept;
 }

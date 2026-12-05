@@ -109,7 +109,7 @@ private:
     void Log(const char*) const noexcept;
 
     /* host-owned services remain valid until this remote is destroyed. */
-    const mc_host_api* host = nullptr;
+    const mc_plugin_host* host = nullptr;
     const mc_plugin_playback_service* remote = nullptr;
     const mc_plugin_library_service* library = nullptr;
 
