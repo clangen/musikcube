@@ -5,6 +5,7 @@
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
 #include <musikcore/library/query/GetPlaylistQuery.h>
+#include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/db/Connection.h>
 #include <websocketpp/config/asio_no_tls.hpp>
 #include <websocketpp/server.hpp>
@@ -136,6 +137,29 @@ namespace {
         {
             return false;
         }
+        /* equal keys and repeated tracks are repaired by occurrence, without touching other playlists. */
+        if (db.Execute("CREATE TABLE playlists(id INTEGER PRIMARY KEY)") != db::Okay ||
+            db.Execute("INSERT INTO playlists VALUES(5),(6)") != db::Okay ||
+            db.Execute("UPDATE playlist_tracks SET sort_order=2 WHERE playlist_id=5") != db::Okay ||
+            db.Execute("INSERT INTO playlist_tracks VALUES(201,'a',1,6,0),(202,'b',1,6,1),"
+                "(203,'same',1,6,2),(301,'same',1,7,2)") != db::Okay ||
+            query::CompactPlaylistPositions(db) != db::Okay || db.LastModifiedRowCount() != 2)
+        {
+            return false;
+        }
+        {
+            db::Statement orders("SELECT sort_order FROM playlist_tracks ORDER BY id", db);
+            for (int position : { 0, 1, 0, 1, 2, 2 }) {
+                if (orders.Step() != db::Row || orders.ColumnInt32(0) != position) {
+                    return false;
+                }
+            }
+            if (orders.Step() != db::Done || query::CompactPlaylistPositions(db) != db::Okay ||
+                db.LastModifiedRowCount() != 0)
+            {
+                return false;
+            }
+        }
         const query::category::PredicateList selections { { "artist", 77 }, { "album", 88 } };
         query::CategoryTrackListQuery tracks(selections, "needle", query::TrackSortType::Album);
         const auto decoded = query::CategoryTrackListQuery::DeserializeQuery(Json::parse(tracks.SerializeQuery()));
@@ -187,14 +211,24 @@ namespace {
         }
         /* a genre stored only in the junction must appear in the browser and return its track. */
         if (db.Execute("INSERT INTO genres VALUES(6,'Drone',6)") != db::Okay ||
-            db.Execute("INSERT INTO track_genres VALUES(42,6)") != db::Okay) {
+            db.Execute("INSERT INTO track_genres VALUES(42,6),(42,6),(17,2)") != db::Okay) {
             return false;
         }
         query::CategoryListQuery genres(query::CategoryListQuery::MatchType::Substring, "genre", selections);
-        query::CategoryTrackListQuery byGenre({ { "genre", 6 } }, "", query::TrackSortType::Album);
+        query::CategoryTrackListQuery byGenre({ { "genre", 1 }, { "genre", 6 } }, "", query::TrackSortType::Album);
+        query::CategoryListQuery scopedGenres(query::CategoryListQuery::MatchType::Substring, "genre", "rone");
+        scopedGenres.SetScope(query::LibraryQueryScope::ForSources({ 1 }));
+        scopedGenres.SetPage(6, 0, 2);
+        query::CategoryListQuery scopedAllGenres(query::CategoryListQuery::MatchType::Substring, "genre");
+        scopedAllGenres.SetScope(query::LibraryQueryScope::ForSources({ 1 }));
+        scopedAllGenres.SetPage(6, 0, 2);
         if (!genres.Run(db) || genres.GetResult()->size() != 4 || genres.GetResult()->back().id != 6 ||
             !byGenre.Run(db) || byGenre.GetResult().ids != std::vector<int64_t> { 42 } ||
-            db.Execute("DELETE FROM track_genres WHERE genre_id=6") != db::Okay) {
+            !scopedGenres.Run(db) || scopedGenres.GetTotal() != 1 || scopedGenres.GetAnchorIndex() != 0 ||
+            scopedGenres.GetResult()->size() != 1 || scopedGenres.GetResult()->front().id != 6 ||
+            !scopedAllGenres.Run(db) || scopedAllGenres.GetTotal() != 2 || scopedAllGenres.GetAnchorIndex() != 1 ||
+            scopedAllGenres.GetResult()->size() != 2 || scopedAllGenres.GetResult()->front().id != 1 ||
+            db.Execute("DELETE FROM track_genres") != db::Okay) {
             return false;
         }
         if (db.Execute("INSERT INTO genres VALUES(4,'   ',2)") != db::Okay ||

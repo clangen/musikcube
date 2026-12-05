@@ -41,6 +41,7 @@
 #include <musikcore/config.h>
 #include <musikcore/debug.h>
 #include <musikcore/library/IndexerTrackMetadata.h>
+#include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/library/query/util/TrackQueryFragments.h>
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/library/LocalLibraryConstants.h>
@@ -944,52 +945,7 @@ void Indexer::SyncCleanup() {
         }
     }
 
-    this->SyncPlaylistTracksOrder();
-}
-
-void Indexer::SyncPlaylistTracksOrder() {
-    /* make sure playlist sort orders are always sequential without holes. we
-    do this anyway, as playlists are updated, but there's no way to guarantee
-    it stays this way -- plugins, external processes, etc can cause problems */
-
-    db::Statement playlists(
-        "SELECT DISTINCT id FROM playlists",
-        this->dbConnection);
-
-    db::Statement tracks(
-        "SELECT track_external_id, sort_order "
-        "FROM playlist_tracks WHERE playlist_id=? "
-        "ORDER BY sort_order",
-        this->dbConnection);
-
-    db::Statement update(
-        "UPDATE playlist_tracks "
-        "SET sort_order=? "
-        "WHERE track_external_id=? AND sort_order=?",
-        this->dbConnection);
-
-    struct Record { std::string id; int order; };
-
-    while (playlists.Step() == db::Row) {
-        tracks.ResetAndUnbind();
-        tracks.BindInt64(0, playlists.ColumnInt64(0));
-
-        /* gotta cache these in memory because we can't update the
-        table at the same time we're iterating */
-        std::vector<Record> records;
-        while (tracks.Step() == db::Row) {
-            records.push_back({ tracks.ColumnText(0), tracks.ColumnInt32(1) });
-        }
-
-        int order = 0;
-        for (auto& r : records) {
-            update.ResetAndUnbind();
-            update.BindInt32(0, order++);
-            update.BindText(1, r.id);
-            update.BindInt32(2, r.order);
-            update.Step();
-        }
-    }
+    query::CompactPlaylistPositions(this->dbConnection);
 }
 
 void Indexer::GetPaths(std::vector<std::string>& paths) {
@@ -1025,7 +981,7 @@ static int optimize(
 {
 
     std::string outer = u8fmt(
-        "SELECT id, lower(trim(name)) AS %s FROM %s ORDER BY %s",
+        "SELECT id, sort_order, lower(trim(name)) AS %s FROM %s ORDER BY %s",
         singular.c_str(), plural.c_str(), singular.c_str());
 
     db::Statement outerStmt(outer.c_str(), connection);
@@ -1035,10 +991,12 @@ static int optimize(
 
     int count = 0;
     while (outerStmt.Step() == db::Row) {
-        innerStmt.BindInt32(0, count);
-        innerStmt.BindInt64(1, outerStmt.ColumnInt64(0));
-        innerStmt.Step();
-        innerStmt.Reset();
+        if (outerStmt.IsNull(1) || outerStmt.ColumnInt64(1) != count) {
+            innerStmt.BindInt32(0, count);
+            innerStmt.BindInt64(1, outerStmt.ColumnInt64(0));
+            innerStmt.Step();
+            innerStmt.Reset();
+        }
         ++count;
     }
 
