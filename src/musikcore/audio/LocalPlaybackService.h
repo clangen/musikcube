@@ -142,12 +142,16 @@ namespace musik { namespace core { namespace audio {
         void Prepare(size_t index, double position = 0.0f);
         std::optional<api::Track> GetPlaying();
         void SelectLibrary(musik::core::LibraryService::Shared library);
+        void UseLibraryForNewTracks(const LibraryService::Shared& library);
         void InvalidateDisconnectedLibrary();
         std::weak_ptr<PlaybackEvents> Events() const { return apiEvents; }
 
         musik::core::audio::StreamState GetStreamState() { return this->transport->GetStreamState(); }
 
     private:
+        enum class TrackOperation { Play, Insert, Replace };
+
+        mc_result PrepareTrackLibrary(const TrackListData& tracks, TrackOperation operation);
         bool SelectConfiguredTransport();
         void BindTransportEvents();
 
@@ -183,6 +187,7 @@ namespace musik { namespace core { namespace audio {
         std::mutex playingTrackMutex;
         std::shared_ptr<PlaybackEvents> apiEvents;
         PlaybackQueue playQueue;
+        LibraryService::Shared pendingTrackLibrary;
         library::Library::Shared playingTrackLibrary;
 
         std::shared_ptr<musik::core::Settings> playbackPrefs;

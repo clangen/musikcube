@@ -337,6 +337,7 @@ void LocalPlaybackService::PrepareTrack(size_t index) {
 }
 
 void LocalPlaybackService::SelectLibrary(LibraryService::Shared library) {
+    this->pendingTrackLibrary.reset();
     auto previous = this->playQueue.SelectedLibrary();
     if (previous == library) {
         return;
@@ -1047,19 +1048,61 @@ mc_result LocalPlaybackService::GetQueueSnapshot(mc_play_queue& queue) {
     return this->Queue().Snapshot(queue, playing);
 }
 
+/* changing the destination only changes where new tracks will come from.
+the current queue and the audio it owns keep their original library. */
+void LocalPlaybackService::UseLibraryForNewTracks(const LibraryService::Shared& library) {
+    this->pendingTrackLibrary = library == this->playQueue.SelectedLibrary() ? nullptr : library;
+}
+
+mc_result LocalPlaybackService::PrepareTrackLibrary(const TrackListData& tracks, TrackOperation operation) {
+    if (!this->pendingTrackLibrary) {
+        return MC_OK;
+    }
+    if (!tracks.library || !tracks.library->Matches(this->pendingTrackLibrary.get())) {
+        return MC_ERROR_NOT_FOUND;
+    }
+
+    /* play explicitly replaces the current track. other edits must preserve
+    playing audio, and an insert cannot mix IDs from two libraries. */
+    if (operation != TrackOperation::Play &&
+        (this->GetPlaybackState() != PlaybackState::Stopped ||
+            (operation == TrackOperation::Insert && this->playQueue.Count())))
+    {
+        return MC_ERROR_NOT_FOUND;
+    }
+    this->SelectLibrary(this->pendingTrackLibrary);
+    return MC_OK;
+}
+
 mc_result LocalPlaybackService::Play(const TrackListData& tracks, size_t index) {
+    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Play);
+    if (status != MC_OK) {
+        return status;
+    }
     return this->PlayOrderedIds(tracks.library, tracks.ids, index);
 }
 
 mc_result LocalPlaybackService::Insert(const TrackListData& tracks, mc_playback_track_action placement) {
+    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Insert);
+    if (status != MC_OK) {
+        return status;
+    }
     return this->Queue().Insert(tracks.library, tracks.ids, placement);
 }
 
 mc_result LocalPlaybackService::ReplaceQueue(const TrackListData& tracks) {
+    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Replace);
+    if (status != MC_OK) {
+        return status;
+    }
     return this->Queue().Replace(tracks, this->GetPlaying());
 }
 
 mc_result LocalPlaybackService::HotSwapQueue(const TrackListData& tracks, size_t index) {
+    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Replace);
+    if (status != MC_OK) {
+        return status;
+    }
     return this->Queue().HotSwap(tracks, index, this->GetPlaying());
 }
 

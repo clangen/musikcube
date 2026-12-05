@@ -285,7 +285,11 @@ namespace musik { namespace core { namespace ffi {
 
         mc_result ConfigurePlaybackDestination(mc_playback_destination destination, const library::Library::Shared& library) override {
             if (destination == MC_PLAYBACK_DESTINATION_LOCAL) {
-                return this->playbackDestination->SelectLocal();
+                const auto status = this->playbackDestination->SelectLocal();
+                if (status == MC_OK) {
+                    this->playback->UseLibraryForNewTracks(this->active);
+                }
+                return status;
             }
             /* an explicit remote remains the requested server after disconnect.
             its old connection version must never redirect a command to the default server. */
@@ -300,6 +304,9 @@ namespace musik { namespace core { namespace ffi {
                 return MC_ERROR_STALE_SNAPSHOT;
             }
             const auto status = this->playbackDestination->SelectRemote(server);
+            if (status == MC_OK && this->playback) {
+                this->playback->UseLibraryForNewTracks(this->local);
+            }
             if (status == MC_OK && !attached &&
                 server->WebSocketClient().ConnectionState() == net::WebSocketClient::State::Disconnected)
             {
@@ -491,7 +498,7 @@ namespace musik { namespace core { namespace ffi {
         std::shared_ptr<audio::PlaybackDestination> playbackDestination;
 
         void SwitchLibrary(LibraryService::Shared selected) {
-            if (this->playback) {
+            if (this->playback && this->playbackDestination->Service() == this->playback.get()) {
                 this->playback->InvalidateDisconnectedLibrary();
                 this->playback->SelectLibrary(selected);
             }
