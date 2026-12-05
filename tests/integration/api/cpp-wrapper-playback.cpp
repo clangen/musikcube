@@ -1,5 +1,6 @@
 #include "cpp-wrapper-cases.h"
 #include <musikcore/api-impl/sdk/playback-handles.h>
+#include <musikcore/api-impl/sdk/playback-destination.h>
 #include <musikcore/musikcore.hpp>
 #include "../../support/TestTransport.h"
 #include "../../support/CoreRuntime.h"
@@ -776,6 +777,22 @@ namespace wrapper_tests {
             const auto stateTransport = std::make_shared<TestTransport>();
             audio::LocalPlaybackService stateService(stateMessages, local, stateTransport);
             stateMessages.Dispatch();
+            {
+                auto destinationQueue = std::make_shared<runtime::MessageQueue>();
+                auto destination = std::make_shared<audio::PlaybackDestination>(destinationQueue, &stateService);
+                unsigned deliveries = 0;
+                auto observer = destination->Events()->Subscribe([](void* data, mc_playback_event event) {
+                    if (event == MC_PLAYBACK_CHANGED_VOLUME) ++*static_cast<unsigned*>(data);
+                }, &deliveries);
+                const auto engineEvents = stateService.Events().lock();
+                engineEvents->Notify(MC_PLAYBACK_CHANGED_VOLUME);
+                engineEvents->Notify(MC_PLAYBACK_CHANGED_VOLUME);
+                if (deliveries) return playbackFailure(__LINE__);
+                stateMessages.Dispatch();
+                if (deliveries != 1) return playbackFailure(__LINE__);
+                destinationQueue->Dispatch();
+                if (deliveries != 1) return playbackFailure(__LINE__);
+            }
             auto statePlayback = OpenFixturePlayback(stateService);
             struct LiveEvents {
                 std::vector<mc_playback_event> received;

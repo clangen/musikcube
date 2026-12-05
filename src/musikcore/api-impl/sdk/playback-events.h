@@ -25,9 +25,12 @@ namespace musik { namespace core { namespace audio {
         void Close();
         std::shared_ptr<LiveObserver> Subscribe(mc_playback_changed_fn callback, void* data);
         void Notify(mc_playback_event event);
+        /* Forward an event already dispatched to the owner thread. */
+        void DeliverOnOwner(mc_playback_event event);
         void Post(std::function<void()> deliver);
 
     private:
+        void NotifyObservers(mc_playback_event event, bool dispatched);
         void ProcessMessage(runtime::IMessage& message) override;
 
         const std::thread::id owner = std::this_thread::get_id();

@@ -105,7 +105,8 @@ void PlaybackEvents::Post(std::function<void()> deliver) {
     this->queue.Post(std::make_shared<PlaybackNotification>(this, std::move(deliver)));
 }
 
-static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObserver>& weak, mc_playback_event event) {
+static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObserver>& weak, mc_playback_event event,
+    std::vector<std::function<void()>>* ready = nullptr) {
     const auto observer = weak.lock();
     if (!observer) {
         return;
@@ -119,16 +120,30 @@ static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObser
         return;
     }
     if (observer->pending.empty()) {
-        events.Post([weak, callbackVersion = observer->callbackVersion] {
+        auto deliver = [weak, callbackVersion = observer->callbackVersion] {
             if (const auto current = weak.lock()) {
                 current->Deliver(callbackVersion);
             }
-        });
+        };
+        if (ready) {
+            ready->push_back(std::move(deliver));
+        }
+        else {
+            events.Post(std::move(deliver));
+        }
     }
     observer->pending.push_back(event);
 }
 
 void PlaybackEvents::Notify(mc_playback_event event) {
+    NotifyObservers(event, false);
+}
+
+void PlaybackEvents::DeliverOnOwner(mc_playback_event event) {
+    NotifyObservers(event, true);
+}
+
+void PlaybackEvents::NotifyObservers(mc_playback_event event, bool dispatched) {
     if (!IsActive()) {
         return;
     }
@@ -138,8 +153,13 @@ void PlaybackEvents::Notify(mc_playback_event event) {
         std::lock_guard lock(this->mutex);
         subscribers = this->observers;
     }
+    std::vector<std::function<void()>> ready;
     for (const auto& weak : subscribers) {
-        notifyObserver(*this, weak, event);
+        notifyObserver(*this, weak, event, dispatched ? &ready : nullptr);
+    }
+    for (const auto& deliver : ready) {
+        if (!IsActive()) break;
+        deliver();
     }
 }
 
