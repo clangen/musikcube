@@ -1,5 +1,6 @@
 #include "LibraryMode.h"
 #include "PlaybackDestination.h"
+#include "SettingKeys.h"
 
 #include <app/util/Locale.h>
 #include <cursespp/App.h>
@@ -18,6 +19,7 @@ using musik::cube::LibraryMode;
 #include <filesystem>
 #include <fcntl.h>
 #include <spawn.h>
+#include <system_error>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -26,9 +28,22 @@ extern char** environ;
 namespace {
     constexpr bool hasDaemon = true;
 
-    mc_result runDaemon(const char* action) {
-        /* use the daemon shipped with this TUI so both speak the same protocol. */
-        const auto program = (std::filesystem::path(api::ReadPath(MC_PATH_APPLICATION)) / "musikcubed").string();
+    mc_result runDaemon(const api::Settings& settings, const char* action) {
+        constexpr char executableName[] = "musikcubed";
+        auto program = settings.GetString(musik::cube::prefs::keys::DaemonExecutablePath);
+        bool searchPath = false;
+        if (program.empty()) {
+            const auto sibling = std::filesystem::path(api::ReadPath(MC_PATH_APPLICATION)) / executableName;
+            std::error_code error;
+            if (std::filesystem::is_regular_file(sibling, error) && access(sibling.c_str(), X_OK) == 0) {
+                program = sibling.string();
+            }
+            else {
+                program = executableName;
+                searchPath = true;
+            }
+        }
+
         char* const argv[] { const_cast<char*>(program.c_str()), const_cast<char*>(action), nullptr };
         posix_spawn_file_actions_t actions;
         if (posix_spawn_file_actions_init(&actions) != 0) {
@@ -40,11 +55,14 @@ namespace {
         }
         pid_t child;
         if (error == 0) {
-            error = posix_spawn(&child, program.c_str(), &actions, nullptr, argv, environ);
+            error = searchPath
+                ? posix_spawnp(&child, program.c_str(), &actions, nullptr, argv, environ)
+                : posix_spawn(&child, program.c_str(), &actions, nullptr, argv, environ);
         }
         posix_spawn_file_actions_destroy(&actions);
         if (error != 0) {
-            api::WriteLog(MC_LOG_ERROR, "musikcube", "could not launch musikcubed: " + std::to_string(error));
+            api::WriteLog(MC_LOG_ERROR, "musikcube",
+                "could not launch " + program + ": " + std::error_code(error, std::generic_category()).message());
             return MC_ERROR_IO;
         }
 
@@ -64,7 +82,7 @@ namespace {
 namespace {
     constexpr bool hasDaemon = false;
 
-    mc_result runDaemon(const char*) {
+    mc_result runDaemon(const api::Settings&, const char*) {
         return MC_ERROR_UNSUPPORTED;
     }
 }
@@ -211,7 +229,7 @@ mc_result musik::cube::CloseLibraryContext(api::Context& context, api::Settings&
 mc_result musik::cube::ApplySavedLibraryMode(api::Context& context, api::Settings& settings) {
     if (GetLibraryMode(context, settings) == LibraryMode::LocalViaDaemon) {
         const auto stopped = stopTuiServer();
-        const auto started = stopped == MC_OK ? runDaemon("--start") : stopped;
+        const auto started = stopped == MC_OK ? runDaemon(settings, "--start") : stopped;
         const auto status = context.GetLibraryStatus();
         /* core startup can try the remote endpoint before the daemon is ready. */
         if (started == MC_OK && (status.kind != MC_LIBRARY_REMOTE || status.state != MC_LIBRARY_CONNECTED)) {
@@ -242,7 +260,7 @@ mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& s
         }
         /* the daemon reads the shared settings file during startup. */
         const auto saved = settings.Save();
-        const auto started = saved == MC_OK ? runDaemon("--start") : saved;
+        const auto started = saved == MC_OK ? runDaemon(settings, "--start") : saved;
         if (started != MC_OK) {
             /* undo a new handoff. keep an existing daemon selection available
             for retry if its daemon could not start this time. */
@@ -264,7 +282,7 @@ mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& s
 
     if (wasDaemon) {
         /* only stop the daemon if the TUI will reopen its configured ports. */
-        if (serverNeedsPorts() && runDaemon("--stop") != MC_OK) {
+        if (serverNeedsPorts() && runDaemon(settings, "--stop") != MC_OK) {
             return MC_ERROR_IO;
         }
         settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);

@@ -1,5 +1,5 @@
 /* Exercise playback and plugin settings independently of library navigation. */
-const { DOWN, RIGHT, HOME } = require('../support/catalog');
+const { DOWN, RIGHT, HOME, END } = require('../support/catalog');
 
 async function checkSettings(terminal, { staged, hasServer }) {
   if (staged.some(name => /^(?:lib)?supereqdsp\./.test(name))) {
@@ -91,6 +91,19 @@ async function checkSettings(terminal, { staged, hasServer }) {
 
     terminal.send('\t\r');
     await terminal.expect('AutoHideCommandBar');
+    if (process.platform !== 'win32') {
+      const path = '/tmp/musikcubed override';
+      terminal.send(END);
+      await terminal.expect('DaemonExecutablePath');
+      const settingValue = () => {
+        const row = terminal.screen.text().split('\n').find(line => /│ {1,2}DaemonExecutablePath\s/.test(line));
+        return row?.match(/DaemonExecutablePath([^│]*)│/)?.[1].trim();
+      };
+      terminal.send('\r' + path + '\r');
+      await terminal.waitFor(() => settingValue() === path, 'saved daemon executable override');
+      terminal.send('\r' + END + '\x7f'.repeat(path.length) + '\r');
+      await terminal.waitFor(() => settingValue() === '', 'cleared daemon executable override');
+    }
     terminal.send('\x1b');
     await terminal.expect('configure plugins', { absent: 'AutoHideCommandBar' });
 

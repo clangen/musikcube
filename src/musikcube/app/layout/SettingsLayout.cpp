@@ -64,6 +64,8 @@
 
 #include "SettingsLayout.h"
 
+#include <algorithm>
+
 using namespace musik;
 using namespace musik::core;
 using namespace musik::core::sdk;
@@ -134,6 +136,14 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
     addInt(MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL, 300);
     addText(MC_SETTING_KEY_AUDDIO_API_TOKEN, "");
     addBool(MC_SETTING_KEY_RESUME_PLAYBACK_ON_STARTUP, false);
+
+    const auto modes = AvailableLibraryModes();
+    if (std::ranges::find(modes, LibraryMode::LocalViaDaemon) != modes.end()) {
+        const auto& key = cube::prefs::keys::DaemonExecutablePath;
+        api::SettingField field { key, prefs.GetString(key) };
+        field.allowEmpty = true;
+        fields.push_back(std::move(field));
+    }
     return fields;
 }
 
