@@ -1066,7 +1066,8 @@ namespace {
         position after the null device returns PCM, just as a real device would. */
         const bool observed = waitFor(context, host, [&] {
             result = mc_playback_get_snapshot(playback.Get(), &snapshot);
-            return result != MC_OK || (snapshot.state == MC_PLAYBACK_PLAYING && snapshot.position > 0);
+            return result != MC_OK || (snapshot.state == MC_PLAYBACK_PLAYING && snapshot.position > 0 &&
+                host.WriteCount() > initialWrites);
         });
         if (observed && result == MC_OK) {
             return true;
@@ -1129,6 +1130,27 @@ namespace {
         {
             std::fputs("Could not open the remote track\n", stderr);
             return false;
+        }
+
+        if (format.empty()) {
+            if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+                !waitFor(context, host, [&] { return playback.Status().availability == MC_PLAYBACK_READY; }) ||
+                playback.Play(remoteTrack, 0) != MC_OK ||
+                !waitForAudiblePlayback(context, host, playback, output) ||
+                context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK)
+            {
+                std::fputs("could not play a browsed track on the embedded server\n", stderr);
+                return false;
+            }
+            /* returning to streaming keeps the server's local queue. only an
+            explicit play can replace it with tracks from the remote result. */
+            const auto queue = playback.Queue();
+            if (!queue || queue->Size() != 1 || queue->Tracks().Id(0) != remoteTrack.Id(0) ||
+                playback.InsertResult(remoteTrack, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND)
+            {
+                std::fputs("returning to streaming mixed tracks from two libraries\n", stderr);
+                return false;
+            }
         }
 
         if (format == "mp3" && !checkEncodedResponse(remoteTrack.Id(0), rangeFallback)) {

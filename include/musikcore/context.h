@@ -27,7 +27,9 @@ library. with null, each remote selection uses the currently attached remote lib
 if present, or the host-configured server otherwise.
 local mode requires null. a stale explicit library returns MC_ERROR_STALE_SNAPSHOT.
 existing and future playback handles follow successful selection. browsing a new
-library leaves the playback destination unchanged. */
+library leaves the playback destination unchanged. selecting a destination preserves
+the running queue. while controlling a server, an embedded server accepts new
+tracks from its own local library. */
 MC_API mc_result MC_CALL mc_context_configure_playback_destination(
     mc_context* context, mc_playback_destination destination, const mc_library* server_library);
 
@@ -151,7 +153,7 @@ safe on any thread while context remains alive. out_services is required. */
 MC_API mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services);
 
 /* Select a caller-owned library for later submissions. A managed context also
-   switches its playback service on the dispatcher thread. It accepts a library
+   switches its local player's library when local playback is selected. It accepts a library
    from the runtime or an explicitly connected remote session and rejects null.
    Selecting a host-configured library again uses mc_context_select_library.
    Other contexts accept null to clear the selection. Previously accepted

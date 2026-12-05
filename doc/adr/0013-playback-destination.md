@@ -20,6 +20,12 @@ transport and queue operations to the selected `IPlaybackService`.
 same interface over the authenticated library connection and reads the latest
 state reported by the server. Playback handles issued to plugins remain bound to the engine that issued them.
 
+While the application controls a server, its embedded server takes new tracks
+from its own local library. In local playback mode, new tracks come from the
+browsed library. Changing the destination preserves the playing track and queue
+with their original library. An explicit Play can replace both. An insert into
+a populated queue requires tracks from the same library as its existing rows.
+
 A successful remote command means the client accepted it for sending. The
 server supplies the state the user sees. Reconnecting requests a fresh
 snapshot and never replays a command. A queue position is meaningful only
