@@ -146,7 +146,7 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     AudioStreamBasicDescription format {};
     format.mSampleRate = options.format.sample_rate;
     format.mFormatID = kAudioFormatLinearPCM;
-    format.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+    format.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
     format.mFramesPerPacket = 1;
     format.mChannelsPerFrame = options.format.channels;
     format.mBitsPerChannel = 32;
