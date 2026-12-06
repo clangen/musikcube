@@ -12,8 +12,7 @@
 using namespace musik::core::audio;
 
 musik::core::StateVersion mc_playback::DestinationVersion() const {
-    const auto route = this->destination.lock();
-    return route ? route->SelectionVersion() : musik::core::StateVersion{};
+    return selectionVersion ? selectionVersion->load() : musik::core::StateVersion{};
 }
 
 template<class Operation>
@@ -21,13 +20,15 @@ mc_result mc_playback::WithService(Operation&& operation) const {
 #ifdef MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK
     return MC_ERROR_UNSUPPORTED;
 #else
-    const auto status = this->CheckSession();
-    if (status != MC_OK) {
-        return status;
-    }
-    const auto selection = this->destination.lock();
-    const auto target = selection ? selection->Service() : this->localService;
-    return target ? operation(*target) : MC_ERROR_UNSUPPORTED;
+    const auto version = DestinationVersion();
+    return RunOnDispatcherSync([&]() -> mc_result {
+        const auto status = CheckSession();
+        if (status != MC_OK) return status;
+        if (DestinationVersion() != version) return MC_ERROR_STALE_SNAPSHOT;
+        const auto selection = this->destination.lock();
+        const auto target = selection ? selection->Service() : this->localService;
+        return target ? operation(*target) : MC_ERROR_UNSUPPORTED;
+    });
 #endif
 }
 
@@ -177,10 +178,11 @@ mc_result MC_CALL mc_playback_get_queue(const mc_playback* playback, mc_play_que
 
         std::unique_ptr<mc_play_queue> queue(new mc_play_queue());
         const auto status = playback->WithService([&](auto& target) -> mc_result {
-            return target.GetQueueSnapshot(*queue);
+            const auto result = target.GetQueueSnapshot(*queue);
+            queue->destinationVersion = playback->DestinationVersion();
+            return result;
         });
         if (status == MC_OK) {
-            queue->destinationVersion = playback->DestinationVersion();
             *out_queue = queue.release();
         }
         return status;

@@ -12,15 +12,42 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
 namespace musik::core::ffi::dispatch {
     enum class RequestState { queued, running, ready };
 
-    struct ExternalRequests {
-        std::mutex mutex;
-        mc_context *context = nullptr;
+    class WeakContextRef final {
+    public:
+        class Owner {
+        public:
+            explicit Owner(mc_context& context) : ref(new WeakContextRef(context)) {}
+            Owner(const Owner&) = delete;
+            Owner& operator=(const Owner&) = delete;
+            ~Owner();
+
+            std::shared_ptr<const WeakContextRef> Get() const { return ref; }
+
+        private:
+            const std::shared_ptr<WeakContextRef> ref;
+        };
+
+        struct LockedContext {
+            mc_context* context;
+            std::unique_lock<std::mutex> lock;
+        };
+
+        /* a successful lookup holds the context mutex. destruction waits for
+        this lock before clearing the pointer. */
+        [[nodiscard]] LockedContext Lock() const;
+
+    private:
+        explicit WeakContextRef(mc_context& context) : context(&context) {}
+
+        mutable std::mutex mutex;
+        mc_context* context;
     };
 
     struct Request {
@@ -47,13 +74,11 @@ struct mc_context {
     {
         dispatch.wakeup = signal;
         dispatch.wakeupData = signal_data;
-        work.external->context = this;
     }
 
     std::string plugin_directory;
     const musik::core::ffi::TrackQueryLimits track_query_limits;
     const mc_services services;
-    std::unique_ptr<musik::core::ffi::ContextRuntime> runtime;
     mutable std::mutex mutex;
     bool stopping = false;
 
@@ -75,8 +100,6 @@ struct mc_context {
         std::thread worker;
         std::condition_variable changed;
         std::shared_ptr<std::atomic_bool> activeCancel;
-        std::shared_ptr<musik::core::ffi::dispatch::ExternalRequests> external =
-            std::make_shared<musik::core::ffi::dispatch::ExternalRequests>();
         mc_request_id nextId = 1;
     } work;
 
@@ -110,9 +133,20 @@ struct mc_context {
         uint64_t generation = 0;
         bool pending = false;
     } equalizer;
+
+    auto WeakRef() const { return weakRefOwner.Get(); }
+
+    /* members are destroyed in reverse order. expire weak references before
+    tearing down the runtime, while the context mutex is still alive. */
+    std::unique_ptr<musik::core::ffi::ContextRuntime> runtime;
+
+private:
+    musik::core::ffi::dispatch::WeakContextRef::Owner weakRefOwner{*this};
 };
 
 namespace musik::core::ffi::dispatch {
+    mc_result run_sync(const std::shared_ptr<const WeakContextRef>& contextRef, const std::function<mc_result()>& run,
+        std::stop_token stop = {});
     bool is_dispatcher(const mc_context& context);
     bool select_wakeup(mc_context& context);
     void signal_host(mc_context& context);

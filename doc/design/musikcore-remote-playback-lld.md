@@ -13,7 +13,7 @@ One context owns the application playback destination. All existing and future a
 | Remote, context attached to an explicit remote library | Use the authenticated connection associated with the library the GUI already attached using `mc_context_set_library()`. Capture the service and its live connection generation. A production controller-only context can attach an explicit session's library and select Remote with `MC_SERVICE_NONE`. |
 | Remote, otherwise | Use the context's configured remote service, independent of the current browsed library. Require `MC_SERVICE_LIBRARY`. Reuse the existing connection or join/start its connection attempt on explicit selection. No additional control socket or password prompt. |
 
-The application configures playback on the dispatcher thread.
+The application can configure playback from any ordinary thread. Calls from workers wait for the dispatcher.
 
 ```c
 typedef uint32_t mc_playback_destination;
@@ -36,7 +36,7 @@ Keep `mc_playback_control()`, `mc_playback_play_result()`, `mc_playback_use_trac
 
 | At the call boundary | Result |
 | --- | --- |
-| Invalid input, wrong calling thread or known stale queue/origin | Return the existing error before forwarding. Absolute seek takes finite nonnegative seconds, volume takes a finite fraction in [0, 1]. Preserve current meanings of no-value controls, skip, pause/resume and mode toggles. |
+| Invalid input or known stale destination, queue or origin | Return the existing error before forwarding. Absolute seek takes finite nonnegative seconds, volume takes a finite fraction in [0, 1]. Preserve current meanings of no-value controls, skip, pause/resume and mode toggles. |
 | Local | Execute through the owner-thread engine as today and return its actual immediate result. Startup or a device failure may still occur later. Preserve useful side effects already observable immediately on the local engine. |
 | Remote | When the selected connection is Ready, validate/copy or retain the input, admit the send on that connection and return `MC_OK`. A known disconnection, unsupported peer, full send budget or definite local send rejection returns an immediate error. Never wait for a remote reply or block the UI on encoding a large result. |
 | After a successful return | Treat the call as a best-effort request. Playback state and queue observations drive the UI. A peer may reject it later, the server state may change concurrently, or a connection may fail after possible execution. Acknowledge the uncertainty through ordinary availability/observed state, without retrying the command. |

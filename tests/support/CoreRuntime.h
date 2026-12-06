@@ -50,9 +50,9 @@ private:
 std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(
     musik::core::LibraryService::Type kind = musik::core::LibraryService::Type::Local);
 
-inline musik::core::api::Playback OpenFixturePlayback(musik::core::audio::LocalPlaybackService& service) {
+inline musik::core::api::Playback OpenFixturePlayback(const mc_context& context, musik::core::audio::LocalPlaybackService& service) {
     mc_playback* handle = nullptr;
-    const auto result = mc_playback::Open(service, &handle);
+    const auto result = mc_playback::Open(context, service, &handle);
     if (result != MC_OK) {
         throw musik::core::api::Error(result);
     }

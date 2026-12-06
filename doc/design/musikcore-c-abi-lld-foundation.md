@@ -473,7 +473,7 @@ owned empty page without submitting an empty metadata query.
 Remote batch queries support a lossless projection that preserves NULL and
 empty values. Projected requests require a projected response.
 
-Playback has an owner-thread contract. Queue snapshots capture immutable
+Playback accepts calls from application and plugin workers. The dispatcher executes live operations and returns the result to the caller. Queue snapshots capture immutable
 revisions; edits, shuffle, and library changes invalidate stale positional
 actions before mutation. Stopped playback has no current row even before the
 deferred engine notification, while its retained row remains available for

@@ -9,8 +9,13 @@
 extern "C" {
 #endif
 
-/* Playback operations require the session's owner thread unless documented
-   otherwise. Required handles and output
+/* Call playback operations from any ordinary thread. Live operations run on the
+   context dispatcher. On another thread the call may block until the host dispatches.
+   Keep the dispatcher running and avoid holding locks it needs. Live calls are unsafe
+   in wakeup hooks and real-time audio callbacks. If the destination
+   changes while a call is queued, the call returns MC_ERROR_STALE_SNAPSHOT.
+   Read captured queue snapshots directly on any thread. Finish calls using a
+   handle before destroying it. Required handles and output
    slots are non-null. New queue output slots must be initialized to null and
    remain unchanged on failure. Destroy functions accept null slots and clear
    owned handles. Snapshot accessors accept null and return empty sentinels.
@@ -111,14 +116,14 @@ typedef struct mc_playback_snapshot {
 #define MC_PLAYBACK_SNAPSHOT_DEFAULT { sizeof(mc_playback_snapshot), MC_PLAYBACK_STOPPED, 0, 0, 0, false, \
     MC_PLAYBACK_STREAM_STOPPED, MC_PLAYBACK_REPEAT_OFF, false, false }
 
-/* Sample the session on its owner thread. On failure, snapshot remains unchanged. */
+/* Sample the session. On failure, snapshot remains unchanged. */
 MC_API mc_result MC_CALL mc_playback_get_snapshot(const mc_playback *playback, mc_playback_snapshot *snapshot);
 
 /* Return an owned reference to the active or buffering track in an empty output
    slot. Returns MC_ERROR_NOT_FOUND if the track or its origin is unavailable. */
 MC_API mc_result MC_CALL mc_playback_get_current_track(const mc_playback* playback, mc_track_ref** out_track);
 
-/* On the owner thread, copy the active or buffering track's loaded display
+/* Copy the active or buffering track's loaded display
    metadata and library identifiers into an owned single-track page. Pass an empty output slot.
    No library I/O is performed. Returns MC_ERROR_NOT_FOUND when there is no
    active track or its origin is unavailable.
@@ -174,18 +179,18 @@ typedef struct mc_playback_status {
 
 #define MC_PLAYBACK_STATUS_DEFAULT {sizeof(mc_playback_status), MC_PLAYBACK_DESTINATION_LOCAL, MC_PLAYBACK_UNAVAILABLE, MC_ERROR_NOT_FOUND}
 
-/* sample the destination on its owner thread without waiting for remote I/O. */
+/* sample the destination without waiting for remote I/O. */
 MC_API mc_result MC_CALL mc_playback_get_status(const mc_playback* playback, mc_playback_status* status);
 
-/* submit a command to the selected player on its owner thread. local commands apply
+/* submit a command to the selected player. local commands apply
    immediately. remote success means accepted for sending. observe playback changes
    for the resulting state. a disconnected command is never retried automatically.
    Value is seconds for SET_POSITION, or a fraction from zero to one for SET_VOLUME.
    Other commands ignore value.
-   returns MC_ERROR_WRONG_THREAD on another thread or MC_ERROR_NOT_FOUND after the session ends. */
+   returns MC_ERROR_NOT_FOUND after the session ends. */
 MC_API mc_result MC_CALL mc_playback_control(mc_playback *playback, mc_playback_command command, double value);
 
-/* replace the queue with the ordered result and request playback from index on the owner thread.
+/* replace the queue with the ordered result and request playback from index.
    all track and queue mutations below return MC_OK on remote send admission. observe a fresh
    snapshot for the resulting state. a server can reject an edit made stale in transit.
    a missing entry or display-only track returns MC_ERROR_NOT_FOUND. on a remote destination,
@@ -202,7 +207,7 @@ enum {
 };
 
 /* Play now replaces the queue. Play next inserts after the retained position, or appends if absent.
-   Call on the owner thread. The caller must keep track valid until the call returns.
+   The caller must keep track valid until the call returns.
    an unavailable local origin returns MC_ERROR_NOT_FOUND. a mismatched remote origin
    returns MC_ERROR_STALE_SNAPSHOT. */
 MC_API mc_result MC_CALL mc_playback_use_track(
@@ -210,7 +215,7 @@ MC_API mc_result MC_CALL mc_playback_use_track(
 
 typedef struct mc_play_queue mc_play_queue;
 
-/* Capture the ordered queue on the owner thread. The caller owns the returned snapshot. */
+/* Capture the ordered queue. The caller owns the returned snapshot. */
 MC_API mc_result MC_CALL mc_playback_get_queue(const mc_playback *playback, mc_play_queue **out_queue);
 MC_API void MC_CALL mc_play_queue_destroy(mc_play_queue **queue);
 /* number of queue entries, including entries whose library IDs are unavailable. null returns zero. */
@@ -231,7 +236,7 @@ MC_API mc_result MC_CALL mc_play_queue_get_tracks(const mc_play_queue* queue, mc
 MC_API size_t MC_CALL mc_play_queue_get_current_index(const mc_play_queue *queue);
 /* Returns the retained playback position, including after Stop, or SIZE_MAX. */
 MC_API size_t MC_CALL mc_play_queue_get_retained_index(const mc_play_queue *queue);
-/* Load an ordered result from the selected library on the owner thread without starting playback. */
+/* Load an ordered result from the selected library without starting playback. */
 MC_API mc_result MC_CALL mc_playback_replace_queue(mc_playback *playback, const mc_track_list *result);
 
 /* replace the queue while retaining active playback. index must identify an entry in the ordered result.
@@ -241,19 +246,19 @@ MC_API mc_result MC_CALL mc_playback_hot_swap_queue(mc_playback* playback, const
 MC_API mc_result MC_CALL mc_playback_insert_result(mc_playback* playback, const mc_track_list* result,
     mc_playback_track_action action);
 MC_API bool MC_CALL mc_play_queue_is_shuffled(const mc_play_queue *queue);
-/* Request playback of an entry in the supplied snapshot on the owner thread.
+/* Request playback of an entry in the supplied snapshot.
    A stale snapshot returns MC_ERROR_STALE_SNAPSHOT. An unavailable entry returns MC_ERROR_NOT_FOUND. */
 MC_API mc_result MC_CALL mc_playback_play_queue_entry(
     mc_playback *playback, const mc_play_queue *queue, size_t index);
 
 typedef void (MC_CALL *mc_play_queue_changed_fn)(void *user_data);
-/* Register on the owner thread. The dispatcher delivers changes outside the engine's signal locks.
+/* The dispatcher delivers changes outside the engine's signal locks.
    Pending notifications may be coalesced. Replacing the callback discards pending delivery.
    Pass NULL to unsubscribe. Keep user_data alive until unsubscription or handle destruction. */
 MC_API mc_result MC_CALL mc_playback_set_queue_changed_callback(
     mc_playback *playback, mc_play_queue_changed_fn callback, void *user_data);
 
-/* Edit zero-based positions from the supplied snapshot on the owner thread.
+/* Edit zero-based positions from the supplied snapshot.
    A stale snapshot returns MC_ERROR_STALE_SNAPSHOT. An unavailable entry returns MC_ERROR_NOT_FOUND. */
 MC_API mc_result MC_CALL mc_playback_queue_move(
     mc_playback *playback, const mc_play_queue *queue, size_t from, size_t to);

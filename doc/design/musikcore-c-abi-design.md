@@ -605,7 +605,8 @@ Reading the selection returns an owned handle. Switching or clearing the
 selection leaves previously accepted requests and results bound to their
 original catalog.
 
-An application context supplies playback on the engine's owner thread.
+Applications may call library playback from any ordinary thread. Live operations
+execute on the context dispatcher. Workers wait for the result.
 Playback handles borrow that engine and have independent notification
 subscriptions. The app keeps the engine alive until the context is destroyed.
 

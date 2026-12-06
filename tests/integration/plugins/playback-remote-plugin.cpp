@@ -316,10 +316,17 @@ namespace {
                 record("access-cancelled\n");
                 return;
             }
-            mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
-            const auto status = playback ? mc_playback_get_snapshot(playback, &snapshot) : MC_ERROR_INTERNAL;
-            record(result == MC_OK && status == MC_OK ? "access-ok\n" : "access-error\n");
-            mc_playback_destroy(&playback);
+            self.worker = std::thread([&self, playback, result]() mutable {
+                mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+                const auto status = mc_playback_get_snapshot(playback, &snapshot);
+                mc_playback_destroy(&playback);
+                /* report on dispatch so the host wakes after the worker finishes. */
+                bool ok = result == MC_OK && status == MC_OK;
+                self.dispatch->post_sync(self.dispatch->context, [](void* data) -> mc_result {
+                    record(*static_cast<const bool*>(data) ? "access-ok\n" : "access-error\n");
+                    return MC_OK;
+                }, &ok);
+            });
         }
 
         /* the callback receives views that are valid for this call only. */

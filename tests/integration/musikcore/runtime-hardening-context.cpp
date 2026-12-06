@@ -6,6 +6,7 @@
 #include <musikcore/support/SettingKeys.h>
 
 #include <thread>
+#include <future>
 
 namespace runtime_tests {
     using namespace musik::core;
@@ -165,26 +166,29 @@ namespace runtime_tests {
         return TEST_CHECK(state && state->volume == 0.375);
     }
 
-    /* wrong-thread calls must leave the context and playback usable by their
-    owner; distinguish this contract violation from transient reentrancy. */
+    /* workers can acquire, use and release playback while the host owns the context loop. */
     bool checkOwner() {
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_ALL;
         api::Context context(options);
         auto playback = context.GetPlayback();
-        bool correct = false;
-        std::thread other([&] {
+        auto other = std::async(std::launch::async, [&] {
             mc_context* retained = context.Get();
-            mc_playback* unexpected = nullptr;
-            correct = mc_context_dispatch(context.Get()) == MC_ERROR_WRONG_THREAD &&
+            mc_playback* acquired = nullptr;
+            const bool correct = mc_context_dispatch(context.Get()) == MC_ERROR_WRONG_THREAD &&
                 mc_context_shutdown(context.Get()) == MC_ERROR_WRONG_THREAD &&
                 mc_context_destroy(&retained) == MC_ERROR_WRONG_THREAD && retained == context.Get() &&
-                mc_context_get_playback(context.Get(), &unexpected) == MC_ERROR_WRONG_THREAD && !unexpected &&
-                playback.Control(MC_PLAYBACK_STOP) == MC_ERROR_WRONG_THREAD &&
+                mc_context_get_playback(context.Get(), &acquired) == MC_OK && acquired &&
+                context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) == MC_OK &&
+                mc_playback_set_queue_changed_callback(acquired, [](void*) {}, nullptr) == MC_OK &&
+                mc_playback_control(acquired, MC_PLAYBACK_STOP, 0) == MC_OK &&
                 context.SelectLibrary(MC_LIBRARY_REMOTE) == MC_ERROR_WRONG_THREAD;
+            mc_playback_destroy(&acquired);
+            return correct;
         });
-        other.join();
-        return TEST_CHECK(correct) && TEST_CHECK(context.Dispatch() == MC_OK) &&
-            TEST_CHECK(playback.Control(MC_PLAYBACK_STOP) == MC_OK);
+        while (other.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) context.Dispatch();
+        if (!TEST_CHECK(other.get()) || !TEST_CHECK(context.Close() == MC_OK)) return false;
+        auto late = std::async(std::launch::async, [&] { return playback.Control(MC_PLAYBACK_STOP); });
+        return TEST_CHECK(late.get() == MC_ERROR_NOT_FOUND);
     }
 }

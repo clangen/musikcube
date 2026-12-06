@@ -58,8 +58,8 @@ namespace musik { namespace core { namespace api {
     };
 
     /* Controls and samples an existing app-supplied playback session on its
-       owner thread. Use for transport commands and queue edits; it does not
-       create an audio engine. Move-only, transferring handle ownership.
+       dispatcher. Workers can call it and wait for the result. Use it for transport
+       commands and queue edits. Move-only, transferring handle ownership.
        Releasing the handle does not stop playback or destroy the session. */
     class Playback {
     public:

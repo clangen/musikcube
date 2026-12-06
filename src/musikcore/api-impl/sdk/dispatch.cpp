@@ -24,6 +24,18 @@ namespace {
 }
 
 namespace musik::core::ffi::dispatch {
+    WeakContextRef::LockedContext WeakContextRef::Lock() const {
+        std::lock_guard refLock(mutex);
+        if (!context) return {};
+        return { context, std::unique_lock(context->mutex) };
+    }
+
+    WeakContextRef::Owner::~Owner() {
+        std::lock_guard refLock(ref->mutex);
+        std::lock_guard contextLock(ref->context->mutex);
+        ref->context = nullptr;
+    }
+
     bool select_wakeup(mc_context &context) {
         if (!context.dispatch.wakeup || context.stopping || context.dispatch.wakeupPending) return false;
 
@@ -247,13 +259,10 @@ namespace musik { namespace core { namespace ffi {
         if (context->work.requests.size() >= max_requests || !context->work.nextId) return MC_ERROR_QUEUE_FULL;
 
         const auto id = context->work.nextId;
-        const auto external = context->work.external;
-        finish = [external, id](mc_result result) {
-            std::unique_lock<std::mutex> lifetime(external->mutex);
-            auto *context = external->context;
+        const auto contextRef = context->WeakRef();
+        finish = [contextRef, id](mc_result result) {
+            auto [context, lock] = contextRef->Lock();
             if (!context) return;
-
-            std::unique_lock<std::mutex> lock(context->mutex);
             const auto request = find_request(*context, id);
             if (request == context->work.requests.end() || request->state != RequestState::running) return;
 
@@ -263,7 +272,7 @@ namespace musik { namespace core { namespace ffi {
 
             /* Shutdown waits for the selected wakeup before destroying host state. */
             lock.unlock();
-            lifetime.unlock();
+
             if (notify) {
                 signal_host(*context);
             }
@@ -369,17 +378,15 @@ mc_result musik::core::ffi::create_context_notification(mc_context* context,
         if (!is_dispatcher(*context)) {
             return MC_ERROR_WRONG_THREAD;
         }
-        const auto external = context->work.external;
-        auto wake = [external] {
-            std::unique_lock<std::mutex> lifetime(external->mutex);
-            auto* context = external->context;
+        const auto contextRef = context->WeakRef();
+        auto wake = [contextRef] {
+            auto [context, lock] = contextRef->Lock();
             if (!context) {
                 return;
             }
-            std::unique_lock<std::mutex> lock(context->mutex);
             const bool notify = select_wakeup(*context);
             lock.unlock();
-            lifetime.unlock();
+
             if (notify) {
                 signal_host(*context);
             }
@@ -423,31 +430,51 @@ mc_result MC_CALL mc_context_post_async(mc_context* context, mc_dispatch_fn call
     });
 }
 
+mc_result musik::core::ffi::dispatch::run_sync(
+    const std::shared_ptr<const WeakContextRef>& contextRef, const std::function<mc_result()>& run, std::stop_token stop)
+{
+    auto [context, lock] = contextRef->Lock();
+    if (!context) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    if (context->stopping || context->dispatch.owner == std::thread::id {}) {
+        return MC_ERROR_BUSY;
+    }
+
+    const auto invoke = [&] { return musik::core::ffi::exception_barrier(nullptr, run); };
+    if (is_dispatcher(*context)) {
+        const bool active = std::exchange(context->dispatch.active, true);
+        lock.unlock();
+        const auto result = invoke();
+        lock.lock();
+        context->dispatch.active = active;
+        return result;
+    }
+    /* a remote can be reloaded while its worker waits here. cancellation and
+    dispatch compete to finish the call once. a cancelled post may still be in
+    the dispatcher's current batch, so it must never touch the caller again. */
+    struct Pending {
+        std::atomic_flag claimed {};
+        std::promise<mc_result> result;
+    };
+    auto pending = std::make_shared<Pending>();
+    auto result = pending->result.get_future();
+    std::stop_callback cancel(stop, [pending] {
+        if (!pending->claimed.test_and_set()) pending->result.set_value(MC_ERROR_CANCELLED);
+    });
+    if (stop.stop_requested()) return MC_ERROR_CANCELLED;
+    const auto status = enqueuePost(*context, lock, [pending, invoke] {
+        if (!pending->claimed.test_and_set()) pending->result.set_value(invoke());
+    });
+    return status == MC_OK ? result.get() : status;
+}
+
 mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_fn callback, void* userData) {
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         if (!context || !callback) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        std::unique_lock lock(context->mutex);
-        if (context->stopping || context->dispatch.owner == std::thread::id {}) {
-            return MC_ERROR_BUSY;
-        }
-        const auto run = [callback, userData] {
-            return musik::core::ffi::exception_barrier(nullptr, [&] { return callback(userData); });
-        };
-        if (is_dispatcher(*context)) {
-            /* protect even an inline call outside dispatch from reentrant destruction. */
-            const bool active = std::exchange(context->dispatch.active, true);
-            lock.unlock();
-            const auto result = run();
-            lock.lock();
-            context->dispatch.active = active;
-            return result;
-        }
-        auto task = std::make_shared<std::packaged_task<mc_result()>>(run);
-        auto result = task->get_future();
-        const auto status = enqueuePost(*context, lock, [task] { (*task)(); });
-        return status == MC_OK ? result.get() : status;
+        return run_sync(context->WeakRef(), [&] { return callback(userData); });
     });
 }
 
@@ -483,15 +510,12 @@ mc_result MC_CALL mc_context_dispatch(mc_context *context) {
 }
 
 namespace {
-    mc_result cancelRequest(const std::shared_ptr<ExternalRequests>& external, mc_request_id id) {
+    mc_result cancelRequest(const std::shared_ptr<const WeakContextRef>& contextRef, mc_request_id id) {
         return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-            std::unique_lock lifetime(external->mutex);
-            auto* context = external->context;
+            auto [context, lock] = contextRef->Lock();
             if (!context || !id) {
                 return MC_ERROR_NOT_FOUND;
             }
-
-            std::unique_lock<std::mutex> lock(context->mutex);
             const auto request = find_request(*context, id);
             if (request == context->work.requests.end() || request->state == RequestState::ready) {
                 return MC_ERROR_NOT_FOUND;
@@ -513,7 +537,7 @@ namespace {
             const bool notify = select_wakeup(*context);
 
             lock.unlock();
-            lifetime.unlock();
+
             if (cancelExternal) {
                 cancelExternal();
             }
@@ -530,12 +554,12 @@ mc_result MC_CALL mc_request_cancel(mc_context* context, mc_request_id id) {
     if (!context || !id) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return cancelRequest(context->work.external, id);
+    return cancelRequest(context->WeakRef(), id);
 }
 
 std::function<void()> musik::core::ffi::make_request_canceller(mc_context* context, mc_request_id id) {
-    return [external = context->work.external, id] {
-        cancelRequest(external, id);
+    return [contextRef = context->WeakRef(), id] {
+        cancelRequest(contextRef, id);
     };
 }
 

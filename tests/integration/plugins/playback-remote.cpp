@@ -321,12 +321,12 @@ int main(int argc, char** argv) {
         "pending playback access is cancelled before unload");
     pendingAccessInput.close();
 
-    /* a dispatched access can use the public playback API on the owner thread. */
+    /* a remote worker can use and destroy the handle delivered to its owner callback. */
     std::ofstream(path, std::ios::trunc).close();
     musik::core::api::Context activeAccess(options);
     waitForEvents(activeAccess, wakeup.get(), path, [](const std::string& events) {
         return events.find("access-ok\n") != std::string::npos;
-    }, "playback access runs on the owner thread");
+    }, "worker reads playback through its own handle");
     require(activeAccess.Close() == MC_OK, "close after playback access");
 
     std::ofstream(path, std::ios::trunc).close();

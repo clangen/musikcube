@@ -1,6 +1,7 @@
 #pragma once
 
 #include <musikcore/detail/state-version.hpp>
+#include <atomic>
 #include <musikcore/message.hpp>
 #include <musikcore/audio/IPlaybackService.h>
 #include <musikcore/subscriptions.hpp>
@@ -24,7 +25,8 @@ namespace musik { namespace core { namespace audio {
         mc_result SelectLocal();
         mc_result SelectRemote(const std::shared_ptr<library::RemoteLibraryService>& service);
         IPlaybackService* Service() const;
-        StateVersion SelectionVersion() const { return this->selectionVersion; }
+        /* workers retain only the generation, so the owner always destroys the destination. */
+        std::shared_ptr<const std::atomic<StateVersion>> SelectionVersion() const { return selectionVersion; }
         std::shared_ptr<PlaybackEvents> Events() const { return this->events; }
         api::Subscriptions<>& QueueChanged() { return this->queueChanged; }
 
@@ -36,8 +38,8 @@ namespace musik { namespace core { namespace audio {
         IPlaybackService* const local;
         std::shared_ptr<net::RemotePlaybackService> remote;
         std::shared_ptr<library::RemoteLibraryService> server;
-        /* switching destinations invalidates work captured for the previous selection. */
-        StateVersion selectionVersion = {};
+        const std::shared_ptr<std::atomic<StateVersion>> selectionVersion =
+            std::make_shared<std::atomic<StateVersion>>(StateVersion{});
         api::Subscriptions<> queueChanged;
         api::Subscriptions<>::Connection localQueueChanged;
         api::Subscriptions<size_t, std::optional<api::Track>>::Connection localTrackChanged;

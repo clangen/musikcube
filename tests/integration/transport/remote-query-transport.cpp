@@ -1849,7 +1849,7 @@ namespace {
         const auto editedTransport = std::make_shared<TestTransport>();
         audio::LocalPlaybackService editedRestore(playbackMessages, appRemote, editedTransport);
         editedRestore.Initialize();
-        auto editedPlayback = OpenFixturePlayback(editedRestore);
+        auto editedPlayback = OpenFixturePlayback(*context.Get(), editedRestore);
         const auto editedQueue = editedPlayback.Queue();
         if (!editedQueue || editedPlayback.Remove(*editedQueue, 0) != MC_OK) return failure(__LINE__);
 
@@ -1874,7 +1874,7 @@ namespace {
         if (stoppedTransport->starts || editedTransport->starts) return failure(__LINE__);
         stoppedRestore.Shutdown();
         editedRestore.Shutdown();
-        auto playback = OpenFixturePlayback(service);
+        auto playback = OpenFixturePlayback(*context.Get(), service);
         for (unsigned sample = 0; sample < 7; ++sample) {
             for (bool overRemote : { false, true }) {
                 ProfilePhase profile(sample == 6 ? (overRemote ? "remote_playlist_10000" : "local_playlist_10000") : nullptr);

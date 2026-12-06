@@ -643,7 +643,10 @@ namespace {
             transport = std::make_shared<GaplessTransport>();
         }
         LocalPlaybackService service(runtime.Queue(), musik::core::library::DefaultLocalService(), transport);
-        auto playback = OpenFixturePlayback(service);
+        mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_NONE;
+        api::Context context(options);
+        auto playback = OpenFixturePlayback(*context.Get(), service);
         std::promise<void> started;
         auto connection = transport->PlaybackEvent.Subscribe([&](auto state) {
             if (state == musik::core::audio::PlaybackState::Playing) {

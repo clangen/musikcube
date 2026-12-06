@@ -50,8 +50,8 @@ struct mc_plugin_playback_service {
     mc_result (MC_CALL* control_async)(void* context, mc_playback_command command, double value,
         mc_playback_remote_completion_fn completion, void* user_data);
 
-    /* request an owned handle for using the normal playback and queue APIs on
-    the owner thread. accepted requests complete once, including at shutdown;
+    /* request an owned handle for using the normal playback and queue APIs from any ordinary
+    thread. workers wait for dispatch. stopping this remote cancels waiting handle calls. accepted requests complete once, including at shutdown;
     the callback may run before a submitting worker returns. keep user_data
     alive until completion. rejected requests have no callback. the command
     queue is shared with control_async and may return MC_ERROR_QUEUE_FULL. */

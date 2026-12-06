@@ -50,7 +50,7 @@ namespace musik { namespace core { namespace plugin {
             this->services.playback = &this->playbackService;
             this->services.library = &this->libraryService.Api();
 
-            if (mc_playback::Open(playback, &this->playback) != MC_OK) {
+            if (mc_playback::Open(context, playback, &this->playback) != MC_OK) {
                 throw std::runtime_error("could not open playback for remote");
             }
             try {
@@ -102,6 +102,7 @@ namespace musik { namespace core { namespace plugin {
         std::string_view Id() const { return this->id; }
 
         void RequestStop() noexcept {
+            this->handleStop.request_stop();
             this->libraryService.CancelReads();
             {
                 std::lock_guard lock(this->commandMutex);
@@ -196,6 +197,7 @@ namespace musik { namespace core { namespace plugin {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             auto& self = *static_cast<Remote*>(context);
+            if (self.owner != std::this_thread::get_id()) return MC_ERROR_WRONG_THREAD;
             mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
             const auto status = mc_playback_get_snapshot(self.playback, &snapshot);
             if (status != MC_OK) {
@@ -299,7 +301,7 @@ namespace musik { namespace core { namespace plugin {
             mc_playback* handle = nullptr;
             mc_result result;
             if (command.access) {
-                result = mc_playback::Open(this->service, &handle);
+                result = mc_playback::Open(this->context, this->service, &handle, this->handleStop.get_token());
             }
             else if (command.indexer) {
                 result = mc_indexer_schedule(&this->context, command.scan);
@@ -345,6 +347,8 @@ namespace musik { namespace core { namespace plugin {
         std::string directory;
         runtime::IMessageQueue& queue;
         audio::LocalPlaybackService& service;
+        const std::thread::id owner = std::this_thread::get_id();
+        std::stop_source handleStop;
         mc_context& context;
         plugin::PluginLibraryService libraryService;
         mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;

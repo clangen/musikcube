@@ -734,8 +734,9 @@ claim module-unload support or per-context configuration-root isolation.
   `musikcore.integration.runtime.startup` checks that first dispatch cannot
   overwrite an immediately submitted volume command. Remote restore stays async.
 - [x] **RTH-003** Distinguish wrong-thread use from reentrancy and preserve owner
-  recovery. `musikcore.integration.runtime.owner`, `musikcore.abi.dispatch`, and
-  production `playback_commands` require `MC_ERROR_WRONG_THREAD`.
+  recovery. `musikcore.integration.runtime.owner` and `musikcore.abi.dispatch`
+  check owner-only context operations. Production `playback_commands` covers worker
+  calls, stale destinations, plugin stop, and accepted calls during shutdown.
 - [x] **RTH-004** Retire provider work and drain accepted callbacks at shutdown.
   `musikcore.integration.runtime.caches` checks callback completion and stale
   handles. Playback remote startup rollback, stop ordering, and fatal provider

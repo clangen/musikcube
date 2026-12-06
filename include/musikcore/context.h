@@ -21,8 +21,9 @@ enum {
     MC_PLAYBACK_DESTINATION_REMOTE = 1
 };
 
-/* select playback on the dispatcher thread. in remote mode, supply a borrowed library
-from a connected remote session to control that server independently of the browsed
+/* select playback from any ordinary thread. a worker waits for the dispatcher.
+a controller-only context binds its dispatcher on first configuration if still unbound.
+in remote mode, supply a library from a connected remote session to control that server independently of the browsed
 library. with null, each remote selection uses the currently attached remote library
 if present, or the host-configured server otherwise.
 local mode requires null. a stale explicit library returns MC_ERROR_STALE_SNAPSHOT.
@@ -177,7 +178,7 @@ MC_API mc_result MC_CALL mc_context_read_library_status(
 MC_API mc_result MC_CALL mc_context_set_library_changed_callback(
     mc_context* context, mc_library_changed_fn callback, void* user_data);
 
-/* open an owned handle on the dispatcher thread after enabling local playback or
+/* open an owned handle from any ordinary thread after enabling local playback or
    selecting a remote server. returns MC_ERROR_UNSUPPORTED when neither is available.
    releasing a handle leaves the selected player running. */
 MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_playback** out_playback);

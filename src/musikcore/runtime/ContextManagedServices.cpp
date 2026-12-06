@@ -281,7 +281,7 @@ namespace musik { namespace core { namespace ffi {
         }
 
         mc_result OpenPlayback(mc_playback** out) override {
-            return mc_playback::Open(this->playbackDestination, out);
+            return mc_playback::Open(*this->context, this->playbackDestination, out);
         }
 
         mc_result ConfigurePlaybackDestination(mc_playback_destination destination, const library::Library::Shared& library) override {
