@@ -200,14 +200,17 @@ static std::string makeTrackFilter(
 void CategoryListQuery::QueryRegular(musik::core::db::Connection &db) {
     category::ArgumentList args;
 
-    if (this->paged && this->trackField == "genre" &&
-        this->regular.empty() && this->extended.empty() && this->trackSearch.empty())
-    {
-        /* collect genre membership once. the correlated category join otherwise
-        checks the same track membership separately for each genre. */
+    if (this->paged && this->trackField == "genre") {
+        /* collect genre membership from the matching tracks once. */
+        const bool unfiltered = this->regular.empty() && this->extended.empty() &&
+            this->trackSearch.empty() && this->scope.IsUnrestricted();
         std::string sql = "WITH eligible_tracks AS ";
-        sql += this->scope.IsUnrestricted() ? "NOT MATERIALIZED" : "MATERIALIZED";
-        sql += " (SELECT id, visual_genre_id FROM tracks WHERE visible=1";
+        sql += unfiltered ? "NOT MATERIALIZED" : "MATERIALIZED";
+        sql += " (SELECT tracks.id, tracks.visual_genre_id FROM tracks ";
+        sql += category::InnerJoinExtended(this->extended, args);
+        sql += " WHERE tracks.visible=1";
+        sql += category::JoinRegular(this->regular, args, " AND ");
+        sql += makeTrackFilter(this->trackSearch, this->trackMatchMode, args);
         sql += category::SourcePredicate(this->scope, "tracks.source_id", args);
         sql += ") SELECT genres.id, genres.name, genres.sort_order, NULL FROM genres JOIN ("
                " SELECT visual_genre_id AS id FROM eligible_tracks"
