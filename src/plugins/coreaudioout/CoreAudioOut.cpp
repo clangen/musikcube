@@ -118,7 +118,7 @@ CoreAudioOut::CoreAudioOut() {
     this->audioFormat = (AudioStreamBasicDescription) { 0 };
 
     this->audioFormat.mFormatID = kAudioFormatLinearPCM;
-    this->audioFormat.mFormatFlags = kAudioFormatFlagIsFloat;
+    this->audioFormat.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
     this->audioFormat.mFramesPerPacket = 1;
     this->audioFormat.mBitsPerChannel = 32;
     this->audioFormat.mReserved = 0;
