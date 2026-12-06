@@ -7,6 +7,7 @@
 #include <cursespp/DialogOverlay.h>
 #include <musikcore/common/ServerSettings.h>
 #include <musikcore/paths.hpp>
+#include <musikcore/playback.hpp>
 #include <musikcore/plugins.hpp>
 
 namespace api = musik::core::api;

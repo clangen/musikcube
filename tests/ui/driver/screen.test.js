@@ -32,6 +32,21 @@ test('split cursor and OSC sequences are decoded incrementally', () => {
   assert.equal(screen.text(), '\n   X\n');
 });
 
+test('OSC string terminator can span PTY reads', () => {
+  const screen = new Screen(2, 12);
+  feedChunks(screen, '\x1b]0;ignored\x1b\\ready');
+  assert.equal(screen.text(), 'ready\n');
+});
+
+/* a fresh cursor command restarts drawing after an interrupted escape. */
+test('interrupted escapes do not hide later PTY output', () => {
+  for (const interrupted of ['\x1b[38;5;', '\x1b]0;title', '\x1b(']) {
+    const screen = new Screen(3, 24);
+    feedChunks(screen, interrupted + '\x1b[2;1Hplayback is stopped');
+    assert.equal(screen.text(), '\nplayback is stopped\n');
+  }
+});
+
 /* Relative addressing, carriage returns and backspace must address rendered cells. */
 test('cursor movement overwrites the intended cells', () => {
   const screen = new Screen(3, 10);

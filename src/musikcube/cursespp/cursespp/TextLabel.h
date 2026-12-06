@@ -39,6 +39,7 @@
 #include <cursespp/IInput.h>
 #include <cursespp/IKeyHandler.h>
 #include <cursespp/Text.h>
+#include <musikcore/common/Utf8.h>
 #include <sigslot/sigslot.h>
 
 namespace cursespp {

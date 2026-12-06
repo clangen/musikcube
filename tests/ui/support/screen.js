@@ -70,9 +70,21 @@ class Screen {
     this.pending += this.decoder.write(data);
 
     /* Preserve incomplete UTF-8 and escape sequences across PTY reads. */
-    const tokenPattern = /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[^\[\]()])|[^\x1b]/uy;
+    const tokenPattern = /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[^\x1b\[\]()])|[^\x1b]/uy;
     let offset = 0;
-    for (let match; (match = tokenPattern.exec(this.pending));) {
+    while (offset < this.pending.length) {
+      tokenPattern.lastIndex = offset;
+      const match = tokenPattern.exec(this.pending);
+      if (!match) {
+        /* a new escape cancels an unfinished command. a trailing escape
+        may still be the first byte of an OSC terminator in the next read. */
+        const next = this.pending.indexOf('\x1b', offset + 1);
+        if (next < 0 || next === this.pending.length - 1) {
+          break;
+        }
+        offset = next;
+        continue;
+      }
       offset = tokenPattern.lastIndex;
       const [token, params, operation] = match;
 
