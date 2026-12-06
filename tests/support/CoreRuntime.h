@@ -15,7 +15,7 @@
 class CoreRuntime final {
 public:
     /* Start debug, plugin, and library services in application order, rolling back partial initialization. */
-    CoreRuntime() {
+    explicit CoreRuntime(bool connectRemote = true) {
         musik::debug::Start();
         try {
             this->mainDispatcher->Bind();

@@ -29,6 +29,12 @@
 
 --------------------------------------------------------------------------------
 
+3.0.6
+* workaround missing terminfo on Unix machines by falling back to xterm-256
+* upgrade to ncurses 6.6 on macOS
+
+--------------------------------------------------------------------------------
+
 3.0.5
 
 * add support for ffmpeg 8.x (backwards compatible)
