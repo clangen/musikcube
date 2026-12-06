@@ -1,7 +1,7 @@
 #include "../../support/check.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
-#include <musikcore/net/ServerSettings.h>
+#include <musikcore/common/ServerSettings.h>
 #include <musikcore/common/Filesystem.h>
 #include <plugins/server/BlockingTranscoder.h>
 #include <plugins/server/TranscodingAudioDataStream.h>

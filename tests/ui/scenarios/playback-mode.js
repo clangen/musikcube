@@ -79,7 +79,9 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   terminal.send('s');
   await openRemoteConnection(terminal);
   if (remoteControl) {
+    await closeRemoteConnection(terminal);
     await terminal.expect('(streaming audio)');
+    await openRemoteConnection(terminal);
   }
   await toggleRemotePlayback(terminal, false);
   if (!remoteControl) {
@@ -142,12 +144,12 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   terminal.send('s');
   await openRemoteConnection(terminal);
   await terminal.expect('playback mode: streaming');
-  await terminal.expect('(streaming audio)');
   await terminal.expect('hostname:', { absent: 'connect to local server / daemon' });
   await terminal.expect('metadata port:');
   await terminal.expect('audio port:');
   await terminal.expect('password:');
   await closeRemoteConnection(terminal);
+  await terminal.expect('(streaming audio)');
   terminal.send('a');
   await terminal.expect('play queue');
 }

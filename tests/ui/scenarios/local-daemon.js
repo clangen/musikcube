@@ -41,7 +41,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
 
   await selectMode(terminal, DOWN);
   await terminal.expect('starts the daemon if it is not already running');
-  await terminal.expect('The server plugin is disabled in this app');
+  await terminal.expect('the server plugin is disabled in this app');
   const original = (await daemon('--running')).stdout;
   assert.match(original, /musikcubed is running with pid/);
   assert.equal(readSettings().RemoteLibraryConnectLocal, true);

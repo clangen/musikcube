@@ -5,8 +5,7 @@
 #include <app/util/Locale.h>
 #include <cursespp/App.h>
 #include <cursespp/DialogOverlay.h>
-#include <musikcore/library/LibraryService.h>
-#include <musikcore/net/ServerSettings.h>
+#include <musikcore/common/ServerSettings.h>
 #include <musikcore/paths.hpp>
 #include <musikcore/plugins.hpp>
 
@@ -158,7 +157,8 @@ namespace {
 
     mc_result selectDaemonLibrary(api::Context& context, api::Settings& settings) {
         constexpr auto libraryTypeKey = "LibraryType";
-        const auto savedType = settings.GetInt(libraryTypeKey, static_cast<int>(musik::core::LibraryService::Type::Local));
+        constexpr int storedLocalLibraryType = 1; /* value stored in settings.json */
+        const auto savedType = settings.GetInt(libraryTypeKey, storedLocalLibraryType);
         /* `SelectLibrary()` also updates the stored library type. the daemon uses
         the remote backend, but the stored type still controls the fallback. */
         const auto selected = context.SelectLibrary(MC_LIBRARY_REMOTE);

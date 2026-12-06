@@ -1,6 +1,6 @@
 #include "../../support/NullOutputWrites.h"
 #include <musikcore/musikcore.hpp>
-#include <musikcore/net/ServerSettings.h>
+#include <musikcore/common/ServerSettings.h>
 #include <asio/io_context.hpp>
 #include <asio/ip/tcp.hpp>
 #include <asio/steady_timer.hpp>

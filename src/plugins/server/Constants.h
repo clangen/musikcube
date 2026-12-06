@@ -36,7 +36,7 @@
 
 #include <string>
 #include "Util.h"
-#include <musikcore/net/ServerSettings.h>
+#include <musikcore/common/ServerSettings.h>
 
 namespace serverprefs = musik::core::serverprefs;
 

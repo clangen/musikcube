@@ -3,7 +3,7 @@
 #include <musikcore/common/Contract.h>
 #include <musikcore/support/Settings.h>
 #include <musikcore/support/SettingKeys.h>
-#include <musikcore/net/ServerSettings.h>
+#include <musikcore/common/ServerSettings.h>
 #include <musikcore/settings.h>
 #include <limits>
 #include <stdexcept>
