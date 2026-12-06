@@ -37,6 +37,8 @@ struct mc_context {
     musik::core::runtime::Dispatcher blockingIoDispatcher{"blocking-io"};
 
     std::list<std::weak_ptr<musik::core::ffi::ContextNotification>> notifications;
+    /* Reuse this list so delivering ready notifications never has to allocate. */
+    decltype(notifications) notificationBatch;
 
     struct LibraryState {
         std::stop_source selectionChangedStop{std::nostopstate};

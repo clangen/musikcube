@@ -97,7 +97,7 @@ namespace musik::core::runtime {
         mc_result AssignRequestId(const std::shared_ptr<Request>& request, mc_request_id* id);
         void Finish(const std::shared_ptr<Request>& request, mc_result result);
         void Complete(Requests& ready);
-        void StopRequests(const void* ownerId);
+        void StopRequests(const void* ownerId, Requests& stopped);
 
         const std::string name;
         const std::shared_ptr<MessageQueue> queue = std::make_shared<MessageQueue>();
@@ -112,5 +112,7 @@ namespace musik::core::runtime {
         mc_request_id nextId = 1;
         Requests requests;
         Requests batch;
+        /* Shutdown must be able to cancel every request even under allocation failure. */
+        Requests shutdownRequests;
     };
 }

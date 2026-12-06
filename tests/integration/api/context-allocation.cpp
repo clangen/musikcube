@@ -37,7 +37,9 @@ bool context_test_allocation_failures() {
     options.plugin_directory = {directory.data(), directory.size()};
     unsigned failures = 0;
     unsigned successes = 0;
-    for (long allocation = 0; allocation < 10; ++allocation) {
+    /* Standard libraries allocate different numbers of container nodes during
+       construction. Stop when the first complete context fits. */
+    for (long allocation = 0; allocation < 256 && !successes; ++allocation) {
         mc_context* context = nullptr;
         mc_error* error = nullptr;
         allocationsUntilFailure = allocation;

@@ -9,13 +9,13 @@ namespace {
        Collect them under the context lock, then release it so callbacks can
        call back into the SDK. */
     struct ServiceEvents {
-        decltype(mc_context::notifications) notifications;
         decltype(mc_context::indexer.events) indexer;
         decltype(mc_context::playlists.events) playlists;
         bool selectionChanged = false;
 
         void Collect(mc_context& context) {
             std::lock_guard lock(context.mutex);
+            auto& notifications = context.notificationBatch;
             notifications.splice(notifications.end(), context.notifications);
             indexer.swap(context.indexer.events);
             playlists.swap(context.playlists.events);
@@ -27,6 +27,7 @@ namespace {
         }
 
         void Notify(mc_context& context) {
+            auto& notifications = context.notificationBatch;
             for (auto it = notifications.begin(); it != notifications.end();) {
                 if (auto notification = it->lock()) {
                     notification->Deliver();

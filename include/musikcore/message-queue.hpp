@@ -234,16 +234,12 @@ namespace musik { namespace core { namespace runtime {
         }
 
         void RemoveTasks(const void* ownerId) {
-            Entries removed;
-            std::lock_guard lock(mutex);
             const auto matches = [ownerId](const Entry& entry) {
                 return ownerId ? entry.ownerId == ownerId : entry.kind != Entry::Command;
             };
-            while (TakeTask(batch, removed, matches)) {
+            while (TakeTask(matches)) {
+                /* Release the task outside the queue lock. */
             }
-            while (TakeTask(pending, removed, matches)) {
-            }
-            changed.notify_all();
         }
 
         void WaitAndDispatch(int64_t timeoutMillis = -1) override {
@@ -329,9 +325,9 @@ namespace musik { namespace core { namespace runtime {
         }
 
         void Close() {
-            Entries discarded;
             {
                 std::unique_lock lock(mutex);
+                if (closed) return;
                 closed = true;
                 discarded.splice(discarded.end(), batch);
                 discarded.splice(discarded.end(), pending);
@@ -346,6 +342,7 @@ namespace musik { namespace core { namespace runtime {
                 timer.join();
             }
             /* Destroy payloads unlocked. Their destructors can reenter the queue. */
+            discarded.clear();
         }
 
     protected:
@@ -396,30 +393,25 @@ namespace musik { namespace core { namespace runtime {
         template<class Matches> void DrainMatchingTasks(const Matches& matches) {
             /* Take one entry at a time so a callback can drain another owner
                whose work is already in the current batch. */
-            while (true) {
-                Entries next;
-                {
-                    std::lock_guard lock(mutex);
-                    if (!TakeTask(batch, next, matches)) {
-                        if (!TakeTask(pending, next, matches)) {
-                            return;
-                        }
-                        changed.notify_all();
-                    }
-                }
-                RunTask(next.front().task);
+            while (auto task = TakeTask(matches)) {
+                RunTask(task);
             }
         }
 
-        template<class Matches> static bool TakeTask(Entries& source, Entries& output, const Matches& matches) {
-            auto it = std::find_if(source.begin(), source.end(), [&](const Entry& entry) {
-                return entry.task && matches(entry);
-            });
-            if (it == source.end()) {
-                return false;
+        template<class Matches> std::function<void()> TakeTask(const Matches& matches) {
+            std::lock_guard lock(mutex);
+            for (auto* source : { &batch, &pending }) {
+                auto it = std::find_if(source->begin(), source->end(), [&](const Entry& entry) {
+                    return entry.task && matches(entry);
+                });
+                if (it != source->end()) {
+                    auto task = std::move(it->task);
+                    source->erase(it);
+                    changed.notify_all();
+                    return task;
+                }
             }
-            output.splice(output.end(), source, it);
-            return true;
+            return {};
         }
 
         void Enqueue(IMessagePtr message, int64_t delayMs, bool broadcast) {
@@ -545,6 +537,9 @@ namespace musik { namespace core { namespace runtime {
         std::condition_variable changed;
         Entries pending;
         Entries batch;
+        /* Close can run while unwinding a failed allocation. MSVC allocates
+           a sentinel even for an empty list, so prepare this list up front. */
+        Entries discarded;
         Receivers receivers;
         std::set<IMessageTarget*> targets;
         std::set<const void*> taskOwners;

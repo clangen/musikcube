@@ -245,8 +245,7 @@ namespace musik::core::runtime {
         }
     }
 
-    void Dispatcher::StopRequests(const void* ownerId) {
-        Requests stopped;
+    void Dispatcher::StopRequests(const void* ownerId, Requests& stopped) {
         {
             std::unique_lock lock(mutex);
             for (auto it = requests.begin(); it != requests.end();) {
@@ -282,7 +281,10 @@ namespace musik::core::runtime {
     }
 
     void Dispatcher::CancelOwned(const void* ownerId) {
-        if (ownerId) StopRequests(ownerId);
+        if (ownerId) {
+            Requests stopped;
+            StopRequests(ownerId, stopped);
+        }
     }
 
     mc_result Dispatcher::Dispatch(const std::function<void()>& notify) {
@@ -337,7 +339,7 @@ namespace musik::core::runtime {
         }
         queue->CloseTasks();
         queue->DrainTasks();
-        StopRequests(nullptr);
+        StopRequests(nullptr, shutdownRequests);
         auto status = invokeSafely([&] { if (stopServices) stopServices(); return MC_OK; });
         queue->Close();
         std::lock_guard lock(mutex);
