@@ -187,6 +187,8 @@ async function checkWorkflow(runtime, database, screenshots,
       if (!pilot && scenario === 'search') await checkSortOrder(terminal);
     } else if (!['settings', 'playback-mode', 'local-daemon', 'term'].includes(scenario)) {
       terminal.send(openSearch);
+      /* Browse can already show the same track. Wait for the search input before acting on its results. */
+      await terminal.expect('search');
       await terminal.expect(FIRST_TRACK);
     }
 

@@ -56,6 +56,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <locale.h>
+#include <poll.h>
 #include <term.h>
 #endif
 
@@ -280,9 +281,17 @@ App::App(const std::string& title) {
 
     this->InitCurses();
     this->SetTitle(title);
+
+#ifndef WIN32
+    Window::SetQueueWakeup([this] { wakeup.Signal(); });
+#endif
 }
 
 App::~App() {
+#ifndef WIN32
+    Window::SetQueueWakeup({});
+#endif
+
     endwin();
 }
 
@@ -523,6 +532,28 @@ bool App::Running(const std::string& uniqueId, const std::string& title) {
 }
 #endif
 
+int App::ReadKey(WINDOW* window, int timeoutMs) {
+#ifdef WIN32
+    wtimeout(window, timeoutMs);
+    return wgetch(window);
+#else
+    /* Curses may already have buffered another key from the previous read. */
+    wtimeout(window, 0);
+    int key = wgetch(window);
+    if (key == ERR) {
+        pollfd fds[] = { { STDIN_FILENO, POLLIN, 0 }, { wakeup.Descriptor(), POLLIN, 0 } };
+        if (poll(fds, 2, timeoutMs) > 0) {
+            if (fds[1].revents & POLLIN) wakeup.Drain();
+            if (fds[0].revents & POLLIN) key = wgetch(window);
+            else if (fds[0].revents & (POLLHUP | POLLERR | POLLNVAL)) disconnected = true;
+        }
+    }
+    /* key::Read can wait for the remaining bytes of a UTF-8 or Alt key. */
+    wtimeout(window, timeoutMs);
+    return key;
+#endif
+}
+
 void App::Run(ILayoutPtr layout) {
 #ifdef WIN32
     if (App::Running(this->uniqueId, this->appTitle)) {
@@ -560,13 +591,11 @@ void App::Run(ILayoutPtr layout) {
             /* if the focused window is an input, allow it to draw a cursor */
             WINDOW *c = this->state.focused->GetContent();
             keypad(c, TRUE);
-            wtimeout(c, inputTimeout);
-            ch = wgetch(c);
+            ch = ReadKey(c, inputTimeout);
         }
         else {
             /* otherwise, no cursor */
-            wtimeout(stdscr, inputTimeout);
-            ch = wgetch(stdscr);
+            ch = ReadKey(stdscr, inputTimeout);
         }
 
         if (ch != ERR) {

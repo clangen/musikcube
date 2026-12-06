@@ -8,7 +8,7 @@
 #include <clocale>
 #include <cstdio>
 #include <cstdlib>
-#include <fcntl.h>
+#include <cursespp/WakeupPipe.h>
 #include <poll.h>
 #include <stdexcept>
 #include <string>
@@ -50,43 +50,6 @@ namespace {
         return value;
     }
 
-    /* The dispatcher borrows this noncopyable, nonmovable wakeup pipe. */
-    class Wakeup {
-    public:
-        Wakeup() {
-            if (pipe(fds) != 0) throw std::runtime_error("Could not open wakeup pipe");
-            for (const auto fd : fds) {
-                if (fcntl(fd, F_SETFL, O_NONBLOCK) == -1) {
-                    close(fds[0]);
-                    close(fds[1]);
-                    throw std::runtime_error("Could not configure wakeup pipe");
-                }
-            }
-        }
-        ~Wakeup() { close(fds[0]); close(fds[1]); }
-        Wakeup(const Wakeup &) = delete;
-        Wakeup &operator=(const Wakeup &) = delete;
-
-        static void MC_CALL Signal(void *data) {
-            const char byte = 0;
-            const auto fd = static_cast<Wakeup *>(data)->fds[1];
-            /* A full pipe already has a pending wakeup. */
-            while (write(fd, &byte, 1) < 0 && errno == EINTR) {}
-        }
-
-        int Descriptor() const { return fds[0]; }
-        void Drain() const {
-            char bytes[128];
-            ssize_t count;
-            do {
-                count = read(fds[0], bytes, sizeof(bytes));
-            } while (count > 0 || (count < 0 && errno == EINTR));
-        }
-
-    private:
-        int fds[2];
-    };
-
     /* Owns curses until scope exit. Neither copyable nor movable. */
     class Terminal {
     public:
@@ -104,10 +67,10 @@ namespace {
         Terminal &operator=(const Terminal &) = delete;
     };
 
-    mc_context_options options(Wakeup &wakeup) {
+    mc_context_options options(cursespp::WakeupPipe &wakeup) {
         mc_context_options value = MC_CONTEXT_OPTIONS_DEFAULT;
         value.services = MC_SERVICE_NONE;
-        value.wakeup = Wakeup::Signal;
+        value.wakeup = [](void* data) { static_cast<cursespp::WakeupPipe*>(data)->Signal(); };
         value.wakeup_user_data = &wakeup;
         return value;
     }
@@ -310,7 +273,7 @@ namespace {
             RequestWindow();
         }
 
-        Wakeup wakeup;
+        cursespp::WakeupPipe wakeup;
         const CacheOptions cache;
         const bool diagnostics;
         bool running = true;

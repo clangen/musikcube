@@ -43,6 +43,10 @@
 #include <cursespp/OverlayStack.h>
 #include <cursespp/Colors.h>
 
+#ifndef WIN32
+#include <cursespp/WakeupPipe.h>
+#endif
+
 namespace cursespp {
     class App {
         public:
@@ -113,6 +117,7 @@ namespace cursespp {
                 }
             };
 
+            int ReadKey(WINDOW* window, int timeoutMs);
             void InitCurses();
             void UpdateFocusedWindow(IWindowPtr window);
             void EnsureFocusIsValid();
@@ -135,6 +140,10 @@ namespace cursespp {
             bool mouseEnabled{true};
             bool quit{false}, initialized{false};
             std::string appTitle;
+
+#ifndef WIN32
+            WakeupPipe wakeup;
+#endif
 
 #ifdef WIN32
             int iconId;

@@ -169,6 +169,10 @@ IMessageQueue& Window::MessageQueue() {
     return messageQueue;
 }
 
+void Window::SetQueueWakeup(std::function<void()> wakeup) {
+    messageQueue.SetWakeup(std::move(wakeup));
+}
+
 Window::Window(IWindow *parent) {
     this->frame = this->content = 0;
     this->framePanel = this->contentPanel = 0;

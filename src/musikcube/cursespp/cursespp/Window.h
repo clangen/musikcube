@@ -39,6 +39,7 @@
 #include <cursespp/INavigationKeys.h>
 #include <musikcore/message.hpp>
 #include <sigslot/sigslot.h>
+#include <functional>
 
 #ifdef WIN32
     #define IDLE_TIMEOUT_MS 1
@@ -72,6 +73,8 @@ namespace cursespp {
             static void Unfreeze();
             static void SetNavigationKeys(std::shared_ptr<INavigationKeys> keys);
             static musik::core::runtime::IMessageQueue& MessageQueue();
+
+            static void SetQueueWakeup(std::function<void()> wakeup);
 
             /* IWindow */
             void SetParent(IWindow* parent) override;
