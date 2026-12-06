@@ -91,7 +91,7 @@ namespace musik { namespace core { namespace audio {
             std::unique_lock lock(this->mixer->mutex);
             this->mixer->changed.wait(lock, [&] {
                 return this->status != MC_OK || this->player.Exited() || this->player.HasPendingSeek() ||
-                    !this->next->Samples();
+                    !this->next->Samples() || this->PlaybackStarted();
             });
         }
 
@@ -104,8 +104,7 @@ namespace musik { namespace core { namespace audio {
             std::unique_lock lock(this->mixer->mutex);
             this->mixer->changed.wait(lock, [&] {
                 return !this->Pending() || this->player.HasPendingSeek() ||
-                    (!this->player.notifiedStarted && this->mixer->deviceInput == this &&
-                        this->mixer->writer.GetPosition().value_or(0) > this->player.currentPosition.load());
+                    this->PlaybackStarted();
             });
         }
 
@@ -195,6 +194,13 @@ namespace musik { namespace core { namespace audio {
         mc_result status = MC_OK;
 
     private:
+        /* The first block can play while the device is still refusing the next
+           write. Wake the decoder to report playing even if it cannot queue more PCM. */
+        bool PlaybackStarted() const {
+            return !this->player.notifiedStarted && this->mixer->deviceInput == this &&
+                this->mixer->writer.GetPosition().value_or(0) > this->player.currentPosition.load();
+        }
+
         bool Pending() const {
             return this->status == MC_OK && (this->next->Samples() || (this->mixer->current == this &&
                 std::ranges::any_of(this->mixer->buffers, [](const auto& b) { return b->Samples() > 0; })));

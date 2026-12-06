@@ -2,7 +2,7 @@ const { createServer } = require('node:net');
 const { performance } = require('node:perf_hooks');
 const { once, EventEmitter } = require('node:events');
 
-/* the device connects when PCM is queued. keep the first buffer until the
+/* the device connects after accepting one buffer and rejecting the next. wait until the
 terminal has actually drawn buffering, then let the device complete it. */
 async function openOutputGate() {
   const events = new EventEmitter();
@@ -24,7 +24,7 @@ async function openOutputGate() {
 
   const server = createServer(socket => {
     device = socket;
-    record('first PCM queued');
+    record('device queue full with first PCM pending');
     socket.on('data', bytes => {
       if (bytes.toString() === '1') {
         completed = true;

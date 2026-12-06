@@ -63,6 +63,7 @@ namespace {
         bool stopped { true };
         size_t callbacksInFlight {};
         size_t admitted {};
+        bool waitingForSpace {};
     };
 
     class Capture {
@@ -274,7 +275,7 @@ namespace {
             std::unique_lock lock(this->mutex);
             const auto playable = [&] {
                 return std::ranges::find_if(this->channels, [](const Channel* channel) {
-                    return channel->playing && !channel->buffers.empty();
+                    return channel->playing && channel->waitingForSpace && !channel->buffers.empty();
                 });
             };
             this->changed.wait(lock, [&] { return stop.stop_requested() || playable() != this->channels.end(); });
@@ -540,6 +541,7 @@ namespace {
             this->callbacks = callbacks;
             this->channel.stopped = false;
             this->channel.admitted = 0;
+            this->channel.waitingForSpace = false;
             this->SetVolume(options.initial_volume);
             const auto result = this->Resume();
             auto& sink = capture();
@@ -631,6 +633,14 @@ namespace {
             }
             if (this->channel.admitted && environmentFlag("MUSIKCORE_TEST_OUTPUT_QUEUE_ERROR")) {
                 return MC_ERROR_IO;
+            }
+            /* In the transport UI test the device plays one block and then
+               stalls. Wait for the next write to hit backpressure before
+               releasing the first block, so the test controls that ordering. */
+            if (this->channel.admitted && environmentFlag("MUSIKCORE_TEST_TRANSPORT_GATE")) {
+                this->channel.waitingForSpace = true;
+                sink.changed.notify_all();
+                return MC_ERROR_QUEUE_FULL;
             }
             if (this->channel.buffers.size() == queueCapacity) {
                 return MC_ERROR_QUEUE_FULL;
