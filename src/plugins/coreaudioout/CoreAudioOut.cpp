@@ -301,7 +301,23 @@ mc_result CoreAudioOut::Stop() noexcept {
 }
 
 mc_result CoreAudioOut::Flush() {
-    return MC_ERROR_UNSUPPORTED;
+    /* A seek only discards the PCM we copied into the ring. Stop rendering
+       while we clear it, then restart the same device with an empty ring. */
+    if (this->stopped.load()) {
+        return MC_ERROR_CANCELLED;
+    }
+    if (!this->paused.load() && AudioOutputUnitStop(this->unit) != noErr) {
+        return MC_ERROR_IO;
+    }
+    if (AudioUnitReset(this->unit, kAudioUnitScope_Global, 0) != noErr) {
+        return MC_ERROR_IO;
+    }
+    this->read.store(0);
+    this->written.store(0);
+    this->readyAtReadFrame.store(0);
+    this->audibleEnd.store(0);
+    this->timingEstimator.Reset(this->format.sample_rate);
+    return this->Resume();
 }
 
 mc_result CoreAudioOut::Pause() {

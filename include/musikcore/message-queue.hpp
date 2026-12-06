@@ -249,14 +249,15 @@ namespace musik { namespace core { namespace runtime {
         void WaitAndDispatch(int64_t timeoutMillis = -1) override {
             {
                 std::unique_lock lock(mutex);
-                const auto timeout = timeoutMillis < 0 ? Clock::time_point::max()
+                const auto forever = (Clock::time_point::max)();
+                const auto timeout = timeoutMillis < 0 ? forever
                                                        : Clock::now() + std::chrono::milliseconds(timeoutMillis);
                 while (!closed) {
-                    const auto deadline = pending.empty() ? timeout : std::min(timeout, pending.front().time);
+                    const auto deadline = pending.empty() ? timeout : (std::min)(timeout, pending.front().time);
                     if (deadline <= Clock::now()) {
                         break;
                     }
-                    if (deadline == Clock::time_point::max()) {
+                    if (deadline == forever) {
                         changed.wait(lock);
                     }
                     else {

@@ -1,7 +1,7 @@
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
-const { FIRST_TRACK, DOWN, UP } = require('../support/catalog');
+const { FIRST_TRACK, DOWN, UP, HOME, END } = require('../support/catalog');
 const { appendToQueue } = require('./queue');
 
 /* the fixture publishes its bound loopback port before the TUI starts.
@@ -42,8 +42,7 @@ async function openRemoteConnection(terminal) {
     terminal.send('\r');
     await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ remote\s+│/.test(line)),
       'library type choices');
-    const steps = terminal.screen.text().includes('local via daemon') ? 2 : 1;
-    terminal.send(DOWN.repeat(steps) + '\r');
+    terminal.send(END + '\r');
   } else {
     await clickLabel(terminal, 'configure connection');
   }
@@ -103,8 +102,7 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   terminal.send('\x1b[Z\r');
   await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ local\s+│/.test(line)),
     'library selection menu');
-  const steps = terminal.screen.text().includes('local via daemon') ? 2 : 1;
-  terminal.send(UP.repeat(steps) + '\r');
+  terminal.send(HOME + '\r');
   await terminal.expect('library type: local');
   terminal.send('a');
   await terminal.expect('play queue');
