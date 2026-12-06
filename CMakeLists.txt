@@ -86,6 +86,11 @@ add_subdirectory(src/plugins)
 add_subdirectory(tests/support EXCLUDE_FROM_ALL)
 
 if(WIN32)
+  # Visual Studio lists test fixtures referenced by the explicit suite targets.
+  foreach(test_directory IN ITEMS tests/support tests/support/abi0)
+    get_property(test_targets DIRECTORY "${test_directory}" PROPERTY BUILDSYSTEM_TARGETS)
+    set_target_properties(${test_targets} PROPERTIES EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+  endforeach()
   musikcube_install_windows_runtime()
 else()
   include(InstallUnix)

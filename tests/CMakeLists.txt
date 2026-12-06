@@ -26,3 +26,10 @@ include(integration/performance/core-api.cmake)
 include(integration/plugins/contracts.cmake)
 
 include(ui/driver/tests.cmake)
+
+if(WIN32)
+  get_property(test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  set_target_properties(${test_targets} PROPERTIES
+    EXCLUDE_FROM_ALL TRUE
+    EXCLUDE_FROM_DEFAULT_BUILD TRUE)
+endif()

@@ -30,6 +30,14 @@ cmake --build --preset windows-debug
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin64\Release` and `bin64\Debug`.
 
+Visual Studio solution builds and the Debug and Release build presets skip test
+targets. To build and run the tests explicitly:
+
+```powershell
+cmake --build --preset windows-release --target musikcube_tests
+ctest --test-dir build/windows-x64 -C Release --output-on-failure
+```
+
 ### Build with Ninja
 
 From the same x64 Developer PowerShell, put `ninja` on `PATH`. CMake also uses `ccache` when it is available on `PATH`.
