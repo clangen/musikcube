@@ -1,3 +1,4 @@
+#include "../../support/DispatchWorker.h"
 #include "runtime-hardening-cases.h"
 #include <musikcore/musikcore.hpp>
 #include "../../support/check.h"
@@ -119,7 +120,7 @@ namespace runtime_tests {
         if (!TEST_CHECK(mc_visualizer_is_visible(nullptr) == MC_ERROR_INVALID_ARGUMENT) ||
             !TEST_CHECK(mc_visualizer_is_visible(&visible) == MC_OK && !visible) ||
             !TEST_CHECK(mc_visualizer_list(read, &count) == MC_OK && count == 1) ||
-            !TEST_CHECK(mc_visualizer_show(0) == MC_OK) ||
+            !TEST_CHECK(CallFromTestWorker(context.Get(), [] { return mc_visualizer_show(0); }) == MC_OK) ||
             !TEST_CHECK(mc_visualizer_is_visible(&visible) == MC_OK && visible))
         {
             return false;

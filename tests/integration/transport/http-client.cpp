@@ -1,4 +1,5 @@
 #include <musikcore/common/HttpClient.h>
+#include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/common/HttpUrl.h>
 
 #include <sstream>
@@ -25,7 +26,6 @@ int main(int argc, char** argv) {
     std::stop_source stop;
     std::thread cancelThread;
     client->Url(std::string(argv[3]) + "://127.0.0.1:" + argv[1] + "/" + mode)
-        .Mode(mode == "background" ? Client::Thread::Background : Client::Thread::Current)
         .Headers([&](const std::string& key, const std::string& value) {
             if ((key == "X-Reply" || key == "x-reply") && value == "present") {
                 headerSeen = true;
@@ -58,14 +58,19 @@ int main(int argc, char** argv) {
     else if (mode == "post" || mode == "background") {
         client->Method(Client::HttpMethod::Post).Header("X-Test", "yes").PostBody("hello");
     }
-    client->Run([&](Client*, int code, bool ok) {
-        called = true;
-        success = ok;
-        status = code;
-    });
+    auto transfer = [&] {
+        client->Run([&](Client*, int code, bool ok) {
+            called = true;
+            success = ok;
+            status = code;
+        });
+        return MC_OK;
+    };
     if (mode == "background") {
-        client->Wait();
+        musik::core::runtime::Dispatcher testHttpDispatcher{"test-http"};
+        if (testHttpDispatcher.StartWorker() != MC_OK || testHttpDispatcher.Call(transfer) != MC_OK) return 1;
     }
+    else transfer();
     if (cancelThread.joinable()) {
         cancelThread.join();
     }

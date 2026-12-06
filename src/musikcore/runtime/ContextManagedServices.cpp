@@ -20,7 +20,8 @@
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/support/Messages.h>
 
-#include <condition_variable>
+#include <musikcore/api-impl/sdk/context-internal.h>
+#include <musikcore/runtime/Dispatcher.h>
 #include <stdexcept>
 #include <system_error>
 
@@ -124,7 +125,7 @@ namespace musik { namespace core { namespace ffi {
         void* const logData;
     };
 
-    /* Owns the core queue and its readiness thread. Neither copyable nor movable. */
+    /* Constructs services on the context thread and stops their producers before teardown. */
     class ContextManagedServices final : public ContextRuntime, private runtime::IMessageTarget {
     public:
         ~ContextManagedServices() override {
@@ -140,6 +141,7 @@ namespace musik { namespace core { namespace ffi {
             mc_services services, uint32_t flags, mc_log_fn log, void* logData) override
         {
             this->context = &context;
+            this->queue = context.mainDispatcher->Queue();
             this->queue->Register(this);
             this->notifications = std::make_shared<CoreNotifications>(context, log, logData);
             this->queue->RegisterForBroadcasts(this->notifications);
@@ -152,7 +154,7 @@ namespace musik { namespace core { namespace ffi {
                 /* only session initialization needs plugin rollback. discovery
                 rejection must not initialize the default registry during cleanup. */
                 this->pluginsInitialized = true;
-                musik::core::plugin::Initialize(pluginDirectory, &context);
+                musik::core::plugin::Initialize(pluginDirectory, context.mainDispatcher);
             }
             if (services & MC_SERVICE_LIBRARY) {
                 this->librariesInitialized = true;
@@ -188,10 +190,6 @@ namespace musik { namespace core { namespace ffi {
                 this->PublishSelection(true);
             }
 
-            /* metadata and optional scanner bindings use the local library. */
-            if (this->pluginsInitialized) {
-                musik::core::plugin::BindServices(this->queue.get());
-            }
             if (this->playback && !this->playback->Initialize()) {
                 throw std::system_error(std::make_error_code(std::errc::io_error), "Could not restore playback context");
             }
@@ -204,35 +202,12 @@ namespace musik { namespace core { namespace ffi {
 
             if (this->playback) {
                 this->playbackRemotes = std::make_unique<plugin::PluginPlaybackRemotes>(context, this->local,
-                    *this->playback, *this->queue);
+                    *this->playback);
                 musik::core::plugin::BindPluginPlaybackRemotes(*this->playbackRemotes);
             }
-
-            this->notifier = std::thread([this, &context] {
-                std::unique_lock lock(this->mutex);
-                while (!this->stopping.load()) {
-                    const auto before = this->dispatches;
-
-                    /* Only the host drains the queue. Wait for that dispatch
-                       before signaling readiness again. */
-                    lock.unlock();
-                    if (!this->queue->WaitForReady(this->stopping)) {
-                        return;
-                    }
-                    wake_context(context);
-                    lock.lock();
-                    this->changed.wait(lock, [&] {
-                        return this->stopping.load() || this->dispatches != before;
-                    });
-                }
-            });
         }
 
-        void Dispatch() override {
-            this->queue->Dispatch();
-        }
-
-        void ProcessMessage(runtime::IMessage& message) override {
+        void ProcessMessage(runtime::IMessage&) override {
             if (this->explicitLibrary && !this->explicitInvalid &&
                 !this->explicitLibrary->Matches(this->active.get()))
             {
@@ -247,12 +222,6 @@ namespace musik { namespace core { namespace ffi {
             }
         }
 
-        void AcknowledgeDispatch() override {
-            std::lock_guard lock(this->mutex);
-            ++this->dispatches;
-            this->changed.notify_all();
-        }
-
         mc_result CreatePlayer(mc_player** out) override {
             if (!this->pluginsInitialized) {
                 return MC_ERROR_UNSUPPORTED;
@@ -261,7 +230,7 @@ namespace musik { namespace core { namespace ffi {
             this->players.erase(std::remove_if(this->players.begin(), this->players.end(),
                 [](const auto& player) { return player.expired(); }), this->players.end());
             auto session = std::make_shared<ffi::UriPlayer>(this->queue);
-            auto handle = std::make_unique<mc_player>(mc_player { session });
+            auto handle = std::make_unique<mc_player>(mc_player { this->context->mainDispatcher, session });
             this->players.emplace_back(session);
             *out = handle.release();
             return MC_OK;
@@ -294,14 +263,14 @@ namespace musik { namespace core { namespace ffi {
             }
             /* an explicit remote remains the requested server after disconnect.
             its old connection version must never redirect a command to the default server. */
-            const auto& origin = library ? library : this->explicitLibrary;
-            const auto attached = origin && origin->Kind() == LibraryService::Type::Remote
-                ? std::static_pointer_cast<library::RemoteLibraryService>(origin->Service()) : nullptr;
+            const auto& selected = library ? library : this->explicitLibrary;
+            const auto attached = selected && selected->Kind() == LibraryService::Type::Remote
+                ? std::static_pointer_cast<library::RemoteLibraryService>(selected->Service()) : nullptr;
             const auto server = attached ? attached : this->remote;
             if (!server || !server->IsConfigured()) {
                 return MC_ERROR_NOT_FOUND;
             }
-            if (attached && !origin->Matches(server.get())) {
+            if (attached && !selected->Matches(server.get())) {
                 return MC_ERROR_STALE_SNAPSHOT;
             }
             const auto status = this->playbackDestination->SelectRemote(server);
@@ -370,17 +339,10 @@ namespace musik { namespace core { namespace ffi {
 
         void Stop() override {
             musik::core::plugin::ValidateShutdown();
-            {
-                std::lock_guard lock(this->mutex);
-                if (this->stopping.exchange(true)) {
-                    return;
-                }
-                this->changed.notify_all();
+            if (this->stopping) {
+                return;
             }
-            this->queue->WakeWaiters();
-            if (this->notifier.joinable()) {
-                this->notifier.join();
-            }
+            this->stopping = true;
 
             bool failure = false;
             if (this->mediaSession) {
@@ -406,7 +368,9 @@ namespace musik { namespace core { namespace ffi {
             this->remoteStateChanged.Reset();
             this->explicitStateChanged.Reset();
             this->playbackDestination.reset();
-            this->queue->Unregister(this);
+            if (this->queue) {
+                this->queue->Unregister(this);
+            }
             if (this->notifications) {
                 this->queue->UnregisterForBroadcasts(this->notifications.get());
                 this->notifications.reset();
@@ -420,7 +384,6 @@ namespace musik { namespace core { namespace ffi {
                 /* visualizer APIs can acquire providers without Playback. retire
                 their cache for every provider session, after any player workers. */
                 Cleanup([] { musik::core::audio::vis::Shutdown(); }, failure);
-                Cleanup([] { musik::core::plugin::UnbindServices(); }, failure);
                 /* transports own C output instances; release them while their
                 plugin tables are still mapped, after server users have stopped. */
                 Cleanup([&] { this->playback.reset(); }, failure);
@@ -432,7 +395,6 @@ namespace musik { namespace core { namespace ffi {
                 this->librariesInitialized = false;
                 Cleanup([] { musik::core::library::Shutdown(); }, failure);
             }
-            Cleanup([&] { this->queue->Close(); }, failure);
 
             if (this->ownsLogging) {
                 this->ownsLogging = false;
@@ -470,13 +432,12 @@ namespace musik { namespace core { namespace ffi {
         }
 
         mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>& library) override {
-            const auto& origin = library;
-            if (!origin || !origin->Service()) {
+            if (!library || !library->Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            auto selected = origin->Service();
+            auto selected = library->Service();
             if (this->explicitLibrary == library && !this->explicitInvalid) {
-                return origin->Matches(selected.get()) ? MC_OK : MC_ERROR_NOT_FOUND;
+                return library->Matches(selected.get()) ? MC_OK : MC_ERROR_NOT_FOUND;
             }
 
             /* Explicit sessions have their own message pump. The host dispatcher
@@ -484,7 +445,7 @@ namespace musik { namespace core { namespace ffi {
             auto observer = selected->ConnectionStateChanged.Subscribe([this](auto) {
                 this->queue->Post(runtime::Message::Create(this, ExplicitLibraryChanged));
             });
-            if (!origin->Matches(selected.get())) {
+            if (!library->Matches(selected.get())) {
                 return MC_ERROR_NOT_FOUND;
             }
             this->SwitchLibrary(std::move(selected));
@@ -554,7 +515,7 @@ namespace musik { namespace core { namespace ffi {
             publish_indexer_event(*this->context, MC_INDEXER_FINISHED, updates);
         }
 
-        const std::shared_ptr<runtime::MessageQueue> queue = std::make_shared<runtime::MessageQueue>();
+        std::shared_ptr<runtime::MessageQueue> queue;
         LibraryService::Shared local;
         std::shared_ptr<library::RemoteLibraryService> remote;
         LibraryService::Shared active;
@@ -566,9 +527,6 @@ namespace musik { namespace core { namespace ffi {
         std::unique_ptr<plugin::PluginPlaybackRemotes> playbackRemotes;
         std::vector<std::weak_ptr<ffi::UriPlayer>> players;
         std::unique_ptr<MediaSession> mediaSession;
-        std::mutex mutex;
-        std::condition_variable changed;
-        uint64_t dispatches = 0;
         Indexer* indexer = nullptr;
         api::Subscriptions<LibraryService::ConnectionState>::Connection remoteStateChanged;
         api::Subscriptions<LibraryService::ConnectionState>::Connection explicitStateChanged;
@@ -579,8 +537,7 @@ namespace musik { namespace core { namespace ffi {
         bool pluginsInitialized = false;
         bool librariesInitialized = false;
         bool ownsLogging = false;
-        std::atomic<bool> stopping { false };
-        std::thread notifier;
+        bool stopping = false;
     };
 
     std::unique_ptr<ContextRuntime> make_context_runtime() {

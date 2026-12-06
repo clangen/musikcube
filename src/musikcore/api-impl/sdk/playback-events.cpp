@@ -1,5 +1,4 @@
 #include <musikcore/audio/PlaybackDestination.h>
-#include <musikcore/detail/state-version.hpp>
 #include "playback-events.h"
 #include "playback-handles.h"
 #include "context-internal.h"
@@ -46,40 +45,27 @@ namespace musik::core::audio {
         }
     };
 
-    /* keeps one caller's event filter and pending changes. replacing the callback advances the
-    version so a queued message cannot call the old user data. the callback may unsubscribe itself. */
+    /* each registration owns its pending events. removing it waits for any callback
+    already running on another thread and also permits a callback to remove itself. */
     struct LiveObserver {
         std::recursive_mutex mutex;
-        mc_playback_changed_fn callback = nullptr;
-        void* data = nullptr;
-        StateVersion callbackVersion = {};
+        mc_playback_changed_fn callback;
+        void* data;
         std::vector<mc_playback_event> filter;
         std::vector<mc_playback_event> pending;
 
-        void Set(mc_playback_changed_fn next, void* userData, std::vector<mc_playback_event> events = {}) {
+        void Cancel() {
             std::lock_guard lock(this->mutex);
-            this->callbackVersion.Advance();
-            this->pending.clear();
-            this->callback = next;
-            this->data = userData;
-            this->filter = std::move(events);
+            this->callback = nullptr;
         }
 
-        void Deliver(StateVersion postedVersion) {
+        void Deliver() {
+            std::lock_guard lock(this->mutex);
             std::vector<mc_playback_event> events;
-            {
-                std::lock_guard lock(this->mutex);
-                if (this->callbackVersion != postedVersion) {
-                    return;
-                }
-                events.swap(this->pending);
-            }
-
+            events.swap(this->pending);
             for (const auto event : events) {
-                std::lock_guard lock(this->mutex);
-                /* A callback may replace or disconnect this subscription. */
-                if (this->callbackVersion != postedVersion) {
-                    return;
+                if (!this->callback) {
+                    break;
                 }
                 this->callback(this->data, event);
             }
@@ -112,9 +98,12 @@ void PlaybackEvents::Close() {
     }
 }
 
-std::shared_ptr<LiveObserver> PlaybackEvents::Subscribe(mc_playback_changed_fn callback, void* data) {
+std::shared_ptr<LiveObserver> PlaybackEvents::Subscribe(mc_playback_changed_fn callback, void* data,
+    std::vector<mc_playback_event> filter) {
     auto observer = std::make_shared<LiveObserver>();
-    observer->Set(callback, data);
+    observer->callback = callback;
+    observer->data = data;
+    observer->filter = std::move(filter);
     std::lock_guard lock(this->mutex);
     std::erase_if(this->observers, [](const auto& slot) {
         return slot.expired();
@@ -142,9 +131,9 @@ static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObser
         return;
     }
     if (observer->pending.empty()) {
-        auto deliver = [weak, callbackVersion = observer->callbackVersion] {
+        auto deliver = [weak] {
             if (const auto current = weak.lock()) {
-                current->Deliver(callbackVersion);
+                current->Deliver();
             }
         };
         if (ready) {
@@ -193,17 +182,14 @@ mc_result mc_playback::Open(const mc_context& context, LocalPlaybackService& ser
     if (!out || *out) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    const auto events = service.Events().lock();
-    if (!events || !events->IsActive()) {
-        return MC_ERROR_NOT_FOUND;
-    }
-    if (!events->IsOwnerThread()) {
-        return MC_ERROR_WRONG_THREAD;
-    }
-    return ffi::exception_barrier(nullptr, [&] {
-        *out = new mc_playback(context, &service, events, {}, std::move(stop));
+    return context.mainDispatcher->Call([&]() -> mc_result {
+        const auto events = service.Events().lock();
+        if (!events || !events->IsActive()) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        *out = new mc_playback(context, &service, events, {}, stop);
         return MC_OK;
-    });
+    }, stop);
 }
 
 mc_result mc_playback::Open(const mc_context& context, const std::shared_ptr<PlaybackDestination>& destination,
@@ -221,16 +207,15 @@ mc_playback::mc_playback(const mc_context& context, LocalPlaybackService* servic
 : localService(service)
 , destination(destination)
 , selectionVersion(destination ? destination->SelectionVersion() : nullptr)
-, contextRef(context.WeakRef())
+, mainDispatcher(context.mainDispatcher)
 , stop(std::move(stop))
-, owner(std::this_thread::get_id())
 , events(std::move(events)) {
 }
 
 mc_playback::~mc_playback() {
     if (this->queueObserver) this->queueObserver->Cancel();
-    if (this->liveObserver) {
-        this->liveObserver->Set(nullptr, nullptr);
+    if (const auto observer = std::atomic_load(&this->liveObserver)) {
+        observer->Cancel();
     }
 }
 
@@ -272,35 +257,23 @@ mc_result mc_playback::SetChangedCallback(
         return MC_ERROR_NOT_FOUND;
     }
 
-    std::shared_ptr<LiveObserver> observer;
-    {
-        std::lock_guard lock(this->liveRegistrationMutex);
-        if (callback && !this->liveObserver) {
-            this->liveObserver = events->Subscribe(nullptr, nullptr);
-        }
-        observer = this->liveObserver;
+    const auto observer = callback ? events->Subscribe(callback, data, std::move(filter)) : nullptr;
+    if (const auto previous = std::atomic_exchange(&this->liveObserver, observer)) {
+        previous->Cancel();
     }
-    if (observer) {
-        observer->Set(callback, data, std::move(filter));
-        if (callback && !this->destination.expired()) {
-            notifyObserver(*events, observer, MC_PLAYBACK_CHANGED_TARGET);
-        }
+    if (observer && !this->destination.expired()) {
+        notifyObserver(*events, observer, MC_PLAYBACK_CHANGED_TARGET);
     }
     return MC_OK;
 }
 
 mc_result mc_playback::RunOnDispatcherSync(const std::function<mc_result()>& run) const {
-    if (stop.stop_requested()) return MC_ERROR_CANCELLED;
-    if (std::this_thread::get_id() == owner) return run();
-    const auto session = events.lock();
-    if (!session || !session->IsActive()) return MC_ERROR_NOT_FOUND;
-    return ffi::dispatch::run_sync(contextRef, run, stop);
-}
-
-mc_result mc_playback::CheckSession() const {
-    if (std::this_thread::get_id() != this->owner) {
-        return MC_ERROR_WRONG_THREAD;
-    }
+    const auto mainDispatcher = this->mainDispatcher.lock();
     const auto events = this->events.lock();
-    return events && events->IsActive() ? MC_OK : MC_ERROR_NOT_FOUND;
+    if (!mainDispatcher || !events || !events->IsActive()) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    return mainDispatcher->Call([&] {
+        return events->IsActive() ? run() : MC_ERROR_NOT_FOUND;
+    }, this->stop);
 }

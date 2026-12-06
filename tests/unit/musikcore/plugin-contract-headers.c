@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/library.h>
 #include <musikcore/plugin/media.h>
@@ -61,6 +62,7 @@ static mc_result MC_CALL register_plugin_capability(void* context, const mc_plug
 mutating the plugin table, accept future host minors, and preserve output tails. */
 static void checkEntryValidation(void) {
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = log_message;
     host.create_error = create_error;
     host.destroy_error = destroy_error;
@@ -79,7 +81,7 @@ static void checkEntryValidation(void) {
     host.abi_version = MC_ABI_VERSION_ENCODE(0, 0);
     require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
         "older host minor is rejected");
-    host.abi_version = MC_ABI_VERSION_ENCODE(0, 2);
+    host.abi_version = MC_PLUGIN_ABI_VERSION + 1;
     require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_OK,
         "newer compatible host minor is accepted");
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
@@ -95,9 +97,30 @@ static void checkEntryValidation(void) {
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "truncated host is rejected");
     host.struct_size = offsetof(mc_plugin_host, dispatch);
-    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_OK,
-        "hosts without the optional dispatcher still pass entry validation");
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+        "host table must include dispatch");
     host.struct_size = sizeof(host);
+    host.dispatch = NULL;
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+        "missing dispatcher is rejected");
+    mc_dispatch dispatch = testHostDispatch;
+    host.dispatch = &dispatch;
+    dispatch.struct_size = offsetof(mc_dispatch, for_instance);
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+        "truncated dispatch table is rejected");
+    dispatch = testHostDispatch;
+    dispatch.post_async = NULL;
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+        "missing asynchronous post is rejected");
+    dispatch = testHostDispatch;
+    dispatch.post_sync = NULL;
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+        "missing synchronous post is rejected");
+    dispatch = testHostDispatch;
+    dispatch.for_instance = NULL;
+    require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
+        "missing instance binding is rejected");
+    host.dispatch = &testHostDispatch;
     host.log = NULL;
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "missing log callback is rejected");
@@ -137,6 +160,16 @@ static void checkEntryValidation(void) {
 /* compile and inspect each new initializer from a strict C11 translation unit. */
 int main(void) {
     checkEntryValidation();
+    mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+    mc_dispatch legacy = MC_DISPATCH_DEFAULT;
+    legacy.struct_size = offsetof(mc_dispatch, for_instance);
+    host.dispatch = &legacy;
+    services.host = &host;
+    services.instance_dispatch = &legacy;
+    int instance = 0;
+    const mc_plugin_dispatch binding = mc_plugin_dispatch_for_instance(&services, &instance);
+    require(!binding.post_async && !binding.post_sync, "older dispatch tables have no instance binding");
     const mc_cancel_token cancel = MC_CANCEL_TOKEN_DEFAULT;
     const mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
     const mc_media_hint hint = MC_MEDIA_HINT_DEFAULT;

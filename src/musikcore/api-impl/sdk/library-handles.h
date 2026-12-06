@@ -2,6 +2,7 @@
 
 #include "track-page.h"
 #include <musikcore/library/Library.h>
+#include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/library.h>
 #include <atomic>
 #include <musikcore/library/TrackListData.h>
@@ -10,6 +11,45 @@
 struct mc_library {
     musik::core::library::Library::Shared instance;
 };
+
+class ScopedLibraryRequest;
+
+namespace musik::core::ffi {
+    /* a null C handle means "the selected library". a read for that view can
+    be discarded after a switch. an explicit handle still addresses its library. */
+    struct LibraryRequestContext {
+        LibraryRequestContext(mc_context* context, const mc_library* handle);
+
+        LibraryRequestContext(mc_context* context, library::Library::Shared library, const void* plugin = nullptr)
+        : context(context), library(std::move(library)), plugin(plugin) {}
+
+        /* Managed local reads use the catalog dispatcher. Standalone reads use
+           the context's library-read dispatcher. */
+        runtime::Dispatcher& ReadWorker() const;
+
+        LibraryRequestContext WithSourceFilter() const;
+
+        bool IsCurrent() const;
+
+        /* Submit the read and cancel it if its selected library or source filter changes. */
+        mc_result Read(runtime::Dispatcher& worker, runtime::Dispatcher::Work read,
+            runtime::Dispatcher::Completion completion, mc_request_id* id) const;
+
+        mc_result Read(runtime::Dispatcher::Start start, runtime::Dispatcher::Completion completion,
+            mc_request_id* id) const;
+
+        mc_context* context;
+        library::Library::Shared library;
+        const void* plugin = nullptr;
+        std::shared_ptr<ScopedLibraryRequest> sourceFilter;
+
+    private:
+        runtime::Dispatcher::Completion ReadCompletion(runtime::Dispatcher::Completion completion) const;
+        void CancelOnLibraryChange(mc_request_id id) const;
+        struct LibraryChangeSubscription;
+        std::shared_ptr<LibraryChangeSubscription> libraryChangeSubscription;
+    };
+}
 
 struct mc_track_list {
     std::shared_ptr<const TrackListData> data;

@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include "../../support/plugins/OutputContract.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.h>
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
     auto entry = reinterpret_cast<mc_plugin_get_api_fn>(dlsym(library, "mc_plugin_get_api"));
     require(entry != nullptr, "C plugin entry exists");
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;
@@ -54,6 +56,7 @@ int main(int argc, char** argv) {
         return MC_OK;
     };
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+    services.instance_dispatch = &testHostDispatch;
     services.settings = &settings;
     void* instance = nullptr;
     require(factory->create(factory->context, &services, &instance, nullptr) == MC_OK && instance, "create output");

@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/visualizer.h>
 #include "../../../src/plugins/projectm/Pcm.h"
@@ -81,6 +82,7 @@ int main(int argc, char** argv) {
     require(std::filesystem::canonical(presets) == expectedPresets, "find presets beside plugin");
     require(std::filesystem::exists(presets / "README.md"), "stage bundled preset collection");
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;
@@ -91,6 +93,7 @@ int main(int argc, char** argv) {
     require(plugin.initialize(&host, &state, nullptr) == MC_OK && visualizer, "register visualizer");
     require(visualizer->inputs == MC_VISUALIZER_INPUT_PCM, "request PCM only");
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+    services.instance_dispatch = &testHostDispatch;
     std::vector<std::string> available;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(presets)) {
         if (entry.path().extension() == ".milk") {

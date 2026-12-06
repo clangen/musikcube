@@ -1,37 +1,52 @@
 #pragma once
 
-#include "library-handles.h"
+#include "async-library-read.h"
 #include "request.h"
 #include "../common/error.h"
 #include <musikcore/library/QueryBase.h>
 
 namespace musik { namespace core { namespace ffi { namespace detail {
-    /* callbacks retain the typed command and result until the request completes.
-    transport scheduling needs only the base query and the two completion steps. */
-    mc_result ScheduleManagedQuery(const library::Library& view, mc_context* context,
-        std::shared_ptr<library::query::QueryBase> command, std::function<mc_result()> collect,
-        RequestCompletion complete, void* data, mc_request_id* request, RequestEffect effect,
-        std::shared_ptr<musik::core::library::LibraryScopeState> scope, const void* owner);
+    enum class RequestEffect { Read, Mutation };
 
-    template<typename Result, typename Command, typename Convert, typename Completion>
-    mc_result submitManaged(const library::Library& view, mc_context* context, const char* operation,
-        std::shared_ptr<Command> command, Convert convert, Completion completion, void* data, mc_request_id* request,
-        RequestEffect effect = RequestEffect::Read, std::shared_ptr<musik::core::library::LibraryScopeState> scope = {},
-        const void* owner = nullptr)
+    using Query = std::shared_ptr<library::query::QueryBase>;
+    using Completion = std::function<void(mc_result)>;
+
+    mc_result ScheduleLibraryQuery(const LibraryRequestContext& requestContext, Query command,
+        std::function<mc_result()> collect, Completion completion, mc_request_id* request,
+        RequestEffect effect);
+
+    template<typename Result, typename Command, typename Convert, typename Callback>
+    mc_result submitQuery(const LibraryRequestContext& requestContext, std::shared_ptr<Command> command, Convert convert,
+        Callback callback, mc_request_id* request, RequestEffect effect)
     {
         const auto output = std::make_shared<std::unique_ptr<Result>>();
         if (effect == RequestEffect::Mutation) {
             *output = std::make_unique<Result>();
         }
-        return ScheduleManagedQuery(
-            view, context, command,
-            [command, convert = std::move(convert), output] {
-                return convert(*command, *output);
-            },
-            [operation, completion = std::move(completion), output](mc_result status, void* userData) {
-                const CompletionError error(status, operation);
-                completion(status, status == MC_OK ? output->release() : nullptr, error.Get(), userData);
-            },
-            data, request, effect, std::move(scope), owner);
+        auto collect = [command, convert = std::move(convert), output] {
+            return convert(*command, *output);
+        };
+
+        auto completion = [callback = std::move(callback), output](mc_result status) {
+            callback(status, status == MC_OK ? output->release() : nullptr);
+        };
+
+        return ScheduleLibraryQuery(requestContext, command, collect, completion, request, effect);
+    }
+
+    template<typename Result, typename Command, typename Convert, typename Callback>
+    mc_result readQuery(const LibraryRequestContext& requestContext, std::shared_ptr<Command> command, Convert convert,
+        Callback callback, mc_request_id* request)
+    {
+        return submitQuery<Result>(requestContext, std::move(command), std::move(convert), std::move(callback),
+            request, RequestEffect::Read);
+    }
+
+    template<typename Result, typename Command, typename Convert, typename Callback>
+    mc_result writeQuery(const LibraryRequestContext& requestContext, std::shared_ptr<Command> command, Convert convert,
+        Callback callback, mc_request_id* request)
+    {
+        return submitQuery<Result>(requestContext, std::move(command), std::move(convert), std::move(callback),
+            request, RequestEffect::Mutation);
     }
 } } } }

@@ -40,9 +40,16 @@ down or destroy the context currently delivering them.
 Bind dispatch/shutdown to one thread. Reject owner-thread violations with
 `MC_ERROR_WRONG_THREAD` and nested dispatch with `MC_ERROR_BUSY`, so callers can
 distinguish a permanent calling error from temporary reentrancy.
-This provides a serial delivery contract instead of making callers tolerate
-reentrant teardown. Unsolicited notifications are a separate planned surface;
-request completion does not depend on notification polling.
+Creation with services binds the creating thread. For a service-free context,
+the host chooses the owner by binding explicitly or by calling dispatch or
+shutdown first. Registering an observer or configuring playback on a worker
+must never make that worker the host's event-loop thread.
+Service notifications and request completions share the host wakeup. Dispatch
+collects ready requests before taking due messages. A write posts its change
+before marking its request ready. The host therefore sees the change before the
+write's completion callback. New completions can wake the next turn as soon as
+collection begins. An observer can remove itself or replace another observer
+during delivery.
 
 Applications and plugins can also post their own callbacks. An asynchronous post
 queues the callback even on the dispatcher thread. A synchronous post returns
@@ -50,6 +57,36 @@ the callback result and runs inline if the caller already owns the dispatcher.
 Shutdown runs accepted posts before joining workers or unloading plugins, since a
 worker may be waiting for its callback. The host must keep dispatching while
 workers make blocking calls.
+
+Every module receives `host->dispatch` for callbacks posted during initialization
+or while the module is running. Every plugin factory receives `instance_dispatch`
+in its services. Bind it with
+`mc_plugin_dispatch_for_instance(services, instance)`. Each post carries the
+bound instance and its own callback data to the same main queue. The host
+drains module posts before unload. A remote can stop earlier, so plugins keep
+posted callback data alive independently of the remote. Host operations on an
+instance still settle during its teardown. Playback and indexer commands from a
+remote use its instance dispatch table. Before joining workers, the dispatcher
+runs pending instance callbacks and completes stopped service commands with
+`MC_ERROR_CANCELLED`.
+
+When stopping a playback remote, the owner may have to join a plugin thread
+that is waiting for a synchronous service call. Release waiting callers before
+joining and reject new synchronous worker calls during the join. A synchronous
+call from a worker that would restart a remote returns `MC_ERROR_BUSY` since
+the plugin may try to join that same worker. Post the restart asynchronously
+when making this request from a worker thread.
+
+The C app functions, plugin dispatch tables and native service controls use
+the same C++ dispatcher. Its message queue also carries delayed runtime work.
+A producer wakes the host as soon as immediate work arrives. A timer supplies
+the wake for a delayed message when the host is asleep.
+
+Local queries, writes and network transfers run directly on the worker that owns
+the operation. A socket reply can finish a reserved request on the connection
+thread. Both paths leave the callback for the host. A queued write can be
+cancelled. Once a local write starts, shutdown waits for its result. A lost
+reply to a submitted remote write is reported as an unknown outcome.
 
 ## Alternatives considered
 

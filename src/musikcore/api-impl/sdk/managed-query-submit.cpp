@@ -1,91 +1,81 @@
 #include "managed-query-submit.h"
 #include "scoped-library-request.h"
+#include "context-internal.h"
+#include <musikcore/library/LocalLibraryService.h>
+#include <musikcore/db/ScopedQueryCancellation.h>
 #include <musikcore/library/RemoteLibraryService.h>
 
 namespace musik { namespace core { namespace ffi { namespace detail {
     namespace query = library::query;
     using library::RemoteLibraryService;
 
-    mc_result ScheduleManagedQuery(const library::Library& view, mc_context* context,
-        std::shared_ptr<query::QueryBase> command, std::function<mc_result()> collect, RequestCompletion complete,
-        void* data, mc_request_id* request, RequestEffect effect, std::shared_ptr<musik::core::library::LibraryScopeState> scope,
-        const void* owner)
+    mc_result ScheduleLibraryQuery(const LibraryRequestContext& requestContext, Query command,
+        std::function<mc_result()> collect, Completion completion, mc_request_id* request,
+        RequestEffect effect)
     {
-        const auto backend = view.Service();
+        const auto backend = requestContext.library->Service();
         if (!backend) {
             return MC_ERROR_UNSUPPORTED;
         }
-        const auto snapshot = scope ? scope->Capture() : nullptr;
-        if (snapshot) {
-            command->SetScope(*snapshot);
-        }
-        const auto scopedRequest = scope ? ScopedLibraryRequest::Create(scope, snapshot) : nullptr;
-        auto deliver = [scopedRequest, complete = std::move(complete)](mc_result status, void* data) {
-            complete(scopedRequest ? scopedRequest->CompletionStatus(status) : status, data);
-        };
-        if (view.Kind() == musik::core::LibraryService::Type::Local) {
-            const auto status = submit_request(
-                context,
-                [=]() -> mc_result {
-                    if (scopedRequest && !scopedRequest->IsCurrent()) {
-                        return MC_ERROR_CANCELLED;
-                    }
-                    if (!backend->EnqueueAndWait(command, kWaitIndefinite) ||
-                        command->GetStatus() != db::IQuery::Finished)
-                    {
-                        return MC_ERROR_IO;
-                    }
-                    return collect();
-                },
-                std::move(deliver), data, request, {}, effect, owner);
-            if (status == MC_OK && scopedRequest) {
-                scopedRequest->Bind(context, *request);
-            }
-            return status;
+        if (requestContext.sourceFilter) {
+            command->SetScope(requestContext.sourceFilter->Sources());
         }
 
-        const auto remote = std::static_pointer_cast<RemoteLibraryService>(backend);
-        const auto canceled = (owner || scope) ? std::make_shared<std::atomic_bool>(false) : nullptr;
-        std::function<void()> discard;
-        if (canceled) {
-            discard = [remote, command] {
-                remote->DiscardConnectionQuery(command);
+        if (requestContext.library->Kind() == musik::core::LibraryService::Type::Local) {
+            const auto local = std::static_pointer_cast<library::LocalLibraryService>(backend);
+            auto run = [=](std::stop_token stop) -> mc_result {
+                if (!requestContext.IsCurrent()) {
+                    return MC_ERROR_CANCELLED;
+                }
+                /* the request already runs on the catalog worker. executing here also
+                preserves the normal library notification after a playlist edit. */
+                std::optional<db::ScopedQueryCancellation> interrupt;
+                if (effect == RequestEffect::Read) {
+                    interrupt.emplace(local->GetConnection().NativeHandle(), stop);
+                }
+                if (!local->EnqueueAndWait(command) || command->GetStatus() != db::IQuery::Finished) {
+                    return MC_ERROR_IO;
+                }
+                return collect();
             };
-        }
-        std::function<void(mc_result)> finish;
-        const auto status = reserve_external_request(
-            context, std::move(deliver), data, request, finish, effect, canceled, owner, std::move(discard));
-        if (status != MC_OK) {
-            return status;
-        }
-        if (scopedRequest) {
-            scopedRequest->Bind(context, *request);
-        }
 
-        /* reserve first so that even immediate admission failures reach the context dispatcher. */
-        const auto submitted = exception_barrier(nullptr, [&]() -> mc_result {
-            const auto admission = remote->EnqueueForConnection(command, view.ConnectionVersion(), [=](const auto&) {
-                finish(exception_barrier(nullptr, [&]() -> mc_result {
-                    if (command->GetStatus() != db::IQuery::Finished) {
-                        return effect == RequestEffect::Mutation ? MC_ERROR_OUTCOME_UNKNOWN : MC_ERROR_IO;
-                    }
-                    return collect();
-                }));
-            });
-            /* cancellation can precede transport admission. drop the newly admitted slot in that case. */
-            if (canceled && canceled->load()) {
-                remote->DiscardConnectionQuery(command);
-                return MC_ERROR_CANCELLED;
-            }
-            using Admission = RemoteLibraryService::ConnectionQueryStatus;
-            if (admission == Admission::Busy) {
-                return MC_ERROR_BUSY;
-            }
-            return admission == Admission::Accepted ? MC_OK : MC_ERROR_IO;
-        });
-        if (submitted != MC_OK) {
-            finish(submitted);
+            return effect == RequestEffect::Read
+                ? requestContext.Read(local->CatalogDispatcher(), run, completion, request)
+                : requestContext.context->mainDispatcher->Write(local->CatalogDispatcher(), run, completion, request, requestContext.plugin);
         }
-        return MC_OK;
+        else {
+            const auto remote = std::static_pointer_cast<RemoteLibraryService>(backend);
+            auto start = [=, connection = requestContext.library->ConnectionVersion()](auto finish, std::stop_token stop) -> mc_result {
+                if (!requestContext.IsCurrent()) {
+                    return MC_ERROR_CANCELLED;
+                }
+                auto discard = [library = std::weak_ptr(remote), command] {
+                    if (auto remote = library.lock()) {
+                        remote->WebSocketClient().DiscardQuery(command);
+                    }
+                };
+                auto interrupt = std::make_shared<std::stop_callback<decltype(discard)>>(stop, discard);
+                auto reply = [command, collect, finish, effect, interrupt](const auto&) {
+                    finish(exception_barrier(nullptr, [&]() -> mc_result {
+                        if (command->GetStatus() != db::IQuery::Finished) {
+                            return effect == RequestEffect::Mutation ? MC_ERROR_OUTCOME_UNKNOWN : MC_ERROR_IO;
+                        }
+                        return collect();
+                    }));
+                };
+
+                const auto admission = remote->WebSocketClient().EnqueueQuery(command, connection, std::move(reply));
+                /* cancellation may have run just before the socket accepted the request. */
+                if (stop.stop_requested()) {
+                    discard();
+                    return MC_ERROR_CANCELLED;
+                }
+                return admission;
+            };
+
+            return effect == RequestEffect::Read
+                ? requestContext.Read(start, completion, request)
+                : requestContext.context->mainDispatcher->Write(start, completion, request, requestContext.plugin);
+        }
     }
 } } } }

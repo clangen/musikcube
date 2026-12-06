@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.h>
 #include "../../support/plugins/OutputContract.h"
@@ -40,6 +41,7 @@ int main(int argc, char** argv) {
     require(entry != nullptr, "find plugin entry");
 
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;

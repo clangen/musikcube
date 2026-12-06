@@ -66,10 +66,11 @@ typedef struct mc_plugin_host {
     MC_ERROR_IN_FLIGHT outside initialize, or MC_ERROR_INVALID_ARGUMENT for a bad
     descriptor/duplicate ID. */
     mc_result (MC_CALL* register_plugin_capability)(void* host_context, const mc_plugin_capability* capability);
-
     /**
-     * optional dispatcher for plugin workers. check struct_size before reading
-     * this field. posts during discovery or shutdown return MC_ERROR_BUSY.
+     * dispatcher for module callbacks.
+     * The host runs accepted callbacks before unloading the module,
+     * including callbacks posted during initialization. Use this table for module
+     * callbacks. Instance code can bind the dispatcher supplied in its services.
      */
     const mc_dispatch* dispatch;
 } mc_plugin_host;
@@ -129,8 +130,10 @@ static inline mc_result mc_plugin_host_validate(
     {
         return MC_ERROR_UNSUPPORTED;
     }
-    if (!host || host->struct_size < offsetof(mc_plugin_host, dispatch) || host->abi_version != host_abi_version ||
+    if (!host || host->struct_size < sizeof(*host) || host->abi_version != host_abi_version ||
         !host->log || !host->create_error || !host->destroy_error || !host->register_plugin_capability ||
+        !host->dispatch || host->dispatch->struct_size < sizeof(mc_dispatch) || !host->dispatch->post_async ||
+        !host->dispatch->post_sync || !host->dispatch->for_instance ||
         !out_plugin || out_plugin->struct_size < sizeof(*out_plugin))
     {
         return MC_ERROR_INVALID_ARGUMENT;

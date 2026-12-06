@@ -5,6 +5,8 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/AudioScratchBuffers.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
   target_include_directories(musikcore_codec_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
@@ -49,6 +51,7 @@ endif()
 add_library(musikcore_indexer_gate MODULE "${CMAKE_CURRENT_LIST_DIR}/indexer-gate-plugin.cpp")
 target_include_directories(musikcore_indexer_gate PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_indexer_gate PRIVATE cxx_std_20)
+target_link_libraries(musikcore_indexer_gate PRIVATE Threads::Threads)
 musikcube_apply_plugin_abi(musikcore_indexer_gate)
 set_target_properties(musikcore_indexer_gate PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/indexer-gate"
@@ -65,15 +68,21 @@ if(WIN32)
   target_link_libraries(musikcore_indexer_gate_test PRIVATE
     musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
 endif()
-add_dependencies(musikcore_indexer_gate_test musikcore_indexer_gate)
+add_dependencies(musikcore_indexer_gate_test musikcore_indexer_gate musikcore_runtime_tag)
 add_dependencies(musikcube_integration_tests musikcore_indexer_gate_test)
-foreach(mode IN ITEMS cancel fail database ignore playlist playlist-validation)
+foreach(mode IN ITEMS cancel fail database ignore playlist playlist-validation validation-fail validation-cancel)
   add_test(NAME musikcore.integration.plugins.indexer_${mode}
     COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_indexer_gate_test>" --stage
     --plugin "$<TARGET_FILE:musikcore_indexer_gate>" "${mode}")
   set_tests_properties(musikcore.integration.plugins.indexer_${mode} PROPERTIES
     LABELS "integration;musikcore;plugins;indexer;contract" TIMEOUT 30)
 endforeach()
+
+add_test(NAME musikcore.integration.plugins.indexer_cache-rollback
+  COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_indexer_gate_test>" --stage
+  --plugin "$<TARGET_FILE:musikcore_indexer_gate>" --plugin "$<TARGET_FILE:musikcore_runtime_tag>" cache-rollback)
+set_tests_properties(musikcore.integration.plugins.indexer_cache-rollback PROPERTIES
+  LABELS "integration;musikcore;plugins;indexer;contract" TIMEOUT 30)
 
 # a source that fails to initialize must stop before a scan can remove its tracks.
 add_test(NAME musikcore.integration.plugins.indexer_create-fail

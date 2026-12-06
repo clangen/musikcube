@@ -22,8 +22,6 @@ mc_result mc_playback::WithService(Operation&& operation) const {
 #else
     const auto version = DestinationVersion();
     return RunOnDispatcherSync([&]() -> mc_result {
-        const auto status = CheckSession();
-        if (status != MC_OK) return status;
         if (DestinationVersion() != version) return MC_ERROR_STALE_SNAPSHOT;
         const auto selection = this->destination.lock();
         const auto target = selection ? selection->Service() : this->localService;

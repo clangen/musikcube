@@ -179,17 +179,16 @@ typedef void (MC_CALL *mc_remote_connect_fn)(mc_result status, mc_remote_state s
     const mc_error *error, void *user_data);
 typedef void (MC_CALL *mc_remote_state_fn)(void* user_data, mc_remote_state state);
 
-/* Own a remote connection independently of app settings. Use session operations on one
-   host thread. The ABI-only build returns MC_ERROR_UNSUPPORTED. */
+/* Own a remote connection independently of app settings. Finish calls on the session
+   before destroying it. The ABI-only build returns MC_ERROR_UNSUPPORTED. */
 MC_API mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_remote_session **out_session);
 /* Disconnect and release the session. Existing library handles retain their original generation. */
 MC_API void MC_CALL mc_remote_session_destroy(mc_remote_session **session);
 /* Report the latest connection state. */
 MC_API mc_remote_state MC_CALL mc_remote_session_state(const mc_remote_session *session);
-/* observe a session even when it is not the selected library. register/remove
-on the context dispatcher thread (registration binds an unbound context).
-the initial state and later changes arrive on
-dispatch and may be coalesced to the latest state. null removes the observer.
+/* Observe a session even when it is not the selected library. Register or remove an observer
+from any ordinary thread. Registration requires a bound context dispatcher. Dispatch reports the
+latest state and may combine several changes. Pass NULL to remove the observer.
 replacement, session destruction, and context shutdown discard queued delivery.
 callbacks may remove themselves. keep user_data alive until removal/shutdown. */
 MC_API mc_result MC_CALL mc_remote_session_set_callback(mc_context* context, mc_remote_session* session,
@@ -408,7 +407,7 @@ enum {
 typedef void (MC_CALL *mc_playlist_changed_fn)(void* user_data, mc_playlist_event event, int64_t playlist_id);
 
 /* Observe local playlist changes while the managed local library is selected.
-   Register on the dispatcher thread. Dispatch delivers changes in order.
+   Register from any ordinary thread. Dispatch delivers changes in order.
    Pass NULL to unsubscribe and discard queued changes. */
 MC_API mc_result MC_CALL mc_context_set_playlist_changed_callback(
     mc_context* context, mc_playlist_changed_fn callback, void* user_data);

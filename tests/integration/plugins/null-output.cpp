@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
 #include "../../support/NullOutputWrites.h"
@@ -263,7 +264,7 @@ static void checkRegistryOwnership(const std::string& source) {
     PluginCandidates candidates(candidateRoot / "output-runs");
     const auto path = candidates.Add(musik::core::sdk::fs::pathFromUtf8(source), "nullout");
     {
-        PluginRegistry disabled;
+        PluginRegistry disabled(pluginTestDispatcher());
         require(disabled.Initialize(candidates.Directory(),
                     [&](const auto&) {
                         require(!mapped(path), "selection precedes native open");
@@ -280,7 +281,7 @@ static void checkRegistryOwnership(const std::string& source) {
     }
     OutputFactory retained;
     {
-        PluginRegistry registry;
+        PluginRegistry registry(pluginTestDispatcher());
         require(registry.Initialize(candidates.Directory()) == MC_OK, "enabled output session initializes");
         const auto providers = registry.ListCapabilities<mc_output_factory>();
         require(providers.size() == 1 && registry.FindPluginName(providers.front().id) == providers.front().name &&
@@ -303,7 +304,7 @@ static int checkFatalReentry(const std::string& mode, const std::string& source)
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(source), "01-output");
     FatalScope fatalScope;
     PluginRegistry* active = nullptr;
-    PluginRegistry registry([&](mc_log_level, mc_string_view tag, mc_string_view) {
+    PluginRegistry registry(pluginTestDispatcher(), [&](mc_log_level, mc_string_view tag, mc_string_view) {
         if (mode == "diagnostic" && std::string(tag.data, tag.length) == "PluginRegistry") {
             active->Shutdown();
         }
@@ -324,7 +325,7 @@ static int checkFatalReentry(const std::string& mode, const std::string& source)
         const auto view = registry.Find<mc_output_factory>(registry.ListPlugins().front().id);
         view.Invoke([&](const mc_output_factory&) {
             if (mode == "nested") {
-                PluginRegistry nested;
+                PluginRegistry nested(pluginTestDispatcher());
                 require(nested.Initialize(candidates.Directory()) == MC_OK, "nested independent session opens");
                 const auto other = nested.Find<mc_output_factory>(nested.ListPlugins().front().id);
                 return other.Invoke([&](const mc_output_factory&) {
@@ -348,7 +349,7 @@ int main(int argc, char** argv) {
         PluginCandidates candidates(candidateRoot / "admission");
         const auto path = candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[2]), "nullout");
         const NullOutputWrites writes(musik::core::sdk::fs::pathFromUtf8(path), NullOutputWrites::Stage::Admitted);
-        PluginRegistry registry;
+        PluginRegistry registry(pluginTestDispatcher());
         require(registry.Initialize(candidates.Directory()) == MC_OK, "open observed sink");
         const auto catalog = registry.ListPlugins();
         require(catalog.size() == 1, "find observed sink");
@@ -365,7 +366,7 @@ int main(int argc, char** argv) {
     for (unsigned run = 0; run < 2; ++run) {
         PluginCandidates candidates(candidateRoot / "output-runs");
         const auto path = candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[1]), "nullout");
-        PluginRegistry registry;
+        PluginRegistry registry(pluginTestDispatcher());
         require(!registry.Find<mc_output_factory>("absent"), "uninitialized registry has no output");
         require(registry.Initialize(candidates.Directory()) == MC_OK, "C-only output DLL loads");
         const auto catalog = registry.ListPlugins();
@@ -386,11 +387,11 @@ int main(int argc, char** argv) {
             "all C output calls complete during the live registry session");
         /* another registry has no dependency on this active stack frame. */
         require(capability.Invoke([&](const mc_output_factory&) {
-            PluginRegistry empty;
-            auto completed = std::make_unique<PluginRegistry>();
+            PluginRegistry empty(pluginTestDispatcher());
+            auto completed = std::make_unique<PluginRegistry>(pluginTestDispatcher());
             require(completed->Shutdown() == MC_OK, "completed session is empty");
             completed.reset();
-            PluginRegistry independent;
+            PluginRegistry independent(pluginTestDispatcher());
             require(independent.Initialize(candidates.Directory()) == MC_OK,
                 "independent session may initialize inside a plugin call");
             return independent.Shutdown();

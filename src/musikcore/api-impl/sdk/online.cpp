@@ -1,6 +1,6 @@
 #include <musikcore/online.h>
 
-#include "request.h"
+#include "context-internal.h"
 #include "../common/error.h"
 #include "../common/primitives.h"
 
@@ -22,21 +22,24 @@ namespace {
     template<class Reply, class Start, class Complete>
     mc_result submitOnline(mc_context& context, Start start, Complete complete, void* userData, mc_request_id& request) {
         const auto output = std::make_shared<Reply>();
-        const auto cancelled = std::make_shared<std::stop_source>();
 
         /* The context joins this transfer before destroying the runtime. */
-        return submit_request(&context, [output, cancelled, start = std::move(start)] {
+        auto read = [output, start = std::move(start)](std::stop_token stop) {
             mc_result result = MC_ERROR_INTERNAL;
-            start(cancelled->get_token(), [&](mc_result status, Reply reply) {
+            start(stop, [&](mc_result status, Reply reply) {
                 if (status == MC_OK) {
                     *output = std::move(reply);
                 }
                 result = status;
             });
             return result;
-        }, [output, complete](mc_result status, void* data) {
+        };
+
+        auto completion = [output, complete, data = userData](mc_result status) {
             complete(status, status == MC_OK ? output.get() : nullptr, data);
-        }, userData, &request, {}, RequestEffect::Read, nullptr, [cancelled] { cancelled->request_stop(); });
+        };
+
+        return context.mainDispatcher->Read(context.blockingIoDispatcher, std::move(read), std::move(completion), &request);
     }
 
     struct LastFmLink {

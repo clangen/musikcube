@@ -162,7 +162,9 @@ namespace {
 
     /* a canceled read must interrupt CPU work and stop waiting for a writer. */
     bool checkQueryCancellation(sqlite3* database) {
-        std::atomic_bool canceled { true };
+        std::stop_source cancel;
+        cancel.request_stop();
+        const auto canceled = cancel.get_token();
         sqlite3_stmt* rawStatement = nullptr;
         if (sqlite3_prepare_v2(database,
                 "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000000) SELECT sum(x) FROM n",

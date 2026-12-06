@@ -37,6 +37,19 @@ namespace musik { namespace core { namespace net {
         return status;
     }
 
+    /* one display read can span several wire pages. only the reply for its
+    current page is in the map. the SDK owns completion and cancellation. */
+    struct RemotePlaybackService::MetadataRead {
+        StateVersion connection;
+        StateVersion queue;
+        size_t offset;
+        size_t count;
+        std::shared_ptr<TrackListData::Page> page;
+        std::stop_token stop;
+        std::function<void(mc_result)> finish;
+        Clock::time_point deadline = Clock::now() + 8s;
+    };
+
     RemotePlaybackService::RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
         std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
     : service(service)
@@ -53,12 +66,16 @@ namespace musik { namespace core { namespace net {
     }
 
     void RemotePlaybackService::Retire() {
-        std::lock_guard lock(this->mutex);
-        this->status = MC_ERROR_STALE_SNAPSHOT;
-        /* release the queue's library on the owner thread while the selection
-        still owns its connection. an already running socket callback may outlive us here. */
-        this->queue = {};
-        this->metadataChanged.notify_all();
+        decltype(this->metadataReads) reads;
+        {
+            std::lock_guard lock(this->mutex);
+            this->status = MC_ERROR_STALE_SNAPSHOT;
+            this->queue = {};
+            reads.swap(this->metadataReads);
+        }
+        for (const auto& [id, read] : reads) {
+            read->finish(MC_ERROR_STALE_SNAPSHOT);
+        }
     }
 
     mc_playback_status RemotePlaybackService::GetStatus() const {
@@ -303,12 +320,21 @@ namespace musik { namespace core { namespace net {
             }
             else {
                 /* foreign rows have positions and display metadata, but no usable library IDs. */
-                auto readPage = [weak = weak_from_this(), connectionVersion = this->connectionVersion,
-                    queueVersion = this->pending.queueVersion](size_t offset, size_t count, const auto& fields,
-                    const auto& cancelled, auto& page) -> mc_result
+                auto readPage = [weak = weak_from_this(), connection = this->connectionVersion,
+                    queue = this->pending.queueVersion](size_t offset, size_t count, auto page,
+                    std::stop_token stop, auto finish) -> mc_result
                 {
-                    if (const auto player = weak.lock()) {
-                        return player->ReadQueueMetadata(connectionVersion, queueVersion, offset, count, fields, cancelled, page);
+                    if (auto player = weak.lock()) {
+                        auto read = std::make_shared<MetadataRead>(MetadataRead {
+                            .connection = connection,
+                            .queue = queue,
+                            .offset = offset,
+                            .count = count,
+                            .page = std::move(page),
+                            .stop = stop,
+                            .finish = std::move(finish),
+                        });
+                        return player->ReadQueueMetadata(read);
                     }
                     return MC_ERROR_STALE_SNAPSHOT;
                 };
@@ -454,93 +480,73 @@ namespace musik { namespace core { namespace net {
         return false;
     }
 
-    mc_result RemotePlaybackService::ReadQueueMetadata(StateVersion connectionVersion, StateVersion queueVersion, size_t offset, size_t count,
-        const std::vector<std::string>& fields, const std::atomic_bool& cancelled, library::query::ProjectedTrackPage& out)
-    {
-        auto owner = this->service.lock();
-        if (!owner) {
+    mc_result RemotePlaybackService::ReadQueueMetadata(const std::shared_ptr<MetadataRead>& read, const Json* reply) {
+        auto library = this->service.lock();
+        if (!library) {
             return MC_ERROR_IO;
         }
-
-        library::query::ProjectedTrackPage page;
-        page.names = fields;
-        const auto deadline = Clock::now() + 8s;
         std::unique_lock lock(this->mutex);
-        const auto status = [&]() -> mc_result {
-            if (cancelled.load()) {
-                return MC_ERROR_CANCELLED;
-            }
-            if (this->connectionVersion != connectionVersion || this->pending.queueVersion != queueVersion) {
-                return MC_ERROR_STALE_SNAPSHOT;
-            }
-            return this->status;
-        };
-        if (const auto state = status(); state != MC_OK) {
-            return state;
+        if (read->stop.stop_requested()) {
+            return MC_ERROR_CANCELLED;
         }
-        page.total = this->pending.count;
-        const auto length = std::min(count, page.total - std::min(offset, page.total));
-        while (page.rows.size() < length) {
-            const auto start = offset + page.rows.size();
-            const auto limit = std::min(wire::MaxPageSize, length - page.rows.size());
-            const Json options {
-                { wire::field::queue_version, queueVersion.Value() }, { wire::field::offset, start }, { wire::field::limit, limit }, { wire::field::fields, fields },
-            };
-            if (this->metadataReplies.size() >= library::RemoteLibraryService::DefaultMaxPendingQueries) {
-                return MC_ERROR_QUEUE_FULL;
-            }
-            std::string id;
-            const auto sent = sendPlaybackRequest(owner->WebSocketClient(),
-                wire::request::query_play_queue_tracks, options, connectionVersion, &id);
-            if (sent != MC_OK) {
-                return sent;
-            }
-            auto slot = this->metadataReplies.try_emplace(id).first;
-            /* only this SDK read worker waits. the SDK cancellation flag has no
-            wakeup hook, so check it periodically even when the server is silent. */
-            while (slot->second.is_null() && status() == MC_OK && Clock::now() < deadline) {
-                this->metadataChanged.wait_until(lock, std::min(deadline, Clock::now() + 50ms));
-            }
-            auto reply = std::move(slot->second);
-            this->metadataReplies.erase(slot);
-            if (const auto state = status(); state != MC_OK) {
-                return state;
-            }
-            if (reply.is_null()) {
-                return MC_ERROR_IO;
-            }
+        if (this->connectionVersion != read->connection || this->pending.queueVersion != read->queue) {
+            return MC_ERROR_STALE_SNAPSHOT;
+        }
+        if (this->status != MC_OK) {
+            return this->status;
+        }
 
-            lock.unlock();
+        auto& page = *read->page;
+        page.total = this->pending.count;
+        const auto count = std::min(read->count, page.total - std::min(read->offset, page.total));
+        if (reply) {
             try {
-                if (!reply.value(wire::field::success, true)) {
-                    return reply.value(wire::field::error_code, static_cast<mc_result>(MC_ERROR_IO));
+                if (!reply->value(wire::field::success, true)) {
+                    return reply->value(wire::field::error_code, static_cast<mc_result>(MC_ERROR_IO));
                 }
-                const auto& rows = reply.at(wire::field::data);
-                if (!reply.at(wire::field::queue_version).is_number_unsigned() ||
-                    reply.at(wire::field::queue_version) != queueVersion.Value() || reply.at(wire::field::offset) != start ||
-                    reply.at(wire::field::total) != page.total || reply.at(wire::field::fields) != fields ||
-                    !rows.is_array() || rows.size() != limit)
+                const auto& rows = reply->at(wire::field::data);
+                if (!rows.is_array() || rows.size() != std::min(wire::MaxPageSize, count - page.rows.size()) ||
+                    reply->at(wire::field::queue_version) != read->queue.Value() ||
+                    reply->at(wire::field::offset) != read->offset + page.rows.size() ||
+                    reply->at(wire::field::total) != page.total || reply->at(wire::field::fields) != page.names)
                 {
                     return MC_ERROR_IO;
                 }
                 for (const auto& row : rows) {
-                    auto display = library::query::serialization::ProjectedRowFromJson(row);
-                    if (display.id != 0 || display.fields.size() != fields.size()) {
+                    auto track = library::query::serialization::ProjectedRowFromJson(row);
+                    if (track.id || track.fields.size() != page.names.size()) {
                         return MC_ERROR_IO;
                     }
-                    page.rows.push_back(std::move(display));
+                    page.rows.push_back(std::move(track));
                 }
             }
             catch (const Json::exception&) {
                 return MC_ERROR_IO;
             }
-            lock.lock();
-            if (const auto state = status(); state != MC_OK) {
-                return state;
-            }
         }
-        out = std::move(page);
-        return MC_OK;
+        if (page.rows.size() == count) {
+            lock.unlock();
+            read->finish(MC_OK);
+            return MC_OK;
+        }
+
+        std::erase_if(this->metadataReads, [](const auto& entry) { return entry.second->stop.stop_requested(); });
+        if (this->metadataReads.size() >= library::RemoteLibraryService::DefaultMaxPendingQueries) {
+            return MC_ERROR_QUEUE_FULL;
+        }
+        const Json options {
+            { wire::field::queue_version, read->queue.Value() },
+            { wire::field::offset, read->offset + page.rows.size() },
+            { wire::field::limit, std::min(wire::MaxPageSize, count - page.rows.size()) },
+            { wire::field::fields, page.names },
+        };
+        std::string id;
+        const auto sent = sendPlaybackRequest(library->WebSocketClient(),
+            wire::request::query_play_queue_tracks, options, read->connection, &id);
+        if (sent == MC_OK) {
+            this->metadataReads.emplace(std::move(id), read);
+        }
+        return sent;
     }
 
     bool RemotePlaybackService::IsPlaybackMessage(const Json& message) {
@@ -623,10 +629,15 @@ namespace musik { namespace core { namespace net {
                     return;
                 }
                 else if (reply && name == wire::request::query_play_queue_tracks) {
-                    const auto waiting = this->metadataReplies.find(id.get_ref<const std::string&>());
-                    if (waiting != this->metadataReplies.end()) {
-                        waiting->second = data;
-                        this->metadataChanged.notify_all();
+                    auto next = this->metadataReads.extract(id.get_ref<const std::string&>());
+                    if (next) {
+                        lock.unlock();
+                        const auto& read = next.mapped();
+                        const auto status = ReadQueueMetadata(read, &data);
+                        if (status != MC_OK) {
+                            read->finish(status);
+                        }
+                        return;
                     }
                 }
                 else if (reply && name == wire::request::query_play_queue_track_ids && !this->pageId.empty() && id == this->pageId) {
@@ -651,10 +662,23 @@ namespace musik { namespace core { namespace net {
             }
         }
         const bool refreshAll = reconnected || this->status != previous;
-        if (!this->metadataReplies.empty() && (refreshAll || queueChanged || !events.empty())) {
-            this->metadataChanged.notify_all();
+        decltype(this->metadataReads) obsolete;
+        for (auto it = this->metadataReads.begin(); it != this->metadataReads.end();) {
+            const auto& read = it->second;
+            if (read->stop.stop_requested() || read->connection != connection ||
+                read->queue != this->pending.queueVersion || this->status != MC_OK || now >= read->deadline)
+            {
+                obsolete.insert(this->metadataReads.extract(it++));
+            }
+            else {
+                ++it;
+            }
         }
+        const auto queue = this->pending.queueVersion;
         lock.unlock();
+        for (const auto& [id, read] : obsolete) {
+            read->finish(read->connection != connection || read->queue != queue ? MC_ERROR_STALE_SNAPSHOT : MC_ERROR_IO);
+        }
         if (refreshAll) {
             this->changed(MC_PLAYBACK_CHANGED_TARGET);
             return;

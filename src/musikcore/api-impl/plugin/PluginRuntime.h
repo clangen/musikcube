@@ -34,8 +34,8 @@
 
 #pragma once
 
+#include <musikcore/api-impl/common/error.h>
 #include <musikcore/library/LibraryService.h>
-#include <musikcore/message.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -43,18 +43,27 @@
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 
 namespace musik { namespace core { namespace audio { class Dsp; } } }
+namespace musik { namespace core { namespace runtime { class Dispatcher; } } }
 
 namespace musik { namespace core { namespace plugin {
 
     class PluginPlaybackRemotes;
 
-    mc_result ValidateCallingThread();
+    mc_result Call(const std::function<mc_result()>& operation);
+
+    /* Construct the callback inside the C exception boundary. */
+    template<class Operation>
+    mc_result Call(Operation&& operation) {
+        return ffi::exception_barrier(nullptr, [&] {
+            const std::function<mc_result()> callback(std::forward<Operation>(operation));
+            return Call(callback);
+        });
+    }
+
     void BroadcastEqualizerUpdated();
     std::optional<std::string> FindPluginName(std::string_view id);
 
-    void Initialize(const std::string& pluginDirectory, mc_context* context = nullptr);
-
-    void BindServices(musik::core::runtime::IMessageQueue* messageQueue);
+    void Initialize(const std::string& pluginDirectory, std::shared_ptr<runtime::Dispatcher> mainDispatcher);
 
     mc_result ApplySettings(std::string_view pluginId);
 
@@ -85,7 +94,6 @@ namespace musik { namespace core { namespace plugin {
     mc_plugin_settings_service SettingsService(const std::string& pluginName);
 
     void ValidateShutdown();
-    void UnbindServices();
     void Shutdown();
 
 } } }

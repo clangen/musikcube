@@ -1,8 +1,6 @@
 #include "context-internal.h"
 #include "../common/error.h"
 
-using namespace musik::core::ffi::dispatch;
-
 std::shared_ptr<const musik::core::library::Library> musik::core::ffi::context_library(const mc_context& context) {
     std::lock_guard<std::mutex> lock(context.mutex);
     return context.library.view;
@@ -12,10 +10,11 @@ namespace {
     mc_result update_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         musik::core::ffi::LibraryStatus status, bool managed, bool selectionChanged)
     {
+        std::stop_source previousSelection(std::nostopstate);
         bool wake = false;
         {
             std::lock_guard<std::mutex> lock(context.mutex);
-            if (context.stopping) {
+            if (context.mainDispatcher->IsStopping()) {
                 return MC_ERROR_BUSY;
             }
             if (!managed && (context.services & MC_SERVICE_LIBRARY)) {
@@ -25,21 +24,25 @@ namespace {
                 return MC_OK;
             }
 
+            if (context.library.view != library) {
+                previousSelection = std::exchange(context.library.selectionChangedStop, std::stop_source{});
+            }
             /* Release the previous identity after dropping the context lock. */
             context.library.view.swap(library);
             context.library.status = std::move(status);
             if (selectionChanged) {
-                ++context.playlists.generation;
+                context.playlists.deliverBatch = false;
                 context.playlists.events.clear();
             }
             if (context.library.callback) {
                 context.library.pending = true;
                 context.library.selectionChanged |= selectionChanged;
-                wake = select_wakeup(context);
+                wake = true;
             }
         }
+        previousSelection.request_stop();
         if (wake) {
-            signal_host(context);
+            context.mainDispatcher->Queue()->Wake();
         }
         return MC_OK;
     }
@@ -50,18 +53,9 @@ mc_result musik::core::ffi::set_context_library(mc_context& context,
     std::shared_ptr<const musik::core::library::Library> library, LibraryStatus status)
 {
     if (context.services & MC_SERVICE_LIBRARY) {
-        ContextRuntime* runtime;
-        {
-            std::lock_guard<std::mutex> lock(context.mutex);
-            if (!is_dispatcher(context)) {
-                return MC_ERROR_WRONG_THREAD;
-            }
-            if (context.stopping) {
-                return MC_ERROR_BUSY;
-            }
-            runtime = context.runtime.get();
-        }
-        return runtime && library ? runtime->SelectLibrary(library) : MC_ERROR_UNSUPPORTED;
+        return context.CallOnContextThread([&](ContextRuntime& runtime) {
+            return library ? runtime.SelectLibrary(library) : MC_ERROR_UNSUPPORTED;
+        });
     }
     return update_library(context, std::move(library), std::move(status), false, true);
 }
@@ -76,22 +70,8 @@ mc_result MC_CALL mc_context_reconnect_remote_library(mc_context* context) {
     if (!context) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        musik::core::ffi::ContextRuntime* runtime;
-        {
-            std::lock_guard<std::mutex> lock(context->mutex);
-            if (!is_dispatcher(*context)) {
-                return MC_ERROR_WRONG_THREAD;
-            }
-            if (context->stopping) {
-                return MC_ERROR_BUSY;
-            }
-            runtime = context->runtime.get();
-        }
-        if (!runtime) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        return runtime->ReconnectRemote();
+    return context->CallOnContextThread([&](auto& runtime) {
+        return runtime.ReconnectRemote();
     });
 }
 
@@ -100,19 +80,8 @@ mc_result MC_CALL mc_context_select_library(mc_context* context, mc_library_kind
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
-    return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        musik::core::ffi::ContextRuntime* runtime;
-        {
-            std::lock_guard<std::mutex> lock(context->mutex);
-            if (!is_dispatcher(*context)) {
-                return MC_ERROR_WRONG_THREAD;
-            }
-            if (context->stopping) {
-                return MC_ERROR_BUSY;
-            }
-            runtime = context->runtime.get();
-        }
-        return runtime ? runtime->SelectLibrary(kind) : MC_ERROR_UNSUPPORTED;
+    return context->CallOnContextThread([&](auto& runtime) {
+        return runtime.SelectLibrary(kind);
     });
 }
 
@@ -144,19 +113,15 @@ mc_result MC_CALL mc_context_set_library_changed_callback(
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
-    std::lock_guard<std::mutex> lock(context->mutex);
-    if (!is_dispatcher(*context)) {
-        return MC_ERROR_WRONG_THREAD;
-    }
-    if (context->stopping && callback) {
-        return MC_ERROR_BUSY;
-    }
-    ++context->library.generation;
-    context->library.callback = callback;
-    context->library.userData = userData;
-    context->library.pending = false;
-    context->library.selectionChanged = false;
-    return MC_OK;
+    return context->mainDispatcher->Call([&] {
+        std::lock_guard lock(context->mutex);
+        context->library.deliverBatch = false;
+        context->library.callback = callback;
+        context->library.userData = userData;
+        context->library.pending = false;
+        context->library.selectionChanged = false;
+        return MC_OK;
+    });
 }
 
 namespace musik { namespace core { namespace ffi {

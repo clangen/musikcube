@@ -148,7 +148,7 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
     }
     result = MC_OK;
     transaction.CommitAndRestart();
-    library->GetMessageQueue().Broadcast(
+    library->Broadcast(
         musik::core::runtime::Message::Create(nullptr, musik::core::message::PlaylistModified, playlistId));
     return true;
 }
@@ -173,7 +173,7 @@ std::string MovePlaylistRowsQuery::SerializeResult() {
 void MovePlaylistRowsQuery::DeserializeResult(const std::string& data) {
     result = nlohmann::json::parse(data).at("result").get<mc_result>();
     if (result == MC_OK) {
-        library->GetMessageQueue().Broadcast(
+        library->Broadcast(
             musik::core::runtime::Message::Create(nullptr, musik::core::message::PlaylistModified, playlistId));
     }
     SetStatus(result == MC_OK || result == MC_ERROR_INVALID_ARGUMENT || result == MC_ERROR_NOT_FOUND ? IQuery::Finished

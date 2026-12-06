@@ -41,10 +41,9 @@
 #include <functional>
 #include <string>
 #include <string_view>
-#include <queue>
-#include <thread>
+#include <musikcore/runtime/Dispatcher.h>
+#include <atomic>
 #include <mutex>
-#include <condition_variable>
 #include <cstdlib>
 #include <memory>
 #include <iostream>
@@ -52,108 +51,49 @@
 
 using namespace musik::core;
 
-class log_queue;
+namespace {
+    using Backend = musik::debug::IBackend;
+    enum class debug_level { verbose, info, warning, error };
 
-static std::vector<std::unique_ptr<musik::debug::IBackend>> backends;
-static std::thread* thread = nullptr;
-static log_queue* queue = nullptr;
-static std::recursive_mutex mutex;
-static bool shutdownRegistered = false;
+    struct LogEntry : runtime::Message {
+        LogEntry(runtime::IMessageTarget* target, debug_level level, std::string tag, std::string text)
+            : Message(target, static_cast<int>(level), 0, 0), tag(std::move(tag)), text(std::move(text)) {}
+        std::string tag;
+        std::string text;
+    };
 
-enum class debug_level {
-    verbose = 0,
-    info = 1,
-    warning = 2,
-    error = 3
-};
-
-class log_queue {
+    class Logger final : public runtime::IMessageTarget {
     public:
-        struct log_entry {
-            log_entry(debug_level level, const std::string& tag, std::string message)
-                : level(level), tag(tag), message(std::move(message)) {}
-
-            debug_level level;
-            std::string tag;
-            std::string message;
-        };
-
-        log_queue() {
-            active = true;
+        explicit Logger(std::vector<std::unique_ptr<Backend>> backends) : backends(std::move(backends)) {
+            loggerDispatcher.Queue()->Register(this);
+            loggerDispatcher.StartWorker();
         }
 
-        log_entry* pop_top() {
-            std::unique_lock<std::mutex> lock(queue_mutex);
-            while ((queue.size() == 0) && (active == true)) {
-                wait_for_next_item_condition.wait(lock);
-            }
-
-            if (!active) {
-                return nullptr;
-            }
-
-            log_entry* top = queue.front();
-            queue.pop();
-            return top;
+        void Write(debug_level level, const std::string& tag, std::string text) {
+            loggerDispatcher.Queue()->Post(std::make_shared<LogEntry>(this, level, tag, std::move(text)));
         }
 
-        bool push(log_entry* f) {
-            std::unique_lock<std::mutex> lock(queue_mutex);
-
-            if (active) {
-                bool was_empty = (queue.size() == 0);
-                queue.push(f);
-
-                if (was_empty) {
-                    wait_for_next_item_condition.notify_one();
-                }
-
-                return true;
-            }
-
-            return false;
-        }
-
-        void stop() {
-            std::unique_lock<std::mutex> lock(queue_mutex);
-            active = false;
-
-            while (queue.size() > 0) {
-                log_entry* top = queue.front();
-                queue.pop();
-                delete top;
-            }
-
-            wait_for_next_item_condition.notify_all();
-        }
+        void Stop() { loggerDispatcher.Shutdown(); }
 
     private:
-        std::queue<log_entry*> queue;
-        std::condition_variable wait_for_next_item_condition;
-        std::mutex queue_mutex;
-        bool active;
-};
-
-static void thread_proc() {
-    while (auto* item = queue->pop_top()) {
-        const std::unique_ptr<log_queue::log_entry> entry(item);
-        for (auto& backend : backends) {
-            switch (entry->level) {
-                case debug_level::verbose:
-                    backend->verbose(entry->tag, entry->message);
-                    break;
-                case debug_level::info:
-                    backend->info(entry->tag, entry->message);
-                    break;
-                case debug_level::warning:
-                    backend->warning(entry->tag, entry->message);
-                    break;
-                case debug_level::error:
-                    backend->error(entry->tag, entry->message);
-                    break;
+        void ProcessMessage(runtime::IMessage& message) override {
+            const auto& entry = static_cast<LogEntry&>(message);
+            for (const auto& backend : backends) {
+                switch (static_cast<debug_level>(message.Type())) {
+                    case debug_level::verbose: backend->verbose(entry.tag, entry.text); break;
+                    case debug_level::info: backend->info(entry.tag, entry.text); break;
+                    case debug_level::warning: backend->warning(entry.tag, entry.text); break;
+                    case debug_level::error: backend->error(entry.tag, entry.text); break;
+                }
             }
         }
-    }
+
+        std::vector<std::unique_ptr<Backend>> backends;
+        runtime::Dispatcher loggerDispatcher{"logger"};
+    };
+
+    std::shared_ptr<Logger> logger;
+    std::mutex lifecycle;
 }
 
 void musik::debug::Start(std::vector<musik::debug::IBackend*> backends) {
@@ -166,50 +106,21 @@ void musik::debug::Start(std::vector<musik::debug::IBackend*> backends) {
 }
 
 bool musik::debug::TryStart(std::vector<std::unique_ptr<IBackend>> backends) {
-    std::unique_lock<std::recursive_mutex> lock(mutex);
+    std::lock_guard lock(lifecycle);
+    if (std::atomic_load(&logger)) return false;
 
-    if (queue || thread) {
-        return false;
-    }
-
-    /* Libraries such as ncurses can call exit() during initialization. Ensure
-     * the logging thread and its backends are stopped before static teardown. */
-    if (!shutdownRegistered && std::atexit(&musik::debug::Shutdown) == 0) {
-        shutdownRegistered = true;
-    }
-
-    auto pending = std::make_unique<log_queue>();
-    ::backends = std::move(backends);
-    queue = pending.get();
-
-    try {
-        thread = new std::thread(thread_proc);
-    }
-    catch (...) {
-        queue = nullptr;
-        ::backends.clear();
-        throw;
-    }
-
-    pending.release();
+    /* ncurses can call exit() during initialization. Join the logger before
+       static destruction releases its backends. */
+    static const bool registered = std::atexit(&musik::debug::Shutdown) == 0;
+    (void)registered;
+    std::atomic_store(&logger, std::make_shared<Logger>(std::move(backends)));
     info("LOG SESSION", "---------- START ----------");
     return true;
 }
 
 void musik::debug::Shutdown() {
-    std::unique_lock<std::recursive_mutex> lock(mutex);
-
-    if (thread && queue) {
-        queue->stop();
-        thread->join();
-
-        delete thread;
-        thread = nullptr;
-        delete queue;
-        queue = nullptr;
-    }
-
-    backends.clear();
+    std::lock_guard lock(lifecycle);
+    if (auto current = std::atomic_exchange(&logger, std::shared_ptr<Logger>{})) current->Stop();
 }
 
 static void enqueue(debug_level level, const std::string& tag, const std::string& string) noexcept {
@@ -217,14 +128,12 @@ static void enqueue(debug_level level, const std::string& tag, const std::string
     const auto remoteTrack = string.find(remoteTrackPrefix);
 
     try {
-        std::unique_lock<std::recursive_mutex> lock(mutex);
-
-        if (queue) {
+        if (auto current = std::atomic_load(&logger)) {
             /* A remote track URI embeds its server credentials in the payload. */
             auto text = remoteTrack == std::string::npos
                 ? string
                 : string.substr(0, remoteTrack + remoteTrackPrefix.size()) + "[redacted]";
-            queue->push(new log_queue::log_entry(level, tag, std::move(text)));
+            current->Write(level, tag, std::move(text));
         }
     }
     catch (...) {

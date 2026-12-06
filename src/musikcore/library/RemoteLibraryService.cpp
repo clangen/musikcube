@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <future>
 #include <musikcore/net/RemotePlaybackService.h>
 
 #include <musikcore/library/RemoteLibraryService.h>
@@ -70,39 +71,28 @@ using namespace musik::core::runtime;
 using namespace std::chrono;
 
 #define MESSAGE_QUERY_COMPLETED 5000
-#define MESSAGE_RECONNECT_SOCKET 5001
 #define MESSAGE_UPDATE_CONNECTION_STATE 5002
 
 class RemoteLibraryService::QueryCompletedMessage: public Message {
     public:
-        using QueryContextPtr = RemoteLibraryService::QueryContextPtr;
+        QueryCompletedMessage(IMessageTarget* target, Query query, Callback callback)
+        : Message(target, MESSAGE_QUERY_COMPLETED, 0, 0)
+        , query(std::move(query))
+        , callback(std::move(callback)) {}
 
-        QueryCompletedMessage(IMessageTarget* target, QueryContextPtr context)
-        : Message(target, MESSAGE_QUERY_COMPLETED, 0, 0) {
-            this->context = context;
-        }
-
-        QueryContextPtr GetContext() noexcept {
-            return this->context;
-        }
-
-    private:
-        QueryContextPtr context;
+        Query query;
+        Callback callback;
 };
 
 RemoteLibraryService::RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue,
     OptionsProvider options, bool reconnect, uint64_t maxPendingQueries)
-: options(std::move(options))
-, reconnect(reconnect)
-, maxPendingQueries(maxPendingQueries)
-, messageQueue(messageQueue)
-, wsc(messageQueue, this)
+: LibraryService(messageQueue)
+, options(std::move(options))
+, wsc(*this, reconnect, maxPendingQueries)
 , id(id)
 , name(std::move(name))
 , exit(false)
 {
-    this->identifier = std::to_string(id);
-    this->thread = std::make_unique<std::thread>(std::bind(&RemoteLibraryService::ThreadProc, this));
     if (this->messageQueue) {
         this->messageQueue->Register(this);
     }
@@ -124,268 +114,57 @@ const std::string& RemoteLibraryService::Name() {
 }
 
 void RemoteLibraryService::Close() {
+    this->exit = true;
     this->Disconnect();
-
-    std::unique_ptr<std::thread> thread;
-
-    {
-        std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-        if (this->thread) {
-            thread = std::unique_ptr<std::thread>(std::move(this->thread));
-            this->queryQueue.clear();
-            this->exit = true;
-        }
-    }
-
-    if (thread) {
-        this->queueCondition.notify_all();
-        this->syncQueryCondition.notify_all();
-        thread->join();
-    }
 }
 
 bool RemoteLibraryService::IsConfigured() {
     return this->options().configured;
 }
 
-static inline bool isQueryDone(RemoteLibraryService::Query query) {
-    switch (query->GetStatus()) {
-        case IQuery::Idle:
-        case IQuery::Running:
-            return false;
-        default:
-            return true;
-    }
-}
-
-bool RemoteLibraryService::IsQueryInFlight(Query query) {
-    for (auto& kv : this->queriesInFlight) {
-        if (query == kv.second->query) {
-            return true;
-        }
-    }
-    for (const auto& queryContext : this->queryQueue) {
-        if (queryContext->query == query) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool RemoteLibraryService::Enqueue(QueryPtr query, Callback callback) {
-    return this->EnqueueAndWait(query, 0LL, callback);
-}
-
-RemoteLibraryService::ConnectionQueryStatus RemoteLibraryService::EnqueueForConnection(
-    Query query, StateVersion connectionVersion, Callback callback) {
-    std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-    if (this->exit || connectionVersion == StateVersion{} || connectionVersion != this->wsc.ConnectionVersion()) {
-        return ConnectionQueryStatus::Unavailable;
-    }
-
-    /* ABI cancellation can finish before the server replies. Keep transport admission bounded. */
-
-    const auto pending = std::count_if(this->queriesInFlight.begin(), this->queriesInFlight.end(),
-        [](const auto& entry) { return !entry.second->notify; });
-    if (static_cast<uint64_t>(pending) >= this->maxPendingQueries) {
-        return ConnectionQueryStatus::Busy;
-    }
-
-    auto context = std::make_shared<QueryContext>();
-    context->query = std::move(query);
-    context->callback = std::move(callback);
-    context->notify = false;
-    const auto messageId = this->wsc.EnqueueQuery(context->query, connectionVersion);
-    if (messageId.empty()) return ConnectionQueryStatus::Unavailable;
-    this->queriesInFlight.emplace(messageId, std::move(context));
-    return ConnectionQueryStatus::Accepted;
-}
-
-void RemoteLibraryService::DiscardConnectionQuery(const Query& query) {
-    std::lock_guard lock(this->queueMutex);
-    for (auto it = this->queriesInFlight.begin(); it != this->queriesInFlight.end(); ++it) {
-        if (!it->second->notify && it->second->query == query) {
-            /* a late network reply is ignored and no longer consumes a slot. */
-            this->wsc.DiscardQuery(it->first);
-            this->queriesInFlight.erase(it);
-            return;
-        }
-    }
+    return this->EnqueueAndWait(std::move(query), 0, std::move(callback));
 }
 
 bool RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
     if (QueryRegistry::IsLocalOnlyQuery(query->Name())) {
-        auto defaultLocalLibrary = musik::core::library::DefaultLocalService();
-        return defaultLocalLibrary->EnqueueAndWait(query, timeoutMs, callback);
+        return DefaultLocalService()->EnqueueAndWait(std::move(query), timeoutMs, std::move(callback));
+    }
+    const auto command = std::dynamic_pointer_cast<ISerializableQuery>(query);
+    if (!command || this->exit) {
+        return false;
     }
 
-    auto serializableQuery = std::dynamic_pointer_cast<ISerializableQuery>(query);
-
-    if (serializableQuery) {
-        std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-
-        if (this->exit) {
-            return false;
-        }
-
-        auto context = std::make_shared<QueryContext>();
-        context->query = serializableQuery;
-        context->callback = callback;
-
-        queryQueue.push_back(context);
-        queueCondition.notify_all();
-
-        if (timeoutMs > 0) {
-            while (
-                !this->exit &&
-                this->IsQueryInFlight(context->query) &&
-                !isQueryDone(context->query))
-            {
-                if (timeoutMs == kWaitIndefinite) {
-                    this->syncQueryCondition.wait(lock);
-                    break;
-                }
-                else {
-                    const auto result = this->syncQueryCondition.wait_for(lock, timeoutMs * milliseconds(1));
-                    if (result == std::cv_status::timeout) {
-                        break;
-                    }
-                }
-            }
-        }
-
-        return true;
-    }
-
-    return false;
-}
-
-RemoteLibraryService::QueryContextPtr RemoteLibraryService::GetNextQuery() {
-    std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-    while (this->queryQueue.empty() && !this->exit) {
-        this->queueCondition.wait(lock);
-    }
-    if (this->exit) {
-        return QueryContextPtr();
-    }
-    else {
-        auto front = queryQueue.front();
-        queryQueue.pop_front();
-        return front;
-    }
-}
-
-void RemoteLibraryService::ThreadProc() {
-    while (!this->exit) {
-        auto query = GetNextQuery();
-        if (query) {
-            this->RunQuery(query);
-        }
-    }
-}
-
-void RemoteLibraryService::NotifyQueryCompleted(QueryContextPtr context) {
-    this->QueryCompleted.Publish(context->query.get());
-    if (context->callback) {
-        context->callback(context->query);
-    }
-}
-
-void RemoteLibraryService::OnQueryCompleted(QueryContextPtr context) {
-    if (context) {
-        if (!context->notify) {
-            /* ABI requests deliver through their own dispatcher. */
-            context->callback(context->query);
-        }
-        else if (this->messageQueue) {
-            this->messageQueue->Post(std::make_shared<QueryCompletedMessage>(this, context));
+    const auto done = timeoutMs ? std::make_shared<std::promise<void>>() : nullptr;
+    auto completion = [this, command, callback = std::move(callback), done](Client::QueryError) {
+        if (this->messageQueue) {
+            this->messageQueue->Post(std::make_shared<QueryCompletedMessage>(this, command, callback));
         }
         else {
-            this->NotifyQueryCompleted(context);
-        }
-    }
-}
-
-void RemoteLibraryService::OnQueryCompleted(const std::string& messageId, Query query) {
-    QueryContextPtr context;
-
-    {
-        std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-        const auto found = this->queriesInFlight.find(messageId);
-        if (found == this->queriesInFlight.end()) return;
-        context = std::move(found->second);
-        this->queriesInFlight.erase(found);
-    }
-
-    if (context) {
-        this->OnQueryCompleted(context);
-    }
-
-    this->syncQueryCondition.notify_all();
-}
-
-void RemoteLibraryService::RunQuery(QueryContextPtr context) {
-    std::unique_lock<std::recursive_mutex> lock(this->queueMutex);
-#if 0
-    this->RunQueryOnLoopback(context);
-#else
-    this->RunQueryOnWebSocketClient(context);
-#endif
-}
-
-void RemoteLibraryService::RunQueryOnLoopback(QueryContextPtr context) {
-    if (context) {
-        /* do everything via loopback to the local library for testing. we do, however,
-        go through the motions by serializing the inbound query to a string, then
-        bouncing through the QueryRegistry to create a new instance, run the query
-        locally, serialize the result, then deserialize it again to emulate the entire
-        round trip. */
-
-        auto localLibrary = musik::core::library::DefaultLocalService();
-        localLibrary->SetMessageQueue(*this->messageQueue);
-
-        auto localQuery = QueryRegistry::CreateLocalQueryFor(
-            context->query->SerializeQuery(), localLibrary);
-
-        if (!localQuery) {
-            OnQueryCompleted(context);
-            return;
-        }
-
-        localLibrary->EnqueueAndWait(
-            localQuery,
-            kWaitIndefinite,
-            [this, context, localQuery](auto result) {
-            if (localQuery->GetStatus() == IQuery::Finished) {
-                context->query->DeserializeResult(localQuery->SerializeResult());
+            this->QueryCompleted.Publish(command.get());
+            if (callback) {
+                callback(command);
             }
-            this->OnQueryCompleted(context);
-        });
-    }
-}
+        }
+        if (done) {
+            done->set_value();
+        }
+    };
 
-void RemoteLibraryService::RunQueryOnWebSocketClient(QueryContextPtr context) {
-    if (context->query) {
-        const std::string messageId = wsc.EnqueueQuery(context->query);
-        if (!messageId.empty()) {
-            queriesInFlight[messageId] = context;
+    if (this->wsc.EnqueueQuery(command, this->wsc.ConnectionVersion(), completion) != MC_OK) {
+        command->Invalidate();
+        completion(Client::QueryError::Disconnected);
+    }
+    if (done) {
+        auto result = done->get_future();
+        if (timeoutMs == kWaitIndefinite) {
+            result.wait();
         }
         else {
-            context->query->Invalidate();
-            this->OnQueryCompleted(context);
-            this->syncQueryCondition.notify_all();
+            result.wait_for(milliseconds(timeoutMs));
         }
     }
-}
-
-void RemoteLibraryService::SetMessageQueue(musik::core::runtime::IMessageQueue& queue) {
-    if (this->messageQueue && this->messageQueue != &queue) {
-        this->messageQueue->Unregister(this);
-    }
-    this->messageQueue = &queue;
-    this->messageQueue->Register(this);
-    this->wsc.SetMessageQueue(messageQueue);
-    this->SchedulePlaybackCheck();
+    return true;
 }
 
 musik::core::Indexer* RemoteLibraryService::Indexer() {
@@ -396,18 +175,10 @@ musik::core::Indexer* RemoteLibraryService::Indexer() {
 
 void RemoteLibraryService::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == MESSAGE_QUERY_COMPLETED) {
-        auto context = dynamic_cast<QueryCompletedMessage*>(&message)->GetContext();
-        if (context) {
-            this->NotifyQueryCompleted(context);
-        }
-    }
-    else if (message.Type() == PlaybackCheckMessage) {
-        this->NotifyPlayback();
-        this->SchedulePlaybackCheck();
-    }
-    else if (message.Type() == MESSAGE_RECONNECT_SOCKET) {
-        if (this->wsc.ConnectionState() == Client::State::Disconnected) {
-            this->Connect();
+        auto& completed = static_cast<QueryCompletedMessage&>(message);
+        this->QueryCompleted.Publish(completed.query.get());
+        if (completed.callback) {
+            completed.callback(completed.query);
         }
     }
     else if (message.Type() == MESSAGE_UPDATE_CONNECTION_STATE) {
@@ -419,10 +190,6 @@ void RemoteLibraryService::ProcessMessage(musik::core::runtime::IMessage &messag
 
 /* WebSocketClient::Listener */
 
-void RemoteLibraryService::OnClientInvalidPassword(Client* client) {
-    this->messageQueue->Post(Message::Create(this, MESSAGE_UPDATE_CONNECTION_STATE, (int) ConnectionState::AuthenticationFailure));
-}
-
 void RemoteLibraryService::OnClientStateChanged(Client* client, State newState, State oldState) {
     static std::map<State, ConnectionState> kConnectionStateMap = {
         { State::Disconnected, ConnectionState::Disconnected },
@@ -432,24 +199,16 @@ void RemoteLibraryService::OnClientStateChanged(Client* client, State newState, 
         { State::Connected, ConnectionState::Connected },
     };
 
+    const auto reported = newState == State::Disconnected &&
+        client->LastConnectionError() == Client::ConnectionError::InvalidPassword
+        ? ConnectionState::AuthenticationFailure
+        : kConnectionStateMap.at(newState);
     if (this->messageQueue) {
-        const auto reason = this->wsc.LastConnectionError();
-        const bool attemptReconnect =
-            this->reconnect && newState == State::Disconnected &&
-            reason != WebSocketClient::ConnectionError::InvalidPassword &&
-            reason != WebSocketClient::ConnectionError::IncompatibleVersion;
-        if (attemptReconnect) {
-            this->messageQueue->Remove(this, MESSAGE_RECONNECT_SOCKET);
-            this->messageQueue->Post(Message::Create(this, MESSAGE_RECONNECT_SOCKET), 2500);
-        }
-        const auto reported = newState == State::Disconnected &&
-            reason == Client::ConnectionError::InvalidPassword
-            ? ConnectionState::AuthenticationFailure
-            : kConnectionStateMap.at(newState);
-        this->messageQueue->Post(Message::Create(
-            this,
-            MESSAGE_UPDATE_CONNECTION_STATE,
-            static_cast<int>(reported)));
+        this->messageQueue->Post(Message::Create(this, MESSAGE_UPDATE_CONNECTION_STATE, static_cast<int>(reported)));
+    }
+    else {
+        this->connectionState = reported;
+        this->ConnectionStateChanged.Publish(reported);
     }
     if (newState == State::Connecting || newState == State::Connected || newState == State::Disconnected) {
         this->NotifyPlayback();
@@ -462,16 +221,8 @@ void RemoteLibraryService::OnClientMessage(const nlohmann::json& message) {
     }
 }
 
-void RemoteLibraryService::SchedulePlaybackCheck() {
-    /* a silent server can leave an overview or queue request unanswered. wake
-    active playback observers periodically so they can retry. */
-    constexpr int playbackCheckIntervalMs = 3500;
-    std::lock_guard lock(this->playbackMutex);
-    if (!this->exit && !this->playbackObservers.empty() && this->messageQueue &&
-        !this->messageQueue->Contains(this, PlaybackCheckMessage))
-    {
-        this->messageQueue->Post(Message::Create(this, PlaybackCheckMessage), playbackCheckIntervalMs);
-    }
+void RemoteLibraryService::OnClientKeepAliveTick() {
+    this->NotifyPlayback();
 }
 
 void RemoteLibraryService::ObservePlayback(const std::shared_ptr<net::RemotePlaybackService>& observer) {
@@ -479,7 +230,6 @@ void RemoteLibraryService::ObservePlayback(const std::shared_ptr<net::RemotePlay
         std::lock_guard lock(this->playbackMutex);
         this->playbackObservers.emplace_back(observer);
     }
-    this->SchedulePlaybackCheck();
     observer->Update(this->wsc, nullptr);
 }
 
@@ -498,15 +248,6 @@ void RemoteLibraryService::NotifyPlayback(const nlohmann::json* message) {
     for (const auto& observer : observers) {
         observer->Update(this->wsc, message);
     }
-}
-
-void RemoteLibraryService::OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) {
-    this->OnQueryCompleted(messageId, query);
-}
-
-void RemoteLibraryService::OnClientQueryFailed(Client* client, const std::string& messageId, Query query, Client::QueryError result) {
-    query->Invalidate();
-    this->OnQueryCompleted(messageId, query);
 }
 
 /* RemoteLibraryService::RemoteResourceLocator */
@@ -571,7 +312,7 @@ bool RemoteLibraryService::ReadThumbnail(int64_t id, std::vector<uint8_t>& bytes
     std::optional<uint64_t> length;
     int response = 0;
     bool success = false;
-    client->Url(uri).Mode(Client::Thread::Current).Cancellation(canceled)
+    client->Url(uri).Cancellation(canceled)
         .VerifyTls(true).AllowUntrustedAuthority(config.httpTlsAllowUntrustedCertificate)
         .FollowRedirects(false)
         .Header("Authorization", "Basic " + websocketpp::base64_encode("default:" + config.password))

@@ -165,7 +165,7 @@ bool LookupCddaMetadata(const CddaDiscInfo& disc, std::stop_token interrupted, C
         int httpStatus = 0;
         bool success = false;
         client->Url(url).UserAgent("musikcube/1.0 (https://musikcube.com)")
-            .Mode(Client::Thread::Current).ConnectTimeout(4000).Timeout(8000)
+            .ConnectTimeout(4000).Timeout(8000)
             .VerifyTls(true).Cancellation(interrupted)
             .Run([&](Client*, int status, bool ok) { httpStatus = status; success = ok; });
         if (success) {

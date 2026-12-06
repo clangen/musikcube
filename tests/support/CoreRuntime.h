@@ -8,7 +8,7 @@
 #include <musikcore/library.hpp>
 #include <musikcore/playback.hpp>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
-#include <musikcore/message-queue.hpp>
+#include <musikcore/runtime/Dispatcher.h>
 
 /* Neither copyable nor movable. Owns production services in application order.
    Dependent playback/library objects must be declared after this fixture. */
@@ -18,33 +18,38 @@ public:
     CoreRuntime() {
         musik::debug::Start();
         try {
-            musik::core::plugin::Initialize({});
-            musik::core::library::Initialize(this->queue);
+            this->mainDispatcher->Bind();
+            musik::core::plugin::Initialize({}, this->mainDispatcher);
+            musik::core::library::Initialize(this->mainDispatcher->Queue(), true, connectRemote);
         }
         catch (...) {
-            musik::core::library::Shutdown();
-            musik::core::plugin::UnbindServices();
-            musik::core::plugin::Shutdown();
-            musik::debug::Shutdown();
+            this->Stop();
             throw;
         }
     }
     /* Stop library workers before unloading plugins and shutting down debugging. */
     ~CoreRuntime() {
-        musik::core::audio::vis::Shutdown();
-        musik::core::library::Shutdown();
-        musik::core::plugin::UnbindServices();
-        musik::core::plugin::Shutdown();
-        musik::debug::Shutdown();
+        this->Stop();
     }
     CoreRuntime(const CoreRuntime&) = delete;
     CoreRuntime& operator=(const CoreRuntime&) = delete;
     CoreRuntime(CoreRuntime&&) = delete;
     CoreRuntime& operator=(CoreRuntime&&) = delete;
     /* Return the fixture-owned host queue; callers must not retain it beyond the fixture's lifetime. */
-    musik::core::runtime::MessageQueue& Queue() noexcept { return this->queue; }
+    musik::core::runtime::MessageQueue& Queue() noexcept { return *this->mainDispatcher->Queue(); }
 private:
-    musik::core::runtime::MessageQueue queue;
+    void Stop() {
+        const auto status = this->mainDispatcher->Shutdown([] {
+            musik::core::audio::vis::Shutdown();
+            musik::core::library::Shutdown();
+            musik::core::plugin::Shutdown();
+            musik::debug::Shutdown();
+        });
+        musik::contract::Assert(status == MC_OK, "test runtime could not shut down");
+    }
+
+    std::shared_ptr<musik::core::runtime::Dispatcher> mainDispatcher =
+        std::make_shared<musik::core::runtime::Dispatcher>("test-host");
 };
 
 std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(

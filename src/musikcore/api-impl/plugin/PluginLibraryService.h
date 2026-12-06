@@ -37,7 +37,6 @@
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <musikcore/plugin/library.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
-#include <mutex>
 #include <stop_token>
 
 namespace musik { namespace core { namespace plugin {
@@ -49,6 +48,8 @@ namespace musik { namespace core { namespace plugin {
     public:
         PluginLibraryService(mc_context& context, musik::core::LibraryService::Shared library,
             musik::core::ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory);
+
+        ~PluginLibraryService();
 
         const mc_plugin_library_service& Api() const { return this->api; }
 
@@ -122,8 +123,6 @@ namespace musik { namespace core { namespace plugin {
         mc_context& context;
         std::shared_ptr<const musik::core::library::Library> instance;
         musik::core::ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory;
-        std::mutex admissionMutex;
-        bool stopping { false };
         std::stop_source cancelled;
         mc_plugin_library_service api;
     };

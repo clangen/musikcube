@@ -18,10 +18,12 @@ namespace runtime_tests {
 #endif
     bool checkRegistry();
     bool checkStartup();
+    bool checkWriteTransactions();
     bool checkReadIsolation();
     bool checkLockedReadShutdown();
     bool checkDatabaseFailure();
     bool checkOwner();
+    bool checkFileScan(int readers);
     bool checkIndexerCancel();
     bool checkIndexerProviderCancel();
     bool checkCaches();

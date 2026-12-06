@@ -23,7 +23,8 @@ namespace musik { namespace core { namespace audio {
         bool IsOwnerThread() const { return std::this_thread::get_id() == owner; }
         bool IsActive() const { return active.load(); }
         void Close();
-        std::shared_ptr<LiveObserver> Subscribe(mc_playback_changed_fn callback, void* data);
+        std::shared_ptr<LiveObserver> Subscribe(mc_playback_changed_fn callback, void* data,
+            std::vector<mc_playback_event> filter = {});
         void Notify(mc_playback_event event);
         /* Forward an event already dispatched to the owner thread. */
         void DeliverOnOwner(mc_playback_event event);

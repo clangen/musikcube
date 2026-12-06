@@ -16,6 +16,10 @@ and finding every output that could keep a worker blocked.
 
 ## Decision
 
+Playback controls run on the context dispatcher. A caller on another ordinary
+thread can issue a control and wait for its result while the host dispatches.
+Decoder work and device callbacks continue on their audio threads.
+
 Each transport or standalone URI player owns and joins its own track jobs.
 A job reports to the playback session that launched it. The receiver checks the
 sending track's identity before changing its selection. A crossfade retains the

@@ -136,7 +136,7 @@ bool AppendPlaylistQuery::OnRun(musik::core::db::Connection &db) {
 }
 
 void AppendPlaylistQuery::SendPlaylistMutationBroadcast() {
-    this->library->GetMessageQueue().Broadcast(
+    this->library->Broadcast(
         Message::Create(nullptr, message::PlaylistModified, playlistId));
 }
 

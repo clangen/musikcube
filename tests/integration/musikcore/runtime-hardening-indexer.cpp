@@ -4,15 +4,20 @@
 #include "runtime-hardening-cases.h"
 #include "../../support/ApiHost.h"
 #include "../../support/check.h"
+#include "../../support/DispatchWorker.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/common/Filesystem.h>
+#include <musikcore/db/Statement.h>
 
 #include <atomic>
+#include <fstream>
+#include <future>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
@@ -22,6 +27,48 @@
 
 namespace runtime_tests {
     namespace {
+        class FixtureModule {
+        public:
+            explicit FixtureModule(const char* id) {
+                for (const auto& plugin : musik::core::plugin::ListPlugins()) {
+                    if (plugin.id == id) {
+#ifdef _WIN32
+                        this->handle = LoadLibraryW(musik::core::sdk::fs::pathFromUtf8(plugin.filename).c_str());
+#else
+                        this->handle = dlopen(plugin.filename.c_str(), RTLD_NOW | RTLD_LOCAL);
+#endif
+                        break;
+                    }
+                }
+            }
+
+            ~FixtureModule() {
+                if (this->handle) {
+#ifdef _WIN32
+                    FreeLibrary(this->handle);
+#else
+                    dlclose(this->handle);
+#endif
+                }
+            }
+
+            template<class T>
+            T Symbol(const char* name) const {
+#ifdef _WIN32
+                return this->handle ? reinterpret_cast<T>(GetProcAddress(this->handle, name)) : nullptr;
+#else
+                return this->handle ? reinterpret_cast<T>(dlsym(this->handle, name)) : nullptr;
+#endif
+            }
+
+        private:
+#ifdef _WIN32
+            HMODULE handle = nullptr;
+#else
+            void* handle = nullptr;
+#endif
+        };
+
         /* hold the scan worker before filesystem/provider work, without depending on catalog size. */
         class ScanGate {
             public:
@@ -79,28 +126,10 @@ namespace runtime_tests {
         api::Context context(options);
         using Wait = bool (*)();
         using Signal = void (*)();
-        std::string filename;
-        for (const auto& plugin : musik::core::plugin::ListPlugins()) {
-            if (plugin.id == "org.musikcube.test.runtime-indexer") {
-                filename = plugin.filename;
-            }
-        }
-#ifdef _WIN32
-        auto handle = LoadLibraryW(musik::core::sdk::fs::pathFromUtf8(filename).c_str());
-        const auto symbol = [&](const char* name) { return GetProcAddress(handle, name); };
-        const auto close = [&] { if (handle) { FreeLibrary(handle); } };
-#else
-        auto handle = dlopen(filename.c_str(), RTLD_NOW | RTLD_LOCAL);
-        const auto symbol = [&](const char* name) { return handle ? dlsym(handle, name) : nullptr; };
-        const auto close = [&] { if (handle) { dlclose(handle); } };
-#endif
-        struct CloseLibrary {
-            decltype(close)& function;
-            ~CloseLibrary() { function(); }
-        } closeLibrary { close };
-        auto waitScan = reinterpret_cast<Wait>(symbol("indexer_fixture_wait_scan"));
-        auto fenced = reinterpret_cast<Wait>(symbol("indexer_fixture_fenced"));
-        auto nextStarted = reinterpret_cast<Signal>(symbol("indexer_fixture_next_started"));
+        FixtureModule fixture("org.musikcube.test.runtime-indexer");
+        auto waitScan = fixture.Symbol<Wait>("indexer_fixture_wait_scan");
+        auto fenced = fixture.Symbol<Wait>("indexer_fixture_fenced");
+        auto nextStarted = fixture.Symbol<Signal>("indexer_fixture_next_started");
         if (!TEST_CHECK(waitScan && fenced && nextStarted)) {
             return false;
         }
@@ -166,6 +195,141 @@ namespace runtime_tests {
             }
         }
         return true;
+    }
+
+    bool checkFileScan(int readers) {
+        using namespace musik::core;
+        const auto media = sdk::fs::pathFromUtf8(api::ReadPath(MC_PATH_DATA)) / "file-scan";
+        std::filesystem::create_directories(media);
+        int files = 12;
+        for (int i = 0; i < files; ++i) {
+            std::ofstream(media / ((readers > 1 ? "bounded-" : "") + std::to_string(i) + ".scanfixture")).put('x');
+        }
+#ifndef _WIN32
+        const auto album = media.parent_path() / "linked-album";
+        std::filesystem::create_directories(album);
+        std::ofstream(album / "linked.scanfixture").put('x');
+        std::filesystem::create_directory_symlink(album, media / "album");
+        std::filesystem::create_directory_symlink(media, album / "back-to-root");
+        ++files;
+#endif
+        auto settings = api::Settings(MC_SETTINGS_APPLICATION);
+        settings.SetInt(MC_SETTING_KEY_INDEXER_THREAD_COUNT, readers);
+        settings.SetInt(MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL, 1);
+        runtime::MessageQueue host;
+        auto options = TestHostOptions(host);
+        options.services = MC_SERVICE_INDEXER;
+        options.flags = MC_CONTEXT_START_LOCAL;
+        std::optional<mc_result> saved;
+        api::Context context(options);
+        api::Indexer scanner(context);
+        auto local = library::DefaultLocalService();
+        auto* indexer = local->Indexer();
+        FixtureModule fixture("org.musikcube.test.runtime-tag");
+        auto readAhead = fixture.Symbol<bool (*)()>("tag_fixture_check_read_ahead");
+        auto saturated = fixture.Symbol<bool (*)()>("tag_fixture_saturated");
+        auto lastEntered = fixture.Symbol<bool (*)()>("tag_fixture_wait_last");
+        auto release = fixture.Symbol<void (*)()>("tag_fixture_release");
+        if (!TEST_CHECK(readAhead && saturated && lastEntered && release)) {
+            return false;
+        }
+        const auto trackCount = [&] {
+            int64_t count = -1;
+            local->CatalogDispatcher().Call([&] {
+                db::Statement query("SELECT count(*) FROM tracks WHERE source_id=0", local->GetConnection());
+                count = query.Step() == db::Row ? query.ColumnInt64(0) : -1;
+                return MC_OK;
+            });
+            return count;
+        };
+        std::promise<void> firstWrite, resume;
+        std::atomic<bool> gated = false;
+        std::atomic<bool> writerOnly = true;
+        std::thread::id owner;
+        auto started = indexer->Started.Subscribe([&] { owner = std::this_thread::get_id(); });
+        auto progress = indexer->Progress.Subscribe([&](int count) {
+            if (owner != std::this_thread::get_id()) {
+                writerOnly = false;
+            }
+            if (count && !gated.exchange(true)) {
+                firstWrite.set_value();
+                resume.get_future().wait();
+            }
+        });
+        std::promise<void> cancelled, finished;
+        auto cancelEvent = indexer->Cancelled.Subscribe([&](int) { cancelled.set_value(); });
+        auto finishEvent = indexer->Finished.Subscribe([&](int) { finished.set_value(); });
+        if (!TEST_CHECK(scanner.AddPath(sdk::fs::pathToUtf8(media)) == MC_OK) ||
+            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK)) {
+            return false;
+        }
+        const bool bounded = readers == 1 || readAhead();
+        firstWrite.get_future().wait();
+        const bool full = readers == 1 || saturated();
+        const auto browsable = trackCount();
+        const auto result = scanner.Cancel();
+        resume.set_value();
+        cancelled.get_future().wait();
+        if (!TEST_CHECK(bounded) || !TEST_CHECK(full) || !TEST_CHECK(browsable == 1) || !TEST_CHECK(result == MC_OK)) {
+            return false;
+        }
+        /* the remaining tracks fit in one batch. waiting for the last tag reader
+        must release the writer even though the track count is below the checkpoint interval. */
+        settings.SetInt(MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL, files + 3);
+        const auto last = media.parent_path() / "last-root";
+        std::filesystem::create_directories(last);
+        if (readers == 1) {
+            /* the fixture blocks on whichever file the directory returns second. */
+            std::ofstream(last / "serial-a.scanfixture").put('x');
+            std::ofstream(last / "serial-b.scanfixture").put('x');
+        }
+        else {
+            std::ofstream(last / "last.scanfixture").put('x');
+        }
+        if (!TEST_CHECK(scanner.AddPath(sdk::fs::pathToUtf8(last)) == MC_OK) ||
+            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK)) {
+            return false;
+        }
+        auto completion = finished.get_future();
+        const bool blocked = lastEntered();
+        const bool running = completion.wait_for(std::chrono::seconds(0)) == std::future_status::timeout;
+        const auto library = context.GetLibrary();
+        if (library) {
+            api::SavePlaylistByIds(context, *library, 0, "During tag read", {},
+                [&](mc_result status, int64_t, std::string_view) { saved = status; });
+        }
+        const bool savedWhileReading = AwaitTestHost(host, [&] {
+            return context.Dispatch() == MC_OK && saved.has_value();
+        });
+        const auto beforeLast = trackCount();
+        const bool stillReading = completion.wait_for(std::chrono::seconds(0)) == std::future_status::timeout;
+        release();
+        completion.wait();
+        const auto expected = files + (readers == 1 ? 2 : 1);
+        if (!TEST_CHECK(blocked && running && beforeLast >= files && beforeLast < expected) ||
+            !TEST_CHECK(savedWhileReading && saved == MC_OK && stillReading) ||
+            !TEST_CHECK(writerOnly.load() && trackCount() == expected))
+        {
+            return false;
+        }
+
+        /* Reject a late statement after SQLite has inserted the track. The
+        indexer must roll the whole file back and report that the scan ended. */
+        finishEvent.Reset();
+        if (local->CatalogDispatcher().Call([&] {
+            return local->GetConnection().Execute(
+                "CREATE TRIGGER reject_track BEFORE UPDATE OF album_id ON tracks "
+                "WHEN NEW.filename LIKE '%rejected.scanfixture' BEGIN SELECT RAISE(ABORT,'test failure'); END") ==
+                db::Okay ? MC_OK : MC_ERROR_IO;
+        }) != MC_OK) {
+            return false;
+        }
+        std::ofstream(media / "rejected.scanfixture").put('x');
+        std::promise<void> failedScan;
+        auto failed = indexer->Finished.Subscribe([&](int) { failedScan.set_value(); });
+        return TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) &&
+            TEST_CHECK(failedScan.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready) &&
+            TEST_CHECK(trackCount() == expected);
     }
 
     /* exercise cancellation admission, queue ordering, terminal state, reuse, and shutdown. */
@@ -235,13 +399,10 @@ namespace runtime_tests {
             });
         };
 
-        /* cancellation targets local scans and rejects foreign threads before touching worker state. */
-        mc_result offThread = MC_OK;
-        std::thread caller([&] {
-            offThread = mc_indexer_cancel(context.Get());
+        const auto offThread = CallFromTestWorker(context.Get(), [&] {
+            return mc_indexer_cancel(context.Get());
         });
-        caller.join();
-        if (!TEST_CHECK(offThread == MC_ERROR_WRONG_THREAD) || !TEST_CHECK(scanner.Cancel() == MC_OK) ||
+        if (!TEST_CHECK(offThread == MC_OK) || !TEST_CHECK(scanner.Cancel() == MC_OK) ||
             !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK) || !TEST_CHECK(gate.Wait(1)))
         {
             return false;

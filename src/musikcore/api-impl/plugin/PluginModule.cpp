@@ -1,4 +1,5 @@
 #include "PluginModule.h"
+#include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/common/Contract.h>
 #include "../common/error.h"
 #include <musikcore/plugin/output.h>
@@ -269,27 +270,48 @@ namespace musik { namespace core { namespace ffi {
     };
 
 
-    std::unique_ptr<PluginModule> PluginModule::Open(const std::string& filename, PluginLogger logger,
-        const mc_dispatch* dispatch)
+    PluginDispatch::~PluginDispatch() {
+        this->Close();
+    }
+
+    void PluginDispatch::Open() {
+        this->mainDispatcher.Queue()->RegisterOwner(this);
+    }
+
+    bool PluginDispatch::RequestStop() {
+        this->mainDispatcher.Queue()->UnregisterOwner(this);
+        return this->stop.request_stop();
+    }
+
+    void PluginDispatch::Close() {
+        this->RequestStop();
+        this->mainDispatcher.Queue()->DrainOwner(this);
+    }
+
+    std::unique_ptr<PluginModule> PluginModule::Open(const std::string& filename, runtime::Dispatcher& mainDispatcher,
+        PluginLogger logger)
     {
         if (filename.empty() || filename.find('\0') != std::string::npos) {
             return {};
         }
-        auto plugin = std::unique_ptr<PluginModule>(new PluginModule(filename, std::move(logger), dispatch));
+        auto plugin = std::unique_ptr<PluginModule>(new PluginModule(filename, mainDispatcher, std::move(logger)));
         if (!plugin->native->IsOpen()) {
             return {};
         }
         return plugin;
     }
 
-    PluginModule::PluginModule(const std::string& filename, PluginLogger logger, const mc_dispatch* dispatch)
+    PluginModule::PluginModule(const std::string& filename, runtime::Dispatcher& mainDispatcher, PluginLogger logger)
     : native(std::make_unique<NativeLibrary>(filename))
     , logger(std::move(logger))
-    , host { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register, dispatch }
+    , dispatch(mainDispatcher, this->calls)
+    , host { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, this, Log, CreateError, DestroyError, Register,
+        &dispatch.Table() }
     , metadata {
         .filename = filename,
     }
     {
+        this->dispatch.Open();
         this->api.struct_size = static_cast<uint32_t>(sizeof(this->api));
     }
 
@@ -320,6 +342,7 @@ namespace musik { namespace core { namespace ffi {
             only after shutdown and native handle closure actually finish. */
             this->registrations.clear();
         }
+        this->dispatch.Close();
         /* native unload can also execute DLL destructors, so keep the reentry
         guard through handle closure as well as the explicit shutdown hook. */
         PluginCallState::Scope scope(this->calls);

@@ -151,7 +151,7 @@ class RemoveFromPlaylistQuery : public QueryBase {
             }
 
             if (this->updated > 0) {
-                this->library->GetMessageQueue().Broadcast(
+                this->library->Broadcast(
                     runtime::Message::Create(nullptr, message::PlaylistModified, playlistId));
             }
 

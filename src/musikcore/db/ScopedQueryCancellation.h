@@ -34,6 +34,8 @@
 
 #pragma once
 
+#include <stop_token>
+
 #include <atomic>
 #include <chrono>
 #include <sqlite3.h>
@@ -43,7 +45,7 @@ namespace musik { namespace core { namespace db {
     /* bound SQLite lock waits and interrupt long queries when canceled. */
     class ScopedQueryCancellation {
     public:
-        ScopedQueryCancellation(sqlite3* database, const std::atomic_bool& canceled)
+        ScopedQueryCancellation(sqlite3* database, std::stop_token canceled)
         : database(database)
         , canceled(canceled) {
             sqlite3_busy_handler(database, WaitForLock, this);
@@ -51,7 +53,7 @@ namespace musik { namespace core { namespace db {
         }
         ~ScopedQueryCancellation() {
             sqlite3_progress_handler(this->database, 0, nullptr, nullptr);
-            sqlite3_busy_handler(this->database, nullptr, nullptr);
+            sqlite3_busy_timeout(this->database, BusyTimeoutMs);
         }
         ScopedQueryCancellation(const ScopedQueryCancellation&) = delete;
         ScopedQueryCancellation& operator=(const ScopedQueryCancellation&) = delete;
@@ -69,18 +71,18 @@ namespace musik { namespace core { namespace db {
             if (!attempts) {
                 state.deadline = now + std::chrono::milliseconds(BusyTimeoutMs);
             }
-            if (state.canceled.load() || now >= state.deadline) {
+            if (state.canceled.stop_requested() || now >= state.deadline) {
                 return 0;
             }
             sqlite3_sleep(BusyRetryMs);
-            return !state.canceled.load();
+            return !state.canceled.stop_requested();
         }
         static int CheckProgress(void* data) noexcept {
-            return static_cast<ScopedQueryCancellation*>(data)->canceled.load();
+            return static_cast<ScopedQueryCancellation*>(data)->canceled.stop_requested();
         }
 
         sqlite3* const database;
-        const std::atomic_bool& canceled;
+        std::stop_token canceled;
         std::chrono::steady_clock::time_point deadline {};
     };
 

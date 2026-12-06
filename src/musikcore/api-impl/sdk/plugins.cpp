@@ -39,11 +39,7 @@ mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* data) {
     if (!read) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    const auto thread = plugin::ValidateCallingThread();
-    if (thread != MC_OK) {
-        return thread;
-    }
-    return ffi::exception_barrier(nullptr, [&] {
+    return plugin::Call([&] {
         auto plugins = plugin::ListPlugins();
         const auto prefs = Settings::ForComponent(prefs::components::Plugins);
         for (auto& plugin : plugins) {
@@ -68,11 +64,7 @@ mc_result MC_CALL mc_plugin_set_enabled(mc_string_view filename, bool enabled) {
     if (!ffi::valid_text(filename, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    const auto thread = plugin::ValidateCallingThread();
-    if (thread != MC_OK) {
-        return thread;
-    }
-    return ffi::exception_barrier(nullptr, [&] {
+    return plugin::Call([&] {
         auto key = pluginText(filename);
         const auto plugins = plugin::ListPlugins();
         if (!std::ranges::any_of(plugins, [key](const auto& plugin) { return pluginFilename(plugin.filename) == key; })) {
@@ -87,11 +79,7 @@ mc_result MC_CALL mc_plugin_read_settings(mc_string_view id, mc_plugin_setting_f
     if (!read || !ffi::valid_text(id, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    const auto thread = plugin::ValidateCallingThread();
-    if (thread != MC_OK) {
-        return thread;
-    }
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    return plugin::Call([&]() -> mc_result {
         ffi::PluginRegistry::Capability<mc_configuration_api> configuration;
         std::string settingsName;
         const auto lookup = resolveConfiguration(pluginText(id), configuration, settingsName);
@@ -166,11 +154,7 @@ mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_setting_e
     if (!ffi::valid_text(id, false) || !ffi::valid_setting_entries(entries, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    const auto thread = plugin::ValidateCallingThread();
-    if (thread != MC_OK) {
-        return thread;
-    }
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    return plugin::Call([&]() -> mc_result {
         ffi::PluginRegistry::Capability<mc_configuration_api> configuration;
         std::string settingsName;
         const auto lookup = resolveConfiguration(pluginText(id), configuration, settingsName);
@@ -243,7 +227,5 @@ mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id) {
     if (!ffi::valid_text(id, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return ffi::exception_barrier(nullptr, [&] {
-        return plugin::ApplySettings(pluginText(id));
-    });
+    return plugin::ApplySettings(pluginText(id));
 }

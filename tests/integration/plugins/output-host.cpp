@@ -1,3 +1,4 @@
+#include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
 #include <musikcore/audio/Output.h>
@@ -127,7 +128,9 @@ int main(int argc, char** argv) {
     bool holdPrepare = false;
     bool enteredPrepare = false;
     bool releasePrepare = false;
-    PluginRegistry registry([&](mc_log_level, mc_string_view tag, mc_string_view text) {
+    musik::core::runtime::Dispatcher mainDispatcher("test main");
+    require(mainDispatcher.Bind() == MC_OK, "bind plugin dispatcher");
+    PluginRegistry registry(mainDispatcher, [&](mc_log_level, mc_string_view tag, mc_string_view text) {
         if (std::string(tag.data, tag.length) == "output-test") {
             const std::string message(text.data, text.length);
             {

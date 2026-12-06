@@ -87,7 +87,6 @@ namespace musik { namespace core { namespace auddio {
 
         auto client = createClient();
         client->Url(url)
-            .Mode(AuddioClient::Thread::Current)
             .Cancellation(cancelled)
             .Run([callback = std::move(callback)](AuddioClient* client, int statusCode, bool) {
                 std::string lyrics;

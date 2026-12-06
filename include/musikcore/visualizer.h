@@ -10,7 +10,7 @@ extern "C" {
 
 typedef void (MC_CALL *mc_visualizer_list_fn)(void* user_data, const mc_string_view* names, size_t count);
 
-/* Call visualizer operations on the runtime's owner thread. The list is
+/* Call from any ordinary thread. A worker waits for the runtime dispatcher. The list is
    ordered by name and valid only during the callback. An empty runtime
    returns an empty list. */
 MC_API mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* user_data);
@@ -18,7 +18,7 @@ MC_API mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* us
 MC_API mc_result MC_CALL mc_visualizer_show(size_t index);
 /* Hide the open visualizer. Returns MC_ERROR_NOT_FOUND when none is visible. */
 MC_API mc_result MC_CALL mc_visualizer_hide(void);
-/* Report whether the selected visualizer is visible. Call on the runtime owner thread. */
+/* Report whether the selected visualizer is visible. Call from any ordinary thread. */
 MC_API mc_result MC_CALL mc_visualizer_is_visible(bool* out_visible);
 
 enum { MC_VISUALIZER_SPECTRUM_BINS = 256 };

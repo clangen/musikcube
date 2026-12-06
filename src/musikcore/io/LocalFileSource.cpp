@@ -191,9 +191,8 @@ namespace {
             const auto count = static_cast<unsigned>(std::min<size_t>(capacity, INT_MAX));
             const auto n = readFile(file.fd, dst, count);
             if (n < 0) {
-#ifdef _WIN32
-                /* the CRT can reject a read at a very large offset past EOF.
-                confirm the position and file length before returning EOF. */
+                /* Some filesystems accept a seek to INT64_MAX but reject the
+                   next read. Report EOF only if the position confirms it. */
                 if (errno == EINVAL) {
                     FileStat info {};
                     const auto position = seekFile(file.fd, 0, SEEK_CUR);
@@ -202,7 +201,6 @@ namespace {
                         return MC_OK;
                     }
                 }
-#endif
                 return MC_ERROR_IO;
             }
             *bytes = static_cast<size_t>(n);

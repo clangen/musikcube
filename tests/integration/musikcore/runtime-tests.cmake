@@ -31,7 +31,7 @@ if(TARGET server)
     "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage --plugin "$<TARGET_FILE:musikcore_byte_decoder>" ${server_encoder_fixture} server_transcode)
   set_tests_properties(musikcore.integration.server.transcode_body PROPERTIES LABELS "integration;server;audio;contract" TIMEOUT 30)
 endif()
-foreach(case IN ITEMS services plugin_directory registry startup owner read_isolation locked_read_shutdown database_failure)
+foreach(case IN ITEMS services plugin_directory registry startup owner write_transactions read_isolation locked_read_shutdown database_failure)
   add_test(NAME musikcore.integration.runtime.${case} COMMAND ${isolated_test_command}
     "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage ${case})
   set_tests_properties(musikcore.integration.runtime.${case} PROPERTIES
@@ -60,15 +60,34 @@ add_test(NAME musikcore.integration.runtime.indexer_provider_cancel COMMAND ${is
 set_tests_properties(musikcore.integration.runtime.indexer_provider_cancel PROPERTIES
   LABELS "integration;musikcore;runtime;indexer;contract" TIMEOUT 30)
 
+add_library(musikcore_runtime_tag MODULE "${CMAKE_CURRENT_LIST_DIR}/runtime-tag-plugin.cpp")
+target_include_directories(musikcore_runtime_tag PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_compile_definitions(musikcore_runtime_tag PRIVATE MC_BUILDING_PLUGIN)
+set_target_properties(musikcore_runtime_tag PROPERTIES
+  ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/runtime-tag"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/runtime-tag"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/runtime-tag")
+if(APPLE)
+  set_target_properties(musikcore_runtime_tag PROPERTIES SUFFIX ".dylib")
+endif()
+add_dependencies(musikcore_runtime_hardening_test musikcore_runtime_tag)
+foreach(mode IN ITEMS parallel_file_scan serial_file_scan)
+  add_test(NAME musikcore.integration.runtime.${mode} COMMAND ${isolated_test_command}
+    "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage --plugin "$<TARGET_FILE:musikcore_runtime_tag>" ${mode})
+  set_tests_properties(musikcore.integration.runtime.${mode} PROPERTIES
+    LABELS "integration;musikcore;runtime;indexer;contract" TIMEOUT 30)
+endforeach()
+
 # separate processes are essential: a static migration flag cannot survive them.
 set(migration_media)
 if(TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET taglib_plugin))
   add_dependencies(musikcore_runtime_hardening_test musikcube_seed_library ffmpegdecoder)
   if(TARGET taglibreader)
-    add_dependencies(musikcore_runtime_hardening_test taglibreader)
+    set(runtime_tag_reader taglibreader)
   else()
-    add_dependencies(musikcore_runtime_hardening_test taglib_plugin)
+    set(runtime_tag_reader taglib_plugin)
   endif()
+  add_dependencies(musikcore_runtime_hardening_test ${runtime_tag_reader})
   list(APPEND migration_media "$<TARGET_FILE:musikcube_seed_library>" "${PROJECT_BINARY_DIR}")
 endif()
 add_test(NAME musikcore.integration.runtime.migration_scan COMMAND "${MUSIKCORE_TEST_NODE}"

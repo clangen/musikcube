@@ -22,11 +22,11 @@ namespace musik { namespace core { namespace plugin {
         bool Finish(mc_indexer_track_metadata& track, bool commit);
 
     private:
-        explicit Analyzer(const std::string& pluginName);
+        Analyzer(const std::string& pluginName, mc_plugin_services services);
 
         const std::string dataDirectory;
         mc_plugin_settings_service settings;
-        mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+        mc_plugin_services services;
         const mc_analyzer_vtable* api = nullptr;
         void* instance = nullptr;
     };

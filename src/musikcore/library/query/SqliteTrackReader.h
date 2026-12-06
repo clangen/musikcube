@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stop_token>
+
 #include "TrackReadQueries.h"
 #include <atomic>
 #include <memory>
@@ -12,13 +14,13 @@ namespace musik { namespace core { namespace library { namespace query {
     class SqliteTrackReader final {
     public:
         explicit SqliteTrackReader(std::string path);
-        bool Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> origin, const std::atomic_bool& canceled) const;
-        bool Run(const TrackPageQuery& query, ProjectedTrackPage& page, const std::atomic_bool& canceled) const;
+        bool Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> library, std::stop_token canceled) const;
+        bool Run(const TrackPageQuery& query, ProjectedTrackPage& page, std::stop_token canceled) const;
 
     private:
         template<class Query, class Result, class... Args>
-        bool Read(const Query& query, Result& result, const std::atomic_bool& canceled, Args&&... args) const;
-        bool Open(const std::atomic_bool& canceled) const;
+        bool Read(const Query& query, Result& result, std::stop_token canceled, Args&&... args) const;
+        bool Open(std::stop_token canceled) const;
 
         const std::string path;
         mutable std::mutex mutex;

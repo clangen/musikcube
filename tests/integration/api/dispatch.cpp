@@ -1,4 +1,5 @@
-#include "request.h"
+#include <optional>
+#include "context-internal.h"
 #include <musikcore/online.h>
 #include <musikcore/context.hpp>
 
@@ -56,34 +57,70 @@ extern "C" void MC_CALL dispatch_test_completion(mc_result result, void *data) {
 namespace {
     const auto deadline = std::chrono::seconds(5);
 
+    using musik::core::runtime::Dispatcher;
+
+    auto recordCompletion(State& state) {
+        return [&state](mc_result result) { dispatch_test_completion(result, &state); };
+    }
+
+    mc_result readOnWorker(State& state, Dispatcher::Task work, mc_request_id& request) {
+        auto read = [work = std::move(work)](std::stop_token) { return work(); };
+
+        auto completion = recordCompletion(state);
+
+        return state.context->mainDispatcher->Read(state.context->libraryReadDispatcher, read, completion, &request);
+    }
+
+    auto saveFinish(Dispatcher::Completion& finish) {
+        return [&finish](Dispatcher::Completion done, std::stop_token) {
+            finish = std::move(done);
+            return MC_OK;
+        };
+    }
+
+    mc_result externalRead(State& state, mc_request_id& request, Dispatcher::Completion& finish) {
+        auto start = saveFinish(finish);
+
+        auto completion = recordCompletion(state);
+
+        return state.context->mainDispatcher->Read(start, completion, &request);
+    }
+
     /* a reload from an earlier callback must settle a plugin request already
     moved into the same dispatch batch, before the old plugin can be freed. */
     bool check_scoped_batch_cancellation(State& state) {
-        using musik::core::ffi::cancel_owned_requests;
-        using musik::core::ffi::reserve_external_request;
-        using musik::core::ffi::RequestEffect;
+
+
+
         int owner = 0;
         unsigned callbacks = 0;
         unsigned discarded = 0;
         bool settledBeforeReload = false;
         mc_request_id first = 0, second = 0;
         std::function<void(mc_result)> finishFirst, finishSecond;
-        if (reserve_external_request(state.context, [&](mc_result result, void*) {
-                if (result == MC_OK) {
-                    ++callbacks;
-                }
-                cancel_owned_requests(*state.context, &owner);
-                settledBeforeReload = callbacks == 2;
-            }, nullptr, &first, finishFirst) != MC_OK ||
-            reserve_external_request(state.context, [&](mc_result result, void*) {
-                if (result == MC_OK) {
-                    ++callbacks;
-                }
-            }, nullptr, &second, finishSecond, RequestEffect::Read, {}, &owner,
-                [&] { ++discarded; }) != MC_OK)
-        {
-            return false;
-        }
+        auto& mainDispatcher = *state.context->mainDispatcher;
+        mainDispatcher.Queue()->RegisterOwner(&owner);
+        auto startFirst = saveFinish(finishFirst);
+
+        auto completeFirst = [&](mc_result result) {
+            if (result == MC_OK) ++callbacks;
+            mainDispatcher.Queue()->UnregisterOwner(&owner);
+            mainDispatcher.CancelOwned(&owner);
+            settledBeforeReload = callbacks == 2;
+        };
+
+        if (mainDispatcher.Read(startFirst, completeFirst, &first) != MC_OK) return false;
+
+        std::optional<std::stop_callback<std::function<void()>>> stopped;
+        auto startSecond = [&](Dispatcher::Completion finish, std::stop_token stop) {
+            finishSecond = std::move(finish);
+            stopped.emplace(stop, [&] { ++discarded; });
+            return MC_OK;
+        };
+
+        auto completeSecond = [&](mc_result result) { if (result == MC_OK) ++callbacks; };
+
+        if (mainDispatcher.Read(startSecond, completeSecond, &second, &owner) != MC_OK) return false;
         /* both replies are ready before dispatch takes its snapshot. */
         finishFirst(MC_OK);
         finishSecond(MC_OK);
@@ -118,8 +155,8 @@ namespace {
 
     /* Verify dispatcher binding, deferred callback delivery, cancellation, and rejection after shutdown. */
     bool check_dispatch(State &state) {
-        using musik::core::ffi::submit_request;
-        const auto dispatcher = std::this_thread::get_id();
+
+        const auto dispatchThread = std::this_thread::get_id();
 
         /* Bind dispatch to this thread and verify another thread is rejected. */
         if (mc_context_dispatch(state.context) != MC_OK) return false;
@@ -132,24 +169,22 @@ namespace {
 
         /* Let the worker finish first and verify its wakeup leaves delivery to dispatch. */
         mc_request_id first = 0;
-        if (submit_request(state.context, [] { return MC_OK; },
-            dispatch_test_completion, &state, &first) != MC_OK || !first) return false;
+        if (readOnWorker(state, [] { return MC_OK; }, first) != MC_OK || !first) return false;
 
         {
             std::unique_lock<std::mutex> lock(state.mutex);
             if (!state.changed.wait_for(lock, std::chrono::seconds(5), [&] { return state.wakeups != 0; }) ||
-                state.wakeup_thread == dispatcher) return false;
+                state.wakeup_thread == dispatchThread) return false;
         }
 
         if (state.completions || mc_request_cancel(state.context, first) != MC_ERROR_NOT_FOUND ||
             mc_context_dispatch(state.context) != MC_OK || state.completions != 1 ||
-            state.result != MC_OK || state.completion_thread != dispatcher ||
+            state.result != MC_OK || state.completion_thread != dispatchThread ||
             state.nested_dispatch != MC_ERROR_BUSY) return false;
 
         /* Hold the worker at a known point so cancellation wins. */
         mc_request_id second = 0;
-        if (submit_request(state.context, [&] { return block_work(state); },
-            dispatch_test_completion, &state, &second) != MC_OK ||
+        if (readOnWorker(state, [&] { return block_work(state); }, second) != MC_OK ||
             !second || first == second || !wait_for_work(state)) return false;
 
         if (mc_request_cancel(state.context, second) != MC_OK || state.completions != 1) return false;
@@ -161,19 +196,18 @@ namespace {
         }
         /* Drain the cancelled completion during shutdown and verify admission stays closed. */
         if (mc_context_shutdown(state.context) != MC_OK || state.completions != 2 ||
-            state.result != MC_ERROR_CANCELLED || state.completion_thread != dispatcher ||
+            state.result != MC_ERROR_CANCELLED || state.completion_thread != dispatchThread ||
             state.nested_dispatch != MC_ERROR_BUSY) return false;
 
         mc_request_id rejected = second;
-        return submit_request(state.context, [] { return MC_OK; },
-            dispatch_test_completion, &state, &rejected) == MC_ERROR_BUSY && !rejected &&
+        return readOnWorker(state, [] { return MC_OK; }, rejected) == MC_ERROR_BUSY && !rejected &&
             mc_context_dispatch(state.context) == MC_OK && state.completions == 2;
     }
 
     /* Make work ready during callback delivery to catch a lost rearm that would leave a sleeping host
        with an undelivered completion. */
     bool check_dispatch_rearm(State &state) {
-        using musik::core::ffi::submit_request;
+
         mc_request_id first = 0;
         mc_request_id second = 0;
         bool second_ready = false;
@@ -181,13 +215,11 @@ namespace {
         /* Make the next completion ready while the first callback is still running. */
         state.after_completion = [&] {
             if (state.completions != 1) return;
-            second_ready = submit_request(state.context, [] { return MC_OK; },
-                dispatch_test_completion, &state, &second) == MC_OK &&
+            second_ready = readOnWorker(state, [] { return MC_OK; }, second) == MC_OK &&
                 wait_for_wakeups(state, 2);
         };
 
-        const bool first_batch = submit_request(state.context, [] { return MC_OK; },
-            dispatch_test_completion, &state, &first) == MC_OK &&
+        const bool first_batch = readOnWorker(state, [] { return MC_OK; }, first) == MC_OK &&
             wait_for_wakeups(state, 1) &&
             mc_context_dispatch(state.context) == MC_OK && second_ready && state.completions == 1;
         state.after_completion = nullptr;
@@ -199,18 +231,16 @@ namespace {
     /* Retain terminal slots until dispatch so finished workers cannot bypass the admission bound or
        generate redundant host wakeups. */
     bool check_queue_capacity(State &state) {
-        using musik::core::ffi::submit_request;
+
         mc_request_id first = 0;
-        if (submit_request(state.context, [&] { return block_work(state); },
-            dispatch_test_completion, &state, &first) != MC_OK || !wait_for_work(state)) return false;
+        if (readOnWorker(state, [&] { return block_work(state); }, first) != MC_OK || !wait_for_work(state)) return false;
 
         /* Fill the queue without dispatching so each accepted request retains its slot. */
         unsigned accepted = 1;
         mc_request_id second = 0;
         for (; accepted < 256; ++accepted) {
             mc_request_id id = first;
-            const auto result = submit_request(state.context, [] { return MC_OK; },
-                dispatch_test_completion, &state, &id);
+            const auto result = readOnWorker(state, [] { return MC_OK; }, id);
             if (result == MC_ERROR_QUEUE_FULL && !id) break;
             if (result != MC_OK || !id) return false;
             if (accepted == 1) second = id;
@@ -234,11 +264,10 @@ namespace {
 
     /* Verify shutdown waits for an in-flight wakeup hook before returning and drains cancellation once. */
     bool check_shutdown_wakeup(State &state) {
-        using musik::core::ffi::submit_request;
+
         state.hold_wakeup = true;
         mc_request_id request = 0;
-        if (submit_request(state.context, [&] { return block_work(state); },
-            dispatch_test_completion, &state, &request) != MC_OK || !wait_for_work(state)) return false;
+        if (readOnWorker(state, [&] { return block_work(state); }, request) != MC_OK || !wait_for_work(state)) return false;
 
         /* Cancellation runs the hook on a thread that shutdown cannot join as its worker. */
         mc_result cancelled = MC_ERROR_INTERNAL;
@@ -254,13 +283,20 @@ namespace {
         delivers completions. use that handoff to release the held wakeup. */
         mc_request_id pending = 0;
         std::function<void(mc_result)> finish;
-        const auto reserved = musik::core::ffi::reserve_external_request(state.context,
-            [](mc_result, void*) {}, nullptr, &pending, finish, musik::core::ffi::RequestEffect::Read,
-            {}, nullptr, [&] {
+        std::optional<std::stop_callback<std::function<void()>>> stopped;
+        auto start = [&](Dispatcher::Completion done, std::stop_token stop) {
+            finish = std::move(done);
+            stopped.emplace(stop, [&] {
                 std::lock_guard lock(state.mutex);
                 state.hold_wakeup = false;
                 state.changed.notify_all();
             });
+            return MC_OK;
+        };
+
+        auto completion = [](mc_result) {};
+
+        const auto reserved = state.context->mainDispatcher->Read(start, completion, &pending);
         if (reserved != MC_OK) {
             std::lock_guard lock(state.mutex);
             state.hold_wakeup = false;
@@ -307,8 +343,7 @@ static bool run_check(const char *name, bool (*check)(State &)) {
 static bool check_external_reply(State &state) {
     mc_request_id request = 0;
     std::function<void(mc_result)> finish;
-    if (musik::core::ffi::reserve_external_request(state.context, dispatch_test_completion,
-        &state, &request, finish) != MC_OK) return false;
+    if (externalRead(state, request, finish) != MC_OK) return false;
     if (mc_request_cancel(state.context, request) != MC_OK ||
         mc_context_dispatch(state.context) != MC_OK) return false;
 
@@ -316,8 +351,7 @@ static bool check_external_reply(State &state) {
     if (mc_context_dispatch(state.context) != MC_OK || state.completions != 1 ||
         state.result != MC_ERROR_CANCELLED) return false;
 
-    if (musik::core::ffi::reserve_external_request(state.context, dispatch_test_completion,
-        &state, &request, finish) != MC_OK) return false;
+    if (externalRead(state, request, finish) != MC_OK) return false;
     mc_context_destroy(&state.context);
     finish(MC_OK);
     return state.completions == 2 && state.result == MC_ERROR_CANCELLED;
@@ -327,8 +361,7 @@ static bool check_external_reply(State &state) {
 static bool check_callback_lifecycle(State &state) {
     mc_request_id request = 0;
     std::function<void(mc_result)> finish;
-    if (musik::core::ffi::reserve_external_request(state.context, dispatch_test_completion,
-        &state, &request, finish) != MC_OK) return false;
+    if (externalRead(state, request, finish) != MC_OK) return false;
 
     bool preserved = false;
     bool rejected = false;
@@ -344,15 +377,15 @@ static bool check_callback_lifecycle(State &state) {
     return mc_context_shutdown(state.context) == MC_OK && state.completions == 1;
 }
 
-/* Cancel a peer from a callback and verify the peer's later success cannot replace cancellation. */
+/* The first callback cancels the second request. Its late reply must be ignored. */
 static bool check_callback_cancellation(State &state) {
-    using musik::core::ffi::reserve_external_request;
+
     mc_request_id first = 0;
     mc_request_id second = 0;
     std::function<void(mc_result)> finishFirst;
     std::function<void(mc_result)> finishSecond;
-    if (reserve_external_request(state.context, dispatch_test_completion, &state, &first, finishFirst) != MC_OK ||
-        reserve_external_request(state.context, dispatch_test_completion, &state, &second, finishSecond) != MC_OK) return false;
+    if (externalRead(state, first, finishFirst) != MC_OK ||
+        externalRead(state, second, finishSecond) != MC_OK) return false;
     mc_result cancelled = MC_ERROR_INTERNAL;
     state.after_completion = [&] { cancelled = mc_request_cancel(state.context, second); };
     finishFirst(MC_OK);
@@ -369,8 +402,7 @@ static bool check_terminal_races(State &state) {
     for (unsigned iteration = 0; iteration < 64; ++iteration) {
         mc_request_id request = 0;
         std::function<void(mc_result)> finish;
-        if (musik::core::ffi::reserve_external_request(state.context, dispatch_test_completion,
-            &state, &request, finish) != MC_OK) return false;
+        if (externalRead(state, request, finish) != MC_OK) return false;
         std::mutex gate;
         std::condition_variable changed;
         unsigned waiting = 0;
@@ -407,25 +439,24 @@ static bool check_terminal_races(State &state) {
 }
 
 static bool check_shutdown_cancellable_worker(State& state) {
-    using musik::core::ffi::submit_request;
-    auto cancelled = std::make_shared<std::atomic_bool>(false);
-    std::atomic_bool exited { false };
+
+    std::atomic_bool exited{false};
     mc_request_id request = 0;
-    if (submit_request(state.context, [&] {
+    auto read = [&](std::stop_token stop) {
+        std::stop_callback wake(stop, [&] {
+            std::lock_guard guard(state.mutex);
+            state.changed.notify_all();
+        });
         std::unique_lock lock(state.mutex);
         state.work_started = true;
         state.changed.notify_all();
-        exited.store(state.changed.wait_for(lock, deadline, [&] { return cancelled->load(); }));
+        exited = state.changed.wait_for(lock, deadline, [&] { return stop.stop_requested(); });
         return MC_OK;
-    }, dispatch_test_completion, &state, &request, cancelled, musik::core::ffi::RequestEffect::Read,
-        nullptr, [&] {
-            std::lock_guard lock(state.mutex);
-            state.changed.notify_all();
-        }) != MC_OK)
-    {
-        return false;
-    }
+    };
 
+    auto completion = recordCompletion(state);
+
+    if (state.context->mainDispatcher->Read(state.context->libraryReadDispatcher, read, completion, &request) != MC_OK) return false;
     const bool started = wait_for_work(state);
     const auto shutdown = mc_context_shutdown(state.context);
     return started && shutdown == MC_OK && exited.load() && state.completions == 1 && state.result == MC_ERROR_CANCELLED;
@@ -437,21 +468,22 @@ static bool check_stop_hook(State& state, bool shutdown) {
     bool stopped = false;
     bool observed = false;
     mc_request_id request = 0;
-    if (submit_request(state.context, [&] {
+    auto read = [&](std::stop_token stop) {
+        std::stop_callback wake(stop, [&] {
+            std::lock_guard guard(state.mutex);
+            stopped = true;
+            state.changed.notify_all();
+        });
         std::unique_lock lock(state.mutex);
         state.work_started = true;
         state.changed.notify_all();
         observed = state.changed.wait_for(lock, deadline, [&] { return stopped; });
         return MC_OK;
-    }, dispatch_test_completion, &state, &request, {}, RequestEffect::Read, nullptr,
-        [&] {
-            std::lock_guard guard(state.mutex);
-            stopped = true;
-            state.changed.notify_all();
-        }) != MC_OK)
-    {
-        return false;
-    }
+    };
+
+    auto completion = recordCompletion(state);
+
+    if (state.context->mainDispatcher->Read(state.context->libraryReadDispatcher, read, completion, &request) != MC_OK) return false;
     if (!wait_for_work(state)) {
         std::lock_guard guard(state.mutex);
         stopped = true;
@@ -471,11 +503,12 @@ static bool check_shutdown_stop_hook(State& state) { return check_stop_hook(stat
 static bool check_mutation_cancellation(State& state) {
     using namespace musik::core::ffi;
     mc_request_id request = 0;
-    if (submit_request(state.context, [&] { return block_work(state); },
-        dispatch_test_completion, &state, &request, {}, RequestEffect::Mutation) != MC_OK)
-    {
-        return false;
-    }
+    auto write = [&](std::stop_token) { return block_work(state); };
+
+    auto completion = recordCompletion(state);
+
+    auto& mainDispatcher = *state.context->mainDispatcher;
+    if (mainDispatcher.Write(state.context->libraryReadDispatcher, write, completion, &request) != MC_OK) return false;
 
     const bool running = wait_for_work(state);
     const auto cancellation = mc_request_cancel(state.context, request);
@@ -491,8 +524,9 @@ static bool check_mutation_cancellation(State& state) {
     }
 
     std::function<void(mc_result)> finish;
-    if (reserve_external_request(state.context, dispatch_test_completion, &state, &request, finish,
-        RequestEffect::Mutation) != MC_OK || mc_request_cancel(state.context, request) != MC_ERROR_IN_FLIGHT)
+    auto start = saveFinish(finish);
+
+    if (mainDispatcher.Write(start, completion, &request) != MC_OK || mc_request_cancel(state.context, request) != MC_ERROR_IN_FLIGHT)
     {
         return false;
     }
@@ -518,6 +552,7 @@ static bool check_online_rejection(State& state) {
 }
 
 static bool check_playlist_dispatch(State& state) {
+    if (mc_context_bind_dispatcher(state.context) != MC_OK) return false;
     using namespace musik::core::ffi;
     using Event = std::pair<mc_playlist_event, int64_t>;
     std::vector<Event> events;
@@ -556,7 +591,44 @@ static bool check_playlist_dispatch(State& state) {
         remote && remoteSuppressed && local && ordered && switched && staleSuppressed;
 }
 
+static bool check_playlist_completion_order(State& state) {
+    if (mc_context_bind_dispatcher(state.context) != MC_OK) return false;
+    using namespace musik::core::ffi;
+    using namespace musik::core::runtime;
+    LibraryStatus local;
+    local.kind = MC_LIBRARY_LOCAL;
+    if (publish_library_selection(*state.context, {}, std::move(local), true) != MC_OK) return false;
+
+    bool changed = false;
+    auto observed = [](void* data, mc_playlist_event, int64_t) { *static_cast<bool*>(data) = true; };
+    if (mc_context_set_playlist_changed_callback(state.context, observed, &changed) != MC_OK) return false;
+
+    struct PlaylistMessage : IMessageTarget {
+        explicit PlaylistMessage(mc_context& context) : context(context) {}
+        void ProcessMessage(IMessage&) override { publish_playlist_event(context, MC_PLAYLIST_CONTENTS_CHANGED, 3); }
+        mc_context& context;
+    } publisher(*state.context);
+    auto& mainDispatcher = *state.context->mainDispatcher;
+    mainDispatcher.Queue()->Register(&publisher);
+    mainDispatcher.Queue()->Post(Message::Create(&publisher, 0));
+
+    Dispatcher::Completion finish;
+    auto start = saveFinish(finish);
+
+    bool completedAfterChange = false;
+    auto completion = [&](mc_result result) { completedAfterChange = result == MC_OK && changed; };
+
+    mc_request_id id = 0;
+    if (mainDispatcher.Write(start, completion, &id) != MC_OK) return false;
+    finish(MC_OK);
+    const auto status = mc_context_dispatch(state.context);
+    mainDispatcher.Queue()->Unregister(&publisher);
+    mc_context_set_playlist_changed_callback(state.context, nullptr, nullptr);
+    return status == MC_OK && completedAfterChange;
+}
+
 static bool check_playlist_callback_replacement(State& state) {
+    if (mc_context_bind_dispatcher(state.context) != MC_OK) return false;
     using namespace musik::core::ffi;
     LibraryStatus local;
     local.kind = MC_LIBRARY_LOCAL;
@@ -601,15 +673,28 @@ static bool check_posts(State& state) {
         state.completion_thread = std::this_thread::get_id();
         return MC_ERROR_NOT_FOUND;
     };
+    bool workerRejected = false;
+    std::thread workerBeforeBind([&] {
+        workerRejected = mc_context_set_playlist_changed_callback(state.context, nullptr, nullptr) == MC_ERROR_BUSY &&
+            mc_context_configure_playback_destination(state.context, MC_PLAYBACK_DESTINATION_LOCAL, nullptr) == MC_ERROR_BUSY;
+    });
+    workerBeforeBind.join();
+    if (!workerRejected) return false;
+
     if (mc_context_post_sync(state.context, read, &state) != MC_ERROR_BUSY ||
         mc_context_post_async(state.context, nullptr, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
         mc_context_post_sync(nullptr, read, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
-        mc_context_dispatch(state.context) != MC_OK)
+        mc_context_bind_dispatcher(nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+        mc_context_bind_dispatcher(state.context) != MC_OK)
     {
         return false;
     }
     mc_result fromWorker;
-    std::thread worker([&] { fromWorker = mc_context_post_sync(state.context, read, &state); });
+    std::thread worker([&] {
+        if (mc_context_bind_dispatcher(state.context) == MC_ERROR_WRONG_THREAD) {
+            fromWorker = mc_context_post_sync(state.context, read, &state);
+        }
+    });
     wait_for_wakeups(state, 1);
     const auto result = mc_context_dispatch(state.context);
     worker.join();
@@ -633,6 +718,55 @@ static bool check_posts(State& state) {
         state.completion_thread == owner && mc_context_post_async(state.context, read, &state) == MC_ERROR_BUSY;
 }
 
+/* Cancelling a queued read releases the caller's input even when an unrelated
+   I/O operation is still blocked. The host can reuse its request slots. */
+static bool check_cancelled_queue(State& state) {
+    auto& mainDispatcher = *state.context->mainDispatcher;
+    auto& io = state.context->blockingIoDispatcher;
+    mc_request_id request = 0;
+    auto blocked = [&](std::stop_token) { return block_work(state); };
+
+    auto completion = recordCompletion(state);
+
+    if (mainDispatcher.Read(io, blocked, completion, &request) != MC_OK || !wait_for_work(state)) return false;
+
+    unsigned cancelled = 0;
+    for (unsigned i = 0; i < 128; ++i) {
+        auto input = std::make_shared<int>(1);
+        std::weak_ptr<int> queuedInput = input;
+        auto read = [input = std::move(input)](std::stop_token) { return *input == 1 ? MC_OK : MC_ERROR_INTERNAL; };
+
+        auto countCancellation = [&](mc_result status) { if (status == MC_ERROR_CANCELLED) ++cancelled; };
+
+        const auto submitted = mainDispatcher.Read(io, std::move(read), countCancellation, &request);
+        const auto stopped = mainDispatcher.Cancel(request);
+        const auto retained = queuedInput.use_count();
+        const auto dispatched = mc_context_dispatch(state.context);
+        if (submitted != MC_OK || stopped != MC_OK || retained || dispatched != MC_OK || cancelled != i + 1) {
+            std::fprintf(stderr, "Queued read %u: submit=%d cancel=%d retained=%ld dispatch=%d completions=%u\n",
+                i, submitted, stopped, retained, dispatched, cancelled);
+            return false;
+        }
+    }
+
+    /* A write on another worker must finish while I/O is still blocked. */
+    auto write = [](std::stop_token) { return MC_OK; };
+
+    unsigned wakeups;
+    {
+        std::lock_guard guard(state.mutex);
+        wakeups = state.wakeups;
+    }
+    if (mainDispatcher.Write(state.context->libraryReadDispatcher, write, completion, &request) != MC_OK ||
+        !wait_for_wakeups(state, wakeups + 1) || mc_context_dispatch(state.context) != MC_OK) return false;
+    {
+        std::lock_guard guard(state.mutex);
+        state.release_work = true;
+        state.changed.notify_all();
+    }
+    return state.completions == 1 && state.result == MC_OK;
+}
+
 static bool check_cpp_posts() {
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_NONE;
@@ -651,6 +785,7 @@ int main() {
         context_test_shutdown_retry() &&
         context_test_notification_dispatch_without_allocations() &&
         run_check("completion and cancellation", check_dispatch) &&
+        run_check("repeated queued cancellation and independent workers", check_cancelled_queue) &&
         run_check("dispatch rearm", check_dispatch_rearm) &&
         run_check("queue capacity and wakeup coalescing", check_queue_capacity) &&
         run_check("shutdown with a wakeup in flight", check_shutdown_wakeup) &&
@@ -664,6 +799,7 @@ int main() {
         run_check("shutdown signals active worker", check_shutdown_stop_hook) &&
         run_check("mutation cancellation", check_mutation_cancellation) &&
         run_check("online request rejection", check_online_rejection) &&
+        run_check("playlist change before write completion", check_playlist_completion_order) &&
         run_check("playlist callback replacement during delivery", check_playlist_callback_replacement) &&
         run_check("playlist order and selection changes", check_playlist_dispatch) ? 0 : 1;
 }

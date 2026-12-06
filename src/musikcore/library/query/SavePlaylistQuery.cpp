@@ -408,19 +408,19 @@ bool SavePlaylistQuery::OnRun(Connection& db) {
 void SavePlaylistQuery::SendPlaylistMutationBroadcast() {
     switch (this->op) {
         case Operation::Rename:
-            this->library->GetMessageQueue().Broadcast(
+            this->library->Broadcast(
                 Message::Create(nullptr, message::PlaylistRenamed, playlistId));
             break;
         case Operation::Replace:
-            this->library->GetMessageQueue().Broadcast(
+            this->library->Broadcast(
                 Message::Create(nullptr, message::PlaylistModified, playlistId));
             break;
         case Operation::Create:
-            this->library->GetMessageQueue().Broadcast(
+            this->library->Broadcast(
                 Message::Create(nullptr, message::PlaylistCreated, playlistId));
             break;
         case Operation::Append:
-            this->library->GetMessageQueue().Broadcast(
+            this->library->Broadcast(
                 Message::Create(nullptr, message::PlaylistModified, playlistId));
             break;
     }

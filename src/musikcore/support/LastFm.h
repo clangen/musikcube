@@ -35,7 +35,7 @@
 #pragma once
 
 #include <atomic>
-#include <future>
+#include <musikcore/runtime/Dispatcher.h>
 #include <mutex>
 #include <stop_token>
 #include <vector>
@@ -66,9 +66,8 @@ namespace musik { namespace core { namespace lastfm {
     private:
         void Submit(const api::Track& track, bool scrobble);
 
-        std::mutex mutex;
+        runtime::Dispatcher lastFmReportsDispatcher{"lastfm-reports"};
         std::stop_source cancelled;
-        std::vector<std::future<void>> transfers;
     };
 
     Session LoadSession();

@@ -20,9 +20,6 @@ namespace musik { namespace core { namespace library {
             return snapshot == this->current;
         }
 
-        /* this check is the completion admission point, ordered with replacement. */
-        bool AdmitCompletion(const std::shared_ptr<const Value>& snapshot) const { return this->IsCurrent(snapshot); }
-
         void Replace(Value value) {
             auto replacement = std::make_shared<const Value>(std::move(value));
             {

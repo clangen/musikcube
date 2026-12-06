@@ -398,7 +398,7 @@ mc_result HttpDataStream::Transfer() {
     int retryWeight = 0;
     while (!cancelled) {
         auto client = Client::Create(Sink { this });
-        client->Url(url).Mode(Client::Thread::Current).UserAgent("musikcube HttpDataStream")
+        client->Url(url).UserAgent("musikcube HttpDataStream")
             .Timeout(0).ConnectTimeout(milliseconds(options.connectionTimeout))
             .ReadTimeout(milliseconds(options.readTimeout)).Cancellation(this->stop.get_token())
             .VerifyTls(true).AllowUntrustedAuthority(allowUntrusted).FollowRedirects(!allowUntrusted)

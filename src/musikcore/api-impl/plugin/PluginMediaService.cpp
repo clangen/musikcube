@@ -82,14 +82,11 @@ namespace musik { namespace core { namespace plugin {
             auto& provider = this->providers.emplace_back();
             std::tie(provider.streams, provider.decoders, provider.encoders, provider.dsp) = plugin.capabilities;
             provider.settings = SettingsService(plugin.name);
-            provider.services = {
-                .struct_size = sizeof(mc_plugin_services),
-                .cancel = nullptr,
-                .audio_scratch = &ffi::audio_scratch_buffers::Host(),
-                .media = &this->api,
-                .data_directory = { this->dataDirectory.data(), this->dataDirectory.size() },
-                .settings = &provider.settings,
-            };
+            provider.services = provider.streams.Services();
+            provider.services.audio_scratch = &ffi::audio_scratch_buffers::Host();
+            provider.services.media = &this->api;
+            provider.services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };
+            provider.services.settings = &provider.settings;
         }
     }
 

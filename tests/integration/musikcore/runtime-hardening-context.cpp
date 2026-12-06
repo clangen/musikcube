@@ -182,7 +182,7 @@ namespace runtime_tests {
                 context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) == MC_OK &&
                 mc_playback_set_queue_changed_callback(acquired, [](void*) {}, nullptr) == MC_OK &&
                 mc_playback_control(acquired, MC_PLAYBACK_STOP, 0) == MC_OK &&
-                context.SelectLibrary(MC_LIBRARY_REMOTE) == MC_ERROR_WRONG_THREAD;
+                context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK && context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL;
             mc_playback_destroy(&acquired);
             return correct;
         });

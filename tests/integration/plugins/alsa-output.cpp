@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.h>
 #include <musikcore/plugin/settings.h>
@@ -65,6 +66,7 @@ int main(int argc, char** argv) {
     auto entry = reinterpret_cast<mc_plugin_get_api_fn>(dlsym(library, "mc_plugin_get_api"));
     require(entry != nullptr, "C plugin entry exists");
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;
@@ -140,6 +142,7 @@ int main(int argc, char** argv) {
     int32_t savedLatency = 125;
     mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+    services.instance_dispatch = &testHostDispatch;
     /* the shim makes ALSA return EAGAIN and holds its poll descriptor quiet.
     stop must wake the blocked producer and return its accepted token. */
     if (argc == 3) {

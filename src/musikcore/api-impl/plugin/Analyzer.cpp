@@ -8,9 +8,10 @@
 #include <musikcore/support/Common.h>
 
 namespace musik { namespace core { namespace plugin {
-    Analyzer::Analyzer(const std::string& pluginName)
+    Analyzer::Analyzer(const std::string& pluginName, mc_plugin_services services)
     : dataDirectory(GetDataDirectory())
-    , settings(SettingsService(pluginName)) {
+    , settings(SettingsService(pluginName))
+    , services(services) {
         this->services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };
         this->services.settings = &this->settings;
         this->services.media = &Media();
@@ -29,7 +30,7 @@ namespace musik { namespace core { namespace plugin {
             if (!info.enabled || !factory) {
                 continue;
             }
-            auto analyzer = std::unique_ptr<Analyzer>(new Analyzer(info.name));
+            auto analyzer = std::unique_ptr<Analyzer>(new Analyzer(info.name, factory.Services()));
             const auto status = factory.Invoke([&](const mc_analyzer_factory& table) {
                 analyzer->api = table.instance_api;
                 return table.create(table.context, &analyzer->services, &analyzer->instance, nullptr);

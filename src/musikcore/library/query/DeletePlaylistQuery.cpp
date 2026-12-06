@@ -89,7 +89,7 @@ bool DeletePlaylistQuery::OnRun(musik::core::db::Connection &db) {
 }
 
 void DeletePlaylistQuery::SendPlaylistMutationBroadcast() {
-    this->library->GetMessageQueue().Broadcast(
+    this->library->Broadcast(
         Message::Create(nullptr, message::PlaylistDeleted, playlistId));
 }
 

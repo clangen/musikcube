@@ -49,7 +49,7 @@ struct mc_plugin_indexer_service {
 /* writes tracks owned by one source during its current scan. records and
 writers are valid only until the scan callback returns. i/o and internal errors
 from these operations prevent later checkpoints and roll back the current batch,
-even if the source returns success. */
+even if the source returns success. call the writer and its metadata writer on the thread running the scan callback. */
 typedef struct mc_indexer_writer {
     /* available bytes. initialize with MC_INDEXER_WRITER_DEFAULT. */
     uint32_t struct_size;

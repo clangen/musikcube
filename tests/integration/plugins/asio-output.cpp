@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <windows.h>
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/services.h>
@@ -80,6 +81,7 @@ int main(int argc, char** argv) {
     const auto entry = reinterpret_cast<mc_plugin_get_api_fn>(GetProcAddress(library, "mc_plugin_get_api"));
     Require(entry != nullptr, "find plugin entry point");
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;
@@ -95,6 +97,7 @@ int main(int argc, char** argv) {
     Require(defaultResult == MC_OK || defaultResult == MC_ERROR_NOT_FOUND, "query default driver registration");
 
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+    services.instance_dispatch = &testHostDispatch;
     void* instance = nullptr;
     Require(factory->create(factory->context, &services, &instance, nullptr) == MC_OK, "create unopened output");
     const auto& api = *factory->instance_api;

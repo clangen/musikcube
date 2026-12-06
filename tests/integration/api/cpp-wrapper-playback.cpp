@@ -98,12 +98,17 @@ namespace wrapper_tests {
             api::Playback playback(handle);
             /* a worker command for the previous destination must not reach either
             player after the owner switches away and back before dispatch. */
+            service.SetPosition(17.5);
+            if (service.GetPosition() != 17.5) {
+                return playbackFailure(__LINE__);
+            }
             const auto wake = query_test_wakeup_count();
             auto command = std::async(std::launch::async, [&] { return playback.Control(MC_PLAYBACK_SET_VOLUME, 0.125); });
             const bool switched = query_test_wait_for_wakeup(wake + 1) &&
                 selection->SelectRemote(remote) == MC_OK && selection->SelectLocal() == MC_OK;
             context.Dispatch();
-            if (!switched || command.get() != MC_ERROR_STALE_SNAPSHOT || output->volume == 0.125) {
+            if (!switched || command.get() != MC_ERROR_STALE_SNAPSHOT || output->volume == 0.125 ||
+                service.GetPosition() != output->position) {
                 return playbackFailure(__LINE__);
             }
 
@@ -784,7 +789,7 @@ namespace wrapper_tests {
             });
             while (caller.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) context.Dispatch();
             caller.get();
-            if (otherOpen != MC_ERROR_WRONG_THREAD || otherThread != MC_OK ||
+            if (otherOpen != MC_OK || otherThread != MC_OK ||
                 otherHandle.Control(MC_PLAYBACK_STOP) != MC_OK)
             {
                 return playbackFailure(__LINE__);

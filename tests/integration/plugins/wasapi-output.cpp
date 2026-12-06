@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.h>
 #include <musikcore/plugin/services.h>
@@ -107,6 +108,7 @@ int main(int argc, char** argv) {
     const auto entry = reinterpret_cast<mc_plugin_get_api_fn>(GetProcAddress(library, "mc_plugin_get_api"));
     require(entry != nullptr, "C entry point exists");
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = logMessage;
     host.create_error = createError;
     host.destroy_error = destroyError;
@@ -131,6 +133,7 @@ int main(int argc, char** argv) {
     settings.context = &values;
     settings.read_boolean = readBoolean;
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+    services.instance_dispatch = &testHostDispatch;
     services.settings = &settings;
     void* instance = nullptr;
     require(factory->create(factory->context, &services, &instance, nullptr) == MC_OK && instance,

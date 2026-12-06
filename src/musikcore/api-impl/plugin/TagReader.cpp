@@ -11,7 +11,7 @@ namespace musik { namespace core { namespace plugin {
     TagReader::TagReader(ffi::PluginRegistry::Capability<mc_tag_reader_factory> factory, const std::string& name)
     : factory(std::move(factory))
     , settings(SettingsService(name))
-    , services MC_PLUGIN_SERVICES_DEFAULT
+    , services(this->factory.Services())
     , dataDirectory(GetDataDirectory()) {
         this->services.settings = &this->settings;
         this->services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };

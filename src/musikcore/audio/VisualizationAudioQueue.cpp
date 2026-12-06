@@ -61,6 +61,10 @@ namespace musik { namespace core { namespace audio {
         const auto count = pcm.frame_count * pcm.format.channels;
         /* bound the retained audio when visualization falls behind. discard
         the oldest pictures, keeping the latest accepted audio. */
+        if (this->delivering && this->queuedSamples + count > MaximumSamples) {
+            /* the plugin still reads the first buffer. let it miss this picture. */
+            return MC_OK;
+        }
         while (!this->pendingBuffers.empty() && this->queuedSamples + count > MaximumSamples) {
             this->queuedSamples -= this->pendingBuffers.front().samples.size();
             this->pendingBuffers.pop_front();
@@ -82,6 +86,7 @@ namespace musik { namespace core { namespace audio {
 
     void VisualizationAudioQueue::Reset() {
         std::unique_lock lock(this->mutex);
+        this->changed.wait(lock, [this] { return !this->delivering; });
         this->pendingBuffers.clear();
         this->queuedSamples = 0;
         this->version.Advance();
@@ -138,9 +143,14 @@ namespace musik { namespace core { namespace audio {
                             .frame_count = count,
                             .format = pending.format,
                         };
-                        /* reset waits for this one delivery, so discarded
-                        pre-seek audio cannot arrive after reset returns. */
+                        /* leave the first buffer in place for the plugin. the output can keep
+                        appending PCM while it draws, and Reset waits before freeing this buffer. */
+                        this->delivering = true;
+                        lock.unlock();
                         vis::DeliverAudio(pcm);
+                        lock.lock();
+                        this->delivering = false;
+                        this->changed.notify_all();
                         this->deliveredThrough = outputEnd;
                     }
                     if (end == frames) {

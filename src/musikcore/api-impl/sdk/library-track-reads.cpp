@@ -1,5 +1,4 @@
 #include "library-operations.h"
-#include <musikcore/library/QueryBase.h>
 #include "library-track-reads.h"
 #include "async-library-read.h"
 #include "request.h"
@@ -12,37 +11,11 @@ using namespace musik::core::ffi;
 namespace {
     using musik::core::library::Library;
 
-    /* the service serializes this read against other catalog operations. the
-    caller keeps the borrowed query and output alive until execution returns. */
-    template<typename Read> class TrackReadCommand final : public query::QueryBase {
-    public:
-        explicit TrackReadCommand(Read read) : read(std::move(read)) {
-            this->SetOptions(SuppressCompletionBroadcast);
-        }
-
-        std::string Name() override { return "TrackReadCommand"; }
-
-    private:
-        bool OnRun(musik::core::db::Connection&) override { return this->read(); }
-
-        Read read;
-    };
-
-    template<typename Read>
-    bool runLocalRead(const Library& view, Read read) {
-        if (const auto& backend = view.Service()) {
-            const auto command = std::make_shared<TrackReadCommand<Read>>(std::move(read));
-            return backend->EnqueueAndWait(command, musik::core::kWaitIndefinite) &&
-                command->GetStatus() == musik::core::db::IQuery::Finished;
-        }
-        return read();
-    }
-
     mc_result readPage(const Library& view, const query::TrackPageQuery& query,
-        std::unique_ptr<mc_track_page>& output, const std::atomic_bool& canceled)
+        std::unique_ptr<mc_track_page>& output, std::stop_token canceled)
     {
         auto page = std::unique_ptr<mc_track_page>(new mc_track_page);
-        if (!runLocalRead(view, [&] { return view.Reader()->Run(query, *page, canceled); })) {
+        if (!view.Reader()->Run(query, *page, canceled)) {
             return MC_ERROR_IO;
         }
         for (const auto& row : page->rows) {
@@ -57,9 +30,9 @@ namespace {
 
     mc_result openSearch(const std::shared_ptr<const musik::core::library::Library>& library,
         const query::TrackSearchQuery& query,
-        std::unique_ptr<mc_track_list>& output, const std::atomic_bool& canceled) {
+        std::unique_ptr<mc_track_list>& output, std::stop_token canceled) {
         std::shared_ptr<const TrackListData> result;
-        if (!runLocalRead(*library, [&] { return library->Reader()->Run(query, result, library, canceled); })) {
+        if (!library->Reader()->Run(query, result, library, canceled)) {
             return MC_ERROR_IO;
         }
         if (!valid_ids(result->ids.data(), result->ids.size())) {
@@ -72,92 +45,84 @@ namespace {
 }
 
 namespace musik { namespace core { namespace library {
-    mc_result ReadPageNow(const Library& view, const query::TrackPageQuery& query, query::ProjectedTrackPage& page,
-        const std::atomic_bool& canceled)
+    mc_result QueryTracks(const LibraryRequestContext& requestContext, const query::TrackPageQuery& query,
+        mc_track_query_completion_fn callback, void* data, mc_request_id* request)
     {
-        if (!view.Service() || !view.Reader()) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        return runLocalRead(view, [&] { return view.Reader()->Run(query, page, canceled); }) ? MC_OK : MC_ERROR_IO;
-    }
-
-    mc_result QueryTracks(const Library& view, mc_context* context, const query::TrackPageQuery& query,
-        mc_track_query_completion_fn completion, void* data, mc_request_id* request)
-    {
-        if (!view.Reader()) {
-            if (!view.Service()) {
+        if (!requestContext.library->Reader()) {
+            if (!requestContext.library->Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            return ffi::detail::QueryRemoteTracks(view.shared_from_this(), context, query, completion, data, request);
+            return ffi::detail::QueryRemoteTracks(requestContext, query, callback, data, request);
         }
-        const auto scope = view.GetScopeState();
-        const auto snapshot = scope->Capture();
-        return ffi::detail::submitAsyncLibraryRead<mc_track_page>(
-            context, "Read track details",
-            [instance = view.shared_from_this(), search = std::string(query.search), fields = std::vector<std::string>(query.fields),
-                offset = query.offset, limit = query.limit, includeTotal = query.includeTotal,
-                matchMode = query.matchMode, selections = query.selections,
-                snapshot](auto& page, const auto& cancelled) {
-                query::TrackPageQuery command(search, fields, offset, limit);
-                command.includeTotal = includeTotal;
-                command.matchMode = matchMode;
-                command.selections = selections;
-                command.scope = *snapshot;
-                return readPage(*instance, command, page, cancelled);
-            },
-            completion, data, request, nullptr, scope, snapshot);
+        const auto filtered = requestContext.WithSourceFilter();
+        auto read = [instance = requestContext.library, search = std::string(query.search), fields = std::vector<std::string>(query.fields),
+            offset = query.offset, limit = query.limit, includeTotal = query.includeTotal,
+            matchMode = query.matchMode, selections = query.selections,
+            filter = filtered.sourceFilter](auto& page, const auto& cancelled) {
+            query::TrackPageQuery command(search, fields, offset, limit);
+            command.includeTotal = includeTotal;
+            command.matchMode = matchMode;
+            command.selections = selections;
+            command.scope = filter->Sources();
+            return readPage(*instance, command, page, cancelled);
+        };
+
+        auto completion = ffi::detail::libraryCompletion("Read track details", callback, data);
+
+        return ffi::detail::readLibrary<mc_track_page>(filtered, read, completion, request);
     }
 
-    mc_result Search(const Library& view, mc_context* context, const query::TrackSearchQuery& query,
-        mc_track_search_completion_fn completion, void* data, mc_request_id* request)
+    mc_result Search(const LibraryRequestContext& requestContext, const query::TrackSearchQuery& query,
+        mc_track_search_completion_fn callback, void* data, mc_request_id* request)
     {
-        if (!view.Reader()) {
-            if (!view.Service()) {
+        if (!requestContext.library->Reader()) {
+            if (!requestContext.library->Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            return ffi::detail::SearchRemoteTracks(view.shared_from_this(), context, query, completion, data, request);
+            return ffi::detail::SearchRemoteTracks(requestContext, query, callback, data, request);
         }
-        const auto instance = view.shared_from_this();
-        const auto scope = view.GetScopeState();
-        const auto snapshot = scope->Capture();
+        const auto instance = requestContext.library;
+        const auto filtered = requestContext.WithSourceFilter();
         auto scoped = query;
-        scoped.scope = *snapshot;
-        return ffi::detail::submitAsyncLibraryRead<mc_track_list>(
-            context, "Search library",
-            [instance, query = std::move(scoped)](auto& result, const auto& cancelled) {
-                return openSearch(instance, query, result, cancelled);
-            },
-            completion, data, request, nullptr, scope, snapshot);
+        scoped.scope = filtered.sourceFilter->Sources();
+        auto read = [instance, query = std::move(scoped)](auto& result, const auto& cancelled) {
+            return openSearch(instance, query, result, cancelled);
+        };
+
+        auto completion = ffi::detail::libraryCompletion("Search library", callback, data);
+
+        return ffi::detail::readLibrary<mc_track_list>(filtered, read, completion, request);
     }
 
-    mc_result ReadPage(const Library& view, mc_context* context, std::vector<int64_t> ids,
-        std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn completion, void* data,
-        mc_request_id* request, const void* owner, size_t total) {
-        if (!view.Reader()) {
-            if (!view.Service()) {
+    mc_result ReadPage(const LibraryRequestContext& requestContext, std::vector<int64_t> ids,
+        std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn callback, void* data,
+        mc_request_id* request, size_t total) {
+        if (!requestContext.library->Reader()) {
+            if (!requestContext.library->Service()) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            return ffi::detail::ReadRemotePage(view.shared_from_this(), context, std::move(ids), std::move(fields),
-                keepMissing, completion, data, request, owner, total);
+            return ffi::detail::ReadRemotePage(requestContext, std::move(ids), std::move(fields),
+                keepMissing, callback, data, request, total);
         }
-        return ffi::detail::submitAsyncLibraryRead<mc_track_page>(
-            context, "Read track details",
-            [instance = view.shared_from_this(), ids = std::move(ids), fields = std::move(fields), keepMissing, total](
-                auto& page, const auto& cancelled) -> mc_result {
-                if (ids.empty()) {
-                    page = std::make_unique<mc_track_page>();
-                    page->names = fields;
-                    page->total = total;
-                    return MC_OK;
-                }
-                const auto status =
-                    readPage(*instance, { "", fields, 0, ids.size(), ids.data(), keepMissing }, page, cancelled);
-                if (status != MC_OK) {
-                    return status;
-                }
+        auto read = [instance = requestContext.library, ids = std::move(ids), fields = std::move(fields), keepMissing, total](
+            auto& page, const auto& cancelled) -> mc_result {
+            if (ids.empty()) {
+                page = std::make_unique<mc_track_page>();
+                page->names = fields;
                 page->total = total;
-                return !keepMissing && page->rows.empty() ? MC_ERROR_NOT_FOUND : MC_OK;
-            },
-            completion, data, request, owner);
+                return MC_OK;
+            }
+            const auto status =
+                readPage(*instance, { "", fields, 0, ids.size(), ids.data(), keepMissing }, page, cancelled);
+            if (status != MC_OK) {
+                return status;
+            }
+            page->total = total;
+            return !keepMissing && page->rows.empty() ? MC_ERROR_NOT_FOUND : MC_OK;
+        };
+
+        auto completion = ffi::detail::libraryCompletion("Read track details", callback, data);
+
+        return ffi::detail::readLibrary<mc_track_page>(requestContext, read, completion, request);
     }
 } } }

@@ -5,7 +5,8 @@ if(WIN32)
   endif()
   foreach(backend IN LISTS http_test_backends)
     set(target musikcore_http_client_${backend}_test)
-    add_executable(${target} "${CMAKE_CURRENT_LIST_DIR}/http-client.cpp")
+    add_executable(${target} "${CMAKE_CURRENT_LIST_DIR}/http-client.cpp"
+      "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp")
     target_compile_features(${target} PRIVATE cxx_std_20)
     target_link_libraries(${target} PRIVATE musikcube_windows)
     if(backend STREQUAL "curl")
@@ -46,7 +47,8 @@ if(WIN32)
 endif()
 
 if(NOT WIN32)
-  add_executable(musikcore_http_client_curl_test "${CMAKE_CURRENT_LIST_DIR}/http-client.cpp")
+  add_executable(musikcore_http_client_curl_test "${CMAKE_CURRENT_LIST_DIR}/http-client.cpp"
+      "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp")
   target_include_directories(musikcore_http_client_curl_test PRIVATE "${PROJECT_SOURCE_DIR}/src" ${VENDOR_INCLUDE_DIRECTORIES})
   target_compile_features(musikcore_http_client_curl_test PRIVATE cxx_std_20)
   target_link_libraries(musikcore_http_client_curl_test PRIVATE ${MUSIKCORE_PLATFORM_LIBRARIES} Threads::Threads)
@@ -73,6 +75,10 @@ add_test(NAME musikcore.abi.remote_query_transport COMMAND ${isolated_test_comma
 set_tests_properties(musikcore.abi.remote_query_transport PROPERTIES
   LABELS "integration;musikcore;abi;contract"
   TIMEOUT 20)
+add_test(NAME musikcore.integration.transport.socket_worker COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --socket-worker)
+set_tests_properties(musikcore.integration.transport.socket_worker PROPERTIES
+  LABELS "integration;musikcore;transport;contract" TIMEOUT 20)
 add_test(NAME musikcore.integration.api.managed_remote COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --managed
   "$<TARGET_FILE:musikcore_playback_remote_fixture>")

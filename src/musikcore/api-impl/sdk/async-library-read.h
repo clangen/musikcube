@@ -1,38 +1,35 @@
 #pragma once
 
-#include "library-handles.h"
+#include "context-internal.h"
 #include "scoped-library-request.h"
 #include "../common/error.h"
 
 namespace musik { namespace core { namespace ffi { namespace detail {
-    /* action labels have static lifetime so successful requests need no extra
-    diagnostic allocation while retaining the label through dispatch. */
-    template<typename Result, typename Work, typename Completion>
-    mc_result submitAsyncLibraryRead(mc_context* context, const char* operation, Work work, Completion completion,
-        void* user_data, mc_request_id* out_request, const void* owner = nullptr,
-        std::shared_ptr<musik::core::library::LibraryScopeState> scopeState = {},
-        std::shared_ptr<const library::query::LibraryQueryScope> snapshot = {}) {
-        const auto scopeRequest = scopeState ? ScopedLibraryRequest::Create(scopeState, snapshot) : nullptr;
-        const auto output = std::make_shared<std::unique_ptr<Result>>();
-        const auto canceled = std::make_shared<std::atomic_bool>(false);
-        const auto status = submit_request(
-            context,
-            [=]() -> mc_result {
-                if (scopeRequest && !scopeRequest->IsCurrent()) {
-                    return MC_ERROR_CANCELLED;
-                }
-                return work(*output, *canceled);
-            },
-            [=](mc_result result, void* data) {
-                result = scopeRequest ? scopeRequest->CompletionStatus(result) : result;
-                const CompletionError error(result, operation);
-                completion(result, result == MC_OK ? output->release() : nullptr, error.Get(), data);
-            },
-            user_data, out_request, canceled, RequestEffect::Read, owner);
-        if (status == MC_OK && scopeRequest) {
-            scopeRequest->Bind(context, *out_request);
-        }
-        return status;
+    template<class Callback>
+    auto libraryCompletion(const char* operation, Callback callback, void* data) {
+        return [operation, callback = std::move(callback), data](mc_result status, auto* output) {
+            const CompletionError error(status, operation);
+            callback(status, output, error.Get(), data);
+        };
     }
 
+    template<typename Result, typename Work, typename Completion>
+    mc_result readLibrary(const LibraryRequestContext& requestContext, Work work, Completion callback,
+        mc_request_id* request)
+    {
+        const auto output = std::make_shared<std::unique_ptr<Result>>();
+        auto read = [=](std::stop_token stop) -> mc_result {
+            return requestContext.IsCurrent() ? work(*output, stop) : MC_ERROR_CANCELLED;
+        };
+
+        auto completion = [=](mc_result status) {
+            if (status == MC_ERROR_BUSY && requestContext.library->Service()) {
+                /* a retained catalog stops admitting work after the service closes. */
+                status = MC_ERROR_IO;
+            }
+            callback(status, status == MC_OK ? output->release() : nullptr);
+        };
+
+        return requestContext.Read(requestContext.ReadWorker(), read, completion, request);
+    }
 } } } }

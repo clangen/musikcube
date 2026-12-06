@@ -51,23 +51,12 @@ static mc_media_encoder_options encoder_options(void) {
     return options;
 }
 
-static int create_on_worker(void* data) {
-    mc_media_stream* stream = NULL;
-    const mc_result status = mc_media_stream_create(data, text("testmedia:wrong-thread"),
-        MC_MEDIA_OPEN_READ, &stream, NULL);
-    CHECK(!stream);
-    return status;
-}
-
 static void invalid_inputs(mc_context* context) {
     mc_media_stream* stream = NULL;
     mc_media_decoder* decoder = NULL;
     mc_media_encoder* encoder = NULL;
     mc_media_encoder_options options = encoder_options();
     int calls = media_fixture_control(0);
-    CHECK(media_worker_start(create_on_worker, context));
-    CHECK(media_worker_join() == MC_ERROR_WRONG_THREAD);
-    CHECK(calls == media_fixture_control(0));
     CHECK(mc_media_stream_create(context, text("testmedia:unused"), 0, &stream, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_media_stream_create(context, text("testmedia:unused"), 0x80000001u, &stream, NULL) ==
         MC_ERROR_INVALID_ARGUMENT);
@@ -341,6 +330,12 @@ int main(int argc, char** argv) {
     CHECK(media_fixture_load(argv[2]));
     mc_context* context = context_create(argv[1]);
     invalid_inputs(context);
+    /* two live streams from one module receive their own instance and callback data. */
+    mc_media_stream* first = stream_open(context, "testmedia:dispatch", MC_MEDIA_OPEN_READ);
+    mc_media_stream* second = stream_open(context, "testmedia:dispatch", MC_MEDIA_OPEN_READ);
+    CHECK(mc_context_dispatch(context) == MC_OK);
+    CHECK(mc_media_stream_destroy(&first) == MC_OK);
+    CHECK(mc_media_stream_destroy(&second) == MC_OK);
     local_io(context, argv[3]);
     mc_media_decoder* decoder = NULL;
     mc_media_pcm* pcm = decode(context, argv[3], &decoder);

@@ -350,6 +350,117 @@ namespace {
         return true;
     }
 
+    bool checkHostWakeup() {
+        using namespace std::chrono_literals;
+        Target target;
+        Queue queue;
+        std::mutex mutex;
+        std::condition_variable changed;
+        unsigned wakes = 0;
+        std::thread::id wakingThread;
+        queue.Register(&target);
+        queue.SetWakeup([&] {
+            std::lock_guard lock(mutex);
+            wakingThread = std::this_thread::get_id();
+            ++wakes;
+            changed.notify_all();
+        });
+        queue.Post(Message::Create(&target, 1), 60000);
+        queue.Post(Message::Create(&target, 2));
+        queue.Post(Message::Create(&target, 3));
+        {
+            std::lock_guard lock(mutex);
+            CHECK(wakes == 1 && wakingThread == std::this_thread::get_id());
+        }
+        queue.Dispatch();
+        CHECK(target.seen.size() == 2 && target.seen[0].type == 2 && target.seen[1].type == 3);
+
+        /* Removing the earliest timer must leave the next deadline armed.
+           The host sleeps until the hook runs, without periodic dispatch. */
+        queue.Post(Message::Create(&target, 4), 200);
+        queue.Post(Message::Create(&target, 5), 100);
+        CHECK(queue.Remove(&target, 5) == 1);
+        {
+            std::unique_lock lock(mutex);
+            CHECK(changed.wait_for(lock, 5s, [&] { return wakes == 2; }));
+            CHECK(wakingThread != std::this_thread::get_id());
+        }
+        queue.Dispatch();
+        CHECK(target.seen.size() == 3 && target.seen.back().type == 4);
+
+        /* If another request finishes while the host collects completions, it
+           must be able to wake the next dispatch. Its message is already due. */
+        queue.Wake();
+        queue.Dispatch([&] {
+            queue.Wake();
+            queue.Post(Message::Create(&target, 6));
+        });
+        {
+            std::lock_guard lock(mutex);
+            CHECK(wakes == 4);
+        }
+        CHECK(target.seen.size() == 4 && target.seen.back().type == 6);
+        queue.SetWakeup({});
+        return true;
+    }
+
+    bool checkScopedPosts() {
+        Queue queue;
+        int first, second;
+        std::vector<int> seen;
+        queue.RegisterOwner(&first);
+        queue.RegisterOwner(&second);
+        queue.PostTask([&] {
+            queue.UnregisterOwner(&second);
+            queue.DrainOwner(&second);
+            seen.push_back(1);
+        });
+        queue.PostScopedTask([&] { seen.push_back(2); }, &first);
+        queue.PostScopedTask([&] { seen.push_back(3); }, &second);
+        queue.Dispatch();
+        CHECK(seen == std::vector<int>({3, 1, 2}));
+        CHECK(queue.PostScopedTask([] {}, &second) == MC_ERROR_CANCELLED);
+        CHECK(queue.PostScopedTask([] {}, &first) == MC_OK);
+
+        /* A background post can throw. The owner still has to run later tasks,
+           including callbacks accepted before a plugin stops. */
+        auto throwing = [] { throw std::runtime_error("test task failed"); };
+        queue.PostTask(throwing);
+        queue.PostTask([&] { seen.push_back(4); });
+        queue.PostScopedTask(throwing, &first);
+        queue.PostScopedTask([&] { seen.push_back(5); }, &first);
+        try {
+            queue.UnregisterOwner(&first);
+            queue.DrainOwner(&first);
+            queue.Dispatch();
+        }
+        catch (...) {
+            return false;
+        }
+        CHECK(seen == std::vector<int>({3, 1, 2, 5, 4}));
+        return true;
+    }
+
+    bool checkStoppedCommands() {
+        Queue queue;
+        int first, second;
+        queue.RegisterOwner(&first);
+        queue.RegisterOwner(&second);
+        std::vector<int> seen;
+        /* stop the first instance with both commands already in the dispatch batch. */
+        queue.PostTask([&] {
+            queue.UnregisterOwner(&first);
+            queue.DrainStoppedOwners();
+            seen.push_back(2);
+        });
+        CHECK(queue.PostCommand(&second, [&] { seen.push_back(3); }, 1) == MC_OK);
+        CHECK(queue.PostCommand(&first, [&] { seen.push_back(1); }, 1) == MC_OK);
+        queue.Dispatch();
+        CHECK(seen == std::vector<int>({1, 2, 3}));
+        CHECK(queue.PostCommand(&first, [] {}, 1) == MC_ERROR_CANCELLED);
+        return true;
+    }
+
     /* Concurrent producers may change the head while the host drains batches.
        Track every ID to catch dropped or duplicate delivery, not just total count. */
     bool checkConcurrentPosting() {
@@ -408,6 +519,9 @@ int main(int argc, char** argv) {
         {"shared_payload_lifetime", checkSharedPayloadLifetime},
         {"wait_wakeup", checkWaitAndWakeup},
         {"wait_ready", checkWaitForReady},
+        {"host_wakeup", checkHostWakeup},
+        {"scoped_posts", checkScopedPosts},
+        {"stopped_commands", checkStoppedCommands},
         {"concurrent_posting", checkConcurrentPosting},
     };
     if (argc == 2) {

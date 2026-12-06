@@ -34,443 +34,525 @@
 
 #pragma once
 
+#include <musikcore/abi.h>
 #include <musikcore/message.hpp>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <iterator>
+#include <functional>
 #include <list>
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <thread>
 
 namespace musik { namespace core { namespace runtime {
 
-    /* post from worker threads and dispatch on one owning thread. keep each
-       registered target alive through dispatch and unregister it before destruction. */
+    /* Producers may post on any thread. Only the owning thread dispatches, drains
+       tasks, and unregisters targets it is about to destroy. */
     class MessageQueue : public IMessageQueue {
     public:
-        MessageQueue(const MessageQueue&) = delete;
-        MessageQueue(MessageQueue&&) = delete;
-        MessageQueue& operator=(const MessageQueue&) = delete;
-        MessageQueue& operator=(MessageQueue&&) = delete;
+        MessageQueue() = default;
+        ~MessageQueue() override { Close(); }
 
-        MessageQueue() noexcept;
-        ~MessageQueue() override;
+        void Post(IMessagePtr message, int64_t delayMs = 0) override { Enqueue(std::move(message), delayMs, false); }
 
-        void Post(IMessagePtr message, int64_t delayMs = 0) override;
-        void Broadcast(IMessagePtr message, int64_t delayMs = 0) override;
-        int Remove(IMessageTarget* target, int type = -1) override;
-        bool Contains(IMessageTarget* target, int type = -1) override;
-        void Debounce(IMessagePtr message, int64_t delayMs = 0) override;
-        void Register(IMessageTarget* target) override;
-        void Unregister(IMessageTarget* target) override;
-        void RegisterForBroadcasts(IMessageTargetPtr target) override;
-        void UnregisterForBroadcasts(IMessageTarget* target) override;
-        void WaitAndDispatch(int64_t timeoutMillis = -1) override;
-        void Dispatch() override;
+        void Broadcast(IMessagePtr message, int64_t delayMs = 0) override {
+            if (message->Target()) {
+                throw std::invalid_argument("broadcasts cannot have a target");
+            }
+            Enqueue(std::move(message), delayMs, true);
+        }
 
-        /* Wait for a due message without delivering it. Set stop and wake
-           the waiters before joining a thread blocked here. */
-        bool WaitForReady(const std::atomic<bool>& stop);
-        void WakeWaiters();
-        /* Discard undelivered messages after dispatch has stopped. */
-        void Close();
+        int Remove(IMessageTarget* target, int type = -1) override {
+            Entries removed;
+            std::lock_guard lock(mutex);
+            DetachMessages(batch, removed, target, type);
+            DetachMessages(pending, removed, target, type);
+            changed.notify_all();
+            return static_cast<int>(removed.size());
+        }
+
+        bool Contains(IMessageTarget* target, int type = -1) override {
+            std::lock_guard lock(mutex);
+            return std::any_of(pending.begin(), pending.end(), [&](const Entry& entry) {
+                return entry.Matches(target, type);
+            });
+        }
+
+        void Debounce(IMessagePtr message, int64_t delayMs = 0) override {
+            Remove(message->Target(), message->Type());
+            Post(std::move(message), delayMs);
+        }
+
+        void Register(IMessageTarget* target) override {
+            std::lock_guard lock(mutex);
+            if (!closed) {
+                targets.insert(target);
+            }
+        }
+
+        void Unregister(IMessageTarget* target) override {
+            Entries removed;
+            std::lock_guard lock(mutex);
+            targets.erase(target);
+            /* A callback can unregister another target already selected for this turn. */
+            DetachMessages(batch, removed, target, -1);
+            DetachMessages(pending, removed, target, -1);
+            changed.notify_all();
+        }
+
+        void RegisterForBroadcasts(IMessageTargetPtr target) override {
+            std::lock_guard lock(mutex);
+            if (!closed) {
+                receivers.insert(target);
+            }
+        }
+
+        void UnregisterForBroadcasts(IMessageTarget* target) override {
+            std::lock_guard lock(mutex);
+            for (auto it = receivers.begin(); it != receivers.end(); ++it) {
+                if (it->lock().get() == target) {
+                    receivers.erase(it);
+                    break;
+                }
+            }
+        }
+
+        /* Signal the event loop once until the next dispatch. Replacing or
+           clearing the hook waits for any invocation already in progress. */
+        void SetWakeup(std::function<void()> hook) {
+            std::unique_lock lock(mutex);
+            wakeup = {};
+            changed.wait(lock, [&] {
+                return !waking;
+            });
+            if (closed) {
+                return;
+            }
+            if (hook) {
+                wakeup = std::make_shared<std::function<void()>>(std::move(hook));
+            }
+            wakePending = false;
+            if (wakeup && !pending.empty()) {
+                const auto now = Clock::now();
+                if (pending.back().time > now) {
+                    StartTimer();
+                }
+                if (pending.front().time <= now) {
+                    Wake(lock);
+                }
+            }
+            changed.notify_all();
+        }
+
+        /* Signal the event loop without adding an entry to the queue. */
+        void Wake() {
+            std::unique_lock lock(mutex);
+            Wake(lock);
+        }
+
+        /* An optional owner ID lets DrainOwner or RemoveTasks find this task.
+           PostTask accepts IDs without prior registration. */
+        mc_result PostTask(std::function<void()> task, const void* ownerId = nullptr) {
+            return EnqueueTask(std::move(task), ownerId, false);
+        }
+
+        mc_result PostScopedTask(std::function<void()> task, const void* ownerId) {
+            return EnqueueTask(std::move(task), ownerId, true);
+        }
+
+        /* accept commands while their dispatcher is registered. */
+        mc_result PostCommand(const void* ownerId, std::function<void()> command, size_t limit) {
+            Entry entry;
+            entry.task = std::move(command);
+            entry.ownerId = ownerId;
+            entry.kind = Entry::Command;
+            std::unique_lock lock(mutex);
+            if (closed || tasksClosed || !taskOwners.count(ownerId)) {
+                return MC_ERROR_CANCELLED;
+            }
+            const auto belongsToOwner = [ownerId](const Entry& queued) {
+                return queued.kind == Entry::Command && queued.ownerId == ownerId;
+            };
+            const auto count = std::count_if(pending.begin(), pending.end(), belongsToOwner) +
+                std::count_if(batch.begin(), batch.end(), belongsToOwner);
+            if (static_cast<size_t>(count) >= limit) {
+                return MC_ERROR_QUEUE_FULL;
+            }
+            Insert(lock, std::move(entry));
+            return MC_OK;
+        }
+
+        /* Register an owner ID so PostScopedTask and PostCommand can accept work
+           for it. Registering the same ID again has no additional effect. */
+        void RegisterOwner(const void* ownerId) {
+            std::lock_guard lock(mutex);
+            if (ownerId) taskOwners.insert(ownerId);
+        }
+
+        /* Reject new scoped tasks and commands for this ID. Already queued work
+           stays queued. */
+        void UnregisterOwner(const void* ownerId) {
+            std::lock_guard lock(mutex);
+            taskOwners.erase(ownerId);
+        }
+
+        /* Stop accepting tasks and commands for all owners. */
+        void CloseTasks() {
+            std::lock_guard lock(mutex);
+            tasksClosed = true;
+        }
+
+        bool TasksOpen(const void* ownerId) {
+            std::lock_guard lock(mutex);
+            return !tasksClosed && !closed && (!ownerId || taskOwners.count(ownerId));
+        }
+
+        /* Run this owner's queued tasks and commands. */
+        void DrainOwner(const void* ownerId) {
+            if (ownerId) {
+                DrainMatchingTasks([ownerId](const Entry& entry) {
+                    return entry.ownerId == ownerId;
+                });
+            }
+        }
+
+        /* Run queued tasks for all owners. Commands remain queued. */
+        void DrainTasks() {
+            DrainMatchingTasks([](const Entry& entry) { return entry.kind != Entry::Command; });
+        }
+
+        /* before joining workers, finish work for owners that have stopped posting.
+           commands see the stop request and report cancellation to their callers. */
+        void DrainStoppedOwners() {
+            DrainMatchingTasks([this](const Entry& entry) {
+                return entry.kind != Entry::Task && !taskOwners.count(entry.ownerId);
+            });
+        }
+
+        void RemoveTasks(const void* ownerId) {
+            Entries removed;
+            std::lock_guard lock(mutex);
+            const auto matches = [ownerId](const Entry& entry) {
+                return ownerId ? entry.ownerId == ownerId : entry.kind != Entry::Command;
+            };
+            while (TakeTask(batch, removed, matches)) {
+            }
+            while (TakeTask(pending, removed, matches)) {
+            }
+            changed.notify_all();
+        }
+
+        void WaitAndDispatch(int64_t timeoutMillis = -1) override {
+            {
+                std::unique_lock lock(mutex);
+                const auto timeout = timeoutMillis < 0 ? Clock::time_point::max()
+                                                       : Clock::now() + std::chrono::milliseconds(timeoutMillis);
+                while (!closed) {
+                    const auto deadline = pending.empty() ? timeout : std::min(timeout, pending.front().time);
+                    if (deadline <= Clock::now()) {
+                        break;
+                    }
+                    if (deadline == Clock::time_point::max()) {
+                        changed.wait(lock);
+                    }
+                    else {
+                        changed.wait_until(lock, deadline);
+                    }
+                }
+            }
+            Dispatch();
+        }
+
+        bool WaitForReady(const std::atomic<bool>& stop) {
+            std::unique_lock lock(mutex);
+            while (!closed && !stop.load()) {
+                if (pending.empty()) {
+                    changed.wait(lock);
+                }
+                else if (pending.front().time <= Clock::now()) {
+                    return true;
+                }
+                else {
+                    const auto deadline = pending.front().time;
+                    changed.wait_until(lock, deadline);
+                }
+            }
+            return false;
+        }
+
+        void WakeWaiters() {
+            std::lock_guard lock(mutex);
+            changed.notify_all();
+        }
+
+        void Dispatch() override { Dispatch({}); }
+
+        void Dispatch(const std::function<void()>& collectReady) {
+            {
+                std::unique_lock lock(mutex);
+                wakePending = false;
+                if (collectReady) {
+                    /* Rearm the wake hook before collecting ready work. Take due
+                       entries afterward so this turn includes entries posted during collection. */
+                    lock.unlock();
+                    collectReady();
+                    lock.lock();
+                }
+                const auto now = Clock::now();
+                auto end = pending.begin();
+                while (end != pending.end() && end->time <= now) ++end;
+                batch.splice(batch.end(), pending, pending.begin(), end);
+                changed.notify_all();
+            }
+            while (true) {
+                Entry entry;
+                {
+                    std::lock_guard lock(mutex);
+                    if (batch.empty()) {
+                        return;
+                    }
+                    entry = std::move(batch.front());
+                    batch.pop_front();
+                }
+                if (entry.task) {
+                    RunTask(entry.task);
+                }
+                else {
+                    DispatchMessage(*entry.message);
+                }
+            }
+        }
+
+        void Close() {
+            Entries discarded;
+            {
+                std::unique_lock lock(mutex);
+                closed = true;
+                discarded.splice(discarded.end(), batch);
+                discarded.splice(discarded.end(), pending);
+                targets.clear();
+                receivers.clear();
+                changed.notify_all();
+                changed.wait(lock, [&] {
+                    return !waking;
+                });
+            }
+            if (timer.joinable()) {
+                timer.join();
+            }
+            /* Destroy payloads unlocked. Their destructors can reenter the queue. */
+        }
 
     protected:
         int64_t GetNextMessageTime() noexcept {
-            return this->nextMessageTime.load();
+            std::lock_guard lock(mutex);
+            if (pending.empty()) {
+                return -1;
+            }
+            return std::chrono::duration_cast<std::chrono::milliseconds>(pending.front().time.time_since_epoch()).count();
         }
 
     private:
-        typedef std::weak_ptr<IMessageTarget> IWeakMessageTarget;
+        using Clock = std::chrono::system_clock;
 
-        struct EnqueuedMessage {
+        struct Entry {
+            Clock::time_point time;
             IMessagePtr message;
-            std::chrono::milliseconds time;
+            std::function<void()> task;
+            const void* ownerId = nullptr;
+            enum { Task, ScopedTask, Command } kind = Task;
+
+            bool Matches(IMessageTarget* target, int type) const {
+                return message && message->Target() == target && (type == -1 || message->Type() == type);
+            }
         };
 
-        /* Preserve subscriber ordering when a weak reference expires. */
-        using WeakPtrLess = std::owner_less<IWeakMessageTarget>;
+        using Entries = std::list<Entry>;
+        using Receivers = std::set<std::weak_ptr<IMessageTarget>, std::owner_less<std::weak_ptr<IMessageTarget>>>;
 
-        void Enqueue(IMessagePtr message, int64_t delayMs);
-        void Dispatch(IMessage* message);
-        void DetachMessages(std::list<EnqueuedMessage*>& removed,
-            std::list<EnqueuedMessage*>& source, IMessageTarget* target, int type);
-
-        std::mutex queueMutex;
-        std::list<EnqueuedMessage*> queue;
-        std::list<EnqueuedMessage*> dispatch;
-        std::set<IWeakMessageTarget, WeakPtrLess> receivers;
-        std::set<IMessageTarget*> targets;
-        std::condition_variable_any waitForDispatch;
-        std::atomic<int64_t> nextMessageTime;
-        bool stopping = false;
-    };
-
-    inline MessageQueue::MessageQueue() noexcept {
-        this->nextMessageTime.store(1);
-    }
-
-    inline MessageQueue::~MessageQueue() {
-        this->Close();
-    }
-
-    inline void MessageQueue::Close() {
-        /* Payload destructors can call back into this queue. Detach entries under
-           the lock, then destroy them unlocked while queue members still exist. */
-        std::list<EnqueuedMessage*> pending;
-        {
-            std::unique_lock<std::mutex> lock(this->queueMutex);
-            this->stopping = true;
-            pending.splice(pending.end(), this->queue);
-            pending.splice(pending.end(), this->dispatch);
-            this->targets.clear();
-            this->receivers.clear();
-            this->nextMessageTime.store(-1);
-            this->waitForDispatch.notify_all();
+        static void RunTask(const std::function<void()>& task) noexcept {
+            try {
+                task();
+            }
+            catch (...) {
+                /* Continue dispatching the remaining entries if a task throws. */
+            }
         }
 
-        for (auto entry : pending) {
-            delete entry;
+        static void DetachMessages(Entries& source, Entries& removed, IMessageTarget* target, int type) {
+            for (auto it = source.begin(); it != source.end();) {
+                auto entry = it++;
+                if (entry->Matches(target, type)) {
+                    removed.splice(removed.end(), source, entry);
+                }
+            }
         }
-    }
 
-    inline void MessageQueue::WaitAndDispatch(int64_t timeoutMillis) {
-        {
-            std::unique_lock<std::mutex> lock(this->queueMutex);
-
-            if (this->queue.size()) {
-                auto waitTime = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    this->queue.front()->time -
-                    std::chrono::system_clock::now().time_since_epoch());
-
-                if (timeoutMillis >= 0) {
-                    const auto timeoutDuration = std::chrono::milliseconds(timeoutMillis);
-                    if (waitTime > timeoutDuration) {
-                        waitTime = timeoutDuration;
+        template<class Matches> void DrainMatchingTasks(const Matches& matches) {
+            /* Take one entry at a time so a callback can drain another owner
+               whose work is already in the current batch. */
+            while (true) {
+                Entries next;
+                {
+                    std::lock_guard lock(mutex);
+                    if (!TakeTask(batch, next, matches)) {
+                        if (!TakeTask(pending, next, matches)) {
+                            return;
+                        }
+                        changed.notify_all();
                     }
                 }
-
-                if (waitTime.count() > 0) {
-                    this->waitForDispatch.wait_for(lock, waitTime);
-                }
-            }
-            else {
-                if (timeoutMillis >= 0) {
-                    this->waitForDispatch.wait_for(lock, std::chrono::milliseconds(timeoutMillis));
-                }
-                else {
-                    this->waitForDispatch.wait(lock);
-                }
+                RunTask(next.front().task);
             }
         }
 
-        this->Dispatch();
-    }
-
-    inline bool MessageQueue::WaitForReady(const std::atomic<bool>& stop) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        while (!this->stopping && !stop.load()) {
-            if (this->queue.empty()) {
-                this->waitForDispatch.wait(lock);
+        template<class Matches> static bool TakeTask(Entries& source, Entries& output, const Matches& matches) {
+            auto it = std::find_if(source.begin(), source.end(), [&](const Entry& entry) {
+                return entry.task && matches(entry);
+            });
+            if (it == source.end()) {
+                return false;
             }
-            else {
-                const auto deadline = std::chrono::system_clock::time_point(this->queue.front()->time);
-                if (std::chrono::system_clock::now() >= deadline) {
-                    return true;
-                }
-                this->waitForDispatch.wait_until(lock, deadline);
-            }
-        }
-        return false;
-    }
-
-    inline void MessageQueue::WakeWaiters() {
-        /* Synchronize with the stop check before the waiter unlocks and parks. */
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        this->waitForDispatch.notify_all();
-    }
-
-    inline void MessageQueue::Dispatch() {
-        const std::chrono::milliseconds now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch());
-
-        const int64_t nextTime = this->nextMessageTime.load();
-
-        if (nextTime > now.count() || nextTime < 0) {
-            return; /* short circuit before any iteration. */
+            output.splice(output.end(), source, it);
+            return true;
         }
 
-        using Iterator = std::list<EnqueuedMessage*>::iterator;
-        std::list<EnqueuedMessage*> discarded;
-
-        {
-            std::unique_lock<std::mutex> lock(this->queueMutex);
-
-            this->nextMessageTime.store(-1);
-
-            Iterator it = this->queue.begin();
-
-            bool done = false;
-            while (!done && it != this->queue.end()) {
-                /* messages are time-ordered. pop and dispatch one at a time
-                until we get to a message that should be delivered in the future,
-                or the queue has been exhausted. */
-
-                EnqueuedMessage* m = (*it);
-
-                if (now >= m->time) {
-                    /* it's possible the target (receiver) has been unregistered;
-                    if that's the case, just discard it. otherwise, add it to the
-                    output set to be dispatched outside of the critical section */
-                    auto const target = (*it)->message->Target();
-                    auto entry = it++;
-                    if (target == nullptr || this->targets.find(target) != this->targets.end()) {
-                        this->dispatch.splice(this->dispatch.end(), this->queue, entry);
-                    }
-                    else {
-                        discarded.splice(discarded.end(), this->queue, entry);
-                    }
-                }
-                else {
-                    done = true;
-                }
-            }
-        }
-
-        /* dispatch outside of the critical section */
-
-        for (auto entry : discarded) {
-            delete entry;
-        }
-        while (true) {
-            EnqueuedMessage* entry;
-            {
-                std::unique_lock<std::mutex> lock(this->queueMutex);
-                if (this->dispatch.empty()) {
-                    break;
-                }
-                entry = this->dispatch.front();
-                this->dispatch.pop_front();
-            }
-            this->Dispatch(entry->message.get());
-            delete entry;
-        }
-
-        {
-            std::unique_lock<std::mutex> lock(this->queueMutex);
-            this->nextMessageTime.store(this->queue.empty() ? -1 : this->queue.front()->time.count());
-        }
-    }
-
-    inline void MessageQueue::Register(IMessageTarget* target) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        if (this->stopping) {
-            return;
-        }
-        this->targets.insert(target);
-    }
-
-    inline void MessageQueue::Unregister(IMessageTarget* target) {
-        std::list<EnqueuedMessage*> removed;
-        {
-            std::unique_lock<std::mutex> lock(this->queueMutex);
-            if (!this->targets.erase(target)) {
+        void Enqueue(IMessagePtr message, int64_t delayMs, bool broadcast) {
+            Entry entry;
+            entry.message = std::move(message);
+            std::unique_lock lock(mutex);
+            if (closed || (!broadcast && !targets.count(entry.message->Target()))) {
                 return;
             }
-
-            /* Clear both lists before the address can be registered again. */
-            this->DetachMessages(removed, this->queue, target, -1);
-            this->DetachMessages(removed, this->dispatch, target, -1);
-            this->nextMessageTime.store(this->queue.empty() ? -1 : this->queue.front()->time.count());
-            this->waitForDispatch.notify_all();
+            if (wakeup && delayMs > 0) {
+                StartTimer();
+            }
+            Insert(lock, std::move(entry), delayMs);
         }
 
-        /* Payload destruction can reenter the queue. */
-        for (auto entry : removed) {
-            delete entry;
+        mc_result EnqueueTask(std::function<void()> task, const void* ownerId, bool scoped) {
+            Entry entry;
+            entry.task = std::move(task);
+            entry.ownerId = ownerId;
+            entry.kind = scoped ? Entry::ScopedTask : Entry::Task;
+            std::unique_lock lock(mutex);
+            if (closed || tasksClosed) {
+                return MC_ERROR_BUSY;
+            }
+            if (scoped && !taskOwners.count(ownerId)) {
+                return MC_ERROR_CANCELLED;
+            }
+            const auto posted = std::count_if(pending.begin(), pending.end(), [](const Entry& entry) {
+                return entry.task && entry.kind != Entry::Command;
+            });
+            if (posted >= 64) {
+                return MC_ERROR_QUEUE_FULL;
+            }
+            Insert(lock, std::move(entry));
+            return MC_OK;
         }
-    }
 
-    inline void MessageQueue::RegisterForBroadcasts(IMessageTargetPtr target) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        if (this->stopping) {
-            return;
+        void Insert(std::unique_lock<std::mutex>& lock, Entry&& entry, int64_t delayMs = 0) {
+            entry.time = Clock::now() + std::chrono::milliseconds(std::max<int64_t>(0, delayMs));
+            /* Most posts are immediate. Search backwards so appending a burst
+               of ready work costs one comparison per entry. */
+            auto it = pending.end();
+            while (it != pending.begin() && std::prev(it)->time > entry.time) {
+                --it;
+            }
+            const auto added = pending.insert(it, std::move(entry));
+            if (added == pending.begin()) {
+                changed.notify_all();
+            }
+            if (added->time <= Clock::now()) {
+                Wake(lock);
+            }
         }
-        this->receivers.insert(target);
-    }
 
-    inline void MessageQueue::UnregisterForBroadcasts(IMessageTarget* target) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        for (auto it : this->receivers) {
-            auto shared = it.lock();
-            if (shared && shared.get() == target) {
-                this->receivers.erase(it);
+        void Wake(std::unique_lock<std::mutex>& lock) {
+            if (closed || !wakeup || wakePending) {
                 return;
             }
+            auto hook = wakeup;
+            wakePending = true;
+            ++waking;
+            lock.unlock();
+            try {
+                (*hook)();
+            }
+            catch (...) { /* Keep wake hook exceptions on this side of the queue API. */
+            }
+            lock.lock();
+            --waking;
+            changed.notify_all();
         }
-    }
 
-    inline void MessageQueue::DetachMessages(std::list<EnqueuedMessage*>& removed,
-        std::list<EnqueuedMessage*>& source, IMessageTarget* target, int type)
-    {
-        for (auto it = source.begin(); it != source.end();) {
-            auto entry = it++;
-            const auto& current = (*entry)->message;
-            if (current->Target() == target && (type == -1 || type == current->Type())) {
-                removed.splice(removed.end(), source, entry);
+        void StartTimer() {
+            if (!timer.joinable()) {
+                timer = std::thread([this] {
+                    WaitForDeadline();
+                });
             }
         }
-    }
 
-    inline int MessageQueue::Remove(IMessageTarget* target, int type) {
-        std::list<EnqueuedMessage*> removed;
-        {
-            std::unique_lock<std::mutex> lock(this->queueMutex);
-            this->DetachMessages(removed, this->queue, target, type);
-            this->nextMessageTime.store(this->queue.empty() ? -1 : this->queue.front()->time.count());
-            this->waitForDispatch.notify_all();
-        }
-
-        /* Payload destruction can release libraries/targets that reenter this queue. */
-        const auto count = static_cast<int>(removed.size());
-        for (auto entry : removed) {
-            delete entry;
-        }
-        return count;
-    }
-
-    inline bool MessageQueue::Contains(IMessageTarget* target, int type) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-
-        std::list<EnqueuedMessage*>::iterator it = this->queue.begin();
-        while (it != this->queue.end()) {
-            IMessagePtr current = (*it)->message;
-
-            if (current->Target() == target) {
-                if (type == -1 || type == current->Type()) {
-                    return true;
+        void WaitForDeadline() {
+            std::unique_lock lock(mutex);
+            while (!closed) {
+                if (pending.empty() || !wakeup || wakePending) {
+                    changed.wait(lock);
                 }
-            }
-
-            ++it;
-        }
-        return false;
-    }
-
-    inline void MessageQueue::Broadcast(IMessagePtr message, int64_t delayMs) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        if (this->stopping) {
-            return;
-        }
-
-        if (message->Target()) {
-            throw new std::runtime_error("broadcasts cannot have a target!");
-        }
-
-        this->Enqueue(message, delayMs);
-    }
-
-    inline void MessageQueue::Post(IMessagePtr message, int64_t delayMs) {
-        std::unique_lock<std::mutex> lock(this->queueMutex);
-        if (this->stopping) {
-            return;
-        }
-
-        if (this->targets.find(message->Target()) == this->targets.end()) {
-            return;
-        }
-
-        this->Enqueue(message, delayMs);
-    }
-
-    inline void MessageQueue::Enqueue(IMessagePtr message, int64_t delayMs) {
-        delayMs = (std::max)((int64_t) 0, delayMs);
-
-        const std::chrono::milliseconds now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch());
-
-        EnqueuedMessage* m = new EnqueuedMessage();
-        m->message = message;
-        m->time = now + std::chrono::milliseconds(delayMs);
-
-        /* the queue is time ordered. start from the front of the queue, and
-        work our way back until we find the correct place to insert the new one */
-
-        typedef std::list<EnqueuedMessage*>::iterator Iterator;
-        Iterator curr = this->queue.begin();
-
-        while (curr != this->queue.end()) {
-            if ((*curr)->time <= m->time) {
-                curr++;
-            }
-            else {
-                break;
-            }
-        }
-
-        bool first = (curr == this->queue.begin());
-
-        this->queue.insert(curr, m);
-
-        if (this->queue.size()) {
-            this->nextMessageTime.store((*this->queue.begin())->time.count());
-        }
-
-        if (first) {
-            this->waitForDispatch.notify_all();
-        }
-    }
-
-    inline void MessageQueue::Debounce(IMessagePtr message, int64_t delayMs) {
-        Remove(message->Target(), message->Type());
-        Post(message, delayMs);
-    }
-
-    inline void MessageQueue::Dispatch(IMessage* message) {
-        if (message->Target()) {
-            message->Target()->ProcessMessage(*message);
-        }
-        else {
-            std::set<IWeakMessageTarget, WeakPtrLess> copy;
-
-            /* copy to dispatch outside of a lock */
-            {
-                std::unique_lock<std::mutex> lock(this->queueMutex);
-                std::copy(
-                    this->receivers.begin(),
-                    this->receivers.end(),
-                    std::inserter(copy, copy.begin()));
-            }
-
-            /* dispatch */
-            bool prune = false;
-            for (auto receiver : copy) {
-                auto shared = receiver.lock();
-                if (shared) {
-                    shared->ProcessMessage(*message);
+                else if (pending.front().time > Clock::now()) {
+                    const auto deadline = pending.front().time;
+                    changed.wait_until(lock, deadline);
                 }
                 else {
-                    prune = true;
+                    Wake(lock);
                 }
             }
+        }
 
-            if (prune) { /* at least one of our weak_ptrs is dead. */
-                std::unique_lock<std::mutex> lock(this->queueMutex);
-                auto it = this->receivers.begin();
-                while (it != this->receivers.end()) {
+        void DispatchMessage(IMessage& message) {
+            if (auto* target = message.Target()) {
+                target->ProcessMessage(message);
+                return;
+            }
+            Receivers copy;
+            {
+                std::lock_guard lock(mutex);
+                for (auto it = receivers.begin(); it != receivers.end();) {
                     if (it->expired()) {
-                        it = this->receivers.erase(it);
+                        it = receivers.erase(it);
                     }
                     else {
                         ++it;
                     }
                 }
+                copy = receivers;
+            }
+            for (const auto& receiver : copy) {
+                if (auto target = receiver.lock()) {
+                    target->ProcessMessage(message);
+                }
             }
         }
-    }
+
+        std::mutex mutex;
+        std::condition_variable changed;
+        Entries pending;
+        Entries batch;
+        Receivers receivers;
+        std::set<IMessageTarget*> targets;
+        std::set<const void*> taskOwners;
+        bool closed = false;
+        bool tasksClosed = false;
+        std::shared_ptr<std::function<void()>> wakeup;
+        std::thread timer;
+        size_t waking = 0;
+        bool wakePending = false;
+    };
 
 } } }

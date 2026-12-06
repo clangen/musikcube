@@ -5,8 +5,10 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 #include <mutex>
 #include <new>
+#include <string_view>
 
 namespace {
     struct Source {
@@ -16,14 +18,18 @@ namespace {
         bool interrupted = false;
     };
 
+    std::string_view testMode() {
+        const char* mode = std::getenv("MUSIKCORE_TEST_INDEX_MODE");
+        return mode ? mode : "";
+    }
+
     void log(Source& source, const char* message) {
         source.host->log(source.host->host_context, MC_LOG_INFO, { "index-gate", 10 },
             { message, std::strlen(message) });
     }
 
     mc_result MC_CALL create(void* context, const mc_plugin_services* services, void** output, mc_error**) {
-        const char* mode = std::getenv("MUSIKCORE_TEST_INDEX_MODE");
-        if (mode && std::strcmp(mode, "create-fail") == 0) {
+        if (testMode() == "create-fail") {
             /* requests made before creation fails must not retain a dead source. */
             services->indexer->request_rescan(services->indexer->context);
             return MC_ERROR_IO;
@@ -38,17 +44,18 @@ namespace {
         output->source_key = { "index-gate", 10 };
         output->display_name = { "Index fixture", 13 };
         output->stable_ids = 1;
-        const char* mode = std::getenv("MUSIKCORE_TEST_INDEX_MODE");
-        if (mode && std::strcmp(mode, "label-empty") == 0) {
+        const auto mode = testMode();
+        if (mode == "label-empty") {
             output->display_name = { nullptr, 0 };
         }
-        else if (mode && std::strcmp(mode, "label-invalid") == 0) {
+        else if (mode == "label-invalid") {
             output->display_name = { "\xff", 1 };
         }
-        else if (mode && std::strcmp(mode, "label-long") == 0) {
+        else if (mode == "label-long") {
             output->display_name = { "oversized", MC_PLUGIN_METADATA_MAX_BYTES + 1 };
         }
-        output->validate_existing_tracks = mode && std::strcmp(mode, "playlist-validation") == 0;
+        output->validate_existing_tracks = mode == "playlist-validation" ||
+            mode == "validation-fail" || mode == "validation-cancel";
         return MC_OK;
     }
 
@@ -60,7 +67,7 @@ namespace {
     }
 
     /* each record has enough metadata to be visible through the real catalog. */
-    mc_result save(const mc_indexer_writer& writer, const char* id) {
+    mc_result save(const mc_indexer_writer& writer, const char* id, bool addArtwork = false) {
         mc_indexer_track_metadata* record = nullptr;
         auto result = writer.create_record(writer.context, &record);
         if (result != MC_OK) {
@@ -88,6 +95,19 @@ namespace {
                 gain.track_gain = { 1.0f, true };
                 result = metadata.set_replay_gain(metadata.context, &gain);
             }
+            if (result == MC_OK && addArtwork) {
+                result = metadata.set_value(metadata.context, { "album", 5 }, { "Shared", 6 });
+                if (result == MC_OK) {
+                    result = metadata.set_value(metadata.context, { "artist", 6 }, { "Fixture", 7 });
+                }
+                if (result == MC_OK) {
+                    result = metadata.set_value(metadata.context, { "session", 7 }, { "Live", 4 });
+                }
+                if (result == MC_OK) {
+                    const uint8_t artwork[] = { 1, 2, 3 };
+                    result = metadata.set_artwork(metadata.context, { artwork, sizeof(artwork) });
+                }
+            }
             if (result == MC_OK) {
                 result = writer.save(writer.context, record, value);
             }
@@ -100,6 +120,21 @@ namespace {
         mc_indexer_scan_decision* decision, mc_error**)
     {
         auto& source = *static_cast<Source*>(instance);
+        /* A worker created by the source cannot use its scan's catalog connection. */
+        mc_indexer_track_metadata* record = nullptr;
+        if (writer->create_record(writer->context, &record) != MC_OK) {
+            return MC_ERROR_PLUGIN;
+        }
+        mc_result foreignCheckpoint = MC_OK;
+        std::thread worker([&] {
+            foreignCheckpoint = writer->checkpoint(writer->context, 1);
+            writer->destroy_record(writer->context, &record);
+        });
+        worker.join();
+        if (foreignCheckpoint != MC_ERROR_WRONG_THREAD || !record) {
+            return MC_ERROR_PLUGIN;
+        }
+        writer->destroy_record(writer->context, &record);
         /* the host must reject a foreign record before touching its contents. */
         if (writer->save(writer->context, reinterpret_cast<const mc_indexer_track_metadata*>(1), { "bad", 3 }) !=
             MC_ERROR_INVALID_ARGUMENT)
@@ -121,12 +156,12 @@ namespace {
         if (result == MC_OK) {
             result = writer->checkpoint(writer->context, 1);
         }
-        const char* mode = std::getenv("MUSIKCORE_TEST_INDEX_MODE");
-        if (result == MC_OK && mode && std::strcmp(mode, "playlist-validation") == 0) {
+        const auto mode = testMode();
+        if (result == MC_OK && (mode == "playlist-validation" || mode == "validation-fail" || mode == "validation-cancel")) {
             *decision = MC_INDEXER_SCAN_COMMIT;
             return MC_OK;
         }
-        if (result == MC_OK && mode && std::strcmp(mode, "playlist") == 0) {
+        if (result == MC_OK && mode == "playlist") {
             log(source, "waiting");
             std::unique_lock lock(source.mutex);
             if (!source.changed.wait_for(lock, std::chrono::seconds(10),
@@ -139,9 +174,9 @@ namespace {
             return MC_ERROR_PLUGIN;
         }
         if (result == MC_OK) {
-            result = save(*writer, "pending");
+            result = save(*writer, "pending", mode == "cache-rollback");
         }
-        if (result != MC_OK && mode && std::strcmp(mode, "ignore") == 0) {
+        if (result != MC_OK && mode == "ignore") {
             /* even a plugin that overlooks a failed write cannot commit it. */
             *decision = MC_INDEXER_SCAN_COMMIT;
             return MC_OK;
@@ -149,11 +184,14 @@ namespace {
         if (result != MC_OK) {
             return result;
         }
-        if (mode && std::strcmp(mode, "cancel") == 0) {
+        if (mode == "cancel") {
             log(source, "waiting");
             std::unique_lock lock(source.mutex);
             if (!source.changed.wait_for(lock, std::chrono::seconds(10), [&] { return source.interrupted; })) {
                 return MC_ERROR_PLUGIN;
+            }
+            if (writer->checkpoint(writer->context, 1) == MC_ERROR_CANCELLED) {
+                log(source, "checkpoint cancelled");
             }
             *decision = MC_INDEXER_SCAN_COMMIT;
             return MC_OK;
@@ -161,11 +199,25 @@ namespace {
         return MC_ERROR_PLUGIN;
     }
 
-    mc_result MC_CALL validate(void* instance, mc_string_view, int64_t lastModified, const mc_indexer_writer*, mc_error**) {
+    mc_result MC_CALL validate(
+        void* instance, mc_string_view id, int64_t lastModified, const mc_indexer_writer* writer, mc_error**)
+    {
         if (lastModified != -1) {
             return MC_ERROR_PLUGIN;
         }
         auto& source = *static_cast<Source*>(instance);
+        const auto mode = testMode();
+        if (mode == "validation-fail" || mode == "validation-cancel") {
+            if (writer->remove_external_id(writer->context, id) != MC_OK) {
+                return MC_ERROR_PLUGIN;
+            }
+            log(source, "removed");
+            /* hold the deletion past the indexer's 250 ms checkpoint deadline. */
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            if (mode == "validation-fail") {
+                return MC_ERROR_PLUGIN;
+            }
+        }
         log(source, "waiting");
         std::unique_lock lock(source.mutex);
         if (!source.changed.wait_for(lock, std::chrono::seconds(10),

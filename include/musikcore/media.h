@@ -8,7 +8,8 @@ extern "C" {
 #endif
 
 /* application-owned media resources, independent of playback and the plugin
-SDK. create streams on the context owner thread with MC_SERVICE_PLUGINS.
+SDK. Create streams from any ordinary thread with MC_SERVICE_PLUGINS.
+A worker waits for the context dispatcher during creation.
 ordinary operations may block and belong on workers, never audio callbacks.
 concurrent ordinary calls on one resource return BUSY; interrupt may race them.
 interrupt latches cancellation; further ordinary operations return CANCELLED.

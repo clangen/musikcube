@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/output.h>
 #include "../../support/plugins/OutputContract.h"
@@ -44,6 +45,7 @@ int main(int argc, char** argv) {
     auto entry = reinterpret_cast<mc_plugin_get_api_fn>(GetProcAddress(library, "mc_plugin_get_api"));
     require(entry != nullptr, "C plugin entry");
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
+    host.dispatch = &testHostDispatch;
     host.log = Log; host.create_error = Error; host.destroy_error = DestroyError; host.register_plugin_capability = Register;
     mc_plugin_api plugin = MC_PLUGIN_API_DEFAULT;
     require(entry(MC_PLUGIN_ABI_VERSION, &host, &plugin, nullptr) == MC_OK, "negotiate plugin");

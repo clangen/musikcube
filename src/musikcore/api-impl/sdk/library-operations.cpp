@@ -76,7 +76,7 @@ namespace {
         return MC_OK;
     }
 
-    auto deliverStatus(mc_library_completion_fn completion) {
+    auto statusCallback(mc_library_completion_fn completion) {
         return [completion](mc_result result, bool* value, const mc_error* error, void* data) {
             const std::unique_ptr<bool> owned(value);
             completion(result, error, data);
@@ -111,7 +111,7 @@ namespace {
         return MC_OK;
     }
 
-    template<typename Entries, typename Completion> auto deliverEntries(Completion completion) {
+    template<typename Entries, typename Completion> auto entriesCallback(Completion completion) {
         return [completion](mc_result status, Entries* list, const mc_error* error, void* data) {
             const std::unique_ptr<Entries> owned(list);
             completion(status, list ? list->entries.data() : nullptr, list ? list->entries.size() : 0, error, data);
@@ -143,7 +143,7 @@ namespace {
         };
     }
 
-    auto deliverPlaylistWrite(mc_playlist_write_completion_fn completion) {
+    auto playlistCallback(mc_playlist_write_completion_fn completion) {
         return [completion](mc_result status, int64_t* id, const mc_error* error, void* data) {
             const std::unique_ptr<int64_t> owned(id);
             completion(status, id ? *id : 0, error, data);
@@ -181,121 +181,131 @@ namespace musik { namespace core { namespace ffi { namespace detail {
 } } } }
 
 namespace musik { namespace core { namespace library {
-    mc_result OpenPlaylist(const Library& view, mc_context* context, int64_t id,
-        mc_track_search_completion_fn completion, void* data, mc_request_id* request)
+    mc_result OpenPlaylist(const LibraryRequestContext& requestContext, int64_t id,
+        mc_track_search_completion_fn callback, void* data, mc_request_id* request)
     {
-        const auto instance = view.shared_from_this();
-        return ffi::detail::submitManaged<mc_track_list>(
-            view, context, "Open playlist", std::make_shared<query::GetPlaylistQuery>(id),
-            [instance](auto& command, auto& output) {
-                return ffi::detail::MakeOrderedResult(command, instance, output);
-            },
-            completion, data, request);
+        const auto instance = requestContext.library;
+        auto command = std::make_shared<query::GetPlaylistQuery>(id);
+        auto collect = [instance](auto& command, auto& output) {
+            return ffi::detail::MakeOrderedResult(command, instance, output);
+        };
+
+        auto completion = ffi::detail::libraryCompletion("Open playlist", callback, data);
+
+        return ffi::detail::readQuery<mc_track_list>(requestContext, command, collect, completion, request);
     }
 
-    mc_result OpenSelection(const Library& view, mc_context* context, std::string category, std::string directory,
-        int64_t id, query::TrackSortType order, mc_track_search_completion_fn completion, void* data,
+    mc_result OpenSelection(const LibraryRequestContext& requestContext, std::string category, std::string directory,
+        int64_t id, query::TrackSortType order, mc_track_search_completion_fn callback, void* data,
         mc_request_id* request)
     {
-        const auto instance = view.shared_from_this();
-        const auto command = selectionCommand(view.Service(), category, directory, id, order);
-        return ffi::detail::submitManaged<mc_track_list>(
-            view, context, category.empty() ? "Open folder" : "Open category", command,
-            [instance](auto& query, auto& output) {
-                return ffi::detail::MakeOrderedResult(query, instance, output);
-            },
-            completion, data, request, RequestEffect::Read, instance->GetScopeState());
+        const auto instance = requestContext.library;
+        const auto command = selectionCommand(requestContext.library->Service(), category, directory, id, order);
+        auto collect = [instance](auto& query, auto& output) {
+            return ffi::detail::MakeOrderedResult(query, instance, output);
+        };
+
+        auto completion = ffi::detail::libraryCompletion(category.empty() ? "Open folder" : "Open category", callback, data);
+
+        return ffi::detail::readQuery<mc_track_list>(requestContext.WithSourceFilter(), command, collect, completion, request);
     }
 
-    mc_result ListAlbums(const Library& view, mc_context* context, std::string filter,
-        mc_album_list_completion_fn completion, void* data, mc_request_id* request)
+    mc_result ListAlbums(const LibraryRequestContext& requestContext, std::string filter,
+        mc_album_list_completion_fn callback, void* data, mc_request_id* request)
     {
-        const auto scopeState = view.GetScopeState();
-        return ffi::detail::submitManaged<AlbumEntries>(view, context, "List albums",
-            std::make_shared<query::AlbumListQuery>(filter), collectAlbums, deliverEntries<AlbumEntries>(completion),
-            data, request, RequestEffect::Read, scopeState);
+        auto command = std::make_shared<query::AlbumListQuery>(filter);
+        auto completion = ffi::detail::libraryCompletion("List albums", entriesCallback<AlbumEntries>(callback), data);
+
+        return ffi::detail::readQuery<AlbumEntries>(requestContext.WithSourceFilter(), command, collectAlbums, completion, request);
     }
 
-    mc_result ListSources(const Library& view, mc_context* context, mc_library_sources_completion_fn completion,
+    mc_result ListSources(const LibraryRequestContext& requestContext, mc_library_sources_completion_fn callback,
         void* data, mc_request_id* request)
     {
-        return ffi::detail::submitManaged<SourceEntries>(view, context, "List sources",
-            std::make_shared<query::SourceListQuery>(view.Service()), collectSources,
-            deliverEntries<SourceEntries>(completion), data, request);
+        auto command = std::make_shared<query::SourceListQuery>(requestContext.library->Service());
+        auto completion = ffi::detail::libraryCompletion("List sources", entriesCallback<SourceEntries>(callback), data);
+
+        return ffi::detail::readQuery<SourceEntries>(requestContext, command, collectSources, completion, request);
     }
 
-    mc_result ListPlaylists(const Library& view, mc_context* context, mc_playlist_list_completion_fn completion,
+    mc_result ListPlaylists(const LibraryRequestContext& requestContext, mc_playlist_list_completion_fn callback,
         void* data, mc_request_id* request)
     {
-        const auto scopeState = view.GetScopeState();
-        return ffi::detail::submitManaged<PlaylistEntries>(view, context, "List playlists", listPlaylistsCommand(),
-            collectPlaylists, deliverEntries<PlaylistEntries>(completion), data, request, RequestEffect::Read,
-            scopeState);
+        auto command = listPlaylistsCommand();
+        auto completion = ffi::detail::libraryCompletion("List playlists", entriesCallback<PlaylistEntries>(callback), data);
+
+        return ffi::detail::readQuery<PlaylistEntries>(requestContext.WithSourceFilter(), command, collectPlaylists, completion, request);
     }
 
-    mc_result SavePlaylist(const Library& view, mc_context* context, int64_t id, std::string name,
-        std::vector<int64_t> ids, bool append, mc_playlist_write_completion_fn completion, void* data,
+    mc_result SavePlaylist(const LibraryRequestContext& requestContext, int64_t id, std::string name,
+        std::vector<int64_t> ids, bool append, mc_playlist_write_completion_fn callback, void* data,
         mc_request_id* request, std::optional<int32_t> owner)
     {
-        return ffi::detail::submitManaged<int64_t>(view, context, append ? "Add tracks to playlist" : "Save playlist",
-            savePlaylistCommand(view.Service(), id, name, ids, append, owner), collectPlaylistId,
-            deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+        auto command = savePlaylistCommand(requestContext.library->Service(), id, name, ids, append, owner);
+        auto completion = ffi::detail::libraryCompletion(append ? "Add tracks to playlist" : "Save playlist", playlistCallback(callback), data);
+
+        return ffi::detail::writeQuery<int64_t>(requestContext, command, collectPlaylistId, completion, request);
     }
 
-    mc_result MovePlaylistRows(const Library& view, mc_context* context, int64_t id, std::vector<size_t> rows,
-        size_t destination, mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
+    mc_result MovePlaylistRows(const LibraryRequestContext& requestContext, int64_t id, std::vector<size_t> rows,
+        size_t destination, mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
     {
         auto command =
-            std::make_shared<query::MovePlaylistRowsQuery>(view.Service(), id, std::move(rows), destination);
-        return ffi::detail::submitManaged<int64_t>(
-            view, context, "Move playlist rows", command,
-            [](query::MovePlaylistRowsQuery& query, std::unique_ptr<int64_t>& output) -> mc_result {
-                if (query.ResultCode() != MC_OK) {
-                    return query.ResultCode();
-                }
-                *output = query.PlaylistId();
-                return MC_OK;
-            },
-            deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+            std::make_shared<query::MovePlaylistRowsQuery>(requestContext.library->Service(), id, std::move(rows), destination);
+        auto collect = [](query::MovePlaylistRowsQuery& query, std::unique_ptr<int64_t>& output) -> mc_result {
+            if (query.ResultCode() != MC_OK) {
+                return query.ResultCode();
+            }
+            *output = query.PlaylistId();
+            return MC_OK;
+        };
+
+        auto completion = ffi::detail::libraryCompletion("Move playlist rows", playlistCallback(callback), data);
+
+        return ffi::detail::writeQuery<int64_t>(requestContext, command, collect, completion, request);
     }
 
-    mc_result RemovePlaylistRows(const Library& view, mc_context* context, int64_t id, std::vector<size_t> rows,
-        mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
+    mc_result RemovePlaylistRows(const LibraryRequestContext& requestContext, int64_t id, std::vector<size_t> rows,
+        mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
     {
-        auto command = std::make_shared<query::RemovePlaylistRowsQuery>(view.Service(), id, std::move(rows));
-        return ffi::detail::submitManaged<int64_t>(
-            view, context, "Remove playlist rows", command,
-            [](query::RemovePlaylistRowsQuery& query, std::unique_ptr<int64_t>& output) -> mc_result {
-                if (query.ResultCode() != MC_OK) {
-                    return query.ResultCode();
-                }
-                *output = query.PlaylistId();
-                return MC_OK;
-            },
-            deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+        auto command = std::make_shared<query::RemovePlaylistRowsQuery>(requestContext.library->Service(), id, std::move(rows));
+        auto collect = [](query::RemovePlaylistRowsQuery& query, std::unique_ptr<int64_t>& output) -> mc_result {
+            if (query.ResultCode() != MC_OK) {
+                return query.ResultCode();
+            }
+            *output = query.PlaylistId();
+            return MC_OK;
+        };
+
+        auto completion = ffi::detail::libraryCompletion("Remove playlist rows", playlistCallback(callback), data);
+
+        return ffi::detail::writeQuery<int64_t>(requestContext, command, collect, completion, request);
     }
 
-    mc_result RenamePlaylist(const Library& view, mc_context* context, int64_t id, std::string name,
-        mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
+    mc_result RenamePlaylist(const LibraryRequestContext& requestContext, int64_t id, std::string name,
+        mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
     {
-        return ffi::detail::submitManaged<int64_t>(view, context, "Rename playlist",
-            query::SavePlaylistQuery::Rename(view.Service(), id, name), collectPlaylistId,
-            deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+        auto command = query::SavePlaylistQuery::Rename(requestContext.library->Service(), id, name);
+        auto completion = ffi::detail::libraryCompletion("Rename playlist", playlistCallback(callback), data);
+
+        return ffi::detail::writeQuery<int64_t>(requestContext, command, collectPlaylistId, completion, request);
     }
 
-    mc_result DeletePlaylist(const Library& view, mc_context* context, int64_t id,
-        mc_playlist_write_completion_fn completion, void* data, mc_request_id* request)
+    mc_result DeletePlaylist(const LibraryRequestContext& requestContext, int64_t id,
+        mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
     {
-        return ffi::detail::submitManaged<int64_t>(view, context, "Delete playlist",
-            std::make_shared<query::DeletePlaylistQuery>(view.Service(), id), collectDeletedPlaylistId(id),
-            deliverPlaylistWrite(completion), data, request, RequestEffect::Mutation);
+        auto command = std::make_shared<query::DeletePlaylistQuery>(requestContext.library->Service(), id);
+        auto completion = ffi::detail::libraryCompletion("Delete playlist", playlistCallback(callback), data);
+
+        return ffi::detail::writeQuery<int64_t>(requestContext, command, collectDeletedPlaylistId(id), completion, request);
     }
 
-    mc_result SetTrackRating(const Library& view, mc_context* context, int64_t id, uint32_t rating,
-        mc_library_completion_fn completion, void* data, mc_request_id* request)
+    mc_result SetTrackRating(const LibraryRequestContext& requestContext, int64_t id, uint32_t rating,
+        mc_library_completion_fn callback, void* data, mc_request_id* request)
     {
-        return ffi::detail::submitManaged<bool>(view, context, "Change track rating",
-            std::make_shared<query::SetTrackRatingQuery>(id, static_cast<int>(rating)), commandSucceeded,
-            deliverStatus(completion), data, request, RequestEffect::Mutation);
+        auto command = std::make_shared<query::SetTrackRatingQuery>(id, static_cast<int>(rating));
+        auto completion = ffi::detail::libraryCompletion("Change track rating", statusCallback(callback), data);
+
+        return ffi::detail::writeQuery<bool>(requestContext, command, commandSucceeded, completion, request);
     }
 } } }

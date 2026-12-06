@@ -10,29 +10,29 @@ namespace musik { namespace core { namespace library { namespace query {
     : path(std::move(path))
     , database(nullptr, sqlite3_close) {}
 
-    bool SqliteTrackReader::Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> origin,
-        const std::atomic_bool& canceled) const
+    bool SqliteTrackReader::Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> library,
+        std::stop_token canceled) const
     {
-        return this->Read(query, rows, canceled, std::move(origin));
+        return this->Read(query, rows, canceled, std::move(library));
     }
 
     bool SqliteTrackReader::Run(const TrackPageQuery& query, ProjectedTrackPage& page,
-        const std::atomic_bool& canceled) const
+        std::stop_token canceled) const
     {
         return this->Read(query, page, canceled);
     }
 
     template<class Query, class Result, class... Args>
-    bool SqliteTrackReader::Read(const Query& query, Result& result, const std::atomic_bool& canceled, Args&&... args) const {
+    bool SqliteTrackReader::Read(const Query& query, Result& result, std::stop_token canceled, Args&&... args) const {
         std::lock_guard<std::mutex> lock(this->mutex);
-        if (canceled.load() || (!this->database && !this->Open(canceled))) {
+        if (canceled.stop_requested() || (!this->database && !this->Open(canceled))) {
             return false;
         }
         db::ScopedQueryCancellation control { this->database.get(), canceled };
         return query.Run(this->database.get(), result, std::forward<Args>(args)...);
     }
 
-    bool SqliteTrackReader::Open(const std::atomic_bool& canceled) const {
+    bool SqliteTrackReader::Open(std::stop_token canceled) const {
         sqlite3* raw = nullptr;
         const int opened = sqlite3_open_v2(this->path.c_str(), &raw, SQLITE_OPEN_READONLY | SQLITE_OPEN_PRIVATECACHE, nullptr);
         decltype(this->database) database(raw, sqlite3_close);

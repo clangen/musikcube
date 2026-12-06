@@ -2,15 +2,21 @@
 
 The public contracts live in `include/musikcore/`. Inside `src/musikcore/`, `api-impl/sdk/` implements the application-facing handles, request completion, and callback registration. Its sibling `api-impl/plugin/` loads plugin modules and calls their registered capabilities. Catalog behavior lives in `library/`, playback behavior in `audio/`, and network transport in `net/`. The managed runtime owns the services and orders their startup and shutdown. [Runtime wiring](../src/musikcore/runtime/ContextManagedServices.cpp)
 
+### Following a dispatch call
+
+The context owns one dispatcher. Both the application’s `mc_context_post_sync()` and the plugin’s `post_sync` reach `Dispatcher::Call()`. A call on the owner runs immediately. From another thread, the caller sleeps until the owner has run the function and returned its result. An explicit async post always joins the queue for a later turn. Ordinary service calls make this decision internally. [C bindings](../src/musikcore/api-impl/sdk/dispatch.cpp) · [Plugin bindings](../src/musikcore/api-impl/plugin/PluginRuntime.cpp) · [Dispatcher](../src/musikcore/runtime/Dispatcher.cpp)
+
+Database reads, catalog writes, and blocking network transfers can take longer than a UI turn. Their entry points submit a named operation and a completion. The worker does the operation, then wakes the context. The next host dispatch invokes the completion. A WebSocket operation already has a thread that receives its reply, so the socket finishes the request directly. [Catalog and socket requests](../src/musikcore/api-impl/sdk/managed-query-submit.cpp) · [Blocking network requests](../src/musikcore/api-impl/sdk/online.cpp)
+
 ### Reading a page from the local library
 
 1. The application calls `mc_library_query_tracks_async()`. The SDK validates the query and captures the selected library, requested fields, and current library scope. [SDK entry](../src/musikcore/api-impl/sdk/library.cpp) · [Track reads](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
-2. The context worker runs the read through the local service and its SQLite track reader. The async request owns the result until delivery. [Read submission](../src/musikcore/api-impl/sdk/async-library-read.h) · [Local read](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
+2. The read worker runs the SQLite track reader. The async request owns the result until delivery. [Read submission](../src/musikcore/api-impl/sdk/async-library-read.h) · [Local read](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
 3. When the result is ready, the context signals the host. The host calls `mc_context_dispatch()` on its dispatcher thread, where the SDK settles the request and invokes its completion. [Dispatch implementation](../src/musikcore/api-impl/sdk/dispatch.cpp)
 
 ### Controlling playback on a remote server
 
-1. The application calls `mc_playback_control()` on the playback owner thread. The SDK validates the command and routes it to the service selected by `PlaybackDestination`. [Playback entry](../src/musikcore/api-impl/sdk/playback.cpp) · [Destination selection](../src/musikcore/audio/PlaybackDestination.cpp)
+1. The application calls `mc_playback_control()` from the application thread. The dispatcher runs the control on its owner. The SDK validates the command and routes it to the service selected by `PlaybackDestination`. [Playback entry](../src/musikcore/api-impl/sdk/playback.cpp) · [Destination selection](../src/musikcore/audio/PlaybackDestination.cpp)
 2. With a remote destination, `RemotePlaybackService::Control()` translates the command into a WebSocket request. Server state changes arrive separately. The destination posts those changes to the owner thread and checks that the same selection is still active before forwarding them. [Remote transport](../src/musikcore/net/RemotePlaybackService.cpp)
 3. The SDK event code applies each listener's filter and checks its callback registration before delivery. The destination owns the decision about which server is current. The SDK owns the decision about which listener can receive the event. [Playback event delivery](../src/musikcore/api-impl/sdk/playback-events.cpp)
 

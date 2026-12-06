@@ -35,8 +35,8 @@ typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, mc_indexer_event ev
 
 /* Operations target the host's local catalog even when a remote catalog is
    selected. Contexts without a local indexer return MC_ERROR_UNSUPPORTED. */
-/* use the managed context dispatcher thread for indexer access. other threads
-   return MC_ERROR_WRONG_THREAD; a stopped runtime returns MC_ERROR_BUSY. */
+/* Call from any ordinary thread. A worker waits for the context dispatcher.
+   A stopped runtime returns MC_ERROR_BUSY. */
 MC_API mc_result MC_CALL mc_indexer_get_state(const mc_context* context, mc_indexer_state* state);
 /* Deliver an inline snapshot. Path views are valid only during the callback. */
 MC_API mc_result MC_CALL mc_indexer_read_paths(
@@ -56,7 +56,7 @@ MC_API mc_result MC_CALL mc_indexer_schedule(mc_context* context, mc_indexer_sca
    state becomes MC_INDEXER_IDLE before terminal publication; later work may
    already have started when the dispatcher delivers that event. */
 MC_API mc_result MC_CALL mc_indexer_cancel(mc_context* context);
-/* Register on the dispatcher thread. Consecutive progress events may be
+/* Register from any ordinary thread. Consecutive progress events may be
    coalesced. Pass NULL to unsubscribe and discard pending events. */
 MC_API mc_result MC_CALL mc_indexer_set_callback(mc_context* context, mc_indexer_event_fn callback, void* user_data);
 

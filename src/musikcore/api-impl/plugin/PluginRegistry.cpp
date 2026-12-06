@@ -9,9 +9,9 @@
 #include <filesystem>
 
 namespace musik { namespace core { namespace ffi {
-    PluginRegistry::PluginRegistry(PluginLogger logger, const mc_dispatch* dispatch)
+    PluginRegistry::PluginRegistry(runtime::Dispatcher& mainDispatcher, PluginLogger logger)
     : logger(std::move(logger))
-    , dispatch(dispatch) {
+    , mainDispatcher(mainDispatcher) {
     }
 
     PluginRegistry::~PluginRegistry() {
@@ -23,8 +23,7 @@ namespace musik { namespace core { namespace ffi {
         if (!this->calls.IsOwnerThread()) {
             return MC_ERROR_WRONG_THREAD;
         }
-        musik::contract::Assert(!this->calls.IsActive(), "PluginRegistry initialization reentered an active session");
-
+        this->AssertCanShutdown();
         return MC_OK;
     }
 
@@ -113,7 +112,8 @@ namespace musik { namespace core { namespace ffi {
                     this->logger(level, tag, text);
                 };
             }
-            auto plugin = PluginModule::Open(filename, std::move(sink), this->dispatch);
+
+            auto plugin = PluginModule::Open(filename, this->mainDispatcher, std::move(sink));
             if (!plugin) {
                 return fail(MC_ERROR_IO, "Could not load plugin library", error);
             }
@@ -243,6 +243,9 @@ namespace musik { namespace core { namespace ffi {
     void PluginRegistry::AssertCanShutdown() const {
         musik::contract::Assert(this->calls.IsOwnerThread(), "engine shutdown on the wrong plugin owner thread");
         musik::contract::Assert(!this->calls.IsActive(), "engine shutdown reentered an active plugin call");
+        for (const auto& module : this->plugins) {
+            musik::contract::Assert(!module->Calls().IsActive(), "engine shutdown reentered an active plugin call");
+        }
     }
 
     mc_result PluginRegistry::Shutdown() {
@@ -260,6 +263,7 @@ namespace musik { namespace core { namespace ffi {
             musik::contract::Assert(this->phase != Phase::Stopping &&
                     !(this->calls.IsActive() && (this->phase == Phase::Initializing || !this->plugins.empty())),
                 "PluginRegistry shutdown reentered an active session");
+            this->AssertCanShutdown();
             this->phase = Phase::Stopping;
             plugins.swap(this->plugins);
         }

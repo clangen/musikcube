@@ -24,6 +24,9 @@ int main(int argc, char** argv) {
         return checkDspProcessing() ? 0 : 1;
     }
 #endif
+    if (mode == "parallel_file_scan" || mode == "serial_file_scan") {
+        return checkFileScan(mode == "parallel_file_scan" ? 3 : 1) ? 0 : 1;
+    }
     if (mode == "indexer_cancel") {
         return checkIndexerCancel() ? 0 : 1;
     }
@@ -67,6 +70,9 @@ int main(int argc, char** argv) {
     }
     if (mode == "startup") {
         return checkStartup() ? 0 : 1;
+    }
+    if (mode == "write_transactions") {
+        return checkWriteTransactions() ? 0 : 1;
     }
     if (mode == "read_isolation") {
         return checkReadIsolation() ? 0 : 1;

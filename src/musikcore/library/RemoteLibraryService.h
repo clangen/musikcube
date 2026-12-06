@@ -104,8 +104,6 @@ namespace musik { namespace core { namespace library {
             musik::core::Indexer *Indexer() override;
             int Id() override;
             const std::string& Name() override;
-            void SetMessageQueue(musik::core::runtime::IMessageQueue& queue) override;
-            musik::core::runtime::IMessageQueue& GetMessageQueue() noexcept override { return *messageQueue; }
             LibraryService::IResourceLocator& GetResourceLocator() noexcept override { return *this; }
             bool IsConfigured() override;
             ConnectionState GetConnectionState() const override { return this->connectionState; }
@@ -119,10 +117,7 @@ namespace musik { namespace core { namespace library {
             void ProcessMessage(musik::core::runtime::IMessage &message) override;
 
             /* WebSocketClient::Listener */
-            void OnClientInvalidPassword(Client* client) override;
             void OnClientStateChanged(Client* client, State newState, State oldState) override;
-            void OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) override;
-            void OnClientQueryFailed(Client* client, const std::string& messageId, Query query, Client::QueryError reason) override;
 
             /* IResourceLocator */
             std::string GetTrackUri(int64_t trackId, const std::string& originalUri) override;
@@ -133,60 +128,23 @@ namespace musik { namespace core { namespace library {
             const musik::core::net::WebSocketClient& WebSocketClient() const;
             void ObservePlayback(const std::shared_ptr<net::RemotePlaybackService>& observer);
             Client& WebSocketClient() { return this->wsc; }
-            enum class ConnectionQueryStatus { Accepted, Busy, Unavailable };
-            ConnectionQueryStatus EnqueueForConnection(Query query, StateVersion connectionVersion, Callback callback);
-            void DiscardConnectionQuery(const Query& query);
 
         private:
             class QueryCompletedMessage;
 
-            struct QueryContext {
-                std::shared_ptr<musik::core::db::ISerializableQuery> query;
-                Callback callback;
-                bool notify = true;
-            };
-
-            using QueryContextPtr = std::shared_ptr<QueryContext>;
-            using QueryList = std::list<QueryContextPtr>;
-
-            void RunQuery(QueryContextPtr context);
-            void RunQueryOnLoopback(QueryContextPtr context);
-            void RunQueryOnWebSocketClient(QueryContextPtr context);
-
-            void OnQueryCompleted(const std::string& messageId, Query query);
-            void OnQueryCompleted(QueryContextPtr context);
-            void NotifyQueryCompleted(QueryContextPtr context);
-
-            bool IsQueryInFlight(Query query);
-
-            static constexpr int PlaybackCheckMessage = 5003;
-
-            void SchedulePlaybackCheck();
+            void OnClientKeepAliveTick() override;
             void OnClientMessage(const nlohmann::json& message) override;
             void NotifyPlayback(const nlohmann::json* message = nullptr);
 
-            void ThreadProc();
-            QueryContextPtr GetNextQuery();
-
             const OptionsProvider options;
-            const bool reconnect;
-            const uint64_t maxPendingQueries;
-            QueryList queryQueue;
 
-            musik::core::runtime::IMessageQueue* messageQueue;
             std::mutex playbackMutex;
             std::vector<std::weak_ptr<net::RemotePlaybackService>> playbackObservers;
             musik::core::net::WebSocketClient wsc;
 
-            std::string identifier;
             int id;
             std::string name;
 
-            std::unordered_map<std::string, QueryContextPtr> queriesInFlight;
-
-            std::unique_ptr<std::thread> thread;
-            std::condition_variable_any queueCondition, syncQueryCondition;
-            std::recursive_mutex queueMutex;
             std::atomic<ConnectionState> connectionState{ ConnectionState::Disconnected };
             std::atomic<bool> exit;
 

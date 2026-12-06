@@ -1,3 +1,4 @@
+#include "../../support/plugins/TestHostDispatch.h"
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/playback-remote.h>
 #include <musikcore/plugin/indexer.h>
@@ -51,6 +52,7 @@ int main(int argc, char** argv) {
         require(entry != nullptr, "C plugin entry exists");
 
         auto host = mc_plugin_host MC_PLUGIN_HOST_DEFAULT;
+        host.dispatch = &testHostDispatch;
         host.log = logMessage;
         host.create_error = createError;
         host.destroy_error = destroyError;
@@ -67,6 +69,7 @@ int main(int argc, char** argv) {
         auto indexer = mc_plugin_indexer_service MC_PLUGIN_INDEXER_SERVICE_DEFAULT;
         indexer.schedule_async = schedule;
         auto services = mc_plugin_services MC_PLUGIN_SERVICES_DEFAULT;
+        services.instance_dispatch = &testHostDispatch;
         services.host = &host;
         services.playback = &remote;
         services.indexer = &indexer;

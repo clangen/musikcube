@@ -67,10 +67,6 @@ using namespace std::chrono;
 #define ARTIST_TRACK_JUNCTION_TABLE_NAME "track_artists"
 #define ARTIST_TRACK_FOREIGN_KEY "artist_id"
 
-std::mutex mc_indexer_track_metadata::sharedWriteMutex;
-static std::unordered_map<std::string, int64_t> metadataIdCache;
-static std::unordered_map<int, int64_t> thumbnailIdCache; /* albumId:thumbnailId */
-
 /* http://stackoverflow.com/a/2351171 */
 static size_t hash32(const char* str) noexcept {
     unsigned int h;
@@ -81,23 +77,6 @@ static size_t hash32(const char* str) noexcept {
     }
     h += (h >> 5);
     return h;
-}
-
-void mc_indexer_track_metadata::OnIndexerFinished(db::Connection &dbConnection) {
-    metadataIdCache.clear();
-
-    /* if we got some new album art, make sure all of the tracks for the
-    album get the updated ID! */
-    std::string query = "UPDATE tracks SET thumbnail_id=? WHERE album_id=?";
-    db::ScopedTransaction transaction(dbConnection);
-    for (auto it : thumbnailIdCache) {
-        db::Statement stmt(query.c_str(), dbConnection);
-        stmt.BindInt64(0, it.second);
-        stmt.BindInt64(1, it.first);
-        stmt.Step();
-    }
-
-    thumbnailIdCache.clear();
 }
 
 std::string mc_indexer_track_metadata::GetString(const char* key) const {
@@ -145,24 +124,6 @@ bool mc_indexer_track_metadata::Contains(const char* key) const {
 
 void mc_indexer_track_metadata::SetThumbnail(const char* data, long size) {
     this->thumbnail.assign(data, data + size);
-}
-
-int64_t mc_indexer_track_metadata::GetThumbnailId() {
-    std::string key = this->GetString("album") + "-" + this->GetString("album_artist");
-    const size_t id = hash32(key.c_str());
-    auto it = thumbnailIdCache.find((int) id);
-    if (it != thumbnailIdCache.end()) {
-        return it->second;
-    }
-    return 0;
-}
-
-bool mc_indexer_track_metadata::ContainsThumbnail() {
-    if (!this->thumbnail.empty()) {
-        return true;
-    }
-    std::unique_lock<std::mutex> lock(sharedWriteMutex);
-    return this->GetThumbnailId() != 0;
 }
 
 bool mc_indexer_track_metadata::NeedsToBeIndexed(
@@ -355,7 +316,9 @@ void mc_indexer_track_metadata::SaveReplayGain(db::Connection& dbConnection)
     }
 }
 
-int64_t mc_indexer_track_metadata::SaveThumbnail(db::Connection& connection, const std::string& libraryDirectory) {
+int64_t mc_indexer_track_metadata::SaveThumbnail(db::Connection& connection, const std::string& libraryDirectory,
+    std::vector<std::filesystem::path>& newThumbnails)
+{
     int64_t thumbnailId = 0;
 
     if (!this->thumbnail.empty()) {
@@ -380,6 +343,8 @@ int64_t mc_indexer_track_metadata::SaveThumbnail(db::Connection& connection, con
                 const auto filename = musik::core::sdk::fs::pathFromUtf8(libraryDirectory) /
                     "thumbs" / (std::to_string(thumbnailId) + ".jpg");
 
+                /* SQLite can roll back the row, but the indexer must remove its file. */
+                newThumbnails.push_back(filename);
 #ifdef WIN32
                 FILE* thumbFile = _wfopen(filename.c_str(), L"wb");
 #else
@@ -419,108 +384,53 @@ void mc_indexer_track_metadata::ProcessNonStandardMetadata(db::Connection& conne
     MetadataMap unknownFields(this->metadata);
     removeKnownFields(unknownFields);
 
-    std::map<int64_t, std::set<int64_t>> processed;
-
-    db::Statement selectMetaKey("SELECT id FROM meta_keys WHERE name=?", connection);
-    db::Statement selectMetaValue("SELECT id FROM meta_values WHERE meta_key_id=? AND content=?", connection);
-    db::Statement insertMetaValue("INSERT INTO meta_values (meta_key_id,content) VALUES (?,?)", connection);
-    db::Statement insertTrackMeta("INSERT INTO track_meta (track_id,meta_value_id) VALUES (?,?)", connection);
-    db::Statement insertMetaKey("INSERT INTO meta_keys (name) VALUES (?)", connection);
-
-    MetadataMap::const_iterator it = unknownFields.begin();
-    for ( ; it != unknownFields.end(); ++it){
-        int64_t keyId = 0;
-        std::string key;
-
-        /* lookup the ID for the key; insert if it doesn't exist.. */
-        if (metadataIdCache.find("metaKey-" + it->first) != metadataIdCache.end()) {
-            keyId = metadataIdCache["metaKey-" + it->first];
+    if (unknownFields.empty()) {
+        return;
+    }
+    std::set<int64_t> saved;
+    db::Statement selectKey("SELECT id FROM meta_keys WHERE name=?", connection);
+    db::Statement insertKey("INSERT INTO meta_keys (name) VALUES (?)", connection);
+    db::Statement selectValue("SELECT id FROM meta_values WHERE meta_key_id=? AND content=?", connection);
+    db::Statement insertValue("INSERT INTO meta_values (meta_key_id,content) VALUES (?,?)", connection);
+    db::Statement attach("INSERT INTO track_meta (track_id,meta_value_id) VALUES (?,?)", connection);
+    for (const auto& [key, value] : unknownFields) {
+        selectKey.Reset();
+        selectKey.BindText(0, key);
+        int64_t keyId;
+        if (selectKey.Step() == db::Row) {
+            keyId = selectKey.ColumnInt64(0);
         }
         else {
-            selectMetaKey.Reset();
-            selectMetaKey.BindText(0, it->first);
-
-            if (selectMetaKey.Step() == db::Row) {
-                keyId = selectMetaKey.ColumnInt64(0);
+            insertKey.Reset();
+            insertKey.BindText(0, key);
+            if (insertKey.Step() != db::Done) {
+                continue;
             }
-            else {
-                insertMetaKey.Reset();
-                insertMetaKey.BindText(0, it->first);
-
-                if (insertMetaKey.Step() == db::Done) {
-                    keyId = connection.LastInsertedId();
-                }
-            }
-
-            if (keyId != 0) {
-                metadataIdCache["metaKey-" + it->first] = keyId;
-            }
+            keyId = connection.LastInsertedId();
         }
 
-        if (keyId == 0) {
-            continue; /* welp... */
-        }
-
-        /* see if we already have the value as a normalized row in our table.
-        if we don't, insert it. */
-
-        int64_t valueId = 0;
-        const std::string cacheKey = "metaValue-" + std::to_string(keyId) + "-" + it->second;
-
-        if (metadataIdCache.find(cacheKey) != metadataIdCache.end()) {
-            valueId = metadataIdCache[cacheKey];
+        selectValue.Reset();
+        selectValue.BindInt64(0, keyId);
+        selectValue.BindText(1, value);
+        int64_t valueId;
+        if (selectValue.Step() == db::Row) {
+            valueId = selectValue.ColumnInt64(0);
         }
         else {
-            selectMetaValue.Reset();
-            selectMetaValue.BindInt64(0, keyId);
-            selectMetaValue.BindText(1, it->second);
-
-            if (selectMetaValue.Step() == db::Row) {
-                valueId = selectMetaValue.ColumnInt64(0);
+            insertValue.Reset();
+            insertValue.BindInt64(0, keyId);
+            insertValue.BindText(1, value);
+            if (insertValue.Step() != db::Done) {
+                continue;
             }
-            else {
-                insertMetaValue.Reset();
-                insertMetaValue.BindInt64(0, keyId);
-                insertMetaValue.BindText(1, it->second);
-
-                if (insertMetaValue.Step() == db::Done) {
-                    valueId = connection.LastInsertedId();
-                }
-            }
-
-            if (valueId != 0) {
-                metadataIdCache[cacheKey] = valueId;
-            }
+            valueId = connection.LastInsertedId();
         }
 
-        /* now that we have a keyId and a valueId, create the relationship */
-
-        if (valueId != 0 && keyId != 0) {
-
-            /* we allow multiple values for the same key (for example, multiple composers
-            for a track. but we don't allow duplicates. keep track of what keys and
-            values we've already attached to this track, and dont add dupes. */
-
-            bool process = true;
-            if (processed.find(valueId) != processed.end()) {
-                auto keys = processed[valueId];
-                if (keys.find(keyId) != keys.end()) {
-                    process = false;
-                }
-                else {
-                    keys.insert(keyId);
-                }
-            }
-            else {
-                processed[valueId] = { keyId };
-            }
-
-            if (process) {
-                insertTrackMeta.Reset();
-                insertTrackMeta.BindInt64(0, this->trackId);
-                insertTrackMeta.BindInt64(1, valueId);
-                insertTrackMeta.Step();
-            }
+        if (saved.insert(valueId).second) {
+            attach.Reset();
+            attach.BindInt64(0, this->trackId);
+            attach.BindInt64(1, valueId);
+            attach.Step();
         }
     }
 }
@@ -539,82 +449,50 @@ static std::string createTrackExternalId(mc_indexer_track_metadata& track) {
     return std::string("local-") + std::to_string(hash1) + "-" + std::to_string(hash2);
 }
 
-int64_t mc_indexer_track_metadata::SaveAlbum(db::Connection& dbConnection, int64_t thumbnailId) {
-    std::string album = this->GetString("album");
-    std::string value = album + "-" + this->GetString("album_artist");
-
-    /* ideally we'd use std::hash<>, but on some platforms this returns a 64-bit
-    unsigned number, which cannot be easily used with sqlite3. TODO: this seems
-    really strange, why don't we just cast to a signed int and be done with it?
-    something to do with negative values? i can't remember now. */
-    size_t albumId = hash32(value.c_str());
-
-    std::string cacheKey = "album-" + value;
-    if (metadataIdCache.find(cacheKey) != metadataIdCache.end()) {
-        return metadataIdCache[cacheKey];
+int64_t mc_indexer_track_metadata::SaveAlbum(db::Connection& db, int64_t& thumbnailId) {
+    const auto album = this->GetString("album");
+    const auto albumId = hash32((album + "-" + this->GetString("album_artist")).c_str());
+    db::Statement lookup("SELECT thumbnail_id FROM albums WHERE id=?", db);
+    lookup.BindInt64(0, albumId);
+    const bool exists = lookup.Step() == db::Row;
+    const int64_t previous = exists ? lookup.ColumnInt64(0) : 0;
+    if (!exists) {
+        db::Statement insert("INSERT INTO albums (id, name, thumbnail_id) VALUES (?, ?, ?)", db);
+        insert.BindInt64(0, albumId);
+        insert.BindText(1, album);
+        insert.BindInt64(2, thumbnailId);
+        insert.Step();
     }
-    else {
-        const char* insertStatement = "INSERT INTO albums (id, name) VALUES (?, ?) ON CONFLICT(id) DO NOTHING";
-        db::Statement insertValue(insertStatement, dbConnection);
-        insertValue.BindInt64(0, albumId);
-        insertValue.BindText(1, album);
-
-        if (insertValue.Step() == db::Done && dbConnection.LastModifiedRowCount() > 0) {
-            metadataIdCache[cacheKey] = albumId;
-        }
+    else if (thumbnailId && thumbnailId != previous) {
+        /* art can first appear on a later track. update earlier tracks in the
+        same transaction so a failed scan rolls back the whole album change. */
+        db::Statement update("UPDATE albums SET thumbnail_id=? WHERE id=?", db);
+        update.BindInt64(0, thumbnailId);
+        update.BindInt64(1, albumId);
+        update.Step();
+        db::Statement tracks("UPDATE tracks SET thumbnail_id=? WHERE album_id=?", db);
+        tracks.BindInt64(0, thumbnailId);
+        tracks.BindInt64(1, albumId);
+        tracks.Step();
     }
-
-    if (thumbnailId != 0) {
-        db::Statement updateStatement(
-            "UPDATE albums SET thumbnail_id=? WHERE id=?", dbConnection);
-
-        updateStatement.BindInt64(0, thumbnailId);
-        updateStatement.BindInt64(1, albumId);
-        updateStatement.Step();
-
-        thumbnailIdCache[(int) albumId] = thumbnailId;
+    else if (!thumbnailId) {
+        thumbnailId = previous;
     }
-
     return albumId;
 }
 
-int64_t mc_indexer_track_metadata::SaveSingleValueField(
-    db::Connection& dbConnection,
-    const std::string& trackMetadataKeyName,
-    const std::string& fieldTableName)
+int64_t mc_indexer_track_metadata::SaveSingleValueField(db::Connection& db,
+    const std::string& key, const std::string& table)
 {
-    int64_t id = 0;
-
-    std::string selectQuery = u8fmt(
-        "SELECT id FROM %s WHERE name=?", fieldTableName.c_str());
-
-    db::Statement stmt(selectQuery.c_str(), dbConnection);
-    std::string value = this->GetString(trackMetadataKeyName.c_str());
-
-    if (metadataIdCache.find(fieldTableName + "-" + value) != metadataIdCache.end()) {
-        id = metadataIdCache[fieldTableName + "-" + value];
+    const auto value = this->GetString(key.c_str());
+    db::Statement lookup(("SELECT id FROM " + table + " WHERE name=?").c_str(), db);
+    lookup.BindText(0, value);
+    if (lookup.Step() == db::Row) {
+        return lookup.ColumnInt64(0);
     }
-    else {
-        stmt.BindText(0, value);
-        if (stmt.Step() == db::Row) {
-            id = stmt.ColumnInt64(0);
-        }
-        else {
-            std::string insertStatement = u8fmt(
-                "INSERT INTO %s (name) VALUES (?)", fieldTableName.c_str());
-
-            db::Statement insertValue(insertStatement.c_str(), dbConnection);
-            insertValue.BindText(0, value);
-
-            if (insertValue.Step() == db::Done) {
-                id = dbConnection.LastInsertedId();
-            }
-        }
-
-        metadataIdCache[fieldTableName + "-" + value] = id;
-    }
-
-    return id;
+    db::Statement insert(("INSERT INTO " + table + " (name) VALUES (?)").c_str(), db);
+    insert.BindText(0, value);
+    return insert.Step() == db::Done ? db.LastInsertedId() : 0;
 }
 
 int64_t mc_indexer_track_metadata::SaveMultiValueField(
@@ -688,27 +566,17 @@ void mc_indexer_track_metadata::SaveDirectory(db::Connection& db, const std::str
         std::string dir = NormalizeDir(
             pathToUtf8(std::filesystem::path(musik::core::sdk::fs::pathFromUtf8(filename)).parent_path()));
 
-        const std::string cacheKey = "directoryId-" + dir;
         int64_t dirId = -1;
-        if (metadataIdCache.find(cacheKey) != metadataIdCache.end()) {
-            dirId = metadataIdCache[cacheKey];
+        db::Statement find("SELECT id FROM directories WHERE name=?", db);
+        find.BindText(0, dir);
+        if (find.Step() == db::Row) {
+            dirId = find.ColumnInt64(0);
         }
         else {
-            db::Statement find("SELECT id FROM directories WHERE name=?", db);
-            find.BindText(0, dir.c_str());
-            if (find.Step() == db::Row) {
-                dirId = find.ColumnInt64(0);
-            }
-            else {
-                db::Statement insert("INSERT INTO directories (name) VALUES (?)", db);
-                insert.BindText(0, dir);
-                if (insert.Step() == db::Done) {
-                    dirId = db.LastInsertedId();
-                }
-            }
-
-            if (dirId != -1) {
-                metadataIdCache[cacheKey] = dirId;
+            db::Statement insert("INSERT INTO directories (name) VALUES (?)", db);
+            insert.BindText(0, dir);
+            if (insert.Step() == db::Done) {
+                dirId = db.LastInsertedId();
             }
         }
 
@@ -725,12 +593,13 @@ void mc_indexer_track_metadata::SaveDirectory(db::Connection& db, const std::str
     }
 }
 
-bool mc_indexer_track_metadata::Save(db::Connection &dbConnection, std::string libraryDirectory) {
+bool mc_indexer_track_metadata::Save(db::Connection& dbConnection, const std::string& libraryDirectory,
+    std::vector<std::filesystem::path>& newThumbnails)
+{
+    const auto errors = dbConnection.ErrorCount();
     static bool disableAlbumArtistFallback =
         Settings::ForComponent("settings")
             ->GetBool(prefs::keys::DisableAlbumArtistFallback, false);
-
-    std::unique_lock<std::mutex> lock(sharedWriteMutex);
 
     if (!disableAlbumArtistFallback && this->GetString("album_artist") == "") {
         this->SetValue("album_artist", this->GetString("artist").c_str());
@@ -756,13 +625,7 @@ bool mc_indexer_track_metadata::Save(db::Connection &dbConnection, std::string l
         return false;
     }
 
-    /* see if the metadata reader plugin extracted a thumbnail. if not, we call
-    this->GetThumbnailId() to see if one already exists for the album */
-    int64_t thumbnailId = this->SaveThumbnail(dbConnection, libraryDirectory);
-    if (thumbnailId == 0) {
-        thumbnailId = this->GetThumbnailId();
-    }
-
+    int64_t thumbnailId = this->SaveThumbnail(dbConnection, libraryDirectory, newThumbnails);
     const int64_t albumId = this->SaveAlbum(dbConnection, thumbnailId);
     const int64_t genreId = this->SaveGenre(dbConnection);
     const int64_t artistId = this->SaveArtist(dbConnection);
@@ -812,7 +675,7 @@ bool mc_indexer_track_metadata::Save(db::Connection &dbConnection, std::string l
 
     SaveReplayGain(dbConnection);
 
-    return true;
+    return dbConnection.ErrorCount() == errors;
 }
 
 int64_t mc_indexer_track_metadata::SaveNormalizedFieldValue(
@@ -825,22 +688,11 @@ int64_t mc_indexer_track_metadata::SaveNormalizedFieldValue(
 {
     int64_t fieldId = 0;
 
-    /* find by value */
-
-    {
-        if (metadataIdCache.find(tableName + "-" + fieldValue) != metadataIdCache.end()) {
-            fieldId = metadataIdCache[tableName + "-" + fieldValue];
-        }
-        else {
-            std::string query = u8fmt("SELECT id FROM %s WHERE name=?", tableName.c_str());
-            db::Statement stmt(query.c_str(), dbConnection);
-            stmt.BindText(0, fieldValue);
-
-            if (stmt.Step() == db::Row) {
-                fieldId = stmt.ColumnInt64(0);
-                metadataIdCache[tableName + "-" + fieldValue] = fieldId;
-            }
-        }
+    std::string lookup = u8fmt("SELECT id FROM %s WHERE name=?", tableName.c_str());
+    db::Statement select(lookup.c_str(), dbConnection);
+    select.BindText(0, fieldValue);
+    if (select.Step() == db::Row) {
+        fieldId = select.ColumnInt64(0);
     }
 
     /* not found? insert. */

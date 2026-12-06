@@ -1,3 +1,5 @@
+#include "../../support/PluginTestDispatcher.h"
+#include "../../support/DispatchWorker.h"
 #include "TestTransport.h"
 
 #include <musikcore/audio/LocalPlaybackService.h>
@@ -57,6 +59,7 @@ namespace {
     constexpr int64_t kPlaylistId = 7;
     constexpr int kAppendPlaylistOperation = 4;
     constexpr char kHeldSearch[] = "Held remote search";
+    constexpr char kCapacitySearch[] = "Fill available requests";
     using musik::core::net::WebSocketClient;
     using musik::core::library::query::SearchTrackListQuery;
     using musik::core::library::query::TrackSortType;
@@ -255,6 +258,12 @@ namespace {
                             reply["options"]["raw_query_data"] =
                                 R"({"result":{"42":{"id":42,"title":"Origin","replayGain":{}}}})";
                         }
+                        if (query.at("name") == SearchTrackListQuery::kQueryName &&
+                            query.at("options").at("filter") == kCapacitySearch)
+                        {
+                            this->HoldReply(connection, reply);
+                            return;
+                        }
                         const bool heldSearch = query.at("name") == SearchTrackListQuery::kQueryName &&
                             query.at("options").at("filter") == kHeldSearch;
                         if (holdFirstProjection) {
@@ -319,10 +328,10 @@ namespace {
 
             void HoldMetadata(int64_t id) { this->heldMetadataId = id; }
 
-            bool WaitForHeldReply() {
+            bool WaitForHeldReply(size_t minimum = 1) {
                 std::unique_lock<std::mutex> lock(this->heldMutex);
-                return this->heldChanged.wait_for(lock, std::chrono::seconds(5), [this] {
-                    return bool(this->held);
+                return this->heldChanged.wait_for(lock, std::chrono::seconds(5), [this, minimum] {
+                    return this->held && this->heldCount >= minimum;
                 });
             }
 
@@ -360,6 +369,7 @@ namespace {
         private:
             void HoldReply(websocketpp::connection_hdl connection, const nlohmann::json& reply) {
                 std::lock_guard<std::mutex> lock(this->heldMutex);
+                ++this->heldCount;
                 this->held = [this, connection, reply](bool disconnect) {
                     if (disconnect) {
                         this->socket.close(connection, websocketpp::close::status::going_away, "");
@@ -385,6 +395,7 @@ namespace {
             std::mutex heldMutex;
             std::condition_variable heldChanged;
             std::function<void(bool)> held;
+            size_t heldCount = 0;
             bool closed = false;
             bool heldProjection = false;
             bool httpHeld = false;
@@ -400,24 +411,20 @@ namespace {
                 this->messages.push_back(message.at("name").get<std::string>());
             }
 
-            /* Ignore authentication failures in this fixture; its deterministic server accepts authentication. */
-            void OnClientInvalidPassword(Client*) override {}
             /* Publish connection readiness under the listener mutex and wake deadline-based observers. */
             void OnClientStateChanged(Client*, State state, State) override {
                 std::lock_guard<std::mutex> lock(this->mutex);
                 this->connected = state == State::Connected;
                 this->changed.notify_all();
             }
-            /* Record unexpected successes so malformed/disconnected response tests cannot pass silently. */
-            void OnClientQuerySucceeded(Client*, const std::string&, Client::Query) override {
-                std::lock_guard<std::mutex> lock(this->mutex);
-                ++this->successes;
-                this->changed.notify_all();
-            }
-            /* Retain failed request IDs and reasons in delivery order for exactly-once assertions. */
-            void OnClientQueryFailed(Client*, const std::string& id, Client::Query, QueryError error) override {
-                std::lock_guard<std::mutex> lock(this->mutex);
-                this->failures.emplace_back(id, error);
+            void QueryFinished(const std::string& name, QueryError error) {
+                std::lock_guard lock(this->mutex);
+                if (error == QueryError::None) {
+                    ++this->successes;
+                }
+                else {
+                    this->failures.emplace_back(name, error);
+                }
                 this->changed.notify_all();
             }
 
@@ -450,6 +457,61 @@ namespace {
             unsigned successes = 0;
             std::vector<std::pair<std::string, QueryError>> failures;
     };
+    bool checkSocketWorker() {
+        using namespace std::chrono_literals;
+        int attempts = 0;
+        Server server(true, {}, {}, false, false, {}, [&] { return ++attempts > 1; });
+        Listener listener;
+        WebSocketClient client(listener, true, 1);
+        client.Connect("127.0.0.1", server.Port(), "", false);
+        /* The first handshake fails. No application event loop runs here. */
+        if (!listener.WaitForConnection()) {
+            return failure(__LINE__);
+        }
+
+        const auto version = client.ConnectionVersion();
+        std::promise<void> blocked, release;
+        auto gate = release.get_future().share();
+        const auto pause = [&] {
+            blocked.set_value();
+            gate.wait();
+            return nullptr;
+        };
+        if (client.SendRequest("ping", "pause", version, 256, pause) != MC_OK) {
+            return failure(__LINE__);
+        }
+        blocked.get_future().wait();
+
+        auto cancelledQuery = std::make_shared<SearchTrackListQuery>(
+            SearchTrackListQuery::MatchType::Substring, kCapacitySearch, TrackSortType::Album);
+        bool released = true;
+        for (int i = 0; i < 128 && released; ++i) {
+            auto result = std::make_shared<bool>(false);
+            std::weak_ptr<bool> retained = result;
+            released = client.EnqueueQuery(cancelledQuery, version,
+                [result = std::move(result)](auto) { *result = true; }) == MC_OK;
+            client.DiscardQuery(cancelledQuery);
+            released = released && retained.expired();
+        }
+        /* Cancelled reads released their callbacks. While the socket is paused,
+           the send budget still has room for only one of these large requests. */
+        const auto ping = [] { return nlohmann::json(nullptr); };
+        const auto first = client.SendRequest("ping", "first", version, 3 * 1024 * 1024, ping);
+        const auto second = client.SendRequest("ping", "second", version, 3 * 1024 * 1024, ping);
+        std::promise<WebSocketClient::QueryError> completed;
+        auto reply = completed.get_future();
+        /* The fixture holds replies for cancelled searches. This separate
+           search must still receive its own reply on the same connection. */
+        auto query = std::make_shared<SearchTrackListQuery>(
+            SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album);
+        const auto accepted = client.EnqueueQuery(query, version, [&](auto status) { completed.set_value(status); });
+        release.set_value();
+        const bool read = accepted == MC_OK && reply.wait_for(5s) == std::future_status::ready &&
+            reply.get() == WebSocketClient::QueryError::None;
+        client.Disconnect();
+        return released && read && first == MC_OK && second == MC_ERROR_QUEUE_FULL;
+    }
+
     /* Hold real socket replies across selection/reconnect/teardown so old generations cannot edit the
        current queue or complete requests twice. */
     bool checkRemoteAbi() {
@@ -2276,6 +2338,7 @@ namespace {
         using namespace musik::core::api;
         runtime::MessageQueue host;
         Context context(TestHostOptions(host));
+        if (mc_context_bind_dispatcher(context.Get()) != MC_OK) return false;
         const auto required = std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." +
             std::to_string(MUSIKCUBE_VERSION_MINOR);
         const auto wait = [&](auto ready) {
@@ -2351,6 +2414,34 @@ namespace {
         }
         /* patch-only differences remain compatible; reporting must not tighten
         the existing protocol policy while making a mismatch actionable. */
+        /* a cancelled connection request reports its state once. the socket can finish connecting afterward. */
+        {
+            std::promise<void> attempting;
+            std::promise<void> resume;
+            Server held(Server::PlaybackScript{}, [&] {
+                attempting.set_value();
+                resume.get_future().wait();
+                return true;
+            });
+            auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+            options.host = { "127.0.0.1", 9 };
+            options.websocket_port = held.Port();
+            RemoteSession session(options);
+            mc_remote_state observed = MC_REMOTE_DISCONNECTED;
+            unsigned calls = 0;
+            bool cancelled = false;
+            session.SetCallback(context, [&](mc_remote_state state) { observed = state; });
+            const auto request = session.Connect(context, [&](mc_result status, mc_remote_state state, std::string_view) {
+                cancelled = status == MC_ERROR_CANCELLED && state == MC_REMOTE_DISCONNECTED;
+                ++calls;
+            });
+            const bool paused = attempting.get_future().wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+            const bool dispatched = paused && context.Cancel(request) == MC_OK && context.Dispatch() == MC_OK;
+            resume.set_value();
+            if (!dispatched || !cancelled || !wait([&] { return observed == MC_REMOTE_CONNECTED; }) || calls != 1) {
+                return failure(__LINE__);
+            }
+        }
         Server compatible(false, {}, required + ".999");
         auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
         options.host = { "127.0.0.1", 9 };
@@ -2511,7 +2602,7 @@ namespace {
 
         /* use a real registered plugin so completions pass through the same
         lifecycle guard as callbacks owned by a running playback remote. */
-        ffi::PluginRegistry registry;
+        ffi::PluginRegistry registry(pluginTestDispatcher());
         const auto directory = musik::core::sdk::fs::pathFromUtf8(fixture).parent_path();
         if (registry.Initialize(musik::core::sdk::fs::pathToUtf8(directory)) != MC_OK) {
             return failure(__LINE__);
@@ -3029,13 +3120,13 @@ namespace {
 
         std::atomic<unsigned> firstCommands = 0, secondCommands = 0;
         std::atomic<bool> holdFirstOverview = true;
-        Server firstServer(Server::PlaybackScript(
+        Server firstServer{Server::PlaybackScript(
             [player = observingPlayer(0.25, firstCommands), &holdFirstOverview](
                 const Json& request, Json reply, const Server::Reply& send, const Server::Reply& hold)
             {
                 const bool delay = request.at("name") == "get_playback_overview" && holdFirstOverview.exchange(false);
                 player(request, std::move(reply), delay ? hold : send, hold);
-            }));
+            })};
         Server secondServer(observingPlayer(0.75, secondCommands));
         runtime::MessageQueue host;
         Context context(TestHostOptions(host));
@@ -3413,6 +3504,30 @@ namespace {
             return failure(__LINE__);
         }
 
+        /* Fill the context with reads the server will not answer. Switching
+        libraries must free all 64 slots while the remote socket stays open. */
+        int cancelled = 0;
+        bool unexpected = false;
+        for (int i = 0; i < 64; ++i) {
+            OpenTrackSearch(context, TrackSearch { { kCapacitySearch } }, [&](mc_result result, TrackList, std::string_view) {
+                ++cancelled;
+                unexpected |= result != MC_ERROR_CANCELLED;
+            });
+        }
+        if (!server.WaitForHeldReply(64) || context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
+            !wait([&] { return cancelled == 64; }) || unexpected)
+        {
+            return failure(__LINE__);
+        }
+        completed.reset();
+        OpenTrackSearch(context, {}, [&](mc_result result, TrackList, std::string_view) { completed = result; });
+        if (!wait([&] { return completed.has_value(); }) || completed != MC_OK ||
+            !server.ReleaseHeld(false) || !server.WaitForReleasedReply() ||
+            context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK || !wait(remoteReady))
+        {
+            return failure(__LINE__);
+        }
+
         auto origin = tracks.Ref(0);
         auto playback = context.GetPlayback();
         if (playback.UseTrack(origin, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
@@ -3476,6 +3591,38 @@ namespace {
         }
         if (context.Dispatch() != MC_OK || destroyedCalled) {
             return failure(__LINE__);
+        }
+        /* destroying a session on a worker must wait for a callback using its data. */
+        {
+            mc_remote_session* retiring = nullptr;
+            struct Callback {
+                std::promise<void> started;
+                std::promise<void> closing;
+                std::promise<void> destroyed;
+                bool waited = false;
+            } state;
+            const auto callback = [](void* data, mc_remote_state) {
+                auto& state = *static_cast<Callback*>(data);
+                state.started.set_value();
+                state.closing.get_future().wait();
+                state.waited = state.destroyed.get_future().wait_for(std::chrono::milliseconds(30)) ==
+                    std::future_status::timeout;
+            };
+            if (mc_remote_session_create(&remoteOptions, &retiring) != MC_OK ||
+                mc_remote_session_set_callback(context.Get(), retiring, callback, &state) != MC_OK) {
+                return failure(__LINE__);
+            }
+            auto destroy = std::async(std::launch::async, [&] {
+                state.started.get_future().wait();
+                state.closing.set_value();
+                mc_remote_session_destroy(&retiring);
+                state.destroyed.set_value();
+            });
+            const auto dispatched = context.Dispatch();
+            destroy.get();
+            if (dispatched != MC_OK || !state.waited) {
+                return failure(__LINE__);
+            }
         }
         /* moving transfers stable callback storage; assignment first retires
         the destination's previously queued observer. */
@@ -3550,14 +3697,13 @@ namespace {
         {
             return failure(__LINE__);
         }
-        /* a foreign thread cannot replace the dispatcher subscription. */
-        mc_result foreignStatus = MC_OK;
-        bool foreignCalled = false;
-        std::thread foreign([&] {
-            foreignStatus = session.SetCallback(context, [&](mc_remote_state) { foreignCalled = true; });
+        const auto registered = CallFromTestWorker(context.Get(), [&] {
+            return session.SetCallback(context, [&](mc_remote_state state) {
+                wrongThread |= std::this_thread::get_id() != owner;
+                states.push_back(state);
+            });
         });
-        foreign.join();
-        if (foreignStatus != MC_ERROR_WRONG_THREAD || foreignCalled) {
+        if (registered != MC_OK) {
             return failure(__LINE__);
         }
         completed.reset();
@@ -3611,9 +3757,25 @@ namespace {
         }
         std::optional<mc_result> excessStatus;
         OpenTrackSearch(context, {}, [&](mc_result result, TrackList, std::string_view) { excessStatus = result; });
-        if (!wait([&] { return excessStatus.has_value(); }) || excessStatus != MC_ERROR_BUSY || completed ||
-            !explicitServer.ReleaseHeld(false) || !wait([&] { return completed.has_value(); }) || completed != MC_OK)
+        if (!wait([&] { return excessStatus.has_value(); }) || excessStatus != MC_ERROR_BUSY || completed) {
+            return failure(__LINE__);
+        }
+
+        /* Opening the same session again gives it a separate source filter.
+        Rows requested through the old selection must not appear in this view. */
+        auto otherView = session.OpenLibrary();
+        otherView.SelectSources({0});
+        context.SetLibrary(otherView);
+        if (!explicitServer.ReleaseHeld(false) || !wait([&] { return completed.has_value(); }) ||
+            completed != MC_ERROR_CANCELLED)
         {
+            return failure(__LINE__);
+        }
+        completed.reset();
+        OpenTrackSearch(context, explicitLibrary, {}, [&](mc_result result, TrackList list, std::string_view) {
+            completed = result == MC_OK && list.Size() == 2 ? MC_OK : MC_ERROR_INTERNAL;
+        });
+        if (!explicitServer.ReleaseHeld(false) || !wait([&] { return completed.has_value(); }) || completed != MC_OK) {
             return failure(__LINE__);
         }
         if (session.Disconnect() != MC_OK ||
@@ -3664,6 +3826,9 @@ int main(int argc, char** argv) {
             /* Keep the socket alive for the installed client's retained-track read. */
             return std::getline(std::cin, command) ? 1 : 0;
         }
+        if (argc > 1 && std::strcmp(argv[1], "--socket-worker") == 0) {
+            return checkSocketWorker() ? 0 : 1;
+        }
         if (argc > 1 && std::strcmp(argv[1], "--parity") == 0) {
             return argc == 3 && checkBackendParity(argv[2]) ? 0 : 1;
         }
@@ -3681,27 +3846,25 @@ int main(int argc, char** argv) {
         }
         Server server;
         Listener listener;
-        WebSocketClient client(nullptr, &listener);
+        WebSocketClient client(listener, false, 2);
         client.Connect("127.0.0.1", server.Port(), "", false);
         if (!listener.WaitForConnection()) {
             return 1;
         }
 
-        const auto enqueue = [&] {
-            return client.EnqueueQuery(std::make_shared<SearchTrackListQuery>(
-                SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album));
+        const auto enqueue = [&](std::string name) {
+            auto query = std::make_shared<SearchTrackListQuery>(
+                SearchTrackListQuery::MatchType::Substring, "", TrackSortType::Album);
+            auto completion = [&listener, name](auto error) { listener.QueryFinished(name, error); };
+            return client.EnqueueQuery(query, client.ConnectionVersion(), completion);
         };
-        const auto malformed = enqueue();
-        if (malformed.empty() || !listener.WaitForFailures(1)) {
+        if (enqueue("malformed") != MC_OK || !listener.WaitForFailures(1) ||
+            enqueue("unanswered") != MC_OK || !listener.WaitForFailures(2))
+        {
             return 1;
         }
-        const auto unanswered = enqueue();
-        if (unanswered.empty() || !listener.WaitForFailures(2)) {
-            return 1;
-        }
-
         client.Disconnect();
-        if (!listener.Matches(malformed, unanswered)) {
+        if (!listener.Matches("malformed", "unanswered")) {
             return 1;
         }
         if (checkRemoteAbi()) {

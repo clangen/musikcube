@@ -48,6 +48,7 @@
 #include <musikcore/message.hpp>
 #include <musikcore/debug.h>
 
+#include <future>
 #include <initializer_list>
 #include <limits>
 #include <filesystem>
@@ -64,7 +65,6 @@ using namespace musik::core::runtime;
 using namespace std::chrono;
 
 #define DATABASE_VERSION 14
-#define VERBOSE_LOGGING 1
 #define MESSAGE_QUERY_COMPLETED 5000
 
 class LocalResourceLocator: public LibraryService::IResourceLocator {
@@ -78,19 +78,13 @@ class LocalResourceLocator: public LibraryService::IResourceLocator {
 
 class LocalLibraryService::QueryCompletedMessage: public Message {
     public:
-        using QueryContextPtr = LocalLibraryService::QueryContextPtr;
+        QueryCompletedMessage(IMessageTarget* target, LocalQueryPtr query, Callback callback)
+        : Message(target, MESSAGE_QUERY_COMPLETED, 0, 0)
+        , query(std::move(query))
+        , callback(std::move(callback)) {}
 
-        QueryCompletedMessage(IMessageTarget* target, QueryContextPtr context)
-        : Message(target, MESSAGE_QUERY_COMPLETED, 0, 0) {
-            this->context = context;
-        }
-
-        QueryContextPtr GetContext() noexcept {
-            return this->context;
-        }
-
-    private:
-        QueryContextPtr context;
+        LocalQueryPtr query;
+        Callback callback;
 };
 
 LibraryService::Shared LocalLibraryService::Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer) {
@@ -99,10 +93,9 @@ LibraryService::Shared LocalLibraryService::Create(std::string name, int id, Mes
 }
 
 LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer)
-: messageQueue(messageQueue)
+: LibraryService(messageQueue)
 , id(id)
 , name(name)
-, exit(false)
 , indexer(nullptr) {
     this->identifier = std::to_string(id);
 
@@ -112,28 +105,18 @@ LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue*
             std::make_error_code(std::errc::io_error));
     }
     LocalLibraryService::CreateDatabase(this->db);
+    musik::debug::info(TAG, "opened catalog " + this->name);
 
     /* querying an existing catalog must not start scanners or load providers. */
-    std::unique_ptr<core::Indexer> indexer;
     if (enableIndexer) {
-        indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
+        this->indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
         this->sources = indexer->GetSources();
     }
 
-    /* register only once schema and optional indexer startup have succeeded. */
+    this->catalogDispatcher.StartWorker();
     if (this->messageQueue) {
         this->messageQueue->Register(this);
     }
-    try {
-        this->thread = new std::thread(std::bind(&LocalLibraryService::ThreadProc, this));
-    }
-    catch (...) {
-        if (this->messageQueue) {
-            this->messageQueue->Unregister(this);
-        }
-        throw;
-    }
-    this->indexer = indexer.release();
 }
 
 LocalLibraryService::~LocalLibraryService() {
@@ -152,27 +135,8 @@ const std::string& LocalLibraryService::Name() {
 }
 
 void LocalLibraryService::Close() {
-    std::thread* thread = nullptr;
-
-    {
-        std::unique_lock<std::recursive_mutex> lock(this->mutex);
-
-        delete this->indexer;
-        this->indexer = nullptr;
-
-        if (this->thread) {
-            thread = this->thread;
-            this->thread = nullptr;
-            this->queryQueue.clear();
-            this->exit = true;
-        }
-    }
-
-    if (thread) {
-        this->queueCondition.notify_all();
-        thread->join();
-        delete thread;
-    }
+    this->indexer.reset();
+    this->catalogDispatcher.Shutdown();
 }
 
 void LocalLibraryService::ResumePendingMigrationScan() {
@@ -231,113 +195,45 @@ bool LocalLibraryService::Enqueue(QueryPtr query, Callback callback) {
 }
 
 bool LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
-    LocalQueryPtr localQuery = std::dynamic_pointer_cast<LocalQuery>(query);
+    auto command = std::dynamic_pointer_cast<LocalQuery>(query);
+    if (!command) {
+        return false;
+    }
 
-    if (localQuery) {
-        std::unique_lock<std::recursive_mutex> lock(this->mutex);
-
-        if (this->exit) { /* closed */
-            return false;
+    auto run = [this, command, callback = std::move(callback)] {
+        musik::debug::info(TAG, "running " + command->Name());
+        command->Run(this->db);
+        if (command->GetOptions() & LocalQuery::SuppressCompletionBroadcast) {
+            if (callback) {
+                callback(command);
+            }
         }
-
-        if (VERBOSE_LOGGING) {
-            musik::debug::info(TAG, "query '" + localQuery->Name() + "' enqueued");
-        }
-
-        auto context = std::make_shared<QueryContext>();
-        context->query = localQuery;
-        context->callback = callback;
-
-        if (timeoutMs == kWaitIndefinite) {
-            this->RunQuery(context, !(localQuery->GetOptions() & LocalQuery::SuppressCompletionBroadcast));
+        else if (this->messageQueue) {
+            this->messageQueue->Post(std::make_shared<QueryCompletedMessage>(this, command, callback));
         }
         else {
-            queryQueue.push_back(context);
-            queueCondition.notify_all();
-
-            if (timeoutMs > 0) {
-                while (!this->exit && (
-                    context->query->GetStatus() == db::IQuery::Idle ||
-                    context->query->GetStatus() == db::IQuery::Running)
-                    )
-                {
-                    const auto result = this->queueCondition.wait_for(lock, timeoutMs * milliseconds(1));
-                    if (result == std::cv_status::timeout) {
-                        break;
-                    }
-                }
+            this->QueryCompleted.Publish(command.get());
+            if (callback) {
+                callback(command);
             }
         }
+        return MC_OK;
+    };
 
-        return true;
+    if (timeoutMs == kWaitIndefinite) {
+        return this->catalogDispatcher.Call(run) == MC_OK;
+    }
+    if (timeoutMs == 0) {
+        return this->catalogDispatcher.Post(std::move(run)) == MC_OK;
     }
 
-    return false;
-}
-
-LocalLibraryService::QueryContextPtr LocalLibraryService::GetNextQuery() {
-    std::unique_lock<std::recursive_mutex> lock(this->mutex);
-    while (!this->queryQueue.size() && !this->exit) {
-        this->queueCondition.wait(lock);
+    auto task = std::make_shared<std::packaged_task<mc_result()>>(std::move(run));
+    auto result = task->get_future();
+    if (this->catalogDispatcher.Post([task] { (*task)(); }) != MC_OK) {
+        return false;
     }
-
-    if (this->exit) {
-        return QueryContextPtr();
-    }
-    else {
-        auto front = queryQueue.front();
-        queryQueue.pop_front();
-        return front;
-    }
-}
-
-void LocalLibraryService::ThreadProc() {
-    while (!this->exit) {
-        auto query = GetNextQuery();
-        if (query) {
-            this->RunQuery(query);
-            this->queueCondition.notify_all();
-        }
-    }
-}
-
-void LocalLibraryService::RunQuery(QueryContextPtr context, bool notify) {
-    if (context) {
-        auto query = context->query;
-
-        if (VERBOSE_LOGGING) {
-            musik::debug::info(TAG, "query '" + query->Name() + "' running");
-        }
-
-        query->Run(this->db);
-
-        if (notify) {
-            if (this->messageQueue) {
-                this->messageQueue->Post(std::make_shared<QueryCompletedMessage>(this, context));
-            }
-            else {
-                this->QueryCompleted.Publish(query.get());
-            }
-        }
-        else if (context->callback) {
-            context->callback(context->query);
-        }
-
-        if (VERBOSE_LOGGING) {
-            musik::debug::info(TAG, u8fmt(
-                "query '%s' finished with status=%d",
-                query->Name().c_str(),
-                query->GetStatus()));
-        }
-    }
-}
-
-void LocalLibraryService::SetMessageQueue(musik::core::runtime::IMessageQueue& queue) {
-    if (this->messageQueue && this->messageQueue != &queue) {
-        this->messageQueue->Unregister(this);
-    }
-    this->messageQueue = &queue;
-    queue.Register(this);
+    result.wait_for(milliseconds(timeoutMs));
+    return true;
 }
 
 LibraryService::IResourceLocator& LocalLibraryService::GetResourceLocator() {
@@ -346,19 +242,16 @@ LibraryService::IResourceLocator& LocalLibraryService::GetResourceLocator() {
 
 void LocalLibraryService::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == MESSAGE_QUERY_COMPLETED) {
-        auto context = dynamic_cast<QueryCompletedMessage*>(&message)->GetContext();
-        auto query = context->query;
-
-        this->QueryCompleted.Publish(context->query.get());
-
-        if (context->callback) {
-            context->callback(query);
+        auto& completed = static_cast<QueryCompletedMessage&>(message);
+        this->QueryCompleted.Publish(completed.query.get());
+        if (completed.callback) {
+            completed.callback(completed.query);
         }
     }
 }
 
 musik::core::Indexer* LocalLibraryService::Indexer() {
-    return this->indexer;
+    return this->indexer.get();
 }
 
 static void requireSchema(bool valid) {

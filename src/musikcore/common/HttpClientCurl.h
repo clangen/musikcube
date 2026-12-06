@@ -44,15 +44,12 @@
 
 #include <algorithm>
 #include <atomic>
-#include <condition_variable>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <set>
 #include <stop_token>
 #include <stdexcept>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <utility>
 #include "version.h"
@@ -60,9 +57,9 @@
 
 namespace musik { namespace core { namespace sdk {
     template <typename T>
-    class HttpClient: public std::enable_shared_from_this<HttpClient<T>> {
+    class HttpClient {
         public:
-            enum class Thread { Current, Background };
+
             enum class HttpMethod { Get, Post };
 
             using HttpHeaders = std::unordered_map<std::string, std::string>;
@@ -89,7 +86,6 @@ namespace musik { namespace core { namespace sdk {
             HttpClient<T>& Timeout(long milliseconds);
             HttpClient<T>& Cancellation(std::stop_token token);
             HttpClient<T>& Canceled(CanceledCallback canceledCb);
-            HttpClient<T>& Mode(Thread mode);
             HttpClient<T>& PostBody(const std::string& postBody);
             HttpClient<T>& Method(HttpMethod mode);
             HttpClient<T>& UserAgent(const std::string& userAgent);
@@ -102,7 +98,6 @@ namespace musik { namespace core { namespace sdk {
             const std::string& ErrorMessage() const { return this->errorMessage; }
 
             HttpClient<T>& Run(Callback callback = Callback());
-            void Wait();
             void Cancel();
 
         private:
@@ -122,12 +117,7 @@ namespace musik { namespace core { namespace sdk {
             static void ReplaceAll(std::string& input, const std::string& find, const std::string& replace);
             static std::string Trim(const std::string &str);
 
-            void RunOnCurrentThread(Callback callback);
-
-            std::mutex mutex;
-            std::condition_variable done;
-            bool started { false };
-            bool finished { false };
+            std::atomic_bool started { false };
 
             T ostream;
             std::string url;
@@ -147,7 +137,7 @@ namespace musik { namespace core { namespace sdk {
             bool followRedirects { true };
             HttpError error { HttpError::None };
             std::string errorMessage;
-            Thread mode{ Thread::Background };
+
             HttpMethod method{ HttpMethod::Get };
             CURL* curl;
             curl_slist* headerList { nullptr };
@@ -270,13 +260,7 @@ namespace musik { namespace core { namespace sdk {
 
     template <typename T>
     HttpClient<T>& HttpClient<T>::Run(Callback callback) {
-        {
-            std::lock_guard lock(this->mutex);
-            if (this->started) {
-                throw std::runtime_error("already started");
-            }
-            this->started = true;
-        }
+        if (this->started.exchange(true)) throw std::runtime_error("already started");
 
         const std::string userAgent =
             this->userAgent.size() ? this->userAgent : DefaultUserAgent();
@@ -358,21 +342,6 @@ namespace musik { namespace core { namespace sdk {
             curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
         }
 
-        if (mode == Thread::Background) {
-            auto instance = this->shared_from_this();
-            std::thread([callback, instance] {
-                instance->RunOnCurrentThread(callback);
-            }).detach();
-        }
-        else {
-            this->RunOnCurrentThread(callback);
-        }
-
-        return *this;
-    }
-
-    template <typename T>
-    void HttpClient<T>::RunOnCurrentThread(Callback callback) {
         long httpStatus = 0;
         CURLcode curlCode = curl_easy_perform(this->curl);
         curl_easy_getinfo(this->curl, CURLINFO_RESPONSE_CODE, &httpStatus);
@@ -406,17 +375,7 @@ namespace musik { namespace core { namespace sdk {
             callback(this, httpStatus, curlCode == CURLE_OK);
         }
 
-        {
-            std::lock_guard lock(this->mutex);
-            this->finished = true;
-        }
-        this->done.notify_all();
-    }
-
-    template <typename T>
-    void HttpClient<T>::Wait() {
-        std::unique_lock lock(this->mutex);
-        this->done.wait(lock, [this] { return !this->started || this->finished; });
+        return *this;
     }
 
     template <typename T>
@@ -428,12 +387,6 @@ namespace musik { namespace core { namespace sdk {
     template <typename T>
     HttpClient<T>& HttpClient<T>::PostBody(const std::string& postBody) {
         this->postBody = postBody;
-        return *this;
-    }
-
-    template <typename T>
-    HttpClient<T>& HttpClient<T>::Mode(Thread mode) {
-        this->mode = mode;
         return *this;
     }
 

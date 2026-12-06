@@ -646,6 +646,10 @@ namespace {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
         api::Context context(options);
+        /* this fixture supplies the playback service itself, so no managed service has bound the dispatcher. */
+        if (mc_context_bind_dispatcher(context.Get()) != MC_OK) {
+            return false;
+        }
         auto playback = OpenFixturePlayback(*context.Get(), service);
         std::promise<void> started;
         auto connection = transport->PlaybackEvent.Subscribe([&](auto state) {
@@ -1461,7 +1465,6 @@ int main(int argc, char** argv) {
 
 
     CoreRuntime runtime;
-    musik::core::plugin::BindServices(&runtime.Queue());
     if (api::ReadOutputConfiguration().selectedDriver != driver) {
         std::fputs("Capture output was not selected\n", stderr);
         return 1;

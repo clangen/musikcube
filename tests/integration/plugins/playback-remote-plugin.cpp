@@ -1,6 +1,7 @@
 #include <musikcore/plugin/playback-remote.hpp>
 #include <musikcore/plugin/library.h>
 #include <musikcore/plugin/indexer.h>
+#include <musikcore/plugins.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <atomic>
 #ifndef _WIN32
 #include <poll.h>
@@ -17,6 +19,8 @@
 #endif
 
 namespace {
+    const mc_plugin_host* moduleHost = nullptr;
+    std::thread::id moduleThread;
     /* record lifecycle calls where the test can read them after plugin unload. */
     void record(const char* text) noexcept {
         if (const char* path = std::getenv("MUSIKCORE_TEST_REMOTE_LOG")) {
@@ -35,12 +39,13 @@ namespace {
     public:
         explicit TestRemote(const mc_plugin_services& services)
         : host(*services.playback)
-        , dispatch(services.host->struct_size >= sizeof(mc_plugin_host) ? services.host->dispatch : nullptr)
+        , dispatch(services.host->dispatch)
+        , instanceDispatch(mc_plugin_dispatch_for_instance(&services, this))
         , library(*services.library)
         , indexer(services.indexer) {
             record("create\n");
             /* constructors cannot enqueue work before the host starts the remote. */
-            this->preStartRejected = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.5, Completed, this) ==
+            this->preStartRejected = services.host == moduleHost && host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.5, Completed, this) ==
                 MC_ERROR_CANCELLED;
             const auto* indexer = services.indexer;
             this->preStartRejected = this->preStartRejected && indexer && indexer->schedule_async &&
@@ -70,28 +75,78 @@ namespace {
                 return MC_ERROR_PLUGIN;
             }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_FAIL")) {
-                return MC_ERROR_IO;
+                const auto beforeDestroy = [](void* instance, void* data) -> mc_result {
+                    CheckOwner();
+                    if (instance != data) {
+                        std::abort();
+                    }
+                    record("instance-post\n");
+                    return MC_OK;
+                };
+                if (instanceDispatch.post_async(&instanceDispatch, beforeDestroy, this) != MC_OK) {
+                    return MC_ERROR_PLUGIN;
+                }
+                const auto status = dispatch->post_async(dispatch->context, [](void*) -> mc_result {
+                    CheckOwner();
+                    record("startup-post\n");
+                    return MC_OK;
+                }, nullptr);
+                return status == MC_OK ? MC_ERROR_IO : status;
             }
             /* the owner can provide the initial state before any change event. */
             if (host.read_state(host.context, InitialState, this) != MC_OK) {
                 return MC_ERROR_PLUGIN;
             }
+            if (std::getenv("MUSIKCORE_TEST_REMOTE_JOIN")) {
+                static bool startedOnce = false;
+                const bool replacement = std::exchange(startedOnce, true);
+                this->worker = std::thread([this, replacement] {
+                    const auto list = [] { return mc_plugins_list([](void*, const mc_plugin_info*) {}, nullptr); };
+                    if (!replacement) {
+                        /* The host restarts us without pumping. A call already waiting,
+                           and another made before join returns, must both release us. */
+                        if (list() == MC_ERROR_BUSY && list() == MC_ERROR_BUSY) record("join-released-worker\n");
+                        return;
+                    }
+                    constexpr char id[] = "org.musikcube.test.playback-remote";
+                    const auto reload = mc_plugin_apply_settings({id, sizeof(id) - 1});
+                    if (reload == MC_ERROR_BUSY && list() == MC_OK) {
+                        this->dispatch->post_async(this->dispatch->context, [](void*) -> mc_result {
+                            record("worker-controls-restored\n");
+                            return MC_OK;
+                        }, nullptr);
+                    }
+                });
+                return MC_OK;
+            }
+            if (std::getenv("MUSIKCORE_TEST_REMOTE_RELOAD")) {
+                return dispatch->post_async(dispatch->context, [](void*) -> mc_result {
+                    CheckOwner();
+#ifdef MUSIKCORE_TEST_REMOTE_PEER
+                    record("posted\n");
+#else
+                    record("reload-begin\n");
+                    constexpr char other[] = "org.musikcube.test.playback-remote-peer";
+                    const auto status = mc_plugin_apply_settings({other, sizeof(other) - 1});
+                    record(status == MC_OK ? "reload-finished\n" : "reload-failed\n");
+#endif
+                    return MC_OK;
+                }, nullptr);
+            }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_POST")) {
-                if (!this->dispatch) {
-                    return MC_ERROR_UNSUPPORTED;
-                }
                 this->worker = std::thread([this] {
-                    const auto status = this->dispatch->post_sync(this->dispatch->context, [](void* data) -> mc_result {
+                    if (this->host.read_state(this->host.context, InitialState, this) != MC_OK) return;
+                    const auto status = this->instanceDispatch.post_sync(&this->instanceDispatch, [](void* data, void*) -> mc_result {
                         auto& self = *static_cast<TestRemote*>(data);
                         self.CheckOwner();
                         return self.host.read_state(self.host.context, InitialState, &self);
-                    }, this);
+                    }, nullptr);
                     if (status == MC_OK) {
-                        this->dispatch->post_async(this->dispatch->context, [](void* data) -> mc_result {
-                            static_cast<TestRemote*>(data)->CheckOwner();
+                        this->instanceDispatch.post_async(&this->instanceDispatch, [](void*, void*) -> mc_result {
+                            CheckOwner();
                             record("posted\n");
                             return MC_OK;
-                        }, this);
+                        }, nullptr);
                     }
                 });
                 return MC_OK;
@@ -247,9 +302,6 @@ namespace {
             /* submit from a worker so the host must marshal the command to playback's owner. */
             mc_result result = MC_ERROR_INTERNAL;
             std::thread worker([&] {
-                if (host.read_state(host.context, InitialState, this) != MC_ERROR_WRONG_THREAD) {
-                    return;
-                }
                 result = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this);
             });
             worker.join();
@@ -366,17 +418,17 @@ namespace {
         }
 
         /* a callback on a worker would race teardown and break the SDK contract. */
-        void CheckOwner() const noexcept {
-            if (std::this_thread::get_id() != this->owner) {
+        static void CheckOwner() noexcept {
+            if (std::this_thread::get_id() != moduleThread) {
                 record("wrong-thread\n");
             }
         }
 
         const mc_plugin_playback_service& host;
         const mc_dispatch* dispatch;
+        mc_plugin_dispatch instanceDispatch;
         const mc_plugin_library_service& library;
         const mc_plugin_indexer_service* indexer;
-        const std::thread::id owner { std::this_thread::get_id() };
         std::thread worker;
         std::mutex mutex;
         std::condition_variable changed;
@@ -393,9 +445,13 @@ namespace {
     };
 
     mc_result MC_CALL initialize(const mc_plugin_host* host, void**, mc_error**) {
-        if (host->struct_size >= sizeof(mc_plugin_host) && host->dispatch && host->dispatch->post_async(host->dispatch->context,
-                [](void*) -> mc_result { return MC_OK; }, nullptr) != MC_ERROR_BUSY)
-        {
+        moduleHost = host;
+        moduleThread = std::this_thread::get_id();
+        if (std::getenv("MUSIKCORE_TEST_MODULE_FAIL")) {
+            host->dispatch->post_async(host->dispatch->context, [](void*) -> mc_result {
+                record("module-post\n");
+                return MC_OK;
+            }, nullptr);
             return MC_ERROR_PLUGIN;
         }
         if (std::getenv("MUSIKCORE_TEST_REMOTE_THROW") || std::getenv("MUSIKCORE_TEST_REMOTE_THROW_START")) {

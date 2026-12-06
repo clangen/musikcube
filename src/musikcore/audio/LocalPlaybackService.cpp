@@ -336,6 +336,15 @@ void LocalPlaybackService::PrepareTrack(size_t index) {
     });
 }
 
+void LocalPlaybackService::Retire() {
+    this->CancelPendingSeek();
+}
+
+void LocalPlaybackService::CancelPendingSeek() {
+    this->messageQueue.Remove(this, MESSAGE_SEEK);
+    this->seekPosition = -1.0;
+}
+
 void LocalPlaybackService::SelectLibrary(LibraryService::Shared library) {
     this->pendingTrackLibrary.reset();
     auto previous = this->playQueue.SelectedLibrary();
@@ -345,19 +354,19 @@ void LocalPlaybackService::SelectLibrary(LibraryService::Shared library) {
 
     /* Stop old stream work before resetting the queue's track identifiers. */
     this->Stop();
-    for (const auto type : { MESSAGE_STREAM_EVENT, MESSAGE_PREPARE_NEXT_TRACK, MESSAGE_NEXT_TRACK_EDITED, MESSAGE_SEEK,
+    for (const auto type : { MESSAGE_STREAM_EVENT, MESSAGE_PREPARE_NEXT_TRACK, MESSAGE_NEXT_TRACK_EDITED,
              MESSAGE_MARK_TRACK_PLAYED, MESSAGE_MARK_TRACK_PLAYING })
     {
         this->messageQueue.Remove(this, type);
     }
 
+    this->CancelPendingSeek();
     bool hadPlayingTrack;
     {
         std::lock_guard lock(this->playingTrackMutex);
         this->playingTrackLibrary.reset();
         hadPlayingTrack = bool(this->playingTrack);
         this->playingTrack.reset();
-        this->seekPosition = -1.0;
     }
 
     this->playQueue.SelectLibrary(std::move(library));

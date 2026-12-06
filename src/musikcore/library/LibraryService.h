@@ -78,13 +78,22 @@ namespace musik { namespace core {
         virtual std::vector<std::pair<int32_t, std::string>> Sources() const { return {}; }
         virtual int Id() = 0;
         virtual const std::string& Name() = 0;
-        virtual void SetMessageQueue(musik::core::runtime::IMessageQueue& queue) = 0;
-        virtual musik::core::runtime::IMessageQueue& GetMessageQueue() = 0;
+        void Broadcast(runtime::IMessagePtr event) {
+            if (this->messageQueue) {
+                this->messageQueue->Broadcast(std::move(event));
+            }
+        }
+
         virtual IResourceLocator& GetResourceLocator() = 0;
         virtual bool IsConfigured() = 0;
         virtual ConnectionState GetConnectionState() const = 0;
         virtual Type GetType() const = 0;
         virtual void Close() = 0;
+
+    protected:
+        explicit LibraryService(runtime::IMessageQueue* messageQueue) : messageQueue(messageQueue) {}
+
+        runtime::IMessageQueue* const messageQueue;
     };
 
 

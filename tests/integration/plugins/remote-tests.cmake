@@ -29,7 +29,8 @@ endif()
 add_executable(musikcore_playback_remote_lifecycle_test "${CMAKE_CURRENT_LIST_DIR}/playback-remote.cpp" host-wakeup.cpp)
 target_include_directories(musikcore_playback_remote_lifecycle_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_playback_remote_lifecycle_test PRIVATE cxx_std_17)
-target_link_libraries(musikcore_playback_remote_lifecycle_test PRIVATE ${core_fixture_library} Threads::Threads)
+# The host and both plugin DLLs must use the same process-wide plugin session.
+target_link_libraries(musikcore_playback_remote_lifecycle_test PRIVATE musikcore Threads::Threads)
 if(WIN32)
   target_link_libraries(musikcore_playback_remote_lifecycle_test PRIVATE
     musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
@@ -49,6 +50,17 @@ add_test(NAME musikcore.integration.plugins.playback_remote_stop_order
     --plugin "$<TARGET_FILE:musikcore_playback_remote_peer>" --plugin "$<TARGET_FILE:nullout>" two)
 set_tests_properties(musikcore.integration.plugins.playback_remote_stop_order PROPERTIES
   LABELS "integration;musikcore;plugins;contract" TIMEOUT 30)
+add_test(NAME musikcore.integration.plugins.playback_remote_reload
+  COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_playback_remote_lifecycle_test>"
+    --stage-minimal --plugin "$<TARGET_FILE:musikcore_playback_remote_fixture>"
+    --plugin "$<TARGET_FILE:musikcore_playback_remote_peer>" --plugin "$<TARGET_FILE:nullout>" reload)
+set_tests_properties(musikcore.integration.plugins.playback_remote_reload PROPERTIES
+  LABELS "integration;musikcore;plugins;contract" TIMEOUT 30)
+add_test(NAME musikcore.integration.plugins.playback_remote_worker_join
+  COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_playback_remote_lifecycle_test>"
+    --stage-minimal --plugin "$<TARGET_FILE:musikcore_playback_remote_fixture>" --plugin "$<TARGET_FILE:nullout>" worker-join)
+set_tests_properties(musikcore.integration.plugins.playback_remote_worker_join PROPERTIES
+  LABELS "integration;musikcore;plugins;contract" TIMEOUT 15)
 if(UNIX)
   add_test(NAME musikcore.integration.plugins.playback_remote_startup_rollback
     COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_playback_remote_lifecycle_test>"

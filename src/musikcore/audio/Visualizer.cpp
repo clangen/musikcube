@@ -64,9 +64,9 @@ namespace {
         Visualizer(Factory factory, const std::string& pluginName)
         : factory(std::move(factory))
         , settings(plugin::SettingsService(pluginName))
-        , directory(GetDataDirectory()) {
+        , directory(GetDataDirectory())
+        , services(this->factory.Services()) {
             services.settings = &settings;
-            services.host = this->factory.Host();
             services.media = &plugin::Media();
             services.audio_scratch = &plugin::AudioScratch();
             services.data_directory = { directory.data(), directory.size() };
@@ -109,7 +109,7 @@ namespace {
     bool initialized = false;
     std::atomic<bool> spectrumEnabled { false };
     std::atomic<uint64_t> spectrumVersion { 0 };
-    uint64_t enabledVersion = 0;
+    std::atomic<uint64_t> enabledVersion { 0 };
     std::atomic<uint32_t> spectrumSampleRate { 0 };
     std::array<std::atomic<float>, MC_VISUALIZER_SPECTRUM_BINS> spectrum {};
     static_assert(std::atomic<float>::is_always_lock_free);
@@ -182,7 +182,7 @@ namespace {
 
     /* application opt-in for mc_visualizer_read_spectrum(), independent of plugins. */
     bool spectrumCaptureEnabled() {
-        return spectrumEnabled.load(std::memory_order_relaxed);
+        return spectrumEnabled.load(std::memory_order_acquire);
     }
 
     /* cache one FFT snapshot for application readers; this does not call a plugin. */
@@ -206,7 +206,7 @@ mc_result MC_CALL mc_visualizer_set_spectrum_enabled(bool enabled) {
     if (enabled && !spectrumCaptureEnabled()) {
         enabledVersion = spectrumVersion.load(std::memory_order_acquire);
     }
-    spectrumEnabled.store(enabled, std::memory_order_relaxed);
+    spectrumEnabled.store(enabled, std::memory_order_release);
     return MC_OK;
 }
 
@@ -253,7 +253,7 @@ mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* data) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    return plugin::Call([&]() -> mc_result {
         initializeVisualizers();
         std::vector<mc_string_view> names;
         names.reserve(visualizers.size());
@@ -267,7 +267,7 @@ mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* data) {
 }
 
 mc_result MC_CALL mc_visualizer_show(size_t index) {
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    return plugin::Call([&]() -> mc_result {
         initializeVisualizers();
         if (index >= visualizers.size()) {
             return MC_ERROR_NOT_FOUND;
@@ -299,7 +299,10 @@ mc_result MC_CALL mc_visualizer_show(size_t index) {
 }
 
 mc_result MC_CALL mc_visualizer_hide() {
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    if (!selectedVisualizer.load()) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    return plugin::Call([&]() -> mc_result {
         auto* selected = selectedVisualizer.exchange(nullptr);
         if (!selected) {
             return MC_ERROR_NOT_FOUND;
@@ -325,9 +328,12 @@ mc_result MC_CALL mc_visualizer_is_visible(bool* outVisible) {
     if (!outVisible) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    *outVisible = false;
+    if (!selectedVisualizer.load()) {
+        return MC_OK;
+    }
+    return plugin::Call([&]() -> mc_result {
         auto* selected = selectedVisualizer.load();
-        *outVisible = false;
         return selected ? selected->factory.Invoke([&](const auto&) {
             return selected->api->is_visible(selected->instance, outVisible);
         })
@@ -432,23 +438,18 @@ static inline bool performFft(const mc_pcm_view& pcm, FftContext* fft, float* ou
 }
 
 bool vis::HasAudioConsumers() {
-    if (spectrumCaptureEnabled()) {
-        return true;
-    }
-    auto* selected = selectedVisualizer.load();
-    if (!selected) {
-        return false;
-    }
-    bool visible = false;
-    return selected->factory.Invoke([&](const auto&) {
-        return selected->api->is_visible(selected->instance, &visible);
-    }) == MC_OK &&
-        visible;
+    return spectrumCaptureEnabled() || selectedVisualizer.load() != nullptr;
 }
 
 void vis::DeliverAudio(const mc_pcm_view& pcm) {
-    if (!vis::HasAudioConsumers()) {
-        return;
+    if (!spectrumCaptureEnabled()) {
+        auto* selected = selectedVisualizer.load();
+        bool visible = false;
+        if (!selected || selected->factory.Invoke([&](const auto&) {
+            return selected->api->is_visible(selected->instance, &visible);
+        }) != MC_OK || !visible) {
+            return;
+        }
     }
     deliverPluginPcm(pcm);
     const bool renderSpectrum = pluginNeedsSpectrum();

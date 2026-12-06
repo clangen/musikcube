@@ -41,7 +41,7 @@
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/api-impl/common/library-filter.h>
 #include <musikcore/api-impl/sdk/library-operations.h>
-#include <musikcore/api-impl/sdk/request.h>
+#include <musikcore/api-impl/sdk/context-internal.h>
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
@@ -60,6 +60,7 @@
 #include "../sdk/library-track-reads.h"
 #include <musikcore/library/query/PlaylistTrackQueries.h>
 #include <musikcore/library/LocalLibraryConstants.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/QueryRegistry.h>
 #include <nlohmann/json.hpp>
 #include <musikcore/message.hpp>
@@ -117,6 +118,11 @@ PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::Lib
     .get_track_id = GetTrackId,
     .get_track_ids = GetTrackIds,
 } {
+    this->context.mainDispatcher->Queue()->RegisterOwner(this);
+}
+
+PluginLibraryService::~PluginLibraryService() {
+    this->CancelReads();
 }
 
 int64_t MC_CALL PluginLibraryService::GetTrackId(void* context, const mc_track_ref* track) {
@@ -147,12 +153,9 @@ mc_result MC_CALL PluginLibraryService::GetTrackIds(void* context, const mc_trac
 }
 
 void PluginLibraryService::CancelReads() noexcept {
+    this->context.mainDispatcher->Queue()->UnregisterOwner(this);
     this->cancelled.request_stop();
-    {
-        std::lock_guard lock(this->admissionMutex);
-        this->stopping = true;
-    }
-    musik::core::ffi::cancel_owned_requests(this->context, this);
+    this->context.mainDispatcher->CancelOwned(this);
 }
 
 namespace {
@@ -358,8 +361,8 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
         return MC_ERROR_INVALID_ARGUMENT;
     }
     auto& self = *static_cast<PluginLibraryService*>(context);
-    const auto origin = tracks->data->library;
-    if (!origin || !origin->SameLibrary(*self.instance) || !origin->Service()) {
+    const auto library = tracks->data->library;
+    if (!library || !library->SameLibrary(*self.instance) || !library->Service()) {
         return MC_ERROR_UNSUPPORTED;
     }
     for (size_t i = 0; i < range->field_count; ++i) {
@@ -385,11 +388,15 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
             /* explicit IDs can refer to hidden tracks, including direct audio links. */
             const TrackPageQuery query(
                 search, fields, 0, count, ids.data() + offset, true, TrackVisibility::IncludeHidden);
-            const std::atomic_bool canceled { false };
-            if (const auto status = musik::core::library::ReadPageNow(*origin, query, *output, canceled);
-                status != MC_OK)
-            {
-                return status;
+            const auto stop = self.cancelled.get_token();
+            if (!library->Service() || !library->Reader()) return MC_ERROR_UNSUPPORTED;
+            auto local = std::static_pointer_cast<musik::core::library::LocalLibraryService>(library->Service());
+            const auto status = local->CatalogDispatcher().Call([&] {
+                return library->Reader()->Run(query, *output, stop) ? MC_OK : MC_ERROR_IO;
+            }, stop);
+            if (status != MC_OK) {
+                if (stop.stop_requested()) return MC_ERROR_CANCELLED;
+                return status == MC_ERROR_BUSY ? MC_ERROR_IO : status;
             }
         }
         else {
@@ -418,8 +425,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_
             .callback = completion,
             .userData = userData,
         });
-        std::lock_guard lock(self.admissionMutex);
-        if (self.stopping) {
+        if (self.cancelled.stop_requested()) {
             return MC_ERROR_CANCELLED;
         }
         mc_request_id request = 0;

@@ -35,7 +35,7 @@ namespace musik { namespace core { namespace audio {
 
         const std::shared_ptr<runtime::IMessageQueue> queue;
         const std::shared_ptr<PlaybackEvents> events;
-        IPlaybackService* const local;
+        LocalPlaybackService* const local;
         std::shared_ptr<net::RemotePlaybackService> remote;
         std::shared_ptr<library::RemoteLibraryService> server;
         const std::shared_ptr<std::atomic<StateVersion>> selectionVersion =

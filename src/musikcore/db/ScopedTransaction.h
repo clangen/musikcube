@@ -52,10 +52,10 @@ namespace musik { namespace core { namespace db {
             void CommitAndRestart();
 
         private:
-            inline void Begin();
-            inline void End();
+            void Begin(Connection& database);
+            bool End();
 
-            Connection *connection;
+            Connection* connection = nullptr;
             bool canceled;
     };
 

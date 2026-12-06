@@ -77,6 +77,7 @@ namespace musik { namespace core { namespace audio {
         StateVersion version = {};
         std::optional<uint64_t> deliveredThrough;
         bool captureWarning = false;
+        bool delivering = false;
         bool paused = false;
         bool quit = false;
         std::thread worker;

@@ -109,7 +109,7 @@ mc_result MC_CALL mc_context_create(
                     context_active.store(false);
                     return fail(MC_ERROR_UNSUPPORTED, "This build has no managed runtime", out_error);
                 }
-                context->dispatch.owner = std::this_thread::get_id();
+                context->mainDispatcher->Bind();
                 const auto log = read_option(options, &mc_context_options::log, offsetof(mc_context_options, log));
                 const auto logData = read_option(options, &mc_context_options::log_user_data,
                     offsetof(mc_context_options, log_user_data));
@@ -151,8 +151,6 @@ mc_result MC_CALL mc_context_destroy(mc_context **context) {
         const auto status = mc_context_shutdown(*context);
         if (status != MC_OK) return status;
 
-        /* deleting the context destroys weakRefOwner first. its destructor waits for
-        existing locks and clears the context pointer seen by all weak references before runtime teardown. */
         delete *context;
         *context = nullptr;
         context_active.store(false);

@@ -30,7 +30,10 @@ PlaybackDestination::PlaybackDestination(std::shared_ptr<runtime::IMessageQueue>
 }
 
 IPlaybackService* PlaybackDestination::Service() const {
-    return this->remote ? this->remote.get() : this->local;
+    if (this->remote) {
+        return this->remote.get();
+    }
+    return this->local;
 }
 
 PlaybackDestination::~PlaybackDestination() {
@@ -67,8 +70,8 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
     auto post = [queue = this->queue, events = std::weak_ptr(this->events),
         weak = weak_from_this(), selectionVersion](auto notify)
     {
-        if (const auto dispatcher = events.lock()) {
-            dispatcher->Post([weak, selectionVersion, notify] {
+        if (const auto mainDispatcher = events.lock()) {
+            mainDispatcher->Post([weak, selectionVersion, notify] {
                 if (const auto active = weak.lock(); active && active->selectionVersion->load() == selectionVersion) {
                     notify(*active);
                 }
@@ -88,8 +91,8 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
     }, [post] {
         post([](PlaybackDestination& destination) { destination.queueChanged.Publish(); });
     });
-    if (this->remote) {
-        this->remote->Retire();
+    if (auto* previous = this->Service()) {
+        previous->Retire();
     }
     this->remote = std::move(replacement);
     this->server = service;

@@ -46,10 +46,8 @@ to applications, and include/musikcore/plugin/visualizer.h, which defines the
 C ABI implemented and registered by visualizer plugins. */
 namespace musik { namespace core { namespace audio { namespace vis {
 
-    /* check before copying output PCM for visualization. true when a visible
-    plugin or the application spectrum meter needs audio; false lets playback
-    skip capture, scheduling, and FFT work entirely. call on a worker, not an
-    audio callback. a plugin may close its own window between checks. */
+    /* the audio producer skips capture until a visualizer is selected or the spectrum meter is enabled.
+    only the visualization worker calls the plugin to check whether its window is still visible. */
     bool HasAudioConsumers();
 
     /* deliver an already synchronized PCM chunk from an output visualization

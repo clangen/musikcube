@@ -541,14 +541,16 @@ namespace musik { namespace core { namespace api {
 
         /* observers run only on context dispatch and may remove themselves. */
         mc_result SetCallback(Context& context, std::function<void(mc_remote_state state)> callback) {
-            auto next =
-                callback ? std::make_unique<std::function<void(mc_remote_state)>>(std::move(callback)) : nullptr;
-            const auto status = mc_remote_session_set_callback(
-                context.Get(), this->session.get(), next ? Changed : nullptr, next.get());
-            if (status == MC_OK) {
-                this->observer = std::move(next);
-            }
-            return status;
+            /* keep ownership changes on the callback thread. a callback can even replace itself. */
+            return context.PostSync([&] {
+                auto next = callback ? std::make_unique<std::function<void(mc_remote_state)>>(std::move(callback)) : nullptr;
+                const auto status = mc_remote_session_set_callback(
+                    context.Get(), this->session.get(), next ? Changed : nullptr, next.get());
+                if (status == MC_OK) {
+                    this->observer = std::move(next);
+                }
+                return status;
+            });
         }
 
         mc_remote_state State() const noexcept { return mc_remote_session_state(this->session.get()); }

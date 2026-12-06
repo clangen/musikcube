@@ -4,6 +4,8 @@
 #include "../../support/host-wakeup.h"
 #include <musikcore/library/LibraryServices.h>
 #include <sqlite3.h>
+#include <musikcore/db/Connection.h>
+#include <musikcore/db/Statement.h>
 
 #include <chrono>
 #include <filesystem>
@@ -164,6 +166,48 @@ namespace runtime_tests {
 
     /* independent read snapshots must see committed WAL data while the indexer
     keeps an uncommitted write open, even with legacy shared-cache mode enabled. */
+    bool checkWriteTransactions() {
+        const auto filename = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "transactions.db";
+        db::Connection first, second;
+        if (!TEST_CHECK(first.Open(filename.string()) == db::Okay && second.Open(filename.string()) == db::Okay)) {
+            return false;
+        }
+        sqlite3_busy_timeout(second.NativeHandle(), 1);
+        bool refused = false;
+        {
+            db::ScopedTransaction held(first);
+            try {
+                db::ScopedTransaction blocked(second);
+            }
+            catch (const std::runtime_error&) {
+                refused = true;
+            }
+        }
+        if (!TEST_CHECK(refused && sqlite3_get_autocommit(second.NativeHandle())) ||
+            !TEST_CHECK(second.Execute("PRAGMA foreign_keys=ON") == db::Okay) ||
+            !TEST_CHECK(second.Execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)") == db::Okay) ||
+            !TEST_CHECK(second.Execute("CREATE TABLE child(id REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)") == db::Okay))
+        {
+            return false;
+        }
+        bool commitFailed = false;
+        {
+            db::ScopedTransaction invalid(second);
+            if (!TEST_CHECK(second.Execute("INSERT INTO child VALUES (1)") == db::Okay)) {
+                return false;
+            }
+            try {
+                invalid.CommitAndRestart();
+            }
+            catch (const std::runtime_error&) {
+                commitFailed = true;
+            }
+        }
+        db::Statement children("SELECT COUNT(*) FROM child", second);
+        return TEST_CHECK(commitFailed && sqlite3_get_autocommit(second.NativeHandle())) &&
+            TEST_CHECK(children.Step() == db::Row && children.ColumnInt64(0) == 0);
+    }
+
     bool checkReadIsolation() {
         const auto path = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "musik.db";
         const auto text = path.u8string();

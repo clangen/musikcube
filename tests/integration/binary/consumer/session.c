@@ -134,13 +134,13 @@ int main(int argc, char** argv) {
     CHECK(wait_reply(&state, &connection));
     CHECK(mc_remote_session_open_library(session, &remote_library) == MC_OK);
     CHECK(mc_context_set_library(state.context, remote_library) == MC_OK);
-    mc_library_destroy(&remote_library);
 
     /* The fixture withholds this reply until the client selects the local catalog. */
     CHECK(mc_context_set_library_changed_callback(state.context, library_changed, &state) == MC_OK);
     mc_track_search query = MC_TRACK_SEARCH_DEFAULT;
     query.filter.track_filter = text("Held remote search");
-    CHECK(mc_library_open_track_search_async(state.context, NULL, &query, search_done, &remote, &request) == MC_OK);
+    CHECK(mc_library_open_track_search_async(state.context, remote_library, &query, search_done, &remote, &request) == MC_OK);
+    mc_library_destroy(&remote_library);
     CHECK(mc_context_set_library(state.context, local_library) == MC_OK);
     mc_library_destroy(&local_library);
     query.filter.track_filter = text("Morning Light");

@@ -32,6 +32,7 @@ add_executable(musikcore_abi_dispatch_test
   unit/musikcore/api-impl/sdk/library-handles.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/context.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/dispatch.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/indexer.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/equalizer-events.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/sdk/playlist-events.cpp"

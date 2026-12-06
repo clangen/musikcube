@@ -60,7 +60,7 @@ struct mc_indexer_track_metadata {
     void ClearValue(const char* metakey);
     bool Contains(const char* metakey) const;
     void SetThumbnail(const char* data, long size);
-    bool ContainsThumbnail();
+    bool ContainsThumbnail() const { return !this->thumbnail.empty(); }
     void SetReplayGain(const mc_replay_gain_values& gain) { this->replayGain = gain; }
 
     /* track data. */
@@ -75,12 +75,10 @@ private:
     bool NeedsToBeIndexed(
         const std::filesystem::path& file, musik::core::db::Connection& dbConnection, bool refreshMetadata);
 
-    bool Save(musik::core::db::Connection& dbConnection, std::string libraryDirectory);
-
-    static void OnIndexerFinished(musik::core::db::Connection& dbConnection);
+    bool Save(musik::core::db::Connection& dbConnection, const std::string& libraryDirectory,
+        std::vector<std::filesystem::path>& newThumbnails);
 
     int64_t WriteToTracksTable(musik::core::db::Connection& connection);
-    static std::mutex sharedWriteMutex;
 
     int64_t trackId;
 
@@ -89,15 +87,14 @@ private:
     std::optional<mc_replay_gain_values> replayGain;
     std::vector<char> thumbnail;
 
-    int64_t SaveThumbnail(musik::core::db::Connection& connection, const std::string& libraryDirectory);
-
-    int64_t GetThumbnailId();
+    int64_t SaveThumbnail(musik::core::db::Connection& connection, const std::string& libraryDirectory,
+        std::vector<std::filesystem::path>& newThumbnails);
 
     int64_t SaveGenre(musik::core::db::Connection& connection);
 
     int64_t SaveArtist(musik::core::db::Connection& connection);
 
-    int64_t SaveAlbum(musik::core::db::Connection& connection, int64_t thumbnailId);
+    int64_t SaveAlbum(musik::core::db::Connection& connection, int64_t& thumbnailId);
 
     int64_t SaveSingleValueField(musik::core::db::Connection& connection, const std::string& trackMetadataKeyName,
         const std::string& fieldTableName);

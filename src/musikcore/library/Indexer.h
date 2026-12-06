@@ -42,11 +42,9 @@
 #include <cstdint>
 #include <utility>
 #include <musikcore/support/Settings.h>
-#include <musikcore/support/ThreadGroup.h>
-
-#pragma warning(push, 0)
-#include <asio/io_context.hpp>
-#pragma warning(pop)
+#include <musikcore/db/ScopedTransaction.h>
+#include <musikcore/runtime/Dispatcher.h>
+#include <optional>
 
 #include <filesystem>
 #include <thread>
@@ -110,7 +108,7 @@ namespace musik { namespace core {
             bool RemoveByUri(musik::core::plugin::IndexerSource* source, const char* uri);
             bool RemoveByExternalId(musik::core::plugin::IndexerSource* source, const char* id);
             int RemoveAll(musik::core::plugin::IndexerSource* source);
-            void CommitProgress(musik::core::plugin::IndexerSource* source, unsigned updatedTracks);
+            mc_result CommitProgress(musik::core::plugin::IndexerSource* source, unsigned updatedTracks);
             bool GetLastModifiedTime(musik::core::plugin::IndexerSource* source, const char* id, int64_t& modified);
 
             bool Save(
@@ -144,11 +142,11 @@ namespace musik { namespace core {
             typedef std::vector<std::shared_ptr<
                 musik::core::plugin::IndexerSource>> IndexerSourceList;
 
-            void ThreadLoop();
+            void RunScans();
             void CompleteScan();
             void InterruptSource(const std::shared_ptr<musik::core::plugin::IndexerSource>& source, StateVersion scanVersion);
 
-            void Synchronize(const SyncContext& context, asio::io_context* io);
+            void Synchronize(const SyncContext& context);
 
             void FinalizeSync(const SyncContext& context);
 
@@ -169,19 +167,11 @@ namespace musik { namespace core {
             bool Schedule(SyncType type, musik::core::plugin::IndexerSource *source);
             void IncrementTracksScanned(int delta = 1);
 
-            void SyncDirectory(
-                asio::io_context* io,
-                const std::string& syncRoot,
-                const std::string& currentPath,
-                int64_t pathId);
-
-            void ReadMetadataFromFile(
-                asio::io_context* io,
-                const std::filesystem::path& path,
-                const std::string& pathId);
-
+            void ScanFiles(const std::vector<std::string>& paths, const std::vector<int64_t>& pathIds);
+            bool ReadTags(mc_indexer_track_metadata& track);
             bool Bail() noexcept;
-            void BeginSourceBatch();
+            void BeginBatch();
+            void FinishBatch(bool commit = true);
 
             db::Connection dbConnection;
             std::string libraryPath;
@@ -196,15 +186,16 @@ namespace musik { namespace core {
             std::recursive_mutex sourceLifecycleMutex;
             /* advances at the start of a scan so a delayed interrupt cannot stop its successor. */
             StateVersion scanVersion {};
-            std::condition_variable_any waitCondition;
-            std::unique_ptr<std::thread> thread;
-            std::atomic<int> incrementalUrisScanned, totalUrisScanned;
+            runtime::Dispatcher indexerDispatcher{"indexer"};
+            int incrementalUrisScanned = 0;
+            int totalUrisScanned = 0;
             std::deque<AddRemoveContext> addRemoveQueue;
             std::deque<SyncContext> syncQueue;
             TagReaderList tagReaders;
             IndexerSourceList sources;
             std::shared_ptr<musik::core::Settings> prefs;
-            std::shared_ptr<musik::core::db::ScopedTransaction> trackTransaction;
+            std::optional<db::ScopedTransaction> trackTransaction;
+            std::vector<std::filesystem::path> newThumbnails;
             std::chrono::steady_clock::time_point lastBatchCommit;
             bool refreshMetadata { false };
             std::vector<std::string> paths;

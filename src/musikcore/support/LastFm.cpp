@@ -146,7 +146,6 @@ namespace musik { namespace core { namespace lastfm {
 
         auto client = createClient();
         client->Url(url)
-            .Mode(LastFmClient::Thread::Current)
             .Cancellation(cancelled)
             .Run([callback](LastFmClient* client, int statusCode, bool) {
                 std::string token;
@@ -168,7 +167,6 @@ namespace musik { namespace core { namespace lastfm {
 
         auto client = createClient();
         client->Url(url)
-            .Mode(LastFmClient::Thread::Current)
             .Cancellation(cancelled)
             .Run([token, callback](LastFmClient* client, int statusCode, bool) {
                 Session session;
@@ -225,13 +223,8 @@ namespace musik { namespace core { namespace lastfm {
     }
 
     void PlaybackReports::Stop() {
-        std::vector<std::future<void>> transfers;
-        {
-            std::lock_guard lock(this->mutex);
-            this->cancelled.request_stop();
-            transfers.swap(this->transfers);
-        }
-        /* Destruction of the saved futures joins the transfers outside the lock. */
+        this->cancelled.request_stop();
+        this->lastFmReportsDispatcher.Shutdown();
     }
 
     void PlaybackReports::Scrobble(const api::Track& track) {
@@ -266,25 +259,18 @@ namespace musik { namespace core { namespace lastfm {
             fields.emplace("duration", std::string(track.Value(MC_TRACK_FIELD_DURATION)));
         }
 
-        std::lock_guard lock(this->mutex);
-        if (this->cancelled.stop_requested()) {
-            return;
-        }
-        std::erase_if(this->transfers, [](const auto& transfer) {
-            return transfer.wait_for(std::chrono::seconds::zero()) == std::future_status::ready;
-        });
+        if (this->lastFmReportsDispatcher.StartWorker() != MC_OK) return;
         auto body = gernateSignedUrlParams(scrobble ? UPDATE_RECENT : UPDATE_NOW_PLAYING, std::move(fields));
-        this->transfers.push_back(std::async(std::launch::async, [this, body = std::move(body)] {
-            if (!this->cancelled.stop_requested()) {
+        this->lastFmReportsDispatcher.Post([stop = this->cancelled.get_token(), body = std::move(body)] {
+            if (!stop.stop_requested()) {
                 createClient()->Url(URL_BASE)
-                    .Mode(LastFmClient::Thread::Current)
-                    .Cancellation(this->cancelled.get_token())
+                    .Cancellation(stop)
                     .Header("Content-Type", "application/x-www-form-urlencoded")
                     .Method(LastFmClient::HttpMethod::Post)
                     .PostBody(body)
                     .Run();
             }
-        }));
+        });
     }
 
 } } }

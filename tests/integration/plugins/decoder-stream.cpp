@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include <musikcore/common/Filesystem.h>
 #include "../../support/plugins/PluginCandidates.h"
 #include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
@@ -92,7 +93,7 @@ int main(int argc, char** argv) {
     const auto dll = musik::core::sdk::fs::pathFromUtf8(argv[1]);
     PluginCandidates candidates(dll.parent_path() / "decoder-runs");
     candidates.Add(dll, "decoder");
-    PluginRegistry registry;
+    PluginRegistry registry(pluginTestDispatcher());
     require(registry.Initialize(candidates.Directory()) == MC_OK, "start registry");
     const auto factory = registry.Find<mc_decoder_factory>("test.bytes");
     require(static_cast<bool>(factory), "registered decoder");

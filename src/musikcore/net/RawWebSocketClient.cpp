@@ -81,10 +81,6 @@ void RawWebSocketClient::SetCloseHandler(CloseHandler closeHandler) {
     this->tlsClient->set_close_handler(closeHandler);
 }
 
-void RawWebSocketClient::SetSendMessageErrorHandler(SendMessageErrorHandler errorHandler) {
-    this->sendMessageErrorHandler = errorHandler;
-}
-
 size_t RawWebSocketClient::BufferedBytes(Connection connection) const {
     std::error_code ec;
     if (this->mode == Mode::PlainText) {
@@ -102,9 +98,6 @@ bool RawWebSocketClient::Send(Connection connection, const std::string& message)
     }
     else if (mode == Mode::TLS) {
         this->tlsClient->send(connection, message, websocketpp::frame::opcode::text, ec);
-    }
-    if (ec && sendMessageErrorHandler) {
-        sendMessageErrorHandler(ec);
     }
     return !ec;
 }

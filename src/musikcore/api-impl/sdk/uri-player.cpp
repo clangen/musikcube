@@ -7,7 +7,6 @@
 #include <cctype>
 #include <mutex>
 #include <string>
-#include <thread>
 
 namespace musik { namespace core { namespace ffi {
     namespace {
@@ -73,23 +72,10 @@ namespace musik { namespace core { namespace ffi {
             return MC_OK;
         }
 
-        /* carries the observer version so a detached dispatch batch cannot
-        deliver an earlier notification to a replacement observer. */
-        class ChangeMessage final : public runtime::Message {
-            public:
-                ChangeMessage(runtime::IMessageTarget* target, int type, StateVersion callbackVersion)
-                : runtime::Message(target, type, 0, 0)
-                , callbackVersion(callbackVersion) {}
-                StateVersion CallbackVersion() const { return this->callbackVersion; }
-
-            private:
-                const StateVersion callbackVersion;
-        };
     }
 
     UriPlayer::UriPlayer(std::shared_ptr<runtime::IMessageQueue> queue)
     : queue(std::move(queue))
-    , owner(std::this_thread::get_id())
     , output(audio::outputs::SelectedOutput()) {
         if (this->queue) {
             this->queue->Register(this);
@@ -98,17 +84,7 @@ namespace musik { namespace core { namespace ffi {
 
     UriPlayer::~UriPlayer() { this->Shutdown(); }
 
-    mc_result UriPlayer::Check() const {
-        if (this->owner != std::this_thread::get_id()) {
-            return MC_ERROR_WRONG_THREAD;
-        }
-        return this->active.load() ? MC_OK : MC_ERROR_NOT_FOUND;
-    }
-
     mc_result UriPlayer::Close() {
-        if (this->owner != std::this_thread::get_id()) {
-            return MC_ERROR_WRONG_THREAD;
-        }
         if (this->delivering) {
             return MC_ERROR_BUSY;
         }
@@ -132,9 +108,8 @@ namespace musik { namespace core { namespace ffi {
     }
 
     mc_result UriPlayer::Play(mc_string_view view) {
-        const auto status = this->Check();
-        if (status != MC_OK) {
-            return status;
+        if (!this->IsActive()) {
+            return MC_ERROR_NOT_FOUND;
         }
         std::string uri;
         const auto normalized = normalizeUri(view, uri);
@@ -158,9 +133,8 @@ namespace musik { namespace core { namespace ffi {
     }
 
     mc_result UriPlayer::Control(PlayerCommand command, double value) {
-        const auto status = this->Check();
-        if (status != MC_OK) {
-            return status;
+        if (!this->IsActive()) {
+            return MC_ERROR_NOT_FOUND;
         }
         std::lock_guard lock(this->mutex);
         switch (command) {
@@ -201,9 +175,8 @@ namespace musik { namespace core { namespace ffi {
     }
 
     mc_result UriPlayer::Snapshot(mc_player_snapshot& result) const {
-        const auto status = this->Check();
-        if (status != MC_OK) {
-            return status;
+        if (!this->IsActive()) {
+            return MC_ERROR_NOT_FOUND;
         }
         std::lock_guard lock(this->mutex);
         result.state = this->state;
@@ -214,15 +187,13 @@ namespace musik { namespace core { namespace ffi {
     }
 
     mc_result UriPlayer::SetCallback(mc_player_changed_fn callback, void* data) {
-        const auto status = this->Check();
-        if (status != MC_OK) {
-            return status;
+        if (!this->IsActive()) {
+            return MC_ERROR_NOT_FOUND;
         }
         if (!this->queue) {
             return callback ? MC_ERROR_UNSUPPORTED : MC_OK;
         }
         std::lock_guard lock(this->mutex);
-        this->callbackVersion.Advance();
         this->queue->Remove(this);
         this->pending = false;
         this->callback = callback;
@@ -230,12 +201,9 @@ namespace musik { namespace core { namespace ffi {
         return MC_OK;
     }
 
-    void UriPlayer::ProcessMessage(runtime::IMessage& message) {
+    void UriPlayer::ProcessMessage(runtime::IMessage&) {
         {
             std::lock_guard lock(this->mutex);
-            if (static_cast<const ChangeMessage&>(message).CallbackVersion() != this->callbackVersion) {
-                return;
-            }
             this->pending = false;
         }
         if (this->active.load() && this->callback) {
@@ -295,7 +263,7 @@ namespace musik { namespace core { namespace ffi {
     void UriPlayer::Notify() {
         if (this->queue && this->active.load() && !this->pending) {
             /* snapshot readers can wait for a host wakeup even without registering a callback. */
-            this->queue->Post(std::make_shared<ChangeMessage>(this, Changed, this->callbackVersion));
+            this->queue->Post(runtime::Message::Create(this, Changed));
             this->pending = true;
         }
     }

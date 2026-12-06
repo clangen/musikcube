@@ -54,7 +54,8 @@ namespace {
         TrackRef reference;
         TrackList visible;
         TrackPage resolved;
-        unsigned stale = 0;
+        unsigned switchedLibrary = 0;
+        unsigned closedView = 0;
         unsigned rendered = 0;
         unsigned wakes = 0;
 
@@ -88,9 +89,11 @@ namespace {
             return OpenTrackSearch(context, TrackSearch{ { title } },
                 [&, token](mc_result status, TrackList result, std::string_view) {
                     if (!token.IsCurrent()) {
-                        if (status == MC_OK) {
-                            ++stale;
-                        }
+                        if (status == MC_OK) ++closedView;
+                        return;
+                    }
+                    if (status == MC_ERROR_CANCELLED && !result.Size()) {
+                        ++switchedLibrary;
                         return;
                     }
                     ++rendered;
@@ -103,18 +106,18 @@ namespace {
         if (!query_test_wait_for_wakeup(++wakes)) {
             return false;
         }
-        generation->Invalidate();
         if (context.Cancel(old) != MC_ERROR_NOT_FOUND) {
             return false;
         }
+        /* The old search used the selected library. No caller-side invalidation is needed. */
         context.SetLibrary(Library(destination));
-        if (context.Dispatch() != MC_OK || stale != 1 || rendered != 0 || visible) {
+        if (context.Dispatch() != MC_OK || switchedLibrary != 1 || rendered != 0 || visible) {
             return false;
         }
 
         search(destinationTitle);
         if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK ||
-            stale != 1 || rendered != 1 || visible.Size() != 1 || visible.Id(0) != reference.Id()) {
+            switchedLibrary != 1 || rendered != 1 || visible.Size() != 1 || visible.Id(0) != reference.Id()) {
             return false;
         }
 
@@ -157,7 +160,7 @@ namespace {
             return false;
         }
         generation.reset();
-        return context.Shutdown() == MC_OK && stale == 2 && rendered == 1;
+        return context.Shutdown() == MC_OK && switchedLibrary == 1 && closedView == 1 && rendered == 1;
     }
 }
 

@@ -89,6 +89,51 @@ int main(int argc, char** argv) {
         return 0;
     }
 #endif
+    if (argc == 2 && std::string_view(argv[1]) == "worker-join") {
+#ifdef _WIN32
+        _putenv_s("MUSIKCORE_TEST_REMOTE_JOIN", "1");
+#else
+        setenv("MUSIKCORE_TEST_REMOTE_JOIN", "1", 1);
+#endif
+        options.services = MC_SERVICE_PLAYBACK;
+        options.flags = MC_CONTEXT_START_LOCAL;
+        std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> wake(test_host_event_create(), test_host_event_destroy);
+        options.wakeup = test_host_event_signal;
+        options.wakeup_user_data = wake.get();
+        musik::core::api::Context context(options);
+        constexpr char id[] = "org.musikcube.test.playback-remote";
+        require(mc_plugin_apply_settings({id, sizeof(id) - 1}) == MC_OK, "restart while a plugin worker uses a global SDK call");
+        waitForEvents(context, wake.get(), path, [](const std::string& events) {
+            return events.find("join-released-worker\n") != std::string::npos &&
+                events.find("worker-controls-restored\n") != std::string::npos;
+        }, "the original worker exits and the replacement can call the SDK");
+        require(context.Close() == MC_OK, "close after worker calls are restored");
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "reload") {
+#ifdef _WIN32
+        _putenv_s("MUSIKCORE_TEST_REMOTE_RELOAD", "1");
+#else
+        setenv("MUSIKCORE_TEST_REMOTE_RELOAD", "1", 1);
+#endif
+        options.services = MC_SERVICE_PLAYBACK;
+        options.flags = MC_CONTEXT_START_LOCAL;
+        musik::core::api::Context context(options);
+        require(context.Dispatch() == MC_OK, "reload a different remote during a callback");
+        require(context.Dispatch() == MC_OK, "run the replacement remote's startup callback");
+        require(context.Close() == MC_OK, "close both remotes after reload");
+
+        std::ifstream input(path);
+        const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        const auto begin = events.find("\nreload-begin\n");
+        const auto destroyed = events.find("\npeer-destroy\n", begin);
+        const auto done = events.find("\nreload-finished\n", destroyed);
+        const auto original = events.find("\npeer-posted\n", done);
+        const auto replacement = events.find("\npeer-posted\n", original + 1);
+        require(begin < destroyed && destroyed < done && done < original && original < replacement &&
+            replacement != std::string::npos, "module posts survive remote replacement and run on the host thread");
+        return 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "two") {
         /* every remote must stop accepting work before any remote is joined. */
 #ifndef _WIN32
@@ -143,6 +188,27 @@ int main(int argc, char** argv) {
     }
     std::ofstream(path, std::ios::trunc).close();
 
+    /* A module can post during initialization and then fail. Run that callback
+       before calling its shutdown hook and unloading the code. */
+#ifdef _WIN32
+    _putenv_s("MUSIKCORE_TEST_MODULE_FAIL", "1");
+#else
+    setenv("MUSIKCORE_TEST_MODULE_FAIL", "1", 1);
+#endif
+    {
+        musik::core::api::Context failedModule(options);
+        std::ifstream input(path);
+        const std::string events((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        require(events == "module-post\nunload\n", "failed module drains its startup callback before unload");
+        require(failedModule.Close() == MC_OK, "close after failed plugin initialization");
+    }
+#ifdef _WIN32
+    _putenv_s("MUSIKCORE_TEST_MODULE_FAIL", "");
+#else
+    unsetenv("MUSIKCORE_TEST_MODULE_FAIL");
+#endif
+    std::ofstream(path, std::ios::trunc).close();
+
     std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)> wakeup(
         test_host_event_create(), test_host_event_destroy);
     require(bool(wakeup), "create dispatcher wakeup");
@@ -180,7 +246,7 @@ int main(int argc, char** argv) {
     require(failedStart.Close() == MC_OK, "close after failed remote start");
     std::ifstream failedInput(path);
     const std::string failedEvents((std::istreambuf_iterator<char>(failedInput)), std::istreambuf_iterator<char>());
-    require(failedEvents == "create\nstart\nstop\njoin\ndestroy\nunload\n", "failed start cleanup order");
+    require(failedEvents == "create\nstart\nstop\ninstance-post\njoin\ndestroy\nstartup-post\nunload\n", "failed start cleanup order");
     failedInput.close();
 
     /* a queued command must complete as cancelled before its plugin is unloaded. */

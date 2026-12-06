@@ -3,20 +3,17 @@
 #include "../common/error.h"
 #include "../common/primitives.h"
 
-#include "library-handles.h"
+#include "context-internal.h"
 #include "request.h"
 
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/common/version.h>
-#include <musikcore/message-queue.hpp>
 
 #include <atomic>
 #include <mutex>
-#include <thread>
 
 namespace {
     using RemoteLibraryService = musik::core::library::RemoteLibraryService;
-    using Queue = musik::core::runtime::MessageQueue;
     using State = RemoteLibraryService::ConnectionState;
 
     mc_remote_state publicState(State state,
@@ -34,44 +31,26 @@ namespace {
         return MC_REMOTE_DISCONNECTED;
     }
 
-    /* a queued completion owns its terminal details independently of later
-    reconnects and session destruction. cancellation may race publication. */
+    /* a cancelled caller can read the last connection state while the socket still owns the message. */
     struct ConnectResult {
-        std::mutex mutex;
-        mc_result status = MC_ERROR_CANCELLED;
-        mc_remote_state state = MC_REMOTE_DISCONNECTED;
+        std::atomic<mc_remote_state> state { MC_REMOTE_DISCONNECTED };
         std::string message;
     };
 }
 
 struct mc_remote_session {
     mc_remote_session(RemoteLibraryService::ConnectionOptions options, uint64_t maxPendingQueries)
-    : queue(std::make_shared<Queue>())
-    , library(new RemoteLibraryService("Remote", 0, this->queue.get(),
-        [options = std::move(options)] { return options; }, false, maxPendingQueries),
-        [keepQueue = this->queue](RemoteLibraryService* remote) { delete remote; })
-    {
+    : library(std::make_shared<RemoteLibraryService>("Remote", 0, nullptr,
+        [options = std::move(options)] { return options; }, false, maxPendingQueries)) {
         this->stateChanged = this->library->ConnectionStateChanged.Subscribe([this](State state) { this->OnState(state); });
-        this->pump = std::thread([this] {
-            while (this->queue->WaitForReady(this->stopping)) {
-                this->queue->Dispatch();
-            }
-        });
     }
 
     ~mc_remote_session() {
-        {
-            std::lock_guard<std::mutex> lock(this->mutex);
-            if (this->observer) {
-                this->observer->Deactivate();
-                this->observer.reset();
-            }
+        this->stateChanged.Reset();
+        if (this->observer) {
+            this->observer->Deactivate();
         }
         this->Disconnect();
-        this->stopping.store(true);
-        this->queue->WakeWaiters();
-        this->pump.join();
-        this->stateChanged.Reset();
         this->library->Close();
     }
 
@@ -116,26 +95,23 @@ struct mc_remote_session {
         }
     }
 
-    void Complete(mc_result status, mc_remote_state state, const std::string& message = {}) {
-        std::function<void(mc_result, mc_remote_state, const std::string&)> finish;
+    void Complete(mc_result status, mc_remote_state state, std::string message = {}) {
+        std::function<void(mc_result, mc_remote_state, std::string)> finish;
         {
             std::lock_guard<std::mutex> lock(this->mutex);
             finish = std::move(this->pending);
         }
         if (finish) {
-            finish(status, state, message);
+            finish(status, state, std::move(message));
         }
     }
 
-    const std::shared_ptr<Queue> queue;
     const std::shared_ptr<RemoteLibraryService> library;
     std::mutex mutex;
-    std::function<void(mc_result, mc_remote_state, const std::string&)> pending;
+    std::function<void(mc_result, mc_remote_state, std::string)> pending;
     const std::shared_ptr<std::atomic<mc_remote_state>> observedState =
         std::make_shared<std::atomic<mc_remote_state>>(MC_REMOTE_DISCONNECTED);
     std::shared_ptr<musik::core::ffi::ContextNotification> observer;
-    std::atomic<bool> stopping { false };
-    std::thread pump;
     musik::core::api::Subscriptions<State>::Connection stateChanged;
 };
 
@@ -148,32 +124,33 @@ mc_result MC_CALL mc_remote_session_set_callback(mc_context* context, mc_remote_
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return exception_barrier(nullptr, [&]() -> mc_result {
-        const auto state = session->observedState;
-        std::shared_ptr<ContextNotification> next;
-        const auto status = create_context_notification(context, [state, callback, userData] {
-            if (callback) {
-                callback(userData, state->load());
-            }
-        }, next);
-        if (status != MC_OK) {
-            return status;
+        if (context->mainDispatcher->IsStopping()) {
+            return MC_ERROR_BUSY;
         }
+        std::shared_ptr<ContextNotification> next;
+        if (callback) {
+            const auto state = session->observedState;
+            const auto status = create_context_notification(context, [state, callback, userData] {
+                callback(userData, state->load());
+            }, next);
+            if (status != MC_OK) {
+                return status;
+            }
+        }
+        std::shared_ptr<ContextNotification> previous;
         {
-            std::lock_guard<std::mutex> lock(session->mutex);
-            if (session->observer) {
-                session->observer->Deactivate();
-            }
-            if (!callback) {
-                next->Deactivate();
-                session->observer.reset();
-                return MC_OK;
-            }
+            std::lock_guard lock(session->mutex);
+            previous = std::exchange(session->observer, next);
             session->observedState->store(publicState(session->library->GetConnectionState(),
                 session->library->WebSocketClient().LastConnectionError()));
-            session->observer = next;
+        }
+        if (previous) {
+            previous->Deactivate();
         }
         /* the snapshot is queued, never delivered inline during registration. */
-        next->Notify();
+        if (next) {
+            next->Notify();
+        }
         return MC_OK;
     });
 }
@@ -228,68 +205,49 @@ mc_remote_state MC_CALL mc_remote_session_state(const mc_remote_session *session
 }
 
 mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc_remote_session *session,
-    mc_remote_connect_fn completion, void *user_data, mc_request_id *out_request)
+    mc_remote_connect_fn callback, void *user_data, mc_request_id *out_request)
 {
     if (!out_request) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     *out_request = 0;
-    if (!context || !session || !completion) {
+    if (!context || !session || !callback) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
     return exception_barrier(nullptr, [&]() -> mc_result {
         auto outcome = std::make_shared<ConnectResult>();
-        auto finish = std::make_shared<std::function<void(mc_result)>>();
-        std::function<void(mc_result, mc_remote_state, const std::string&)> publish =
-            [outcome, finish](mc_result status, mc_remote_state connected, const std::string& message) {
-                const auto copied = exception_barrier(nullptr, [&]() -> mc_result {
-                    std::lock_guard<std::mutex> lock(outcome->mutex);
-                    outcome->message = message;
-                    outcome->status = status;
-                    outcome->state = connected;
-                    return MC_OK;
-                });
-                (*finish)(copied == MC_OK ? status : copied);
-            };
-        {
-            std::lock_guard<std::mutex> lock(session->mutex);
-            if (session->pending) {
-                return MC_ERROR_BUSY;
-            }
-            const auto status = reserve_external_request(context,
-                [outcome, completion](mc_result result, void *data) {
-                    /* do not hold the payload lock across user callbacks: they
-                    may disconnect or release the session. cancellation's result
-                    must not inherit another terminal outcome's error details. */
-                    mc_remote_state state;
-                    std::string message;
-                    {
-                        std::lock_guard<std::mutex> lock(outcome->mutex);
-                        state = outcome->state;
-                        if (result == outcome->status) {
-                            message.swap(outcome->message);
-                        }
-                    }
-                    const CompletionError error(result, "Connect to server", message.c_str());
-                    completion(result, state, error.Get(), data);
-                }, user_data, out_request, *finish);
-            if (status != MC_OK) {
-                return status;
-            }
-            session->pending = std::move(publish);
-        }
+        std::unique_lock lock(session->mutex);
+        if (session->pending) return MC_ERROR_BUSY;
 
-        try {
-            session->library->Connect();
-            if (session->library->WebSocketClient().ConnectionVersion() != musik::core::StateVersion{}) {
-                session->Complete(MC_OK, MC_REMOTE_CONNECTED);
+        auto start = [&](auto finish, std::stop_token) -> mc_result {
+            session->pending = [outcome, finish = std::move(finish)](mc_result status, mc_remote_state connected,
+                std::string message) {
+                outcome->message = std::move(message);
+                outcome->state = connected;
+                finish(status);
+            };
+            lock.unlock();
+            try {
+                session->library->Connect();
+                if (session->library->WebSocketClient().ConnectionState() == RemoteLibraryService::Client::State::Connected) {
+                    session->Complete(MC_OK, MC_REMOTE_CONNECTED);
+                }
             }
-        }
-        catch (...) {
-            session->Complete(MC_ERROR_INTERNAL, MC_REMOTE_DISCONNECTED);
-        }
-        return MC_OK;
+            catch (...) {
+                session->Complete(MC_ERROR_INTERNAL, MC_REMOTE_DISCONNECTED);
+            }
+            return MC_OK;
+        };
+
+        auto completion = [outcome, callback, user_data](mc_result result) {
+            /* cancellation can reach the caller while the socket is still filling the reply. */
+            const char* message = result == MC_ERROR_CANCELLED ? nullptr : outcome->message.c_str();
+            const CompletionError error(result, "Connect to server", message);
+            callback(result, outcome->state.load(), error.Get(), user_data);
+        };
+
+        return context->mainDispatcher->Read(std::move(start), std::move(completion), out_request);
     });
 }
 

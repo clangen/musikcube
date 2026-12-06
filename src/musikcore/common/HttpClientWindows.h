@@ -16,7 +16,6 @@
 #include <stdexcept>
 #include <stop_token>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -26,9 +25,9 @@
 
 namespace musik { namespace core { namespace sdk {
     /* performs HTTP requests with WinHTTP while retaining the shared client API. */
-    template<typename T> class HttpClient : public std::enable_shared_from_this<HttpClient<T>> {
+    template<typename T> class HttpClient {
     public:
-        enum class Thread { Current, Background };
+
         enum class HttpMethod { Get, Post };
         using HttpHeaders = std::unordered_map<std::string, std::string>;
         using Callback = std::function<void(HttpClient<T>*, int, bool)>;
@@ -88,10 +87,6 @@ namespace musik { namespace core { namespace sdk {
             this->canceledCb = std::move(callback);
             return *this;
         }
-        HttpClient& Mode(Thread value) {
-            this->mode = value;
-            return *this;
-        }
         HttpClient& PostBody(const std::string& value) {
             this->postBody = value;
             return *this;
@@ -112,32 +107,11 @@ namespace musik { namespace core { namespace sdk {
         const std::string& ErrorMessage() const { return this->errorMessage; }
 
         HttpClient& Run(Callback callback = Callback()) {
-            /* keep a background transfer alive until its callback has returned. */
-            {
-                std::lock_guard lock(this->mutex);
-                if (this->started) {
-                    throw std::runtime_error("already started");
-                }
-                this->started = true;
-            }
-            if (this->mode == Thread::Background) {
-                auto self = this->shared_from_this();
-                std::thread([self, callback = std::move(callback)] {
-                    self->Execute(callback);
-                }).detach();
-            }
-            else {
-                this->Execute(callback);
-            }
+            if (this->started.exchange(true)) throw std::runtime_error("already started");
+            this->Execute(callback);
             return *this;
         }
 
-        void Wait() {
-            std::unique_lock lock(this->mutex);
-            this->done.wait(lock, [this] {
-                return !this->started || this->finished;
-            });
-        }
         void Cancel() { this->localStop.request_stop(); }
 
     private:
@@ -538,11 +512,6 @@ namespace musik { namespace core { namespace sdk {
             if (callback) {
                 callback(this, status, success);
             }
-            {
-                std::lock_guard lock(this->mutex);
-                this->finished = true;
-            }
-            this->done.notify_all();
         }
 
         T ostream;
@@ -561,11 +530,8 @@ namespace musik { namespace core { namespace sdk {
         bool followRedirects { true };
         HttpError error { HttpError::None };
         std::string errorMessage;
-        Thread mode { Thread::Background };
+
         HttpMethod method { HttpMethod::Get };
-        std::mutex mutex;
-        std::condition_variable done;
-        bool started { false };
-        bool finished { false };
+        std::atomic_bool started { false };
     };
 } } }

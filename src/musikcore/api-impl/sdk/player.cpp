@@ -1,9 +1,8 @@
 #include "player-handle.h"
-#include "../common/error.h"
+#include <musikcore/runtime/Dispatcher.h>
 #include "../common/primitives.h"
 #include <cmath>
 
-using musik::core::ffi::exception_barrier;
 using musik::core::ffi::PlayerCommand;
 
 template<typename Operation>
@@ -12,9 +11,11 @@ static mc_result withSession(const mc_player& player, Operation operation) {
     /* the ABI-only runtime validates arguments but cannot create a session. */
     return MC_ERROR_UNSUPPORTED;
 #else
-    return exception_barrier(nullptr, [&] {
-        return operation(*player.session);
-    });
+    const auto mainDispatcher = player.mainDispatcher.lock();
+    if (!mainDispatcher || !player.session->IsActive()) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    return mainDispatcher->Call([&] { return operation(*player.session); });
 #endif
 }
 
@@ -83,12 +84,11 @@ mc_result MC_CALL mc_player_destroy(mc_player** player) {
     if (!player || !*player) {
         return MC_OK;
     }
-    return withSession(**player, [&](auto& session) {
-        const auto status = session.Close();
-        if (status == MC_OK) {
-            delete *player;
-            *player = nullptr;
-        }
+    const auto status = withSession(**player, [](auto& session) { return session.Close(); });
+    if (status != MC_OK && status != MC_ERROR_NOT_FOUND) {
         return status;
-    });
+    }
+    delete *player;
+    *player = nullptr;
+    return MC_OK;
 }

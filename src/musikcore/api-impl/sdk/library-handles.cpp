@@ -1,5 +1,5 @@
 #include "library-handles.h"
-#include "request.h"
+#include "context-internal.h"
 #include "../common/error.h"
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/RemoteLibraryService.h>
@@ -77,4 +77,13 @@ musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const Lib
     }
 
     return status;
+}
+
+
+musik::core::runtime::Dispatcher& musik::core::ffi::LibraryRequestContext::ReadWorker() const {
+    if (this->library->Service()) {
+        return static_cast<library::LocalLibraryService&>(*this->library->Service()).CatalogDispatcher();
+    }
+
+    return this->context->libraryReadDispatcher;
 }

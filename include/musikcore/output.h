@@ -39,7 +39,7 @@ typedef struct mc_output_configuration {
 
 typedef void (MC_CALL *mc_output_configuration_fn)(void* user_data, const mc_output_configuration* configuration);
 
-/* Call on the runtime's owner thread. The snapshot is valid only during read.
+/* Call from any ordinary thread. A worker waits for the runtime dispatcher. The snapshot is valid only during read.
    The ABI-only runtime returns MC_ERROR_UNSUPPORTED. */
 MC_API mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn read, void* user_data);
 /* Read a specific driver's devices without changing the active driver. */

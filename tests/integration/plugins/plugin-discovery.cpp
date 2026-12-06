@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 #include "../../support/plugins/PluginCandidates.h"
@@ -23,7 +24,7 @@ static void checkDisabled(const std::string& valid) {
     fs::resize_file(musik::core::sdk::fs::pathFromUtf8(path), 0);
     unsigned initialized = 0;
     unsigned shutdown = 0;
-    PluginRegistry registry([&](mc_log_level, mc_string_view, mc_string_view text) {
+    PluginRegistry registry(pluginTestDispatcher(), [&](mc_log_level, mc_string_view, mc_string_view text) {
         const std::string message(text.data, text.length);
         initialized += message == "initialize";
         shutdown += message == "shutdown";
@@ -57,7 +58,7 @@ static void checkDiscovery(const std::string& valid, const std::string& failed, 
     candidates.AddBrokenLink(musik::core::sdk::fs::pathFromUtf8(valid));
 #endif
     std::vector<std::string> failures;
-    PluginRegistry registry([&](mc_log_level, mc_string_view tag, mc_string_view text) {
+    PluginRegistry registry(pluginTestDispatcher(), [&](mc_log_level, mc_string_view tag, mc_string_view text) {
         if (std::string(tag.data, tag.length) == "PluginRegistry") {
             failures.emplace_back(text.data, text.length);
         }
@@ -80,7 +81,7 @@ static void checkDiscovery(const std::string& valid, const std::string& failed, 
 folders are empty sessions; actual directory failures close the failed session. */
 static void checkInitialization(const std::string& valid) {
     PluginCandidates candidates(musik::core::sdk::fs::pathFromUtf8(valid).parent_path() / "discovery-runs");
-    PluginRegistry registry;
+    PluginRegistry registry(pluginTestDispatcher());
     std::thread worker([&] {
         require(registry.Initialize(candidates.Directory()) == MC_ERROR_WRONG_THREAD, "worker initialization rejected");
     });
@@ -94,7 +95,7 @@ static void checkInitialization(const std::string& valid) {
     require(registry.Shutdown() == MC_OK, "empty session shuts down");
     require(registry.Initialize(candidates.Directory()) == MC_ERROR_CANCELLED, "closed session cannot restart");
 
-    PluginRegistry failed;
+    PluginRegistry failed(pluginTestDispatcher());
     const auto file = candidates.Add(musik::core::sdk::fs::pathFromUtf8(valid), "not-a-directory");
     require(failed.Initialize(file) == MC_ERROR_IO, "file cannot be scanned as a directory");
     require(failed.ListPlugins().empty(), "directory failure publishes no partial catalog");
@@ -107,7 +108,7 @@ static void checkCallbackFailures(const std::string& valid, const std::string& f
     PluginCandidates candidates(musik::core::sdk::fs::pathFromUtf8(valid).parent_path() / "discovery-runs");
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(failed), "01-failed");
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(valid), "02-valid");
-    PluginRegistry registry([](mc_log_level, mc_string_view, mc_string_view) {
+    PluginRegistry registry(pluginTestDispatcher(), [](mc_log_level, mc_string_view, mc_string_view) {
         throw std::runtime_error("log sink failed");
     });
     require(registry.Initialize(candidates.Directory(),

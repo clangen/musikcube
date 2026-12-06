@@ -3,6 +3,7 @@ providers and a headless output. the parent supplies media and a loopback server
 #include <musikcore/musikcore.hpp>
 #include "../../support/host-wakeup.h"
 #include "../../support/check.h"
+#include "../../support/DispatchWorker.h"
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -159,26 +160,25 @@ namespace {
             return false;
         }
 
-        /* plugin schema access must reject worker threads before touching the registry. */
+        /* the same settings can be read and saved from a worker while the host dispatches. */
         mc_result readStatus = MC_OK;
         mc_result writeStatus = MC_OK;
         mc_result batchStatus = MC_OK;
         unsigned workerCallbacks = 0;
-        std::thread worker([&] {
+        CallFromTestWorker(context.Get(), [&] {
             const auto read = [](void* data, const mc_plugin_setting*) {
                 ++*static_cast<unsigned*>(data);
             };
             mc_setting_entry entry {};
             entry.key = { "max_cache_files", 15 };
             entry.value.type = MC_SETTING_INTEGER;
-            entry.value.data.integer = 1;
+            entry.value.data.integer = 0;
             readStatus = mc_plugin_read_settings(id, read, &workerCallbacks);
             writeStatus = mc_plugin_write_setting(id, &entry);
             batchStatus = mc_plugin_write_settings(id, &entry, 1);
         });
-        worker.join();
-        if (!TEST_CHECK(readStatus == MC_ERROR_WRONG_THREAD && writeStatus == MC_ERROR_WRONG_THREAD &&
-            batchStatus == MC_ERROR_WRONG_THREAD && workerCallbacks == 0))
+        if (!TEST_CHECK(readStatus == MC_OK && writeStatus == MC_OK &&
+            batchStatus == MC_OK && workerCallbacks == settings.count))
         {
             return false;
         }
@@ -358,15 +358,12 @@ namespace {
             return false;
         }
 
-        /* ownership and malformed inputs must reject without consuming live slots. */
-        mc_player* original = players.first;
-        bool wrongThread = false;
-        std::thread other([&] {
-            wrongThread = mc_player_stop(players.first) == MC_ERROR_WRONG_THREAD &&
-                mc_player_destroy(&players.first) == MC_ERROR_WRONG_THREAD && players.first == original;
+        const bool workerControls = CallFromTestWorker(context.Get(), [&] {
+            mc_player* player = nullptr;
+            return mc_player_create(context.Get(), &player) == MC_OK &&
+                mc_player_stop(player) == MC_OK && mc_player_destroy(&player) == MC_OK && !player;
         });
-        other.join();
-        if (!TEST_CHECK(wrongThread) ||
+        if (!TEST_CHECK(workerControls) ||
             !TEST_CHECK(mc_player_create(context.Get(), &players.first) == MC_ERROR_INVALID_ARGUMENT) ||
             !TEST_CHECK(mc_player_play_uri(players.first, { nullptr, 1 }) == MC_ERROR_INVALID_ARGUMENT) ||
             !TEST_CHECK(mc_player_play_uri(players.first, { "file:///x%00y", 13 }) == MC_ERROR_INVALID_ARGUMENT) ||

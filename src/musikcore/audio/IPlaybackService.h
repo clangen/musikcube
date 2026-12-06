@@ -11,6 +11,10 @@ namespace musik { namespace core { namespace audio {
     public:
         virtual ~IPlaybackService() = default;
 
+        /* Discard pending work when another playback destination takes over.
+           The host can select the local service again later. */
+        virtual void Retire() = 0;
+
         virtual mc_playback_status GetStatus() const = 0;
         virtual mc_result GetSnapshot(mc_playback_snapshot& snapshot) = 0;
         virtual mc_result CurrentTrack(mc_track_ref& track) = 0;

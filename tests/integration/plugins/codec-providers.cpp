@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include <set>
 #include <musikcore/common/Filesystem.h>
 #include <filesystem>
@@ -422,7 +423,7 @@ int main(int argc, char** argv) {
         std::filesystem::rename(gme, directory / ("02-gme" + gme.extension().string()));
         std::filesystem::rename(openmpt, directory / ("01-openmpt" + openmpt.extension().string()));
 
-        PluginRegistry registry;
+        PluginRegistry registry(pluginTestDispatcher());
         check(registry.Initialize(musik::core::sdk::fs::pathToUtf8(directory)) == MC_OK, "start registry");
         const auto providers = registry.ListCapabilities<mc_stream_factory, mc_decoder_factory,
             mc_encoder_factory, mc_dsp_factory>();
@@ -457,7 +458,7 @@ int main(int argc, char** argv) {
     services.audio_scratch = &scratch::Host();
     services.media = &media;
     services.settings = &prefs;
-    PluginRegistry registry;
+    PluginRegistry registry(pluginTestDispatcher());
     const auto plugins = (musik::core::sdk::fs::pathFromUtf8(argv[0]).parent_path() / "plugins").u8string();
     check(registry.Initialize(std::string(plugins.begin(), plugins.end())) == MC_OK, "start registry");
     if (taglib) {

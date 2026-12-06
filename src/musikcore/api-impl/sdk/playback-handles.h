@@ -20,7 +20,7 @@ namespace musik { namespace core { namespace audio {
     struct QueueObserver;
 }}}
 
-namespace musik::core::ffi::dispatch { class WeakContextRef; }
+namespace musik::core::runtime { class Dispatcher; }
 
 /* gives one SDK caller access to a shared playback session. each handle keeps its own callbacks,
 so closing a window can unsubscribe that window while other callers keep using the same player. */
@@ -49,16 +49,12 @@ private:
         const std::shared_ptr<musik::core::audio::PlaybackDestination>& destination = {}, std::stop_token stop = {});
     mc_result RunOnDispatcherSync(const std::function<mc_result()>& run) const;
 
-    mc_result CheckSession() const;
-
     musik::core::audio::LocalPlaybackService* const localService;
     const std::weak_ptr<musik::core::audio::PlaybackDestination> destination;
     const std::shared_ptr<const std::atomic<musik::core::StateVersion>> selectionVersion;
-    const std::shared_ptr<const musik::core::ffi::dispatch::WeakContextRef> contextRef;
+    const std::weak_ptr<musik::core::runtime::Dispatcher> mainDispatcher;
     const std::stop_token stop;
-    const std::thread::id owner;
     const std::weak_ptr<musik::core::audio::PlaybackEvents> events;
-    std::mutex liveRegistrationMutex;
     std::shared_ptr<musik::core::audio::LiveObserver> liveObserver;
     std::shared_ptr<musik::core::audio::QueueObserver> queueObserver;
     musik::core::api::Subscriptions<>::Connection queueEdited;

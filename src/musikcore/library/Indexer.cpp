@@ -59,14 +59,14 @@
 #include <limits>
 #include <stdexcept>
 #include <musikcore/audio/Stream.h>
-#include <musikcore/support/ThreadGroup.h>
+#include <asio/thread_pool.hpp>
+#include <asio/packaged_task.hpp>
 
 #include <filesystem>
 #include <algorithm>
 #include <atomic>
 #include <functional>
 
-#define STRESS_TEST_DB 0
 
 constexpr const char* TAG = "Indexer";
 constexpr size_t TRANSACTION_INTERVAL = 300;
@@ -92,7 +92,6 @@ using namespace musik::core::library;
 using namespace musik::core::db;
 using namespace musik::core::library::query;
 
-using Thread = std::unique_ptr<std::thread>;
 
 
 static void openLogFile() {
@@ -115,7 +114,6 @@ static void closeLogFile() noexcept {
 
 Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
 : state(StateStopped)
-, thread(nullptr)
 , incrementalUrisScanned(0)
 , totalUrisScanned(0)
 , prefs(Settings::ForComponent(prefs::components::Settings)) {
@@ -166,45 +164,39 @@ Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
 }
 
 Indexer::~Indexer() {
-    closeLogFile();
     this->Shutdown();
+    closeLogFile();
 }
 
 void Indexer::Shutdown() {
     {
         std::lock_guard lock(this->stateMutex);
+        if (this->shuttingDown) {
+            return;
+        }
         this->shuttingDown = true;
         this->pendingSourceRescans.clear();
+        this->syncQueue.clear();
+        this->state = StateStopping;
     }
-    if (this->thread) {
+    {
+        std::lock_guard lifecycle(this->sourceLifecycleMutex);
+        std::shared_ptr<plugin::IndexerSource> source;
+        std::shared_ptr<audio::Stream> analysis;
         {
             std::lock_guard lock(this->stateMutex);
-            this->syncQueue.clear();
-            this->state = StateStopping;
+            source = this->currentSource;
+            analysis = this->analysisStream;
         }
-        {
-            /* wait for an in-flight cancellation to release its stream before
-            shutdown can unload the stream provider. */
-            std::lock_guard lifecycle(this->sourceLifecycleMutex);
-            std::shared_ptr<musik::core::plugin::IndexerSource> source;
-            audio::Stream::Shared analysis;
-            StateVersion scanVersion;
-            {
-                std::lock_guard lock(this->stateMutex);
-                source = this->currentSource;
-                analysis = this->analysisStream;
-                scanVersion = this->scanVersion;
-            }
-            this->InterruptSource(source, scanVersion);
-            if (analysis) {
-                analysis->Interrupt();
-            }
+        if (source) {
+            source->Interrupt();
         }
-
-        this->waitCondition.notify_all();
-        this->thread->join();
-        this->thread.reset();
+        if (analysis) {
+            analysis->Interrupt();
+        }
     }
+    this->indexerDispatcher.Shutdown();
+    this->state = StateStopped;
 
     /* the registry unloads before the library is destroyed. release plugin
     instances now, after workers stop and while their code is still mapped. */
@@ -267,11 +259,6 @@ bool Indexer::Schedule(SyncType type, musik::core::plugin::IndexerSource* source
         return false;
     }
 
-    if (!this->thread) {
-        this->state = StateIdle;
-        this->thread = std::make_unique<std::thread>(std::bind(&Indexer::ThreadLoop, this));
-    }
-
     const int sourceId = source ? source->SourceId() : 0;
     for (const SyncContext& context : this->syncQueue) {
         if (context.type == type && context.sourceId == sourceId) {
@@ -279,12 +266,15 @@ bool Indexer::Schedule(SyncType type, musik::core::plugin::IndexerSource* source
         }
     }
 
-    SyncContext context;
-    context.type = type;
-    context.sourceId = sourceId;
-    syncQueue.push_back(context);
-
-    this->waitCondition.notify_all();
+    const bool start = this->syncQueue.empty() && this->state != StateIndexing;
+    this->syncQueue.push_back({ .type = type, .sourceId = sourceId });
+    if (start) {
+        if (this->indexerDispatcher.StartWorker() != MC_OK || this->indexerDispatcher.Post([this] { this->RunScans(); }) != MC_OK) {
+            this->syncQueue.pop_back();
+            return false;
+        }
+        this->state = StateIdle;
+    }
     return true;
 }
 
@@ -321,7 +311,7 @@ void Indexer::RemovePath(const std::string& path) {
     }
 }
 
-void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
+void Indexer::Synchronize(const SyncContext& context) {
     if (this->Bail()) {
         return;
     }
@@ -374,6 +364,8 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
         }
     }
 
+    this->FinishBatch();
+
     /* refresh sources */
     for (auto it : this->sources) {
         if (this->Bail()) {
@@ -400,18 +392,11 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
             it->OnAfterScan();
             break;
         }
-        if (this->SyncSource(it.get(), paths) == MC_INDEXER_SCAN_ROLLBACK && this->trackTransaction) {
-            this->trackTransaction->Cancel();
-        }
+        const auto decision = this->SyncSource(it.get(), paths);
+        this->FinishBatch(decision == MC_INDEXER_SCAN_COMMIT && !this->Bail());
         {
             std::lock_guard lock(this->stateMutex);
             this->currentSource.reset();
-        }
-        if (this->trackTransaction) {
-            this->trackTransaction->CommitAndRestart();
-        }
-        else {
-            this->BeginSourceBatch();
         }
 
         if (sourceId != 0) {
@@ -425,14 +410,7 @@ void Indexer::Synchronize(const SyncContext& context, asio::io_context* io) {
             fprintf(logFile, "\n\nSYNCING LOCAL FILES:\n");
         }
 
-        /* read metadata from the files  */
-        for (std::size_t i = 0; i < paths.size(); ++i) {
-            musik::debug::info(TAG, "scanning " + paths[i]);
-            this->SyncDirectory(io, paths[i], paths[i], pathIds[i]);
-        }
-
-        /* close any pending transaction */
-        this->trackTransaction->CommitAndRestart();
+        this->ScanFiles(paths, pathIds);
     }
 }
 
@@ -467,176 +445,151 @@ void Indexer::FinalizeSync(const SyncContext& context) {
         this->RunAnalyzers();
     }
 
-    mc_indexer_track_metadata::OnIndexerFinished(this->dbConnection);
 }
 
-void Indexer::ReadMetadataFromFile(
-    asio::io_context* io,
-    const std::fs::path& file,
-    const std::string& pathId)
-{
-    /* we do this here because work may have already been queued before the abort
-    flag was raised */
-    if (io && this->Bail()) {
-        if (!io->stopped()) {
-            musik::debug::info(TAG, "run aborted");
-            io->stop();
-        }
-        return;
-    }
-
-    #define APPEND_LOG(x) if (logFile) { fprintf(logFile, "    - [%s] %s\n", x, pathToUtf8(file).c_str()); }
-
-    mc_indexer_track_metadata track;
-
-    const bool needsToBeIndexed = track.NeedsToBeIndexed(file, this->dbConnection, this->refreshMetadata);
-
-    /* get cached filesize, parts, size, etc */
-    if (needsToBeIndexed) {
-        APPEND_LOG("needs to be indexed")
-
-        bool saveToDb = false;
-
-        /* read the tag from the plugin */
-        typedef TagReaderList::iterator Iterator;
-        Iterator it = this->tagReaders.begin();
-        while (it != this->tagReaders.end()) {
-            try {
-                if ((*it)->CanRead(track.GetString("extension").c_str())) {
-                    APPEND_LOG("can read")
-                    if ((*it)->Read(pathToUtf8(file), track)) {
-                        APPEND_LOG("did read")
-                        saveToDb = true;
-                        break;
-                    }
-                }
+bool Indexer::ReadTags(mc_indexer_track_metadata& track) {
+    const auto extension = track.GetString("extension");
+    const auto file = track.GetString("filename");
+    for (const auto& reader : this->tagReaders) {
+        try {
+            if (reader->CanRead(extension.c_str()) && reader->Read(file, track)) {
+                return true;
             }
-            catch (...) {
-                /* sometimes people have files with crazy tags that cause the
-                tag reader to throw fits. not a lot we can do. just move on. */
-            }
-
-            it++;
         }
-
-        /* write it to the db, if read successfully */
-        if (saveToDb) {
-            track.SetValue("path_id", pathId.c_str());
-            track.Save(this->dbConnection, this->libraryPath);
-
-#if STRESS_TEST_DB != 0
-            #define INC(track, key, x) \
-                { \
-                    std::string val = track.GetString(key); \
-                    val += (char) ('a' + x); \
-                    track.ClearValue(key); \
-                    track.SetValue(key, val.c_str()); \
-                }
-
-            for (int i = 0; i < 20; i++) {
-                track.trackId = 0;
-                INC(track, "title", i);
-                INC(track, "artist", i);
-                INC(track, "album_artist", i);
-                INC(track, "album", i);
-                track.Save(this->dbConnection, this->libraryPath);
-            }
-#endif
-        }
-        else {
-            APPEND_LOG("read failed")
+        catch (...) {
+            /* a damaged tag should not prevent the next reader from trying the file. */
         }
     }
-    else {
-        APPEND_LOG("does not need to be indexed")
-    }
-
-    #undef APPEND_LOG
-
-    this->IncrementTracksScanned();
+    return false;
 }
 
-inline void Indexer::IncrementTracksScanned(int delta) {
-    std::unique_lock<std::mutex> lock(mc_indexer_track_metadata::sharedWriteMutex);
-
+void Indexer::IncrementTracksScanned(int delta) {
     /* progress is reported as an int; saturate rather than wrapping on long scans. */
     const auto add = [delta](int value) {
         return static_cast<int>(std::min<int64_t>(std::numeric_limits<int>::max(),
             static_cast<int64_t>(value) + delta));
     };
-    this->incrementalUrisScanned = add(this->incrementalUrisScanned.load());
-    this->totalUrisScanned = add(this->totalUrisScanned.load());
+    this->incrementalUrisScanned = add(this->incrementalUrisScanned);
+    this->totalUrisScanned = add(this->totalUrisScanned);
 
     const int interval = prefs->GetInt(
         prefs::keys::IndexerTransactionInterval, TRANSACTION_INTERVAL);
 
     const auto now = std::chrono::steady_clock::now();
     if (this->incrementalUrisScanned >= std::max(1, interval) || now - this->lastBatchCommit >= MAX_BATCH_DURATION) {
-        if (this->trackTransaction) {
-            this->trackTransaction->CommitAndRestart();
-        }
+        this->FinishBatch();
         this->lastBatchCommit = now;
         this->Progress.Publish(this->totalUrisScanned);
         this->incrementalUrisScanned = 0;
     }
 }
 
-void Indexer::SyncDirectory(
-    asio::io_context* io,
-    const std::string &syncRoot,
-    const std::string &currentPath,
-    int64_t pathId)
-{
-    std::string normalizedSyncRoot = NormalizeDir(syncRoot);
-    std::string normalizedCurrentPath = NormalizeDir(currentPath);
+void Indexer::ScanFiles(const std::vector<std::string>& paths, const std::vector<int64_t>& pathIds) {
+    const int threads = std::clamp(this->prefs->GetInt(prefs::keys::IndexerThreadCount, DEFAULT_MAX_THREADS), 1, 32);
+    const size_t writeBatchSize = std::clamp(this->prefs->GetInt(
+        prefs::keys::IndexerTransactionInterval, TRANSACTION_INTERVAL), 1, 1024);
+    std::vector<mc_indexer_track_metadata> files;
+    files.reserve(threads);
+    std::optional<asio::thread_pool> readers;
+    if (threads > 1) {
+        readers.emplace(threads);
+    }
+    std::vector<mc_indexer_track_metadata> ready;
+    ready.reserve(writeBatchSize);
+    size_t artworkBytes = 0;
 
-    /* start recursive filesystem scan */
-
-    try {
-        /* for each file in the current path... */
-        std::fs::path path(musik::core::sdk::fs::pathFromUtf8(currentPath));
-        std::fs::directory_iterator end;
-        std::fs::directory_iterator file(path);
-
-        std::string pathIdStr = std::to_string(pathId);
-        std::vector<Thread> threads;
-
-        for( ; file != end && !this->Bail(); file++) {
+    auto save = [&] {
+        for (auto& track : ready) {
             if (this->Bail()) {
                 break;
             }
-            if (is_directory(file->status())) {
-                /* recursion here */
-                this->SyncDirectory(io, syncRoot, pathToUtf8(file->path()), pathId);
+            this->BeginBatch();
+            if (!track.Save(this->dbConnection, this->libraryPath, this->newThumbnails)) {
+                throw std::runtime_error("could not save indexed track");
             }
-            else {
-                try {
-                    std::string extension = pathToUtf8(file->path().extension());
-                    for (auto it : this->tagReaders) {
-                        if (it->CanRead(extension.c_str())) {
-                            if (io) {
-                                asio::post(*io, std::bind(
-                                    &Indexer::ReadMetadataFromFile,
-                                    this,
-                                    io,
-                                    file->path(),
-                                    pathIdStr));
-                            }
-                            else {
-                                this->ReadMetadataFromFile(nullptr, file->path(), pathIdStr);
-                            }
-                            break;
-                        }
-                    }
-                }
-                catch (...) {
-                    /* std::filesystem may throw trying to stat the file */
-                }
+            this->IncrementTracksScanned();
+        }
+        this->FinishBatch();
+        ready.clear();
+        artworkBytes = 0;
+    };
+
+    auto readTags = [&] {
+        /* No SQLite writer is held while tag readers open files. Collect enough
+        finished records for a transaction, or write sooner for large artwork. */
+        const auto read = [this](auto& track) {
+            return !this->Bail() && this->ReadTags(track);
+        };
+        std::vector<std::future<bool>> results;
+        if (readers) {
+            results.reserve(files.size());
+            for (auto& track : files) {
+                std::packaged_task<bool()> task([read, &track] { return read(track); });
+                results.push_back(asio::post(*readers, std::move(task)));
             }
         }
-    }
-    catch(...) {
-        /* std::filesystem may throw trying to open the directory */
+
+        for (size_t i = 0; i < files.size(); ++i) {
+            auto& track = files[i];
+            const bool loaded = readers ? results[i].get() : read(track);
+            if (loaded) {
+                artworkBytes += track.thumbnail.size();
+                ready.push_back(std::move(track));
+                if (ready.size() == writeBatchSize || artworkBytes >= 8 * 1024 * 1024) {
+                    save();
+                }
+            }
+            else {
+                this->IncrementTracksScanned();
+            }
+        }
+        files.clear();
+    };
+
+    for (size_t i = 0; i < paths.size() && !this->Bail(); ++i) {
+        const auto pathId = std::to_string(pathIds[i]);
+        std::error_code error;
+        const auto root = sdk::fs::pathFromUtf8(paths[i]);
+        std::vector<std::filesystem::path> parents { std::filesystem::canonical(root, error) };
+        const auto options = std::filesystem::directory_options::skip_permission_denied |
+            std::filesystem::directory_options::follow_directory_symlink;
+        std::filesystem::recursive_directory_iterator entry(root, options, error), end;
+        while (!error && entry != end && !this->Bail()) {
+            const auto file = entry->path();
+            std::error_code status;
+            if (entry->is_directory(status)) {
+                parents.resize(entry.depth() + 1);
+                auto target = parents.back() / file.filename();
+                if (entry->is_symlink(status)) {
+                    target = std::filesystem::canonical(file, status);
+                    if (status || std::find(parents.begin(), parents.end(), target) != parents.end()) {
+                        entry.disable_recursion_pending();
+                    }
+                }
+                parents.push_back(std::move(target));
+            }
+            else if (entry->is_regular_file(status)) {
+                const auto extension = pathToUtf8(file.extension());
+                if (std::any_of(this->tagReaders.begin(), this->tagReaders.end(),
+                    [&](const auto& reader) { return reader->CanRead(extension.c_str()); }))
+                {
+                    mc_indexer_track_metadata track;
+                    if (track.NeedsToBeIndexed(file, this->dbConnection, this->refreshMetadata)) {
+                        track.SetValue("path_id", pathId.c_str());
+                        files.push_back(std::move(track));
+                        if (files.size() == static_cast<size_t>(threads)) {
+                            readTags();
+                        }
+                    }
+                    else {
+                        this->IncrementTracksScanned();
+                    }
+                }
+            }
+            entry.increment(error);
+        }
+        readTags();
+        save();
     }
 }
 
@@ -654,34 +607,12 @@ mc_indexer_scan_decision Indexer::SyncSource(
     mc_indexer_scan_decision result = MC_INDEXER_SCAN_ROLLBACK;
 
     try {
-        /* alloc/init fun interop; we pass all paths to the indexer source */
-        const char** pathsList = new const char*[paths.size()];
-        for (size_t i = 0; i < paths.size(); i++) {
-            auto& p = paths[i];
-            auto sz = p.size();
-            auto dst = new char[sz + 1];
-            strncpy(dst, p.c_str(), sz);
-            dst[sz] = '\0';
-            pathsList[i] = dst;
+        std::vector<const char*> pathNames;
+        pathNames.reserve(paths.size());
+        for (const auto& path : paths) {
+            pathNames.push_back(path.c_str());
         }
-
-        /* now tell it to do a wide-open scan. it can use this opportunity to
-        remove old tracks, or add new ones. */
-        try {
-            /* finish setup before entering plugin code that may read slow files.
-            the first mutation starts a new batch. */
-            this->trackTransaction.reset();
-            result = source->Scan(pathsList, (unsigned int) paths.size());
-        }
-        catch (...) {
-            debug::error("Indexer", "failed to index " + std::to_string(source->SourceId()));
-        }
-
-        /* free fun interop -- it's done with the paths now. */
-        for (size_t i = 0; i < paths.size(); i++) {
-            delete[] pathsList[i];
-        }
-        delete[] pathsList;
+        result = source->Scan(pathNames.data(), static_cast<unsigned>(pathNames.size()));
 
         /* finally, allow the source to update metadata for any tracks that it
         previously indexed, if it needs to. */
@@ -707,10 +638,13 @@ mc_indexer_scan_decision Indexer::SyncSource(
                     keyset traversal also permits removing the current track. */
                     tracks.ResetAndUnbind();
                     source->ScanTrack(externalId.c_str(), lastModified);
-                    if (this->trackTransaction &&
+                    if (!this->Bail() && !source->Failed() && this->trackTransaction &&
                         std::chrono::steady_clock::now() - this->lastBatchCommit >= MAX_BATCH_DURATION)
                     {
-                        this->CommitProgress(source, 0);
+                        if (this->CommitProgress(source, 0) != MC_OK) {
+                            result = MC_INDEXER_SCAN_ROLLBACK;
+                            break;
+                        }
                     }
                 }
             }
@@ -719,6 +653,7 @@ mc_indexer_scan_decision Indexer::SyncSource(
         debug::info(TAG, u8fmt("indexer source %d finished", source->SourceId()));
     }
     catch (...) {
+        result = MC_INDEXER_SCAN_ROLLBACK;
         debug::error(TAG, u8fmt("indexer source %d crashed", source->SourceId()));
     }
 
@@ -736,7 +671,7 @@ mc_indexer_scan_decision Indexer::SyncSource(
     return result;
 }
 
-void Indexer::ThreadLoop() {
+void Indexer::RunScans() {
     std::fs::path thumbPath(musik::core::sdk::fs::pathFromUtf8(this->libraryPath + "thumbs/"));
 
     if (!std::fs::exists(thumbPath)) {
@@ -748,13 +683,8 @@ void Indexer::ThreadLoop() {
         /* selecting work and cancellation share one boundary: a later Schedule
         belongs to the next scan and must not inherit the cancelled flag. */
         {
-            std::unique_lock<decltype(this->stateMutex)> lock(this->stateMutex);
-            while (this->state != StateStopping && this->syncQueue.empty()) {
-                this->state = StateIdle;
-                this->waitCondition.wait(lock);
-            }
-            if (this->state == StateStopping) {
-                this->state = StateStopped;
+            std::lock_guard lock(this->stateMutex);
+            if (this->shuttingDown || this->syncQueue.empty()) {
                 return;
             }
             context = this->syncQueue.front();
@@ -774,68 +704,40 @@ void Indexer::ThreadLoop() {
             continue;
         }
 
-        const auto previousErrors = this->dbConnection.ErrorCount();
-        this->trackTransaction = std::make_shared<db::ScopedTransaction>(this->dbConnection);
-        this->lastBatchCommit = std::chrono::steady_clock::now();
+        try {
+            const auto previousErrors = this->dbConnection.ErrorCount();
+            this->BeginBatch();
 
-        /* Earlier batches may have committed file times before a later
-        metadata write failed. Pending migrations revisit those tracks too. */
-        this->refreshMetadata = false;
-        if (context.type != SyncType::Sources && context.sourceId == 0) {
-            library::query::MigrationScanQuery pending;
-            this->refreshMetadata = pending.Run(this->dbConnection) && pending.IsPending();
-        }
-
-        const int threadCount = prefs->GetInt(
-            prefs::keys::IndexerThreadCount, DEFAULT_MAX_THREADS);
-
-        if (threadCount > 1) {
-            asio::io_context io;
-            auto work = asio::make_work_guard(io); /* need to retain the reference */
-
-            ThreadGroup threadGroup;
-
-            /* initialize the thread pool -- we'll use this to index tracks in parallel. */
-            for (int i = 0; i < threadCount; i++) {
-                threadGroup.create_thread([&io]() {
-                    io.run();
-                });
+            /* Earlier batches may have committed file times before a later
+            metadata write failed. Pending migrations revisit those tracks too. */
+            this->refreshMetadata = false;
+            if (context.type != SyncType::Sources && context.sourceId == 0) {
+                library::query::MigrationScanQuery pending;
+                this->refreshMetadata = pending.Run(this->dbConnection) && pending.IsPending();
             }
 
-            this->Synchronize(context, &io);
+            this->Synchronize(context);
+            this->FinalizeSync(context);
 
-            /* done with sync, remove all the threads in the pool to free resources. they'll
-            be re-created later if we index again. */
-            asio::post(io, [&io]() {
-                if (!io.stopped()) {
-                    musik::debug::info(TAG, "scan completed successfully");
-                    io.stop();
+            /* Retire the requirement in the final transaction only when all scan
+            writes and earlier commits succeeded, including writes from workers. */
+            if (!this->Bail() && this->refreshMetadata) {
+                if (this->dbConnection.ErrorCount() == previousErrors) {
+                    library::query::MigrationScanQuery completed(library::query::MigrationScanQuery::Operation::Complete);
+                    if (!completed.Run(this->dbConnection)) {
+                        musik::debug::warning(TAG, "could not clear pending migration scan");
+                    }
                 }
-            });
-
-            threadGroup.join_all();
-        }
-        else {
-            this->Synchronize(context, nullptr);
-        }
-
-        this->FinalizeSync(context);
-
-        /* Retire the requirement in the final transaction only when all scan
-        writes and earlier commits succeeded, including writes from workers. */
-        if (!this->Bail() && this->refreshMetadata) {
-            if (this->dbConnection.ErrorCount() == previousErrors) {
-                library::query::MigrationScanQuery completed(library::query::MigrationScanQuery::Operation::Complete);
-                if (!completed.Run(this->dbConnection)) {
-                    musik::debug::warning(TAG, "could not clear pending migration scan");
+                else {
+                    musik::debug::warning(TAG, "catalog writes failed during indexing");
                 }
             }
-            else {
-                musik::debug::warning(TAG, "catalog writes failed during indexing");
-            }
+            this->FinishBatch();
         }
-        this->trackTransaction.reset();
-
+        catch (const std::exception& error) {
+            this->FinishBatch(false);
+            musik::debug::warning(TAG, error.what());
+        }
         this->dbConnection.Close();
 
         this->CompleteScan();
@@ -1110,7 +1012,11 @@ void Indexer::RunAnalyzers() {
                 cancelled scan cannot persist analyzer results afterward. */
                 std::lock_guard lock(this->stateMutex);
                 if (!this->Bail()) {
-                    track.Save(this->dbConnection, this->libraryPath);
+                    this->BeginBatch();
+                    if (!track.Save(this->dbConnection, this->libraryPath, this->newThumbnails)) {
+                        throw std::runtime_error("could not save analyzed track");
+                    }
+                    this->FinishBatch();
                 }
             }
         }
@@ -1122,11 +1028,32 @@ void Indexer::RunAnalyzers() {
     }
 }
 
-void Indexer::BeginSourceBatch() {
+void Indexer::BeginBatch() {
     if (!this->trackTransaction) {
-        this->trackTransaction = std::make_shared<db::ScopedTransaction>(this->dbConnection);
+        this->trackTransaction.emplace(this->dbConnection);
         this->lastBatchCommit = std::chrono::steady_clock::now();
     }
+}
+
+void Indexer::FinishBatch(bool commit) {
+    if (!this->trackTransaction) {
+        return;
+    }
+    if (!commit) {
+        this->trackTransaction->Cancel();
+    }
+    const auto errors = this->dbConnection.ErrorCount();
+    this->trackTransaction.reset();
+    if (!commit || this->dbConnection.ErrorCount() != errors) {
+        for (const auto& file : this->newThumbnails) {
+            std::error_code error;
+            std::filesystem::remove(file, error);
+            if (error) {
+                debug::warning(TAG, "could not remove rolled-back thumbnail " + pathToUtf8(file));
+            }
+        }
+    }
+    this->newThumbnails.clear();
 }
 
 bool Indexer::Save(musik::core::plugin::IndexerSource* source, mc_indexer_track_metadata& track, const char* externalId) {
@@ -1135,10 +1062,8 @@ bool Indexer::Save(musik::core::plugin::IndexerSource* source, mc_indexer_track_
     }
     track.SetValue(constants::Track::EXTERNAL_ID, externalId);
     track.SetValue(constants::Track::SOURCE_ID, std::to_string(source->SourceId()).c_str());
-    const auto errors = this->dbConnection.ErrorCount();
-    this->BeginSourceBatch();
-    const bool saved = track.Save(this->dbConnection, this->libraryPath);
-    return saved && this->dbConnection.ErrorCount() == errors;
+    this->BeginBatch();
+    return track.Save(this->dbConnection, this->libraryPath, this->newThumbnails);
 }
 
 bool Indexer::RemoveByUri(musik::core::plugin::IndexerSource* source, const char* uri) {
@@ -1150,7 +1075,7 @@ bool Indexer::RemoveByUri(musik::core::plugin::IndexerSource* source, const char
         return false;
     }
 
-    this->BeginSourceBatch();
+    this->BeginBatch();
     db::Statement stmt(
         "DELETE FROM tracks WHERE source_id=? AND filename=?",
         this->dbConnection);
@@ -1170,7 +1095,7 @@ bool Indexer::RemoveByExternalId(musik::core::plugin::IndexerSource* source, con
         return false;
     }
 
-    this->BeginSourceBatch();
+    this->BeginBatch();
     db::Statement stmt(
         "DELETE FROM tracks WHERE source_id=? AND external_id=?",
         this->dbConnection);
@@ -1188,7 +1113,7 @@ int Indexer::RemoveAll(musik::core::plugin::IndexerSource* source) {
 
     const auto id = source->SourceId();
     if (id != 0) {
-        this->BeginSourceBatch();
+        this->BeginBatch();
         return this->RemoveAllForSourceId(id);
     }
     return 0;
@@ -1203,20 +1128,25 @@ int Indexer::RemoveAllForSourceId(int sourceId) {
     return dbConnection.LastModifiedRowCount();
 }
 
-void Indexer::CommitProgress(musik::core::plugin::IndexerSource* source, unsigned updatedTracks) {
+mc_result Indexer::CommitProgress(musik::core::plugin::IndexerSource* source, unsigned updatedTracks) {
     if (!source || !this->currentSource || this->currentSource->SourceId() != source->SourceId()) {
-        throw std::runtime_error("indexer checkpoint is outside an active source scan");
+        return MC_ERROR_INVALID_ARGUMENT;
     }
     const auto errors = this->dbConnection.ErrorCount();
-    this->trackTransaction.reset();
+    const bool cancelled = this->Bail();
+    this->FinishBatch(!cancelled && !source->Failed());
     this->lastBatchCommit = std::chrono::steady_clock::now();
-    if (this->dbConnection.ErrorCount() != errors) {
-        throw std::runtime_error("indexer checkpoint failed");
+    if (cancelled) {
+        return MC_ERROR_CANCELLED;
+    }
+    if (source->Failed() || this->dbConnection.ErrorCount() != errors) {
+        return MC_ERROR_IO;
     }
 
     if (updatedTracks) {
         this->IncrementTracksScanned(updatedTracks);
     }
+    return MC_OK;
 }
 
 bool Indexer::GetLastModifiedTime(musik::core::plugin::IndexerSource* source, const char* externalId,

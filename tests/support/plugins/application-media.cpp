@@ -1,3 +1,4 @@
+#include <musikcore/plugin/services.h>
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/stream.h>
 #include <chrono>
@@ -19,6 +20,11 @@ namespace {
     bool failCreation = false;
 
     struct Stream {
+        explicit Stream(const mc_plugin_services* services)
+        : dispatch(mc_plugin_dispatch_for_instance(services, this)) {}
+
+        mc_plugin_dispatch dispatch;
+        bool receivedPost = false;
         std::mutex mutex;
         std::condition_variable changed;
         std::string uri;
@@ -54,7 +60,7 @@ namespace {
         *supported = hint->uri.length >= 10 && std::memcmp(hint->uri.data, "testmedia:", 10) == 0;
         return MC_OK;
     }
-    mc_result MC_CALL create(void*, const mc_plugin_services*, void** instance, mc_error**) {
+    mc_result MC_CALL create(void*, const mc_plugin_services* services, void** instance, mc_error**) {
         record();
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -63,7 +69,7 @@ namespace {
                 return MC_ERROR_IO;
             }
         }
-        *instance = new (std::nothrow) Stream();
+        *instance = new (std::nothrow) Stream(services);
         if (*instance) {
             std::lock_guard<std::mutex> lock(mutex);
             ++instances;
@@ -72,7 +78,11 @@ namespace {
     }
     void MC_CALL destroy(void* instance) {
         record();
-        delete static_cast<Stream*>(instance);
+        auto* stream = static_cast<Stream*>(instance);
+        if (stream->uri == "testmedia:dispatch" && !stream->receivedPost) {
+            std::abort();
+        }
+        delete stream;
         std::lock_guard<std::mutex> lock(mutex);
         --instances;
     }
@@ -80,6 +90,20 @@ namespace {
         record();
         auto& stream = *static_cast<Stream*>(instance);
         stream.uri.assign(uri.data, uri.length);
+        if (stream.uri == "testmedia:dispatch") {
+            auto markReceived = [](void* instance, void* data) -> mc_result {
+                auto& stream = *static_cast<Stream*>(instance);
+                if (data != &stream.receivedPost || stream.receivedPost) {
+                    std::abort();
+                }
+                stream.receivedPost = true;
+                return MC_OK;
+            };
+            const auto status = stream.dispatch.post_async(&stream.dispatch, markReceived, &stream.receivedPost);
+            if (status != MC_OK) {
+                return status;
+            }
+        }
         if (stream.uri == "testmedia:block-open") {
             return block(stream);
         }

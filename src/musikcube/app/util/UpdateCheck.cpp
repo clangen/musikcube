@@ -122,7 +122,6 @@ bool UpdateCheck::Run(Callback callback) {
         auto client = HttpClient::Create(std::stringstream());
         client->Url(UPDATE_CHECK_URL)
             .UserAgent(getUserAgent())
-            .Mode(HttpClient::Thread::Current)
             .Timeout(UPDATE_CHECK_TIMEOUT_MS)
             .Cancellation(stop)
             .Run([this, &stop](HttpClient* client, int, bool success) {

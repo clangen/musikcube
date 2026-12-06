@@ -35,7 +35,7 @@ mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
-    return ffi::exception_barrier(nullptr, [&] {
+    return plugin::Call([&] {
         const auto [dsp, prefs] = findEqualizer();
         if (!prefs) {
             return MC_ERROR_UNSUPPORTED;
@@ -56,7 +56,7 @@ mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state) {
 }
 
 mc_result MC_CALL mc_equalizer_set_enabled(bool enabled) {
-    return ffi::exception_barrier(nullptr, [&] {
+    return plugin::Call([&] {
         const auto [dsp, prefs] = findEqualizer();
         if (!prefs) {
             return MC_ERROR_UNSUPPORTED;
@@ -78,7 +78,7 @@ mc_result MC_CALL mc_equalizer_set_gains(const double* gains, size_t count) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
     }
-    return ffi::exception_barrier(nullptr, [&] {
+    return plugin::Call([&] {
         const auto [dsp, prefs] = findEqualizer();
         if (!prefs) {
             return MC_ERROR_UNSUPPORTED;

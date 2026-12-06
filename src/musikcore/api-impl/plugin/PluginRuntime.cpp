@@ -34,8 +34,7 @@
 
 #include "pch.hpp"
 #include <stdexcept>
-#include <atomic>
-#include <musikcore/context.h>
+#include <musikcore/runtime/Dispatcher.h>
 #include "PluginRuntime.h"
 #include "PluginMediaService.h"
 #include "PluginPlaybackRemotes.h"
@@ -47,7 +46,6 @@
 #include <cmath>
 #include <filesystem>
 #include <mutex>
-#include <thread>
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 
@@ -68,92 +66,57 @@ using namespace musik::core::runtime;
 using namespace musik::core::sdk;
 
 static musik::core::plugin::PluginPlaybackRemotes* playbackRemotes = nullptr;
-static std::mutex playbackRemotesMutex;
-static std::thread::id playbackRemotesOwner;
-static std::thread::id pluginSessionOwner;
+static std::mutex sessionMutex;
+static std::shared_ptr<runtime::Dispatcher> pluginMainDispatcher;
 
-static IMessageQueue* messageQueue = nullptr;
 static std::unique_ptr<musik::core::ffi::PluginRegistry> pluginRegistry;
 static std::unique_ptr<musik::core::plugin::PluginMediaService> mediaHost;
 
 namespace musik { namespace core { namespace plugin {
 
     void BroadcastEqualizerUpdated() {
-        if (::messageQueue) {
-            ::messageQueue->Broadcast(Message::Create(nullptr, message::EqualizerUpdated));
-        }
+        pluginMainDispatcher->Queue()->Broadcast(Message::Create(nullptr, message::EqualizerUpdated));
     }
 
-    mc_result ValidateCallingThread() {
-        std::lock_guard lock(playbackRemotesMutex);
-        if (pluginSessionOwner == std::thread::id {}) {
-            return MC_ERROR_UNSUPPORTED;
+    mc_result Call(const std::function<mc_result()>& operation) {
+        std::shared_ptr<runtime::Dispatcher> mainDispatcher;
+        {
+            std::lock_guard lock(sessionMutex);
+            mainDispatcher = pluginMainDispatcher;
         }
-        return pluginSessionOwner == std::this_thread::get_id() ? MC_OK : MC_ERROR_WRONG_THREAD;
+        return mainDispatcher ? mainDispatcher->Call(operation) : MC_ERROR_UNSUPPORTED;
     }
 
     mc_result ApplySettings(std::string_view pluginId) {
-        PluginPlaybackRemotes* remotes;
-        {
-            std::lock_guard lock(playbackRemotesMutex);
-            if (pluginSessionOwner == std::thread::id {}) {
-                return MC_OK;
+        return Call([&]() -> mc_result {
+            if (playbackRemotes) {
+                const auto result = playbackRemotes->Reload(pluginId);
+                if (result != MC_OK && result != MC_ERROR_UNSUPPORTED) {
+                    return result;
+                }
             }
-            const auto caller = std::this_thread::get_id();
-            if (pluginSessionOwner != caller || (playbackRemotes && playbackRemotesOwner != caller)) {
-                return MC_ERROR_WRONG_THREAD;
+            if (outputs::SelectedOutput()->Id() == pluginId) {
+                return mc_output_reload();
             }
-            remotes = playbackRemotes;
-        }
-        if (remotes) {
-            const auto result = remotes->Reload(pluginId);
-            if (result != MC_OK && result != MC_ERROR_UNSUPPORTED) {
-                return result;
-            }
-        }
-        if (outputs::SelectedOutput()->Id() == pluginId) {
-            return mc_output_reload();
-        }
-        return MC_OK;
+            return MC_OK;
+        });
     }
 
     void BindPluginPlaybackRemotes(PluginPlaybackRemotes& remotes) {
-        std::lock_guard lock(playbackRemotesMutex);
         musik::contract::Assert(!playbackRemotes, "playback remotes are already bound");
         playbackRemotes = &remotes;
-        playbackRemotesOwner = std::this_thread::get_id();
     }
 
     void UnbindPluginPlaybackRemotes() {
-        std::lock_guard lock(playbackRemotesMutex);
         playbackRemotes = nullptr;
-        playbackRemotesOwner = {};
     }
 
-    namespace {
-        /* discovery can unload a rejected module. allow posts only after every
-        module that could supply a callback is guaranteed to stay loaded. */
-        std::atomic<mc_context*> dispatchContext { nullptr };
-
-        template<auto Post>
-        mc_result MC_CALL postPluginCallback(void* data, mc_dispatch_fn callback, void* userData) {
-            auto* context = static_cast<std::atomic<mc_context*>*>(data)->load();
-            return context ? Post(context, callback, userData) : MC_ERROR_BUSY;
-        }
-
-        const mc_dispatch dispatcher {
-            .struct_size = sizeof(mc_dispatch),
-            .context = &dispatchContext,
-            .post_async = postPluginCallback<mc_context_post_async>,
-            .post_sync = postPluginCallback<mc_context_post_sync>,
-        };
-    }
-
-    void Initialize(const std::string& pluginDirectory, mc_context* context) {
+    void Initialize(const std::string& pluginDirectory, std::shared_ptr<runtime::Dispatcher> mainDispatcher) {
         {
-            std::lock_guard lock(playbackRemotesMutex);
-            musik::contract::Assert(pluginSessionOwner == std::thread::id {}, "plugin session is already active");
-            pluginSessionOwner = std::this_thread::get_id();
+            std::lock_guard lock(sessionMutex);
+            musik::contract::Assert(!pluginMainDispatcher, "plugin session is already active");
+            musik::contract::Assert(mainDispatcher && mainDispatcher->IsOwner(), "start plugins on their dispatcher");
+            pluginMainDispatcher = mainDispatcher;
         }
         /* keep the first validated directory for later sessions that omit it. */
         static std::string selectedDirectory;
@@ -171,9 +134,9 @@ namespace musik { namespace core { namespace plugin {
         selectedDirectory = directory;
 
         pluginRegistry = std::make_unique<musik::core::ffi::PluginRegistry>(
-            [](mc_log_level level, mc_string_view tag, mc_string_view text) {
+            *mainDispatcher, [](mc_log_level level, mc_string_view tag, mc_string_view text) {
                 mc_log_write(level, tag, text);
-            }, context ? &dispatcher : nullptr);
+            });
         const auto settings = Settings::ForComponent(prefs::components::Plugins);
         const auto status = pluginRegistry->Initialize(directory, [&](const std::string& filename) {
             return settings->GetBool(filename, true);
@@ -181,12 +144,7 @@ namespace musik { namespace core { namespace plugin {
         if (status != MC_OK) {
             throw std::runtime_error("Could not initialize C plugin registry: " + std::to_string(status));
         }
-        dispatchContext.store(context);
         mediaHost = std::make_unique<PluginMediaService>(*pluginRegistry);
-    }
-
-    void BindServices(IMessageQueue* queue) {
-        ::messageQueue = queue;
     }
 
     const mc_plugin_media_service& Media() {
@@ -347,11 +305,6 @@ namespace musik { namespace core { namespace plugin {
         }
     }
 
-    void UnbindServices() {
-        musik::core::plugin::ValidateShutdown();
-        ::messageQueue = nullptr;
-    }
-
     void Shutdown() {
         musik::core::plugin::ValidateShutdown();
         bool failure = false;
@@ -361,7 +314,6 @@ namespace musik { namespace core { namespace plugin {
             },
             failure);
         /* workers have stopped, so cached factories can release provider state. */
-        dispatchContext.store(nullptr);
         mediaHost.reset();
         musik::contract::Assert(audio::Output::InstanceCount() == 0,
             "output instances must be destroyed before plugin unload");
@@ -376,8 +328,8 @@ namespace musik { namespace core { namespace plugin {
         }, failure);
 
         {
-            std::lock_guard lock(playbackRemotesMutex);
-            pluginSessionOwner = {};
+            std::lock_guard lock(sessionMutex);
+            pluginMainDispatcher.reset();
         }
         if (failure) {
             throw std::runtime_error("Plugin service shutdown failed");

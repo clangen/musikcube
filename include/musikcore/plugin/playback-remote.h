@@ -35,8 +35,8 @@ struct mc_plugin_playback_service {
     /* host-owned state; pass unchanged to each operation. */
     void* context;
 
-    /* read the initial state on the owner thread. the views expire when read
-    returns; worker threads receive MC_ERROR_WRONG_THREAD. */
+    /* Read state on the context thread. A worker waits for the callback to
+    finish. The snapshot and track are valid during the callback. */
     mc_result (MC_CALL* read_state)(void* context, mc_playback_remote_state_fn read, void* user_data);
 
     /* enqueue after start begins and before stop, from any thread, without
@@ -85,7 +85,8 @@ typedef struct mc_playback_remote_vtable {
     /* available bytes. initialize with MC_PLAYBACK_REMOTE_VTABLE_DEFAULT. */
     uint32_t struct_size;
 
-    /* destroy the instance after its workers and callbacks have stopped. */
+    /* Destroy the instance after its workers and host service callbacks finish.
+       Callbacks posted to the module's dispatch table may still be pending. */
     void (MC_CALL* destroy)(void* instance);
 
     /* deliver on the owner thread; the event expires on return. do not wait

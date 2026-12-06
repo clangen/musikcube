@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include <musikcore/common/Filesystem.h>
 #include "../../support/plugins/PluginCandidates.h"
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
@@ -49,7 +50,7 @@ template<typename Work>
 static void withHttpStream(const std::string& directory, const std::string& data, Work work,
     musik::core::ffi::PluginLogger logger = {}) {
     using musik::core::ffi::PluginRegistry;
-    PluginRegistry registry(std::move(logger));
+    PluginRegistry registry(pluginTestDispatcher(), std::move(logger));
     require(registry.Initialize(directory) == MC_OK, "load registry");
     const auto factory = registry.Find<mc_stream_factory>(HttpId);
     require(static_cast<bool>(factory), "find HTTP source");

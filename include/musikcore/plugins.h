@@ -43,14 +43,12 @@ typedef struct mc_plugin_setting {
 typedef void (MC_CALL *mc_plugin_info_fn)(void* user_data, const mc_plugin_info* plugin);
 typedef void (MC_CALL *mc_plugin_setting_fn)(void* user_data, const mc_plugin_setting* setting);
 
-/* list installed plugins, including disabled plugins. call on the runtime
-owner thread after starting MC_SERVICE_PLUGINS. returns MC_ERROR_WRONG_THREAD
-from another thread and MC_ERROR_UNSUPPORTED when the
-plugin service is not running. rows and strings are valid only during each
-callback; copy them to retain a snapshot. */
+/* List installed plugins, including disabled plugins. Plugin management accepts calls from
+any ordinary thread while MC_SERVICE_PLUGINS is running. A worker waits for the runtime
+dispatcher. Calls from workers can return MC_ERROR_BUSY while the dispatcher joins a plugin
+worker. Each row and its strings are valid only during the callback. */
 MC_API mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* user_data);
-/* The operations below require the runtime owner thread and MC_SERVICE_PLUGINS.
-Persist the enabled setting for the installed filename. Already-created
+/* Persist the enabled setting for the installed filename. Already-created
    plugin instances remain valid. */
 MC_API mc_result MC_CALL mc_plugin_set_enabled(mc_string_view filename, bool enabled);
 /* Read the plugin's exposed settings by ID. A missing schema returns
@@ -63,11 +61,13 @@ MC_API mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_se
 /* validate and persist a setting declared by the plugin's schema. */
 MC_API mc_result MC_CALL mc_plugin_write_setting(mc_string_view id, const mc_setting_entry* entry);
 
-/* apply saved settings that require live action for this plugin. call on
-the runtime owner thread. requests an asynchronous reload for the selected
-audio output and starts or restarts enabled playback-remote integrations.
-returns MC_OK if there is no live action to take. saved settings remain if
-a playback-remote restart fails; the integration stays stopped. */
+/* Apply saved plugin settings. The selected audio output reloads asynchronously.
+   Restarting a playback remote can join its workers. To request that restart
+   from a worker, use mc_context_post_async() or the plugin's post_async()
+   and call this function in the posted callback. A synchronous call from a
+   worker returns MC_ERROR_BUSY for a playback remote because the worker
+   waiting for the result could itself be joined. Saved settings survive a
+   failed restart. Returns MC_OK when no live action is needed. */
 MC_API mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id);
 
 #ifdef __cplusplus

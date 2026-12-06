@@ -29,8 +29,6 @@ namespace musik { namespace core { namespace ffi {
 
         virtual void Start(mc_context& context, const std::string& pluginDirectory,
             mc_services services, uint32_t flags, mc_log_fn log, void* logData) = 0;
-        virtual void Dispatch() = 0;
-        virtual void AcknowledgeDispatch() = 0;
         virtual mc_result CreatePlayer(mc_player**) { return MC_ERROR_UNSUPPORTED; }
         virtual mc_result CreateMediaStream(mc_string_view, mc_media_open_flags, mc_media_stream**, mc_error**) {
             return MC_ERROR_UNSUPPORTED;
@@ -53,7 +51,6 @@ namespace musik { namespace core { namespace ffi {
     };
 
     std::unique_ptr<ContextRuntime> make_context_runtime();
-    void wake_context(mc_context& context);
 
     /* routes a coalesced external event to its context's dispatcher. publishers
     may outlive the context; deactivation discards queued delivery. */
@@ -86,8 +83,6 @@ namespace musik { namespace core { namespace ffi {
     mc_result publish_library_selection(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status, bool selectionChanged);
 
-    using RequestCompletion = std::function<void(mc_result, void *)>;
-
     struct TrackQueryLimits {
         size_t default_limit;
         size_t max_limit;
@@ -95,26 +90,6 @@ namespace musik { namespace core { namespace ffi {
     };
 
     const TrackQueryLimits &context_track_query_limits(const mc_context &context);
-
-    enum class RequestEffect { Read, Mutation };
-
-    /* Work owns its inputs because cancellation can dispatch before the worker returns. */
-    mc_result submit_request(mc_context *context, std::function<mc_result()> work,
-        RequestCompletion completion, void *user_data, mc_request_id *out_request, std::shared_ptr<std::atomic_bool> cancel = {},
-        RequestEffect effect = RequestEffect::Read, const void* owner = nullptr,
-        std::function<void()> cancel_external = {});
-
-    /* Reserves a request for an external producer. Late replies may outlive the context. */
-    mc_result reserve_external_request(mc_context *context, RequestCompletion completion,
-        void *user_data, mc_request_id *out_request, std::function<void(mc_result)> &finish,
-        RequestEffect effect = RequestEffect::Read, std::shared_ptr<std::atomic_bool> cancel = {},
-        const void* owner = nullptr, std::function<void()> cancel_external = {});
-
-    /* cancellation token remains safe after context shutdown/destruction. */
-    std::function<void()> make_request_canceller(mc_context* context, mc_request_id request);
-
-    /* settle one plugin's requests on the owner thread before it is unloaded. */
-    void cancel_owned_requests(mc_context& context, const void* owner) noexcept;
 
     /* use normal track projection with explicit plugin ownership and limits. */
     mc_result read_track_list_scoped(mc_context* context, const mc_track_list* tracks,

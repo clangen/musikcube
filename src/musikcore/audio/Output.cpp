@@ -84,7 +84,7 @@ namespace musik { namespace core { namespace audio {
         return this->ReadAudibleFrame();
     })
     {
-        this->services.host = this->factory.Host();
+        this->services = this->factory.Services();
         if (this->settings.read_boolean) {
             this->services.settings = &this->settings;
         }

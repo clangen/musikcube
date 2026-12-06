@@ -124,7 +124,7 @@ namespace musik { namespace core { namespace audio { namespace outputs {
         if (!ffi::valid_text(driver, false) || !ffi::valid_text(device)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+        return plugin::Call([&]() -> mc_result {
             const auto output = findByName(std::string(driver.data, driver.length), GetAllOutputs());
             const std::string selected(device.data ? device.data : "", device.length);
             if (!output || !output->SetDefaultDevice(selected.c_str())) {
@@ -144,7 +144,7 @@ namespace musik { namespace core { namespace audio { namespace outputs {
         if (!read || !ffi::valid_text(driver)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+        return plugin::Call([&]() -> mc_result {
             const auto available = GetAllOutputs();
             const auto selected = driver.length ? findByName(std::string(driver.data, driver.length), available)
                                                 : selectedOutput(available);
@@ -193,7 +193,7 @@ api::Subscriptions<>::Connection outputs::OnReload(std::function<void()> reload)
 }
 
 mc_result MC_CALL mc_output_reload(void) {
-    return ffi::exception_barrier(nullptr, [] {
+    return plugin::Call([] {
         outputs::reloadRequested.Publish();
         return MC_OK;
     });
@@ -210,7 +210,7 @@ mc_result MC_CALL mc_output_select_driver(mc_string_view driver) {
     if (!ffi::valid_text(driver, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    return plugin::Call([&]() -> mc_result {
         const auto output = outputs::findByName(std::string(driver.data, driver.length), outputs::GetAllOutputs());
         if (!output) {
             return MC_ERROR_NOT_FOUND;
@@ -224,7 +224,7 @@ mc_result MC_CALL mc_output_select_device(mc_string_view driver, mc_string_view 
     if (!ffi::valid_text(driver, false) || !ffi::valid_text(deviceId)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return ffi::exception_barrier(nullptr, [&]() -> mc_result {
+    return plugin::Call([&]() -> mc_result {
         const auto output = outputs::SelectedOutput();
         if (std::string_view(driver.data, driver.length) != output->Name()) {
             return MC_ERROR_NOT_FOUND;

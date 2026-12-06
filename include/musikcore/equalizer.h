@@ -28,8 +28,9 @@ typedef struct mc_equalizer_state {
 
 #define MC_EQUALIZER_STATE_DEFAULT { sizeof(mc_equalizer_state), false, { { 0, 0.0 } } }
 
-/* Use on the runtime owner thread. Returns MC_ERROR_UNSUPPORTED without an
-   equalizer. On failure, state is unchanged. */
+/* Call from any ordinary thread. A worker waits for the runtime dispatcher.
+   Returns MC_ERROR_BUSY if the dispatcher is joining a plugin worker, or
+   MC_ERROR_UNSUPPORTED without an equalizer. On failure, state is unchanged. */
 MC_API mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state);
 MC_API mc_result MC_CALL mc_equalizer_set_enabled(bool enabled);
 /* Supply exactly MC_EQUALIZER_BAND_COUNT finite gains between -20 and +20 dB. */
@@ -37,7 +38,7 @@ MC_API mc_result MC_CALL mc_equalizer_set_gains(const double* gains, size_t coun
 
 typedef void (MC_CALL *mc_equalizer_changed_fn)(void* user_data);
 
-/* Register on the dispatcher thread. Dispatch coalesces updates. Pass NULL
+/* Register from any ordinary thread. Dispatch coalesces updates. Pass NULL
    to remove the observer and discard any queued update. */
 MC_API mc_result MC_CALL mc_context_set_equalizer_changed_callback(
     mc_context* context, mc_equalizer_changed_fn callback, void* user_data);

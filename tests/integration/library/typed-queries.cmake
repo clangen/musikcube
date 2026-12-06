@@ -8,7 +8,7 @@ target_include_directories(musikcore_typed_track_queries_test PRIVATE
   "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include"
 )
-target_compile_features(musikcore_typed_track_queries_test PRIVATE cxx_std_17)
+target_compile_features(musikcore_typed_track_queries_test PRIVATE cxx_std_20)
 target_link_libraries(musikcore_typed_track_queries_test PRIVATE musikcore_abi0_sqlite)
 set_target_properties(musikcore_typed_track_queries_test PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"

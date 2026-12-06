@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include <musikcore/common/Filesystem.h>
 #include "../../support/FatalScope.h"
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
@@ -86,7 +87,7 @@ static const test_probe_api& probe(const PluginModule& plugin) {
 storage directly on one plugin record without exposing generic registry calls. */
 static void checkPluginLifecycle(const std::string& path) {
     Observations seen;
-    auto plugin = PluginModule::Open(path, seen.Sink());
+    auto plugin = PluginModule::Open(path, pluginTestDispatcher(), seen.Sink());
     require(bool(plugin), "native image opens");
     require(!plugin->FindCapability("probe"), "uninitialized registrations are unavailable");
     require(plugin->Initialize() == MC_ERROR_IN_FLIGHT, "initialize requires identification");
@@ -114,7 +115,7 @@ static void checkPluginLifecycle(const std::string& path) {
     mc_error_destroy(&detail);
     require(plugin->Stop() == MC_OK && seen.shutdown == 1, "completed Stop is harmless");
     plugin.reset();
-    require(!PluginModule::Open(""), "empty native paths are rejected");
+    require(!PluginModule::Open("", pluginTestDispatcher()), "empty native paths are rejected");
 }
 
 /* one directory initializes once. copied IDs reject duplicate candidates;
@@ -132,7 +133,7 @@ static void checkSession(const std::string& valid, const std::string& duplicate)
 #endif
     Observations seen;
     unsigned rejected = 0;
-    PluginRegistry registry([&](mc_log_level level, mc_string_view tag, mc_string_view text) {
+    PluginRegistry registry(pluginTestDispatcher(), [&](mc_log_level level, mc_string_view tag, mc_string_view text) {
         seen.Log(level, tag, text);
         rejected += std::string(tag.data, tag.length) == "PluginRegistry";
     });
@@ -162,8 +163,8 @@ static void checkIndependentSessions(const std::string& valid) {
     const auto path = candidates.Add(musik::core::sdk::fs::pathFromUtf8(valid), "valid");
     Observations firstSeen;
     Observations secondSeen;
-    PluginRegistry first(firstSeen.Sink());
-    PluginRegistry second(secondSeen.Sink());
+    PluginRegistry first(pluginTestDispatcher(), firstSeen.Sink());
+    PluginRegistry second(pluginTestDispatcher(), secondSeen.Sink());
     require(first.Initialize(candidates.Directory()) == MC_OK && second.Initialize(candidates.Directory()) == MC_OK,
         "two sessions initialize the same image independently");
     require(first.Shutdown() == MC_OK && firstSeen.shutdown == 1 && secondSeen.shutdown == 0 && mapped(path),
@@ -176,7 +177,7 @@ static void checkIndependentSessions(const std::string& valid) {
 partial state exactly once. diagnostics remain host-owned after rollback. */
 static void checkRejected(const std::string& path, bool initialized, bool hasEntry, mc_result expected) {
     Observations seen;
-    auto plugin = PluginModule::Open(path, seen.Sink());
+    auto plugin = PluginModule::Open(path, pluginTestDispatcher(), seen.Sink());
     require(bool(plugin), "fixture image opens");
     mc_error* error = nullptr;
     auto status = plugin->Identify(&error);
@@ -235,7 +236,7 @@ static constexpr int ShutdownUnexpectedlyReturned = 79;
 must terminate before unload because worker cleanup can no longer be trusted. */
 static int checkException(const std::string& stage, const char* path) {
     FatalScope fatalScope;
-    auto plugin = PluginModule::Open(path, [](mc_log_level, mc_string_view, mc_string_view) {
+    auto plugin = PluginModule::Open(path, pluginTestDispatcher(), [](mc_log_level, mc_string_view, mc_string_view) {
         std::fputs("fatal-test: unexpected logger\n", stderr);
     });
     require(bool(plugin), "throwing image opens");
@@ -268,7 +269,7 @@ foreign code, not an artificial test-only call marker. */
 static int checkFatalReentry(const std::string& mode, const char* path) {
     FatalScope fatalScope;
     PluginModule* active = nullptr;
-    auto plugin = PluginModule::Open(path, [&](mc_log_level, mc_string_view, mc_string_view text) {
+    auto plugin = PluginModule::Open(path, pluginTestDispatcher(), [&](mc_log_level, mc_string_view, mc_string_view text) {
         const std::string message(text.data, text.length);
         if (message != (mode == "plugin-shutdown" ? "shutdown" : "initialize")) {
             return;

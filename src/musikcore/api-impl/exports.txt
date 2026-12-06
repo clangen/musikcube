@@ -1,4 +1,5 @@
 mc_abi_version
+mc_context_bind_dispatcher
 mc_context_configure_playback_destination
 mc_context_create
 mc_context_destroy

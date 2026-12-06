@@ -51,6 +51,17 @@ namespace musik { namespace core { namespace ffi {
             explicit operator bool() const noexcept { return this->api != nullptr; }
 
             const mc_plugin_host* Host() const noexcept { return this->host; }
+            PluginCallState& Calls() const { return *this->calls; }
+
+            /* all factories start with the same host and main-thread dispatcher. */
+            mc_plugin_services Services() const {
+                musik::contract::Assert(this->host && this->host->dispatch && this->host->dispatch->for_instance,
+                    "plugin factory requires instance dispatch");
+                mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
+                services.host = this->host;
+                services.instance_dispatch = this->host->dispatch;
+                return services;
+            }
 
             /* an operation can reset the view through which it was called. */
             mc_result Invoke(const std::function<mc_result(const T&)>& operation) const {
@@ -78,8 +89,8 @@ namespace musik { namespace core { namespace ffi {
         private:
             friend class PluginRegistry;
 
-            Capability(const PluginModule& module, PluginCallState& calls)
-            : host(&module.Host()), calls(&calls) {
+            explicit Capability(const PluginModule& module)
+            : host(&module.Host()), calls(&module.Calls()) {
                 if (const auto table = module.FindCapability(CapabilityId<T>())) {
                     this->api = static_cast<const T*>(table->api);
                 }
@@ -100,7 +111,7 @@ namespace musik { namespace core { namespace ffi {
 
         /* logging may run on provider workers; consume text during the call
         and synchronize mutable state owned by the supplied sink. */
-        explicit PluginRegistry(PluginLogger logger = {}, const mc_dispatch* dispatch = nullptr);
+        explicit PluginRegistry(runtime::Dispatcher& mainDispatcher, PluginLogger logger = {});
 
         ~PluginRegistry();
 
@@ -120,7 +131,7 @@ namespace musik { namespace core { namespace ffi {
             if (this->phase == Phase::Running) {
                 for (const auto& module : this->plugins) {
                     if (module->HasId(pluginId)) {
-                        return Capability<T>(*module, this->calls);
+                        return Capability<T>(*module);
                     }
                 }
             }
@@ -134,7 +145,7 @@ namespace musik { namespace core { namespace ffi {
             std::lock_guard lock(this->mutex);
             if (this->phase == Phase::Running) {
                 for (const auto& module : this->plugins) {
-                    auto tables = std::tuple { Capability<Tables>(*module, this->calls)... };
+                    auto tables = std::tuple { Capability<Tables>(*module)... };
                     if ((std::get<Capability<Tables>>(tables) || ...)) {
                         auto info = module->Describe();
                         result.push_back({
@@ -202,7 +213,7 @@ namespace musik { namespace core { namespace ffi {
         void LogLoadFailure(const std::string& filename, mc_result status, const std::string& message) const;
 
         PluginLogger logger;
-        const mc_dispatch* const dispatch;
+        runtime::Dispatcher& mainDispatcher;
         mutable PluginCallState calls;
         mutable std::mutex mutex;
         Phase phase = Phase::Created;

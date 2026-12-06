@@ -17,7 +17,9 @@ set of Library, Plugins, Indexer, and Playback services at creation. Prerequisit
 expand automatically; Playback does not require Indexer. An empty set retains
 request processing for caller-owned catalogs and remote sessions.
 
-The host controls dispatch on one owner thread. Readiness wakes the host without
+The host controls dispatch on one owner thread. App and plugin threads can call
+ordinary service operations directly. Controls that need the owner use the
+context dispatcher, including playback and indexer controls. Readiness wakes the host without
 delivering callbacks from workers. Context shutdown stops admission and producers,
 settles accepted callbacks, and retires dependent resources before their provider
 session. Retained service handles cannot call retired runtime objects; owned

@@ -91,6 +91,7 @@ namespace musik { namespace core { namespace audio {
         mc_result MoveQueueEntry(const mc_play_queue& queue, size_t from, size_t to) override;
         mc_result RemoveQueueEntry(const mc_play_queue& queue, size_t index) override;
         mc_result ClearQueue() override;
+        void Retire() override;
 
         PlaybackQueue& Queue() noexcept { return playQueue; }
 
@@ -149,6 +150,7 @@ namespace musik { namespace core { namespace audio {
         musik::core::audio::StreamState GetStreamState() { return this->transport->GetStreamState(); }
 
     private:
+        void CancelPendingSeek();
         enum class TrackOperation { Play, Insert, Replace };
 
         mc_result PrepareTrackLibrary(const TrackListData& tracks, TrackOperation operation);

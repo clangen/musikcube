@@ -1,3 +1,4 @@
+#include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/audio/Output.h>
 #include <musikcore/musikcore.hpp>
@@ -255,7 +256,9 @@ static void checkPublicPlayback(const std::string& directory) {
 }
 
 static bool checkNativeOutput(const PluginCandidates& candidates) {
-    PluginRegistry registry;
+    musik::core::runtime::Dispatcher mainDispatcher("test main");
+    require(mainDispatcher.Bind() == MC_OK, "bind plugin dispatcher");
+    PluginRegistry registry(mainDispatcher);
     require(registry.Initialize(candidates.Directory()) == MC_OK, "C CoreAudio plugin loads");
     const auto factory = registry.Find<mc_output_factory>("7277a19f-a5f7-4123-ac2d-c36273097b72");
     require(bool(factory), "C output factory registered");

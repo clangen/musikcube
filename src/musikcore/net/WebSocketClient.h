@@ -42,6 +42,7 @@
 #include <musikcore/library/IQuery.h>
 #include <musikcore/message.hpp>
 #include <thread>
+#include <condition_variable>
 #include <nlohmann/json.hpp>
 #include <vector>
 #include <unordered_map>
@@ -51,7 +52,7 @@
 
 namespace musik { namespace core { namespace net {
 
-    class WebSocketClient : public musik::core::runtime::IMessageTarget {
+    class WebSocketClient {
     public:
         using ClientMessage = websocketpp::config::asio_client::message_type::ptr;
         using Connection = websocketpp::connection_hdl;
@@ -67,6 +68,7 @@ namespace musik { namespace core { namespace net {
         };
 
         enum class QueryError : int {
+            None = 0,
             QueryFailed = 1,
             Disconnected = 2,
             AuthFailed = 3,
@@ -89,14 +91,12 @@ namespace musik { namespace core { namespace net {
             using QueryError = Client::QueryError;
 
             virtual void OnClientMessage(const nlohmann::json& message) {}
-            virtual void OnClientInvalidPassword(Client* client) = 0;
+            /* Called on the socket thread after sending a keepalive ping. */
+            virtual void OnClientKeepAliveTick() {}
             virtual void OnClientStateChanged(Client* client, State newState, State oldState) = 0;
-            virtual void OnClientQuerySucceeded(Client* client, const std::string& messageId, Query query) = 0;
-            virtual void OnClientQueryFailed(
-                Client* client, const std::string& messageId, Query query, QueryError result) = 0;
         };
 
-        WebSocketClient(musik::core::runtime::IMessageQueue* messageQueue, Listener* listener);
+        WebSocketClient(Listener& listener, bool reconnect, size_t maxPendingQueries);
 
         WebSocketClient(const WebSocketClient&) = delete;
         virtual ~WebSocketClient();
@@ -106,7 +106,6 @@ namespace musik { namespace core { namespace net {
         void Connect(const std::string& host, unsigned short port, const std::string& password, bool useTls,
             int latencyTimeoutMs = DefaultLatencyTimeoutMs, bool ignoreVersionMismatch = false);
 
-        void Reconnect();
         void Disconnect();
 
         State ConnectionState() const;
@@ -128,21 +127,25 @@ namespace musik { namespace core { namespace net {
             std::function<nlohmann::json()> buildOptions);
 
         StateVersion ConnectionVersion() const;
-        std::string EnqueueQuery(Query query, StateVersion connectionVersion = {});
-        void DiscardQuery(const std::string& messageId);
-
-        void SetMessageQueue(musik::core::runtime::IMessageQueue* messageQueue);
-
-        /* IMessageTarget */
-        void ProcessMessage(musik::core::runtime::IMessage& message) override;
+        using QueryCompletion = std::function<void(QueryError)>;
+        mc_result EnqueueQuery(Query query, StateVersion connectionVersion, QueryCompletion completion);
+        void DiscardQuery(const Query& query);
 
     private:
         void SetState(State state, ConnectionError error = ConnectionError::None);
         void SetDisconnected(ConnectionError errorCode);
+        void StopSocket();
         void CreateSocket();
-        void SendPendingQueries();
+        void SchedulePing();
+        mc_result QueueSend(size_t bytes, std::function<std::string()> frame);
 
-        std::unordered_map<std::string, Query> messageIdToQuery;
+        struct PendingQuery {
+            Query query;
+            QueryCompletion completion;
+        };
+
+        /* the wire ID identifies the reply, including for repeated reads of the same track. */
+        std::unordered_map<std::string, PendingQuery> pendingQueries;
         const std::string deviceId;
         std::string authId;
         int64_t apiVersion = 0;
@@ -156,22 +159,25 @@ namespace musik { namespace core { namespace net {
             size_t pendingBytes = 0;
             asio::io_context io;
             RawWebSocketClient client { io };
+            asio::steady_timer timer { io };
         };
 
         std::unique_ptr<SocketContext> socket;
         Connection connection;
-        std::unique_ptr<std::thread> thread;
-        mutable std::recursive_mutex mutex;
+        std::jthread thread;
+        std::condition_variable_any retry;
+        std::mutex lifecycleMutex;
+        mutable std::mutex mutex;
         bool useTls { false };
         int latencyTimeoutMs = DefaultLatencyTimeoutMs;
         bool ignoreVersionMismatch = false;
         std::string uri, password;
-        std::atomic<bool> quit { false };
         ConnectionError connectionError { ConnectionError::None };
         std::string serverVersion;
         State state { State::Disconnected };
-        Listener* listener { nullptr };
-        musik::core::runtime::IMessageQueue* messageQueue;
+        Listener& listener;
+        const bool reconnect;
+        const size_t maxPendingQueries;
     };
 
 }}}

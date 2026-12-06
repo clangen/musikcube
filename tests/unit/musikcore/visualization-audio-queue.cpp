@@ -95,6 +95,8 @@ static void checkResetDuringDelivery() {
     CHECK(changed.wait_for(lock, 2s, [&] {
         return entered;
     }));
+    /* the visualizer is still inside the delivery callback. the output must be able to keep writing. */
+    visualization.Enqueue(pcm, 1024);
     std::thread reset([&] {
         resetStarted.store(true);
         changed.notify_all();

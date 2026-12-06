@@ -1,3 +1,4 @@
+#include "../../support/PluginTestDispatcher.h"
 #include "../../support/plugins/PluginCandidates.h"
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
@@ -22,7 +23,7 @@ int main(int argc, char** argv) {
     PluginCandidates candidates(library.parent_path() / "encoder-runs");
     candidates.Add(library, "encoder");
 
-    PluginRegistry registry;
+    PluginRegistry registry(pluginTestDispatcher());
     require(registry.Initialize(candidates.Directory()) == MC_OK, "initialize registry");
     auto factory = registry.Find<mc_encoder_factory>("test.bytes.encoder");
     require(static_cast<bool>(factory), "find encoder factory");

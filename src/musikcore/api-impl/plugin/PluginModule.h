@@ -10,11 +10,45 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <stop_token>
 #include <vector>
+
+namespace musik { namespace core { namespace runtime { class Dispatcher; } } }
 
 namespace musik { namespace core { namespace ffi {
 
     using PluginLogger = std::function<void(mc_log_level, mc_string_view, mc_string_view)>;
+
+    /* posts to the main queue on behalf of a plugin. an instance that accepts
+       service commands sets its queue limit at construction and opens after create. */
+    class PluginDispatch {
+    public:
+        MUSIK_DELETE_COPY_AND_MOVE(PluginDispatch);
+
+        PluginDispatch(runtime::Dispatcher& mainDispatcher, PluginCallState& calls, size_t commandLimit = 0);
+        ~PluginDispatch();
+
+        const mc_dispatch& Table() const { return this->table; }
+        void Open();
+        bool RequestStop();
+        std::stop_token StopToken() const { return this->stop.get_token(); }
+        void Close();
+
+        /* accepted service commands report cancellation before the host joins plugin workers. */
+        mc_result PostCommand(std::function<void(bool stopped)> command);
+
+    private:
+        static mc_result MC_CALL Post(void*, mc_dispatch_fn, void*);
+        static mc_result MC_CALL Call(void*, mc_dispatch_fn, void*);
+        static mc_result MC_CALL PostInstance(const mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*);
+        static mc_result MC_CALL CallInstance(const mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*);
+
+        runtime::Dispatcher& mainDispatcher;
+        PluginCallState& calls;
+        const size_t commandLimit;
+        std::stop_source stop;
+        mc_dispatch table = MC_DISPATCH_DEFAULT;
+    };
 
     /* copied metadata survives native unload. disabled files are listed by filename alone. */
     struct PluginInfo {
@@ -48,11 +82,12 @@ namespace musik { namespace core { namespace ffi {
 
         ~PluginModule();
 
-        static std::unique_ptr<PluginModule> Open(const std::string& filename, PluginLogger logger = {},
-            const mc_dispatch* dispatch = nullptr);
+        static std::unique_ptr<PluginModule> Open(const std::string& filename, runtime::Dispatcher& mainDispatcher,
+            PluginLogger logger = {});
         bool IsSameImage(const PluginModule& other) const;
         bool HasId(std::string_view id) const;
         PluginInfo Describe() const;
+        PluginCallState& Calls() const { return this->calls; }
         const mc_plugin_host& Host() const { return this->host; }
 
         mc_result Identify(mc_error** error = nullptr);
@@ -72,7 +107,7 @@ namespace musik { namespace core { namespace ffi {
             uint32_t version;
         };
 
-        explicit PluginModule(const std::string& filename, PluginLogger logger, const mc_dispatch* dispatch);
+        explicit PluginModule(const std::string& filename, runtime::Dispatcher& mainDispatcher, PluginLogger logger);
 
         mc_result ValidateCallingThread() const;
 
@@ -84,6 +119,7 @@ namespace musik { namespace core { namespace ffi {
         const std::unique_ptr<NativeLibrary> native;
         const PluginLogger logger;
         mutable PluginCallState calls;
+        PluginDispatch dispatch;
         const mc_plugin_host host;
         mc_plugin_api api {};
         PluginInfo metadata;

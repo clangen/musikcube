@@ -61,10 +61,8 @@ using namespace musik::core::runtime;
 using ClientMessage = WebSocketClient::ClientMessage;
 using Connection = WebSocketClient::Connection;
 
-static const int64_t kPingIntervalMs = 3500;
-static const int kPingMessage = 6000;
-
-static const bool kDisableOfflineQueue = true;
+static constexpr int64_t kPingIntervalMs = 3500;
+static constexpr size_t maxBufferedBytes = 4 * 1024 * 1024;
 
 static std::atomic<int> nextMessageId(0);
 
@@ -95,12 +93,11 @@ static inline bool isVersionCompatible(const std::string& str) {
         parts[1] == std::to_string(MUSIKCUBE_VERSION_MINOR);
 }
 
-WebSocketClient::WebSocketClient(IMessageQueue* messageQueue, Listener* listener)
+WebSocketClient::WebSocketClient(Listener& listener, bool reconnect, size_t maxPendingQueries)
 : deviceId(generateDeviceId())
 , listener(listener)
-, messageQueue(nullptr) {
-    this->SetMessageQueue(messageQueue);
-}
+, reconnect(reconnect)
+, maxPendingQueries(maxPendingQueries) {}
 
 void WebSocketClient::CreateSocket() {
     auto version = this->socket ? this->socket->version : StateVersion{};
@@ -126,7 +123,7 @@ void WebSocketClient::CreateSocket() {
             return;
         }
 
-        this->listener->OnClientMessage(responseJson);
+        this->listener.OnClientMessage(responseJson);
 
         auto name = responseJson[wire::field::name].get<std::string>();
         auto messageId = responseJson[wire::field::id].get<std::string>();
@@ -162,47 +159,40 @@ void WebSocketClient::CreateSocket() {
             }
         }
         else if (name == wire::request::send_raw_query && responseJson[wire::field::type] == wire::type::response) {
-            Query query;
+            PendingQuery pending;
             {
-                std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-                const auto pending = this->messageIdToQuery.find(messageId);
-                if (pending == this->messageIdToQuery.end()) {
+                std::lock_guard lock(this->mutex);
+                auto found = this->pendingQueries.find(messageId);
+                if (found == this->pendingQueries.end()) {
                     return;
                 }
-
-                /* claim the reply before deserializing or notifying the library. */
-                query = std::move(pending->second);
-                this->messageIdToQuery.erase(pending);
+                pending = std::move(found->second);
+                this->pendingQueries.erase(found);
             }
 
-            auto failure = QueryError::ParseFailed;
+            auto error = QueryError::None;
             try {
                 const auto& options = responseJson.at(wire::field::options);
                 if (options.value(wire::field::success, true)) {
-                    query->DeserializeResult(options.at(wire::field::raw_query_data).get<std::string>());
+                    pending.query->DeserializeResult(options.at(wire::field::raw_query_data).get<std::string>());
                 }
                 else {
-                    failure = QueryError::QueryFailed;
+                    error = QueryError::QueryFailed;
                 }
             }
             catch (...) {
-                this->listener->OnClientQueryFailed(this, messageId, query, failure);
-                return;
+                error = QueryError::ParseFailed;
             }
-
-            if (failure == QueryError::QueryFailed) {
-                this->listener->OnClientQueryFailed(this, messageId, query, failure);
+            if (error != QueryError::None) {
+                pending.query->Invalidate();
             }
-            else {
-                this->listener->OnClientQuerySucceeded(this, messageId, query);
-            }
+            pending.completion(error);
         }
     });
 
     client.SetCloseHandler([this](Connection connection) {
         if (this->state == State::Authenticating) {
             this->SetDisconnected(ConnectionError::InvalidPassword);
-            this->listener->OnClientInvalidPassword(this);
         }
         else {
             this->SetDisconnected(ConnectionError::ClosedByServer);
@@ -212,9 +202,6 @@ void WebSocketClient::CreateSocket() {
 
 WebSocketClient::~WebSocketClient() {
     this->Disconnect();
-    if (this->messageQueue) {
-        this->messageQueue->Unregister(this);
-    }
 }
 
 WebSocketClient::ConnectionError WebSocketClient::LastConnectionError() const {
@@ -246,117 +233,127 @@ StateVersion WebSocketClient::ConnectionVersion() const {
     return this->state == State::Connected ? this->socket->version : StateVersion{};
 }
 
-std::string WebSocketClient::EnqueueQuery(Query query, StateVersion connectionVersion) {
-    std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-    if (!query) {
-        return "";
+mc_result WebSocketClient::EnqueueQuery(Query query, StateVersion version, QueryCompletion completion) {
+    if (!query || !completion) {
+        return MC_ERROR_INVALID_ARGUMENT;
     }
-    if (connectionVersion != StateVersion{} && (this->state != State::Connected || connectionVersion != this->socket->version)) {
-        return "";
-    }
+    auto id = generateMessageId();
+    auto frame = requestFrame(wire::request::send_raw_query, id, this->deviceId,
+        { { wire::field::raw_query_data, query->SerializeQuery() } });
 
-    if (kDisableOfflineQueue && this->state != State::Connected) {
-        query->Invalidate(); /* mark it as failed */
-        return "";
+    std::lock_guard lock(this->mutex);
+    if (this->state != State::Connected || version != this->socket->version) {
+        return MC_ERROR_IO;
     }
-    auto messageId = generateMessageId();
-    messageIdToQuery[messageId] = query;
-    if (this->state == State::Connected) {
-        this->socket->client.Send(this->connection, requestFrame(wire::request::send_raw_query, messageId, this->deviceId, { { wire::field::raw_query_data, query->SerializeQuery() } }));
+    if (this->pendingQueries.size() >= this->maxPendingQueries) {
+        return MC_ERROR_BUSY;
     }
-    return messageId;
+    const size_t bytes = frame.size();
+    this->pendingQueries.emplace(id, PendingQuery { .query = std::move(query), .completion = std::move(completion) });
+    mc_result status;
+    try {
+        status = this->QueueSend(bytes, [frame = std::move(frame)]() mutable { return std::move(frame); });
+    }
+    catch (...) {
+        this->pendingQueries.erase(id);
+        throw;
+    }
+    if (status != MC_OK) {
+        this->pendingQueries.erase(id);
+    }
+    return status;
 }
 
-void WebSocketClient::DiscardQuery(const std::string& messageId) {
+void WebSocketClient::DiscardQuery(const Query& query) {
+    /* A posted send can still reach the server. Removing the pending query
+       releases its callback and makes the socket ignore a later reply. */
+    decltype(this->pendingQueries)::node_type removed;
     std::lock_guard lock(this->mutex);
-    this->messageIdToQuery.erase(messageId);
+    for (auto it = this->pendingQueries.begin(); it != this->pendingQueries.end(); ++it) {
+        if (it->second.query == query) {
+            removed = this->pendingQueries.extract(it);
+            break;
+        }
+    }
 }
 
 void WebSocketClient::Connect(const std::string& host, unsigned short port, const std::string& password, bool useTls,
     int latencyTimeoutMs, bool ignoreVersionMismatch) {
+    std::lock_guard lifecycle(this->lifecycleMutex);
     auto newUri = "ws://" + host + ":" + std::to_string(port);
-    if (newUri != this->uri || password != this->password || useTls != this->useTls ||
-        latencyTimeoutMs != this->latencyTimeoutMs || ignoreVersionMismatch != this->ignoreVersionMismatch ||
-        this->state != State::Connected)
     {
-        this->Disconnect();
-        this->useTls = useTls;
-        this->latencyTimeoutMs = latencyTimeoutMs;
-        this->ignoreVersionMismatch = ignoreVersionMismatch;
-        this->uri = newUri;
-        this->password = password;
-        if (this->uri.size()) {
-            this->Reconnect();
+        std::lock_guard lock(this->mutex);
+        if (newUri == this->uri && password == this->password && useTls == this->useTls &&
+            latencyTimeoutMs == this->latencyTimeoutMs && ignoreVersionMismatch == this->ignoreVersionMismatch &&
+            this->state == State::Connected)
+        {
+            return;
         }
     }
-}
 
-void WebSocketClient::Reconnect() {
-    this->Disconnect();
-
-    std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-    this->serverVersion = "";
-
-    // A stopped Asio loop still owns pending callbacks from its old socket.
-    // Give each attempt a fresh loop so those callbacks cannot affect it.
-    this->CreateSocket();
-
-    const auto timeout = this->latencyTimeoutMs;
-    this->connectionError = ConnectionError::None;
-
-    /* callers can inspect the state as soon as `Reconnect()` returns. notify
-    the listener from the worker after the new thread is installed. */
-    const auto oldState = std::exchange(this->state, State::Connecting);
-    this->thread = std::make_unique<std::thread>([this, timeout, oldState]() {
-        std::string uri;
-
-        {
-            std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-            uri = this->uri;
-        }
-
-        this->listener->OnClientStateChanged(this, State::Connecting, oldState);
-        if (uri.size()) {
-            const auto mode = this->useTls ? RawWebSocketClient::Mode::TLS : RawWebSocketClient::Mode::PlainText;
+    this->StopSocket();
+    std::lock_guard lock(this->mutex);
+    this->useTls = useTls;
+    this->latencyTimeoutMs = latencyTimeoutMs;
+    this->ignoreVersionMismatch = ignoreVersionMismatch;
+    this->uri = std::move(newUri);
+    this->password = password;
+    this->state = State::Connecting;
+    this->thread = std::jthread([this](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            {
+                std::lock_guard lock(this->mutex);
+                if (stop.stop_requested()) {
+                    break;
+                }
+                this->CreateSocket();
+                this->serverVersion.clear();
+                this->state = State::Connecting;
+                this->connectionError = ConnectionError::None;
+            }
+            this->listener.OnClientStateChanged(this, State::Connecting, State::Disconnected);
             auto& client = this->socket->client;
-            client.SetMode(mode);
-            client.SetPongTimeout(timeout);
-            client.Connect(uri);
+            client.SetMode(this->useTls ? RawWebSocketClient::Mode::TLS : RawWebSocketClient::Mode::PlainText);
+            client.SetPongTimeout(this->latencyTimeoutMs);
+            client.Connect(this->uri);
             client.Run();
-        }
+            this->SetState(State::Disconnected);
 
+            std::unique_lock lock(this->mutex);
+            if (!this->reconnect || this->connectionError == ConnectionError::InvalidPassword ||
+                this->connectionError == ConnectionError::IncompatibleVersion)
+            {
+                break;
+            }
+            this->retry.wait_for(lock, stop, std::chrono::milliseconds(2500), [] { return false; });
+        }
         this->SetState(State::Disconnected);
     });
 }
 
 void WebSocketClient::Disconnect() {
-    std::unique_ptr<std::thread> oldThread;
-
-    {
-        std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-        oldThread = std::unique_ptr<std::thread>(std::move(this->thread));
-    }
-
-    if (oldThread) {
-        this->socket->io.stop();
-        oldThread->join();
-    }
+    std::lock_guard lifecycle(this->lifecycleMutex);
+    this->StopSocket();
 }
 
-void WebSocketClient::SendPendingQueries() {
-    std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-
-    for (auto& kv : this->messageIdToQuery) {
-        auto messageId = kv.first;
-        auto query = kv.second;
-        if (query) {
-            this->socket->client.Send(this->connection, requestFrame(wire::request::send_raw_query, messageId, this->deviceId, { { wire::field::raw_query_data, query->SerializeQuery() } }));
+/* Connect and Disconnect hold lifecycleMutex until the old thread has exited.
+The socket thread can still take mutex to finish its requests and notifications. */
+void WebSocketClient::StopSocket() {
+    std::jthread thread;
+    {
+        std::lock_guard lock(this->mutex);
+        thread = std::move(this->thread);
+        if (thread.joinable()) {
+            thread.request_stop();
+            if (this->socket) {
+                this->socket->io.stop();
+            }
         }
     }
 }
 
 void WebSocketClient::SetState(State state, ConnectionError error) {
-    decltype(this->messageIdToQuery) disconnected;
+    decltype(this->pendingQueries) disconnected;
     State oldState;
     {
         std::unique_lock<decltype(this->mutex)> lock(this->mutex);
@@ -373,44 +370,34 @@ void WebSocketClient::SetState(State state, ConnectionError error) {
 
         if (state == State::Disconnected) {
             this->connection.reset();
-            disconnected.swap(this->messageIdToQuery);
+            disconnected.swap(this->pendingQueries);
+            if (this->socket) {
+                this->socket->timer.cancel();
+            }
         }
         else if (state == State::Connected) {
             this->connectionError = ConnectionError::None;
-            this->SendPendingQueries();
+            this->SchedulePing();
         }
     }
 
-    /* The library queue can call into the client while submitting a query. */
-    for (const auto& pending : disconnected) {
-        this->listener->OnClientQueryFailed(this, pending.first, pending.second, QueryError::Disconnected);
+    for (auto& [id, pending] : disconnected) {
+        pending.query->Invalidate();
+        pending.completion(QueryError::Disconnected);
     }
-    this->listener->OnClientStateChanged(this, state, oldState);
+    this->listener.OnClientStateChanged(this, state, oldState);
 }
 
-void WebSocketClient::SetMessageQueue(IMessageQueue* messageQueue) {
-    if (messageQueue == this->messageQueue) {
-        return;
-    }
-    if (this->messageQueue) {
-        this->messageQueue->Unregister(this);
-    }
-    this->messageQueue = messageQueue;
-    if (this->messageQueue) {
-        this->messageQueue->Register(this);
-        this->messageQueue->Post(Message::Create(this, kPingMessage), kPingIntervalMs);
-    }
-}
-
-/* IMessageTarget */
-void WebSocketClient::ProcessMessage(IMessage& message) {
-    if (message.Type() == kPingMessage) {
-        std::unique_lock<decltype(this->mutex)> lock(this->mutex);
-        if (this->state == State::Connected) {
-            this->socket->client.Send(this->connection, requestFrame(wire::request::ping, generateMessageId(), this->deviceId, nullptr));
+void WebSocketClient::SchedulePing() {
+    this->socket->timer.expires_after(std::chrono::milliseconds(kPingIntervalMs));
+    this->socket->timer.async_wait([this](const std::error_code& error) {
+        if (!error && this->ConnectionState() == State::Connected) {
+            this->socket->client.Send(this->connection, requestFrame(wire::request::ping, generateMessageId(),
+                this->deviceId, nullptr));
+            this->listener.OnClientKeepAliveTick();
+            this->SchedulePing();
         }
-        this->messageQueue->Post(Message::Create(this, kPingMessage), kPingIntervalMs);
-    }
+    });
 }
 
 WebSocketClient::ConnectionInfo WebSocketClient::GetConnectionInfo() const {
@@ -425,32 +412,47 @@ WebSocketClient::ConnectionInfo WebSocketClient::GetConnectionInfo() const {
 mc_result WebSocketClient::SendRequest(std::string name, std::string id, StateVersion connectionVersion, size_t bytes,
     std::function<nlohmann::json()> buildOptions)
 {
-    constexpr size_t maxBufferedBytes = 4 * 1024 * 1024;
     std::lock_guard lock(this->mutex);
-    if (connectionVersion == StateVersion{} || this->state != State::Connected || this->socket->version != connectionVersion) {
+    if (this->state != State::Connected || connectionVersion != this->socket->version) {
+        return MC_ERROR_IO;
+    }
+    auto frame = [this, name = std::move(name), id, buildOptions = std::move(buildOptions)] {
+        return requestFrame(name.c_str(), id, this->deviceId, buildOptions());
+    };
+    return this->QueueSend(bytes, std::move(frame));
+}
+
+/* called with the socket lock held. account for frames waiting here and bytes
+already buffered by websocketpp before accepting another send. */
+mc_result WebSocketClient::QueueSend(size_t bytes, std::function<std::string()> frame) {
+    auto& socket = *this->socket;
+    if (socket.io.stopped()) {
         return MC_ERROR_IO;
     }
     if (bytes > maxBufferedBytes) {
         return MC_ERROR_REQUEST_TOO_LARGE;
     }
-    if (this->socket->pendingBytes > maxBufferedBytes - bytes ||
-        this->socket->client.BufferedBytes(this->connection) > maxBufferedBytes - bytes - this->socket->pendingBytes)
+    if (socket.pendingBytes > maxBufferedBytes - bytes ||
+        socket.client.BufferedBytes(this->connection) > maxBufferedBytes - bytes - socket.pendingBytes)
     {
         return MC_ERROR_QUEUE_FULL;
     }
-    /* serialize on this socket's own loop. disconnect joins that loop before
-    replacing it, so work admitted here can never reach a later connection. */
-    asio::post(this->socket->io, [this, name = std::move(name), id = std::move(id),
-        buildOptions = std::move(buildOptions), bytes, connectionVersion] {
-        const auto frame = requestFrame(name.c_str(), id, this->deviceId, buildOptions());
-        std::lock_guard guard(this->mutex);
-        this->socket->pendingBytes -= bytes;
-        if (this->state == State::Connected && this->socket->version == connectionVersion &&
-            !this->socket->client.Send(this->connection, frame))
-        {
-            musik::debug::warning("websocket client", std::string("could not send ") + name);
+    asio::post(socket.io, [this, &socket, bytes, frame = std::move(frame)] {
+        try {
+            const auto message = frame();
+            std::lock_guard lock(this->mutex);
+            socket.pendingBytes -= bytes;
+            if (!socket.io.stopped() && this->state == State::Connected &&
+                (message.size() > maxBufferedBytes || !socket.client.Send(this->connection, message)))
+            {
+                socket.io.stop();
+            }
+        }
+        catch (...) {
+            /* Disconnect so requests waiting for a reply receive an error. */
+            socket.io.stop();
         }
     });
-    this->socket->pendingBytes += bytes;
+    socket.pendingBytes += bytes;
     return MC_OK;
 }

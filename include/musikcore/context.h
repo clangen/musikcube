@@ -22,7 +22,7 @@ enum {
 };
 
 /* select playback from any ordinary thread. a worker waits for the dispatcher.
-a controller-only context binds its dispatcher on first configuration if still unbound.
+A context without a bound dispatcher returns MC_ERROR_BUSY.
 in remote mode, supply a library from a connected remote session to control that server independently of the browsed
 library. with null, each remote selection uses the currently attached remote library
 if present, or the host-configured server otherwise.
@@ -163,7 +163,7 @@ MC_API mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_li
 /* Return an owned library in an empty output slot. An empty selection returns MC_ERROR_NOT_FOUND. */
 MC_API mc_result MC_CALL mc_context_get_library(const mc_context* context, mc_library** out_library);
 
-/* Select a host-configured library on the dispatcher thread. Contexts without
+/* Select a host-configured library from any ordinary thread. Contexts without
    host-configured libraries return MC_ERROR_UNSUPPORTED. */
 MC_API mc_result MC_CALL mc_context_select_library(mc_context* context, mc_library_kind kind);
 /* Reconnect the host-configured remote library using its current settings. */
@@ -171,7 +171,7 @@ MC_API mc_result MC_CALL mc_context_reconnect_remote_library(mc_context* context
 /* Read a snapshot inline. The status and its strings are valid through the call. */
 MC_API mc_result MC_CALL mc_context_read_library_status(
     const mc_context* context, mc_library_status_fn read, void* user_data);
-/* Register on the dispatcher thread. Deliver changes on dispatch before request
+/* Register from any ordinary thread. Deliver changes on dispatch before request
    completions. Changes may be coalesced. Pass NULL to remove the observer and
    discard queued notification. The observer may remove itself. Keep user_data
    alive through callback delivery. */
@@ -184,7 +184,8 @@ MC_API mc_result MC_CALL mc_context_set_library_changed_callback(
 MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_playback** out_playback);
 
 /* When services are selected, create binds the dispatcher thread. Otherwise, the
-   first dispatch, remote observer registration, or shutdown binds its thread. Ready callbacks run inline,
+   host binds explicitly or on first dispatch or shutdown. Observer registration and playback
+   configuration return MC_ERROR_BUSY until binding. Ready callbacks run inline,
    outside internal locks. reentrant dispatch returns MC_ERROR_BUSY. dispatch
    from another thread after binding returns MC_ERROR_WRONG_THREAD.
    callbacks may submit or cancel requests. shutdown and destruction from a
@@ -193,6 +194,11 @@ MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_p
    Accepted submissions deliver exactly one completion, including on shutdown.
    Handles must remain valid for the duration of concurrent calls using them. */
 MC_API mc_result MC_CALL mc_context_dispatch(mc_context *context);
+
+/** Bind an unbound context dispatcher to the calling thread without running any callbacks.
+ * Returns MC_OK when this thread already owns the dispatcher. MC_ERROR_WRONG_THREAD means
+ * another thread owns it and can receive work through mc_context_post_sync(). */
+MC_API mc_result MC_CALL mc_context_bind_dispatcher(mc_context* context);
 
 /**
  * queue a callback from any thread. on success it runs once, during dispatch or
@@ -208,7 +214,8 @@ MC_API mc_result MC_CALL mc_context_post_async(mc_context* context, mc_dispatch_
  * thread run inline. a worker waits until dispatch or shutdown runs its callback.
  * keep the context alive until this returns. do not wait while holding a lock
  * the dispatcher needs, or from a wakeup hook or real-time audio callback.
- * returns MC_ERROR_BUSY before a dispatcher thread is bound or once shutdown begins.
+ * Returns MC_ERROR_BUSY before a dispatcher thread is bound, once shutdown begins,
+ * or when the dispatcher has to join a plugin worker before it can run the call.
  */
 MC_API mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_fn callback, void* user_data);
 

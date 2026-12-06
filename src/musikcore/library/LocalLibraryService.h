@@ -41,10 +41,7 @@
 #include <musikcore/library/IQuery.h>
 #include <musikcore/library/QueryBase.h>
 
-#include <list>
-#include <thread>
-#include <mutex>
-#include <condition_variable>
+#include <musikcore/runtime/Dispatcher.h>
 #include <string>
 
 namespace musik { namespace core { namespace library {
@@ -72,8 +69,7 @@ namespace musik { namespace core { namespace library {
             std::vector<std::pair<int32_t, std::string>> Sources() const override { return this->sources; }
             int Id() override;
             const std::string& Name() override;
-            void SetMessageQueue(musik::core::runtime::IMessageQueue& queue) override;
-            MessageQueue& GetMessageQueue() override { return *messageQueue; }
+            MessageQueue& GetMessageQueue() { return *messageQueue; }
             IResourceLocator& GetResourceLocator() override;
             bool IsConfigured() override;
 
@@ -87,6 +83,7 @@ namespace musik { namespace core { namespace library {
             void ProcessMessage(musik::core::runtime::IMessage &message) override;
 
             /* implementation specific */
+            runtime::Dispatcher& CatalogDispatcher() { return this->catalogDispatcher; }
             db::Connection& GetConnection() { return this->db; }
             std::string GetLibraryDirectory();
             std::string GetDatabaseFilename();
@@ -99,35 +96,16 @@ namespace musik { namespace core { namespace library {
         private:
             class QueryCompletedMessage;
 
-            struct QueryContext {
-                LocalQueryPtr query;
-                Callback callback;
-            };
+            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer);
 
-            using QueryContextPtr = std::shared_ptr<QueryContext>;
-            using QueryList = std::list<QueryContextPtr>;
-
-            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer); /* ctor */
-
-            void RunQuery(QueryContextPtr context, bool notify = true);
-            void ThreadProc();
-            QueryContextPtr GetNextQuery();
-
-            QueryList queryQueue;
-
-            musik::core::runtime::IMessageQueue* messageQueue;
+            runtime::Dispatcher catalogDispatcher{"catalog"};
 
             std::string identifier;
             int id;
             std::string name;
 
-            std::thread* thread;
-            std::condition_variable_any queueCondition;
-            std::recursive_mutex mutex;
-            std::atomic<bool> exit;
-
             std::vector<std::pair<int32_t, std::string>> sources;
-            core::Indexer *indexer;
+            std::unique_ptr<core::Indexer> indexer;
             core::db::Connection db;
     };
 

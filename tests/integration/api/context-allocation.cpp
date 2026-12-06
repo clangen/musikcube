@@ -1,3 +1,5 @@
+#include "context-internal.h"
+#include <optional>
 #include <musikcore/context.h>
 #include "request.h"
 #include <cstdio>
@@ -80,6 +82,7 @@ bool context_test_notification_dispatch_without_allocations() {
     if (mc_context_create(&options, &context, nullptr) != MC_OK) {
         return false;
     }
+    if (mc_context_bind_dispatcher(context) != MC_OK) return false;
     unsigned calls = 0;
     std::shared_ptr<musik::core::ffi::ContextNotification> notification;
     const auto registered = musik::core::ffi::create_context_notification(context, [&] { ++calls; }, notification);
@@ -115,10 +118,19 @@ bool context_test_shutdown_retry() {
     mc_result terminal = MC_OK;
     mc_request_id request = 0;
     std::function<void(mc_result)> finish;
-    const auto admitted = reserve_external_request(context, [&](mc_result result, void*) {
+    std::optional<std::stop_callback<std::function<void()>>> stopped;
+    auto start = [&](std::function<void(mc_result)> done, std::stop_token stop) {
+        finish = std::move(done);
+        stopped.emplace(stop, [&] { ++hooks; });
+        return MC_OK;
+    };
+
+    auto completion = [&](mc_result result) {
         ++completions;
         terminal = result;
-    }, nullptr, &request, finish, RequestEffect::Read, {}, nullptr, [&] { ++hooks; });
+    };
+
+    const auto admitted = context->mainDispatcher->Read(start, completion, &request);
     if (admitted != MC_OK) {
         mc_context_destroy(&context);
         return false;
@@ -127,11 +139,11 @@ bool context_test_shutdown_retry() {
     allocationsUntilFailure = 0;
     const auto first = mc_context_shutdown(context);
     allocationsUntilFailure = -1;
-    const bool pending = !hooks && !completions;
+    const bool retryable = first == MC_OK || (first == MC_ERROR_INTERNAL && !hooks && !completions);
     const auto retry = mc_context_shutdown(context);
     finish(MC_OK);
     const auto destroyed = mc_context_destroy(&context);
-    if (first != MC_ERROR_INTERNAL || !pending || retry != MC_OK || destroyed != MC_OK ||
+    if (!retryable || retry != MC_OK || destroyed != MC_OK ||
         hooks != 1 || completions != 1 || terminal != MC_ERROR_CANCELLED)
     {
         std::fprintf(stderr, "shutdown allocation failure: first=%d retry=%d destroy=%d hooks=%u completions=%u terminal=%d\n",

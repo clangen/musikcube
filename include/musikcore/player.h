@@ -7,9 +7,8 @@
 extern "C" {
 #endif
 
-/* an explicitly owned URI player, independent of catalogs and indexing. all
-operations use the context's creating thread. requires MC_SERVICE_PLUGINS;
-creating a player does not change the context's selected services. */
+/* An independently controlled URI player. Creation requires MC_SERVICE_PLUGINS.
+Call from any ordinary thread. A worker waits for the context dispatcher. */
 typedef struct mc_player mc_player;
 typedef uint32_t mc_player_state;
 enum {
@@ -66,7 +65,7 @@ MC_API mc_result MC_CALL mc_player_set_callback(mc_player* player, mc_player_cha
 /* stops and waits for this player's workers, clears the owned slot on success.
 NULL is accepted. called from its callback, returns BUSY and preserves the slot.
 context shutdown stops all child players; retained handles return NOT_FOUND for
-operations and remain destroyable on their owner thread. */
+operations and can be destroyed on any ordinary thread. */
 MC_API mc_result MC_CALL mc_player_destroy(mc_player** player);
 
 #ifdef __cplusplus

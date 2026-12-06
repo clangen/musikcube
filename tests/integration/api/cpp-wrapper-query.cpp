@@ -42,7 +42,7 @@ namespace wrapper_tests {
         unsigned cancelled = 0;
         bool on_dispatcher = false;
         bool cancelled_without_page = false;
-        const auto dispatcher = std::this_thread::get_id();
+        const auto dispatchThread = std::this_thread::get_id();
 
         {
             mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
@@ -67,7 +67,7 @@ namespace wrapper_tests {
             const auto first = QueryTracks(context, *library, query,
                 [&](mc_result result, TrackPage received, std::string_view) {
                     ++completed;
-                    on_dispatcher = std::this_thread::get_id() == dispatcher;
+                    on_dispatcher = std::this_thread::get_id() == dispatchThread;
                     if (result == MC_OK) page = std::move(received);
                 });
             if (!first || !query_test_wait_for_wakeup(1)) return false;

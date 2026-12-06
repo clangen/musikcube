@@ -326,6 +326,19 @@ int main(int argc, char** argv) {
     filter.ids = &invalid;
     require(mc_library_set_scope(library, &scope) == MC_ERROR_INVALID_ARGUMENT, "sentinel rejected");
     auto query = mc_track_query MC_TRACK_QUERY_DEFAULT;
+    Reply selectedRead, explicitRead;
+    mc_request_id selectedId = 0, explicitId = 0;
+    require(mc_library_query_tracks_async(context, nullptr, &query, completed, &selectedRead, &selectedId) == MC_OK &&
+            mc_library_query_tracks_async(context, library, &query, completed, &explicitRead, &explicitId) == MC_OK,
+        "submit selected and explicit library reads before a switch");
+    require(mc_context_set_library(context, independent) == MC_OK, "switch before dispatching the results");
+    require(mc_context_set_library(context, library) == MC_OK, "reselect original view before dispatch");
+    wait(host, context, selectedRead);
+    wait(host, context, explicitRead);
+    require(selectedRead.status == MC_ERROR_CANCELLED && selectedRead.rows == 0 &&
+            explicitRead.status == MC_OK && explicitRead.rows == 2,
+        "discard rows for the old selection and keep the explicit library result");
+
     Reply old;
     mc_request_id request = 0;
     require(mc_library_query_tracks_async(context, library, &query, completed, &old, &request) == MC_OK,

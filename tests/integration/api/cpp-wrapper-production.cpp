@@ -249,7 +249,7 @@ namespace wrapper_tests {
             });
         if (!query_test_wait_for_wakeup(wakes + 1) || context.Dispatch() != MC_OK || tracks.Size() != 2) return false;
 
-        /* Closing the origin rejects reads even while its database file is present. */
+        /* Closing the library rejects reads even while its database file is present. */
         musik::core::library::DefaultLocalService()->Close();
         OpenTrackSearch(context, *library, TrackSearch{ { "Fixture Artist" } },
             [&](mc_result status, TrackList, std::string_view) { completed = status; });

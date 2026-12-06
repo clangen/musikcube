@@ -3,7 +3,8 @@
 
 #include "PluginRuntime.h"
 #include <musikcore/common/Contract.h>
-#include <musikcore/message.hpp>
+#include <musikcore/runtime/Dispatcher.h>
+#include <musikcore/api-impl/sdk/context-internal.h>
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/library.hpp>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
@@ -12,33 +13,33 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/support/Common.h>
 #include <algorithm>
-#include <deque>
-#include <mutex>
 #include <stdexcept>
 #include <utility>
 
 namespace musik { namespace core { namespace plugin {
 
-    class PluginPlaybackRemotes::Remote : private runtime::IMessageTarget {
+    class PluginPlaybackRemotes::Remote {
     public:
         MUSIK_DELETE_COPY_AND_MOVE(Remote);
 
-        Remote(mc_context& context, LibraryService::Shared local, audio::LocalPlaybackService& playback, runtime::IMessageQueue& queue,
+        Remote(mc_context& context, LibraryService::Shared local, audio::LocalPlaybackService& playback,
             ffi::PluginRegistry::Capability<mc_playback_remote_factory> factory, const std::string& name,
             const std::string& id)
         : factory(std::move(factory))
         , id(id)
         , settings(SettingsService(name))
         , directory(GetDataDirectory())
-        , queue(queue)
+        , mainDispatcher(*context.mainDispatcher)
+        , dispatch(this->mainDispatcher, this->factory.Calls(), MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS)
         , service(playback)
         , context(context)
         , libraryService(context, std::move(local), this->factory)
         {
+            this->services = this->factory.Services();
             this->services.settings = &this->settings;
             this->services.media = &Media();
             this->services.audio_scratch = &AudioScratch();
-            this->services.host = this->factory.Host();
+            this->services.instance_dispatch = &this->dispatch.Table();
             this->services.data_directory = { this->directory.data(), this->directory.size() };
             this->playbackService.context = this;
             this->playbackService.read_state = ReadState;
@@ -54,8 +55,6 @@ namespace musik { namespace core { namespace plugin {
                 throw std::runtime_error("could not open playback for remote");
             }
             try {
-                this->queue.Register(this);
-                this->registered = true;
                 const auto status = this->factory.Invoke([&](const auto& api) -> mc_result {
                     mc_result created = MC_ERROR_INTERNAL;
                     try {
@@ -71,10 +70,7 @@ namespace musik { namespace core { namespace plugin {
                         return created;
                     }
                     musik::contract::Assert(this->instance, "playback remote factory returned no instance");
-                    {
-                        std::lock_guard lock(this->commandMutex);
-                        this->accepting = true;
-                    }
+                    this->dispatch.Open();
                     this->started = true;
                     try {
                         return api.instance_api->start(this->instance, nullptr);
@@ -102,59 +98,30 @@ namespace musik { namespace core { namespace plugin {
         std::string_view Id() const { return this->id; }
 
         void RequestStop() noexcept {
-            this->handleStop.request_stop();
-            this->libraryService.CancelReads();
-            {
-                std::lock_guard lock(this->commandMutex);
-                this->accepting = false;
-            }
-            if (this->stopRequested) {
+            if (!this->dispatch.RequestStop()) {
                 return;
             }
-            this->stopRequested = true;
+            this->libraryService.CancelReads();
 
-            if (this->playback) {
-                const auto changed = mc_playback_set_changed_callback(this->playback, nullptr, nullptr, nullptr, 0);
-                const auto queue = mc_playback_set_queue_changed_callback(this->playback, nullptr, nullptr);
-                musik::contract::Assert(changed == MC_OK && queue == MC_OK,
-                    "playback remote callbacks could not be detached");
-            }
-            if (this->instance && this->started) {
+            /* Destroying our handle also detaches its playback and queue callbacks.
+               This works even after the context stops accepting new calls. */
+            mc_playback_destroy(&this->playback);
+            if (this->started) {
                 this->factory.InvokeCallback("playback remote stop threw", [&](const auto& api) {
                     api.instance_api->request_stop(this->instance);
                 });
             }
-            if (this->registered) {
-                this->queue.Unregister(this);
-                this->registered = false;
-            }
-        }
-
-        void CancelPending() noexcept {
-            std::unique_lock lock(this->commandMutex);
-            if (this->commands.empty()) {
-                return;
-            }
-            std::deque<Command> pending;
-            pending.swap(this->commands);
-            lock.unlock();
-
-            /* a worker may be waiting for its accepted command before it can stop. */
-            this->factory.InvokeCallback("playback remote command cancellation threw", [&](const auto&) {
-                for (const auto& command : pending) {
-                    command.Complete(MC_ERROR_CANCELLED, nullptr);
-                }
-            });
         }
 
         void Stop() noexcept {
             this->RequestStop();
-            this->CancelPending();
             if (this->instance) {
                 try {
                     const auto status = this->factory.Invoke([&](const auto& api) {
                         if (this->started) {
-                            const auto joined = api.instance_api->join(this->instance, nullptr);
+                            const auto joined = this->mainDispatcher.Join([&] {
+                                return api.instance_api->join(this->instance, nullptr);
+                            });
                             musik::contract::Assert(joined == MC_OK, "playback remote failed to join");
                         }
                         api.instance_api->destroy(this->instance);
@@ -167,52 +134,33 @@ namespace musik { namespace core { namespace plugin {
                     musik::contract::Assert(false, "playback remote cleanup threw");
                 }
             }
-            mc_playback_destroy(&this->playback);
         }
 
     private:
-        struct Command {
-            void Complete(mc_result status, mc_playback* playback) const {
-                if (this->access) {
-                    this->access(this->userData, status, playback);
-                }
-                else {
-                    this->completion(this->userData, status);
-                }
-            }
-
-            mc_playback_command command;
-            double value;
-            mc_playback_remote_completion_fn completion;
-            mc_playback_remote_access_fn access;
-            void* userData;
-            bool indexer { false };
-            mc_indexer_scan scan { MC_INDEXER_SCAN_ALL };
-        };
-
-        static constexpr int CommandMessage = 1;
-
         static mc_result MC_CALL ReadState(void* context, mc_playback_remote_state_fn read, void* userData) {
             if (!context || !read) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             auto& self = *static_cast<Remote*>(context);
-            if (self.owner != std::this_thread::get_id()) return MC_ERROR_WRONG_THREAD;
-            mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
-            const auto status = mc_playback_get_snapshot(self.playback, &snapshot);
-            if (status != MC_OK) {
-                return status;
-            }
-            mc_track_ref* identity = nullptr;
-            const auto trackStatus = mc_playback_get_current_track(self.playback, &identity);
-            const api::TrackRef track(identity);
-            if (trackStatus != MC_OK && trackStatus != MC_ERROR_NOT_FOUND) {
-                return trackStatus;
-            }
-            self.factory.InvokeCallback("playback remote state callback threw", [&](const auto&) {
-                read(userData, &snapshot, track.Get());
+            return ffi::exception_barrier(nullptr, [&] {
+                return self.mainDispatcher.Call([&]() -> mc_result {
+                    mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+                    const auto status = mc_playback_get_snapshot(self.playback, &snapshot);
+                    if (status != MC_OK) {
+                        return status;
+                    }
+                    mc_track_ref* identity = nullptr;
+                    const auto trackStatus = mc_playback_get_current_track(self.playback, &identity);
+                    const api::TrackRef track(identity);
+                    if (trackStatus != MC_OK && trackStatus != MC_ERROR_NOT_FOUND) {
+                        return trackStatus;
+                    }
+                    self.factory.InvokeCallback("playback remote state callback threw", [&](const auto&) {
+                        read(userData, &snapshot, track.Get());
+                    });
+                    return MC_OK;
+                }, self.dispatch.StopToken());
             });
-            return MC_OK;
         }
 
         static mc_result MC_CALL ControlAsync(void* context, mc_playback_command command, double value,
@@ -221,32 +169,27 @@ namespace musik { namespace core { namespace plugin {
             if (!context || !completion || mc_playback::ValidateCommand(command, value) != MC_OK) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
-            return ffi::exception_barrier(nullptr, [&]() -> mc_result {
-                auto& self = *static_cast<Remote*>(context);
-                return self.Enqueue({
-                    .command = command,
-                    .value = value,
-                    .completion = completion,
-                    .access = nullptr,
-                    .userData = userData,
-                });
-            });
+            auto& self = *static_cast<Remote*>(context);
+            auto control = [&self, command, value, completion, userData](bool stopped) {
+                const auto status = stopped ? MC_ERROR_CANCELLED : mc_playback_control(self.playback, command, value);
+                completion(userData, status);
+            };
+            return ffi::exception_barrier(nullptr, [&] { return self.dispatch.PostCommand(control); });
         }
 
         static mc_result MC_CALL WithPlaybackAsync(void* context, mc_playback_remote_access_fn completion, void* userData) {
             if (!context || !completion) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
-            return ffi::exception_barrier(nullptr, [&]() -> mc_result {
-                auto& self = *static_cast<Remote*>(context);
-                return self.Enqueue({
-                    .command = {},
-                    .value = 0,
-                    .completion = nullptr,
-                    .access = completion,
-                    .userData = userData,
-                });
-            });
+            auto& self = *static_cast<Remote*>(context);
+            auto open = [&self, completion, userData](bool stopped) {
+                mc_playback* handle = nullptr;
+                const auto status = stopped
+                    ? MC_ERROR_CANCELLED
+                    : mc_playback::Open(self.context, self.service, &handle, self.dispatch.StopToken());
+                completion(userData, status, handle);
+            };
+            return ffi::exception_barrier(nullptr, [&] { return self.dispatch.PostCommand(open); });
         }
 
         static mc_result MC_CALL ScheduleIndexerAsync(void* context, mc_indexer_scan scan,
@@ -255,63 +198,12 @@ namespace musik { namespace core { namespace plugin {
             if (!context || !completion || scan > MC_INDEXER_REBUILD) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
-            return ffi::exception_barrier(nullptr, [&]() -> mc_result {
-                auto& self = *static_cast<Remote*>(context);
-                return self.Enqueue({
-                    .command = {},
-                    .value = 0,
-                    .completion = completion,
-                    .access = nullptr,
-                    .userData = userData,
-                    .indexer = true,
-                    .scan = scan,
-                });
-            });
-        }
-
-        mc_result Enqueue(Command command) {
-            std::lock_guard lock(this->commandMutex);
-            if (!this->accepting) {
-                return MC_ERROR_CANCELLED;
-            }
-            if (this->commands.size() >= MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS) {
-                return MC_ERROR_QUEUE_FULL;
-            }
-            this->commands.push_back(command);
-            try {
-                this->queue.Post(runtime::Message::Create(this, CommandMessage));
-            }
-            catch (...) {
-                this->commands.pop_back();
-                throw;
-            }
-            return MC_OK;
-        }
-
-        void ProcessMessage(runtime::IMessage&) override {
-            Command command;
-            {
-                std::lock_guard lock(this->commandMutex);
-                if (this->commands.empty()) {
-                    return;
-                }
-                command = this->commands.front();
-                this->commands.pop_front();
-            }
-            mc_playback* handle = nullptr;
-            mc_result result;
-            if (command.access) {
-                result = mc_playback::Open(this->context, this->service, &handle, this->handleStop.get_token());
-            }
-            else if (command.indexer) {
-                result = mc_indexer_schedule(&this->context, command.scan);
-            }
-            else {
-                result = mc_playback_control(this->playback, command.command, command.value);
-            }
-            this->factory.InvokeCallback("playback remote command completion threw", [&](const auto&) {
-                command.Complete(result, handle);
-            });
+            auto& self = *static_cast<Remote*>(context);
+            auto schedule = [&self, scan, completion, userData](bool stopped) {
+                const auto status = stopped ? MC_ERROR_CANCELLED : mc_indexer_schedule(&self.context, scan);
+                completion(userData, status);
+            };
+            return ffi::exception_barrier(nullptr, [&] { return self.dispatch.PostCommand(schedule); });
         }
 
         static void MC_CALL Changed(void* context, mc_playback_event change) {
@@ -345,10 +237,9 @@ namespace musik { namespace core { namespace plugin {
         std::string id;
         mc_plugin_settings_service settings;
         std::string directory;
-        runtime::IMessageQueue& queue;
+        runtime::Dispatcher& mainDispatcher;
+        ffi::PluginDispatch dispatch;
         audio::LocalPlaybackService& service;
-        const std::thread::id owner = std::this_thread::get_id();
-        std::stop_source handleStop;
         mc_context& context;
         plugin::PluginLibraryService libraryService;
         mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
@@ -357,20 +248,13 @@ namespace musik { namespace core { namespace plugin {
         mc_playback* playback = nullptr;
         void* instance = nullptr;
         bool started = false;
-        bool registered = false;
-        bool stopRequested = false;
-        std::mutex commandMutex;
-        std::deque<Command> commands;
-        bool accepting = false;
     };
 
     PluginPlaybackRemotes::PluginPlaybackRemotes(mc_context& context, LibraryService::Shared local,
-        audio::LocalPlaybackService& playback, runtime::IMessageQueue& queue)
+        audio::LocalPlaybackService& playback)
     : context(context)
     , local(std::move(local))
     , playback(playback)
-    , queue(queue)
-    , owner(std::this_thread::get_id())
     {
         const auto plugins = ListPlugins();
         this->remotes.reserve(plugins.size());
@@ -385,7 +269,7 @@ namespace musik { namespace core { namespace plugin {
                 }
                 try {
                     this->remotes.push_back(
-                        std::make_unique<Remote>(context, this->local, playback, queue, std::move(factory), info.name,
+                        std::make_unique<Remote>(context, this->local, playback, std::move(factory), info.name,
                             info.id));
                 }
                 catch (const std::runtime_error& error) {
@@ -402,15 +286,7 @@ namespace musik { namespace core { namespace plugin {
 
     PluginPlaybackRemotes::~PluginPlaybackRemotes() { this->Stop(); }
 
-    mc_result PluginPlaybackRemotes::ValidateCallingThread() const {
-        return std::this_thread::get_id() == this->owner ? MC_OK : MC_ERROR_WRONG_THREAD;
-    }
-
     mc_result PluginPlaybackRemotes::Reload(std::string_view pluginId) {
-        const auto thread = this->ValidateCallingThread();
-        if (thread != MC_OK) {
-            return thread;
-        }
         const auto plugins = ListPlugins();
         const auto info = std::find_if(plugins.begin(), plugins.end(), [&](const auto& candidate) {
             return candidate.enabled && candidate.id == pluginId;
@@ -422,20 +298,22 @@ namespace musik { namespace core { namespace plugin {
         if (!factory) {
             return MC_ERROR_UNSUPPORTED;
         }
+        if (factory.Calls().IsActive() || this->context.mainDispatcher->IsHandlingWorkerCall()) {
+            return MC_ERROR_BUSY;
+        }
         const auto existing = std::find_if(this->remotes.begin(), this->remotes.end(), [&](const auto& remote) {
             return remote->Id() == pluginId;
         });
         if (existing != this->remotes.end()) {
-            /* a callback cannot reload the plugin whose code is still running. */
-            musik::core::plugin::ValidateShutdown();
             /* workers can wait for accepted owner commands, so settle those
             before destroying the old server and starting its replacement. */
-            (*existing)->Stop();
+            auto old = std::move(*existing);
             this->remotes.erase(existing);
+            old->Stop();
         }
         try {
             this->remotes.push_back(std::make_unique<Remote>(this->context, this->local,
-                this->playback, this->queue, std::move(factory), info->name, info->id));
+                this->playback, std::move(factory), info->name, info->id));
             return MC_OK;
         }
         catch (const std::runtime_error& error) {
@@ -448,9 +326,6 @@ namespace musik { namespace core { namespace plugin {
         /* all workers must stop accepting work before any worker is joined. */
         for (const auto& remote : this->remotes) {
             remote->RequestStop();
-        }
-        for (const auto& remote : this->remotes) {
-            remote->CancelPending();
         }
         this->remotes.clear();
     }

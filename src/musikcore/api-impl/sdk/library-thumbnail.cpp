@@ -1,5 +1,5 @@
 #include "library-operations.h"
-#include "request.h"
+#include "context-internal.h"
 #include "../common/error.h"
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/library/RemoteLibraryService.h>
@@ -41,23 +41,23 @@ namespace musik { namespace core { namespace library {
         return stream ? MC_OK : MC_ERROR_IO;
     }
 
-    mc_result ReadThumbnailAsync(const Library& view, mc_context* context, int64_t id,
-        mc_thumbnail_completion_fn completion, void* data, mc_request_id* request)
+    mc_result ReadThumbnailAsync(const musik::core::ffi::LibraryRequestContext& requestContext, int64_t id,
+        mc_thumbnail_completion_fn callback, void* data, mc_request_id* request)
     {
-        if (!view.Service()) {
+        if (!requestContext.library->Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
         const auto bytes = std::make_shared<std::vector<uint8_t>>();
-        const auto stop = std::make_shared<std::stop_source>();
-        return ffi::submit_request(context,
-            [origin = view.shared_from_this(), id, bytes, stop] {
-                return ReadThumbnail(*origin, id, *bytes, stop->get_token());
-            },
-            [completion, bytes](mc_result status, void* userData) {
-                const ffi::CompletionError error(status, "Load album artwork");
-                completion(status, status == MC_OK ? mc_byte_view { bytes->data(), bytes->size() } : mc_byte_view {},
-                    error.Get(), userData);
-            },
-            data, request, {}, ffi::RequestEffect::Read, nullptr, [stop] { stop->request_stop(); });
+        auto read = [library = requestContext.library, id, bytes](std::stop_token stop) {
+            return ReadThumbnail(*library, id, *bytes, stop);
+        };
+
+        auto completion = [callback, data, bytes](mc_result status) {
+            const ffi::CompletionError error(status, "Load album artwork");
+            callback(status, status == MC_OK ? mc_byte_view { bytes->data(), bytes->size() } : mc_byte_view {},
+                error.Get(), data);
+        };
+
+        return requestContext.Read(requestContext.context->blockingIoDispatcher, read, completion, request);
     }
 } } }

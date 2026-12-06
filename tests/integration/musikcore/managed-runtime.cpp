@@ -1,4 +1,5 @@
 #include "../../support/NullOutputWrites.h"
+#include "../../support/DispatchWorker.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/common/ServerSettings.h>
 #include <asio/io_context.hpp>
@@ -172,7 +173,7 @@ namespace {
             SetEqualizerGains(gains) == MC_OK &&
             waitFor(context, host, [&] { return updates != 0; });
         const auto unsubscribed = SetEqualizerChangedCallback(context, nullptr);
-        const auto after = ReadEqualizer();
+        const auto after = CallFromTestWorker(context.Get(), [] { return ReadEqualizer(); });
         return updated && unsubscribed == MC_OK && updates == 1 && after &&
             before->enabled != after->enabled && after->bands[0].gain == gains.front();
     }
@@ -1460,7 +1461,7 @@ namespace {
         TrackList tracks;
         mc_result complete = MC_ERROR_BUSY;
         bool wrongThread = false;
-        const auto owner = std::this_thread::get_id();
+        auto owner = std::this_thread::get_id();
 
         const auto beforeStartup = host.Generation();
         Context context(options);
@@ -1505,7 +1506,7 @@ namespace {
         }
 
         retained = context.GetLibrary();
-        if (!retained || ReadOutputConfiguration().selectedDriver != "Null Output") {
+        if (!retained || CallFromTestWorker(context.Get(), [] { return ReadOutputConfiguration(); }).selectedDriver != "Null Output") {
             std::fputs("Managed startup did not load the library and headless output\n", stderr);
             return false;
         }
@@ -1538,11 +1539,11 @@ namespace {
             return false;
         }
 
-        mc_result offThread = MC_OK;
-        std::thread scheduler([&] { offThread = Indexer(context).Schedule(MC_INDEXER_SCAN_LOCAL); });
-        scheduler.join();
-        if (offThread != MC_ERROR_WRONG_THREAD) {
-            std::fputs("Indexer admitted scheduling off the dispatcher thread\n", stderr);
+        const auto scheduled = CallFromTestWorker(context.Get(), [&] {
+            return Indexer(context).Schedule(MC_INDEXER_SCAN_LOCAL);
+        });
+        if (scheduled != scannerStatus) {
+            std::fputs("Worker scheduling returned the wrong indexer status\n", stderr);
             return false;
         }
 
@@ -1609,44 +1610,31 @@ namespace {
             return false;
         }
 
-        /* applying a plugin's settings must remain on the runtime owner thread. */
-        std::mutex gateMutex;
-        std::condition_variable gate;
-        bool started = false;
-        std::atomic<bool> finished { false };
-        std::atomic<mc_result> offOwner { MC_ERROR_INTERNAL };
-        std::atomic<bool> badSettingsAccess { false };
-        std::thread configure([&] {
-            offOwner.store(ApplyPluginSettings(serverPluginId));
-            {
-                std::lock_guard lock(gateMutex);
-                started = true;
-                gate.notify_one();
-            }
+        /* close the runtime while a worker is reading plugin settings. any completed
+           visitor must run on the owner and no worker may remain blocked by shutdown. */
+        std::atomic<bool> finished{false};
+        std::atomic<bool> firstRead{false};
+        bool valid = true;
+        auto configure = std::async(std::launch::async, [&] {
             while (!finished.load()) {
-                ApplyPluginSettings(serverPluginId);
-                const mc_string_view id { serverPluginId.data(), serverPluginId.size() };
-                const auto status = mc_plugin_read_settings(id, [](void* data, const mc_plugin_setting*) {
-                    static_cast<std::atomic<bool>*>(data)->store(true);
-                }, &badSettingsAccess);
-                if (status != MC_ERROR_WRONG_THREAD && status != MC_ERROR_UNSUPPORTED) {
-                    badSettingsAccess.store(true);
+                const auto status = mc_plugins_list([](void* data, const mc_plugin_info*) {
+                    auto& expected = *static_cast<const std::thread::id*>(data);
+                    if (expected != std::this_thread::get_id()) std::abort();
+                }, &owner);
+                if (status != MC_OK && status != MC_ERROR_BUSY && status != MC_ERROR_UNSUPPORTED) {
+                    valid = false;
                 }
+                firstRead.store(true);
             }
         });
-        {
-            std::unique_lock lock(gateMutex);
-            if (!gate.wait_for(lock, 5s, [&] { return started; })) {
-                finished.store(true);
-                lock.unlock();
-                configure.join();
-                return false;
-            }
+        while (!firstRead.load()) {
+            context.Dispatch();
+            std::this_thread::yield();
         }
         const auto shutdown = context.Shutdown();
         finished.store(true);
-        configure.join();
-        if (offOwner.load() != MC_ERROR_WRONG_THREAD || badSettingsAccess.load() || shutdown != MC_OK || playback.Control(MC_PLAYBACK_STOP) == MC_OK ||
+        configure.get();
+        if (!valid || shutdown != MC_OK || playback.Control(MC_PLAYBACK_STOP) == MC_OK ||
             Indexer(context).Schedule(MC_INDEXER_SCAN_LOCAL) != MC_ERROR_BUSY)
         {
             std::fputs("Shut-down runtime still admitted work\n", stderr);
