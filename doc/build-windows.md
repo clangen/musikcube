@@ -47,7 +47,7 @@ cmake --preset windows-x64-ninja
 cmake --build --preset windows-x64-ninja
 ```
 
-The Windows CI test preset uses a separate Release build directory and disables whole-program optimization and precompiled headers.
+The Windows CI test preset uses a separate Release build directory and uses precompiled headers and disables whole-program optimization.
 
 ```powershell
 cmake --preset windows-tests-ninja

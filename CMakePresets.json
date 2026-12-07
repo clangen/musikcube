@@ -41,7 +41,7 @@
       "cacheVariables": {
         "BUILD_TESTING": "ON",
         "CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE": "OFF",
-        "ENABLE_PCH": "OFF",
+        "ENABLE_PCH": "ON",
         "MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/build/tests-windows-ninja/runtime"
       }
     }
