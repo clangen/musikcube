@@ -96,7 +96,6 @@ jobs:
       - name: Configure musikcube tests
         run: |
           # Whole-program optimization repeats core code generation at each test link and substantially increases build time. Release /O2 is sufficient for these tests.
-          # Disabling precompiled headers makes these MSVC compilations cacheable.
           cmake --preset windows-tests-ninja
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
