@@ -17,12 +17,14 @@ class Prefs {
         const val DISK_CACHE_SIZE_INDEX = "disk_cache_size_index"
         const val TITLE_ELLIPSIS_MODE_INDEX = "title_ellipsis_mode_index"
         const val TRANSFER_TO_SERVER_ON_HEADSET_DISCONNECT = "transfer_to_server_on_headset_disconnect"
+        const val ACCENT_HUE = "accent_hue"
         const val UI_SCALE_PERCENT = "ui_scale_percent"
         const val THEME_MODE = "theme_mode"
         const val DEVICE_ID = "device_id"
     }
 
     object Default {
+        const val ACCENT_HUE = 89
         const val ADDRESS = "192.168.1.100"
         const val MAIN_PORT = 7905
         const val AUDIO_PORT = 7906

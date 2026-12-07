@@ -13,6 +13,7 @@ import io.casey.musikcube.remote.service.websocket.model.ITrack
 import io.casey.musikcube.remote.ui.metadata.MetadataQueryView
 import io.casey.musikcube.remote.ui.metadata.MetadataSession
 import io.casey.musikcube.remote.ui.metadata.metadataQuery
+import io.casey.musikcube.remote.ui.shared.PagedRows
 import io.casey.musikcube.remote.ui.shared.PagedList
 import io.casey.musikcube.remote.ui.shared.PagedRowTitle
 import io.casey.musikcube.remote.ui.shared.PressableRow
@@ -27,12 +28,12 @@ internal fun TrackList(
     playTrackAt: IPlaybackService.(Int) -> Unit,
 ) {
     val page = metadataQuery(endpointId, "track-list") {
-        count().let { size -> if (size > 0) listOf(size to this) else emptyList() }
+        count().let { size -> if (size > 0) listOf(Triple(size, PagedRows<ITrack>(), this)) else emptyList() }
     }
     MetadataQueryView(page, emptyMessage) { result ->
-        val (size, proxy) = result.rows.single()
+        val (size, rows, proxy) = result.rows.single()
         key(result.session) {
-            PagedList(size, 0, result.session, R.string.library_request_failed,
+            PagedList(size, 0, result.session, R.string.library_request_failed, rows,
                 load = { offset, limit -> result.session.read { proxy.load(offset, limit) } },
             ) { index, track ->
                 val number = if (albumNumbers && track != null && track.trackNum > 0) track.trackNum else index + 1

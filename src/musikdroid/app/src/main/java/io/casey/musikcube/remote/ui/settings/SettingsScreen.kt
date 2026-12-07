@@ -4,8 +4,11 @@ import io.casey.musikcube.remote.ui.navigation.Destination
 
 import android.content.SharedPreferences
 import android.text.TextUtils
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import io.casey.musikcube.remote.ui.shared.extension.titleEllipsizeMode
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -85,35 +89,41 @@ internal fun SettingsScreen(open: (Destination) -> Unit) {
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Choice(draft, R.string.settings_theme, R.array.theme_modes, Key.THEME_MODE, ThemeMode.System.ordinal)
-
-        val scale = rememberUiScalePercent()
-        Choice(R.string.settings_ui_scale, scaleOptions.map { "$it%" }, scaleOptions.indexOf(scale)) { index ->
-            preferences().edit { putInt(Key.UI_SCALE_PERCENT, scaleOptions[index]) }
-        }
-
-        Text(stringResource(R.string.edit_connection_info))
-        Column(Modifier.padding(start = 16.dp)) {
+        SettingsSection(R.string.edit_connection_info) {
             ConnectionFields(viewModel())
         }
 
-        Choice(draft, R.string.settings_transcoder_bitrate, R.array.transcode_bitrate_array,
-            Key.TRANSCODER_BITRATE_INDEX, Default.TRANSCODER_BITRATE_INDEX)
+        SettingsSection(R.string.settings_streaming) {
+            Choice(draft, R.string.settings_transcoder_bitrate, R.array.transcode_bitrate_array,
+                Key.TRANSCODER_BITRATE_INDEX, Default.TRANSCODER_BITRATE_INDEX)
 
-        Choice(draft, R.string.settings_transcoder_format, R.array.transcode_format_array,
-            Key.TRANSCODER_FORMAT_INDEX, Default.TRANSCODER_FORMAT_INDEX)
+            Choice(draft, R.string.settings_transcoder_format, R.array.transcode_format_array,
+                Key.TRANSCODER_FORMAT_INDEX, Default.TRANSCODER_FORMAT_INDEX)
 
-        Choice(draft, R.string.settings_cache_size, R.array.disk_cache_array,
-            Key.DISK_CACHE_SIZE_INDEX, Default.DISK_CACHE_SIZE_INDEX)
+            Choice(draft, R.string.settings_cache_size, R.array.disk_cache_array,
+                Key.DISK_CACHE_SIZE_INDEX, Default.DISK_CACHE_SIZE_INDEX)
+        }
 
-        Choice(draft, R.string.title_ellipsis_mode, R.array.title_ellipsis_mode_array,
-            Key.TITLE_ELLIPSIS_MODE_INDEX, Default.TITLE_ELLIPSIS_SIZE_INDEX)
+        SettingsSection(R.string.settings_appearance) {
+            val themes = stringArrayResource(R.array.theme_modes).asList()
+            val theme = draft.getInt(Key.THEME_MODE, ThemeMode.System.ordinal).coerceIn(themes.indices)
+            Choice(R.string.settings_theme, themes, theme) { draft.setInt(Key.THEME_MODE, it) }
 
-        Text(stringResource(R.string.settings_advanced))
-        Column(Modifier.padding(start = 16.dp)) {
+            AccentHuePicker()
+
+            val scale = rememberUiScalePercent()
+            Choice(R.string.settings_ui_scale, scaleOptions.map { "$it%" }, scaleOptions.indexOf(scale)) { index ->
+                preferences().edit { putInt(Key.UI_SCALE_PERCENT, scaleOptions[index]) }
+            }
+
+            Choice(draft, R.string.title_ellipsis_mode, R.array.title_ellipsis_mode_array,
+                Key.TITLE_ELLIPSIS_MODE_INDEX, Default.TITLE_ELLIPSIS_SIZE_INDEX)
+        }
+
+        SettingsSection(R.string.settings_advanced) {
             Toggle(draft, R.string.settings_enable_album_art, Key.LASTFM_ENABLED, Default.LASTFM_ENABLED)
 
             Toggle(draft, R.string.settings_transfer_to_server_on_disconnect,
@@ -128,6 +138,28 @@ internal fun SettingsScreen(open: (Destination) -> Unit) {
             TextButton(onClick = { open(Destination.RemoteSettings) }) {
                 Text(stringResource(R.string.remote_settings_title))
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(title: Int, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
+    ) {
+        Text(
+            stringResource(title),
+            modifier = Modifier.fillMaxWidth()
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                .padding(vertical = 2.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp)) {
+            content()
         }
     }
 }
@@ -151,9 +183,9 @@ internal fun rememberUiScalePercent(): Int = rememberPreference(Key.UI_SCALE_PER
 private fun Choice(label: Int, entries: List<String>, selected: Int, select: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
 
-    Column {
-        Text(stringResource(label))
-        Box(Modifier.padding(start = 16.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Box {
             TextButton(onClick = { expanded = true }) { Text(entries[selected]) }
 
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -213,7 +245,7 @@ internal fun useDarkTheme(): Boolean {
 }
 
 @Composable
-private fun <T> rememberPreference(key: String, read: (SharedPreferences) -> T): T {
+internal fun <T> rememberPreference(key: String, read: (SharedPreferences) -> T): T {
     val prefs = preferences()
     var value by remember(prefs, key) { mutableStateOf(read(prefs)) }
     DisposableEffect(prefs, key) {

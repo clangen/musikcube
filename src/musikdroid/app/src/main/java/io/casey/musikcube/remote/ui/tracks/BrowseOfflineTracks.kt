@@ -1,6 +1,7 @@
 package io.casey.musikcube.remote.ui.tracks
 
 import io.casey.musikcube.remote.ui.browse.browseEmptyMessage
+import io.casey.musikcube.remote.ui.shared.PagedRows
 import io.casey.musikcube.remote.ui.shared.PagedList
 import androidx.compose.foundation.layout.Column
 import kotlinx.coroutines.Job
@@ -17,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,16 +34,19 @@ import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.service.playback.Playback
 import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
 import io.casey.musikcube.remote.service.playback.impl.streaming.db.OfflineTrack
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
-internal class OfflineTracksModel : ViewModel() {
+internal class OfflineTracksModel(filter: String) : ViewModel() {
     private val db = Application.appComponent.offlineDb()
     private var pendingPlay: Job? = null
 
-    fun tracks(filter: String) = db.availableTrackIds(filter)
+    val tracks = db.availableTrackIds(filter)
         .map { Result.success(OfflineIndex(it)) }
         .catch { emit(Result.failure(it)) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     suspend fun page(ids: List<String>, offset: Int, limit: Int): List<OfflineTrack> =
         withContext(Dispatchers.IO) { db.readTracks(ids.subList(offset, offset + limit)) }
@@ -69,13 +72,14 @@ internal class OfflineTracksModel : ViewModel() {
 }
 
 /* a Room invalidation also refreshes metadata when the ordered ids stay the same. */
-internal class OfflineIndex(val ids: List<String>)
+internal class OfflineIndex(val ids: List<String>) {
+    val rows = PagedRows<OfflineTrack>()
+}
 
 @Composable
 internal fun OfflineTracksScreen(filter: String) {
-    val model = viewModel<OfflineTracksModel>()
-    val filtered = remember(model, filter) { model.tracks(filter) }
-    val result by filtered.collectAsStateWithLifecycle(initialValue = null)
+    val model = viewModel { OfflineTracksModel(filter) }
+    val result by model.tracks.collectAsStateWithLifecycle()
     val tracks = result?.getOrNull()
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -90,7 +94,7 @@ internal fun OfflineTracksScreen(filter: String) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                         .semantics { heading() },
                 )
-                PagedList(tracks.ids.size, 0, tracks, R.string.library_request_failed,
+                PagedList(tracks.ids.size, 0, tracks, R.string.library_request_failed, tracks.rows,
                     load = { offset, limit -> model.page(tracks.ids, offset, limit) },
                 ) { index, track ->
                     PressableRow(

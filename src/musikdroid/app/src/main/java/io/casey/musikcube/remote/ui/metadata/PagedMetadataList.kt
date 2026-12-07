@@ -5,6 +5,7 @@ import androidx.compose.runtime.key
 import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy
 import io.casey.musikcube.remote.service.websocket.model.MetadataPage
+import io.casey.musikcube.remote.ui.shared.PagedRows
 import io.casey.musikcube.remote.ui.shared.PAGE_SIZE
 import io.casey.musikcube.remote.ui.shared.PagedList
 
@@ -20,13 +21,13 @@ internal fun <T> PagedMetadataList(
     val state = metadataQuery(endpointId, "paged-list") {
         fetch(0, PAGE_SIZE).let { first ->
             require(first.total >= 0 && first.items.size == minOf(first.total, PAGE_SIZE))
-            if (first.total == 0) emptyList() else listOf(first to this)
+            if (first.total == 0) emptyList() else listOf(Triple(first.total, PagedRows(first.items), this))
         }
     }
     MetadataQueryView(state, emptyMessage) { result ->
-        val (first, proxy) = result.rows.single()
+        val (total, rows, proxy) = result.rows.single()
         key(result.session) {
-            PagedList(first.total, 0, result.session, R.string.library_request_failed, first.items,
+            PagedList(total, 0, result.session, R.string.library_request_failed, rows,
                 load = { offset, limit ->
                     result.session.read { proxy.fetch(offset, limit).items }
                 },

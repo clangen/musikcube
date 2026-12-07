@@ -1,5 +1,7 @@
 package io.casey.musikcube.remote
 
+import androidx.compose.runtime.remember
+import io.casey.musikcube.remote.ui.shared.PagedRows
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +34,7 @@ class FastScrollTest {
                 activity.setContent {
                     Box(Modifier.fillMaxWidth().height(320.dp)) {
                         val first = List(32) { RemoteTrack(JSONObject().put("title", "Row $it")) }
-                        PagedList(320, 0, Unit, R.string.library_request_failed, first, load = { offset, length ->
+                        PagedList(320, 0, Unit, R.string.library_request_failed, remember { PagedRows(first) }, load = { offset, length ->
                             offsets.add(offset)
                             List(length) { RemoteTrack(JSONObject().put("title", "Row ${offset + it}")) }
                         }) { _, track ->

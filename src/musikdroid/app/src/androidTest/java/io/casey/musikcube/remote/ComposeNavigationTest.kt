@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import com.bumptech.glide.Glide
 import java.io.ByteArrayOutputStream
 import okio.Buffer
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -65,6 +66,34 @@ class ComposeNavigationTest {
         } finally {
             dao.delete("Active test server")
             dao.delete("Second test server")
+        }
+    }
+
+    @Test fun accentHueSurvivesRelaunchAndResetsToGreen() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+        val previous = prefs.all[Prefs.Key.ACCENT_HUE] as? Int
+        try {
+            prefs.edit().remove(Prefs.Key.ACCENT_HUE).apply()
+            ActivityScenario.launch(MainActivity::class.java).use {
+                ui.onNodeWithContentDescription("settings").performClick()
+                ui.onNodeWithText("reset").performScrollTo().assertIsNotEnabled()
+                ui.onNodeWithContentDescription("accent hue")
+                    .performSemanticsAction(SemanticsActions.SetProgress) { set -> set(225f) }
+                ui.onNodeWithText("225°").performScrollTo().assertIsDisplayed()
+                assertEquals(225, prefs.getInt(Prefs.Key.ACCENT_HUE, -1))
+            }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                ui.onNodeWithContentDescription("settings").performClick()
+                ui.onNodeWithText("225°").performScrollTo().assertIsDisplayed()
+                awaitText("reset").performClick()
+                ui.onNodeWithText("reset").performScrollTo().assertIsNotEnabled()
+                assertEquals(Prefs.Default.ACCENT_HUE, prefs.getInt(Prefs.Key.ACCENT_HUE, -1))
+            }
+        } finally {
+            val edit = prefs.edit()
+            if (previous == null) edit.remove(Prefs.Key.ACCENT_HUE) else edit.putInt(Prefs.Key.ACCENT_HUE, previous)
+            edit.apply()
         }
     }
 
@@ -298,6 +327,27 @@ class ComposeNavigationTest {
         assertEquals(1, command.getInt("index"))
     }
 
+    @Test fun albumPageSurvivesDetailAndDistantTab() = withLibrary { server, _ ->
+        ui.onNodeWithText("Albums").performClick()
+        awaitText("Browse record 0")
+        listContaining("Browse record 0").performScrollToIndex(35)
+        awaitText("Browse record 35").assertIsDisplayed()
+        val requests = server.albumPageRequests.get()
+        awaitText("Test record").performClick()
+        ui.waitForIdle()
+        requireNotNull(server.albumReplies.poll(5, TimeUnit.SECONDS)).invoke()
+        awaitText("Opening track").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Back").performClick()
+        awaitText("Browse record 35").assertIsDisplayed()
+        assertEquals("return from detail reloaded albums", requests, server.albumPageRequests.get())
+
+        awaitText("Playlists").performScrollTo().performClick()
+        awaitText("Road music").assertIsDisplayed()
+        awaitText("Albums").performScrollTo().performClick()
+        awaitText("Browse record 35").assertIsDisplayed()
+        assertEquals("return from playlists reloaded albums", requests, server.albumPageRequests.get())
+    }
+
     @Test fun browseTabsSwipeInBothDirectionsAndPlayTheSelectedLibraryIndex() = withLibrary { server, scenario ->
         ui.onNodeWithText("Albums").performClick()
         awaitText("Albums").assertIsSelected()
@@ -415,6 +465,7 @@ class ComposeNavigationTest {
     }
 
     private class Library(private val playingArtwork: Boolean) : WebSocketListener() {
+        val albumPageRequests = AtomicInteger()
         val albumRequests = AtomicInteger()
         val albumReplies = LinkedBlockingQueue<() -> Unit>()
         val allTrackCommands = LinkedBlockingQueue<JSONObject>()
@@ -447,6 +498,7 @@ class ComposeNavigationTest {
                 "authenticate" -> reply(JSONObject().put("authenticated", true)
                     .put("environment", JSONObject().put("api_version", 22)))
                 "query_albums" -> {
+                    albumPageRequests.incrementAndGet()
                     val albums = JSONArray()
                     if (options.optString("filter") == "A+B / live") {
                         albums.put(JSONObject().put("id", 42).put("title", "Filtered record"))

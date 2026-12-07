@@ -28,12 +28,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.casey.musikcube.remote.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 
 private val browseCategories = homeCategories + (Destination.Offline to R.string.nav_offline)
+
+/* the navigation entry owns each tab's queries while detail or another tab is visible. */
+private class BrowseTabModel : ViewModel(), ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+    private var filter = ""
+
+    fun forFilter(value: String): ViewModelStoreOwner {
+        if (filter != value) {
+            viewModelStore.clear()
+            filter = value
+        }
+        return this
+    }
+
+    override fun onCleared() = viewModelStore.clear()
+}
 
 @Composable
 internal fun Browse(page: Destination.Browse, router: Router) {
@@ -83,8 +102,9 @@ internal fun Browse(page: Destination.Browse, router: Router) {
             modifier = Modifier.fillMaxSize(),
         ) { index ->
             val category = browseCategories[index].first
-            key(category.uri, if (category == Destination.Offline) "" else filter) {
-                CompositionLocalProvider(LocalViewModelStoreOwner provides rememberViewModelStoreOwner()) {
+            val tab = viewModel<BrowseTabModel>(key = category.uri) { BrowseTabModel() }
+            key(category.uri, filter) {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides tab.forFilter(filter)) {
                     when (category) {
                         Destination.Albums -> AlbumsScreen(filter, onAlbum)
                         Destination.Tracks -> TracksScreen(filter)

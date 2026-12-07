@@ -32,6 +32,13 @@ import kotlinx.coroutines.delay
 
 internal const val PAGE_SIZE = 32
 
+/* the query result owns the nearby pages while its list is off screen. */
+internal class PagedRows<T>(firstPage: List<T>? = null) {
+    val pages = mutableStateMapOf<Int, Result<List<T>>>().apply {
+        if (firstPage != null) put(0, Result.success(firstPage))
+    }
+}
+
 /* display a nonempty list whose total size is already known. the caller supplies
 a page loader and draws each row, including its placeholder when the item is null. */
 @Composable
@@ -40,7 +47,7 @@ internal fun <T> PagedList(
     initialPosition: Int,
     identity: Any?,
     errorMessage: Int,
-    firstPage: List<T>? = null,
+    rows: PagedRows<T> = remember(identity, count) { PagedRows() },
     load: suspend (offset: Int, length: Int) -> List<T>,
     row: @Composable (index: Int, item: T?) -> Unit,
 ) {
@@ -62,15 +69,7 @@ internal fun <T> PagedList(
         }
     }
 
-    /* a new list identity or count starts a fresh cache. some queries return
-    page zero with the total, so those rows can be drawn immediately. */
-    val pages = remember(identity, count) {
-        mutableStateMapOf<Int, Result<List<T>>>().apply {
-            if (firstPage != null) {
-                put(0, Result.success(firstPage))
-            }
-        }
-    }
+    val pages = rows.pages
 
     /* load the initial viewport immediately. during a drag, each new range
     cancels the previous delay so we skip pages the thumb only passes through. */
