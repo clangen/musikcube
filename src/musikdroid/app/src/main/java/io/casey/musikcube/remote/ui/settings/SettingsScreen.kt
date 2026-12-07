@@ -153,7 +153,7 @@ private fun SettingsSection(title: Int, content: @Composable () -> Unit) {
             stringResource(title),
             modifier = Modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                .padding(vertical = 2.dp),
+                .padding(vertical = 6.dp),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,

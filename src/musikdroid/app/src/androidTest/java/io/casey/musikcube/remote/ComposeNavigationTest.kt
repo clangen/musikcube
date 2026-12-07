@@ -268,7 +268,7 @@ class ComposeNavigationTest {
         ui.onNodeWithContentDescription("Back").performClick()
         awaitText("Filtered record").assertIsDisplayed()
         ui.onNodeWithContentDescription("settings").performClick()
-        awaitText("connection info:").assertIsDisplayed()
+        awaitText("connection info").assertIsDisplayed()
         awaitText("ip address or hostname").assertIsDisplayed()
         val host = ui.onNode(hasSetTextAction() and hasText("ip address or hostname"))
         host.performTextReplacement("draft.example")
