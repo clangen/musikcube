@@ -109,7 +109,7 @@ jobs:
         working-directory: build/bindings
         run: cmake -S cpp/wtl -B cpp/wtl/build -A x64 "-DMUSIKCORE_SDK=$env:GITHUB_WORKSPACE/build/sdk" "-DWTL_ROOT=$env:GITHUB_WORKSPACE/build/bindings/cpp/wtl/build-deps/wtl" -DMUSIKCUBE_WTL_TESTS=ON
 
-      - name: Build Rust, WinUI, and WTL
+      - name: Build egui, Ratatui, WinUI, and WTL
         working-directory: build/bindings
         run: node build.js --sdk "$env:GITHUB_WORKSPACE/build/sdk"
 
@@ -131,10 +131,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload the Rust archive
+      - name: Upload the egui archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-rust-windows-x64-*.zip
+          path: build/windows-archives/musikcube-egui-windows-x64-*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the Ratatui archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/windows-archives/musikcube-ratatui-windows-x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

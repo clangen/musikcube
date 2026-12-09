@@ -1,4 +1,4 @@
-﻿/* Package the Windows applications with independent copies of the SDK runtime. */
+/* Package the Windows applications with independent copies of the SDK runtime. */
 const { spawnSync } = require('node:child_process');
 const { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
@@ -45,7 +45,8 @@ function packageApps(sdk, tui, bindings, output) {
         tui: [terminal],
         wtl: [wtl],
         'tui-wtl': [terminal, wtl],
-        rust: [{ root: bindings, files: ['musikcube-rust.exe'] }],
+        egui: [{ root: bindings, files: ['musikcube-egui.exe'] }],
+        ratatui: [{ root: bindings, files: ['musikcube-ratatui.exe'] }],
         dotnet: [{ root: bindings, files: ['musikcube-winui.exe', 'musikcore-dotnet.dll', 'winui'] }],
     };
 
