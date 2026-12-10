@@ -1,3 +1,7 @@
+# preserve the character map used by both musikcube windows backends.
+stage_source(pdcurses git https://github.com/clangen/PDCurses.git
+  29a66db0233fc7bcc87a95fba1ff910ce35bc058 pdcurses-4.3.6.patch)
+
 # MSVC links the staged vendor .lib files and places runnable targets in a
 # configuration-specific directory. component directories create the targets.
 

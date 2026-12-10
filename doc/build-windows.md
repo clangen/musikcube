@@ -10,7 +10,7 @@ Set-Location musikcube
 node .\script\build-vendor-libraries.js
 ```
 
-The first CMake configure stages pinned third-party sources under `build/third-party` and needs internet access. The vendor script downloads pinned sources and portable build tools, so the first run needs internet access. It uses MSVC to compile the libraries and a repo-local MSYS2 shell for FFmpeg's build. It installs no system-wide tools. Sources, caches, headers, libraries, and runtime DLLs are stored under the ignored `vendor\` directory.
+The first CMake configure stages pinned third-party sources under `build/third-party` and needs internet access. This includes the PDCurses fork used to build the GUI and console frontends. The vendor script downloads pinned sources and portable build tools, so the first run needs internet access. It uses MSVC to compile the libraries and a repo-local MSYS2 shell for FFmpeg's build. It installs no system-wide tools. Sources, caches, headers, libraries, and runtime DLLs are stored under the ignored `vendor\` directory.
 
 Run `node script/doctor.js` to check the Windows build environment before building. The vendor build installs NASM in portable MSYS2 for FFmpeg. If supplying your own MSYS2 with `--msys-root`, install the `nasm` package there. The vendor script also accepts `--preflight` for vendor-specific checks and `--help` for its options. Windows uses WinHTTP and Schannel by default. To build with the optional curl or OpenSSL backends, first run the vendor script with `--library curl` or `--library openssl`, then configure with `MUSIKCORE_USE_WINDOWS_HTTP_CLIENT=OFF` or `MUSIKCORE_USE_ASIO_WINTLS=OFF`, respectively.
 

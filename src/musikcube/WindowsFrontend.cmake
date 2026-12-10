@@ -1,17 +1,7 @@
-include(PDCursesSources.cmake)
+include(PDCurses.cmake)
 
-# both frontends use wide-character PDCurses. the backend selection is compiled
-# into the library, so each frontend needs its own build.
-add_library(pdcurses_gui STATIC ${windows_pdcurses_sources})
-add_library(pdcurses_console STATIC ${windows_pdcurses_sources})
-
-foreach(target pdcurses_gui pdcurses_console)
-  target_link_libraries(${target} PRIVATE musikcube_windows)
-  target_compile_definitions(${target} PRIVATE PDC_DISABLE_MULTIBYTE PDC_FORCE_UTF8 PDC_WIDE)
-endforeach()
-
-target_compile_definitions(pdcurses_gui PRIVATE PDCURSES_WINGUI)
-target_compile_definitions(pdcurses_console PRIVATE PDCURSES_WINCON)
+add_windows_pdcurses(pdcurses_gui wingui)
+add_windows_pdcurses(pdcurses_console wincon)
 
 # build the same application sources with the matching Windows subsystem and
 # PDCurses backend for each executable.
