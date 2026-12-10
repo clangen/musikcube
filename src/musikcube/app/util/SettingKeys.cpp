@@ -63,6 +63,7 @@ namespace musik { namespace cube { namespace prefs {
     const std::string keys::RatingNegativeChar = "RatingNegativeChar";
     const std::string keys::AutoHideCommandBar = "AutoHideCommandBar";
     const std::string keys::DisableRatingColumn = "DisableRatingColumn";
+    const std::string keys::ShowFilenameForUntitledTracks = "ShowFilenameForUntitledTracks";
     const std::string keys::DisableWindowTitleUpdates = "DisableWindowTitleUpdates";
     const std::string keys::AppQuitKey = "AppQuitKey";
     const std::string keys::DaemonExecutablePath = "DaemonExecutablePath";

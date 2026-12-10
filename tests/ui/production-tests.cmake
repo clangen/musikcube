@@ -37,6 +37,11 @@ if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET tagli
     --remote-player "$<TARGET_FILE:musikcore_remote_query_transport_test>" --tracks 20 ${ui_platform_arguments})
   set_tests_properties(musikcube.ui.playback_mode.remote PROPERTIES LABELS "ui;musikcube;playback;transport" TIMEOUT 90)
 
+  add_test(NAME musikcube.ui.untitled_tracks COMMAND "${MUSIKCORE_TEST_NODE}"
+    "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/untitled-tracks.js"
+    --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>" --tracks 20 ${ui_platform_arguments})
+  set_tests_properties(musikcube.ui.untitled_tracks PROPERTIES LABELS "ui;musikcube;browse;queue" TIMEOUT 60)
+
   if(UNIX AND TARGET musikcubed AND TARGET server)
     add_dependencies(musikcube_ui_tests musikcubed server)
     add_test(NAME musikcube.ui.local_daemon COMMAND "${MUSIKCORE_TEST_NODE}"

@@ -52,14 +52,15 @@ function stageRuntime(runtime, binaryDir, { settings, lyrics, localDaemon }) {
 }
 
 /* Run the production indexer with a retained log and resolve its generated database path. */
-async function seedLibrary(runtime, build, tracks, lyrics) {
+async function seedLibrary(runtime, build, tracks, scenario) {
   const log = join(runtime, 'indexer.log');
   const output = fs.openSync(log, 'w');
   try {
     const child = spawn(process.execPath, [
       join(SOURCE, 'tests/scripts/seed-test-library.js'),
       '--tracks', String(tracks),
-      ...(lyrics ? ['--embedded-lyrics', '--seconds', '8'] : []),
+      ...(scenario === 'lyrics' ? ['--embedded-lyrics', '--seconds', '8'] : []),
+      ...(scenario === 'untitled-tracks' ? ['--title-fallbacks'] : []),
       '--indexer', join(runtime, seederName),
       '--fixture-dir', runtime, build,
     ], { timeout: 330000, stdio: ['ignore', output, output] });
@@ -105,6 +106,9 @@ async function checkWorkflow(runtime, database, screenshots,
     settings.RemoteLibraryWssPort = remotePort;
     settings.RemoteLibraryViewed = true;
     fs.writeFileSync(join(fixture, 'musikcube', 'playback.json'), JSON.stringify({ Volume: 0.8 }));
+  }
+  if (scenario === 'untitled-tracks') {
+    delete settings.ShowFilenameForUntitledTracks;
   }
   delete settings.TrackSearchSortOrder;
   fs.writeFileSync(settingsPath, JSON.stringify(settings));
@@ -185,7 +189,7 @@ async function checkWorkflow(runtime, database, screenshots,
     if (pilot || scenario === 'search' || scenario === 'all') {
       Object.assign(result, await checkSearch(terminal, { pilot, windows, cache, openSearch, capture }));
       if (!pilot && scenario === 'search') await checkSortOrder(terminal);
-    } else if (!['settings', 'playback-mode', 'local-daemon', 'term'].includes(scenario)) {
+    } else if (!['settings', 'playback-mode', 'local-daemon', 'term', 'untitled-tracks'].includes(scenario)) {
       terminal.send(openSearch);
       /* Browse can already show the same track. Wait for the search input before acting on its results. */
       await terminal.expect('search');
@@ -229,6 +233,9 @@ async function checkWorkflow(runtime, database, screenshots,
     }
     if (!pilot && localDaemon) {
       await require('../scenarios/local-daemon').checkLocalDaemon(terminal, restart, daemonExecutable, env, daemonMetadataPort);
+    }
+    if (!pilot && scenario === 'untitled-tracks') {
+      await require('../scenarios/untitled-tracks').checkTitles(terminal);
     }
     if (!pilot && scenario === 'locale') await checkLocale(terminal);
     if (!pilot && scenario === 'lyrics') await checkLyrics(terminal);
@@ -283,7 +290,7 @@ async function main(defaultScenario) {
   });
 
   if (values.help) {
-    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|browse|settings|playback-mode|local-daemon|locale|lyrics|transport|term|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
+    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|browse|settings|playback-mode|local-daemon|locale|lyrics|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
     return;
   }
   if (isWindows && !values['conpty-host']) {
@@ -293,7 +300,7 @@ async function main(defaultScenario) {
     throw new Error('Windows builds do not provide the ABI-only search pilot');
   }
 
-  if (!['search', 'queue', 'playlists', 'browse', 'settings', 'playback-mode', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'all'].includes(values.scenario)) {
+  if (!['search', 'queue', 'playlists', 'browse', 'settings', 'playback-mode', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
     throw new Error('Unknown UI scenario: ' + values.scenario);
   }
   if (values.scenario === 'transport' && !values['capture-output']) {
@@ -371,7 +378,7 @@ async function main(defaultScenario) {
     /* Index once outside measured interactions; reseeding per launch would
        dominate runtime and make cache/viewport comparisons harder to interpret. */
     const started = performance.now();
-    const database = await seedLibrary(runtime, build, tracks, lyrics);
+    const database = await seedLibrary(runtime, build, tracks, values.scenario);
     const fixture = dirname(dirname(dirname(database)));
     const seedMs = performance.now() - started;
 

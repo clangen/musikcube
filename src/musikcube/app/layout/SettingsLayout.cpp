@@ -128,6 +128,7 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
     addInt(MC_SETTING_KEY_PLAYBACK_TRACK_QUERY_TIMEOUT_MS, 5000);
     addBool(MC_SETTING_KEY_ASYNC_TRACK_LIST_QUERIES, true);
     addBool(cube::prefs::keys::DisableRatingColumn, false);
+    addBool(cube::prefs::keys::ShowFilenameForUntitledTracks, false);
     addBool(cube::prefs::keys::DisableWindowTitleUpdates, cube::prefs::defaults::DisableWindowTitleUpdates);
     addText(cube::prefs::keys::RatingPositiveChar, kFilledStar);
     addText(cube::prefs::keys::RatingNegativeChar, kEmptyStar);

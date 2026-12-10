@@ -77,6 +77,25 @@ static std::string placeholder(int width) {
     return result;
 }
 
+static std::string displayTitle(const api::Track& track) {
+    const auto title = track.Title();
+    const auto filename = track.Filename();
+    /* the tag reader stores the full filename as the title when the tag is missing. */
+    if (filename.empty() || (!title.empty() && title != filename)) {
+        return std::string(title);
+    }
+    const api::Settings settings { MC_SETTINGS_APPLICATION };
+    if (settings.GetBool(prefs::keys::ShowFilenameForUntitledTracks, false)) {
+        /* a remote library can use Windows paths even on a Unix client. */
+        const bool windowsPath = filename.starts_with("\\\\") || (filename.size() > 1 && filename[1] == ':');
+        const auto separator = filename.find_last_of(windowsPath ? "/\\" : "/");
+        if (separator != std::string_view::npos && separator + 1 < filename.size()) {
+            return std::string(filename.substr(separator + 1));
+        }
+    }
+    return std::string(filename);
+}
+
 static std::string displayDuration(const musik::core::api::Track& track) {
     const auto duration = track.Duration();
     const auto seconds = duration && duration->count() < static_cast<double>(SIZE_MAX)
@@ -165,7 +184,7 @@ namespace AlbumSort {
         titleWidth = std::max(0, titleWidth);
 
         std::string title = text::Align(
-            std::string(track->Title()),
+            displayTitle(*track),
             text::AlignLeft,
             narrow_cast<int>(titleWidth));
 
@@ -255,7 +274,7 @@ namespace NowPlaying {
         titleWidth = std::max(0, titleWidth);
 
         std::string title = text::Align(
-            std::string(track->Title()),
+            displayTitle(*track),
             text::AlignLeft,
             (int) titleWidth);
 

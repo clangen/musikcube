@@ -201,7 +201,8 @@ void TrackListView::InstallTrackList(api::TrackList result, QueryKey key) {
     this->DelayRemoteSkeleton();
     this->resultWindow = std::make_unique<api::TrackListWindow>(this->musikcore,
         std::move(result), std::vector<std::string>{ MC_TRACK_FIELD_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST,
-            MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_DURATION, MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_RATING },
+            MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_DURATION, MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_RATING,
+            MC_TRACK_FIELD_FILENAME },
         [this](size_t offset, size_t count, mc_result status) {
             this->UpdatePagePolling(this->resultWindow->Pending() && this->IsParentVisible());
             if (this->resultWindow->IntersectsViewport(offset, count)) this->Redraw();

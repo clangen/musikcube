@@ -110,7 +110,7 @@ function wave({ title, artist, album, genre, track, lyrics, artwork }, seconds, 
 }
 
 /* Write either the small named contract fixture or a larger deterministic artist/album catalog. */
-function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwork) {
+function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwork, titleFallbacks) {
   if (count === 2) {
     writeFileSync(join(media, '01-morning.wav'), wave({
       title: 'Morning Light', artist: 'Fixture Artist', album: 'Fixture Album', genre: 'Ambient', track: 1,
@@ -135,7 +135,12 @@ function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwo
 
     for (let i = start; i < Math.min(count, start + tracksPerAlbum); ++i) {
       const track = i - start + 1;
-      const title = `${album} - Track ${String(track).padStart(2, '0')}`;
+      let title = `${album} - Track ${String(track).padStart(2, '0')}`;
+      if (titleFallbacks && i === 2) {
+        title = '';
+      } else if (titleFallbacks && i === 3) {
+        title = 'Side A/B';
+      }
       const lyrics = embeddedLyrics ? `Fixture lyrics for track ${track}` : undefined;
       writeFileSync(join(directory, `${String(track).padStart(2, '0')}.wav`),
         wave({ title, artist, album, genre, track, lyrics }, seconds, stereo));
@@ -162,6 +167,7 @@ function main() {
       seconds: { type: 'string', default: '1' },
       'embedded-lyrics': { type: 'boolean' },
       'embedded-artwork': { type: 'boolean' },
+      'title-fallbacks': { type: 'boolean' },
       stereo: { type: 'boolean' },
       indexer: { type: 'string' },
       'fixture-dir': { type: 'string' },
@@ -170,7 +176,7 @@ function main() {
     allowPositionals: true,
   });
   if (values.help) {
-    console.log('Usage: node tests/scripts/seed-test-library.js [--tracks <count>] [--seconds <duration>] [--embedded-lyrics] [--embedded-artwork] [--stereo] [--indexer <executable>] [--fixture-dir <dir>] [configured-build-directory]');
+    console.log('Usage: node tests/scripts/seed-test-library.js [--tracks <count>] [--seconds <duration>] [--embedded-lyrics] [--embedded-artwork] [--title-fallbacks] [--stereo] [--indexer <executable>] [--fixture-dir <dir>] [configured-build-directory]');
     return;
   }
 
@@ -202,7 +208,7 @@ function main() {
   mkdirSync(media);
 
   console.log(`Generating ${count} fixture tracks under ${root}`);
-  writeMedia(media, count, seconds, values['embedded-lyrics'], values.stereo, values['embedded-artwork']);
+  writeMedia(media, count, seconds, values['embedded-lyrics'], values.stereo, values['embedded-artwork'], values['title-fallbacks']);
 
   /* Stage plugins and redirect settings before starting production code so
      indexing cannot discover user paths or unrelated installed audio plugins. */
