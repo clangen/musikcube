@@ -371,10 +371,16 @@ struct Theme {
     to the current session! */
     void Apply(Colors::Mode mode, Colors::BgType bgType) {
 #if defined(WIN32) && !defined(PDCURSES_WINCON)
+#if defined(PDCURSES_WINGUI) && defined(PDC_WINGUI_ACRYLIC)
+        const bool requestedAcrylic = bgType == Colors::Inherit;
+#endif
         bgType = Colors::Theme;
 #endif
         bool transparent = (bgType == Colors::BgType::Inherit);
         int backgroundId = transparent ? -1 : background.Id(mode, -1);
+#if defined(PDCURSES_WINGUI) && defined(PDC_WINGUI_ACRYLIC)
+        PDC_set_window_acrylic(requestedAcrylic, backgroundId < 0 ? COLOR_BLACK : backgroundId);
+#endif
         int foregroundId = foreground.Id(mode, -1);
 
         /* main */

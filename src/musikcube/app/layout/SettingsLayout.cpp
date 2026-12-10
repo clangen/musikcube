@@ -78,6 +78,10 @@ using namespace cursespp;
 #define ENABLE_UNIX_TERMINAL_OPTIONS
 #endif
 
+#if defined(ENABLE_UNIX_TERMINAL_OPTIONS) || (defined(PDCURSES_WINGUI) && defined(PDC_WINGUI_ACRYLIC))
+#define ENABLE_BACKGROUND_TRANSPARENCY
+#endif
+
 #ifdef WIN32
 #define ENABLE_MINIMIZE_TO_TRAY
 #endif
@@ -188,6 +192,8 @@ void SettingsLayout::OnCheckboxChanged(cursespp::Checkbox* cb, bool checked) {
                 this->LoadSettings();
             });
     }
+#endif
+#ifdef ENABLE_BACKGROUND_TRANSPARENCY
     else if (cb == enableTransparencyCheckbox.get()) {
         auto bgType = checked ? Colors::Inherit : Colors::Theme;
         prefs.SetBool(cube::prefs::keys::InheritBackgroundColor, checked);
@@ -374,6 +380,8 @@ void SettingsLayout::OnLayout() {
     y = optionsY;
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->paletteCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
+#endif
+#ifdef ENABLE_BACKGROUND_TRANSPARENCY
     this->enableTransparencyCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
 #endif
     this->dotfileCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
@@ -461,6 +469,8 @@ void SettingsLayout::InitializeWindows() {
 
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->CreateCheckbox(this->paletteCheckbox, _TSTR("settings_degrade_256"));
+#endif
+#ifdef ENABLE_BACKGROUND_TRANSPARENCY
     this->CreateCheckbox(this->enableTransparencyCheckbox, _TSTR("settings_enable_transparency"));
 #endif
     this->CreateCheckbox(this->saveSessionCheckbox, _TSTR("settings_save_session_on_exit"));
@@ -490,6 +500,8 @@ void SettingsLayout::InitializeWindows() {
 
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->paletteCheckbox->SetFocusOrder(order++);
+#endif
+#ifdef ENABLE_BACKGROUND_TRANSPARENCY
     this->enableTransparencyCheckbox->SetFocusOrder(order++);
 #endif
     this->dotfileCheckbox->SetFocusOrder(order++);
@@ -522,6 +534,8 @@ void SettingsLayout::InitializeWindows() {
 
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->AddWindow(this->paletteCheckbox);
+#endif
+#ifdef ENABLE_BACKGROUND_TRANSPARENCY
     this->AddWindow(this->enableTransparencyCheckbox);
 #endif
     this->AddWindow(this->hotkeyDropdown);
@@ -604,7 +618,8 @@ void SettingsLayout::LoadSettings() {
 
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->paletteCheckbox->SetChecked(this->prefs.GetBool(cube::prefs::keys::UsePaletteColors, true));
-
+#endif
+#ifdef ENABLE_BACKGROUND_TRANSPARENCY
     this->enableTransparencyCheckbox->SetChecked(this->prefs.GetBool(cube::prefs::keys::InheritBackgroundColor, false));
 #endif
 
