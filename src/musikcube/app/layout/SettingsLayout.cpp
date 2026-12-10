@@ -126,6 +126,9 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
     addBool(cube::prefs::keys::MinimizeToTray, false);
     addBool(cube::prefs::keys::StartMinimized, false);
 #endif
+#if defined(PDCURSES_WINGUI) && defined(PDC_WINGUI_GRID_BORDERS)
+    addBool(cube::prefs::keys::ContinuousBoxBorders, cube::prefs::defaults::ContinuousBoxBorders);
+#endif
     addBool(cube::prefs::keys::AutoHideCommandBar, false);
     addInt(MC_SETTING_KEY_REMOTE_LIBRARY_LATENCY_TIMEOUT_MS, 5000);
     addBool(MC_SETTING_KEY_REMOTE_LIBRARY_IGNORE_VERSION_MISMATCH, false);
@@ -301,6 +304,9 @@ void SettingsLayout::OnAdvancedSettingsActivate(cursespp::TextLabel* label) {
             auto prefs = this->prefs;
             namespace keys = cube::prefs::keys;
             this->app.SetMinimizeToTray(prefs.GetBool(keys::MinimizeToTray, false));
+#if defined(PDCURSES_WINGUI) && defined(PDC_WINGUI_GRID_BORDERS)
+            PDC_set_grid_borders(prefs.GetBool(keys::ContinuousBoxBorders, cube::prefs::defaults::ContinuousBoxBorders));
+#endif
             const bool autoHideCommandBar = prefs.GetBool(keys::AutoHideCommandBar, false);
             dynamic_cast<AppLayout*>(this->app.GetLayout().get())->SetAutoHideCommandBar(autoHideCommandBar);
             updateDefaultRatingSymbols();

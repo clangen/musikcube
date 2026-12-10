@@ -44,6 +44,7 @@ namespace musik { namespace cube { namespace prefs {
         extern const std::string FirstRunSettingsDisplayed;
         extern const std::string ColorTheme;
         extern const std::string InheritBackgroundColor;
+        extern const std::string ContinuousBoxBorders;
         extern const std::string MinimizeToTray;
         extern const std::string StartMinimized;
         extern const std::string AutoUpdateCheck;
@@ -72,6 +73,7 @@ namespace musik { namespace cube { namespace prefs {
     }
 
     namespace defaults {
+        inline constexpr bool ContinuousBoxBorders = true;
         extern const bool DisableWindowTitleUpdates;
     }
 

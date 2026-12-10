@@ -163,6 +163,10 @@ int main(int argc, char* argv[]) {
         }
 #endif
 
+#if defined(PDCURSES_WINGUI) && defined(PDC_WINGUI_GRID_BORDERS)
+        PDC_set_grid_borders(prefs.GetBool(keys::ContinuousBoxBorders, cube::prefs::defaults::ContinuousBoxBorders));
+#endif
+
         App app("musikcube"); /* must be before layout creation */
 
 #ifdef WIN32
