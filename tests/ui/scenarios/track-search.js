@@ -1,13 +1,13 @@
 /* Measure track search, filtering, and paging. */
 const { performance } = require('node:perf_hooks');
-const { FILTER, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, FILTERED_LAST, FIRST_WINDOW_MISS,
+const { SEARCH_INPUT, FILTER, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, FILTERED_LAST, FIRST_WINDOW_MISS,
   DISTANT_TRACK, DOWN, UP, END, HOME, PAGE_DOWN, DISTANT_PAGE } = require('../support/catalog');
 
 async function checkSearch(terminal, { pilot, windows, cache, openSearch, capture }) {
   const ready = terminal.processStats();
   let started = performance.now();
   terminal.send(openSearch);
-  await terminal.expect('search');
+  await terminal.expect(pilot ? 'search' : SEARCH_INPUT);
   await terminal.expect(FIRST_TRACK);
   const openMs = performance.now() - started;
   if (!pilot) await terminal.expect(`${FIRST_ALBUM} - 0:10`);

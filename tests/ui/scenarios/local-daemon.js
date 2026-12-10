@@ -53,7 +53,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await terminal.expect('library type: local via daemon', { absent: 'configure connection' });
   await terminal.expect('connected to local daemon', { absent: 'server setup' });
   terminal.send('a');
-  await terminal.expect('play queue');
+  await terminal.expect('playback is stopped', { absent: 'library type:' });
   await daemon('--command=volume', '35');
   await terminal.expect('35%');
 

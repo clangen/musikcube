@@ -1,5 +1,5 @@
 /* Save, extend, reload, rename, and delete a playlist. */
-const { FIRST_TRACK, DOWN, END, HOME } = require('../support/catalog');
+const { QUEUE_TITLE, focusFirstSearchTrack, FIRST_TRACK, DOWN, END, HOME } = require('../support/catalog');
 
 const { checkReorderContinuity } = require('../support/reorder');
 
@@ -12,24 +12,23 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send('\r');
   await terminal.expect('playlist name');
   terminal.send(playlistName + '\r');
-  await terminal.expect('play queue', { absent: 'playlist name' });
+  await terminal.expect(QUEUE_TITLE, { absent: 'playlist name' });
 
   /* Append a second track through Track Search's playlist picker. */
   terminal.send('t');
-  await terminal.expect('tracks (sorted by');
-  await terminal.expect(FIRST_TRACK);
-  terminal.send(DOWN + HOME + DOWN + '\x1b\r');
-  await terminal.expect('track actions');
+  await focusFirstSearchTrack(terminal);
+  terminal.send('\x1b\r');
+  await terminal.expect('track actions', { timeoutMs: 2000 });
   terminal.send(HOME + DOWN.repeat(3) + '\r');
   await terminal.expect(playlistName);
   terminal.send(END + '\r');
   await terminal.expect('tracks (sorted by', { absent: playlistName });
   terminal.send('n');
-  await terminal.expect('play queue', { absent: 'tracks (sorted by' });
+  await terminal.expect(QUEUE_TITLE, { absent: 'tracks (sorted by' });
 
   /* Now Playing refreshes from the queue notification after clear. */
   terminal.send('X');
-  await terminal.expect('play queue', { absent: queuedTrack });
+  await terminal.expect(QUEUE_TITLE, { absent: queuedTrack });
   terminal.send('\x1bl');
   await terminal.expect(playlistName);
   terminal.send(END + '\r');
@@ -48,7 +47,7 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send('\t');
   await checkReorderContinuity(terminal, queuedTrack, FIRST_TRACK, 'Playlist');
   terminal.send('n');
-  await terminal.expect('play queue', { absent: 'playlists' });
+  await terminal.expect(QUEUE_TITLE, { absent: 'playlists' });
 
   /* Rename/delete exercise separate modal focus transitions; checking the
      resulting names prevents an unnoticed picker action on the wrong row. */
@@ -57,7 +56,7 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send('\r');
   await terminal.expect('new playlist name');
   terminal.send(END + ' revised\r');
-  await terminal.expect('play queue', { absent: 'new playlist name' });
+  await terminal.expect(QUEUE_TITLE, { absent: 'new playlist name' });
 
   terminal.send('\x1bx');
   await terminal.expect('delete playlist');
@@ -65,7 +64,7 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send('\r');
   await terminal.expect('are you sure you want to delete');
   terminal.send('\r');
-  await terminal.expect('play queue', { absent: 'are you sure you want to delete' });
+  await terminal.expect(QUEUE_TITLE, { absent: 'are you sure you want to delete' });
   terminal.send('\x1bl');
   await terminal.expect("you haven't saved any playlists yet!");
   terminal.send('\r');

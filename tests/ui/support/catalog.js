@@ -14,5 +14,61 @@ const HOME = '\x1bOH';
 const PAGE_DOWN = '\x1b[6~';
 const DISTANT_PAGE = 12;
 
-module.exports = { FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,
-  FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE };
+const QUEUE_TITLE = '─ play queue ';
+const SEARCH_INPUT = '│search';
+
+function searchRowStyle(screen, label) {
+  for (const [index, cells] of screen.cells.entries()) {
+    const text = cells.join('');
+    const column = text.indexOf(label);
+    if (text.startsWith('│') && column > 0) {
+      return { border: screen.styles[index][0], label: screen.styles[index][column] };
+    }
+  }
+}
+
+async function focusFirstSearchTrack(terminal) {
+  const { screen } = terminal;
+  let focusColor;
+  /* the title can appear in Browse, or while Tracks is still taking focus.
+  the inactive frame uses the same foreground as an ordinary track row. */
+  await terminal.waitFor(() => {
+    const row = screen.cells.findIndex(cells => cells.join('').includes(SEARCH_INPUT));
+    const first = searchRowStyle(screen, FIRST_TRACK);
+    const second = searchRowStyle(screen, SECOND_TRACK);
+    if (row < 0 || !first?.border || !second?.label) {
+      return false;
+    }
+    focusColor = screen.styles[row][screen.cells[row].indexOf('│')]?.[0];
+    return focusColor && focusColor !== first.border[0] && first.border[0] === second.label[0];
+  }, 'search input focused above loaded tracks');
+  terminal.send(DOWN);
+  await expectSelectedSearchTrack(terminal, FIRST_TRACK, focusColor);
+}
+
+async function expectSelectedSearchTrack(terminal, title, focusColor) {
+  await terminal.waitFor(() => {
+    const style = searchRowStyle(terminal.screen, title);
+    return style?.border && style.label && style.label[1] !== style.border[1] &&
+      (focusColor === undefined || style.border[0] === focusColor);
+  }, 'highlighted search result: ' + title);
+}
+
+async function openFirstAlbumActions(terminal) {
+  const heading = FIRST_ALBUM + ' - 0:10';
+  await terminal.expect(heading);
+  const background = searchRowStyle(terminal.screen, heading).label[1];
+  terminal.send(HOME);
+  await terminal.waitFor(() => {
+    const style = searchRowStyle(terminal.screen, heading);
+    return style?.label && style.label[1] !== background;
+  }, 'first album header highlighted');
+  terminal.send('\r');
+  await terminal.expect('album actions', { timeoutMs: 2000 });
+}
+
+module.exports = {
+  QUEUE_TITLE, SEARCH_INPUT, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
+  FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,
+  FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE,
+};

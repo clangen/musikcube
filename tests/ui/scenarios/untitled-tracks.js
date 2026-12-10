@@ -1,8 +1,14 @@
-const { DOWN, UP, HOME, END } = require('../support/catalog');
+const {
+  QUEUE_TITLE, DOWN, UP, HOME, END,
+  focusFirstSearchTrack, openFirstAlbumActions,
+} = require('../support/catalog');
 
 async function checkTitles(terminal) {
   await terminal.resize(30, 140);
+  await terminal.waitFor(() => terminal.screen.cells[29].join('').includes('^D  quit'),
+    'command bar on the resized bottom row');
   terminal.send('t');
+  await focusFirstSearchTrack(terminal);
   const expectTitles = async filenameOnly => {
     await terminal.expect('Side A/B');
     const row = filenameOnly ? /\b3\s+03\.wav\s/ : /\b3\s+(?:[A-Za-z]:)?[\\/]/;
@@ -10,12 +16,11 @@ async function checkTitles(terminal) {
       filenameOnly ? 'untagged track filename' : 'untagged track full path');
   };
   await expectTitles(false);
-  terminal.send(DOWN + HOME + '\r');
-  await terminal.expect('album actions');
+  await openFirstAlbumActions(terminal);
   terminal.send(END + UP + '\r');
   await terminal.expect('tracks (sorted by', { absent: 'album actions' });
   terminal.send('n');
-  await terminal.expect('play queue');
+  await terminal.expect(QUEUE_TITLE);
   await expectTitles(false);
 
   terminal.send('s');
@@ -40,7 +45,7 @@ async function checkTitles(terminal) {
   terminal.send('\x1b');
   await terminal.expect('configure plugins', { absent: key });
   terminal.send('a');
-  await terminal.expect('play queue');
+  await terminal.expect(QUEUE_TITLE);
   await expectTitles(true);
   terminal.send('d');
   await terminal.expect('tracks in');

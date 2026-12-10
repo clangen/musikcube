@@ -14,7 +14,10 @@ const SOURCE = resolve(__dirname, '../../..');
 const TRACK_COUNT = 10000;
 const isWindows = process.platform === 'win32';
 const seederName = isWindows ? 'musikcube_seed_library.exe' : 'musikcube_seed_library';
-const { FIRST_TRACK, SECOND_TRACK, FILTERED_LAST, DISTANT_TRACK, DOWN } = require('./catalog');
+const {
+  QUEUE_TITLE, SEARCH_INPUT, FIRST_TRACK, SECOND_TRACK, FILTERED_LAST, DISTANT_TRACK, DOWN,
+  focusFirstSearchTrack,
+} = require('./catalog');
 const { checkSearch, checkSortOrder } = require('../scenarios/track-search');
 const { stageLocale, checkLocale } = require('../scenarios/locale');
 const { checkLyrics } = require('../scenarios/lyrics');
@@ -182,8 +185,10 @@ async function checkWorkflow(runtime, database, screenshots,
     if (!pilot && ['queue', 'playlists'].includes(scenario)) {
       /* repeated workflows share their fixture profile. start queue-edit
       checks from an empty queue rather than accumulating the previous run. */
-      terminal.send('nX');
-      await terminal.expect('play queue', { absent: FIRST_TRACK });
+      terminal.send('n');
+      await terminal.expect(QUEUE_TITLE);
+      terminal.send('X');
+      await terminal.expect(QUEUE_TITLE, { absent: FIRST_TRACK });
     }
 
     if (pilot || scenario === 'search' || scenario === 'all') {
@@ -192,7 +197,7 @@ async function checkWorkflow(runtime, database, screenshots,
     } else if (!['settings', 'playback-mode', 'local-daemon', 'term', 'untitled-tracks'].includes(scenario)) {
       terminal.send(openSearch);
       /* Browse can already show the same track. Wait for the search input before acting on its results. */
-      await terminal.expect('search');
+      await terminal.expect(SEARCH_INPUT);
       await terminal.expect(FIRST_TRACK);
     }
 
@@ -202,9 +207,10 @@ async function checkWorkflow(runtime, database, screenshots,
         queuedTrack = windows ? DISTANT_TRACK : FILTERED_LAST;
       } else if (scenario === 'playlists') {
         queuedTrack = SECOND_TRACK;
-        terminal.send(DOWN + DOWN);
-      } else {
+        await focusFirstSearchTrack(terminal);
         terminal.send(DOWN);
+      } else {
+        await focusFirstSearchTrack(terminal);
       }
       await appendToQueue(terminal, queuedTrack);
       if (scenario === 'transport') await checkTransport(terminal, queuedTrack, outputGate);

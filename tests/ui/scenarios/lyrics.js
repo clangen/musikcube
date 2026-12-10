@@ -1,8 +1,9 @@
 /* Verify that visible lyrics follow playback and clear on stop. */
-const { DOWN, FIRST_TRACK, SECOND_TRACK } = require('../support/catalog');
+const { focusFirstSearchTrack, FIRST_TRACK, SECOND_TRACK } = require('../support/catalog');
 
 async function checkLyrics(terminal) {
-  terminal.send(DOWN + '\r');
+  await focusFirstSearchTrack(terminal);
+  terminal.send('\r');
   await terminal.expect('playing ' + FIRST_TRACK);
   terminal.send('\x0c');
   await terminal.expect(`lyrics for '${FIRST_TRACK}' by 'Artist 001'`);

@@ -6,7 +6,7 @@ const { parseArgs } = require('node:util');
 const { Terminal } = require('../support/terminal');
 const { withRuntime } = require('../support/artifacts');
 const { stageTestRuntime } = require('../../scripts/test-runtime');
-const { FIRST_TRACK } = require('../support/catalog');
+const { SEARCH_INPUT, FIRST_TRACK } = require('../support/catalog');
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
@@ -36,6 +36,7 @@ async function main() {
     try {
       await terminal.expect('^D  quit');
       terminal.send('t');
+      await terminal.expect(SEARCH_INPUT);
       await terminal.expect(FIRST_TRACK);
       if (values.screenshots) terminal.saveArtifacts(join(values.screenshots, 'before'));
       for (const rows of [34, 25, 32, 27]) {

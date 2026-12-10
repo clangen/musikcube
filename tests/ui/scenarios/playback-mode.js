@@ -1,7 +1,10 @@
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
-const { FIRST_TRACK, DOWN, UP, HOME, END } = require('../support/catalog');
+const {
+  QUEUE_TITLE, FIRST_TRACK, DOWN, UP, HOME, END,
+  focusFirstSearchTrack,
+} = require('../support/catalog');
 const { appendToQueue } = require('./queue');
 
 /* the fixture publishes its bound loopback port before the TUI starts.
@@ -70,28 +73,10 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
     await terminal.expect('80%', { absent: 'muted' });
     terminal.send('t');
 
-    /* browse can already show the same title while the tracks screen is opening. */
-    await terminal.expect('│search');
-    await terminal.expect(FIRST_TRACK);
-    const { screen } = terminal;
-    const searchRow = screen.cells.findIndex(row => row.join('').includes('│search'));
-    const searchBorder = screen.cells[searchRow].indexOf('│');
-    /* focus moves the search field's border color to the tracks pane. */
-    const focusColor = screen.styles[searchRow][searchBorder][0];
-
-    terminal.send(DOWN);
-    await terminal.waitFor(() => screen.cells.some((row, index) => {
-      const column = row.join('').indexOf(FIRST_TRACK);
-      if (column < 0) {
-        return false;
-      }
-      const border = screen.styles[index][0];
-      const title = screen.styles[index][column];
-      return border && title && border[0] === focusColor && title[1] !== border[1];
-    }), 'first track highlighted in the focused tracks pane');
+    await focusFirstSearchTrack(terminal);
     await appendToQueue(terminal, FIRST_TRACK);
     terminal.send(removeRow);
-    await terminal.expect('play queue', { absent: FIRST_TRACK });
+    await terminal.expect(QUEUE_TITLE, { absent: FIRST_TRACK });
   }
   terminal.send('s');
   await openRemoteConnection(terminal);
@@ -123,7 +108,7 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   terminal.send(HOME + '\r');
   await terminal.expect('library type: local');
   terminal.send('a');
-  await terminal.expect('play queue');
+  await terminal.expect(QUEUE_TITLE);
   await terminal.expect('80%', { absent: 'server playback unavailable' });
   terminal = await restart();
   await terminal.expect('80%', { absent: 'server playback unavailable' });
@@ -132,14 +117,14 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await terminal.expect('playback mode: remote');
   await closeRemoteConnection(terminal);
   terminal.send('a');
-  await terminal.expect('play queue');
+  await terminal.expect(QUEUE_TITLE);
   await terminal.expect('35%');
   const remoteTrack = 'Remote fixture track';
   await terminal.expect(remoteTrack, { absent: FIRST_TRACK });
   terminal.send('m');
   await terminal.expect('muted');
   terminal.send(removeRow);
-  await terminal.expect('play queue', { absent: remoteTrack });
+  await terminal.expect(QUEUE_TITLE, { absent: remoteTrack });
 
   remoteControl('disconnect');
   await terminal.expect('could not connect to');
@@ -167,7 +152,7 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await closeRemoteConnection(terminal);
   await terminal.expect('(streaming audio)');
   terminal.send('a');
-  await terminal.expect('play queue');
+  await terminal.expect(QUEUE_TITLE);
 }
 
 module.exports = { checkPlaybackMode, withRemotePlayer };
