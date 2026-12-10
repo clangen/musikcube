@@ -6,7 +6,7 @@ const { checkReorderContinuity } = require('../support/reorder');
 async function appendToQueue(terminal, queuedTrack) {
   /* Append the selected search result through its track actions menu. */
   terminal.send('\x1b\r');
-  await terminal.expect('play now');
+  await terminal.expect('play now', { timeoutMs: 2000 });
   terminal.send(END + UP + UP + '\r');
   terminal.send('n');
   await terminal.expect(queuedTrack, { absent: 'tracks (sorted by' });

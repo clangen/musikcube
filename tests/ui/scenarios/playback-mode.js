@@ -69,8 +69,26 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   if (remoteControl) {
     await terminal.expect('80%', { absent: 'muted' });
     terminal.send('t');
+
+    /* browse can already show the same title while the tracks screen is opening. */
+    await terminal.expect('│search');
     await terminal.expect(FIRST_TRACK);
+    const { screen } = terminal;
+    const searchRow = screen.cells.findIndex(row => row.join('').includes('│search'));
+    const searchBorder = screen.cells[searchRow].indexOf('│');
+    /* focus moves the search field's border color to the tracks pane. */
+    const focusColor = screen.styles[searchRow][searchBorder][0];
+
     terminal.send(DOWN);
+    await terminal.waitFor(() => screen.cells.some((row, index) => {
+      const column = row.join('').indexOf(FIRST_TRACK);
+      if (column < 0) {
+        return false;
+      }
+      const border = screen.styles[index][0];
+      const title = screen.styles[index][column];
+      return border && title && border[0] === focusColor && title[1] !== border[1];
+    }), 'first track highlighted in the focused tracks pane');
     await appendToQueue(terminal, FIRST_TRACK);
     terminal.send(removeRow);
     await terminal.expect('play queue', { absent: FIRST_TRACK });
