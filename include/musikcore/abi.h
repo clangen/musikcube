@@ -35,7 +35,8 @@ extern "C" {
 #define MC_CHECK_ENUM(type) static_assert(sizeof(type) == sizeof(uint32_t), "musikcore requires 32-bit enums")
 #else
 #define MC_ENUM_BASE
-#define MC_CHECK_ENUM(type) _Static_assert(sizeof(type) == sizeof(uint32_t), "musikcore requires 32-bit enums")
+/* MSVC's default C mode lacks _Static_assert. A negative array bound also fails at compile time. */
+#define MC_CHECK_ENUM(type) typedef char type##_must_be_32_bits[(sizeof(type) == sizeof(uint32_t)) ? 1 : -1]
 #endif
 
 /* ABI versions encode the major and minor numbers in 16 bits each. */
