@@ -15,7 +15,7 @@ extern "C" {
 above an -80 dBFS floor, clamped to [0, 80]. */
 typedef uint32_t mc_visualizer_inputs;
 
-/** @ingroup c_api */
+/** @ingroup c_plugin_types */
 enum {
     MC_VISUALIZER_INPUT_PCM = 1, /**< Accept PCM audio samples. */
     MC_VISUALIZER_INPUT_SPECTRUM = 2 /**< Accept frequency spectrum data. */

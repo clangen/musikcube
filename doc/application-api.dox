@@ -1,3 +1,13 @@
+/** @defgroup c_common Common types and errors
+ * @ingroup c_api
+ * Check operation results, read error messages, and work with the data types shared by C APIs.
+ */
+
+/** @defgroup c_plugin_types Plugin constants and types
+ * @ingroup c_api
+ * Constants and types used by plugin implementations.
+ */
+
 /** @defgroup c_output Audio output
  * @ingroup c_api
  * Select a driver and one of its devices. An empty device ID selects the driver’s default device.

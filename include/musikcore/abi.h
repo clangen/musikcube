@@ -48,12 +48,12 @@ extern "C" {
 /**
  * Return the ABI version of the loaded library. Use MC_ABI_VERSION_MAJOR and MC_ABI_VERSION_MINOR to
  * read its components.
- * @ingroup c_utilities
+ * @ingroup c_common
  * @thread_any
  */
 MC_API uint32_t MC_CALL mc_abi_version(void);
 
-/** Result of a musikcore operation. MC_OK indicates success. @ingroup c_api */
+/** Result of a musikcore operation. MC_OK indicates success. @ingroup c_common */
 typedef enum mc_result
 #ifdef __cplusplus
     : int32_t
@@ -82,7 +82,7 @@ typedef enum mc_result
 } mc_result;
 MC_CHECK_ENUM(mc_result);
 
-/** @addtogroup c_utilities
+/** @addtogroup c_common
  * @{
  */
 

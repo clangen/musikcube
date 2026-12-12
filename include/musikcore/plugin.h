@@ -13,7 +13,7 @@ frozen during development. plugins must not link to private core interfaces. */
 #define MC_PLUGIN_ABI_VERSION MC_ABI_VERSION_ENCODE(0, 1)
 
 /* byte limits exclude a terminating NUL. views may not contain embedded NULs. */
-/** @ingroup c_api */
+/** @ingroup c_plugin_types */
 enum {
     MC_PLUGIN_ID_MAX_BYTES = 256, /**< Maximum length of a plugin identifier in bytes. */
     MC_PLUGIN_METADATA_MAX_BYTES = 4096, /**< Maximum length of a plugin metadata string in bytes. */

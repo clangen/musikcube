@@ -98,7 +98,7 @@ typedef struct mc_output_buffer {
 
 typedef uint32_t mc_output_timing_flags;
 
-/** @ingroup c_api */
+/** @ingroup c_plugin_types */
 enum {
     MC_OUTPUT_TIMING_PLAYED = 1u << 0, /**< The played frame count is available. */
     MC_OUTPUT_TIMING_QUEUED = 1u << 1, /**< The queued frame count is available. */

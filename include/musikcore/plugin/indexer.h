@@ -113,7 +113,7 @@ typedef struct mc_indexer_source_info {
 
 #define MC_INDEXER_SOURCE_INFO_DEFAULT { sizeof(mc_indexer_source_info), { NULL, 0 }, 0, 0, { NULL, 0 } }
 
-/** Choose whether to keep changes made since the last checkpoint of a successful scan. @ingroup c_api */
+/** Choose whether to keep changes made since the last checkpoint of a successful scan. @ingroup c_plugin_types */
 typedef enum mc_indexer_scan_decision MC_ENUM_BASE {
     MC_INDEXER_SCAN_ROLLBACK = 0, /**< Discard the changes since the last checkpoint. */
     MC_INDEXER_SCAN_COMMIT = 1 /**< Keep the changes since the last checkpoint. */

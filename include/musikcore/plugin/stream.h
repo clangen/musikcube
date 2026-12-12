@@ -11,7 +11,7 @@ extern "C" {
 
 typedef uint32_t mc_stream_open_flags;
 
-/** @ingroup c_api */
+/** @ingroup c_media */
 enum {
     MC_STREAM_OPEN_READ = 1u, /**< Open for reading. */
     MC_STREAM_OPEN_WRITE = 2u, /**< Open for writing. */
@@ -20,7 +20,7 @@ enum {
     MC_STREAM_OPEN_APPEND = 16u /**< Append writes to the end. */
 };
 
-/** @ingroup c_api */
+/** @ingroup c_media */
 enum {
     MC_STREAM_READABLE = 1u, /**< The stream supports reads. */
     MC_STREAM_WRITABLE = 2u, /**< The stream supports writes. */
@@ -29,7 +29,7 @@ enum {
     MC_STREAM_CAN_PREFETCH = 16u /**< The stream supports prefetching. */
 };
 
-/** Indicates whether the input stream has reached the end. @ingroup c_api */
+/** Indicates whether the input stream has reached the end. @ingroup c_media */
 typedef enum mc_read_state MC_ENUM_BASE {
     MC_READ_MORE = 0, /**< Read again for more data. */
     MC_READ_END = 1 /**< This is the final read. It may still contain data. */
