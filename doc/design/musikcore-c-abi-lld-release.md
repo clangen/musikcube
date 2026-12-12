@@ -4,6 +4,18 @@
 
 ## Release tasks
 
+- [x] Harden C++ wrapper teardown and callback delivery. Failed final destruction
+  of a context or URI player diagnoses and aborts. Explicit close remains
+  retryable. Remote observers and track windows retain the registered callable
+  through delivery. Named checks are `musikcore.integration.api.wrapper_lifetime`,
+  `musikcore.integration.api.managed_remote`, and
+  `musikcore.integration.api.cpp.result_windows`.
+- [x] Replace the experimental subscription delivery enter/leave exports with
+  `mc_subscription_deliver()`. Rebuild consumers using the old inline publisher
+  and migrate direct callers to the scoped callback. The experimental version
+  stays fixed. `musikcore.unit.subscriptions` checks nesting, exceptions,
+  cross-library reentrancy, and draining.
+
 ### Phase 9: system, packaging, and compatibility
 
 - [x] **SYS-001** Add musikcube pseudo-terminal startup/shutdown smoke test.
@@ -205,7 +217,7 @@ must preserve the public application C ABI and its ownership/threading contracts
 the former output-first test deferrals were restored under PLG-EMPTY-002.
 
 1. Keep shared subscription scope and URI lifecycle regressions green. The
-   subscription fix centralizes delivery depth in the exported C implementation;
+   subscription fix keeps delivery scope in the exported C implementation;
    it does not move typed callback storage into C or make callback-local
    disconnect wait for all admitted calls. `musikcore.unit.subscriptions` checks
    cross-library C/C++ disconnect and ordinary external-thread draining.

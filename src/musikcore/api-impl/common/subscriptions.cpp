@@ -1,5 +1,8 @@
+#include <musikcore/common/Contract.h>
 #include <musikcore/subscriptions.h>
 #include <musikcore/subscriptions.hpp>
+
+#include <utility>
 
 #include "error.h"
 #include "subscription-handle.h"
@@ -9,12 +12,23 @@ using musik::core::ffi::exception_barrier;
 
 namespace {
     /* One scope per thread for both shared-library and consumer callbacks. */
-    thread_local unsigned deliveryDepth = 0;
+    thread_local bool delivering = false;
 }
 
-void MC_CALL mc_subscription_delivery_enter(void) { ++deliveryDepth; }
-void MC_CALL mc_subscription_delivery_leave(void) { --deliveryDepth; }
-int MC_CALL mc_subscription_delivery_active(void) { return deliveryDepth != 0; }
+void MC_CALL mc_subscription_deliver(mc_subscription_delivery_fn callback, void* data) {
+    if (callback) {
+        const bool previous = std::exchange(delivering, true);
+        try {
+            callback(data);
+        }
+        catch (...) {
+            musik::contract::Assert(false, "subscription delivery callback threw across the C ABI");
+        }
+        delivering = previous;
+    }
+}
+
+int MC_CALL mc_subscription_delivery_active(void) { return delivering; }
 
 struct mc_event_source {
     Subscriptions<const void*> callbacks;

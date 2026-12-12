@@ -166,9 +166,8 @@ mc_settings_list_keys
 mc_settings_read
 mc_settings_save
 mc_settings_write
+mc_subscription_deliver
 mc_subscription_delivery_active
-mc_subscription_delivery_enter
-mc_subscription_delivery_leave
 mc_subscription_destroy
 mc_track_list_destroy
 mc_track_list_get_album_duration

@@ -3703,13 +3703,15 @@ namespace {
         {
             return failure(__LINE__);
         }
+        unsigned deliveries = 0;
         const auto registered = CallFromTestWorker(context.Get(), [&] {
-            return session.SetCallback(context, [&](mc_remote_state state) {
+            return session.SetCallback(context, [&, count = 0u](mc_remote_state state) mutable {
+                deliveries = ++count;
                 wrongThread |= std::this_thread::get_id() != owner;
                 states.push_back(state);
             });
         });
-        if (registered != MC_OK) {
+        if (registered != MC_OK || !wait([&] { return deliveries == 1; })) {
             return failure(__LINE__);
         }
         completed.reset();
@@ -3718,7 +3720,7 @@ namespace {
             return failure(__LINE__);
         }
 
-        if (!wait([&] { return !states.empty() && states.back() == MC_REMOTE_CONNECTED; }) || wrongThread) {
+        if (!wait([&] { return !states.empty() && states.back() == MC_REMOTE_CONNECTED; }) || wrongThread || deliveries < 2) {
             return failure(__LINE__);
         }
         /* replacing an observer discards queued delivery to the old callback. */

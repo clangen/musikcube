@@ -543,7 +543,7 @@ namespace musik { namespace core { namespace api {
         mc_result SetCallback(Context& context, std::function<void(mc_remote_state state)> callback) {
             /* keep ownership changes on the callback thread. a callback can even replace itself. */
             return context.PostSync([&] {
-                auto next = callback ? std::make_unique<std::function<void(mc_remote_state)>>(std::move(callback)) : nullptr;
+                auto next = callback ? std::make_shared<Observer>(std::move(callback)) : nullptr;
                 const auto status = mc_remote_session_set_callback(
                     context.Get(), this->session.get(), next ? Changed : nullptr, next.get());
                 if (status == MC_OK) {
@@ -571,6 +571,13 @@ namespace musik { namespace core { namespace api {
             void operator()(mc_remote_session* handle) const noexcept { mc_remote_session_destroy(&handle); }
         };
 
+        struct Observer : std::enable_shared_from_this<Observer> {
+            explicit Observer(std::function<void(mc_remote_state)> callback)
+            : callback(std::move(callback)) {}
+
+            const std::function<void(mc_remote_state)> callback;
+        };
+
         static void MC_CALL CompleteConnect(
             mc_result status, mc_remote_state state, const mc_error* error, void* data) {
             const std::unique_ptr<ConnectCompletion> completion(static_cast<ConnectCompletion*>(data));
@@ -580,11 +587,11 @@ namespace musik { namespace core { namespace api {
         static void MC_CALL Changed(void* data, mc_remote_state state) {
             /* removal or session destruction inside the callback can release its
             storage; keep this invocation alive until user code returns. */
-            auto callback = *static_cast<std::function<void(mc_remote_state)>*>(data);
-            callback(state);
+            const auto observer = static_cast<Observer*>(data)->shared_from_this();
+            observer->callback(state);
         }
 
-        std::unique_ptr<std::function<void(mc_remote_state)>> observer;
+        std::shared_ptr<Observer> observer;
         std::unique_ptr<mc_remote_session, Deleter> session;
     };
 

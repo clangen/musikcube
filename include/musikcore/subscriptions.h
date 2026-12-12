@@ -40,10 +40,13 @@ MC_API mc_result MC_CALL mc_event_source_publish(mc_event_source *source, const 
    Synchronize access to an individual handle slot separately. */
 MC_API void MC_CALL mc_subscription_destroy(mc_subscription **subscription);
 
-/* Delivery scope used by the header-only C++ subscription implementation.
-   Enter and leave must be paired on the publishing thread. */
-MC_API void MC_CALL mc_subscription_delivery_enter(void);
-MC_API void MC_CALL mc_subscription_delivery_leave(void);
+/* invoke a callback synchronously within subscription delivery on this thread.
+the callback must return normally. a null callback is ignored. */
+typedef void (MC_CALL *mc_subscription_delivery_fn)(void* data);
+
+MC_API void MC_CALL mc_subscription_deliver(mc_subscription_delivery_fn callback, void* data);
+
+/* returns nonzero while this thread is delivering a subscription callback. */
 MC_API int MC_CALL mc_subscription_delivery_active(void);
 
 #ifdef __cplusplus

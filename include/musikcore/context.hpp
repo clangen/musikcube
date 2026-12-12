@@ -3,6 +3,8 @@
 
 #include <musikcore/context.h>
 
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -57,12 +59,20 @@ namespace musik { namespace core { namespace api {
     caller-owned libraries. keep a Context in the host event loop and call
     Dispatch after wakeups; it must outlive its users. neither copyable nor
     movable. dispatch, shutdown, and destruction use the dispatcher thread.
-    destruction drains callbacks, so their state must still be alive. */
+    destruction drains callbacks, so their state must still be alive. use
+    `Close()` to handle a teardown error. failed final destruction aborts. */
     class Context {
     public:
         Context() : Context(nullptr) {}
         explicit Context(const mc_context_options &options) : Context(&options) {}
-        ~Context() { mc_context_destroy(&context); }
+        ~Context() {
+            const auto status = this->Close();
+            if (status != MC_OK) {
+                std::fprintf(stderr, "fatal contract violation at %s:%d: mc_context_destroy() returned %d\n",
+                    __FILE__, __LINE__, static_cast<int>(status));
+                std::abort();
+            }
+        }
 
         Context(const Context& other) = delete;
         Context &operator=(const Context& other) = delete;

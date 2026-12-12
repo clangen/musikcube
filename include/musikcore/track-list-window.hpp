@@ -40,8 +40,12 @@ namespace musik { namespace core { namespace api {
         TrackListWindow(Context& context, TrackList result, std::vector<std::string> fields,
             Changed changed, Options options)
             : context(context), result(std::move(result)), fields(std::move(fields)),
-              changed(std::move(changed)), options(options), pages(options.capacity) {
-            if (!options.capacity) throw Error(MC_ERROR_INVALID_ARGUMENT);
+              changed(changed ? std::make_shared<Changed>(std::move(changed)) : nullptr),
+              options(options), pages(options.capacity)
+        {
+            if (!options.capacity) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT);
+            }
         }
 
         ~TrackListWindow() { this->Clear(); }
@@ -177,13 +181,15 @@ namespace musik { namespace core { namespace api {
 
             const auto nextStatus = (status == MC_ERROR_BUSY || status == MC_ERROR_QUEUE_FULL) ? status : this->Load();
             const auto notify = this->changed;
-            if (notify) notify(offset, count, nextStatus == MC_OK ? status : nextStatus);
+            if (notify) {
+                (*notify)(offset, count, nextStatus == MC_OK ? status : nextStatus);
+            }
         }
 
         Context& context;
         TrackList result;
         const std::vector<std::string> fields;
-        const Changed changed;
+        const std::shared_ptr<const Changed> changed;
         const Options options;
         detail::TrackPageCache pages;
         std::shared_ptr<StateVersion> windowVersion = std::make_shared<StateVersion>();

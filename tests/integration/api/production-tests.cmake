@@ -1,3 +1,13 @@
+add_executable(musikcore_wrapper_lifetime_test "${CMAKE_CURRENT_LIST_DIR}/wrapper-lifetime.cpp")
+target_include_directories(musikcore_wrapper_lifetime_test PRIVATE "${PROJECT_SOURCE_DIR}/src")
+target_compile_features(musikcore_wrapper_lifetime_test PRIVATE cxx_std_17)
+target_link_libraries(musikcore_wrapper_lifetime_test PRIVATE musikcore Threads::Threads)
+add_dependencies(musikcube_integration_tests musikcore_wrapper_lifetime_test)
+add_test(NAME musikcore.integration.api.wrapper_lifetime COMMAND "${CMAKE_COMMAND}"
+  "-DRUNNER=${isolated_test_command}" "-DHELPER=$<TARGET_FILE:musikcore_wrapper_lifetime_test>"
+  -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-wrapper-lifetime.cmake")
+set_tests_properties(musikcore.integration.api.wrapper_lifetime PROPERTIES LABELS "integration;musikcore;abi;contract")
+
 add_executable(musikcore_example_remote
   "${PROJECT_SOURCE_DIR}/src/examples/core-remote.c" host-wakeup.cpp)
 target_include_directories(musikcore_example_remote PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

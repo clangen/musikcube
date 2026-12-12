@@ -263,8 +263,8 @@ namespace wrapper_tests {
         unsigned changes = 0;
         mc_result latest = MC_ERROR_INTERNAL;
         TrackListWindow window(context, std::move(tracks), { MC_TRACK_FIELD_TITLE },
-            [&](size_t, size_t, mc_result status) {
-                ++changes;
+            [&, calls = 0u](size_t, size_t, mc_result status) mutable {
+                changes = ++calls;
                 latest = status;
             });
         if (window.SetViewport(0, 0, 1) != Update::Changed || window.Load() != MC_OK || !window.Pending() ||

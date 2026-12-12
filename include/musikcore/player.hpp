@@ -8,7 +8,8 @@ namespace musik { namespace core { namespace api {
     /* owns a URI playback resource. noncopyable; moves transfer ownership and
     empty the source. use with a context owning Plugins, without needing a
     catalog. destroy/move on the owner thread outside player callbacks. context
-    shutdown stops playback; retained wrappers remain safely destroyable. */
+    shutdown stops playback; retained wrappers remain safely destroyable.
+    use `Close()` to handle a teardown error. failed final destruction aborts. */
     class Player {
         public:
             Player() noexcept = default;
@@ -21,7 +22,14 @@ namespace musik { namespace core { namespace api {
             Player(const Player& other) = delete;
             Player(Player&& other) noexcept
             : player(std::exchange(other.player, nullptr)) {}
-            ~Player() { mc_player_destroy(&this->player); }
+            ~Player() {
+                const auto status = this->Close();
+                if (status != MC_OK) {
+                    std::fprintf(stderr, "fatal contract violation at %s:%d: mc_player_destroy() returned %d\n",
+                        __FILE__, __LINE__, static_cast<int>(status));
+                    std::abort();
+                }
+            }
 
             Player& operator=(const Player& other) = delete;
             Player& operator=(Player&& other) {

@@ -3,6 +3,7 @@
 #include <musikcore/subscriptions.h>
 #include <algorithm>
 #include <condition_variable>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -29,14 +30,11 @@ namespace musik { namespace core { namespace api {
             bool connected { true };
         };
 
-        /* Tracks reentrant disconnect without holding any lock during a callback. */
+        /* wake a disconnect waiting for the last admitted callback to return. */
         struct Invocation {
-            explicit Invocation(Slot& slot) : slot(slot) {
-                mc_subscription_delivery_enter();
-            }
+            explicit Invocation(Slot& slot) : slot(slot) {}
 
             ~Invocation() {
-                mc_subscription_delivery_leave();
                 std::lock_guard<std::mutex> lock(this->slot.mutex);
                 if (--this->slot.running == 0) {
                     this->slot.idle.notify_all();
@@ -140,7 +138,22 @@ namespace musik { namespace core { namespace api {
                     }
 
                     Invocation invocation(*slot);
-                    slot->callback(args...);
+                    /* propagate exceptions to the C++ publisher after returning through C. */
+                    std::exception_ptr error;
+                    auto deliver = [&]() noexcept {
+                        try {
+                            slot->callback(args...);
+                        }
+                        catch (...) {
+                            error = std::current_exception();
+                        }
+                    };
+                    mc_subscription_deliver([](void* data) {
+                        (*static_cast<decltype(deliver)*>(data))();
+                    }, &deliver);
+                    if (error) {
+                        std::rethrow_exception(error);
+                    }
                 }
             }
         }

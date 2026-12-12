@@ -112,7 +112,16 @@ namespace {
 
         connection.Reset();
         events.Publish();
-        return TEST_CHECK(propagated);
+        return TEST_CHECK(propagated && !mc_subscription_delivery_active());
+    }
+
+    bool nestedDeliveryScope() {
+        bool restored = false;
+        mc_subscription_deliver([](void* data) {
+            mc_subscription_deliver([](void*) {}, nullptr);
+            *static_cast<bool*>(data) = mc_subscription_delivery_active() != 0;
+        }, &restored);
+        return TEST_CHECK(restored && !mc_subscription_delivery_active());
     }
 
     bool crossSharedLibraryDisconnect() {
@@ -158,5 +167,5 @@ namespace {
 
 int main() {
     return changesDuringDelivery() && waitsForRunningCallback() && crossDisconnect() &&
-        releasesCallbackThatThrows() && crossSharedLibraryDisconnect() ? 0 : 1;
+        releasesCallbackThatThrows() && nestedDeliveryScope() && crossSharedLibraryDisconnect() ? 0 : 1;
 }
