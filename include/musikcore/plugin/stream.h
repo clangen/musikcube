@@ -10,20 +10,23 @@ extern "C" {
 #define MC_PLUGIN_CAPABILITY_STREAM "org.musikcube.stream"
 
 typedef uint32_t mc_stream_open_flags;
+
+/** @ingroup c_api */
 enum {
-    MC_STREAM_OPEN_READ = 1u,
-    MC_STREAM_OPEN_WRITE = 2u,
-    MC_STREAM_OPEN_CREATE = 4u,
-    MC_STREAM_OPEN_TRUNCATE = 8u,
-    MC_STREAM_OPEN_APPEND = 16u
+    MC_STREAM_OPEN_READ = 1u, /**< Open for reading. */
+    MC_STREAM_OPEN_WRITE = 2u, /**< Open for writing. */
+    MC_STREAM_OPEN_CREATE = 4u, /**< Create the resource if it is missing. */
+    MC_STREAM_OPEN_TRUNCATE = 8u, /**< Discard existing contents when opening. */
+    MC_STREAM_OPEN_APPEND = 16u /**< Append writes to the end. */
 };
 
+/** @ingroup c_api */
 enum {
-    MC_STREAM_READABLE = 1u,
-    MC_STREAM_WRITABLE = 2u,
-    MC_STREAM_SEEKABLE = 4u,
-    MC_STREAM_LENGTH_KNOWN = 8u,
-    MC_STREAM_CAN_PREFETCH = 16u
+    MC_STREAM_READABLE = 1u, /**< The stream supports reads. */
+    MC_STREAM_WRITABLE = 2u, /**< The stream supports writes. */
+    MC_STREAM_SEEKABLE = 4u, /**< The stream supports seeking. */
+    MC_STREAM_LENGTH_KNOWN = 8u, /**< The stream length is available. */
+    MC_STREAM_CAN_PREFETCH = 16u /**< The stream supports prefetching. */
 };
 
 /** Indicates whether the input stream has reached the end. @ingroup c_api */

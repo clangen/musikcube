@@ -50,28 +50,28 @@ MC_API mc_result MC_CALL mc_context_configure_playback_destination(
 
 /** Which library the context uses. */
 typedef enum mc_library_kind MC_ENUM_BASE {
-    MC_LIBRARY_LOCAL = 0,
-    MC_LIBRARY_REMOTE = 1,
-    MC_LIBRARY_NONE = 2
+    MC_LIBRARY_LOCAL = 0, /**< Use the local library. */
+    MC_LIBRARY_REMOTE = 1, /**< Use a library on a musikcube server. */
+    MC_LIBRARY_NONE = 2 /**< No library is selected. */
 } mc_library_kind;
 MC_CHECK_ENUM(mc_library_kind);
 
 /** Whether the selected library is available for requests. */
 typedef enum mc_library_connection_state MC_ENUM_BASE {
-    MC_LIBRARY_DISCONNECTED = 0,
-    MC_LIBRARY_CONNECTING,
-    MC_LIBRARY_CONNECTED,
-    MC_LIBRARY_AUTHENTICATION_FAILED
+    MC_LIBRARY_DISCONNECTED = 0, /**< The selected library is disconnected. */
+    MC_LIBRARY_CONNECTING, /**< A connection attempt is in progress. */
+    MC_LIBRARY_CONNECTED, /**< The selected library is connected. */
+    MC_LIBRARY_AUTHENTICATION_FAILED /**< The server rejected the login. */
 } mc_library_connection_state;
 MC_CHECK_ENUM(mc_library_connection_state);
 
 /** Why the most recent connection attempt failed. */
 typedef enum mc_library_connection_error MC_ENUM_BASE {
-    MC_LIBRARY_CONNECTION_OK = 0,
-    MC_LIBRARY_CONNECTION_FAILED,
-    MC_LIBRARY_CONNECTION_CLOSED,
-    MC_LIBRARY_CONNECTION_INVALID_PASSWORD,
-    MC_LIBRARY_CONNECTION_INCOMPATIBLE_VERSION
+    MC_LIBRARY_CONNECTION_OK = 0, /**< No connection error was reported. */
+    MC_LIBRARY_CONNECTION_FAILED, /**< The connection attempt failed. */
+    MC_LIBRARY_CONNECTION_CLOSED, /**< The connection was closed. */
+    MC_LIBRARY_CONNECTION_INVALID_PASSWORD, /**< The server rejected the password. */
+    MC_LIBRARY_CONNECTION_INCOMPATIBLE_VERSION /**< The client and server versions are incompatible. */
 } mc_library_connection_error;
 MC_CHECK_ENUM(mc_library_connection_error);
 
@@ -110,13 +110,13 @@ typedef void (MC_CALL *mc_library_changed_fn)(void *user_data, bool selection_ch
 typedef void (MC_CALL *mc_wakeup_fn)(void *user_data);
 
 enum {
-    MC_TRACK_QUERY_DEFAULT_LIMIT = 100,
-    MC_TRACK_QUERY_MAX_LIMIT = 1000,
-    MC_TRACK_QUERY_MAX_FIELDS = 64
+    MC_TRACK_QUERY_DEFAULT_LIMIT = 100, /**< Default number of rows per query. */
+    MC_TRACK_QUERY_MAX_LIMIT = 1000, /**< Default maximum number of rows per query. */
+    MC_TRACK_QUERY_MAX_FIELDS = 64 /**< Default maximum number of metadata fields per query. */
 };
 
 enum {
-    MC_CONTEXT_ENABLE_LOGGING = 2,
+    MC_CONTEXT_ENABLE_LOGGING = 2, /**< Enable runtime logging. */
     /**
      * Start with the local library without writing the saved selection or connecting the default
      * remote. Selecting remote/reconnecting opts in.
@@ -133,12 +133,12 @@ typedef uint32_t mc_services;
 
 /** Combine these flags to choose the services available through the context. */
 enum {
-    MC_SERVICE_NONE = 0,
-    MC_SERVICE_LIBRARY = 1,
-    MC_SERVICE_PLUGINS = 2,
-    MC_SERVICE_INDEXER = 4,
-    MC_SERVICE_PLAYBACK = 8,
-    MC_SERVICE_ALL = MC_SERVICE_LIBRARY | MC_SERVICE_PLUGINS | MC_SERVICE_INDEXER | MC_SERVICE_PLAYBACK
+    MC_SERVICE_NONE = 0, /**< Start without managed services. */
+    MC_SERVICE_LIBRARY = 1, /**< Enable library access. */
+    MC_SERVICE_PLUGINS = 2, /**< Enable plugin discovery and loading. */
+    MC_SERVICE_INDEXER = 4, /**< Enable local library indexing. */
+    MC_SERVICE_PLAYBACK = 8, /**< Enable playback. */
+    MC_SERVICE_ALL = MC_SERVICE_LIBRARY | MC_SERVICE_PLUGINS | MC_SERVICE_INDEXER | MC_SERVICE_PLAYBACK /**< Enable all managed services. */
 };
 
 /** Choose services, callbacks, and query limits. Initialize with MC_CONTEXT_OPTIONS_DEFAULT. */

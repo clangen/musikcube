@@ -97,11 +97,13 @@ typedef struct mc_output_buffer {
 #define MC_OUTPUT_BUFFER_DEFAULT { sizeof(mc_output_buffer), 0, MC_PCM_VIEW_DEFAULT }
 
 typedef uint32_t mc_output_timing_flags;
+
+/** @ingroup c_api */
 enum {
-    MC_OUTPUT_TIMING_PLAYED = 1u << 0,
-    MC_OUTPUT_TIMING_QUEUED = 1u << 1,
-    MC_OUTPUT_TIMING_DEVICE_LATENCY = 1u << 2,
-    MC_OUTPUT_TIMING_ESTIMATED = 1u << 3
+    MC_OUTPUT_TIMING_PLAYED = 1u << 0, /**< The played frame count is available. */
+    MC_OUTPUT_TIMING_QUEUED = 1u << 1, /**< The queued frame count is available. */
+    MC_OUTPUT_TIMING_DEVICE_LATENCY = 1u << 2, /**< The device latency is available. */
+    MC_OUTPUT_TIMING_ESTIMATED = 1u << 3 /**< Timing includes estimated values. */
 };
 
 /* reports how far an output backend has played and how much audio is still

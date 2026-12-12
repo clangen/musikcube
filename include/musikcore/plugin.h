@@ -13,10 +13,11 @@ frozen during development. plugins must not link to private core interfaces. */
 #define MC_PLUGIN_ABI_VERSION MC_ABI_VERSION_ENCODE(0, 1)
 
 /* byte limits exclude a terminating NUL. views may not contain embedded NULs. */
+/** @ingroup c_api */
 enum {
-    MC_PLUGIN_ID_MAX_BYTES = 256,
-    MC_PLUGIN_METADATA_MAX_BYTES = 4096,
-    MC_PLUGIN_DIAGNOSTIC_MAX_BYTES = 1024 * 1024
+    MC_PLUGIN_ID_MAX_BYTES = 256, /**< Maximum length of a plugin identifier in bytes. */
+    MC_PLUGIN_METADATA_MAX_BYTES = 4096, /**< Maximum length of a plugin metadata string in bytes. */
+    MC_PLUGIN_DIAGNOSTIC_MAX_BYTES = 1024 * 1024 /**< Maximum length of a diagnostic message in bytes. */
 };
 
 /* a capability identifies a typed factory table. the host copies the descriptor

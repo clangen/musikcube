@@ -14,7 +14,12 @@ extern "C" {
 /* A factory may accept PCM, spectrum, or both. Spectrum bins are decibels
 above an -80 dBFS floor, clamped to [0, 80]. */
 typedef uint32_t mc_visualizer_inputs;
-enum { MC_VISUALIZER_INPUT_PCM = 1, MC_VISUALIZER_INPUT_SPECTRUM = 2 };
+
+/** @ingroup c_api */
+enum {
+    MC_VISUALIZER_INPUT_PCM = 1, /**< Accept PCM audio samples. */
+    MC_VISUALIZER_INPUT_SPECTRUM = 2 /**< Accept frequency spectrum data. */
+};
 
 typedef struct mc_plugin_visualizer_vtable {
     uint32_t struct_size;

@@ -8,7 +8,10 @@
 extern "C" {
 #endif
 
-enum { MC_EQUALIZER_BAND_COUNT = 18 };
+/** @ingroup c_api */
+enum {
+    MC_EQUALIZER_BAND_COUNT = 18 /**< Number of equalizer frequency bands. */
+};
 
 typedef struct mc_equalizer_band {
     /* Center frequency in Hz. */

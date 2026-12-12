@@ -24,19 +24,23 @@ typedef struct mc_media_encoder mc_media_encoder;
 typedef struct mc_media_pcm mc_media_pcm;
 
 typedef uint32_t mc_media_open_flags;
+
+/** @ingroup c_api */
 enum {
-    MC_MEDIA_OPEN_READ = 1u,
-    MC_MEDIA_OPEN_WRITE = 2u,
-    MC_MEDIA_OPEN_CREATE = 4u,
-    MC_MEDIA_OPEN_TRUNCATE = 8u,
-    MC_MEDIA_OPEN_APPEND = 16u
+    MC_MEDIA_OPEN_READ = 1u, /**< Open for reading. */
+    MC_MEDIA_OPEN_WRITE = 2u, /**< Open for writing. */
+    MC_MEDIA_OPEN_CREATE = 4u, /**< Create the resource if it is missing. */
+    MC_MEDIA_OPEN_TRUNCATE = 8u, /**< Discard existing contents when opening. */
+    MC_MEDIA_OPEN_APPEND = 16u /**< Append writes to the end. */
 };
+
+/** @ingroup c_api */
 enum {
-    MC_MEDIA_READABLE = 1u,
-    MC_MEDIA_WRITABLE = 2u,
-    MC_MEDIA_SEEKABLE = 4u,
-    MC_MEDIA_LENGTH_KNOWN = 8u,
-    MC_MEDIA_CAN_PREFETCH = 16u
+    MC_MEDIA_READABLE = 1u, /**< The stream supports reads. */
+    MC_MEDIA_WRITABLE = 2u, /**< The stream supports writes. */
+    MC_MEDIA_SEEKABLE = 4u, /**< The stream supports seeking. */
+    MC_MEDIA_LENGTH_KNOWN = 8u, /**< The stream length is available. */
+    MC_MEDIA_CAN_PREFETCH = 16u /**< The stream supports prefetching. */
 };
 
 /** Indicates whether the media reader has reached the end. @ingroup c_api */
@@ -76,7 +80,10 @@ typedef struct mc_media_pcm_view {
 } mc_media_pcm_view;
 #define MC_MEDIA_PCM_VIEW_DEFAULT { sizeof(mc_media_pcm_view), NULL, 0, MC_AUDIO_FORMAT_DEFAULT }
 
-enum { MC_MEDIA_DEFAULT_BITRATE_KBPS = 128u };
+/** @ingroup c_api */
+enum {
+    MC_MEDIA_DEFAULT_BITRATE_KBPS = 128u /**< Default encoder bitrate in kilobits per second. */
+};
 
 /* fixes an encoder's input format and compression rate before opening it. */
 typedef struct mc_media_encoder_options {

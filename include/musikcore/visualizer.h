@@ -21,7 +21,10 @@ MC_API mc_result MC_CALL mc_visualizer_hide(void);
 /* Report whether the selected visualizer is visible. Call from any ordinary thread. */
 MC_API mc_result MC_CALL mc_visualizer_is_visible(bool* out_visible);
 
-enum { MC_VISUALIZER_SPECTRUM_BINS = 256 };
+/** @ingroup c_api */
+enum {
+    MC_VISUALIZER_SPECTRUM_BINS = 256 /**< Number of bins in the spectrum. */
+};
 
 /* Enable capture for the managed runtime. Disabled by default. */
 MC_API mc_result MC_CALL mc_visualizer_set_spectrum_enabled(bool enabled);

@@ -5,7 +5,8 @@
 
 namespace musik { namespace core { namespace api {
 
-    /*
+    /**
+     * @ingroup cpp_library
      * Load metadata for the visible rows of a stable, ordered track result.
      * Search, album browse, and playlist views can share range loading,
      * prefetch, eviction, and stale-reply handling across local and remote
@@ -30,9 +31,13 @@ namespace musik { namespace core { namespace api {
         /* Zero count means no rows changed. Status can include a failure to submit the next page. */
         using Changed = std::function<void(size_t offset, size_t count, mc_result status)>;
 
-        /* Result of SetViewport. Use to distinguish a changed selection from
-           rejected input without discarding the previous valid viewport. */
-        enum class ViewportUpdate { Changed, Unchanged, InvalidRange, ExceedsCapacity };
+        /** Result of setting the visible range with SetViewport(). */
+        enum class ViewportUpdate {
+            Changed, /**< The visible range changed. */
+            Unchanged, /**< The same range was already visible. */
+            InvalidRange, /**< The page size is zero, the first row is outside the list, or the bounds are reversed. */
+            ExceedsCapacity /**< The cache is too small for the requested range. */
+        };
 
         TrackListWindow(Context& context, TrackList result, std::vector<std::string> fields, Changed changed)
             : TrackListWindow(context, std::move(result), std::move(fields), std::move(changed), Options{}) {}

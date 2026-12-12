@@ -22,7 +22,10 @@ extern "C" {
 #define MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE "org.musikcube.playback_remote"
 
 /** Maximum number of commands one remote can have waiting to run. */
-enum { MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS = 64 };
+/** @ingroup c_remote */
+enum {
+    MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS = 64 /**< Maximum number of queued playback remote commands. */
+};
 
 /**
  * Receive the final result of a command on the context dispatcher.

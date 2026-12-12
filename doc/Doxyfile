@@ -21,6 +21,12 @@ INPUT                  = doc/playback-api.dox \
                          include/musikcore/plugin/decoder.h \
                          include/musikcore/plugin/stream.h \
                          include/musikcore/plugin/indexer.h \
+                         include/musikcore/track-list-window.hpp \
+                         include/musikcore/equalizer.h \
+                         include/musikcore/visualizer.h \
+                         include/musikcore/plugin.h \
+                         include/musikcore/plugin/output.h \
+                         include/musikcore/plugin/visualizer.h \
                          include/musikcore/abi.h \
                          include/musikcore/dispatch.h \
                          include/musikcore/context.h \
@@ -40,7 +46,7 @@ HIDE_UNDOC_MEMBERS     = YES
 ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
-PREDEFINED             = MC_API= MC_CALL= MC_ENUM_BASE= "MC_CHECK_ENUM(type)="
+PREDEFINED             = MC_DOXYGEN MC_API= MC_CALL= MC_ENUM_BASE= "MC_CHECK_ENUM(type)="
 GENERATE_HTML          = YES
 GENERATE_LATEX         = NO
 HAVE_DOT               = NO

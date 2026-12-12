@@ -13,27 +13,27 @@ extern "C" {
 
 /** Choose which sources to scan or request a rebuild. */
 typedef enum mc_indexer_scan MC_ENUM_BASE {
-    MC_INDEXER_SCAN_ALL,
-    MC_INDEXER_SCAN_LOCAL,
-    MC_INDEXER_REBUILD
+    MC_INDEXER_SCAN_ALL, /**< Scan configured directories and indexer sources. */
+    MC_INDEXER_SCAN_LOCAL, /**< Scan files in the configured directories. */
+    MC_INDEXER_REBUILD /**< Read track metadata again and rescan all sources. */
 } mc_indexer_scan;
 MC_CHECK_ENUM(mc_indexer_scan);
 
 /** Whether the local indexer is idle, scanning, stopping, or stopped. */
 typedef enum mc_indexer_state MC_ENUM_BASE {
-    MC_INDEXER_IDLE,
-    MC_INDEXER_INDEXING,
-    MC_INDEXER_STOPPING,
-    MC_INDEXER_STOPPED
+    MC_INDEXER_IDLE, /**< The indexer is ready for another scan. */
+    MC_INDEXER_INDEXING, /**< A scan is in progress. */
+    MC_INDEXER_STOPPING, /**< The indexer is shutting down. */
+    MC_INDEXER_STOPPED /**< The indexer has stopped. */
 } mc_indexer_state;
 MC_CHECK_ENUM(mc_indexer_state);
 
 /** Identifies the start, progress, or end of a scan. */
 typedef enum mc_indexer_event MC_ENUM_BASE {
-    MC_INDEXER_STARTED,
-    MC_INDEXER_PROGRESS,
-    MC_INDEXER_FINISHED,
-    MC_INDEXER_CANCELLED
+    MC_INDEXER_STARTED, /**< A scan has started. */
+    MC_INDEXER_PROGRESS, /**< The scan has processed more items. */
+    MC_INDEXER_FINISHED, /**< The scan finished normally. */
+    MC_INDEXER_CANCELLED /**< The scan ended after cancellation. */
 } mc_indexer_event;
 MC_CHECK_ENUM(mc_indexer_event);
 

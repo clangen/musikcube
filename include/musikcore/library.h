@@ -27,17 +27,21 @@ typedef struct mc_track_ref mc_track_ref;
 typedef struct mc_remote_session mc_remote_session;
 
 enum {
-    MC_REMOTE_DEFAULT_WEBSOCKET_PORT = 7905,
-    MC_REMOTE_DEFAULT_HTTP_PORT = 7906
+    MC_REMOTE_DEFAULT_WEBSOCKET_PORT = 7905, /**< Default port for server commands and metadata. */
+    MC_REMOTE_DEFAULT_HTTP_PORT = 7906 /**< Default HTTP port for audio. */
 };
 
 /** Receive the result of a library change. Error details are valid only during this callback. */
 typedef void (MC_CALL *mc_library_completion_fn)(mc_result status, const mc_error* error, void* user_data);
 
-enum { MC_TRACK_RATING_MAX = 5 };
+enum {
+    MC_TRACK_RATING_MAX = 5 /**< Highest track rating. */
+};
 
 
-enum { MC_LIBRARY_SCOPE_MAX_SOURCES = 256 };
+enum {
+    MC_LIBRARY_SCOPE_MAX_SOURCES = 256 /**< Maximum source IDs in a browsing filter. */
+};
 
 /** Restrict browsing to any of the selected library sources. */
 typedef struct mc_library_source_filter {
@@ -181,10 +185,10 @@ MC_API mc_result MC_CALL mc_track_set_rating_async(mc_context* context, const mc
 
 /** The current connection state of a remote session. */
 typedef enum mc_remote_state MC_ENUM_BASE {
-    MC_REMOTE_DISCONNECTED = 0,
-    MC_REMOTE_CONNECTING = 1,
-    MC_REMOTE_CONNECTED = 2,
-    MC_REMOTE_AUTHENTICATION_FAILED = 3,
+    MC_REMOTE_DISCONNECTED = 0, /**< The session is disconnected. */
+    MC_REMOTE_CONNECTING = 1, /**< The session is connecting to the server. */
+    MC_REMOTE_CONNECTED = 2, /**< The session is connected to the server. */
+    MC_REMOTE_AUTHENTICATION_FAILED = 3, /**< The server rejected the login. */
     /** Connection rejected because server major/minor differs from this client. */
     MC_REMOTE_INCOMPATIBLE_VERSION = 4
 } mc_remote_state;
@@ -280,28 +284,28 @@ MC_API mc_result MC_CALL mc_remote_session_open_library(const mc_remote_session 
 
 /** Choose substring or regular expression matching. */
 typedef enum mc_track_search_mode MC_ENUM_BASE {
-    MC_TRACK_SEARCH_SUBSTRING = 0,
-    MC_TRACK_SEARCH_REGEX = 1
+    MC_TRACK_SEARCH_SUBSTRING = 0, /**< Match text containing the search string. */
+    MC_TRACK_SEARCH_REGEX = 1 /**< Match text using a regular expression. */
 } mc_track_search_mode;
 MC_CHECK_ENUM(mc_track_search_mode);
 
 /** Choose the order of tracks in search results. */
 typedef enum mc_track_search_order MC_ENUM_BASE {
-    MC_TRACK_SEARCH_ALBUM = 0,
-    MC_TRACK_SEARCH_TITLE = 1,
-    MC_TRACK_SEARCH_ARTIST = 2,
-    MC_TRACK_SEARCH_DATE_ADDED_ASC = 3,
-    MC_TRACK_SEARCH_DATE_ADDED_DESC = 4,
-    MC_TRACK_SEARCH_DATE_UPDATED_ASC = 5,
-    MC_TRACK_SEARCH_DATE_UPDATED_DESC = 6,
-    MC_TRACK_SEARCH_LAST_PLAYED_ASC = 7,
-    MC_TRACK_SEARCH_LAST_PLAYED_DESC = 8,
-    MC_TRACK_SEARCH_RATING_ASC = 9,
-    MC_TRACK_SEARCH_RATING_DESC = 10,
-    MC_TRACK_SEARCH_PLAY_COUNT_ASC = 11,
-    MC_TRACK_SEARCH_PLAY_COUNT_DESC = 12,
-    MC_TRACK_SEARCH_GENRE = 13,
-    MC_TRACK_SEARCH_DURATION = 14
+    MC_TRACK_SEARCH_ALBUM = 0, /**< Sort by album. */
+    MC_TRACK_SEARCH_TITLE = 1, /**< Sort by track title. */
+    MC_TRACK_SEARCH_ARTIST = 2, /**< Sort by artist. */
+    MC_TRACK_SEARCH_DATE_ADDED_ASC = 3, /**< Sort by date added in ascending order. */
+    MC_TRACK_SEARCH_DATE_ADDED_DESC = 4, /**< Sort by date added in descending order. */
+    MC_TRACK_SEARCH_DATE_UPDATED_ASC = 5, /**< Sort by date updated in ascending order. */
+    MC_TRACK_SEARCH_DATE_UPDATED_DESC = 6, /**< Sort by date updated in descending order. */
+    MC_TRACK_SEARCH_LAST_PLAYED_ASC = 7, /**< Sort by last played in ascending order. */
+    MC_TRACK_SEARCH_LAST_PLAYED_DESC = 8, /**< Sort by last played in descending order. */
+    MC_TRACK_SEARCH_RATING_ASC = 9, /**< Sort by rating in ascending order. */
+    MC_TRACK_SEARCH_RATING_DESC = 10, /**< Sort by rating in descending order. */
+    MC_TRACK_SEARCH_PLAY_COUNT_ASC = 11, /**< Sort by play count in ascending order. */
+    MC_TRACK_SEARCH_PLAY_COUNT_DESC = 12, /**< Sort by play count in descending order. */
+    MC_TRACK_SEARCH_GENRE = 13, /**< Sort by genre. */
+    MC_TRACK_SEARCH_DURATION = 14 /**< Sort by track duration. */
 } mc_track_search_order;
 MC_CHECK_ENUM(mc_track_search_order);
 
@@ -313,7 +317,10 @@ typedef struct mc_category_selection {
     int64_t key;
 } mc_category_selection;
 
-enum { MC_LIBRARY_FILTER_MAX_SELECTIONS = 65536, MC_LIBRARY_FILTER_MAX_FIELDS = 64 };
+enum {
+    MC_LIBRARY_FILTER_MAX_SELECTIONS = 65536, /**< Maximum category selections per filter. */
+    MC_LIBRARY_FILTER_MAX_FIELDS = 64 /**< Maximum distinct category fields per filter. */
+};
 
 /** Select tracks for a track query or related-category query. */
 typedef struct mc_library_filter {
@@ -474,8 +481,8 @@ MC_API mc_result MC_CALL mc_library_make_track_list(
 
 /** Choose whether a playlist belongs to the whole library or to one source. */
 typedef enum mc_playlist_ownership MC_ENUM_BASE {
-    MC_PLAYLIST_GLOBAL = 0,
-    MC_PLAYLIST_SOURCE = 1
+    MC_PLAYLIST_GLOBAL = 0, /**< The playlist belongs to the whole library. */
+    MC_PLAYLIST_SOURCE = 1 /**< The playlist belongs to the specified library source. */
 } mc_playlist_ownership;
 MC_CHECK_ENUM(mc_playlist_ownership);
 
@@ -507,10 +514,10 @@ typedef struct mc_playlist_entry {
 
 /** The kind of change made to a saved playlist. */
 typedef enum mc_playlist_event MC_ENUM_BASE {
-    MC_PLAYLIST_CONTENTS_CHANGED,
-    MC_PLAYLIST_CREATED,
-    MC_PLAYLIST_RENAMED,
-    MC_PLAYLIST_DELETED
+    MC_PLAYLIST_CONTENTS_CHANGED, /**< The tracks in a saved playlist changed. */
+    MC_PLAYLIST_CREATED, /**< A playlist was created. */
+    MC_PLAYLIST_RENAMED, /**< A playlist was renamed. */
+    MC_PLAYLIST_DELETED /**< A playlist was deleted. */
 } mc_playlist_event;
 MC_CHECK_ENUM(mc_playlist_event);
 
@@ -564,7 +571,10 @@ typedef void (MC_CALL *mc_category_fields_completion_fn)(mc_result status, const
 MC_API mc_result MC_CALL mc_library_list_category_fields_async(mc_context* context, const mc_library* library,
     mc_category_fields_completion_fn completion, void* user_data, mc_request_id* out_request);
 
-enum { MC_CATEGORY_QUERY_DEFAULT_LIMIT = 100, MC_CATEGORY_QUERY_MAX_LIMIT = 1000 };
+enum {
+    MC_CATEGORY_QUERY_DEFAULT_LIMIT = 100, /**< Default number of category values per page. */
+    MC_CATEGORY_QUERY_MAX_LIMIT = 1000 /**< Maximum category values per page. */
+};
 
 /** Search category names for any metadata field and return a bounded page. */
 typedef struct mc_category_name_query {

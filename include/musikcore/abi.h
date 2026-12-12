@@ -53,8 +53,8 @@ typedef enum mc_result
     : int32_t
 #endif
 {
-#ifndef __cplusplus
-    /* C11 needs a negative enumerator to retain the signed 32-bit ABI. */
+#if !defined(__cplusplus) || defined(MC_DOXYGEN)
+    /** Reserved for the C enum’s signed representation. API calls never return this value. */
     MC_RESULT_MIN_REPRESENTATION = INT32_MIN,
 #endif
     MC_OK = 0, /**< The operation succeeded. */
