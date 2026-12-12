@@ -5,6 +5,7 @@
 #include <app/util/Locale.h>
 #include <cursespp/App.h>
 #include <cursespp/DialogOverlay.h>
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/common/ServerSettings.h>
 #include <musikcore/paths.hpp>
 #include <musikcore/playback.hpp>

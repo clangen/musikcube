@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <unistd.h>
 #include <ev++.h>
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/musikcore.hpp>
 
 namespace api = musik::core::api;

@@ -1,5 +1,6 @@
 #include "../../support/NullOutputWrites.h"
 #include "../../support/DispatchWorker.h"
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/musikcore.hpp>
 #include <musikcore/common/ServerSettings.h>
 #include <asio/io_context.hpp>

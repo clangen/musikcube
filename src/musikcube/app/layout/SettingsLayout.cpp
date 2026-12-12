@@ -45,6 +45,7 @@
 #include <cursespp/SchemaOverlay.h>
 #include <cursespp/AppLayout.h>
 
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/output.hpp>
 #include <musikcore/locale.hpp>
 #include <musikcore/common/version.h>

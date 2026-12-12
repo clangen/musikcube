@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include <stdafx.h>
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/paths.hpp>
 
 #include <musikcore/settings.hpp>

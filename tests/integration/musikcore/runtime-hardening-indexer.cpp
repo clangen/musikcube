@@ -1,3 +1,4 @@
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/library/query/SourceListQuery.h>

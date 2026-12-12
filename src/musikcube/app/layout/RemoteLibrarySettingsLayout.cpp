@@ -34,6 +34,7 @@
 
 #include <stdafx.h>
 
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/settings.hpp>
 #include <musikcore/playback.hpp>
 #include <app/util/SettingKeys.h>

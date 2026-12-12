@@ -1,5 +1,3 @@
-#include <musikcore/settings.h>
-
 //////////////////////////////////////////////////////////////////////////////
 //
 // Copyright (c) 2004-2023 musikcube team
@@ -35,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/common/InternalSettingKeys.h>
 #include "SettingKeys.h"
 
 namespace musik { namespace core { namespace prefs {

@@ -38,6 +38,7 @@
 #include "SettingsOverlays.h"
 
 #include <app/util/Locale.h>
+#include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/settings.hpp>
 #include <musikcore/common/String.h>
 
