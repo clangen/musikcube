@@ -1,0 +1,6 @@
+#nav-tree .label a::before {
+    display: inline-block;
+    margin-inline-end: .45em;
+    font: 0.78em monospace;
+    opacity: .78;
+}

@@ -1,4 +1,4 @@
-# Run from the repository root with: doxygen doc/Doxyfile
+# Build the reference with sidebar symbol labels: python3 doc/generate-api.py
 PROJECT_NAME           = "musikcore API"
 OUTPUT_DIRECTORY       = build/api-docs
 INPUT                  = doc/playback-api.dox \
@@ -70,3 +70,5 @@ ALIASES               += owner_object{1}="\par Ownership^^\1 — \ref rule_owner
 ALIASES               += lifetime_owner{1}="\par Lifetime^^\1 — \ref rule_lifetime_owner \"Until the owner releases it\""
 ALIASES               += lifetime_callback{1}="\par Lifetime^^\1 — \ref rule_lifetime_callback \"During the callback\""
 ALIASES               += lifetime_call{1}="\par Lifetime^^\1 — \ref rule_lifetime_call \"During the call\""
+
+HTML_EXTRA_STYLESHEET  = doc/api-tree.css
