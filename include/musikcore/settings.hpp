@@ -6,6 +6,7 @@
 
 #include <initializer_list>
 #include <variant>
+#include <memory>
 #include <vector>
 
 namespace musik { namespace core { namespace api {
@@ -95,7 +96,27 @@ namespace musik { namespace core { namespace api {
          * Select the store to use for subsequent reads, writes, and saves.
          * @thread_any
          */
-        constexpr explicit Settings(mc_settings_scope scope) noexcept : scope(scope) {}
+        explicit Settings(mc_settings_scope scope) {
+            mc_settings_store* store = nullptr;
+            const auto status = mc_settings_open(scope, &store);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            this->store.reset(store, [](mc_settings_store* value) { mc_settings_close(&value); });
+        }
+
+        /**
+         * Open an app-owned store by name. Save changes before releasing the last copy.
+         * @thread_any
+         */
+        explicit Settings(const char* name) {
+            mc_settings_store* store = nullptr;
+            const auto status = mc_settings_open_named(name, &store);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            this->store.reset(store, [](mc_settings_store* value) { mc_settings_close(&value); });
+        }
 
         /**
          * Read a Boolean setting. Missing or incompatible values use the fallback.
@@ -210,7 +231,7 @@ namespace musik { namespace core { namespace api {
          */
         std::vector<std::string> Keys() const {
             std::vector<std::string> keys;
-            const auto status = mc_settings_list_keys(this->scope, [](void* data, mc_string_view key) {
+            const auto status = mc_settings_store_list_keys(this->store.get(), [](void* data, mc_string_view key) {
                 static_cast<std::vector<std::string>*>(data)->emplace_back(AsStringView(key));
             }, &keys);
             if (status != MC_OK) {
@@ -224,25 +245,25 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         mc_result Save() {
-            return mc_settings_save(this->scope);
+            return mc_settings_store_save(this->store.get());
         }
 
     private:
         void Write(const mc_setting_entry* entries, size_t count) {
-            const auto status = mc_settings_write(this->scope, entries, count);
+            const auto status = mc_settings_store_write(this->store.get(), entries, count);
             if (status != MC_OK) {
                 throw Error(status);
             }
         }
 
         void Read(std::string_view key, const mc_setting_value& fallback, mc_setting_read_fn read, void* data) const {
-            const auto status = mc_settings_read(this->scope, { key.data(), key.size() }, &fallback, read, data);
+            const auto status = mc_settings_store_read(this->store.get(), { key.data(), key.size() }, &fallback, read, data);
             if (status != MC_OK) {
                 throw Error(status);
             }
         }
 
-        mc_settings_scope scope;
+        std::shared_ptr<mc_settings_store> store;
     };
 
     /** @} */

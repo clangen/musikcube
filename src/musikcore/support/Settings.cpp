@@ -41,6 +41,7 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/debug.h>
 #include <unordered_map>
+#include <musikcore/common/Filesystem.h>
 
 using nlohmann::json;
 using namespace musik;
@@ -305,19 +306,14 @@ bool Settings::Flush() {
 }
 
 namespace {
-    Settings& settingStore(mc_settings_scope scope) {
+    std::shared_ptr<Settings> settingStore(mc_settings_scope scope) {
         if (scope == MC_SETTINGS_APPLICATION) {
             static const auto settings = Settings::ForComponent(prefs::components::Settings);
-            return *settings;
+            return settings;
         }
 
-        if (scope == MC_SETTINGS_SESSION) {
-            static const auto session = Settings::ForComponent(prefs::components::Session);
-            return *session;
-        }
-
-        static const auto hotkeys = Settings::ForComponent("hotkeys", Settings::ModeReadWrite);
-        return *hotkeys;
+        static const auto session = Settings::ForComponent(prefs::components::Session);
+        return session;
     }
 
     std::string settingText(mc_string_view view) {
@@ -361,26 +357,70 @@ mc_setting_value Settings::ReadValue(
     return value;
 }
 
-mc_result MC_CALL mc_settings_read(mc_settings_scope scope, mc_string_view key,
+struct mc_settings_store {
+    std::shared_ptr<Settings> settings;
+};
+
+mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** store) {
+    if (!store) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    *store = nullptr;
+    if (!ffi::valid_store_name(name)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return ffi::exception_barrier(nullptr, [&] {
+        std::error_code ec;
+        std::filesystem::create_directories(sdk::fs::pathFromUtf8(GetDataDirectory()) / "apps", ec);
+        if (ec) {
+            return MC_ERROR_IO;
+        }
+        auto settings = Settings::ForComponent(std::string("apps/") + name, Settings::ModeReadWrite);
+        *store = new mc_settings_store{std::move(settings)};
+        return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_settings_open(mc_settings_scope scope, mc_settings_store** store) {
+    if (!store) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    *store = nullptr;
+    if (!ffi::valid_setting_scope(scope)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return ffi::exception_barrier(nullptr, [&] {
+        *store = new mc_settings_store{settingStore(scope)};
+        return MC_OK;
+    });
+}
+
+void MC_CALL mc_settings_close(mc_settings_store** store) {
+    if (store) {
+        delete *store;
+        *store = nullptr;
+    }
+}
+
+mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_view key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* data)
 {
-    if (!ffi::valid_setting_scope(scope) || !ffi::valid_text(key, false) || !read ||
+    if (!store || !ffi::valid_text(key, false) || !read ||
         !fallback || !ffi::valid_setting_value(*fallback))
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
     return ffi::exception_barrier(nullptr, [&] {
-        auto& store = settingStore(scope);
         std::string text;
-        const auto value = store.ReadValue(settingText(key), *fallback, text);
+        const auto value = store->settings->ReadValue(settingText(key), *fallback, text);
         read(data, &value);
         return MC_OK;
     });
 }
 
-mc_result MC_CALL mc_settings_write(mc_settings_scope scope, const mc_setting_entry* entries, size_t count) {
-    if (!ffi::valid_setting_scope(scope) || !ffi::valid_setting_entries(entries, count)) {
+mc_result MC_CALL mc_settings_store_write(mc_settings_store* store, const mc_setting_entry* entries, size_t count) {
+    if (!store || !ffi::valid_setting_entries(entries, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     if (!count) {
@@ -392,8 +432,52 @@ mc_result MC_CALL mc_settings_write(mc_settings_scope scope, const mc_setting_en
         for (size_t i = 0; i < count; ++i) {
             values[settingText(entries[i].key)] = Settings::EncodeValue(entries[i].value);
         }
-        settingStore(scope).SetValues(values);
+        store->settings->SetValues(values);
         return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_settings_store_save(mc_settings_store* store) {
+    if (!store) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return ffi::exception_barrier(nullptr, [&] {
+        return store->settings->Flush() ? MC_OK : MC_ERROR_IO;
+    });
+}
+
+mc_result MC_CALL mc_settings_store_list_keys(mc_settings_store* store, mc_setting_key_fn read, void* data) {
+    if (!store || !read) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return ffi::exception_barrier(nullptr, [&] {
+        std::vector<std::string> keys;
+        store->settings->GetKeys(keys);
+        for (const auto& key : keys) {
+            read(data, { key.data(), key.size() });
+        }
+        return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_settings_read(mc_settings_scope scope, mc_string_view key,
+    const mc_setting_value* fallback, mc_setting_read_fn read, void* data) {
+    if (!ffi::valid_setting_scope(scope)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return ffi::exception_barrier(nullptr, [&] {
+        mc_settings_store store{settingStore(scope)};
+        return mc_settings_store_read(&store, key, fallback, read, data);
+    });
+}
+
+mc_result MC_CALL mc_settings_write(mc_settings_scope scope, const mc_setting_entry* entries, size_t count) {
+    if (!ffi::valid_setting_scope(scope)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return ffi::exception_barrier(nullptr, [&] {
+        mc_settings_store store{settingStore(scope)};
+        return mc_settings_store_write(&store, entries, count);
     });
 }
 
@@ -402,20 +486,17 @@ mc_result MC_CALL mc_settings_save(mc_settings_scope scope) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        return settingStore(scope).Flush() ? MC_OK : MC_ERROR_IO;
+        mc_settings_store store{settingStore(scope)};
+        return mc_settings_store_save(&store);
     });
 }
 
 mc_result MC_CALL mc_settings_list_keys(mc_settings_scope scope, mc_setting_key_fn read, void* data) {
-    if (!ffi::valid_setting_scope(scope) || !read) {
+    if (!ffi::valid_setting_scope(scope)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        std::vector<std::string> keys;
-        settingStore(scope).GetKeys(keys);
-        for (const auto& key : keys) {
-            read(data, { key.data(), key.size() });
-        }
-        return MC_OK;
+        mc_settings_store store{settingStore(scope)};
+        return mc_settings_store_list_keys(&store, read, data);
     });
 }

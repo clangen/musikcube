@@ -6,10 +6,42 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <string_view>
 
 namespace musik { namespace core { namespace ffi {
     inline bool valid_setting_scope(mc_settings_scope scope) {
-        return scope == MC_SETTINGS_APPLICATION || scope == MC_SETTINGS_SESSION || scope == MC_SETTINGS_HOTKEYS;
+        return scope == MC_SETTINGS_APPLICATION || scope == MC_SETTINGS_SESSION;
+    }
+
+    inline bool valid_store_name(const char* name) {
+        if (!name) {
+            return false;
+        }
+        size_t length = 0;
+        while (length <= 96 && name[length]) {
+            ++length;
+        }
+        if (length == 0 || length > 96) {
+            return false;
+        }
+        const std::string_view id(name, length);
+        const auto alphanumeric = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+        if (!alphanumeric(id.front()) || !alphanumeric(id.back())) {
+            return false;
+        }
+        for (char c : id) {
+            if (!alphanumeric(c) && c != '.' && c != '-' && c != '_') {
+                return false;
+            }
+        }
+
+        /* windows reserves these device names even when followed by a file extension. */
+        const auto base = id.substr(0, id.find('.'));
+        if (base == "con" || base == "prn" || base == "aux" || base == "nul") {
+            return false;
+        }
+        return !(base.size() == 4 && base[3] >= '0' && base[3] <= '9' &&
+            (base.substr(0, 3) == "com" || base.substr(0, 3) == "lpt"));
     }
 
     inline bool valid_setting_value(const mc_setting_value& value) {

@@ -44,6 +44,43 @@ mc_result MC_CALL mc_settings_list_keys(mc_settings_scope scope, mc_setting_key_
     return read && musik::core::ffi::valid_setting_scope(scope) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
+
+mc_result MC_CALL mc_settings_open(mc_settings_scope scope, mc_settings_store** store) {
+    if (!store) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    *store = nullptr;
+    return musik::core::ffi::valid_setting_scope(scope) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** store) {
+    if (!store) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    *store = nullptr;
+    return musik::core::ffi::valid_store_name(name) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+void MC_CALL mc_settings_close(mc_settings_store**) {}
+
+mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_view key,
+    const mc_setting_value* fallback, mc_setting_read_fn read, void* user_data) {
+    return store ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_settings_store_write(mc_settings_store* store,
+    const mc_setting_entry* entries, size_t count) {
+    return store ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_settings_store_save(mc_settings_store* store) {
+    return store ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_settings_store_list_keys(mc_settings_store* store, mc_setting_key_fn read, void* user_data) {
+    return store ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
 mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void*) {
     return read ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
 }

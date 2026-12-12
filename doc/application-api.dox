@@ -43,7 +43,7 @@
 
 /** @defgroup c_settings Settings
  * @ingroup c_api
- * Select the application, session, or hotkey store. Writes update the in-memory store. Save the
+ * Open the application or session store, or open a named store for your app. Writes update the in-memory store. Save the
  * store to persist the changes.
  */
 
@@ -94,7 +94,7 @@
 
 /** @defgroup cpp_settings Settings
  * @ingroup cpp_api
- * Select the application, session, or hotkey store. Writes update the in-memory store. Save the
+ * Open the application or session store, or open a named store for your app. Writes update the in-memory store. Save the
  * store to persist the changes.
  */
 

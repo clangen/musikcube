@@ -163,6 +163,13 @@ mc_remote_session_set_callback
 mc_remote_session_state
 mc_request_cancel
 mc_settings_list_keys
+mc_settings_open
+mc_settings_open_named
+mc_settings_close
+mc_settings_store_read
+mc_settings_store_write
+mc_settings_store_save
+mc_settings_store_list_keys
 mc_settings_read
 mc_settings_save
 mc_settings_write

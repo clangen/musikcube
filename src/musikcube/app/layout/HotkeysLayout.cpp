@@ -131,7 +131,7 @@ static void checkConflictAndSave(Hotkeys::Id id, const std::string& key, Callbac
 
 static void backupAndShowDialog() {
     const auto dir = musik::core::api::ReadPath(MC_PATH_DATA);
-    std::string in = dir + "hotkeys.json";
+    std::string in = dir + "apps/hotkeys.json";
     std::string out = dir + "hotkeys-" + formattedTime() + ".json";
 
     std::error_code error;

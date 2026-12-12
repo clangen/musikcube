@@ -15,10 +15,35 @@ extern "C" {
 /** Selects the settings store to read or update. @ingroup c_settings */
 typedef enum mc_settings_scope MC_ENUM_BASE {
     MC_SETTINGS_APPLICATION, /**< Application preferences. */
-    MC_SETTINGS_SESSION, /**< Saved session settings. */
-    MC_SETTINGS_HOTKEYS /**< Keyboard shortcut settings. */
+    MC_SETTINGS_SESSION /**< Saved session settings. */
 } mc_settings_scope;
 MC_CHECK_ENUM(mc_settings_scope);
+
+/** Handle to a settings store. */
+typedef struct mc_settings_store mc_settings_store;
+
+/**
+ * Open an app-owned store under the data directory, in `apps/<name>.json`.
+ * Use 1 to 96 lowercase ASCII letters, digits, dots, underscores or hyphens. Start and end with a
+ * letter or digit. Windows device names such as "con" are reserved on all platforms. Handles opened with the same name share edits within this process. Save before
+ * closing the last handle to persist changes.
+ * @owner_caller{Store, release with mc_settings_close()}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** store);
+
+/**
+ * Open the application or session store.
+ * @owner_caller{Store, release with mc_settings_close()}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_settings_open(mc_settings_scope scope, mc_settings_store** store);
+
+/**
+ * Release the handle and clear it. Finish any calls using this handle before closing it.
+ * @thread_any
+ */
+MC_API void MC_CALL mc_settings_close(mc_settings_store** store);
 
 /** Inspect the setting value before returning. Copy text if you want to keep it. */
 typedef void (MC_CALL *mc_setting_read_fn)(void* user_data, const mc_setting_value* value);
@@ -55,6 +80,36 @@ MC_API mc_result MC_CALL mc_settings_save(mc_settings_scope scope);
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_settings_list_keys(mc_settings_scope scope, mc_setting_key_fn read, void* user_data);
+
+/**
+ * Read a setting using the fallback’s type. Missing or incompatible values use the fallback. Empty
+ * stored text also uses a nonempty fallback. The callback runs before this call returns.
+ * @lifetime_callback{Values supplied to the callback}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_view key,
+    const mc_setting_value* fallback, mc_setting_read_fn read, void* user_data);
+
+/**
+ * Copy a batch into memory as one update. Later duplicate keys take precedence. A zero count is
+ * valid. Invalid entries leave the store unchanged.
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_settings_store_write(mc_settings_store* store,
+    const mc_setting_entry* entries, size_t count);
+
+/**
+ * Persist the current store. Returns MC_ERROR_IO on a write failure.
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_settings_store_save(mc_settings_store* store);
+
+/**
+ * Visit a snapshot of the store's keys. Each key is valid during its callback.
+ * @lifetime_callback{Values supplied to the callback}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_settings_store_list_keys(mc_settings_store* store, mc_setting_key_fn read, void* user_data);
 
 /** @} */
 

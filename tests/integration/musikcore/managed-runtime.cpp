@@ -118,6 +118,26 @@ namespace {
     }
 
     bool checkSettings() {
+        mc_settings_store* invalid = nullptr;
+        for (const char* name : {"", "../settings", "A", "nul.json", "a/b"}) {
+            if (mc_settings_open_named(name, &invalid) != MC_ERROR_INVALID_ARGUMENT || invalid) {
+                return false;
+            }
+        }
+        {
+            Settings first("test.layout");
+            Settings second("test.layout");
+            Settings other("test.other");
+            first.SetInt("columns", 3);
+            if (second.GetInt("columns") != 3 || other.GetInt("columns", 1) != 1 || first.Save() != MC_OK) {
+                return false;
+            }
+            first.SetInt("columns", 4);
+        }
+        if (Settings("test.layout").GetInt("columns") != 3) {
+            return false;
+        }
+
         constexpr char name[] = "RuntimeFixtureName";
         constexpr char length[] = "RuntimeFixtureLength";
         constexpr char enabled[] = "RuntimeFixtureEnabled";

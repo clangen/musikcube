@@ -36,6 +36,8 @@
 #include <musikcore/log.hpp>
 #include "Hotkeys.h"
 #include <musikcore/settings.hpp>
+#include <musikcore/paths.hpp>
+#include <musikcore/common/Filesystem.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <iostream>
@@ -240,7 +242,23 @@ static std::unordered_map<Id, std::string, EnumHasher> ID_TO_DEFAULT = {
 static std::unordered_map<Id, std::string, EnumHasher> customIdToKey;
 
 /* settings file */
-static musik::core::api::Settings settings { MC_SETTINGS_HOTKEYS };
+static api::Settings& hotkeyStore() {
+    static auto store = [] {
+        const auto dir = sdk::fs::pathFromUtf8(api::ReadPath(MC_PATH_DATA));
+        const auto legacy = dir / "hotkeys.json";
+        const auto current = dir / "apps" / "hotkeys.json";
+        if (std::filesystem::exists(legacy) && !std::filesystem::exists(current)) {
+            std::filesystem::create_directories(current.parent_path());
+            std::error_code error;
+            std::filesystem::rename(legacy, current, error);
+            if (error && !std::filesystem::exists(current)) {
+                throw std::filesystem::filesystem_error("move saved hotkeys", legacy, current, error);
+            }
+        }
+        return api::Settings("hotkeys");
+    }();
+    return store;
+}
 static bool settingsLoaded = false;
 
 static void saveSettings() {
@@ -254,17 +272,17 @@ static void saveSettings() {
         entries.push_back(musik::core::api::Setting(pair.first, keys.back()));
     }
 
-    settings.Write(entries);
-    settings.Save();
+    hotkeyStore().Write(entries);
+    hotkeyStore().Save();
 }
 
 static void loadSettings() {
     settingsLoaded = true;
     try {
-        for (const auto& name : settings.Keys()) {
+        for (const auto& name : hotkeyStore().Keys()) {
             const auto it = NAME_TO_ID.find(name);
             if (it != NAME_TO_ID.end()) {
-                customIdToKey[it->second] = settings.GetString(name);
+                customIdToKey[it->second] = hotkeyStore().GetString(name);
             }
         }
 
