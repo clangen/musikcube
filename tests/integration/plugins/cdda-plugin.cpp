@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
         mc_stream stream = MC_STREAM_DEFAULT;
         stream.api = streamFactory->instance_api;
         Require(streamFactory->create(streamFactory->context, &services, &stream.instance, nullptr) == MC_OK &&
-                stream.api->open(stream.instance, hint.uri, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+                stream.api->open(stream.instance, path.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open CD stream");
         mc_stream_info streamInfo = MC_STREAM_INFO_DEFAULT;
         Require(stream.api->get_info(stream.instance, &streamInfo) == MC_OK, "read stream format hint");
