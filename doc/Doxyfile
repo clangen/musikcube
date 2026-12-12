@@ -10,6 +10,18 @@ INPUT                  = doc/playback-api.dox \
                          include/musikcore/library.hpp \
                          include/musikcore/indexer.h \
                          include/musikcore/indexer.hpp \
+                         doc/application-api.dox \
+                         include/musikcore/output.hpp \
+                         include/musikcore/equalizer.hpp \
+                         include/musikcore/visualizer.hpp \
+                         include/musikcore/media.hpp \
+                         include/musikcore/settings.hpp \
+                         include/musikcore/online.h \
+                         include/musikcore/online.hpp \
+                         include/musikcore/paths.hpp \
+                         include/musikcore/locale.h \
+                         include/musikcore/locale.hpp \
+                         include/musikcore/log.hpp \
                          doc/threading.dox \
                          doc/ownership.dox \
                          include/musikcore/output.h \

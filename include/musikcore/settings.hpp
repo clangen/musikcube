@@ -9,53 +9,98 @@
 #include <vector>
 
 namespace musik { namespace core { namespace api {
+
+    /** @addtogroup cpp_settings
+     * @{
+     */
+
+    /** A Boolean, integer, number, or string setting. */
     using SettingValue = std::variant<bool, int32_t, double, std::string>;
 
-    /* Owns an editable setting and its constraints. Copyable and movable. */
+    /** Owns an editable setting and its constraints. Copyable and movable. */
     struct SettingField {
+        /** Key used to read or write this setting. */
         std::string key;
+        /** Current value. */
         SettingValue value;
+        /** Minimum numeric value. */
         double minimum = 0;
+        /** Maximum numeric value. */
         double maximum = 0;
+        /** Number of decimal places to display. */
         int32_t precision = 0;
+        /** Allowed text values. An empty list permits unrestricted text. */
         std::vector<std::string> choices;
+        /** Whether an unrestricted text value can be empty. */
         bool allowEmpty = false;
     };
 
-    /* The entry borrows key and text storage through the enclosing write. */
+    /**
+     * Make an entry for Settings::Write(). Keep the key and any text value alive until Write()
+     * returns.
+     * @thread_any
+     */
     inline mc_setting_entry Setting(std::string_view key, bool value) {
         mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_BOOLEAN, {} } };
         entry.value.data.boolean = value;
         return entry;
     }
 
+    /**
+     * Make an entry for Settings::Write(). Keep the key and any text value alive until Write()
+     * returns.
+     * @thread_any
+     */
     inline mc_setting_entry Setting(std::string_view key, int32_t value) {
         mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_INTEGER, {} } };
         entry.value.data.integer = value;
         return entry;
     }
 
+    /**
+     * Make an entry for Settings::Write(). Keep the key and any text value alive until Write()
+     * returns.
+     * @thread_any
+     */
     inline mc_setting_entry Setting(std::string_view key, double value) {
         mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_NUMBER, {} } };
         entry.value.data.number = value;
         return entry;
     }
 
+    /**
+     * Make an entry for Settings::Write(). Keep the key and any text value alive until Write()
+     * returns.
+     * @thread_any
+     */
     inline mc_setting_entry Setting(std::string_view key, std::string_view value) {
         mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_TEXT, {} } };
         entry.value.data.text = { value.data(), value.size() };
         return entry;
     }
 
+    /**
+     * Make an entry for Settings::Write(). Keep the key and any text value alive until Write()
+     * returns.
+     * @thread_any
+     */
     inline mc_setting_entry Setting(std::string_view key, const char* value) {
         return Setting(key, value ? std::string_view(value) : std::string_view {});
     }
 
-    /* Identifies a shared setting store. Copyable and movable. */
+    /** Identifies a shared setting store. Copyable and movable. */
     class Settings {
     public:
+        /**
+         * Select the store to use for subsequent reads, writes, and saves.
+         * @thread_any
+         */
         constexpr explicit Settings(mc_settings_scope scope) noexcept : scope(scope) {}
 
+        /**
+         * Read a Boolean setting. Missing or incompatible values use the fallback.
+         * @thread_any
+         */
         bool GetBool(std::string_view key, bool fallback = false) const {
             mc_setting_value value { MC_SETTING_BOOLEAN, {} };
             value.data.boolean = fallback;
@@ -66,6 +111,10 @@ namespace musik { namespace core { namespace api {
             return result;
         }
 
+        /**
+         * Read a integer setting. Missing or incompatible values use the fallback.
+         * @thread_any
+         */
         int32_t GetInt(std::string_view key, int32_t fallback = 0) const {
             mc_setting_value value { MC_SETTING_INTEGER, {} };
             value.data.integer = fallback;
@@ -76,6 +125,10 @@ namespace musik { namespace core { namespace api {
             return result;
         }
 
+        /**
+         * Read a numeric setting. Missing or incompatible values use the fallback.
+         * @thread_any
+         */
         double GetDouble(std::string_view key, double fallback = 0.0) const {
             mc_setting_value value { MC_SETTING_NUMBER, {} };
             value.data.number = fallback;
@@ -86,6 +139,11 @@ namespace musik { namespace core { namespace api {
             return result;
         }
 
+        /**
+         * Read a text setting. Missing or incompatible values use the fallback. An empty stored
+         * string also uses a nonempty fallback.
+         * @thread_any
+         */
         std::string GetString(std::string_view key, std::string_view fallback = {}) const {
             mc_setting_value value { MC_SETTING_TEXT, {} };
             value.data.text = { fallback.data(), fallback.size() };
@@ -96,30 +154,60 @@ namespace musik { namespace core { namespace api {
             return result;
         }
 
+        /**
+         * Update a Boolean setting in memory. Call Save() to persist it.
+         * @thread_any
+         */
         void SetBool(std::string_view key, bool value) {
             this->Write({ Setting(key, value) });
         }
 
+        /**
+         * Update a integer setting in memory. Call Save() to persist it.
+         * @thread_any
+         */
         void SetInt(std::string_view key, int32_t value) {
             this->Write({ Setting(key, value) });
         }
 
+        /**
+         * Update a numeric setting in memory. Call Save() to persist it.
+         * @thread_any
+         */
         void SetDouble(std::string_view key, double value) {
             this->Write({ Setting(key, value) });
         }
 
+        /**
+         * Update a text setting in memory. Call Save() to persist it.
+         * @thread_any
+         */
         void SetString(std::string_view key, std::string_view value) {
             this->Write({ Setting(key, value) });
         }
 
+        /**
+         * Update the settings together in memory. Later entries with the same key take precedence.
+         * Throws Error if the batch is rejected.
+         * @thread_any
+         */
         void Write(std::initializer_list<mc_setting_entry> entries) {
             this->Write(entries.begin(), entries.size());
         }
 
+        /**
+         * Update the settings together in memory. Later entries with the same key take precedence.
+         * Throws Error if the batch is rejected.
+         * @thread_any
+         */
         void Write(const std::vector<mc_setting_entry>& entries) {
             this->Write(entries.data(), entries.size());
         }
 
+        /**
+         * Return a copy of the keys in this store.
+         * @thread_any
+         */
         std::vector<std::string> Keys() const {
             std::vector<std::string> keys;
             const auto status = mc_settings_list_keys(this->scope, [](void* data, mc_string_view key) {
@@ -131,6 +219,10 @@ namespace musik { namespace core { namespace api {
             return keys;
         }
 
+        /**
+         * Write the current store to disk. Returns MC_ERROR_IO if saving fails.
+         * @thread_any
+         */
         mc_result Save() {
             return mc_settings_save(this->scope);
         }
@@ -152,6 +244,8 @@ namespace musik { namespace core { namespace api {
 
         mc_settings_scope scope;
     };
+
+    /** @} */
 } } }
 
 #endif

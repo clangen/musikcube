@@ -45,6 +45,12 @@ extern "C" {
 #define MC_ABI_VERSION_MINOR(version) ((uint16_t)(version))
 #define MC_ABI_VERSION MC_ABI_VERSION_ENCODE(0, 3)
 
+/**
+ * Return the ABI version of the loaded library. Use MC_ABI_VERSION_MAJOR and MC_ABI_VERSION_MINOR to
+ * read its components.
+ * @ingroup c_utilities
+ * @thread_any
+ */
 MC_API uint32_t MC_CALL mc_abi_version(void);
 
 /** Result of a musikcore operation. MC_OK indicates success. @ingroup c_api */
@@ -76,63 +82,94 @@ typedef enum mc_result
 } mc_result;
 MC_CHECK_ENUM(mc_result);
 
-/* Non-owning UTF-8 view. Keep the backing storage alive while using it.
-   Copy the bytes for longer use. The view itself needs no cleanup. */
+/** @addtogroup c_utilities
+ * @{
+ */
+
+/**
+ * Non-owning UTF-8 view. Keep the backing storage alive while using it. Copy the bytes for longer
+ * use. The view itself needs no cleanup.
+ */
 typedef struct mc_string_view {
-    /* Non-owning UTF-8 pointer; lifetime is set by the supplying API. Null is allowed for an empty view. */
+    /**
+     * Non-owning UTF-8 pointer; lifetime is set by the supplying API. Null is allowed for an empty
+     * view.
+     */
     const char *data;
-    /* Byte count, excluding any terminating NUL. */
+    /** Byte count, excluding any terminating NUL. */
     size_t length;
 } mc_string_view;
 
-/* Byte view that does not own or extend the lifetime of its storage. */
+/** Byte view that does not own or extend the lifetime of its storage. */
 typedef struct mc_byte_view {
-    /* Non-owning byte pointer; lifetime is set by the supplying API. Null is allowed for an empty view. */
+    /**
+     * Non-owning byte pointer; lifetime is set by the supplying API. Null is allowed for an empty
+     * view.
+     */
     const uint8_t *data;
-    /* Number of readable bytes. */
+    /** Number of readable bytes. */
     size_t length;
 } mc_byte_view;
 
-/* format of interleaved native-endian float32 PCM. decoders, processing, and
-outputs share this representation; device-specific conversion stays in outputs. */
+/**
+ * Format of interleaved native-endian float32 PCM. Decoders, processing, and outputs share this
+ * representation; device-specific conversion stays in outputs.
+ */
 typedef struct mc_audio_format {
-    /* size of this struct in bytes. */
+    /** Size of this struct in bytes. */
     uint32_t struct_size;
-    /* sample frames per second. zero means unset. */
+    /** Sample frames per second. Zero means unset. */
     uint32_t sample_rate;
-    /* samples per interleaved frame. zero means unset. */
+    /** Samples per interleaved frame. Zero means unset. */
     uint32_t channels;
-    /* channel layout identifier. zero means unspecified. */
+    /** Channel layout identifier. Zero means unspecified. */
     uint32_t channel_layout;
 } mc_audio_format;
 
 #define MC_AUDIO_FORMAT_DEFAULT { sizeof(mc_audio_format), 0, 0, 0 }
 
-/* writable interleaved float32 PCM view; does not own or extend storage lifetime. */
+/** Writable interleaved float32 PCM view; does not own or extend storage lifetime. */
 typedef struct mc_audio_buffer_view {
-    /* size of this struct in bytes. */
+    /** Size of this struct in bytes. */
     uint32_t struct_size;
-    /* non-owning interleaved float32 samples, valid during write access.
-    null for the default empty view. */
+    /**
+     * Non-owning interleaved float32 samples, valid during write access. Null for the default empty
+     * view.
+     */
     float *data;
-    /* number of populated frames. */
+    /** Number of populated frames. */
     size_t frame_count;
-    /* number of frames the storage can hold. */
+    /** Number of frames the storage can hold. */
     size_t frame_capacity;
-    /* format of the interleaved PCM frames. */
+    /** Format of the interleaved PCM frames. */
     mc_audio_format format;
 } mc_audio_buffer_view;
 
 #define MC_AUDIO_BUFFER_VIEW_DEFAULT { sizeof(mc_audio_buffer_view), NULL, 0, 0, MC_AUDIO_FORMAT_DEFAULT }
 
+/** Details about a failed operation. Release this handle only if the API gives you ownership. */
 typedef struct mc_error mc_error;
 
-/* Returns MC_ERROR_INVALID_ARGUMENT for a null handle. */
+/**
+ * Read the result code for this error. A null handle returns MC_ERROR_INVALID_ARGUMENT.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_error_get_code(const mc_error *error);
-/* Error-owned message, valid until error destruction. A null handle returns an empty view. */
+
+/**
+ * Read the diagnostic text. A null handle returns an empty view.
+ * @lifetime_owner{Message bytes, until the error is destroyed}
+ * @thread_any
+ */
 MC_API mc_string_view MC_CALL mc_error_get_message(const mc_error *error);
-/* Consumes the handle and clears the caller's slot. Null is accepted. */
+
+/**
+ * Release a caller-owned error and clear its handle. A null handle is accepted.
+ * @thread_any
+ */
 MC_API void MC_CALL mc_error_destroy(mc_error **error);
+
+/** @} */
 
 #ifdef __cplusplus
 }

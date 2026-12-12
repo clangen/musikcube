@@ -1,0 +1,102 @@
+/** @defgroup c_output Audio output
+ * @ingroup c_api
+ * Select a driver and one of its devices. An empty device ID selects the driver’s default device.
+ */
+
+/** @defgroup c_equalizer Equalizer
+ * @ingroup c_api
+ * Read the band frequencies and gains before adjusting them. Gains are in decibels, ordered from
+ * the lowest band to the highest.
+ */
+
+/** @defgroup c_visualizer Visualization
+ * @ingroup c_api
+ * List available visualizers and show one by its position in the list. The C API also provides
+ * spectrum data for applications that draw their own display.
+ */
+
+/** @defgroup c_media Streams, decoding, and encoding
+ * @ingroup c_api
+ * Open a byte stream to read or write a resource directly. Give an open stream to a decoder to
+ * read PCM audio, or to an encoder to write compressed audio. Enable MC_SERVICE_PLUGINS on the
+ * context when creating streams. Run blocking I/O on a worker. Interrupt may run concurrently.
+ * Finish other calls before moving or destroying a handle. Decoded PCM stays readable after the
+ * decoder or context closes.
+ *
+ * Only one ordinary operation can run on a resource at a time. Overlapping calls can return
+ * MC_ERROR_BUSY. Interrupting a resource cancels future operations on it. Context shutdown
+ * interrupts outstanding I/O and waits for active calls. Afterwards, release retained handles
+ * normally. Reads on those handles return MC_ERROR_NOT_FOUND. A PCM block still owns its samples.
+ * Initialize handle and optional error output slots to NULL. Release an error returned in a slot
+ * with mc_error_destroy(). Finish the encoder before destroying it to flush the final bytes.
+ */
+
+/** @defgroup c_settings Settings
+ * @ingroup c_api
+ * Select the application, session, or hotkey store. Writes update the in-memory store. Save the
+ * store to persist the changes.
+ */
+
+/** @defgroup c_online Lyrics and Last.fm
+ * @ingroup c_api
+ * Find lyrics by artist and title, or link a Last.fm account. Accepted requests complete on the
+ * context dispatcher, including during shutdown. Keep callback data alive through completion and
+ * copy any returned text you need afterward.
+ */
+
+/** @defgroup c_utilities Paths, localization, and logging
+ * @ingroup c_api
+ * Look up application directories, load and select a locale, translate text, and send diagnostic
+ * messages.
+ */
+
+/** @defgroup cpp_output Audio output
+ * @ingroup cpp_api
+ * Select a driver and one of its devices. An empty device ID selects the driver’s default device.
+ */
+
+/** @defgroup cpp_equalizer Equalizer
+ * @ingroup cpp_api
+ * Read the band frequencies and gains before adjusting them. Gains are in decibels, ordered from
+ * the lowest band to the highest.
+ */
+
+/** @defgroup cpp_visualizer Visualization
+ * @ingroup cpp_api
+ * List available visualizers and show one by its position in the list. The C API also provides
+ * spectrum data for applications that draw their own display.
+ */
+
+/** @defgroup cpp_media Streams, decoding, and encoding
+ * @ingroup cpp_api
+ * Open a byte stream to read or write a resource directly. Give an open stream to a decoder to
+ * read PCM audio, or to an encoder to write compressed audio. Enable MC_SERVICE_PLUGINS on the
+ * context when creating streams. Run blocking I/O on a worker. Interrupt may run concurrently.
+ * Finish other calls before moving or destroying a handle. Decoded PCM stays readable after the
+ * decoder or context closes.
+ *
+ * Only one ordinary operation can run on a resource at a time. Overlapping calls can return
+ * MC_ERROR_BUSY. Interrupting a resource cancels future operations on it. Context shutdown
+ * interrupts outstanding I/O and waits for active calls. Afterwards, release retained handles
+ * normally. Reads on those handles return MC_ERROR_NOT_FOUND. A PCM block still owns its samples.
+ * Call MediaEncoder::Finish() before destruction to flush the final bytes and check for errors.
+ */
+
+/** @defgroup cpp_settings Settings
+ * @ingroup cpp_api
+ * Select the application, session, or hotkey store. Writes update the in-memory store. Save the
+ * store to persist the changes.
+ */
+
+/** @defgroup cpp_online Lyrics and Last.fm
+ * @ingroup cpp_api
+ * Find lyrics by artist and title, or link a Last.fm account. Accepted requests complete on the
+ * context dispatcher, including during shutdown. Keep callback data alive through completion and
+ * copy any returned text you need afterward.
+ */
+
+/** @defgroup cpp_utilities Paths, localization, and logging
+ * @ingroup cpp_api
+ * Look up application directories, load and select a locale, translate text, and send diagnostic
+ * messages.
+ */

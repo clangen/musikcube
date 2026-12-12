@@ -7,6 +7,15 @@
 #include <vector>
 
 namespace musik { namespace core { namespace api {
+
+    /** @addtogroup cpp_visualizer
+     * @{
+     */
+
+    /**
+     * Return copies of the available visualizer names in display order. Throws Error on failure.
+     * @thread_any
+     */
     inline std::vector<std::string> ListVisualizers() {
         std::vector<std::string> result;
         const auto status = mc_visualizer_list([](void* data, const mc_string_view* names, size_t count) {
@@ -22,13 +31,23 @@ namespace musik { namespace core { namespace api {
         return result;
     }
 
+    /**
+     * Show the visualizer at this zero-based position in the list.
+     * @thread_any
+     */
     inline mc_result ShowVisualizer(size_t index) {
         return mc_visualizer_show(index);
     }
 
+    /**
+     * Hide the open visualizer. Returns MC_ERROR_NOT_FOUND if none is visible.
+     * @thread_any
+     */
     inline mc_result HideVisualizer() {
         return mc_visualizer_hide();
     }
+
+    /** @} */
 } } }
 
 #endif

@@ -7,7 +7,11 @@
 extern "C" {
 #endif
 
-/** Severity of a log message. @ingroup c_api */
+/** @addtogroup c_utilities
+ * @{
+ */
+
+/** Severity of a log message. @ingroup c_utilities */
 typedef enum mc_log_level MC_ENUM_BASE {
     MC_LOG_VERBOSE, /**< Detailed diagnostic information. */
     MC_LOG_INFO, /**< An informational message. */
@@ -16,11 +20,16 @@ typedef enum mc_log_level MC_ENUM_BASE {
 } mc_log_level;
 MC_CHECK_ENUM(mc_log_level);
 
-/* Delivered on the context dispatcher. Text is borrowed until the callback returns. */
+/** Delivered on the context dispatcher. Text is borrowed until the callback returns. */
 typedef void (MC_CALL *mc_log_fn)(void* user_data, mc_log_level level, mc_string_view tag, mc_string_view text);
 
-/* Queue a diagnostic from any thread. The logger copies both UTF-8 views. */
+/**
+ * Queue a diagnostic from any thread. The logger copies both UTF-8 views.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_log_write(mc_log_level level, mc_string_view tag, mc_string_view text);
+
+/** @} */
 
 #ifdef __cplusplus
 }

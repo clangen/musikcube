@@ -8,7 +8,11 @@
 extern "C" {
 #endif
 
-/** Selects the active field in a setting value. @ingroup c_api */
+/** @addtogroup c_settings
+ * @{
+ */
+
+/** Selects the active field in a setting value. @ingroup c_settings */
 typedef enum mc_setting_type MC_ENUM_BASE {
     MC_SETTING_BOOLEAN, /**< Use the boolean field. */
     MC_SETTING_INTEGER, /**< Use the signed integer field. */
@@ -17,33 +21,35 @@ typedef enum mc_setting_type MC_ENUM_BASE {
 } mc_setting_type;
 MC_CHECK_ENUM(mc_setting_type);
 
-/* scalar settings data; the value type selects the active member. */
+/** Scalar settings data; the value type selects the active member. */
 typedef union mc_setting_data {
-    /* Value for MC_SETTING_BOOLEAN. */
+    /** Value for MC_SETTING_BOOLEAN. */
     bool boolean;
-    /* Signed value for MC_SETTING_INTEGER. */
+    /** Signed value for MC_SETTING_INTEGER. */
     int32_t integer;
-    /* Finite value for MC_SETTING_NUMBER. */
+    /** Finite value for MC_SETTING_NUMBER. */
     double number;
-    /* UTF-8 bytes for MC_SETTING_TEXT, borrowed for the call or callback. */
+    /** UTF-8 bytes for MC_SETTING_TEXT, valid during the call or callback. */
     mc_string_view text;
 } mc_setting_data;
 
-/* one typed settings value, used by application and plugin stores. */
+/** One typed settings value, used by application and plugin stores. */
 typedef struct mc_setting_value {
-    /* Selects the active member of data. */
+    /** Selects the active member of data. */
     mc_setting_type type;
-    /* Scalar value or borrowed text of the specified type. */
+    /** Scalar value or text of the specified type. */
     mc_setting_data data;
 } mc_setting_value;
 
-/* one borrowed key/value pair in a settings update batch. */
+/** One key/value pair in a settings update batch. */
 typedef struct mc_setting_entry {
-    /* Nonempty key scoped to the setting store. */
+    /** Nonempty key scoped to the setting store. */
     mc_string_view key;
-    /* Value to copy into the store. */
+    /** Value to copy into the store. */
     mc_setting_value value;
 } mc_setting_entry;
+
+/** @} */
 
 #ifdef __cplusplus
 }
