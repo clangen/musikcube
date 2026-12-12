@@ -190,6 +190,7 @@ per_frame_1=wave_r=0.5+0.5*sin(time*0.7);wave_g=0.5+0.5*sin(time*0.9);wave_b=0.5
 #endif
         SDL_GL_SetSwapInterval(1);
     }
+    bool firstFrame = true;
     input.Started(success);
     while (success && !input.Stopping()) {
         SDL_Event event;
@@ -422,6 +423,10 @@ per_frame_1=wave_r=0.5+0.5*sin(time*0.7);wave_g=0.5+0.5*sin(time*0.9);wave_b=0.5
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             SDL_GL_SwapWindow(window);
+            if (firstFrame) {
+                SDL_RaiseWindow(window);
+                firstFrame = false;
+            }
             NormalizeProjectMSettings(settings);
             if (!settingsSaved || !(settings == savedSettings)) {
                 input.SaveSettings(settings);
