@@ -1466,7 +1466,7 @@ namespace {
             if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && multiStatus.has_value(); }) ||
                 multiStatus != MC_OK || multiPage.Total() != 2 || multiPage.Size() != 2) {
                 std::fprintf(stderr, "multi page kind=%d status=%d total=%zu rows=%zu\n",
-                    library == local ? 0 : 1, multiStatus.value_or(-1), multiPage.Total(), multiPage.Size());
+                    library == local ? 0 : 1, (multiStatus ? static_cast<int>(*multiStatus) : -1), multiPage.Total(), multiPage.Size());
                 return failure(__LINE__);
             }
             multiStatus.reset();

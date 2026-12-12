@@ -38,8 +38,13 @@ enum {
     MC_MEDIA_LENGTH_KNOWN = 8u,
     MC_MEDIA_CAN_PREFETCH = 16u
 };
-typedef uint32_t mc_media_read_state;
-enum { MC_MEDIA_MORE = 0, MC_MEDIA_END = 1 };
+
+/** Indicates whether the media reader has reached the end. @ingroup c_api */
+typedef enum mc_media_read_state MC_ENUM_BASE {
+    MC_MEDIA_MORE = 0, /**< Read again for more data. */
+    MC_MEDIA_END = 1 /**< This is the final read. It may still contain data. */
+} mc_media_read_state;
+MC_CHECK_ENUM(mc_media_read_state);
 
 /* describes an opened stream without exposing provider-owned storage. */
 typedef struct mc_media_stream_info {

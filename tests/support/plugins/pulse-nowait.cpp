@@ -1,5 +1,6 @@
 #include <pulse/pulseaudio.h>
 #include <atomic>
+#include <type_traits>
 #include <cstdlib>
 #include <cstdio>
 #include <dlfcn.h>
@@ -68,7 +69,11 @@ extern "C" pa_operation* pa_stream_drain(pa_stream* stream, pa_stream_success_cb
     return method(stream, callback, user);
 }
 
-extern "C" pa_operation_state_t pa_operation_get_state(const pa_operation* operation) {
+/* older PulseAudio headers take a mutable operation here. match the installed declaration. */
+using OperationPointer = std::conditional_t<
+    std::is_invocable_v<decltype(&pa_operation_get_state), const pa_operation*>, const pa_operation*, pa_operation*>;
+
+extern "C" pa_operation_state_t pa_operation_get_state(OperationPointer operation) {
     static const auto method = pulseMethod<decltype(&pa_operation_get_state)>("pa_operation_get_state");
     return operation == stalledDrain.load() ? PA_OPERATION_RUNNING : method(operation);
 }

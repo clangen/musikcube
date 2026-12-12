@@ -113,9 +113,12 @@ typedef struct mc_indexer_source_info {
 
 #define MC_INDEXER_SOURCE_INFO_DEFAULT { sizeof(mc_indexer_source_info), { NULL, 0 }, 0, 0, { NULL, 0 } }
 
-/* a successful scan chooses whether to keep its uncheckpointed writes. */
-typedef uint32_t mc_indexer_scan_decision;
-enum { MC_INDEXER_SCAN_ROLLBACK = 0, MC_INDEXER_SCAN_COMMIT = 1 };
+/** Choose whether to keep changes made since the last checkpoint of a successful scan. @ingroup c_api */
+typedef enum mc_indexer_scan_decision MC_ENUM_BASE {
+    MC_INDEXER_SCAN_ROLLBACK = 0, /**< Discard the changes since the last checkpoint. */
+    MC_INDEXER_SCAN_COMMIT = 1 /**< Keep the changes since the last checkpoint. */
+} mc_indexer_scan_decision;
+MC_CHECK_ENUM(mc_indexer_scan_decision);
 
 /* finds external tracks on the indexer worker. interrupt may run concurrently;
 all other calls on one instance are serialized. */

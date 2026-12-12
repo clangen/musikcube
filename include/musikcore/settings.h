@@ -8,12 +8,13 @@
 extern "C" {
 #endif
 
-typedef uint32_t mc_settings_scope;
-enum {
-    MC_SETTINGS_APPLICATION,
-    MC_SETTINGS_SESSION,
-    MC_SETTINGS_HOTKEYS
-};
+/** Selects the settings store to read or update. @ingroup c_api */
+typedef enum mc_settings_scope MC_ENUM_BASE {
+    MC_SETTINGS_APPLICATION, /**< Application preferences. */
+    MC_SETTINGS_SESSION, /**< Saved session settings. */
+    MC_SETTINGS_HOTKEYS /**< Keyboard shortcut settings. */
+} mc_settings_scope;
+MC_CHECK_ENUM(mc_settings_scope);
 
 /* Persisted settings shared by the core and its consumers. */
 #define MC_SETTING_KEY_ASYNC_TRACK_LIST_QUERIES "AsyncTrackListQueries"

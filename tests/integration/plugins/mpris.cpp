@@ -22,7 +22,7 @@ static void require(bool value, const char* message) {
 }
 
 static const mc_playback_remote_factory* factory = nullptr;
-static std::atomic<mc_playback_command> lastCommand { 0 };
+static std::atomic<mc_playback_command> lastCommand {};
 static std::atomic<double> lastValue { 0 };
 static std::atomic<bool> rejectCommand { false };
 static std::thread commandCompletion;

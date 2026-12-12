@@ -10,8 +10,12 @@ extern "C" {
 
 #define MC_PLUGIN_CAPABILITY_DECODER "org.musikcube.decoder"
 
-typedef uint32_t mc_decode_state;
-enum { MC_DECODE_MORE = 0, MC_DECODE_END = 1 };
+/** Indicates whether the decoder has reached the end of the audio. @ingroup c_api */
+typedef enum mc_decode_state MC_ENUM_BASE {
+    MC_DECODE_MORE = 0, /**< Read again for more data. */
+    MC_DECODE_END = 1 /**< This is the final read. It may still contain data. */
+} mc_decode_state;
+MC_CHECK_ENUM(mc_decode_state);
 
 /* turns one opened byte stream into interleaved floating-point PCM. ordinary
 calls are serialized on the decoding worker. errors may return a host-owned diagnostic. */

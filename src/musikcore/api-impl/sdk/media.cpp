@@ -542,14 +542,16 @@ mc_result MC_CALL mc_media_stream_read(
         if (!resource.opened || !(resource.flags & MC_MEDIA_OPEN_READ)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
+        mc_read_state readState = MC_READ_MORE;
         auto result = invoke([&] {
-            return resource.native.api->read(resource.native.instance, data, capacity, count, state, error);
+            return resource.native.api->read(resource.native.instance, data, capacity, count, &readState, error);
         });
-        if (*count > capacity || *state > MC_MEDIA_END ||
-            (result == MC_OK && capacity && !*count && *state == MC_MEDIA_MORE))
+        if (*count > capacity || readState > MC_READ_END ||
+            (result == MC_OK && capacity && !*count && readState == MC_READ_MORE))
         {
             return MC_ERROR_PLUGIN;
         }
+        *state = readState == MC_READ_END ? MC_MEDIA_END : MC_MEDIA_MORE;
         return result;
     });
 }
@@ -678,7 +680,7 @@ mc_result MC_CALL mc_media_decoder_read(
             *output = pcm.release();
         }
         resource.ended = decoded == MC_DECODE_END;
-        *state = decoded;
+        *state = resource.ended ? MC_MEDIA_END : MC_MEDIA_MORE;
         return MC_OK;
     });
 }

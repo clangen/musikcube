@@ -12,6 +12,16 @@ INPUT                  = doc/playback-api.dox \
                          include/musikcore/indexer.hpp \
                          doc/threading.dox \
                          doc/ownership.dox \
+                         include/musikcore/output.h \
+                         include/musikcore/paths.h \
+                         include/musikcore/media.h \
+                         include/musikcore/log.h \
+                         include/musikcore/settings.h \
+                         include/musikcore/setting_types.h \
+                         include/musikcore/plugin/decoder.h \
+                         include/musikcore/plugin/stream.h \
+                         include/musikcore/plugin/indexer.h \
+                         include/musikcore/abi.h \
                          include/musikcore/dispatch.h \
                          include/musikcore/context.h \
                          include/musikcore/context.hpp \

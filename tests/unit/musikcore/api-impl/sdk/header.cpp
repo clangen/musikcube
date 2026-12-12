@@ -5,7 +5,7 @@
 #include "primitives.h"
 
 /* C++ must see ordinary C-compatible layouts, not compiler-specific class ABI. */
-static_assert(std::is_same<mc_result, int32_t>::value, "result type");
+static_assert(std::is_same<std::underlying_type<mc_result>::type, int32_t>::value, "result type");
 static_assert(std::is_standard_layout<mc_string_view>::value, "string layout");
 static_assert(std::is_standard_layout<mc_byte_view>::value, "byte layout");
 static_assert(std::is_standard_layout<mc_audio_format>::value, "audio format layout");

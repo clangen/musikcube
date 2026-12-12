@@ -14,11 +14,12 @@ typedef struct mc_output_device {
     mc_string_view name;
 } mc_output_device;
 
-typedef uint32_t mc_output_transport;
-enum {
-    MC_OUTPUT_GAPLESS,
-    MC_OUTPUT_CROSSFADE
-};
+/** Selects how playback moves between tracks. @ingroup c_api */
+typedef enum mc_output_transport MC_ENUM_BASE {
+    MC_OUTPUT_GAPLESS, /**< Play consecutive tracks without a gap. */
+    MC_OUTPUT_CROSSFADE /**< Fade between tracks. */
+} mc_output_transport;
+MC_CHECK_ENUM(mc_output_transport);
 
 typedef struct mc_output_configuration {
     /* Available driver names. */

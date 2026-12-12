@@ -7,13 +7,14 @@
 extern "C" {
 #endif
 
-typedef uint32_t mc_path_kind;
-enum {
-    MC_PATH_APPLICATION,
-    MC_PATH_HOME,
-    MC_PATH_DATA,
-    MC_PATH_PLUGINS
-};
+/** Selects which application path to look up. @ingroup c_api */
+typedef enum mc_path_kind MC_ENUM_BASE {
+    MC_PATH_APPLICATION, /**< The application directory. */
+    MC_PATH_HOME, /**< The home directory. */
+    MC_PATH_DATA, /**< The directory for application data. */
+    MC_PATH_PLUGINS /**< The plugin directory. */
+} mc_path_kind;
+MC_CHECK_ENUM(mc_path_kind);
 
 typedef void (MC_CALL *mc_path_fn)(void* user_data, mc_string_view path);
 

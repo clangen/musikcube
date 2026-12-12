@@ -298,7 +298,7 @@ namespace {
             uint64_t position = 0;
             check(probe.file->tell(instance, &position) == MC_OK, "read position");
             if (probe.invalidState && *count) {
-                *state = UINT32_MAX;
+                *state = static_cast<mc_read_state>(UINT32_MAX);
             }
             else if (position == probe.length && *count) {
                 *state = MC_READ_END;

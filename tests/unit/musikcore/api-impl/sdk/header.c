@@ -7,6 +7,7 @@
 
 /* Pin C widths/offsets so compiler or platform defaults cannot silently change
    the layout seen by independently compiled consumers. */
+_Static_assert((mc_result)-1 < 0, "result signedness");
 _Static_assert(sizeof(mc_result) == 4, "result width");
 _Static_assert(offsetof(mc_string_view, data) == 0, "string data offset");
 _Static_assert(offsetof(mc_byte_view, data) == 0, "byte data offset");

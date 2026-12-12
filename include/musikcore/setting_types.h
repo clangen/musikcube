@@ -8,14 +8,14 @@
 extern "C" {
 #endif
 
-/* identifies the scalar type stored in a settings value. */
-typedef uint32_t mc_setting_type;
-enum {
-    MC_SETTING_BOOLEAN,
-    MC_SETTING_INTEGER,
-    MC_SETTING_NUMBER,
-    MC_SETTING_TEXT
-};
+/** Selects the active field in a setting value. @ingroup c_api */
+typedef enum mc_setting_type MC_ENUM_BASE {
+    MC_SETTING_BOOLEAN, /**< Use the boolean field. */
+    MC_SETTING_INTEGER, /**< Use the signed integer field. */
+    MC_SETTING_NUMBER, /**< Use the floating-point number field. */
+    MC_SETTING_TEXT /**< Use the UTF-8 text field. */
+} mc_setting_type;
+MC_CHECK_ENUM(mc_setting_type);
 
 /* scalar settings data; the value type selects the active member. */
 typedef union mc_setting_data {

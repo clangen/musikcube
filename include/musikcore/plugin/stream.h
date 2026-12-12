@@ -26,8 +26,12 @@ enum {
     MC_STREAM_CAN_PREFETCH = 16u
 };
 
-typedef uint32_t mc_read_state;
-enum { MC_READ_MORE = 0, MC_READ_END = 1 };
+/** Indicates whether the input stream has reached the end. @ingroup c_api */
+typedef enum mc_read_state MC_ENUM_BASE {
+    MC_READ_MORE = 0, /**< Read again for more data. */
+    MC_READ_END = 1 /**< This is the final read. It may still contain data. */
+} mc_read_state;
+MC_CHECK_ENUM(mc_read_state);
 
 /* describes the opened resource so a decoder can choose its input strategy. */
 typedef struct mc_stream_info {

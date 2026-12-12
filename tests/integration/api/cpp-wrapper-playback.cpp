@@ -432,11 +432,11 @@ namespace wrapper_tests {
                 if (!playbackState || playbackState->transport_state != expectedState) return playbackFailure(__LINE__);
             }
             static_assert(MC_PLAYBACK_PAUSE == 16 && MC_PLAYBACK_RESUME == 17);
-            if (playback->Control(MC_PLAYBACK_RESUME + 1) != MC_ERROR_UNSUPPORTED ||
+            if (playback->Control(static_cast<mc_playback_command>(MC_PLAYBACK_RESUME + 1)) != MC_ERROR_UNSUPPORTED ||
                 playback->Control(MC_PLAYBACK_SET_VOLUME, std::numeric_limits<double>::quiet_NaN()) != MC_ERROR_INVALID_ARGUMENT ||
                 playback->Control(MC_PLAYBACK_SET_POSITION, std::numeric_limits<double>::infinity()) != MC_ERROR_INVALID_ARGUMENT ||
                 playback->Control(MC_PLAYBACK_SET_POSITION, -1) != MC_ERROR_INVALID_ARGUMENT ||
-                playback->Control(UINT32_MAX) != MC_ERROR_UNSUPPORTED) return playbackFailure(__LINE__);
+                playback->Control(static_cast<mc_playback_command>(UINT32_MAX)) != MC_ERROR_UNSUPPORTED) return playbackFailure(__LINE__);
             const auto empty = playback->Queue();
             if (!empty || empty->Size() || empty->CurrentIndex() != SIZE_MAX ||
                 playback->PlayQueueEntry(*empty, 0) != MC_ERROR_NOT_FOUND) return playbackFailure(__LINE__);
@@ -549,7 +549,7 @@ namespace wrapper_tests {
                 !queueHas({ second.Id(), first.Id(), second.Id(), first.Id() })) return playbackFailure(__LINE__);
 
             if (playback->UseTrack({}, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_INVALID_ARGUMENT ||
-                playback->UseTrack(first, 0) != MC_ERROR_UNSUPPORTED) return playbackFailure(__LINE__);
+                playback->UseTrack(first, static_cast<mc_playback_track_action>(0)) != MC_ERROR_UNSUPPORTED) return playbackFailure(__LINE__);
 
             /* Snapshots preserve duplicate IDs and remain valid across subsequent edits. */
             const auto captured = playback->Queue();

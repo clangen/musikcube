@@ -221,7 +221,7 @@ namespace {
                     ? MC_OK : MC_ERROR_INTERNAL;
             }
 #endif
-            const auto admission = host.control_async(host.context, MC_PLAYBACK_RESUME + 1, 0, Completed, this);
+            const auto admission = host.control_async(host.context, static_cast<mc_playback_command>(MC_PLAYBACK_RESUME + 1), 0, Completed, this);
             if (admission != MC_ERROR_INVALID_ARGUMENT) {
                 std::fprintf(stderr, "unknown playback command returned %d during admission\n", (int) admission);
                 return MC_ERROR_PLUGIN;

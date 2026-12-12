@@ -216,24 +216,8 @@ size field.
 
 ### Results and errors
 
-Every fallible operation returns `mc_result`:
-
-```c
-typedef int32_t mc_result;
-
-enum {
-    MC_OK = 0,
-    MC_ERROR_INVALID_ARGUMENT = 1,
-    MC_ERROR_NOT_FOUND = 2,
-    MC_ERROR_UNSUPPORTED = 3,
-    MC_ERROR_BUSY = 4,
-    MC_ERROR_CANCELLED = 5,
-    MC_ERROR_IO = 6,
-    MC_ERROR_PLUGIN = 7,
-    MC_ERROR_INTERNAL = 8,
-    MC_ERROR_BUFFER_TOO_SMALL = 9
-};
-```
+Fallible operations return the signed 32-bit enum `mc_result`. Check for `MC_OK`
+to detect success. The full list of result codes is in [abi.h](../../include/musikcore/abi.h).
 
 Public functions validate handles and required pointers. No C++ exception may
 cross an exported function or plugin function-table call. Exceptions are

@@ -138,7 +138,7 @@ namespace {
         }
 
         text[0] = 'X';
-        values[1].value.type = UINT32_MAX;
+        values[1].value.type = static_cast<mc_setting_type>(UINT32_MAX);
         if (mc_settings_write(MC_SETTINGS_SESSION, values, std::size(values)) != MC_ERROR_INVALID_ARGUMENT ||
             session.GetString(name) != "public" || session.GetInt(length) != 42)
         {
@@ -1660,7 +1660,7 @@ int main(int argc, char** argv) {
     if (!std::filesystem::is_directory(std::filesystem::u8path(ReadPath(MC_PATH_APPLICATION))) ||
         !std::filesystem::is_directory(std::filesystem::u8path(ReadPath(MC_PATH_DATA))) ||
         mc_path_read(MC_PATH_HOME, nullptr, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
-        !ReadPath(UINT32_MAX).empty())
+        !ReadPath(static_cast<mc_path_kind>(UINT32_MAX)).empty())
     {
         std::fprintf(stderr, "public path contract failed\n");
         return 1;

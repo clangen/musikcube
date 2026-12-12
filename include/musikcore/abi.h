@@ -47,25 +47,34 @@ extern "C" {
 
 MC_API uint32_t MC_CALL mc_abi_version(void);
 
-typedef int32_t mc_result;
-enum {
-    MC_OK = 0,
-    MC_ERROR_INVALID_ARGUMENT = 1,
-    MC_ERROR_NOT_FOUND = 2,
-    MC_ERROR_UNSUPPORTED = 3,
-    MC_ERROR_BUSY = 4,
-    MC_ERROR_CANCELLED = 5,
-    MC_ERROR_IO = 6,
-    MC_ERROR_PLUGIN = 7,
-    MC_ERROR_INTERNAL = 8,
-    MC_ERROR_BUFFER_TOO_SMALL = 9,
-    MC_ERROR_QUEUE_FULL = 10,
-    MC_ERROR_STALE_SNAPSHOT = 11,
-    MC_ERROR_IN_FLIGHT = 12,
-    MC_ERROR_OUTCOME_UNKNOWN = 13,
-    MC_ERROR_WRONG_THREAD = 14,
-    MC_ERROR_REQUEST_TOO_LARGE = 15
-};
+/** Result of a musikcore operation. MC_OK indicates success. @ingroup c_api */
+typedef enum mc_result
+#ifdef __cplusplus
+    : int32_t
+#endif
+{
+#ifndef __cplusplus
+    /* C11 needs a negative enumerator to retain the signed 32-bit ABI. */
+    MC_RESULT_MIN_REPRESENTATION = INT32_MIN,
+#endif
+    MC_OK = 0, /**< The operation succeeded. */
+    MC_ERROR_INVALID_ARGUMENT = 1, /**< An argument is missing or has an invalid value. */
+    MC_ERROR_NOT_FOUND = 2, /**< The requested item could not be found. */
+    MC_ERROR_UNSUPPORTED = 3, /**< This operation is unavailable. */
+    MC_ERROR_BUSY = 4, /**< The operation cannot run right now. */
+    MC_ERROR_CANCELLED = 5, /**< The request was cancelled. */
+    MC_ERROR_IO = 6, /**< An input or output operation failed. */
+    MC_ERROR_PLUGIN = 7, /**< A plugin reported a failure. */
+    MC_ERROR_INTERNAL = 8, /**< An internal error prevented completion. */
+    MC_ERROR_BUFFER_TOO_SMALL = 9, /**< The supplied buffer is too small. */
+    MC_ERROR_QUEUE_FULL = 10, /**< The queue has no room for another request. */
+    MC_ERROR_STALE_SNAPSHOT = 11, /**< The supplied selection or handle is out of date. */
+    MC_ERROR_IN_FLIGHT = 12, /**< The write is already running and can no longer be cancelled. */
+    MC_ERROR_OUTCOME_UNKNOWN = 13, /**< The write may have taken effect. Check the current state before retrying. */
+    MC_ERROR_WRONG_THREAD = 14, /**< Call this function on its required thread. */
+    MC_ERROR_REQUEST_TOO_LARGE = 15 /**< The request exceeds the supported size limit. */
+} mc_result;
+MC_CHECK_ENUM(mc_result);
 
 /* Non-owning UTF-8 view. Keep the backing storage alive while using it.
    Copy the bytes for longer use. The view itself needs no cleanup. */

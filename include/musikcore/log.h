@@ -7,13 +7,14 @@
 extern "C" {
 #endif
 
-typedef uint32_t mc_log_level;
-enum {
-    MC_LOG_VERBOSE,
-    MC_LOG_INFO,
-    MC_LOG_WARNING,
-    MC_LOG_ERROR
-};
+/** Severity of a log message. @ingroup c_api */
+typedef enum mc_log_level MC_ENUM_BASE {
+    MC_LOG_VERBOSE, /**< Detailed diagnostic information. */
+    MC_LOG_INFO, /**< An informational message. */
+    MC_LOG_WARNING, /**< A warning. */
+    MC_LOG_ERROR /**< An error. */
+} mc_log_level;
+MC_CHECK_ENUM(mc_log_level);
 
 /* Delivered on the context dispatcher. Text is borrowed until the callback returns. */
 typedef void (MC_CALL *mc_log_fn)(void* user_data, mc_log_level level, mc_string_view tag, mc_string_view text);

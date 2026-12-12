@@ -1,5 +1,6 @@
 /* exercise URI playback through installed-style C/C++ surfaces with real
 providers and a headless output. the parent supplies media and a loopback server. */
+#include <optional>
 #include <musikcore/musikcore.hpp>
 #include "../../support/host-wakeup.h"
 #include "../../support/check.h"
@@ -42,9 +43,12 @@ namespace {
 
     /* sampling is separate from notifications, so tests assert observable state
     without depending on exactly how many intermediate changes coalesce. */
-    mc_player_state state(mc_player* player) {
+    std::optional<mc_player_state> state(mc_player* player) {
         mc_player_snapshot snapshot = MC_PLAYER_SNAPSHOT_DEFAULT;
-        return mc_player_get_snapshot(player, &snapshot) == MC_OK ? snapshot.state : UINT32_MAX;
+        if (mc_player_get_snapshot(player, &snapshot) != MC_OK) {
+            return std::nullopt;
+        }
+        return snapshot.state;
     }
 
     /* record delivery thread and reentrant destruction rejection. */
