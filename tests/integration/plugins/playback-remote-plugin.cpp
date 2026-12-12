@@ -369,8 +369,8 @@ namespace {
                 return;
             }
             self.worker = std::thread([&self, playback, result]() mutable {
-                mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
-                const auto status = mc_playback_get_snapshot(playback, &snapshot);
+                mc_playback_state playbackState = MC_PLAYBACK_STATE_DEFAULT;
+                const auto status = mc_playback_get_state(playback, &playbackState);
                 mc_playback_destroy(&playback);
                 /* report on dispatch so the host wakes after the worker finishes. */
                 bool ok = result == MC_OK && status == MC_OK;
@@ -395,8 +395,8 @@ namespace {
         }
 
         /* the read is inline and provides a valid playback snapshot. */
-        static void MC_CALL InitialState(void*, const mc_playback_snapshot* snapshot, const mc_track_ref*) {
-            record(snapshot && snapshot->struct_size == sizeof(*snapshot) ? "initial\n" : "invalid-state\n");
+        static void MC_CALL InitialState(void*, const mc_playback_state* playbackState, const mc_track_ref*) {
+            record(playbackState && playbackState->struct_size == sizeof(*playbackState) ? "initial\n" : "invalid-state\n");
         }
 
         /* the host settles an accepted command before destroying this instance. */

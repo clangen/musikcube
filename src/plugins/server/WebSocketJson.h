@@ -28,7 +28,7 @@ namespace websocket_json {
         stringView(MC_TRACK_FIELD_GENRE), stringView(MC_TRACK_FIELD_VISUAL_GENRE_ID), stringView(MC_TRACK_FIELD_THUMBNAIL_ID),
     };
 
-    nlohmann::json playbackOverviewToJson(const mc_playback_snapshot& snapshot, const mc_play_queue* queue,
+    nlohmann::json playbackOverviewToJson(const mc_playback_state& playbackState, const mc_play_queue* queue,
         bool queueUsesServerLibrary);
 
     nlohmann::json playingTrackToJson(const mc_track_page* page, int64_t serverId);

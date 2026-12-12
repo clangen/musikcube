@@ -167,7 +167,7 @@ int main() {
         require(bytes == std::string(40, 'a'), "artwork URL resolves to the track's image");
     }
 
-    require(wait([&] { const auto state = playback.Snapshot(); return state && state->state == MC_PLAYBACK_PLAYING; }),
+    require(wait([&] { const auto state = playback.State(); return state && state->transport_state == MC_PLAYBACK_PLAYING; }),
         "track reaches playing state");
     sd_bus_error error = SD_BUS_ERROR_NULL;
     sd_bus_message* reply = nullptr;
@@ -175,38 +175,38 @@ int main() {
         "submit pause from D-Bus");
     sd_bus_message_unref(reply);
     sd_bus_error_free(&error);
-    require(wait([&] { const auto state = playback.Snapshot(); return state && state->state == MC_PLAYBACK_PAUSED; }),
+    require(wait([&] { const auto state = playback.State(); return state && state->transport_state == MC_PLAYBACK_PAUSED; }),
         "pause reaches playback owner");
     reply = nullptr;
     require(sd_bus_call_method(bus, name.c_str(), object, player, "Pause", &error, &reply, "") >= 0,
         "submit repeated pause");
     sd_bus_message_unref(reply);
     sd_bus_error_free(&error);
-    require(context.Dispatch() == MC_OK && playback.Snapshot()->state == MC_PLAYBACK_PAUSED,
+    require(context.Dispatch() == MC_OK && playback.State()->transport_state == MC_PLAYBACK_PAUSED,
         "repeated pause leaves playback paused");
     reply = nullptr;
     require(sd_bus_call_method(bus, name.c_str(), object, player, "Play", &error, &reply, "") >= 0,
         "submit play from D-Bus");
     sd_bus_message_unref(reply);
     sd_bus_error_free(&error);
-    require(wait([&] { const auto state = playback.Snapshot(); return state && state->state == MC_PLAYBACK_PLAYING; }),
+    require(wait([&] { const auto state = playback.State(); return state && state->transport_state == MC_PLAYBACK_PLAYING; }),
         "play resumes playback");
     reply = nullptr;
     require(sd_bus_call_method(bus, name.c_str(), object, player, "Play", &error, &reply, "") >= 0,
         "submit repeated play");
     sd_bus_message_unref(reply);
     sd_bus_error_free(&error);
-    require(context.Dispatch() == MC_OK && playback.Snapshot()->state == MC_PLAYBACK_PLAYING,
+    require(context.Dispatch() == MC_OK && playback.State()->transport_state == MC_PLAYBACK_PLAYING,
         "repeated play leaves playback playing");
     require(sd_bus_set_property(bus, name.c_str(), object, player, "LoopStatus", &error, "s", "Track") >= 0,
         "submit repeat mode from D-Bus");
     sd_bus_error_free(&error);
-    require(wait([&] { const auto state = playback.Snapshot(); return state && state->repeat == MC_PLAYBACK_REPEAT_TRACK; }),
+    require(wait([&] { const auto state = playback.State(); return state && state->repeat == MC_PLAYBACK_REPEAT_TRACK; }),
         "repeat reaches requested mode");
     require(sd_bus_set_property(bus, name.c_str(), object, player, "Shuffle", &error, "b", 1) >= 0,
         "submit shuffle from D-Bus");
     sd_bus_error_free(&error);
-    require(wait([&] { const auto state = playback.Snapshot(); return state && state->shuffled; }),
+    require(wait([&] { const auto state = playback.State(); return state && state->shuffled; }),
         "shuffle reaches requested state");
 
     require(context.Close() == MC_OK, "shutdown joins the D-Bus worker");

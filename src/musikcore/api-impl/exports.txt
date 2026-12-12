@@ -123,7 +123,7 @@ mc_playback_get_current_track
 mc_playback_get_current_track_metadata
 mc_playback_get_gain_settings
 mc_playback_get_queue
-mc_playback_get_snapshot
+mc_playback_get_state
 mc_playback_get_status
 mc_playback_hot_swap_queue
 mc_playback_insert_result

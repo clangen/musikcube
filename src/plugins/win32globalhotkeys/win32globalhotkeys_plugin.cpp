@@ -38,7 +38,7 @@ namespace {
             /* Avoid installing a global hook in console and debug sessions. */
             if (GetConsoleWindow() || IsDebuggerPresent()) return MC_OK;
 
-            host->read_state(host->context, [](void* data, const mc_playback_snapshot* state, const mc_track_ref*) {
+            host->read_state(host->context, [](void* data, const mc_playback_state* state, const mc_track_ref*) {
                 static_cast<Hotkeys*>(data)->volume.store(state->volume);
             }, this);
             accepting.store(true);

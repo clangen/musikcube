@@ -58,9 +58,9 @@ void MPRISRemote::Wake() noexcept {
     }
 }
 
-void MPRISRemote::InitialState(void* context, const mc_playback_snapshot* snapshot, const mc_track_ref* track) noexcept {
+void MPRISRemote::InitialState(void* context, const mc_playback_state* playbackState, const mc_track_ref* track) noexcept {
     mc_plugin_playback_event event = MC_PLUGIN_PLAYBACK_EVENT_DEFAULT;
-    event.playback = *snapshot;
+    event.playback = *playbackState;
     event.track = track;
     static_cast<MPRISRemote*>(context)->Changed(event);
 }
@@ -72,8 +72,8 @@ void MPRISRemote::Changed(const mc_plugin_playback_event& event) noexcept {
     try {
         {
             std::lock_guard lock(this->stateMutex);
-            const bool durationChanged = this->snapshot.duration != event.playback.duration;
-            this->snapshot = event.playback;
+            const bool durationChanged = this->playbackState.duration != event.playback.duration;
+            this->playbackState = event.playback;
             this->sampled = std::chrono::steady_clock::now();
 
             switch (event.event) {

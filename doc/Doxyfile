@@ -1,0 +1,36 @@
+# Run from the repository root with: doxygen doc/Doxyfile
+PROJECT_NAME           = "musikcore API"
+OUTPUT_DIRECTORY       = build/api-docs
+INPUT                  = doc/playback-api.dox \
+                         doc/threading.dox \
+                         doc/ownership.dox \
+                         include/musikcore/dispatch.h \
+                         include/musikcore/context.h \
+                         include/musikcore/context.hpp \
+                         include/musikcore/playback.h \
+                         include/musikcore/playback.hpp \
+                         include/musikcore/player.h \
+                         include/musikcore/player.hpp \
+                         include/musikcore/replay_gain.h \
+                         include/musikcore/plugin/playback-remote.h \
+                         include/musikcore/plugin/playback-remote.hpp \
+                         include/musikcore/plugin/registration.hpp
+OPTIMIZE_OUTPUT_FOR_C  = YES
+JAVADOC_AUTOBRIEF      = YES
+HIDE_UNDOC_CLASSES     = YES
+HIDE_UNDOC_MEMBERS     = YES
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = MC_API= MC_CALL= MC_ENUM_BASE= "MC_CHECK_ENUM(type)="
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+
+ALIASES               += thread_any="\par Thread safety^^\ref threading_any \"Any thread\""
+ALIASES               += thread_dispatcher="\par Thread safety^^\ref threading_dispatcher \"Context dispatcher\""
+ALIASES               += owner_caller{1}="\par Ownership^^\1 — \ref rule_owner_caller \"Caller owns the handle\""
+ALIASES               += owner_object{1}="\par Ownership^^\1 — \ref rule_owner_object \"Managed by another object\""
+ALIASES               += lifetime_owner{1}="\par Lifetime^^\1 — \ref rule_lifetime_owner \"Until the owner releases it\""
+ALIASES               += lifetime_callback{1}="\par Lifetime^^\1 — \ref rule_lifetime_callback \"During the callback\""
+ALIASES               += lifetime_call{1}="\par Lifetime^^\1 — \ref rule_lifetime_call \"During the call\""

@@ -27,7 +27,7 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestBuilder
 import io.casey.musikcube.remote.service.playback.Playback
 import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.service.playback.impl.streaming.StreamingPlaybackService
 import io.casey.musikcube.remote.service.websocket.model.ITrack
 import io.casey.musikcube.remote.ui.home.activity.MainActivity
@@ -99,7 +99,7 @@ class SystemService : Service() {
 
         /* a short track can finish before the first debounced update. promote
         the service before a pending stop command can tear it down. */
-        updateNotification(playback?.playingTrack, playback?.state ?: PlaybackState.Stopped)
+        updateNotification(playback?.playingTrack, playback?.state ?: PlaybackTransportState.Stopped)
     }
 
     override fun onDestroy() {
@@ -325,10 +325,10 @@ class SystemService : Service() {
 
                 playback?.let { pb ->
                     mediaSessionState = when (pb.state) {
-                        PlaybackState.Playing -> SessionPlaybackState.STATE_PLAYING
-                        PlaybackState.Buffering -> SessionPlaybackState.STATE_BUFFERING
-                        PlaybackState.Paused -> SessionPlaybackState.STATE_PAUSED
-                        PlaybackState.Stopped -> SessionPlaybackState.STATE_STOPPED
+                        PlaybackTransportState.Playing -> SessionPlaybackState.STATE_PLAYING
+                        PlaybackTransportState.Buffering -> SessionPlaybackState.STATE_BUFFERING
+                        PlaybackTransportState.Paused -> SessionPlaybackState.STATE_PAUSED
+                        PlaybackTransportState.Stopped -> SessionPlaybackState.STATE_STOPPED
                     }
                     playing = pb.playingTrack
                     duration = (pb.duration * 1000).toInt()
@@ -337,7 +337,7 @@ class SystemService : Service() {
                 }
 
                 updateMediaSession(playing, duration)
-                updateNotification(playing, playback?.state ?: PlaybackState.Stopped)
+                updateNotification(playing, playback?.state ?: PlaybackTransportState.Stopped)
 
                 session.setPlaybackState(SessionPlaybackState.Builder()
                     .setState(mediaSessionState, position, 1f)
@@ -357,20 +357,20 @@ class SystemService : Service() {
         override fun run() {
             playback?.let { pb ->
                 when (pb.state) {
-                    PlaybackState.Playing -> {
+                    PlaybackTransportState.Playing -> {
                         updateNotificationAndSessionDebouncer.call()
                         scheduleNotificationTimeUpdate()
                     }
-                    PlaybackState.Buffering,
-                    PlaybackState.Paused,
-                    PlaybackState.Stopped -> {
+                    PlaybackTransportState.Buffering,
+                    PlaybackTransportState.Paused,
+                    PlaybackTransportState.Stopped -> {
                     }
                 }
             }
         }
     }
 
-    private fun updateNotification(track: ITrack?, state: PlaybackState) {
+    private fun updateNotification(track: ITrack?, state: PlaybackTransportState) {
         val contentIntent = PendingIntent.getActivity(
             applicationContext, 1, MainActivity.nowPlayingIntent(this), PendingIntent.FLAG_IMMUTABLE)
 
@@ -389,7 +389,7 @@ class SystemService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
 
-        if (state == PlaybackState.Stopped) {
+        if (state == PlaybackTransportState.Stopped) {
             notification.addAction(action(
                 android.R.drawable.ic_media_play,
                 getString(R.string.button_play), ACTION_NOTIFICATION_PLAY))
@@ -399,7 +399,7 @@ class SystemService : Service() {
                 .setMediaSession(mediaSession?.sessionToken))
         }
         else {
-            if (state == PlaybackState.Playing) {
+            if (state == PlaybackTransportState.Playing) {
                 notification.addAction(action(
                     android.R.drawable.ic_media_previous,
                     getString(R.string.button_prev), ACTION_NOTIFICATION_PREV))
@@ -587,7 +587,7 @@ class SystemService : Service() {
 
     private val playbackListener = {
         /* freaking sigh... */
-        if (playback?.state == PlaybackState.Playing) {
+        if (playback?.state == PlaybackTransportState.Playing) {
             headsetDoublePauseHack = false
         }
         scheduleNotificationTimeUpdate()
@@ -603,8 +603,8 @@ class SystemService : Service() {
                         Prefs.Default.TRANSFER_TO_SERVER_ON_HEADSET_DISCONNECT)
 
                     val isPlaying =
-                        (pb.state == PlaybackState.Playing) ||
-                        (pb.state == PlaybackState.Buffering)
+                        (pb.state == PlaybackTransportState.Playing) ||
+                        (pb.state == PlaybackTransportState.Buffering)
 
                     pb.pause()
 

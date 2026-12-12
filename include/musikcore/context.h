@@ -11,26 +11,34 @@ extern "C" {
 
 typedef struct mc_context mc_context;
 typedef struct mc_library mc_library;
+
+/** An owned handle to the selected playback session. @ingroup c_playback */
 typedef struct mc_playback mc_playback;
+
 typedef uint64_t mc_request_id;
 
-/* selects where library audio plays. local includes music streamed to this device. */
-typedef uint32_t mc_playback_destination;
-enum {
-    MC_PLAYBACK_DESTINATION_LOCAL = 0,
-    MC_PLAYBACK_DESTINATION_REMOTE = 1
-};
+/** Select where library audio plays. Local playback includes music streamed to this device.
+ * @ingroup c_playback
+ */
+typedef enum mc_playback_destination MC_ENUM_BASE {
+    MC_PLAYBACK_DESTINATION_LOCAL = 0, /**< Play through the local audio output. */
+    MC_PLAYBACK_DESTINATION_REMOTE = 1 /**< Control playback on the connected server. */
+} mc_playback_destination;
+MC_CHECK_ENUM(mc_playback_destination);
 
-/* select playback from any ordinary thread. a worker waits for the dispatcher.
-A context without a bound dispatcher returns MC_ERROR_BUSY.
-in remote mode, supply a library from a connected remote session to control that server independently of the browsed
-library. with null, each remote selection uses the currently attached remote library
-if present, or the host-configured server otherwise.
-local mode requires null. a stale explicit library returns MC_ERROR_STALE_SNAPSHOT.
-existing and future playback handles follow successful selection. browsing a new
-library leaves the playback destination unchanged. selecting a destination preserves
-the running queue. while controlling a server, an embedded server accepts new
-tracks from its own local library. */
+/**
+ * Select where playback commands go. For local playback, pass NULL for server_library. For remote
+ * playback, pass a connected server library, or NULL to use the attached remote library or
+ * configured server. A stale explicit library returns MC_ERROR_STALE_SNAPSHOT. Existing handles
+ * follow the selection. Browsing another library leaves playback unchanged. Switching preserves the
+ * running queue. When controlling a server, an embedded server accepts new tracks from its own local
+ * library.
+ *
+ * A worker waits for the context dispatcher. An unbound context returns MC_ERROR_BUSY.
+ *
+ * @ingroup c_playback
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_context_configure_playback_destination(
     mc_context* context, mc_playback_destination destination, const mc_library* server_library);
 
@@ -154,7 +162,7 @@ safe on any thread while context remains alive. out_services is required. */
 MC_API mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services);
 
 /* Select a caller-owned library for later submissions. A managed context also
-   switches its local player's library when local playback is selected. It accepts a library
+   switches the library used by its local playback service when local playback is selected. It accepts a library
    from the runtime or an explicitly connected remote session and rejects null.
    Selecting a host-configured library again uses mc_context_select_library.
    Other contexts accept null to clear the selection. Previously accepted
@@ -178,9 +186,14 @@ MC_API mc_result MC_CALL mc_context_read_library_status(
 MC_API mc_result MC_CALL mc_context_set_library_changed_callback(
     mc_context* context, mc_library_changed_fn callback, void* user_data);
 
-/* open an owned handle from any ordinary thread after enabling local playback or
-   selecting a remote server. returns MC_ERROR_UNSUPPORTED when neither is available.
-   releasing a handle leaves the selected player running. */
+/**
+ * Open an owned handle for local playback or the selected server. Returns MC_ERROR_UNSUPPORTED if
+ * neither is available. Releasing the handle leaves playback running.
+ *
+ * @ingroup c_playback
+ * @owner_caller{Returned handle (release with `mc_playback_destroy()`)}
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_playback** out_playback);
 
 /* When services are selected, create binds the dispatcher thread. Otherwise, the
@@ -201,18 +214,18 @@ MC_API mc_result MC_CALL mc_context_dispatch(mc_context *context);
 MC_API mc_result MC_CALL mc_context_bind_dispatcher(mc_context* context);
 
 /**
- * queue a callback from any thread. on success it runs once, during dispatch or
- * at the start of shutdown. its return value is ignored. keep user_data alive
- * until the callback finishes. a worker's callback can run before this function
- * returns. a full queue returns MC_ERROR_QUEUE_FULL, and shutdown rejects new
- * posts with MC_ERROR_BUSY. a rejected callback never runs.
+ * Queue a callback from any thread. On success it runs once, during dispatch or
+ * at the start of shutdown. Its return value is ignored. Keep user_data alive
+ * until the callback finishes. A worker's callback can run before this function
+ * returns. A full queue returns MC_ERROR_QUEUE_FULL, and shutdown rejects new
+ * posts with MC_ERROR_BUSY. A rejected callback never runs.
  */
 MC_API mc_result MC_CALL mc_context_post_async(mc_context* context, mc_dispatch_fn callback, void* user_data);
 
 /**
- * run a callback on the dispatcher thread and return its result. calls from that
- * thread run inline. a worker waits until dispatch or shutdown runs its callback.
- * keep the context alive until this returns. do not wait while holding a lock
+ * Run a callback on the dispatcher thread and return its result. Calls from that
+ * thread run inline. A worker waits until dispatch or shutdown runs its callback.
+ * Keep the context alive until this returns. Do not wait while holding a lock
  * the dispatcher needs, or from a wakeup hook or real-time audio callback.
  * Returns MC_ERROR_BUSY before a dispatcher thread is bound, once shutdown begins,
  * or when the dispatcher has to join a plugin worker before it can run the call.

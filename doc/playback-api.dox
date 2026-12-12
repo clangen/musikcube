@@ -1,0 +1,43 @@
+/**
+ * @mainpage musikcore API reference
+ *
+ * - @ref c_api — Use musikcore from C or implement a plugin using C function tables.
+ * - @ref cpp_api — Use the header-only C++ classes and registration helpers.
+ *
+ * See @ref threading for calling rules and @ref ownership for handle and pointer lifetimes.
+ */
+
+/** @defgroup c_api C API */
+/** @defgroup c_playback Library playback and play queue
+ * @ingroup c_api
+ * Select a local or remote playback service. Each service manages a play queue and provides
+ * methods to control playback and edit the queue.
+ */
+/** @defgroup c_player Standalone URI player
+ * @ingroup c_api
+ * Play a file or URI independently of library playback.
+ */
+/** @defgroup c_remote Playback remote plugins
+ * @ingroup c_api
+ * Use this API in a plugin that controls the host playback service from another interface, such as
+ * desktop media controls or a WebSocket client. The plugin registers a factory during
+ * initialization. When playback is ready, musikcore calls the factory to create the controller.
+ */
+/** @defgroup cpp_api C++ API
+ * Header-only wrappers for the C API.
+ */
+/** @defgroup cpp_playback Library playback and play queue
+ * @ingroup cpp_api
+ * Use Playback to control the selected playback service and PlayQueue to inspect a snapshot of its queue.
+ */
+/** @defgroup cpp_player Standalone URI player
+ * @ingroup cpp_api
+ * Use Player to own and control an independent player.
+ */
+/** @defgroup cpp_remote Playback remote plugins
+ * @ingroup cpp_api
+ * Use this API when writing a plugin that controls playback, such as one that handles media
+ * keys. Register your controller class during plugin initialization. When playback is ready,
+ * musikcore creates an instance and gives it the playback service for sending commands.
+ * If your plugin already implements the C factory table, register that table directly.
+ */

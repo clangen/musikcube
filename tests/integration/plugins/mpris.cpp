@@ -38,9 +38,9 @@ static void MC_CALL logMessage(void*, mc_log_level, mc_string_view, mc_string_vi
 static mc_result MC_CALL createError(void*, mc_result, mc_string_view, mc_error**) { return MC_ERROR_INTERNAL; }
 static void MC_CALL destroyError(void*, mc_error**) {}
 static mc_result MC_CALL readState(void*, mc_playback_remote_state_fn read, void* user) {
-    mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
-    snapshot.volume = 0.25;
-    read(user, &snapshot, nullptr);
+    mc_playback_state playbackState = MC_PLAYBACK_STATE_DEFAULT;
+    playbackState.volume = 0.25;
+    read(user, &playbackState, nullptr);
     return MC_OK;
 }
 static mc_result MC_CALL control(void*, mc_playback_command command, double value,
@@ -171,7 +171,7 @@ int main(int argc, char** argv) {
     rejectCommand.store(false);
     mc_plugin_playback_event event = MC_PLUGIN_PLAYBACK_EVENT_DEFAULT;
     event.event = MC_PLAYBACK_CHANGED_STATE;
-    event.playback.state = MC_PLAYBACK_PAUSED;
+    event.playback.transport_state = MC_PLAYBACK_PAUSED;
     event.playback.position = 12.5;
     api->changed(instance, &event);
     text = nullptr;

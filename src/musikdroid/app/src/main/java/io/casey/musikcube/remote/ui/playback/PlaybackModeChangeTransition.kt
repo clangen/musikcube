@@ -16,7 +16,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.ui.shared.Artwork
 import io.casey.musikcube.remote.ui.shared.rememberAlbumArtwork
 import io.casey.musikcube.remote.ui.shared.util.Size
@@ -24,8 +24,8 @@ import io.casey.musikcube.remote.ui.shared.util.Size
 private data class OutputCover(val remote: Boolean, val url: String?)
 
 @Composable
-internal fun PlaybackModeChangeTransition(remote: Boolean, snapshot: PlaybackSnapshot, side: Dp) {
-    val cover = OutputCover(remote, if (snapshot.state != PlaybackState.Stopped) snapshot.artUrl(Size.Mega) else null)
+internal fun PlaybackModeChangeTransition(remote: Boolean, playbackState: PlaybackState, side: Dp) {
+    val cover = OutputCover(remote, if (playbackState.transportState != PlaybackTransportState.Stopped) playbackState.artUrl(Size.Mega) else null)
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val window = LocalWindowInfo.current.containerSize
     val pixels = minOf(window.width, window.height).coerceAtLeast(1)

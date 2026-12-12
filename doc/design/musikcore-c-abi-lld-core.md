@@ -448,9 +448,9 @@ service. Plugins use the C provider ABI and are built with the same release.
 - [x] **FACET-COMPAT-REMOVAL** Remove the legacy multi-query facet composition
   and capability routing. Remote facets use one native `FacetListQuery`;
   `api.remote_facets` verifies it is used without capability advertisement.
-- [x] **PUB-003** Add coherent playback snapshots.
+- [x] **PUB-003** Add coherent playback state.
   The transport control surface reads state, position, duration, volume,
-  and mute through `mc_playback_get_snapshot`. Category and track lists use
+  and mute through `mc_playback_get_state`. Category and track lists use
   `mc_playback_get_current_track` with dispatcher notifications. The
   `musikcore.integration.api.production.playback_commands` test checks the
   current track while prepared, playing, paused, and stopped. Transport and
@@ -528,7 +528,7 @@ service. Plugins use the C provider ABI and are built with the same release.
 - [x] **PUB-007** Add output selection, replay gain, equalizer, and transport
   settings required by musikcube.
   Cube reloads output through `mc_playback_control` and reads replay-gain
-  availability from the playback snapshot. The playback command test also verifies
+  availability from the playback state. The playback command test also verifies
   fractional duration, absent versus empty snapshot fields, and explicit unity gain and peak. The
   `musikcore.integration.api.production.playback_commands` test verifies
   both against the engine boundary.

@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import io.casey.musikcube.remote.R
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.ui.navigation.Destination
 import io.casey.musikcube.remote.ui.settings.LocalTitleOverflow
 
@@ -39,7 +39,7 @@ below the buttons. on other pages, track metadata appears above the buttons. */
 @Composable
 internal fun TransportBar(page: Destination, onOpen: () -> Unit) {
     val service = LocalPlaybackService.current
-    val snapshot = LocalPlaybackSnapshot.current
+    val playbackState = LocalPlaybackState.current
     val home = page == Destination.Home
     val transition = updateTransition(home, label = "Transport")
     val expansion = transition.animateFloat(transitionSpec = { tween(320) }, label = "Expansion") {
@@ -51,15 +51,15 @@ internal fun TransportBar(page: Destination, onOpen: () -> Unit) {
             content = {
                 Box {
                     if (!transition.currentState || !home) {
-                        CompactTrackMetadata(snapshot, if (page == Destination.Queue) null else onOpen)
+                        CompactTrackMetadata(playbackState, if (page == Destination.Queue) null else onOpen)
                     }
                 }
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
-                    TransportButtons(service, snapshot, compact = true)
+                    TransportButtons(service, playbackState, compact = true)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (transition.currentState || home) {
-                            TransportPosition(service, snapshot)
-                            TransportModes(service, snapshot)
+                            TransportPosition(service, playbackState)
+                            TransportModes(service, playbackState)
                         }
                     }
                 }
@@ -85,10 +85,10 @@ internal fun TransportBar(page: Destination, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun CompactTrackMetadata(snapshot: PlaybackSnapshot, onOpen: (() -> Unit)?) {
+private fun CompactTrackMetadata(playbackState: PlaybackState, onOpen: (() -> Unit)?) {
     val label = stringResource(R.string.nav_queue)
-    val active = snapshot.state != PlaybackState.Stopped
-    val track = snapshot.track
+    val active = playbackState.transportState != PlaybackTransportState.Stopped
+    val track = playbackState.track
     Column(
         Modifier.fillMaxWidth().then(if (onOpen == null) Modifier else
             Modifier.clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = label })
@@ -96,9 +96,9 @@ private fun CompactTrackMetadata(snapshot: PlaybackSnapshot, onOpen: (() -> Unit
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val fallback = when (snapshot.state) {
-            PlaybackState.Stopped -> R.string.transport_not_playing
-            PlaybackState.Buffering -> R.string.buffering
+        val fallback = when (playbackState.transportState) {
+            PlaybackTransportState.Stopped -> R.string.transport_not_playing
+            PlaybackTransportState.Buffering -> R.string.buffering
             else -> R.string.unknown_title
         }
         Text(track.title.takeIf { active && it.isNotBlank() } ?: stringResource(fallback),

@@ -1,0 +1,24 @@
+/**
+ * @page threading Thread safety
+ *
+ * @section threading_any Any thread
+ * Call these functions directly from any ordinary application or plugin thread.
+ * Live playback and standalone player calls that need the context dispatcher
+ * wait for it internally. Keep the host event loop running and release any lock
+ * it might need before calling. Captured queue snapshots can be read directly.
+ * Keep handles alive until all calls using them finish. These rules do not
+ * cover real-time audio callbacks or calls that wait inside a wakeup hook.
+ *
+ * @section threading_dispatcher Context dispatcher
+ * If you create a context with services enabled, the thread that calls
+ * `mc_context_create()` is its dispatcher thread. Call functions marked
+ * “Context dispatcher” directly on that thread. From a worker thread, use
+ * `mc_context_post_async()` to run code there, or `mc_context_post_sync()`
+ * if you need to wait for the result.
+ *
+ * If you see this label on a plugin callback, musikcore calls your callback
+ * on the dispatcher thread. Your callback is already on the right thread.
+ *
+ * If you create a context with MC_SERVICE_NONE, you can choose its dispatcher
+ * thread later by calling `mc_context_bind_dispatcher()` on the thread you want.
+ */

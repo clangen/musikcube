@@ -10,7 +10,7 @@ using nlohmann::json;
 namespace wire = musik::core::net::server_websocket;
 
 namespace websocket_json {
-    static json playbackStateToJson(mc_playback_state state) {
+    static json playbackStateToJson(mc_playback_transport_state state) {
         switch (state) {
             case MC_PLAYBACK_PLAYING: return wire::state::playing;
             case MC_PLAYBACK_PAUSED: return wire::state::paused;
@@ -27,7 +27,7 @@ namespace websocket_json {
         }
     }
 
-    json playbackOverviewToJson(const mc_playback_snapshot& snapshot, const mc_play_queue* queue,
+    json playbackOverviewToJson(const mc_playback_state& playbackState, const mc_play_queue* queue,
         bool queueUsesServerLibrary)
     {
         const auto count = mc_play_queue_get_count(queue);
@@ -35,19 +35,19 @@ namespace websocket_json {
         const auto retained = mc_play_queue_get_retained_index(queue);
         return {
             { wire::field::current_queue_index, retained < count ? static_cast<int64_t>(retained) : -1 },
-            { wire::field::stream_state, snapshot.stream },
-            { wire::field::has_replay_gain, snapshot.has_replay_gain },
+            { wire::field::stream_state, playbackState.stream },
+            { wire::field::has_replay_gain, playbackState.has_replay_gain },
             { wire::field::queue_version, mc_play_queue_get_revision(queue) },
             { wire::field::queue_uses_server_library, queueUsesServerLibrary },
-            { wire::field::playback_state, playbackStateToJson(snapshot.state) },
-            { wire::field::repeat_mode, repeatModeToJson(snapshot.repeat) },
-            { wire::field::volume, snapshot.volume },
-            { wire::field::shuffled, snapshot.shuffled },
-            { wire::field::muted, snapshot.muted },
+            { wire::field::playback_state, playbackStateToJson(playbackState.transport_state) },
+            { wire::field::repeat_mode, repeatModeToJson(playbackState.repeat) },
+            { wire::field::volume, playbackState.volume },
+            { wire::field::shuffled, playbackState.shuffled },
+            { wire::field::muted, playbackState.muted },
             { wire::field::track_count, count },
             { wire::field::play_queue_position, current < count ? static_cast<int64_t>(current) : -1 },
-            { wire::field::playing_duration, snapshot.duration },
-            { wire::field::playing_current_time, snapshot.position },
+            { wire::field::playing_duration, playbackState.duration },
+            { wire::field::playing_current_time, playbackState.position },
         };
     }
 

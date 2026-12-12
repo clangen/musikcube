@@ -84,7 +84,7 @@ namespace musik { namespace core { namespace api {
         const mc_context *Get() const noexcept { return context; }
         mc_result Dispatch() { return mc_context_dispatch(context); }
 
-        /** queue work on the dispatcher. the context owns the callable until it returns. */
+        /** Queue work on the dispatcher. The context owns the callable until it returns. */
         template<typename Function> mc_result PostAsync(Function&& callback) {
             using Task = std::decay_t<Function>;
             auto* task = new Task(std::forward<Function>(callback));
@@ -104,7 +104,7 @@ namespace musik { namespace core { namespace api {
             return result;
         }
 
-        /** run on the dispatcher and wait. a void callable returns MC_OK;
+        /** Run on the dispatcher and wait. A void callable returns MC_OK;
          * a callable returning mc_result passes its result back to the caller. */
         template<typename Function> mc_result PostSync(Function&& callback) {
             auto run = [&callback]() -> mc_result {
@@ -166,14 +166,30 @@ namespace musik { namespace core { namespace api {
             return mc_context_set_library_changed_callback(this->context, callback, data);
         }
 
-        /* remote selects the currently attached server or the host-configured server. */
+        /**
+         * Select local playback or control the attached or configured server.
+         *
+         * @thread_any
+         * @ingroup cpp_playback
+         */
         mc_result ConfigurePlaybackDestination(mc_playback_destination destination) {
             return mc_context_configure_playback_destination(this->context, destination, nullptr);
         }
 
-        /* select a specific connected server for remote playback while browsing any library. */
+        /**
+         * Control playback on a specific connected server while browsing any library.
+         *
+         * @thread_any
+         * @ingroup cpp_playback
+         */
         mc_result ConfigurePlaybackDestination(const Library& serverLibrary);
 
+        /**
+         * Open an owned handle for the selected destination. Throws Error if unavailable.
+         *
+         * @thread_any
+         * @ingroup cpp_playback
+         */
         Playback GetPlayback() const;
 
     private:

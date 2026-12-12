@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.service.playback.impl.streaming.StreamingPlaybackService
 import io.casey.musikcube.remote.service.playback.impl.streaming.db.OfflineTrack
 import io.casey.musikcube.remote.ui.home.activity.MainActivity
@@ -70,8 +70,8 @@ class BrowseOfflinePlaybackTest {
                     val listener = {
                         if (phone.playingTrack.externalId == trackId) {
                             when (phone.state) {
-                                PlaybackState.Paused -> evicted.countDown()
-                                PlaybackState.Playing -> playing.countDown()
+                                PlaybackTransportState.Paused -> evicted.countDown()
+                                PlaybackTransportState.Playing -> playing.countDown()
                                 else -> Unit
                             }
                         }

@@ -28,6 +28,16 @@
 extern "C" {
 #endif
 
+/* Keep enum fields the same width for C and C++ callers. C11 chooses
+   the underlying type, so reject options that would change the ABI. */
+#ifdef __cplusplus
+#define MC_ENUM_BASE : uint32_t
+#define MC_CHECK_ENUM(type) static_assert(sizeof(type) == sizeof(uint32_t), "musikcore requires 32-bit enums")
+#else
+#define MC_ENUM_BASE
+#define MC_CHECK_ENUM(type) _Static_assert(sizeof(type) == sizeof(uint32_t), "musikcore requires 32-bit enums")
+#endif
+
 /* ABI versions encode the major and minor numbers in 16 bits each. */
 #define MC_ABI_VERSION_ENCODE(major, minor) \
     ((((uint32_t)(major) & UINT32_C(0xffff)) << 16) | ((uint32_t)(minor) & UINT32_C(0xffff)))

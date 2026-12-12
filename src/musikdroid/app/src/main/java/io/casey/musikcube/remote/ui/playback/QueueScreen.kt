@@ -17,7 +17,7 @@ import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackServ
 @Composable
 internal fun QueueScreen() {
     val service = LocalPlaybackService.current
-    val snapshot = LocalPlaybackSnapshot.current
+    val playbackState = LocalPlaybackState.current
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (service is RemotePlaybackService && !service.wss.supportsRemotePlayback) {
             Text(playbackConnectionStatus(service), modifier = Modifier.padding(8.dp),
@@ -25,10 +25,10 @@ internal fun QueueScreen() {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             key(service) {
-                QueueList(service, snapshot.queueCount, snapshot.queuePosition, snapshot.queueIdentity)
+                QueueList(service, playbackState.queueCount, playbackState.queuePosition, playbackState.queueIdentity)
             }
         }
-        if (snapshot.queueCount > 0) {
+        if (playbackState.queueCount > 0) {
             PlaybackTransfer(service)
         }
     }

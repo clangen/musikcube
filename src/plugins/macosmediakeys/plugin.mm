@@ -58,9 +58,9 @@ namespace {
     /* playback handles are delivered on the owner thread and belong to this callback. */
     void MC_CALL playOrPause(void*, mc_result result, mc_playback* playback) {
         if (result == MC_OK && playback) {
-            auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
-            if (mc_playback_get_snapshot(playback, &snapshot) == MC_OK) {
-                if (snapshot.state == MC_PLAYBACK_STOPPED) {
+            auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
+            if (mc_playback_get_state(playback, &playbackState) == MC_OK) {
+                if (playbackState.transport_state == MC_PLAYBACK_STOPPED) {
                     mc_play_queue* queue = nullptr;
                     mc_track_list* tracks = nullptr;
                     if (mc_playback_get_queue(playback, &queue) == MC_OK && queue &&

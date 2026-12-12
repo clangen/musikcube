@@ -951,65 +951,65 @@ mc_result LocalPlaybackService::Control(mc_playback_command command, double valu
     return MC_OK;
 }
 
-mc_result LocalPlaybackService::GetSnapshot(mc_playback_snapshot& snapshot) {
+mc_result LocalPlaybackService::GetState(mc_playback_state& playbackState) {
     const auto stream = this->GetStreamState();
     switch (this->GetPlaybackState()) {
         case PlaybackState::Stopped:
-            snapshot.state = MC_PLAYBACK_STOPPED;
+            playbackState.transport_state = MC_PLAYBACK_STOPPED;
             break;
         case PlaybackState::Paused:
-            snapshot.state = MC_PLAYBACK_PAUSED;
+            playbackState.transport_state = MC_PLAYBACK_PAUSED;
             break;
         case PlaybackState::Prepared:
-            snapshot.state = MC_PLAYBACK_PREPARED;
+            playbackState.transport_state = MC_PLAYBACK_PREPARED;
             break;
         case PlaybackState::Playing:
-            snapshot.state = MC_PLAYBACK_PLAYING;
+            playbackState.transport_state = MC_PLAYBACK_PLAYING;
             break;
     }
-    snapshot.position = this->GetPosition();
-    snapshot.duration = this->GetDuration();
-    snapshot.volume = this->GetVolume();
-    snapshot.muted = this->IsMuted();
-    snapshot.shuffled = this->Queue().IsShuffled();
+    playbackState.position = this->GetPosition();
+    playbackState.duration = this->GetDuration();
+    playbackState.volume = this->GetVolume();
+    playbackState.muted = this->IsMuted();
+    playbackState.shuffled = this->Queue().IsShuffled();
     if (const auto track = this->GetPlaying()) {
-        snapshot.has_replay_gain = track->ReplayGain().has_value();
+        playbackState.has_replay_gain = track->ReplayGain().has_value();
     }
     switch (this->GetRepeatMode()) {
         case RepeatMode::None:
-            snapshot.repeat = MC_PLAYBACK_REPEAT_OFF;
+            playbackState.repeat = MC_PLAYBACK_REPEAT_OFF;
             break;
         case RepeatMode::Track:
-            snapshot.repeat = MC_PLAYBACK_REPEAT_TRACK;
+            playbackState.repeat = MC_PLAYBACK_REPEAT_TRACK;
             break;
         case RepeatMode::List:
-            snapshot.repeat = MC_PLAYBACK_REPEAT_LIST;
+            playbackState.repeat = MC_PLAYBACK_REPEAT_LIST;
             break;
     }
     switch (stream) {
         case StreamState::Stopped:
-            snapshot.stream = MC_PLAYBACK_STREAM_STOPPED;
+            playbackState.stream = MC_PLAYBACK_STREAM_STOPPED;
             break;
         case StreamState::Buffering:
-            snapshot.stream = MC_PLAYBACK_STREAM_BUFFERING;
+            playbackState.stream = MC_PLAYBACK_STREAM_BUFFERING;
             break;
         case StreamState::Buffered:
-            snapshot.stream = MC_PLAYBACK_STREAM_BUFFERED;
+            playbackState.stream = MC_PLAYBACK_STREAM_BUFFERED;
             break;
         case StreamState::Playing:
-            snapshot.stream = MC_PLAYBACK_STREAM_PLAYING;
+            playbackState.stream = MC_PLAYBACK_STREAM_PLAYING;
             break;
         case StreamState::AlmostDone:
-            snapshot.stream = MC_PLAYBACK_STREAM_ALMOST_DONE;
+            playbackState.stream = MC_PLAYBACK_STREAM_ALMOST_DONE;
             break;
         case StreamState::Finished:
-            snapshot.stream = MC_PLAYBACK_STREAM_FINISHED;
+            playbackState.stream = MC_PLAYBACK_STREAM_FINISHED;
             break;
         case StreamState::Destroyed:
-            snapshot.stream = MC_PLAYBACK_STREAM_DESTROYED;
+            playbackState.stream = MC_PLAYBACK_STREAM_DESTROYED;
             break;
         case StreamState::OpenFailed:
-            snapshot.stream = MC_PLAYBACK_STREAM_OPEN_FAILED;
+            playbackState.stream = MC_PLAYBACK_STREAM_OPEN_FAILED;
             break;
     }
     return MC_OK;

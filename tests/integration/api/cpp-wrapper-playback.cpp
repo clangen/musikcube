@@ -36,7 +36,7 @@ namespace wrapper_tests {
 
     class LibraryGate final : public musik::core::library::query::QueryBase {
     public:
-        std::string Name() override { return "PlaybackSnapshotGate"; }
+        std::string Name() override { return "PlaybackStateGate"; }
         std::promise<void> entered;
         std::promise<void> release;
 
@@ -168,11 +168,11 @@ namespace wrapper_tests {
                 responsive = finished.wait_for(std::chrono::seconds(1)) == std::future_status::ready;
                 gate->release.set_value();
             });
-            const auto snapshot = playback.Snapshot();
+            const auto playbackState = playback.State();
             returned.set_value();
             release.join();
-            if (!running || !responsive || !snapshot) {
-                std::fprintf(stderr, "playback snapshot waited for local metadata\n");
+            if (!running || !responsive || !playbackState) {
+                std::fprintf(stderr, "playback state waited for local metadata\n");
                 return playbackFailure(__LINE__);
             }
         }
@@ -418,18 +418,18 @@ namespace wrapper_tests {
             if (!preservedOutput || rawQueue) return playbackFailure(__LINE__);
 
             /* Default snapshots, bounds, and every transport-state mapping cross the C surface. */
-            mc_playback_snapshot invalidSnapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
-            invalidSnapshot.struct_size = 0;
-            if (mc_playback_get_snapshot(playback->Get(), &invalidSnapshot) != MC_ERROR_INVALID_ARGUMENT ||
-                invalidSnapshot.struct_size || invalidSnapshot.volume) return playbackFailure(__LINE__);
+            mc_playback_state invalidState = MC_PLAYBACK_STATE_DEFAULT;
+            invalidState.struct_size = 0;
+            if (mc_playback_get_state(playback->Get(), &invalidState) != MC_ERROR_INVALID_ARGUMENT ||
+                invalidState.struct_size || invalidState.volume) return playbackFailure(__LINE__);
             for (const auto state : {musik::core::audio::PlaybackState::Stopped, musik::core::audio::PlaybackState::Paused,
                 musik::core::audio::PlaybackState::Prepared, musik::core::audio::PlaybackState::Playing}) {
                 transport->state = state;
-                const auto stateSnapshot = playback->Snapshot();
+                const auto playbackState = playback->State();
                 const auto expectedState = state == musik::core::audio::PlaybackState::Stopped ? MC_PLAYBACK_STOPPED :
                     state == musik::core::audio::PlaybackState::Paused ? MC_PLAYBACK_PAUSED :
                     state == musik::core::audio::PlaybackState::Prepared ? MC_PLAYBACK_PREPARED : MC_PLAYBACK_PLAYING;
-                if (!stateSnapshot || stateSnapshot->state != expectedState) return playbackFailure(__LINE__);
+                if (!playbackState || playbackState->transport_state != expectedState) return playbackFailure(__LINE__);
             }
             static_assert(MC_PLAYBACK_PAUSE == 16 && MC_PLAYBACK_RESUME == 17);
             if (playback->Control(MC_PLAYBACK_RESUME + 1) != MC_ERROR_UNSUPPORTED ||
@@ -450,14 +450,14 @@ namespace wrapper_tests {
 
             if (playback->Control(MC_PLAYBACK_SET_POSITION, 12) != MC_OK ||
                 playback->Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK) return playbackFailure(__LINE__);
-            const auto snapshot = playback->Snapshot();
-            if (!snapshot || snapshot->state != MC_PLAYBACK_STOPPED || snapshot->volume != 0.25 ||
-                snapshot->position != 12 || snapshot->duration != 30 || !snapshot->muted) return playbackFailure(__LINE__);
+            const auto playbackState = playback->State();
+            if (!playbackState || playbackState->transport_state != MC_PLAYBACK_STOPPED || playbackState->volume != 0.25 ||
+                playbackState->position != 12 || playbackState->duration != 30 || !playbackState->muted) return playbackFailure(__LINE__);
 
             /* A worker sees the same snapshot and queue as the owner. */
             auto reads = std::async(std::launch::async, [&] {
-                const auto workerSnapshot = playback->Snapshot();
-                return workerSnapshot && workerSnapshot->volume == snapshot->volume && playback->Queue().has_value();
+                const auto workerState = playback->State();
+                return workerState && workerState->volume == playbackState->volume && playback->Queue().has_value();
             });
             while (reads.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) context.Dispatch();
             if (!reads.get()) return playbackFailure(__LINE__);
@@ -483,8 +483,8 @@ namespace wrapper_tests {
                 return playbackFailure(__LINE__);
             }
             /* uncached streams can omit a duration even when the library knows it. */
-            const auto fallbackSnapshot = playback->Snapshot();
-            if (!fallbackSnapshot || fallbackSnapshot->duration != 1.0) {
+            const auto fallbackState = playback->State();
+            if (!fallbackState || fallbackState->duration != 1.0) {
                 return playbackFailure(__LINE__);
             }
             transport->StreamEvent.Publish(musik::core::audio::StreamState::Buffered, transport->Uri());
@@ -915,11 +915,11 @@ namespace wrapper_tests {
                 MC_PLAYBACK_CHANGED_VOLUME, MC_PLAYBACK_CHANGED_POSITION, MC_PLAYBACK_CHANGED_MODE
             };
             const std::vector filteredEvents { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_VOLUME };
-            const auto liveSnapshot = statePlayback.Snapshot();
+            const auto liveState = statePlayback.State();
             if (live.received != allEvents || scoped.received != allEvents || destroyedCalls ||
                 filtered.received != filteredEvents ||
-                !liveSnapshot || liveSnapshot->stream != MC_PLAYBACK_STREAM_BUFFERED ||
-                liveSnapshot->repeat != MC_PLAYBACK_REPEAT_TRACK)
+                !liveState || liveState->stream != MC_PLAYBACK_STREAM_BUFFERED ||
+                liveState->repeat != MC_PLAYBACK_REPEAT_TRACK)
             {
                 return playbackFailure(__LINE__);
             }
@@ -1044,8 +1044,8 @@ namespace wrapper_tests {
             }
             stateTransport->state = musik::core::audio::PlaybackState::Playing;
 
-            const auto gainSnapshot = statePlayback.Snapshot();
-            if (!gainSnapshot || !gainSnapshot->has_replay_gain) {
+            const auto gainState = statePlayback.State();
+            if (!gainState || !gainState->has_replay_gain) {
                 return playbackFailure(__LINE__);
             }
             if (!retainedTrack || statePlayback.Control(MC_PLAYBACK_STOP) != MC_OK) {
@@ -1141,6 +1141,6 @@ namespace wrapper_tests {
         }
         return playback->Control(MC_PLAYBACK_STOP) == MC_ERROR_NOT_FOUND &&
             playback->SetChangedCallback(nullptr) == MC_ERROR_NOT_FOUND &&
-            !playback->Snapshot() && !playback->Queue() && !playback->CurrentTrack();
+            !playback->State() && !playback->Queue() && !playback->CurrentTrack();
     }
 }

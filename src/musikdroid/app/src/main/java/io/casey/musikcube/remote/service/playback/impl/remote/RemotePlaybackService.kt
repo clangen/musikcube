@@ -5,7 +5,7 @@ import android.os.Looper
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.injection.DaggerServiceComponent
 import io.casey.musikcube.remote.service.playback.IPlaybackService
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.service.playback.QueryContext
 import io.casey.musikcube.remote.service.playback.RepeatMode
 import io.casey.musikcube.remote.service.websocket.Messages
@@ -43,11 +43,11 @@ class RemotePlaybackService : IPlaybackService {
     private var reportedSeconds = 0.0
     private var reportedAt = 0L
 
-    override var state = PlaybackState.Stopped
+    override var state = PlaybackTransportState.Stopped
         private set
 
     override val currentTime: Double
-        get() = if (state == PlaybackState.Playing) {
+        get() = if (state == PlaybackTransportState.Playing) {
             reportedSeconds + (System.nanoTime() - reportedAt) / NANOSECONDS_PER_SECOND
         } else {
             reportedSeconds
@@ -252,7 +252,7 @@ class RemotePlaybackService : IPlaybackService {
         get() = RemoteTrack(track)
 
     private fun reset() {
-        state = PlaybackState.Stopped
+        state = PlaybackTransportState.Stopped
         repeatMode = RepeatMode.None
         muted = false
         shuffled = muted
@@ -288,10 +288,10 @@ class RemotePlaybackService : IPlaybackService {
             throw IllegalArgumentException("invalid message!")
         }
 
-        state = PlaybackState.from(message.getStringOption(Key.PLAYBACK_STATE))
+        state = PlaybackTransportState.from(message.getStringOption(Key.PLAYBACK_STATE))
 
-        if (state == PlaybackState.Playing && message.getIntOption("stream_state") == STREAM_BUFFERING) {
-            state = PlaybackState.Buffering
+        if (state == PlaybackTransportState.Playing && message.getIntOption("stream_state") == STREAM_BUFFERING) {
+            state = PlaybackTransportState.Buffering
         }
 
         scheduleTimeSyncMessage()
@@ -325,7 +325,7 @@ class RemotePlaybackService : IPlaybackService {
     private fun scheduleTimeSyncMessage() {
         handler.removeCallbacks(syncTimeRunnable)
 
-        if (state == PlaybackState.Playing) {
+        if (state == PlaybackTransportState.Playing) {
             handler.postDelayed(syncTimeRunnable, SYNC_TIME_INTERVAL_MS)
         }
     }
@@ -373,7 +373,7 @@ class RemotePlaybackService : IPlaybackService {
                 send(SocketMessage.Builder.request(Messages.Request.GetPlaybackOverview).build())
             }
             else if (Messages.Request.GetCurrentTime.matches(message.name)) {
-                if (state == PlaybackState.Playing &&
+                if (state == PlaybackTransportState.Playing &&
                     message.getLongOption(Messages.Key.ID, -1) == track.optLong(Metadata.Track.ID, -1)) {
                     reportedSeconds = message.getDoubleOption(Messages.Key.PLAYING_CURRENT_TIME).coerceAtLeast(0.0)
                     reportedAt = System.nanoTime()

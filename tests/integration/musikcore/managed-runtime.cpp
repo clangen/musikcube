@@ -1061,21 +1061,21 @@ namespace {
     bool waitForAudiblePlayback(Context& context, Host& host, Playback& playback, const NullOutputWrites& output) {
         const auto initialWrites = host.WriteCount();
         const NullOutputWrites::Subscription writes(output, Host::WriteReturned, &host);
-        auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
+        auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
         mc_result result = MC_OK;
         /* ordinary clock progress has no playback event. sample the public
         position after the null device returns PCM, just as a real device would. */
         const bool observed = waitFor(context, host, [&] {
-            result = mc_playback_get_snapshot(playback.Get(), &snapshot);
-            return result != MC_OK || (snapshot.state == MC_PLAYBACK_PLAYING && snapshot.position > 0 &&
+            result = mc_playback_get_state(playback.Get(), &playbackState);
+            return result != MC_OK || (playbackState.transport_state == MC_PLAYBACK_PLAYING && playbackState.position > 0 &&
                 host.WriteCount() > initialWrites);
         });
         if (observed && result == MC_OK) {
             return true;
         }
-        std::fprintf(stderr, "no audible playback: returned writes=%zu snapshot result=%d state=%u "
+        std::fprintf(stderr, "no audible playback: returned writes=%zu playback state result=%d state=%u "
             "stream=%u position=%.3fs duration=%.3fs\n", host.WriteCount() - initialWrites, result,
-            snapshot.state, snapshot.stream, snapshot.position, snapshot.duration);
+            playbackState.transport_state, playbackState.stream, playbackState.position, playbackState.duration);
         return false;
     }
 
@@ -1093,25 +1093,25 @@ namespace {
         /* the existing handle follows the selected destination. the loopback
         server still controls its own engine even while its UI targets itself. */
         if (format.empty()) {
-            auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
+            auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
             if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
                 !waitFor(context, host, [&] {
-                    return mc_playback_get_snapshot(playback.Get(), &snapshot) == MC_OK;
+                    return mc_playback_get_state(playback.Get(), &playbackState) == MC_OK;
                 }))
             {
                 std::fputs("Remote controller never received the server overview\n", stderr);
                 return false;
             }
-            const double original = snapshot.volume;
+            const double original = playbackState.volume;
             const double target = original > 0.5 ? 0.25 : 0.75;
             if (playback.Control(MC_PLAYBACK_SET_VOLUME, target) != MC_OK ||
                 !waitFor(context, host, [&] {
-                    return mc_playback_get_snapshot(playback.Get(), &snapshot) == MC_OK &&
-                        std::abs(snapshot.volume - target) < 0.001;
+                    return mc_playback_get_state(playback.Get(), &playbackState) == MC_OK &&
+                        std::abs(playbackState.volume - target) < 0.001;
                 }) ||
                 context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK ||
-                mc_playback_get_snapshot(playback.Get(), &snapshot) != MC_OK ||
-                std::abs(snapshot.volume - target) >= 0.001 ||
+                mc_playback_get_state(playback.Get(), &playbackState) != MC_OK ||
+                std::abs(playbackState.volume - target) >= 0.001 ||
                 playback.Control(MC_PLAYBACK_SET_VOLUME, original) != MC_OK)
             {
                 std::fputs("Remote volume command did not reach the host engine\n", stderr);
@@ -1209,8 +1209,8 @@ namespace {
                 return false;
             }
             if (playback.Play(nextTrack, 0) != MC_OK) return false;
-            const auto switching = playback.Snapshot();
-            if (!switching || switching->state == MC_PLAYBACK_PLAYING) {
+            const auto switching = playback.State();
+            if (!switching || switching->transport_state == MC_PLAYBACK_PLAYING) {
                 std::fputs("Outgoing audio remained active during remote metadata lookup\n", stderr);
                 return false;
             }
@@ -1337,9 +1337,9 @@ namespace {
     bool checkPlayback(Context& context, Host& host, Playback& playback, const TrackList& tracks,
         bool remoteAudio, std::string_view format, bool rangeFallback)
     {
-        const auto inState = [&](mc_playback_state state) {
-            const auto snapshot = playback.Snapshot();
-            return snapshot && snapshot->state == state;
+        const auto inState = [&](mc_playback_transport_state state) {
+            const auto playbackState = playback.State();
+            return playbackState && playbackState->transport_state == state;
         };
         if (!inState(MC_PLAYBACK_STOPPED) || playback.Control(MC_PLAYBACK_PAUSE) != MC_OK ||
             playback.Control(MC_PLAYBACK_RESUME) != MC_OK || !inState(MC_PLAYBACK_STOPPED))
@@ -1361,9 +1361,9 @@ namespace {
         const auto pluginPath = std::filesystem::u8path(ReadPath(MC_PATH_PLUGINS)) /
             std::filesystem::u8path(selectedOutput->filename);
         const NullOutputWrites output(pluginPath);
-        const auto checkControl = [&](const char* step, mc_playback_command command, mc_playback_state expected) {
+        const auto checkControl = [&](const char* step, mc_playback_command command, mc_playback_transport_state expected) {
             const auto start = std::chrono::steady_clock::now();
-            const auto before = playback.Snapshot();
+            const auto before = playback.State();
             const auto beforeTrack = playback.CurrentTrack();
             const auto initialWrites = host.WriteCount();
             const NullOutputWrites::Subscription writes(output, Host::WriteReturned, &host);
@@ -1383,8 +1383,8 @@ namespace {
                 }
             } while (true);
 
-            const auto after = playback.Snapshot();
-            if (result == MC_OK && after && after->state == expected) {
+            const auto after = playback.State();
+            if (result == MC_OK && after && after->transport_state == expected) {
                 return true;
             }
 
@@ -1394,7 +1394,7 @@ namespace {
             std::fprintf(stderr, "%s: command=%u result=%d attempts=%u elapsed=%lldms returned writes=%zu "
                 "expected=%u before/after state=%u/%u stream=%u/%u track=%lld/%lld position=%.3f/%.3fs\n",
                 step, command, result, attempts, static_cast<long long>(elapsed.count()),
-                host.WriteCount() - initialWrites, expected, before ? before->state : 0, after ? after->state : 0,
+                host.WriteCount() - initialWrites, expected, before ? before->transport_state : 0, after ? after->transport_state : 0,
                 before ? before->stream : 0, after ? after->stream : 0,
                 static_cast<long long>(beforeTrack ? beforeTrack->Id() : 0),
                 static_cast<long long>(afterTrack ? afterTrack->Id() : 0),
@@ -1402,19 +1402,19 @@ namespace {
             return false;
         };
 
-        const auto awaitReload = [&](const char* step, mc_result result, mc_playback_state expected, bool muted) {
-            std::optional<mc_playback_snapshot> last;
+        const auto awaitReload = [&](const char* step, mc_result result, mc_playback_transport_state expected, bool muted) {
+            std::optional<mc_playback_state> last;
             if (result == MC_OK && waitFor(context, host, [&] {
-                last = playback.Snapshot();
-                return last && last->state == expected && (!muted ||
+                last = playback.State();
+                return last && last->transport_state == expected && (!muted ||
                     (last->stream == MC_PLAYBACK_STREAM_BUFFERED && last->volume == 0.0 && last->muted));
             })) {
                 return true;
             }
-            const auto current = playback.Snapshot();
+            const auto current = playback.State();
             std::fprintf(stderr, "%s: reload result=%d expected=%u last/current state=%u/%u "
                 "stream=%u/%u volume=%.3f muted=%d\n", step, result, expected,
-                last ? last->state : 0, current ? current->state : 0, last ? last->stream : 0,
+                last ? last->transport_state : 0, current ? current->transport_state : 0, last ? last->stream : 0,
                 current ? current->stream : 0, current ? current->volume : -1, current && current->muted);
             return false;
         };
@@ -1437,7 +1437,7 @@ namespace {
 
         /* switching a prepared track to crossfade restores it paused. switching
         back to gapless prepares it again without starting playback. */
-        const auto switchPausedTransport = [&](mc_output_transport transport, mc_playback_state state) {
+        const auto switchPausedTransport = [&](mc_output_transport transport, mc_playback_transport_state state) {
             const auto selected = SetOutputTransport(transport);
             const char* step = transport == MC_OUTPUT_CROSSFADE ? "switch to crossfade" : "switch to gapless";
             return awaitReload(step, selected == MC_OK ? mc_output_reload() : selected, state, true);
@@ -1603,8 +1603,8 @@ namespace {
         }
         else if (playback.Play(tracks, 0) != MC_OK ||
             !waitFor(context, host, [&] {
-                const auto snapshot = playback.Snapshot();
-                return snapshot && snapshot->state == MC_PLAYBACK_PLAYING;
+                const auto playbackState = playback.State();
+                return playbackState && playbackState->transport_state == MC_PLAYBACK_PLAYING;
             }))
         {
             return false;

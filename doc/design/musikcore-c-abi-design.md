@@ -754,7 +754,7 @@ Playback operations are command-oriented:
 - Play a list at an index.
 - Pause, resume, stop, next, previous, and seek.
 - Set volume, mute, repeat, shuffle, replay gain, and transport mode.
-- Read a coherent playback snapshot.
+- Read a coherent playback state.
 - Edit or replace the queue in batches.
 
 Playback state changes, playing-track changes, position discontinuities, queue
@@ -762,7 +762,7 @@ changes, and failures are delivered through the event queue. Frequently polled
 position can be read synchronously as a small value; it does not require an
 event for every timer tick.
 
-A playback snapshot groups related fields so wrappers do not observe a state,
+A playback state groups related fields so wrappers do not observe a state,
 track, duration, and queue index from different transitions.
 
 #### Metadata and playback controls
@@ -1639,7 +1639,7 @@ struct mc_visualizer_vtable {
 typedef struct mc_plugin_playback_event {
     uint32_t struct_size;
     mc_playback_event event;
-    mc_playback_snapshot playback;
+    mc_playback_state playback;
     const mc_track_ref *track;     /* callback-only identity. */
 } mc_plugin_playback_event;
 
@@ -2086,7 +2086,7 @@ struct mc_catalog_host_api {
 struct mc_playback_host_api {
     uint32_t struct_size;
     void *context;
-    mc_result (MC_CALL *get_snapshot)(void *, mc_playback_snapshot *);
+    mc_result (MC_CALL *get_state)(void *, mc_playback_state *);
     mc_result (MC_CALL *get_current_track)(void *, mc_track_ref **);
     mc_result (MC_CALL *get_queue)(void *, mc_play_queue **);
     void (MC_CALL *destroy_queue)(mc_play_queue **);

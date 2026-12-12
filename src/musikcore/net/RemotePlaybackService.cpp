@@ -88,13 +88,13 @@ namespace musik { namespace core { namespace net {
         return sampled;
     }
 
-    mc_result RemotePlaybackService::GetSnapshot(mc_playback_snapshot& output) {
+    mc_result RemotePlaybackService::GetState(mc_playback_state& output) {
         std::lock_guard lock(this->mutex);
         if (this->status != MC_OK) {
             return this->status;
         }
-        output = this->snapshot;
-        if (output.state == MC_PLAYBACK_PLAYING) {
+        output = this->playbackState;
+        if (output.transport_state == MC_PLAYBACK_PLAYING) {
             output.position += std::chrono::duration<double>(Clock::now() - this->received).count();
             if (output.duration > 0) {
                 output.position = std::min(output.position, output.duration);
@@ -364,16 +364,16 @@ namespace musik { namespace core { namespace net {
     bool RemotePlaybackService::AcceptOverview(WebSocketClient& client, const Json& data,
         std::vector<mc_playback_event>& events, bool& queueChanged)
     {
-        mc_playback_snapshot sample = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+        mc_playback_state sample = MC_PLAYBACK_STATE_DEFAULT;
         const auto& state = data.at(wire::field::playback_state);
         if (state == wire::state::playing) {
-            sample.state = MC_PLAYBACK_PLAYING;
+            sample.transport_state = MC_PLAYBACK_PLAYING;
         }
         else if (state == wire::state::paused) {
-            sample.state = MC_PLAYBACK_PAUSED;
+            sample.transport_state = MC_PLAYBACK_PAUSED;
         }
         else if (state == wire::state::prepared) {
-            sample.state = MC_PLAYBACK_PREPARED;
+            sample.transport_state = MC_PLAYBACK_PREPARED;
         }
         else if (state != wire::state::stopped) {
             return false;
@@ -391,7 +391,7 @@ namespace musik { namespace core { namespace net {
         sample.position = data.at(wire::field::playing_current_time).get<double>();
         sample.duration = data.at(wire::field::playing_duration).get<double>();
         sample.volume = data.at(wire::field::volume).get<double>();
-        sample.stream = data.at(wire::field::stream_state).get<uint32_t>();
+        sample.stream = static_cast<mc_playback_stream_state>(data.at(wire::field::stream_state).get<uint32_t>());
         sample.has_replay_gain = data.at(wire::field::has_replay_gain).get<bool>();
         sample.shuffled = data.at(wire::field::shuffled).get<bool>();
         sample.muted = data.at(wire::field::muted).get<bool>();
@@ -415,13 +415,13 @@ namespace musik { namespace core { namespace net {
         if (!track.is_object() || !track.contains(wire::field::id) || !track.at(wire::field::id).is_number_integer()) {
             track = nullptr;
         }
-        const auto& old = this->snapshot;
+        const auto& old = this->playbackState;
         if (this->track != track || old.has_replay_gain != sample.has_replay_gain || this->pending.current != current ||
             this->pending.localLibrary != localLibrary)
         {
             events.push_back(MC_PLAYBACK_CHANGED_TRACK);
         }
-        if (old.state != sample.state) {
+        if (old.transport_state != sample.transport_state) {
             events.push_back(MC_PLAYBACK_CHANGED_STATE);
         }
         if (old.stream != sample.stream) {
@@ -438,7 +438,7 @@ namespace musik { namespace core { namespace net {
         }
         this->track = std::move(track);
         this->status = MC_OK;
-        this->snapshot = sample;
+        this->playbackState = sample;
         this->received = Clock::now();
         if (this->pending.queueVersion != queueVersion || this->pending.localLibrary != localLibrary) {
             this->pending = {};
@@ -601,7 +601,7 @@ namespace musik { namespace core { namespace net {
                 this->pageId.clear();
                 this->pending.queueVersion = {};
             }
-            if (this->status != MC_OK || (this->snapshot.state == MC_PLAYBACK_PLAYING && now - this->received >= 5s))
+            if (this->status != MC_OK || (this->playbackState.transport_state == MC_PLAYBACK_PLAYING && now - this->received >= 5s))
             {
                 this->Refresh(client);
             }

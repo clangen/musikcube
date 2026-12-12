@@ -34,7 +34,7 @@ interface IPlaybackService {
     val currentTime: Double
     val bufferedTime: Double
 
-    val state: PlaybackState
+    val state: PlaybackTransportState
 
     fun toggleShuffle()
     val shuffled: Boolean

@@ -47,6 +47,12 @@ namespace musik { namespace core { namespace plugin {
         return detail::RegisterTable(host, MC_PLUGIN_CAPABILITY_DSP, factory);
     }
 
+    /**
+     * Register a playback remote factory during plugin initialization. Keep the factory and its
+     * tables alive until plugin shutdown.
+     *
+     * @ingroup cpp_remote
+     */
     inline mc_result RegisterPlaybackRemote(const mc_plugin_host& host, const mc_playback_remote_factory& factory) {
         return detail::RegisterTable(host, MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE, factory);
     }

@@ -144,8 +144,8 @@ namespace musik { namespace core { namespace plugin {
             auto& self = *static_cast<Remote*>(context);
             return ffi::exception_barrier(nullptr, [&] {
                 return self.mainDispatcher.Call([&]() -> mc_result {
-                    mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
-                    const auto status = mc_playback_get_snapshot(self.playback, &snapshot);
+                    mc_playback_state playbackState = MC_PLAYBACK_STATE_DEFAULT;
+                    const auto status = mc_playback_get_state(self.playback, &playbackState);
                     if (status != MC_OK) {
                         return status;
                     }
@@ -156,7 +156,7 @@ namespace musik { namespace core { namespace plugin {
                         return trackStatus;
                     }
                     self.factory.InvokeCallback("playback remote state callback threw", [&](const auto&) {
-                        read(userData, &snapshot, track.Get());
+                        read(userData, &playbackState, track.Get());
                     });
                     return MC_OK;
                 }, self.dispatch.StopToken());
@@ -210,7 +210,7 @@ namespace musik { namespace core { namespace plugin {
             auto& self = *static_cast<Remote*>(context);
             mc_plugin_playback_event event = MC_PLUGIN_PLAYBACK_EVENT_DEFAULT;
             event.event = change;
-            if (mc_playback_get_snapshot(self.playback, &event.playback) != MC_OK) {
+            if (mc_playback_get_state(self.playback, &event.playback) != MC_OK) {
                 return;
             }
             api::TrackRef track;

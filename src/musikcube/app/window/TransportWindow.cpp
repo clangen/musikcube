@@ -419,8 +419,8 @@ bool TransportWindow::KeyPress(const std::string& kn) {
 bool TransportWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
     if (event.Button1Clicked()) {
         if (this->currentTimePos.Contains(event)) {
-            const auto snapshot = this->apiPlayback.Snapshot();
-            if (snapshot && (snapshot->state == MC_PLAYBACK_PLAYING || snapshot->state == MC_PLAYBACK_PAUSED)) {
+            const auto playbackState = this->apiPlayback.State();
+            if (playbackState && (playbackState->transport_state == MC_PLAYBACK_PLAYING || playbackState->transport_state == MC_PLAYBACK_PAUSED)) {
                 this->apiPlayback.Control(MC_PLAYBACK_TOGGLE_PAUSE);
             }
             return true;
@@ -434,9 +434,9 @@ bool TransportWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
             return true;
         }
         else if (this->volumePos.Contains(event)) {
-            const auto snapshot = this->apiPlayback.Snapshot();
-            if (!snapshot) return true;
-            if (snapshot->muted) {
+            const auto playbackState = this->apiPlayback.State();
+            if (!playbackState) return true;
+            if (playbackState->muted) {
                 this->apiPlayback.Control(MC_PLAYBACK_TOGGLE_MUTE);
             }
             else {
@@ -445,10 +445,10 @@ bool TransportWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
             return true;
         }
         else if (this->timeBarPos.Contains(event)) {
-            const auto snapshot = this->apiPlayback.Snapshot();
-            if (snapshot && snapshot->state != MC_PLAYBACK_STOPPED && snapshot->duration > 0) {
+            const auto playbackState = this->apiPlayback.State();
+            if (playbackState && playbackState->transport_state != MC_PLAYBACK_STOPPED && playbackState->duration > 0) {
                 const double percent = this->timeBarPos.Percent(event.x);
-                this->apiPlayback.Control(MC_PLAYBACK_SET_POSITION, snapshot->duration * percent);
+                this->apiPlayback.Control(MC_PLAYBACK_SET_POSITION, playbackState->duration * percent);
             }
             return true;
         }
@@ -509,8 +509,8 @@ void TransportWindow::ProcessMessage(IMessage &message) {
     if (type == message::RefreshTransport) {
         this->Update(static_cast<TimeMode>(message.UserData1()));
 
-        const auto snapshot = this->apiPlayback.Snapshot();
-        if (snapshot && snapshot->state != MC_PLAYBACK_STOPPED) {
+        const auto playbackState = this->apiPlayback.State();
+        if (playbackState && playbackState->transport_state != MC_PLAYBACK_STOPPED) {
             DEBOUNCE_REFRESH(TimeMode::Smooth, REFRESH_INTERVAL_MS)
         }
     }
@@ -566,8 +566,8 @@ void TransportWindow::Update(TimeMode timeMode) {
         return;
     }
 
-    const auto snapshot = this->apiPlayback.Snapshot();
-    if (!snapshot) {
+    const auto playbackState = this->apiPlayback.State();
+    if (!playbackState) {
         const auto status = this->apiPlayback.Status();
         if (status.destination == MC_PLAYBACK_DESTINATION_REMOTE) {
             const auto label = status.availability == MC_PLAYBACK_CONNECTING
@@ -579,11 +579,11 @@ void TransportWindow::Update(TimeMode timeMode) {
         return;
     }
 
-    const bool paused = snapshot->state == MC_PLAYBACK_PAUSED;
-    const bool prepared = snapshot->state == MC_PLAYBACK_PREPARED;
-    const bool stopped = snapshot->state == MC_PLAYBACK_STOPPED;
-    const bool muted = snapshot->muted;
-    const auto status = PlaybackStatus(snapshot->state, snapshot->stream);
+    const bool paused = playbackState->transport_state == MC_PLAYBACK_PAUSED;
+    const bool prepared = playbackState->transport_state == MC_PLAYBACK_PREPARED;
+    const bool stopped = playbackState->transport_state == MC_PLAYBACK_STOPPED;
+    const bool muted = playbackState->muted;
+    const auto status = PlaybackStatus(playbackState->transport_state, playbackState->stream);
     const bool replayGainEnabled = api::ReadPlaybackGainSettings().replay_gain != MC_REPLAY_GAIN_DISABLED;
 
     Color const gb = Color::TextActive;
@@ -615,14 +615,14 @@ void TransportWindow::Update(TimeMode timeMode) {
         OFF(c, disabled);
     }
     else {
-        displayCache.Update(snapshot->duration);
+        displayCache.Update(playbackState->duration);
         this->WritePlayingFormat(c, cx - shuffleWidth, status);
     }
 
     /* draw the "shuffle" label */
     const int shuffleOffset = narrow_cast<int>(cx - shuffleWidth);
     wmove(c, 0, shuffleOffset);
-    Color const shuffleAttrs = snapshot->shuffled ? gb : disabled;
+    Color const shuffleAttrs = playbackState->shuffled ? gb : disabled;
     ON(c, shuffleAttrs);
     checked_wprintw(c, "%s", shuffleLabel.c_str());
     OFF(c, shuffleAttrs);
@@ -630,7 +630,7 @@ void TransportWindow::Update(TimeMode timeMode) {
 
     /* volume slider */
 
-    int const volumePercent = static_cast<int>(round(snapshot->volume * 100.0f));
+    int const volumePercent = static_cast<int>(round(playbackState->volume * 100.0f));
     int thumbOffset = std::min(10, (volumePercent * 10) / 100);
 
     std::string volume;
@@ -655,7 +655,7 @@ void TransportWindow::Update(TimeMode timeMode) {
 
     std::string repeatModeLabel;
     Color repeatAttrs = Color::Default;
-    switch (snapshot->repeat) {
+    switch (playbackState->repeat) {
         case MC_PLAYBACK_REPEAT_LIST:
             repeatModeLabel += Strings.REPEAT_LIST;
             repeatAttrs = gb;
@@ -692,7 +692,7 @@ void TransportWindow::Update(TimeMode timeMode) {
 
     if (status == Status::Playing && timeMode == TimeMode::Smooth) {
         double smoothedTime = this->lastTime += 1.0f; /* 1000 millis */
-        double const actualTime = snapshot->position;
+        double const actualTime = playbackState->position;
 
         if (prepared || paused || stopped || fabs(smoothedTime - actualTime) > TIME_SLOP) {
             smoothedTime = actualTime;
@@ -704,7 +704,7 @@ void TransportWindow::Update(TimeMode timeMode) {
         secondsCurrent = static_cast<int>(round(smoothedTime));
     }
     else {
-        this->lastTime = std::max(0.0, snapshot->position);
+        this->lastTime = std::max(0.0, playbackState->position);
         secondsCurrent = static_cast<int>(round(this->lastTime));
     }
 
@@ -748,7 +748,7 @@ void TransportWindow::Update(TimeMode timeMode) {
     OFF(c, volumeAttrs);
 
     if (replayGainEnabled) {
-        auto const rgStyle = snapshot->has_replay_gain ? gb : disabled;
+        auto const rgStyle = playbackState->has_replay_gain ? gb : disabled;
         checked_wprintw(c, "[");
         ON(c, rgStyle); checked_wprintw(c, "%s", replayGain.c_str()); OFF(c, rgStyle);
         checked_wprintw(c, "]  ");

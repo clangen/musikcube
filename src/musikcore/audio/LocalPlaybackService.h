@@ -78,7 +78,7 @@ namespace musik { namespace core { namespace audio {
 
     public:
         mc_playback_status GetStatus() const override;
-        mc_result GetSnapshot(mc_playback_snapshot& snapshot) override;
+        mc_result GetState(mc_playback_state& playbackState) override;
         mc_result CurrentTrack(mc_track_ref& track) override;
         mc_result CurrentMetadata(mc_track_page& page) override;
         mc_result GetQueueSnapshot(mc_play_queue& queue) override;

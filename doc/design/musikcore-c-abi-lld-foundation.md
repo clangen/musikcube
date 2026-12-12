@@ -369,7 +369,7 @@ never sleeps.
 3. Track identity/list and cache window.
 4. Settings.
 5. Category and directory queries.
-6. Playback snapshots and commands.
+6. Playback state and commands.
 7. Queue batch editing.
 8. Indexer snapshots, commands, and progress.
 9. Output selection, equalizer, replay gain, and transport settings.

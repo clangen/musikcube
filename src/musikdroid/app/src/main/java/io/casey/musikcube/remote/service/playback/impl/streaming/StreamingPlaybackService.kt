@@ -237,7 +237,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
 
     override fun pauseOrResume() {
         if (playContext.currentPlayer != null) {
-            if (state === PlaybackState.Playing || state === PlaybackState.Buffering) {
+            if (state === PlaybackTransportState.Playing || state === PlaybackTransportState.Buffering) {
                 pause()
             }
             else {
@@ -247,12 +247,12 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     override fun pause() {
-        if (state != PlaybackState.Paused) {
+        if (state != PlaybackTransportState.Paused) {
             schedulePausedSleep()
             killAudioFocus()
 
             if (playContext.currentPlayer != null) {
-                state = PlaybackState.Paused
+                state = PlaybackTransportState.Paused
                 playContext.currentPlayer?.pause()
             }
         }
@@ -265,7 +265,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
 
             if (playContext.currentPlayer != null) {
                 playContext.currentPlayer?.resume()
-                state = PlaybackState.Playing
+                state = PlaybackTransportState.Playing
             }
         }
     }
@@ -275,7 +275,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
         killAudioFocus()
         playContext.stopPlaybackAndReset()
         trackMetadataCache.clear()
-        state = PlaybackState.Stopped
+        state = PlaybackTransportState.Stopped
     }
 
     override fun prev() {
@@ -374,7 +374,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     override var repeatMode = RepeatMode.None
         private set
 
-    override var state = PlaybackState.Stopped
+    override var state = PlaybackTransportState.Stopped
         private set(value) {
             if (field !== value) {
                 Log.d(TAG, "state=$state")
@@ -432,9 +432,9 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     private fun pauseTransient() {
-        if (state !== PlaybackState.Paused) {
+        if (state !== PlaybackTransportState.Paused) {
             pausedByTransientLoss = true
-            state = PlaybackState.Paused
+            state = PlaybackTransportState.Paused
             playContext.currentPlayer?.pause()
         }
     }
@@ -522,19 +522,19 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     private val onCurrentPlayerStateChanged = { _: PlayerWrapper, newState: PlayerWrapper.State ->
         when (newState) {
             PlayerWrapper.State.Playing -> {
-                state = PlaybackState.Playing
+                state = PlaybackTransportState.Playing
                 prefetchNextTrackAudio()
                 cancelScheduledPausedSleep()
                 precacheTrackMetadataPage(playContext.currentIndex)
             }
 
-            PlayerWrapper.State.Buffering -> state = PlaybackState.Buffering
+            PlayerWrapper.State.Buffering -> state = PlaybackTransportState.Buffering
 
             PlayerWrapper.State.Paused -> pause()
 
             PlayerWrapper.State.Error -> pause()
 
-            PlayerWrapper.State.Finished -> if (this.state !== PlaybackState.Paused) {
+            PlayerWrapper.State.Finished -> if (this.state !== PlaybackTransportState.Paused) {
                 moveToNextTrack(false)
             }
 
@@ -689,7 +689,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     private fun loadQueueAndPlay(newParams: QueryContext, startIndex: Int, offsetMs: Int = 0) {
-        state = PlaybackState.Buffering
+        state = PlaybackTransportState.Buffering
 
         cancelScheduledPausedSleep()
         SystemService.wakeup()
@@ -732,7 +732,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
                 throw cancelled
             } catch (error: Exception) {
                 Log.e(TAG, "failed to load track to play", error)
-                state = PlaybackState.Stopped
+                state = PlaybackTransportState.Stopped
             }
         }
     }
@@ -822,7 +822,7 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     private fun detachable() =
-        listeners.size == 0 && state == PlaybackState.Stopped
+        listeners.size == 0 && state == PlaybackTransportState.Stopped
 
     private val metadataProxyDisconnectRunnable = object: Runnable {
         override fun run() {
@@ -857,8 +857,8 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
             }
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> when (state) {
-                PlaybackState.Playing,
-                PlaybackState.Buffering -> pauseTransient()
+                PlaybackTransportState.Playing,
+                PlaybackTransportState.Buffering -> pauseTransient()
                 else -> { }
             }
 

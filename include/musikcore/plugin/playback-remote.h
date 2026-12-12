@@ -1,6 +1,11 @@
 #ifndef MUSIKCORE_PLUGIN_PLAYBACK_REMOTE_H
 #define MUSIKCORE_PLUGIN_PLAYBACK_REMOTE_H
 
+/**
+ * @file
+ * @brief Control playback and receive updates from a playback remote plugin.
+ */
+
 #include <musikcore/playback.h>
 #include <musikcore/indexer.h>
 #include <musikcore/plugin/services.h>
@@ -9,127 +14,204 @@
 extern "C" {
 #endif
 
+/** @addtogroup c_remote
+ * @{
+ */
+
+/** Capability ID for a playback remote plugin. */
 #define MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE "org.musikcube.playback_remote"
 
-/* maximum commands awaiting dispatch for one remote. */
+/** Maximum number of commands one remote can have waiting to run. */
 enum { MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS = 64 };
 
-/* reports a command's terminal result on the playback owner thread. do not
-wait here for another owner-thread completion. */
+/**
+ * Receive the final result of a command on the context dispatcher.
+ * Do not wait here for another command to finish on that thread.
+ */
 typedef void (MC_CALL* mc_playback_remote_completion_fn)(void* user_data, mc_result result);
 
-/* receives an owned playback handle on the owner thread. destroy it when no
-longer needed. a cancelled request supplies a null handle. do not block here. */
+/**
+ * Receive a playback handle on the context dispatcher. Cancellation passes NULL.
+ * Do not block this thread.
+ *
+ * @owner_caller{Playback handle on success (release with `mc_playback_destroy()`)}
+ */
 typedef void (MC_CALL* mc_playback_remote_access_fn)(void* user_data, mc_result result, mc_playback* playback);
 
-/* receives state during a synchronous owner-thread read. do not wait here for
-another owner-thread completion. */
+/**
+ * Read the current state on the context dispatcher. Do not block this thread.
+ *
+ * @lifetime_callback{Playback state and track}
+ */
 typedef void (MC_CALL* mc_playback_remote_state_fn)(
-    void* user_data, const mc_playback_snapshot* snapshot, const mc_track_ref* track);
+    void* user_data, const mc_playback_state* state, const mc_track_ref* track);
 
-/* lets a remote request playback commands from its own workers. */
+/** Host functions a remote can use to read state and request playback changes. */
 struct mc_plugin_playback_service {
-    /* available bytes. initialize with MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT. */
+    /** Size in bytes. Initialize with MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT. */
     uint32_t struct_size;
 
-    /* host-owned state; pass unchanged to each operation. */
+    /** Pass this host-supplied pointer unchanged to each function in this table. */
     void* context;
 
-    /* Read state on the context thread. A worker waits for the callback to
-    finish. The snapshot and track are valid during the callback. */
+    /**
+     * Read playback state on the context dispatcher. A worker waits until the callback returns. The playback state
+     * and track passed to `read` are valid until that callback returns.
+     *
+     * @thread_any
+     */
     mc_result (MC_CALL* read_state)(void* context, mc_playback_remote_state_fn read, void* user_data);
 
-    /* enqueue after start begins and before stop, from any thread, without
-    calling completion inline. before start or during shutdown, returns
-    MC_ERROR_CANCELLED without a callback. the owner
-    may complete a worker's request before this call returns; user_data must
-    already be ready and remain valid through the callback. accepted commands
-    complete once, including MC_ERROR_CANCELLED during shutdown. rejected
-    commands have no callback. a full queue returns MC_ERROR_QUEUE_FULL.
-    set-position uses seconds; set-volume uses 0 to 1. */
+    /**
+     * Queue a playback command from any thread after `start()` begins and
+     * before the remote stops. Use seconds for a seek and 0 to 1 for volume.
+     *
+     * The context dispatcher calls `completion` once for each accepted command.
+     * This function never calls it inline. If you submit from a worker, the
+     * callback can run before this function returns. Set up user_data before
+     * calling and keep it valid until the callback returns.
+     *
+     * A rejected command gets no callback. During shutdown, an accepted
+     * command that is cancelled gets MC_ERROR_CANCELLED in its callback.
+     *
+     * @retval MC_OK The host accepted the command.
+     * @retval MC_ERROR_QUEUE_FULL The queue is full.
+     * @retval MC_ERROR_CANCELLED The remote has not started or is stopping.
+     *
+     * @thread_any
+     */
     mc_result (MC_CALL* control_async)(void* context, mc_playback_command command, double value,
         mc_playback_remote_completion_fn completion, void* user_data);
 
-    /* request an owned handle for using the normal playback and queue APIs from any ordinary
-    thread. workers wait for dispatch. stopping this remote cancels waiting handle calls. accepted requests complete once, including at shutdown;
-    the callback may run before a submitting worker returns. keep user_data
-    alive until completion. rejected requests have no callback. the command
-    queue is shared with control_async and may return MC_ERROR_QUEUE_FULL. */
+    /**
+     * Ask the host to give your callback an owned playback handle on the context dispatcher.
+     * Use the handle from any ordinary thread to read or edit the queue. Stopping
+     * the remote cancels calls waiting for its dispatcher. On success, the host calls `completion`
+     * exactly once, even if the remote stops. The callback can run before a
+     * worker submitting the request returns. Keep user_data valid through
+     * the callback. A rejected request gets no callback.
+     *
+     * @retval MC_ERROR_QUEUE_FULL The queue shared with `control_async()` is full.
+     *
+     * @thread_any
+     */
     mc_result (MC_CALL* with_playback_async)(void* context, mc_playback_remote_access_fn completion, void* user_data);
 };
 
+/** Initial values for the playback service table. */
 #define MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT { sizeof(mc_plugin_playback_service), NULL, NULL, NULL, NULL }
 
-/* describes one playback change delivered to a remote. */
+/** One playback change reported to the remote. */
 typedef struct mc_plugin_playback_event {
-    /* available bytes. initialize with MC_PLUGIN_PLAYBACK_EVENT_DEFAULT. */
+    /** Size in bytes. Initialize with MC_PLUGIN_PLAYBACK_EVENT_DEFAULT. */
     uint32_t struct_size;
 
-    /* the changed part of playback; defaults to MC_PLAYBACK_CHANGED_TRACK. */
+    /** Part of playback that changed. Defaults to MC_PLAYBACK_CHANGED_TRACK. */
     mc_playback_event event;
 
-    /* playback state at the time of delivery. */
-    mc_playback_snapshot playback;
+    /** Playback state when the host reports the change. */
+    mc_playback_state playback;
 
-    /* current track on track changes, otherwise null. valid only during the callback. */
+    /** Current track for a track change, otherwise NULL. Valid only during the callback. */
     const mc_track_ref* track;
 
 } mc_plugin_playback_event;
 
+/** Initial values for a playback event. */
 #define MC_PLUGIN_PLAYBACK_EVENT_DEFAULT \
-    { sizeof(mc_plugin_playback_event), MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_SNAPSHOT_DEFAULT, NULL }
+    { sizeof(mc_plugin_playback_event), MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_STATE_DEFAULT, NULL }
 
-/* receives playback changes for an integration such as a server or media keys.
-the host stops and joins any workers before releasing its services. */
+/**
+ * Functions a remote implements to receive playback changes, for example to
+ * handle media keys or serve requests from a remote app. The host stops and
+ * joins the remote before releasing its services.
+ */
 typedef struct mc_playback_remote_vtable {
-    /* available bytes. initialize with MC_PLAYBACK_REMOTE_VTABLE_DEFAULT. */
+    /** Size in bytes. Initialize with MC_PLAYBACK_REMOTE_VTABLE_DEFAULT. */
     uint32_t struct_size;
 
-    /* Destroy the instance after its workers and host service callbacks finish.
-       Callbacks posted to the module's dispatch table may still be pending. */
+    /**
+     * Destroy the instance after its workers and playback service callbacks finish.
+     * Callbacks posted to the module dispatcher may still be pending.
+     *
+     * @thread_dispatcher
+     */
     void (MC_CALL* destroy)(void* instance);
 
-    /* deliver on the owner thread; the event expires on return. do not wait
-    here for another owner-thread completion. */
+    /**
+     * Receive a change on the context dispatcher. Do not block this thread.
+     *
+     * @lifetime_callback{Event and its track}
+     *
+     * @thread_dispatcher
+     */
     void (MC_CALL* changed)(void* instance, const mc_plugin_playback_event* event);
 
-    /* notify on the owner thread when queue contents or order change. do not
-    wait here for another owner-thread completion. */
+    /**
+     * Receive a change to the queue contents or order on the context dispatcher.
+     * Do not block this thread.
+     *
+     * @thread_dispatcher
+     */
     void (MC_CALL* queue_changed)(void* instance);
 
-    /* start on the owner thread after playback is ready. never wait here for
-    an owner-thread completion. failure must still allow stop and join. */
+    /**
+     * Start the remote on the context dispatcher once playback is ready. Do not wait
+     * here for a playback command to finish. If startup fails,
+     * the host must still be able to call `request_stop()` and `join()`.
+     *
+     * @thread_dispatcher
+     */
     mc_result (MC_CALL* start)(void* instance, mc_error** error);
 
-    /* prevent new work, detach external callbacks, and wake workers without
-    relying on other remotes stopping. the host cancels this remote's accepted
-    commands before join. do not wait for workers here. */
+    /**
+     * Stop accepting work, disconnect external callbacks, and wake workers.
+     * Each remote must do this even if other remotes are still running.
+     * Return without waiting for workers. The host cancels pending commands
+     * before calling `join()`.
+     *
+     * @thread_dispatcher
+     */
     void (MC_CALL* request_stop)(void* instance);
 
-    /* wait for workers and callbacks to finish; none may enter after return. */
+    /**
+     * Wait for workers and callbacks to finish. None may run after this returns.
+     *
+     * @thread_dispatcher
+     */
     mc_result (MC_CALL* join)(void* instance, mc_error** error);
 } mc_playback_remote_vtable;
 
+/** Initial values for the remote function table. */
 #define MC_PLAYBACK_REMOTE_VTABLE_DEFAULT { sizeof(mc_playback_remote_vtable), NULL, NULL, NULL, NULL, NULL, NULL }
 
-/* creates a playback remote when the playback service is available. */
+/** A plugin registers this table during initialization. When playback is ready,
+ * musikcore calls `create()` to make the controller that handles commands from the plugin's
+ * interface, such as desktop media keys or a network client. */
 typedef struct mc_playback_remote_factory {
-    /* available bytes. initialize with MC_PLAYBACK_REMOTE_FACTORY_DEFAULT. */
+    /** Size in bytes. Initialize with MC_PLAYBACK_REMOTE_FACTORY_DEFAULT. */
     uint32_t struct_size;
 
-    /* plugin-owned factory state, or null. */
+    /** Plugin-owned factory data, or NULL. */
     void* context;
 
-    /* immutable operations, valid until the instance is destroyed. */
+    /** Functions for the created instance. Keep the table valid until the instance is destroyed. */
     const mc_playback_remote_vtable* instance_api;
 
-    /* create an inert instance in an empty slot; failure leaves the slot empty.
-    do not start workers or callbacks until start is called. */
+    /**
+     * Create the remote. The host passes an empty output slot. Leave it empty
+     * on failure. Start workers and callbacks only when the host calls `start()`.
+     *
+     * @thread_dispatcher
+     */
     mc_result (MC_CALL* create)(
         void* context, const mc_plugin_services* services, void** out_instance, mc_error** error);
 } mc_playback_remote_factory;
 
+/** Initial values for the remote factory. */
 #define MC_PLAYBACK_REMOTE_FACTORY_DEFAULT { sizeof(mc_playback_remote_factory), NULL, NULL, NULL }
+
+/** @} */
 
 #ifdef __cplusplus
 }

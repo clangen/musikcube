@@ -299,7 +299,7 @@ namespace runtime_tests {
         });
         if (!TEST_CHECK(context.Shutdown() == MC_OK) ||
             !TEST_CHECK(completions == 1 && (completed == MC_OK || completed == MC_ERROR_CANCELLED)) ||
-            !TEST_CHECK(!playback.Snapshot()) || !TEST_CHECK(context.Close() == MC_OK))
+            !TEST_CHECK(!playback.State()) || !TEST_CHECK(context.Close() == MC_OK))
         {
             return false;
         }

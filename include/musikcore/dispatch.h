@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/** run on the context dispatcher thread. blocking posts return this result to the caller. */
+/** Run on the context dispatcher thread. Blocking posts return this result to the caller. */
 typedef mc_result (MC_CALL *mc_dispatch_fn)(void* user_data);
 
 /* receives the bound plugin instance and the data supplied with this post. */
@@ -31,23 +31,23 @@ typedef struct mc_plugin_dispatch {
 #define MC_PLUGIN_DISPATCH_DEFAULT { sizeof(mc_plugin_dispatch), NULL, NULL, NULL, NULL }
 
 /**
- * run work on the context thread. keep callbacks and their data alive until
- * they finish. use these functions on ordinary application or worker threads.
- * do not call them from a real-time audio callback.
+ * Run work on the context thread. Keep callbacks and their data alive until
+ * they finish. Use these functions on ordinary application or worker threads.
+ * Do not call them from a real-time audio callback.
  */
 typedef struct mc_dispatch {
-    /** readable table bytes. */
+    /** Readable table bytes. */
     uint32_t struct_size;
 
-    /** host-owned state to pass to both functions. */
+    /** Host-owned state to pass to both functions. */
     void* context;
 
-    /** queue a callback from any thread. accepted callbacks run once, including
-     * during shutdown. the callback result is ignored. */
+    /** Queue a callback from any thread. Accepted callbacks run once, including
+     * during shutdown. The callback result is ignored. */
     mc_result (MC_CALL* post_async)(void* context, mc_dispatch_fn callback, void* user_data);
 
-    /** run inline on the dispatcher or wait on a worker and return the callback
-     * result. never wait while the dispatcher is waiting for this worker. */
+    /** Run inline on the dispatcher or wait on a worker and return the callback
+     * result. Never wait while the dispatcher is waiting for this worker. */
     mc_result (MC_CALL* post_sync)(void* context, mc_dispatch_fn callback, void* user_data);
     /* bind the module's dispatcher to a plugin instance. no cleanup is needed. */
     mc_plugin_dispatch (MC_CALL* for_instance)(void* context, void* instance);

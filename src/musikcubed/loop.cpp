@@ -28,7 +28,7 @@ static const char* indexerName(mc_indexer_state state) {
     return "unknown";
 }
 
-static const char* playbackName(mc_playback_state state) {
+static const char* playbackName(mc_playback_transport_state state) {
     switch (state) {
         case MC_PLAYBACK_STOPPED:
             return "stopped";
@@ -50,11 +50,11 @@ static std::string statusText(api::Context& context, const std::string& lockPath
     const auto result = mc_indexer_get_state(context.Get(), &state);
     output << "  indexer: " << (result == MC_OK ? indexerName(state) : "unavailable") << '\n';
     try {
-        const auto snapshot = playback.Snapshot();
-        output << "  playback: " << (snapshot ? playbackName(snapshot->state) : "unavailable") << '\n';
-        if (snapshot) {
-            output << "    volume: " << std::lround(snapshot->volume * 100) << "%"
-                   << (snapshot->muted ? " (muted)" : "") << '\n';
+        const auto playbackState = playback.State();
+        output << "  playback: " << (playbackState ? playbackName(playbackState->transport_state) : "unavailable") << '\n';
+        if (playbackState) {
+            output << "    volume: " << std::lround(playbackState->volume * 100) << "%"
+                   << (playbackState->muted ? " (muted)" : "") << '\n';
         }
         if (const auto track = playback.CurrentTrackMetadata()) {
             output << "    current track:\n";

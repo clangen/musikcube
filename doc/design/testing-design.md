@@ -445,7 +445,7 @@ the internal implementation.
 - Play, pause, resume, stop, seek, next, and previous state transitions.
 - Queue replacement and batch editing.
 - Repeat, shuffle, volume, mute, replay gain, and transport settings.
-- Playback snapshots are internally coherent.
+- Playback state reads are internally coherent.
 - Decoder, stream, and output failures become documented events.
 - Commands are safe during startup, draining, failure, and shutdown states.
 - Reentrant application behavior is safe because events are consumed outside

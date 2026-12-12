@@ -45,7 +45,7 @@ int main(void) {
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
     mc_track_search search = MC_TRACK_SEARCH_DEFAULT;
     mc_track_range range = MC_TRACK_RANGE_DEFAULT;
-    mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+    mc_playback_state playback_state = MC_PLAYBACK_STATE_DEFAULT;
     mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
     mc_play_queue* queue = NULL;
     const mc_string_view name = {"name", 4};
@@ -216,7 +216,7 @@ int main(void) {
 
     /* Standalone consumers may have no playback session. Every command must
        reject null safely rather than assuming an app-created engine exists. */
-    CHECK(mc_playback_get_snapshot(NULL, &snapshot) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playback_get_state(NULL, &playback_state) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_current_track(NULL, &track) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_current_track_metadata(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_set_changed_callback(NULL, NULL, NULL, NULL, 0) == MC_ERROR_INVALID_ARGUMENT);

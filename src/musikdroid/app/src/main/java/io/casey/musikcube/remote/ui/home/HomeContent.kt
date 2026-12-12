@@ -10,25 +10,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.casey.musikcube.remote.R
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import io.casey.musikcube.remote.ui.playback.ArtworkLayout
 import io.casey.musikcube.remote.ui.playback.LocalPlaybackService
-import io.casey.musikcube.remote.ui.playback.LocalPlaybackSnapshot
+import io.casey.musikcube.remote.ui.playback.LocalPlaybackState
 import io.casey.musikcube.remote.ui.playback.PlaybackModeChangeTransition
 import io.casey.musikcube.remote.ui.playback.playbackConnectionStatus
 
 @Composable
 internal fun HomeContent(onOpenQueue: () -> Unit, navigationControls: @Composable () -> Unit) {
     val service = LocalPlaybackService.current
-    val snapshot = LocalPlaybackSnapshot.current
+    val playbackState = LocalPlaybackState.current
     val remote = service is RemotePlaybackService
-    val active = snapshot.state != PlaybackState.Stopped
+    val active = playbackState.transportState != PlaybackTransportState.Stopped
 
     ArtworkLayout(
         onArtworkClick = onOpenQueue,
         artworkLabel = stringResource(R.string.nav_queue),
-        artwork = { side -> PlaybackModeChangeTransition(remote, snapshot, side) },
+        artwork = { side -> PlaybackModeChangeTransition(remote, playbackState, side) },
         header = {
             if (remote || !active) {
                 Text(playbackConnectionStatus(service), modifier = Modifier.padding(bottom = 8.dp),
@@ -37,7 +37,7 @@ internal fun HomeContent(onOpenQueue: () -> Unit, navigationControls: @Composabl
             }
         },
         caption = {
-            val track = snapshot.track
+            val track = playbackState.track
             val title = if (active) {
                 track.title.ifBlank { stringResource(R.string.unknown_title) }
             } else {

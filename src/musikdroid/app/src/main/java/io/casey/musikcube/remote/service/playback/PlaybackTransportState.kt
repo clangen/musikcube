@@ -1,6 +1,6 @@
 package io.casey.musikcube.remote.service.playback
 
-enum class PlaybackState constructor(private val rawValue: String) {
+enum class PlaybackTransportState constructor(private val rawValue: String) {
     Stopped("stopped"),
     Buffering("buffering"), /* streaming only */
     Playing("playing"),
@@ -9,7 +9,7 @@ enum class PlaybackState constructor(private val rawValue: String) {
     override fun toString(): String = rawValue
 
     companion object {
-        internal fun from(rawValue: String): PlaybackState {
+        internal fun from(rawValue: String): PlaybackTransportState {
             if (Stopped.rawValue == rawValue || "unknown" == rawValue) {
                 return Stopped
             }

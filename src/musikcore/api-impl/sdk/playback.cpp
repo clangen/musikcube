@@ -120,19 +120,19 @@ mc_result MC_CALL mc_playback_get_current_track_metadata(const mc_playback* play
     });
 }
 
-mc_result MC_CALL mc_playback_get_snapshot(const mc_playback* playback, mc_playback_snapshot* snapshot) {
+mc_result MC_CALL mc_playback_get_state(const mc_playback* playback, mc_playback_state* state) {
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        if (!playback || !snapshot || snapshot->struct_size < sizeof(*snapshot)) {
+        if (!playback || !state || state->struct_size < sizeof(*state)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
 
-        mc_playback_snapshot result = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+        mc_playback_state result = MC_PLAYBACK_STATE_DEFAULT;
         const auto status = playback->WithService([&](auto& target) -> mc_result {
-            return target.GetSnapshot(result);
+            return target.GetState(result);
         });
         if (status == MC_OK) {
-            result.struct_size = snapshot->struct_size;
-            *snapshot = result;
+            result.struct_size = state->struct_size;
+            *state = result;
         }
         return status;
     });

@@ -39,7 +39,7 @@ namespace musik { namespace core { namespace net {
         void Update(WebSocketClient& client, const nlohmann::json* message);
 
         mc_playback_status GetStatus() const override;
-        mc_result GetSnapshot(mc_playback_snapshot& snapshot) override;
+        mc_result GetState(mc_playback_state& playbackState) override;
         mc_result CurrentTrack(mc_track_ref& track) override;
         mc_result CurrentMetadata(mc_track_page& page) override;
         mc_result GetQueueSnapshot(mc_play_queue& queue) override;
@@ -88,7 +88,7 @@ namespace musik { namespace core { namespace net {
         std::map<std::string, std::shared_ptr<MetadataRead>> metadataReads;
         StateVersion connectionVersion = {};
         mc_result status = MC_ERROR_BUSY;
-        mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+        mc_playback_state playbackState = MC_PLAYBACK_STATE_DEFAULT;
         nlohmann::json track;
         Clock::time_point received, overviewSent, pageSent;
         std::string overviewId, pageId;

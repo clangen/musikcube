@@ -162,7 +162,7 @@ namespace runtime_tests {
         {
             return false;
         }
-        const auto state = playback.Snapshot();
+        const auto state = playback.State();
         return TEST_CHECK(state && state->volume == 0.375);
     }
 

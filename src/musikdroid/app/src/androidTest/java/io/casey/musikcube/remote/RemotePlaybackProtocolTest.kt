@@ -5,7 +5,7 @@ import org.json.JSONArray
 import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteMetadataProxy
 import io.casey.musikcube.remote.service.websocket.SocketMessage
 import io.casey.musikcube.remote.service.websocket.WebSocketService
@@ -161,7 +161,7 @@ class RemotePlaybackProtocolTest {
 
             for (version in listOf(22, 21, 20, null, "22")) {
                 val commands = LinkedBlockingQueue<String>()
-                val updates = LinkedBlockingQueue<PlaybackState>()
+                val updates = LinkedBlockingQueue<PlaybackTransportState>()
                 val listener: () -> Unit = {
                     if (service.supportsRemotePlayback) {
                         updates.add(playback.state)
@@ -216,8 +216,8 @@ class RemotePlaybackProtocolTest {
                     check(connected.await(5, TimeUnit.SECONDS)) { "authentication did not finish" }
                     if (version == 22) {
                         /* remote controls become available when authentication succeeds, before the overview arrives. */
-                        assertEquals(PlaybackState.Stopped, updates.poll(5, TimeUnit.SECONDS))
-                        assertEquals(PlaybackState.Paused, updates.poll(5, TimeUnit.SECONDS))
+                        assertEquals(PlaybackTransportState.Stopped, updates.poll(5, TimeUnit.SECONDS))
+                        assertEquals(PlaybackTransportState.Paused, updates.poll(5, TimeUnit.SECONDS))
                     }
                     instrumentation.runOnMainSync {
                         if (version == 22) {
@@ -237,7 +237,7 @@ class RemotePlaybackProtocolTest {
                         }
                     }
                     if (version == 22) {
-                        assertEquals(PlaybackState.Stopped, updates.poll(5, TimeUnit.SECONDS))
+                        assertEquals(PlaybackTransportState.Stopped, updates.poll(5, TimeUnit.SECONDS))
                     }
                     assertEquals("end_of_test", commands.poll(5, TimeUnit.SECONDS))
                 } finally {

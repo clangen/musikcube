@@ -16,7 +16,7 @@ namespace musik { namespace core { namespace audio {
         virtual void Retire() = 0;
 
         virtual mc_playback_status GetStatus() const = 0;
-        virtual mc_result GetSnapshot(mc_playback_snapshot& snapshot) = 0;
+        virtual mc_result GetState(mc_playback_state& playbackState) = 0;
         virtual mc_result CurrentTrack(mc_track_ref& track) = 0;
         virtual mc_result CurrentMetadata(mc_track_page& page) = 0;
         virtual mc_result GetQueueSnapshot(mc_play_queue& queue) = 0;

@@ -13,7 +13,7 @@ namespace musik { namespace cube { namespace transport {
 
     enum class Status { Stopped, Buffering, Paused, Playing };
 
-    inline Status PlaybackStatus(mc_playback_state state, mc_playback_stream_state stream) {
+    inline Status PlaybackStatus(mc_playback_transport_state state, mc_playback_stream_state stream) {
         if (stream == MC_PLAYBACK_STREAM_BUFFERING) {
             return Status::Buffering;
         }

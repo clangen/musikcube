@@ -1,5 +1,9 @@
 #pragma once
 
+/** @file
+ * @brief Register a C++ playback remote plugin.
+ */
+
 #include <musikcore/plugin.h>
 #include <musikcore/plugin/playback-remote.h>
 #include <musikcore/plugin/registration.hpp>
@@ -9,9 +13,17 @@
 
 namespace musik { namespace core { namespace plugin {
 
-    /* registers a C++ playback remote without requiring a virtual base class.
-    Remote receives instance services and implements Changed, QueueChanged,
-    Start, RequestStop, and Join. The host stops and joins before destruction. */
+/** @addtogroup cpp_remote
+ * @{
+ */
+
+    /**
+     * Register the controller that handles media keys, network requests, or other external
+     * playback controls. Call this during plugin initialization. When playback is ready,
+     * musikcore constructs Remote with the plugin services. Implement `Changed()`,
+     * `QueueChanged()`, `Start()`, `RequestStop()`, and `Join()`. The host stops and joins
+     * the controller before destroying it.
+     */
     template<typename Remote> mc_result RegisterPlaybackRemote(const mc_plugin_host& host) {
         static_assert(std::is_nothrow_destructible_v<Remote>, "playback remote destruction must not throw");
         static_assert(noexcept(std::declval<Remote&>().Changed(std::declval<const mc_plugin_playback_event&>())),
@@ -62,5 +74,7 @@ namespace musik { namespace core { namespace plugin {
 
         return RegisterPlaybackRemote(host, factory);
     }
+
+/** @} */
 
 } } }

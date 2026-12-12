@@ -1,0 +1,25 @@
+/**
+ * @page ownership Ownership and lifetime
+ *
+ * Ownership tells you who releases a resource. Lifetime tells you how long a pointer
+ * may be used. Each label names the handle, pointer, or callback argument it describes.
+ *
+ * @section rule_owner_caller Caller owns the handle
+ * The caller releases this handle with the named cleanup function. For a handle delivered
+ * to a callback, the callback receives that responsibility.
+ *
+ * @section rule_owner_object Managed by another object
+ * The named object releases the data or handle. Do not free or destroy it yourself.
+ *
+ * @section rule_lifetime_owner Until the owner releases it
+ * You may use the pointer while its owner keeps the underlying resource alive. Closing the
+ * handle or destroying the snapshot ends that lifetime.
+ *
+ * @section rule_lifetime_callback During the callback
+ * You may use the supplied data until the callback returns. Copy any values you need
+ * afterward.
+ *
+ * @section rule_lifetime_call During the call
+ * Keep the named input valid until the function returns. The function does not keep a
+ * reference to it afterward.
+ */

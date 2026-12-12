@@ -46,7 +46,7 @@ internal object Playback {
             complete(SwitchResult.Selected)
         }
         if (mode == SwitchMode.Swap) {
-            if (!toPhone && phone.state != PlaybackState.Stopped) {
+            if (!toPhone && phone.state != PlaybackTransportState.Stopped) {
                 phone.pause()
             }
             selectOutput()

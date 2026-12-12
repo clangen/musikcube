@@ -285,20 +285,20 @@ void WebSocketServer::RespondWithSetVolume(connection_hdl connection, json& requ
     std::string relative = options.value(wire::field::relative, "");
     const double requested = options.value(wire::field::volume, 0.0);
     this->DispatchCommand(connection, request, [relative, requested](mc_playback* playback) {
-        auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
-        const auto result = mc_playback_get_snapshot(playback, &snapshot);
+        auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
+        const auto result = mc_playback_get_state(playback, &playbackState);
         if (result != MC_OK) {
             return result;
         }
         double volume = requested;
         if (relative == wire::value::up) {
-            volume = snapshot.volume + (round(snapshot.volume * 100.0) >= 10.0 ? 0.05 : 0.01);
+            volume = playbackState.volume + (round(playbackState.volume * 100.0) >= 10.0 ? 0.05 : 0.01);
         }
         else if (relative == wire::value::down) {
-            volume = snapshot.volume - (round(snapshot.volume * 100.0) > 10.0 ? 0.05 : 0.01);
+            volume = playbackState.volume - (round(playbackState.volume * 100.0) > 10.0 ? 0.05 : 0.01);
         }
         else if (relative == wire::value::delta) {
-            volume = snapshot.volume + requested;
+            volume = playbackState.volume + requested;
         }
         return mc_playback_control(playback, MC_PLAYBACK_SET_VOLUME, std::clamp(volume, 0.0, 1.0));
     });
@@ -306,8 +306,8 @@ void WebSocketServer::RespondWithSetVolume(connection_hdl connection, json& requ
 
 mc_result WebSocketServer::BuildPlaybackOverview(mc_playback* playback, json& options) const {
     const auto& library = *this->context.library;
-    auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
-    auto status = mc_playback_get_snapshot(playback, &snapshot);
+    auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
+    auto status = mc_playback_get_state(playback, &playbackState);
     Queue queue;
     if (status == MC_OK) {
         status = captureQueue(playback, queue);
@@ -331,7 +331,7 @@ mc_result WebSocketServer::BuildPlaybackOverview(mc_playback* playback, json& op
     size_t resolvedCount = 0;
     const bool serverIds = tracks.Get() &&
         library.get_track_ids(library.context, tracks.Get(), &ids, &resolvedCount) == MC_OK;
-    options = playbackOverviewToJson(snapshot, queue.get(), serverIds);
+    options = playbackOverviewToJson(playbackState, queue.get(), serverIds);
     if (current && mc_track_page_get_count(current.get())) {
         mc_track_ref* raw = nullptr;
         status = mc_playback_get_current_track(playback, &raw);
@@ -681,8 +681,8 @@ void WebSocketServer::RespondWithPlayTracksByCategory(connection_hdl connection,
 void WebSocketServer::RespondWithCurrentTime(connection_hdl connection, json& request) {
     auto output = std::make_shared<json>();
     this->DispatchPlayback([output](mc_playback* playback) {
-        auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
-        const auto status = mc_playback_get_snapshot(playback, &snapshot);
+        auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
+        const auto status = mc_playback_get_state(playback, &playbackState);
         mc_track_ref* rawTrack = nullptr;
         int64_t id = -1;
         if (status == MC_OK && mc_playback_get_current_track(playback, &rawTrack) == MC_OK) {
@@ -690,7 +690,7 @@ void WebSocketServer::RespondWithCurrentTime(connection_hdl connection, json& re
             id = track.Id();
         }
         *output = {
-            { wire::field::playing_current_time, snapshot.position },
+            { wire::field::playing_current_time, playbackState.position },
             { wire::field::id, id },
         };
         return status;
@@ -1115,12 +1115,12 @@ void WebSocketServer::RespondWithSeek(connection_hdl connection, json& request) 
     this->DispatchCommand(connection, request, [relative, fractional, value](mc_playback* playback) {
         auto position = value;
         if (relative) {
-            auto snapshot = mc_playback_snapshot MC_PLAYBACK_SNAPSHOT_DEFAULT;
-            const auto status = mc_playback_get_snapshot(playback, &snapshot);
+            auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
+            const auto status = mc_playback_get_state(playback, &playbackState);
             if (status != MC_OK) {
                 return status;
             }
-            position = std::max(0.0, snapshot.position + (fractional ? value * snapshot.duration : value));
+            position = std::max(0.0, playbackState.position + (fractional ? value * playbackState.duration : value));
         }
         return mc_playback_control(playback, MC_PLAYBACK_SET_POSITION, position);
     });

@@ -40,7 +40,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.casey.musikcube.remote.R
 import io.casey.musikcube.remote.service.playback.IPlaybackService
-import io.casey.musikcube.remote.service.playback.PlaybackState
+import io.casey.musikcube.remote.service.playback.PlaybackTransportState
 import io.casey.musikcube.remote.service.playback.RepeatMode
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import io.casey.musikcube.remote.ui.shared.util.Duration
@@ -49,9 +49,9 @@ import kotlinx.coroutines.delay
 /* show previous, play or pause, and next. when stopped, play starts the
 current queue entry or plays the library if the queue is empty. */
 @Composable
-internal fun TransportButtons(service: IPlaybackService, snapshot: PlaybackSnapshot, compact: Boolean) {
-    val active = snapshot.state != PlaybackState.Stopped
-    val hasQueue = snapshot.queueCount > 0
+internal fun TransportButtons(service: IPlaybackService, playbackState: PlaybackState, compact: Boolean) {
+    val active = playbackState.transportState != PlaybackTransportState.Stopped
+    val hasQueue = playbackState.queueCount > 0
     val target = Modifier.transportButtonSize(compact).widthIn(min = 48.dp)
     val padding = PaddingValues(horizontal = 20.dp)
     val colors = ButtonDefaults.textButtonColors(
@@ -68,12 +68,12 @@ internal fun TransportButtons(service: IPlaybackService, snapshot: PlaybackSnaps
             onClick = {
                 when {
                     active -> service.pauseOrResume()
-                    hasQueue -> service.playAt(snapshot.queuePosition.coerceIn(0, snapshot.queueCount - 1))
+                    hasQueue -> service.playAt(playbackState.queuePosition.coerceIn(0, playbackState.queueCount - 1))
                     else -> service.playAll()
                 }
             }
         ) {
-            Text(stringResource(if (active && snapshot.state != PlaybackState.Paused) R.string.button_pause else R.string.button_play))
+            Text(stringResource(if (active && playbackState.transportState != PlaybackTransportState.Paused) R.string.button_pause else R.string.button_play))
         }
         TextButton(onClick = service::next, modifier = target, contentPadding = padding, colors = colors, enabled = hasQueue, shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.button_next)) }
     }
@@ -82,12 +82,12 @@ internal fun TransportButtons(service: IPlaybackService, snapshot: PlaybackSnaps
 /* show elapsed time, duration, and the seek slider. dragging previews a
 position locally and releasing the thumb sends the seek to the player. */
 @Composable
-internal fun TransportPosition(service: IPlaybackService, snapshot: PlaybackSnapshot) {
+internal fun TransportPosition(service: IPlaybackService, playbackState: PlaybackState) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var position by remember(snapshot) { mutableDoubleStateOf(snapshot.time) }
-    var seeking by remember(snapshot.track.externalId, snapshot.track.id) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(lifecycle, snapshot) {
-        if (snapshot.state == PlaybackState.Playing) {
+    var position by remember(playbackState) { mutableDoubleStateOf(playbackState.time) }
+    var seeking by remember(playbackState.track.externalId, playbackState.track.id) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(lifecycle, playbackState) {
+        if (playbackState.transportState == PlaybackTransportState.Playing) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     position = service.currentTime
@@ -96,7 +96,7 @@ internal fun TransportPosition(service: IPlaybackService, snapshot: PlaybackSnap
             }
         }
     }
-    val maximum = snapshot.duration.toFloat()
+    val maximum = playbackState.duration.toFloat()
     val displayed = (seeking ?: position.toFloat()).coerceIn(0f, maximum)
     val label = stringResource(R.string.playback_position)
     Row(
@@ -129,7 +129,7 @@ internal fun TransportPosition(service: IPlaybackService, snapshot: PlaybackSnap
                 seeking = null
             }
         )
-        Text(Duration.formatWithHours(snapshot.duration), style = MaterialTheme.typography.labelMedium)
+        Text(Duration.formatWithHours(playbackState.duration), style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -137,7 +137,7 @@ internal fun TransportPosition(service: IPlaybackService, snapshot: PlaybackSnap
 chips. tapping repeat cycles through off, list, and track. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TransportModes(service: IPlaybackService, snapshot: PlaybackSnapshot) {
+internal fun TransportModes(service: IPlaybackService, playbackState: PlaybackState) {
     val available = service !is RemotePlaybackService || service.wss.supportsRemotePlayback
 
     val target = Modifier.transportButtonSize()
@@ -145,16 +145,16 @@ internal fun TransportModes(service: IPlaybackService, snapshot: PlaybackSnapsho
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
     ) {
-        FilterChip(modifier = target, contentPadding = padding, selected = snapshot.shuffled, enabled = available, onClick = service::toggleShuffle,
+        FilterChip(modifier = target, contentPadding = padding, selected = playbackState.shuffled, enabled = available, onClick = service::toggleShuffle,
             label = { Text(stringResource(R.string.button_shuffle)) })
-        FilterChip(modifier = target, contentPadding = padding, selected = snapshot.muted, enabled = available, onClick = service::toggleMute,
+        FilterChip(modifier = target, contentPadding = padding, selected = playbackState.muted, enabled = available, onClick = service::toggleMute,
             label = { Text(stringResource(R.string.button_mute)) })
-        val repeat = when (snapshot.repeatMode) {
+        val repeat = when (playbackState.repeatMode) {
             RepeatMode.None -> R.string.button_repeat_off
             RepeatMode.List -> R.string.button_repeat_list
             RepeatMode.Track -> R.string.button_repeat_track
         }
-        FilterChip(modifier = target, contentPadding = padding, selected = snapshot.repeatMode != RepeatMode.None, enabled = available, onClick = service::toggleRepeatMode,
+        FilterChip(modifier = target, contentPadding = padding, selected = playbackState.repeatMode != RepeatMode.None, enabled = available, onClick = service::toggleRepeatMode,
             label = { Text(stringResource(repeat)) })
     }
 }

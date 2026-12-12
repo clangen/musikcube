@@ -3160,9 +3160,9 @@ namespace {
             return failure(__LINE__);
         }
         auto playback = context.GetPlayback();
-        const auto observed = [&](double volume, mc_playback_state state) {
-            const auto sample = playback.Snapshot();
-            return sample && sample->volume == volume && sample->state == state;
+        const auto observed = [&](double volume, mc_playback_transport_state state) {
+            const auto sample = playback.State();
+            return sample && sample->volume == volume && sample->transport_state == state;
         };
         /* switch servers while the first is still preparing its initial snapshot. */
         if (!firstServer.WaitForHeldReply() || playback.Status().availability != MC_PLAYBACK_CONNECTING ||
@@ -3193,8 +3193,8 @@ namespace {
         if (first.Disconnect() != MC_OK || !connect(first) || !context.GetLibrary() ||
             context.GetLibraryStatus().state != MC_LIBRARY_CONNECTED || playback.Control(MC_PLAYBACK_NEXT) != MC_OK ||
             !wait([&] {
-                const auto snapshot = playback.Snapshot();
-                return snapshot && snapshot->volume == 0.75 && snapshot->position >= 2 && secondCommands == 2;
+                const auto playbackState = playback.State();
+                return playbackState && playbackState->volume == 0.75 && playbackState->position >= 2 && secondCommands == 2;
             }) || firstCommands != 1)
         {
             return failure(__LINE__);
@@ -3366,7 +3366,7 @@ namespace {
         };
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
             !wait([&] { return playback.Status().availability == MC_PLAYBACK_READY; }) ||
-            !server.WaitForHeldReply() || playback.Queue() || playback.Snapshot()->state != MC_PLAYBACK_PAUSED ||
+            !server.WaitForHeldReply() || playback.Queue() || playback.State()->transport_state != MC_PLAYBACK_PAUSED ||
             !server.ReleaseHeld(false) || !wait([&] { return playback.Queue().has_value(); }))
         {
             return failure(__LINE__);
@@ -3376,15 +3376,15 @@ namespace {
         the queue revision has not changed and the server sends no further events. */
         if (playback.Control(MC_PLAYBACK_SET_POSITION, 8) != MC_OK ||
             !wait([&] { return playback.Status().result == MC_ERROR_IO; }) ||
-            playback.Snapshot() || !wait([&] { return !awaitingRecovery.load(); }) || !server.ReleaseHeld(false) ||
+            playback.State() || !wait([&] { return !awaitingRecovery.load(); }) || !server.ReleaseHeld(false) ||
             !wait([&] { return playback.Status().availability == MC_PLAYBACK_READY; }))
         {
             std::fputs("paused playback failed to recover from an invalid overview\n", stderr);
             return failure(__LINE__);
         }
-        const auto recovered = playback.Snapshot();
+        const auto recovered = playback.State();
         const auto recoveredQueue = playback.Queue();
-        if (!recovered || recovered->state != MC_PLAYBACK_PAUSED || recovered->position != 8 ||
+        if (!recovered || recovered->transport_state != MC_PLAYBACK_PAUSED || recovered->position != 8 ||
             !recoveredQueue || !before->SameEntries(*recoveredQueue))
         {
             return failure(__LINE__);
@@ -3406,8 +3406,8 @@ namespace {
         }
         if (count != queueLength || !ids || ids[0] != 1 || ids[count - 1] != queueLength ||
             playback.Control(MC_PLAYBACK_NEXT) != MC_OK || !server.WaitForHeldReply() ||
-            commands != 1 || playback.Snapshot()->state != MC_PLAYBACK_PAUSED || !server.ReleaseHeld(false) ||
-            !wait([&] { return playback.Snapshot()->state == MC_PLAYBACK_PLAYING; }) ||
+            commands != 1 || playback.State()->transport_state != MC_PLAYBACK_PAUSED || !server.ReleaseHeld(false) ||
+            !wait([&] { return playback.State()->transport_state == MC_PLAYBACK_PLAYING; }) ||
             playback.Queue()->Size() != 0 || playback.Remove(*before, 0) != MC_ERROR_STALE_SNAPSHOT)
         {
             return failure(__LINE__);

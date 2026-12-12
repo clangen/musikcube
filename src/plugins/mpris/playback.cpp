@@ -55,14 +55,14 @@ void MPRISRemote::ActionReady(void* user, mc_result status, mc_playback* playbac
         return;
     }
     try {
-        const auto initial = owned.Snapshot();
+        const auto initial = owned.State();
         if (!initial) {
             return;
         }
-        auto snapshot = *initial;
+        auto playbackState = *initial;
         switch (pending->action) {
             case Action::SeekRelative:
-                owned.Control(MC_PLAYBACK_SET_POSITION, std::max(0.0, snapshot.position + pending->value));
+                owned.Control(MC_PLAYBACK_SET_POSITION, std::max(0.0, playbackState.position + pending->value));
                 break;
             case Action::SeekAbsolute:
                 if (pending->generation == pending->remote->generation.load()) {
@@ -70,19 +70,19 @@ void MPRISRemote::ActionReady(void* user, mc_result status, mc_playback* playbac
                 }
                 break;
             case Action::Repeat:
-                for (unsigned i = 0; i < 2 && snapshot.repeat != static_cast<mc_playback_repeat_mode>(pending->value); ++i) {
+                for (unsigned i = 0; i < 2 && playbackState.repeat != static_cast<mc_playback_repeat_mode>(pending->value); ++i) {
                     if (owned.Control(MC_PLAYBACK_TOGGLE_REPEAT) != MC_OK) {
                         break;
                     }
-                    const auto updated = owned.Snapshot();
+                    const auto updated = owned.State();
                     if (!updated) {
                         break;
                     }
-                    snapshot = *updated;
+                    playbackState = *updated;
                 }
                 break;
             case Action::Shuffle:
-                if (snapshot.shuffled != (pending->value != 0)) {
+                if (playbackState.shuffled != (pending->value != 0)) {
                     owned.Control(MC_PLAYBACK_TOGGLE_SHUFFLE);
                 }
                 break;
@@ -132,14 +132,14 @@ mc_result MPRISRemote::MPRISSeek(int64_t position, bool relative, const char* tr
 
 const char* MPRISRemote::MPRISGetPlaybackStatus() {
     std::lock_guard lock(this->stateMutex);
-    return this->snapshot.state == MC_PLAYBACK_PLAYING ? "Playing"
-        : this->snapshot.state == MC_PLAYBACK_PAUSED ? "Paused" : "Stopped";
+    return this->playbackState.transport_state == MC_PLAYBACK_PLAYING ? "Playing"
+        : this->playbackState.transport_state == MC_PLAYBACK_PAUSED ? "Paused" : "Stopped";
 }
 
 const char* MPRISRemote::MPRISGetLoopStatus() {
     std::lock_guard lock(this->stateMutex);
-    return this->snapshot.repeat == MC_PLAYBACK_REPEAT_TRACK ? "Track"
-        : this->snapshot.repeat == MC_PLAYBACK_REPEAT_LIST ? "Playlist" : "None";
+    return this->playbackState.repeat == MC_PLAYBACK_REPEAT_TRACK ? "Track"
+        : this->playbackState.repeat == MC_PLAYBACK_REPEAT_LIST ? "Playlist" : "None";
 }
 
 mc_result MPRISRemote::MPRISSetLoopStatus(const char* value) {
@@ -154,19 +154,19 @@ mc_result MPRISRemote::MPRISSetLoopStatus(const char* value) {
 
 int64_t MPRISRemote::MPRISGetPosition() {
     std::lock_guard lock(this->stateMutex);
-    double position = this->snapshot.position;
-    if (this->snapshot.state == MC_PLAYBACK_PLAYING) {
+    double position = this->playbackState.position;
+    if (this->playbackState.transport_state == MC_PLAYBACK_PLAYING) {
         position += std::chrono::duration<double>(std::chrono::steady_clock::now() - this->sampled).count();
     }
-    if (this->snapshot.duration > 0) {
-        position = std::min(position, this->snapshot.duration);
+    if (this->playbackState.duration > 0) {
+        position = std::min(position, this->playbackState.duration);
     }
     return microseconds(position);
 }
 
 unsigned int MPRISRemote::MPRISGetShuffleStatus() {
     std::lock_guard lock(this->stateMutex);
-    return this->snapshot.shuffled ? 1 : 0;
+    return this->playbackState.shuffled ? 1 : 0;
 }
 
 mc_result MPRISRemote::MPRISSetShuffleStatus(unsigned int value) {
@@ -175,7 +175,7 @@ mc_result MPRISRemote::MPRISSetShuffleStatus(unsigned int value) {
 
 double MPRISRemote::MPRISGetVolume() {
     std::lock_guard lock(this->stateMutex);
-    return this->snapshot.volume;
+    return this->playbackState.volume;
 }
 
 mc_result MPRISRemote::MPRISSetVolume(double value) {
@@ -185,6 +185,6 @@ mc_result MPRISRemote::MPRISSetVolume(double value) {
 MPRISMetadataValues MPRISRemote::MPRISGetMetadata() {
     std::lock_guard lock(this->stateMutex);
     auto result = this->metadata;
-    result.length = microseconds(this->snapshot.duration);
+    result.length = microseconds(this->playbackState.duration);
     return result;
 }

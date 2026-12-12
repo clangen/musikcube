@@ -91,7 +91,7 @@ private:
     struct PendingAction;
 
     /* the host delivers these callbacks on the playback owner thread. */
-    static void MC_CALL InitialState(void*, const mc_playback_snapshot*, const mc_track_ref*) noexcept;
+    static void MC_CALL InitialState(void*, const mc_playback_state*, const mc_track_ref*) noexcept;
     static void MC_CALL CommandDone(void*, mc_result) noexcept;
     static void MC_CALL ActionReady(void*, mc_result, mc_playback*) noexcept;
     static void MC_CALL PlaybackReady(void*, mc_result, mc_playback*) noexcept;
@@ -132,7 +132,7 @@ private:
     /* shared snapshots and artwork identity are protected by this mutex. */
     std::mutex stateMutex;
     std::condition_variable artworkChanged;
-    mc_playback_snapshot snapshot = MC_PLAYBACK_SNAPSHOT_DEFAULT;
+    mc_playback_state playbackState = MC_PLAYBACK_STATE_DEFAULT;
     std::chrono::steady_clock::time_point sampled = std::chrono::steady_clock::now();
     MPRISMetadataValues metadata;
     int64_t currentTrackId = 0;

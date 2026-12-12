@@ -5,9 +5,9 @@ import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackServ
 import io.casey.musikcube.remote.ui.shared.util.AlbumArtLookup
 import io.casey.musikcube.remote.ui.shared.util.Size
 
-internal class PlaybackSnapshot(service: IPlaybackService) {
+internal class PlaybackState(service: IPlaybackService) {
     val track = service.playingTrack
-    val state = service.state
+    val transportState = service.state
     val duration = service.duration.takeIf { it.isFinite() && it > 0 } ?: 0.0
     val time = service.currentTime.takeIf { it.isFinite() } ?: 0.0
     val muted = service.muted
