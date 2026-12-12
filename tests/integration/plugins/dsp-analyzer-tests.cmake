@@ -2,7 +2,7 @@ if(TARGET supereqdsp)
   add_library(musikcore_test_failing_dsp MODULE plugins/failing-dsp.c)
   target_include_directories(musikcore_test_failing_dsp PRIVATE "${PROJECT_SOURCE_DIR}/include")
   target_compile_definitions(musikcore_test_failing_dsp PRIVATE MC_BUILDING_PLUGIN)
-  set_target_properties(musikcore_test_failing_dsp PROPERTIES
+  set_target_properties(musikcore_test_failing_dsp PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/dsp"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/dsp"
     SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")

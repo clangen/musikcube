@@ -6,8 +6,8 @@
 #import <AppKit/AppKit.h>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <dlfcn.h>
+#include <string_view>
 
 namespace {
     const mc_playback_remote_factory* factory = nullptr;

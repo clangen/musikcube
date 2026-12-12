@@ -21,6 +21,7 @@ if(TARGET nullout AND TARGET ffmpegdecoder)
     target_link_libraries(musikcore_example_player_${language} PRIVATE musikcore Threads::Threads)
     add_dependencies(musikcube_integration_tests musikcore_example_player_${language})
   endforeach()
+  set_target_properties(musikcore_example_player_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 endif()
 
 if(TARGET musikcore_pcm_capture_output)
