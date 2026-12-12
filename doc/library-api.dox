@@ -1,0 +1,48 @@
+/** @defgroup c_library Music library
+ * @ingroup c_api
+ * Use mc_library_query_tracks_async() to fetch a page of metadata. To keep the same
+ * tracks in the same order while paging, open a list with mc_library_open_track_search_async()
+ * and pass it to mc_track_list_read_async(). The list fixes the track IDs and order.
+ * Each read gets current metadata. Track IDs belong to the library that supplied them.
+ *
+ * Initialize new handle output slots to NULL. Track IDs are positive. Zero means a missing ID.
+ * Supply readable UTF-8 without embedded NULs. A NULL array is valid only for zero elements.
+ * Views into a result stay valid until its owner releases it.
+ *
+ * For a remote library, connect an mc_remote_session and call mc_remote_session_open_library().
+ * The resulting handle supports the same queries as a local library.
+ *
+ * Read requests that accept a context and a library can use NULL for the library to
+ * select the context's current library. Supply an explicit library for playlist edits.
+ * If a remote write reports MC_ERROR_OUTCOME_UNKNOWN, read the playlist before retrying.
+ *
+ * Check the return value before waiting for an asynchronous result. On acceptance,
+ * keep user_data alive through completion. The context dispatcher runs the completion.
+ * Copy any diagnostic text you need before returning from it.
+ */
+
+/** @defgroup cpp_library Music library
+ * @ingroup cpp_api
+ * Use Library to browse tracks, categories, and playlists. QueryTracks returns a
+ * TrackPage with the requested fields. OpenTrackSearch returns a TrackList for
+ * paging through a fixed selection or passing it to playback. TrackRef identifies
+ * a single track in its library and can be kept for a later read or rating change.
+ *
+ * Request helpers throw Error if submission fails. On success they return a
+ * request ID for Context::Cancel(). Check the status passed to the completion
+ * to find out whether the operation itself succeeded.
+ */
+
+/** @defgroup c_indexer Library indexing
+ * @ingroup c_api
+ * The indexer scans the host's local library, even while a remote library is
+ * selected. Enable MC_SERVICE_INDEXER on the context. Register for events before
+ * scheduling a scan to receive progress and the final result on the context dispatcher.
+ */
+
+/** @defgroup cpp_indexer Library indexing
+ * @ingroup cpp_api
+ * Use Indexer with a context that has MC_SERVICE_INDEXER enabled. Use Paths()
+ * to see which directories are configured and Schedule() to request a scan.
+ * SetCallback() reports progress and completion on the context dispatcher.
+ */

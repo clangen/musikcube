@@ -12,7 +12,11 @@
 
 namespace musik { namespace core { namespace api {
 
-    /* Owns a typed list of callbacks. Neither copyable nor movable. Delivery
+    /** @addtogroup cpp_events
+     * @{
+     */
+
+    /** Owns a typed list of callbacks. Neither copyable nor movable. Delivery
        runs in registration order on the publisher thread. Concurrent publishes
        may overlap. An exception from a callback propagates and ends that
        delivery. Keep the source alive through all Publish and Subscribe calls. */
@@ -47,10 +51,10 @@ namespace musik { namespace core { namespace api {
         using SlotList = std::vector<std::weak_ptr<Slot>>;
 
     public:
-        /* Move-only owner. Reset waits for admitted callbacks, so call it
+        /** Move-only owner. Reset waits for callbacks already selected for delivery, so call it
            outside locks those callbacks need. Reset inside a callback delivered
            by the C or C++ subscription APIs skips the wait to prevent cyclic
-           waits. An admitted callback may still be running on another thread.
+           waits. A callback may still be running on another thread.
            Synchronize access to the same Connection separately. */
         class Connection {
         public:
@@ -69,6 +73,11 @@ namespace musik { namespace core { namespace api {
             }
             Connection& operator=(const Connection& other) = delete;
 
+            /**
+             * Disconnect this callback. Outside a subscription callback, wait until all its
+             * calls finish.
+             * @thread_any
+             */
             void Reset() {
                 auto slot = std::move(this->slot);
                 if (!slot) {
@@ -97,6 +106,10 @@ namespace musik { namespace core { namespace api {
         Subscriptions& operator=(const Subscriptions& other) = delete;
         Subscriptions& operator=(Subscriptions&& other) = delete;
 
+        /**
+         * Register a callback. Keep the returned connection alive to keep receiving events.
+         * @thread_any
+         */
         [[nodiscard]] Connection Subscribe(Callback callback) {
             if (!callback) {
                 return {};
@@ -117,6 +130,11 @@ namespace musik { namespace core { namespace api {
             return Connection(std::move(slot));
         }
 
+        /**
+         * Call each connected subscriber on this thread in registration order. An exception ends
+         * this delivery and propagates to the caller.
+         * @thread_any
+         */
         void Publish(Args... args) {
             std::shared_ptr<const SlotList> snapshot;
             {
@@ -162,5 +180,7 @@ namespace musik { namespace core { namespace api {
         std::mutex mutex;
         std::shared_ptr<const SlotList> slots;
     };
+
+    /** @} */
 
 } } }

@@ -52,7 +52,7 @@ namespace {
                 !indexer->request_rescan &&
                 indexer->schedule_async(indexer->context, MC_INDEXER_SCAN_LOCAL, nullptr, this) ==
                     MC_ERROR_INVALID_ARGUMENT &&
-                indexer->schedule_async(indexer->context, MC_INDEXER_REBUILD + 1, Completed, this) ==
+                indexer->schedule_async(indexer->context, static_cast<mc_indexer_scan>(MC_INDEXER_REBUILD + 1), Completed, this) ==
                     MC_ERROR_INVALID_ARGUMENT &&
                 indexer->schedule_async(indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this) == MC_ERROR_CANCELLED;
         }

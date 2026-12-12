@@ -2,6 +2,14 @@
 PROJECT_NAME           = "musikcore API"
 OUTPUT_DIRECTORY       = build/api-docs
 INPUT                  = doc/playback-api.dox \
+                         doc/library-api.dox \
+                         doc/context-api.dox \
+                         include/musikcore/subscriptions.h \
+                         include/musikcore/subscriptions.hpp \
+                         include/musikcore/library.h \
+                         include/musikcore/library.hpp \
+                         include/musikcore/indexer.h \
+                         include/musikcore/indexer.hpp \
                          doc/threading.dox \
                          doc/ownership.dox \
                          include/musikcore/dispatch.h \

@@ -16,6 +16,10 @@
  * `mc_context_post_async()` to run code there, or `mc_context_post_sync()`
  * if you need to wait for the result.
  *
+ * Dispatch, shutdown, and destruction belong in the host loop, outside callbacks.
+ * To request shutdown from a worker, signal the loop and let it shut down after
+ * dispatch returns. Calling shutdown from a posted callback returns MC_ERROR_BUSY.
+ *
  * If you see this label on a plugin callback, musikcore calls your callback
  * on the dispatcher thread. Your callback is already on the right thread.
  *

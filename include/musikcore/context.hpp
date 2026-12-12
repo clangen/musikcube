@@ -15,7 +15,7 @@
 
 namespace musik { namespace core { namespace api {
 
-    /* Owns a selection snapshot and its diagnostic strings. Copyable and movable. */
+    /** Owns a copy of the library status and its strings. @ingroup cpp_library */
     struct LibraryStatus {
         mc_library_kind kind = MC_LIBRARY_NONE;
         mc_library_connection_state state = MC_LIBRARY_DISCONNECTED;
@@ -27,13 +27,17 @@ namespace musik { namespace core { namespace api {
 
     class Library;
     class Playback;
-    /* Adapt a C string view for C++ readers without copying. Use only while the
+    /** @addtogroup cpp_context
+     * @{
+     */
+
+    /** Adapt a C string view for C++ readers without copying. Use only while the
        supplying API's owner is alive; this conversion does not retain storage. */
     inline std::string_view AsStringView(mc_string_view value) noexcept {
         return value.data ? std::string_view(value.data, value.length) : std::string_view{};
     }
 
-    /* Exception for wrapper construction or rejected request submission. Catch
+    /** Exception for wrapper construction or rejected request submission. Catch
        this for synchronous failures; accepted requests report status in their
        callbacks. Copyable and movable, with an owned diagnostic message. */
     class Error : public std::runtime_error {
@@ -48,23 +52,38 @@ namespace musik { namespace core { namespace api {
         Error(Error&& other) noexcept = default;
         Error &operator=(Error&& other) noexcept = default;
 
+        /**
+         * Return the C API result code that caused the exception.
+         * @thread_any
+         */
         mc_result Result() const noexcept { return resultCode; }
 
     private:
         mc_result resultCode;
     };
 
-    /* owns engine services, request processing, and callback dispatch. select a
-    fixed subset through mc_context_options::services, or MC_SERVICE_NONE for
-    caller-owned libraries. keep a Context in the host event loop and call
-    Dispatch after wakeups; it must outlive its users. neither copyable nor
-    movable. dispatch, shutdown, and destruction use the dispatcher thread.
-    destruction drains callbacks, so their state must still be alive. use
-    `Close()` to handle a teardown error. failed final destruction aborts. */
+    /**
+     * Owns the application’s services and runs their callbacks. Keep the context alive while
+     * using those services. It cannot be copied or moved. Destroy it on the dispatcher thread,
+     * outside callbacks. Destruction can run pending callbacks, so keep their data alive too.
+     */
     class Context {
     public:
+        /**
+         * Create a context with all services enabled on this thread.
+         * @thread_any
+         */
         Context() : Context(nullptr) {}
+        /**
+         * Create a context with the requested services and wakeup hook.
+         * @thread_any
+         */
         explicit Context(const mc_context_options &options) : Context(&options) {}
+        /**
+         * Release the context. Destroy it outside callbacks on the dispatcher thread.
+         * Call Close() to handle teardown errors. The destructor aborts if closing fails.
+         * @thread_dispatcher
+         */
         ~Context() {
             const auto status = this->Close();
             if (status != MC_OK) {
@@ -79,12 +98,25 @@ namespace musik { namespace core { namespace api {
         Context(Context&& other) = delete;
         Context &operator=(Context&& other) = delete;
 
-        /* Wrapper-owned handle. Do not destroy it; valid until wrapper destruction. */
+        /**
+         * Access the C handle. The wrapper owns it until Close() or destruction.
+         * @thread_any
+         */
         mc_context *Get() noexcept { return context; }
+        /**
+         * Access the C handle for read-only calls. The wrapper owns it until Close() or destruction.
+         * @thread_any
+         */
         const mc_context *Get() const noexcept { return context; }
+        /**
+         * Run ready callbacks on this thread. Call from the host event loop after a wakeup.
+         * @thread_dispatcher
+         */
         mc_result Dispatch() { return mc_context_dispatch(context); }
 
-        /** Queue work on the dispatcher. The context owns the callable until it returns. */
+        /** Queue work on the dispatcher. The context owns the callable until it returns.
+         * @thread_any
+         */
         template<typename Function> mc_result PostAsync(Function&& callback) {
             using Task = std::decay_t<Function>;
             auto* task = new Task(std::forward<Function>(callback));
@@ -105,7 +137,9 @@ namespace musik { namespace core { namespace api {
         }
 
         /** Run on the dispatcher and wait. A void callable returns MC_OK;
-         * a callable returning mc_result passes its result back to the caller. */
+         * a callable returning mc_result passes its result back to the caller.
+         * @thread_any
+         */
         template<typename Function> mc_result PostSync(Function&& callback) {
             auto run = [&callback]() -> mc_result {
                 if constexpr (std::is_void_v<std::invoke_result_t<Function&>>) {
@@ -126,14 +160,41 @@ namespace musik { namespace core { namespace api {
             }, &run);
         }
 
+        /**
+         * Request cancellation. A write already sent may return MC_ERROR_IN_FLIGHT and still complete.
+         * @thread_any
+         */
         mc_result Cancel(mc_request_id request) { return mc_request_cancel(context, request); }
+        /**
+         * Shut down and release the handle. On error the context stays open.
+         * @thread_dispatcher
+         */
         mc_result Close() { return mc_context_destroy(&context); }
+        /**
+         * Stop services and finish callbacks. The context handle remains valid for Close().
+         * @thread_dispatcher
+         */
         mc_result Shutdown() { return mc_context_shutdown(context); }
 
+        /**
+         * Select a library for future requests.
+         * @thread_any
+         */
         void SetLibrary(const Library& library);
+        /**
+         * Clear the selected library on a context without managed services.
+         * @thread_any
+         */
         void ClearLibrary();
+        /**
+         * Get an owning handle to the selected library. An empty optional means no library is selected.
+         * @thread_any
+         */
         std::optional<Library> GetLibrary() const;
-        /* includes automatically selected prerequisites; fixed at creation. */
+        /**
+         * Read the services selected at creation, including their required services.
+         * @thread_any
+         */
         mc_services Services() const {
             mc_services services = MC_SERVICE_NONE;
             const auto result = mc_context_get_services(this->context, &services);
@@ -143,8 +204,20 @@ namespace musik { namespace core { namespace api {
             return services;
         }
 
+        /**
+         * Select a library configured by the host.
+         * @thread_any
+         */
         mc_result SelectLibrary(mc_library_kind kind) { return mc_context_select_library(this->context, kind); }
+        /**
+         * Reconnect to the host’s configured remote library.
+         * @thread_any
+         */
         mc_result ReconnectRemoteLibrary() { return mc_context_reconnect_remote_library(this->context); }
+        /**
+         * Return a copy of the selected library’s status and connection details.
+         * @thread_any
+         */
         LibraryStatus GetLibraryStatus() const {
             LibraryStatus status;
             const auto result = mc_context_read_library_status(this->context,
@@ -162,6 +235,10 @@ namespace musik { namespace core { namespace api {
             }
             return status;
         }
+        /**
+         * Receive library changes during dispatch. Pass nullptr to remove the callback.
+         * @thread_any
+         */
         mc_result SetLibraryChangedCallback(mc_library_changed_fn callback, void* data = nullptr) {
             return mc_context_set_library_changed_callback(this->context, callback, data);
         }
@@ -208,6 +285,8 @@ namespace musik { namespace core { namespace api {
 
         mc_context *context = nullptr;
     };
+
+    /** @} */
 
 } } }
 

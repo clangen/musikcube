@@ -7,61 +7,96 @@
 extern "C" {
 #endif
 
-typedef uint32_t mc_indexer_scan;
-enum {
+/** @addtogroup c_indexer
+ * @{
+ */
+
+/** Choose which sources to scan or request a rebuild. */
+typedef enum mc_indexer_scan MC_ENUM_BASE {
     MC_INDEXER_SCAN_ALL,
     MC_INDEXER_SCAN_LOCAL,
     MC_INDEXER_REBUILD
-};
+} mc_indexer_scan;
+MC_CHECK_ENUM(mc_indexer_scan);
 
-typedef uint32_t mc_indexer_state;
-enum {
+/** Whether the local indexer is idle, scanning, stopping, or stopped. */
+typedef enum mc_indexer_state MC_ENUM_BASE {
     MC_INDEXER_IDLE,
     MC_INDEXER_INDEXING,
     MC_INDEXER_STOPPING,
     MC_INDEXER_STOPPED
-};
+} mc_indexer_state;
+MC_CHECK_ENUM(mc_indexer_state);
 
-typedef uint32_t mc_indexer_event;
-enum {
+/** Identifies the start, progress, or end of a scan. */
+typedef enum mc_indexer_event MC_ENUM_BASE {
     MC_INDEXER_STARTED,
     MC_INDEXER_PROGRESS,
     MC_INDEXER_FINISHED,
     MC_INDEXER_CANCELLED
-};
+} mc_indexer_event;
+MC_CHECK_ENUM(mc_indexer_event);
 
+/** Receive the configured directories. The paths are valid until this callback returns. */
 typedef void (MC_CALL *mc_indexer_paths_fn)(void* user_data, const mc_string_view* paths, size_t count);
+
+/** Receive a scan event. For progress and terminal events, updates counts the items processed. */
 typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, mc_indexer_event event, int updates);
 
-/* Operations target the host's local catalog even when a remote catalog is
-   selected. Contexts without a local indexer return MC_ERROR_UNSUPPORTED. */
-/* Call from any ordinary thread. A worker waits for the context dispatcher.
-   A stopped runtime returns MC_ERROR_BUSY. */
+/**
+ * Read the state of the local indexer. Calls from another thread wait for the context dispatcher.
+ * A stopped runtime returns MC_ERROR_BUSY.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_get_state(const mc_context* context, mc_indexer_state* state);
-/* Deliver an inline snapshot. Path views are valid only during the callback. */
+
+/**
+ * Read the configured directories before this call returns. Copy any paths you want to keep.
+ * @lifetime_callback{Path array and strings}
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_read_paths(
     const mc_context* context, mc_indexer_paths_fn read, void* user_data);
+
+/**
+ * Add a directory to the local indexer’s configured paths.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_add_path(mc_context* context, mc_string_view path);
+
+/**
+ * Remove a directory from the local indexer’s configured paths.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_remove_path(mc_context* context, mc_string_view path);
+
+/**
+ * Queue a scan and return. Observe MC_INDEXER_FINISHED or MC_INDEXER_CANCELLED to learn when the
+ * scan ends.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_schedule(mc_context* context, mc_indexer_scan scan);
-/* request cooperative cancellation of the active scan and discard scans queued
-   before this call. returns without waiting for the scan to finish. cancellation
-   is an idle no-op, retains committed changes, and does not stop the
-   indexer. an active cancelled scan emits MC_INDEXER_CANCELLED instead of
-   MC_INDEXER_FINISHED after its workers settle. later scheduled scans are kept.
-   cancellation may wait for a provider lifecycle callback, but does not
-   join scan workers or interrupt an in-progress tag-reader/filesystem call.
-   cancelled scans skip remaining cleanup, so unvisited tracks are retained.
-   updates reports the number of items processed, as for progress/finish events.
-   state becomes MC_INDEXER_IDLE before terminal publication; later work may
-   already have started when the dispatcher delivers that event. */
+
+/**
+ * Ask the active scan to stop and discard scans already queued. Changes already saved and tracks
+ * not yet visited are kept. This call may wait for a provider callback, but returns without
+ * waiting for scan workers. An active scan reports MC_INDEXER_CANCELLED once its workers finish. A
+ * later scan may already be running when that event arrives.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_cancel(mc_context* context);
-/* Register from any ordinary thread. Consecutive progress events may be
-   coalesced. Pass NULL to unsubscribe and discard pending events. */
+
+/**
+ * Receive scan events on the context dispatcher. Several progress updates may arrive as one. Pass
+ * NULL to remove the callback and discard pending events.
+ * @thread_any
+ */
 MC_API mc_result MC_CALL mc_indexer_set_callback(mc_context* context, mc_indexer_event_fn callback, void* user_data);
 
 #ifdef __cplusplus
 }
 #endif
+
+/** @} */
 
 #endif

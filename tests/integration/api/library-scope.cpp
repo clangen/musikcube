@@ -232,7 +232,7 @@ namespace {
         options.struct_size = 0;
         reject();
         options.struct_size = sizeof(options);
-        options.ownership = UINT32_MAX;
+        options.ownership = static_cast<mc_playlist_ownership>(UINT32_MAX);
         reject();
         options.ownership = MC_PLAYLIST_SOURCE;
         options.source_id = -1;

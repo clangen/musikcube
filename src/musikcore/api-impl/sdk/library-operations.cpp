@@ -103,7 +103,7 @@ namespace {
             list->entries.push_back({
                 .id = entry.id,
                 .name = { .data = name.data(), .length = name.size() },
-                .ownership = static_cast<uint32_t>(entry.sourceId ? MC_PLAYLIST_SOURCE : MC_PLAYLIST_GLOBAL),
+                .ownership = entry.sourceId ? MC_PLAYLIST_SOURCE : MC_PLAYLIST_GLOBAL,
                 .source_id = entry.sourceId.value_or(0),
             });
         }
