@@ -1,7 +1,19 @@
 # native hardware coverage also drives the public URI player through the
 # existing decoder. the isolated runner protects user catalogs/settings.
 if(APPLE AND TARGET coreaudioout AND TARGET ffmpegdecoder)
-  add_executable(musikcore_coreaudio_output_test "${CMAKE_CURRENT_LIST_DIR}/coreaudio-output.cpp" host-wakeup.cpp)
+  set(player_source "${PROJECT_SOURCE_DIR}/src/musikcore/audio/Player.cpp")
+  add_executable(musikcore_coreaudio_output_test "${CMAKE_CURRENT_LIST_DIR}/coreaudio-output.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/coreaudio-timeout.cpp" host-wakeup.cpp)
+  # Only this diagnostic can inspect the internal player and ring counters.
+  set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/coreaudio-timeout.cpp" APPEND PROPERTY COMPILE_OPTIONS -fno-access-control)
+  # Keep the wait call sites identifiable in optimized CI builds.
+  set_property(SOURCE "${player_source}" TARGET_DIRECTORY musikcore_objects APPEND PROPERTY COMPILE_OPTIONS -gline-tables-only)
+  target_compile_definitions(musikcore_coreaudio_output_test PRIVATE
+    CORE_AUDIO_SAMPLE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/coreaudio-sample.py"
+    CORE_AUDIO_PLAYER_SOURCE="${player_source}"
+    CORE_AUDIO_TEST_BINARY="$<TARGET_FILE:musikcore_coreaudio_output_test>")
+  add_custom_command(TARGET musikcore_coreaudio_output_test POST_BUILD
+    COMMAND dsymutil "$<TARGET_FILE:musikcore_coreaudio_output_test>" VERBATIM)
   target_include_directories(musikcore_coreaudio_output_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
   target_compile_features(musikcore_coreaudio_output_test PRIVATE cxx_std_20)
   target_link_libraries(musikcore_coreaudio_output_test PRIVATE ${core_fixture_library} Threads::Threads ${CMAKE_DL_LIBS})

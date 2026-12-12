@@ -69,6 +69,8 @@ static void littleEndian(std::ostream& output, uint32_t value, unsigned bytes) {
     }
 }
 
+void reportCoreAudioTimeout(const musik::core::api::Player& player, const char* when);
+
 /* capture the worker before asking for a snapshot, which may need a lock
 held by the stalled thread. the isolated runner retains the report on failure. */
 static void sampleThreads() {
@@ -77,7 +79,8 @@ static void sampleThreads() {
     const auto path = std::string(root ? root : ".") + "/coreaudio-output.sample.txt";
     const auto child = fork();
     if (child == 0) {
-        execl("/usr/bin/sample", "sample", pid.c_str(), "1", "10", "-file", path.c_str(),
+        execl("/usr/bin/python3", "python3", CORE_AUDIO_SAMPLE_SCRIPT, pid.c_str(), path.c_str(),
+            CORE_AUDIO_PLAYER_SOURCE, CORE_AUDIO_TEST_BINARY,
             static_cast<char*>(nullptr));
         _exit(127);
     }
@@ -234,7 +237,9 @@ static void checkPublicPlayback(const std::string& directory) {
             "CoreAudio %s failed: expected=%u last callback=%u position=%.3fs callbacks=%u wakes=%u dispatches=%u\n",
             operation, expected, observed.snapshot.state, observed.snapshot.position,
             observed.callbacks - previousCallbacks, wakes, dispatches);
+        reportCoreAudioTimeout(player, "before thread sample");
         sampleThreads();
+        reportCoreAudioTimeout(player, "after thread sample");
         const auto current = player.Snapshot();
         std::fprintf(stderr, "CoreAudio post-sample snapshot state=%u position=%.3fs duration=%.3fs\n",
             current.state, current.position, current.duration);
