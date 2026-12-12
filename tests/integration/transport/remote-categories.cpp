@@ -550,8 +550,7 @@ int main() {
         query.field = "genre";
         query.filter.trackFilter = search ? text : std::string_view {};
         query.filter.selections = { { "artist", 77 }, { "album", 88 } };
-        return GetRelatedCategories(
-            context, library, query, [&result](mc_result status, CategoryPage page, std::string_view) {
+        return library.GetRelatedCategories(context, query, [&result](mc_result status, CategoryPage page, std::string_view) {
                 ++result.calls;
                 result.status = status;
                 for (const auto& entry : page.entries) {
@@ -570,7 +569,7 @@ int main() {
         RelatedCategoriesQuery invalid;
         invalid.field = "genre";
         invalid.filter.selections = { { "album", -1 } };
-        GetRelatedCategories(context, library, invalid, receive);
+        library.GetRelatedCategories(context, invalid, receive);
         return 1;
     }
     catch (const Error& error) {
@@ -582,7 +581,7 @@ int main() {
     initial.field = "genre";
     initial.filter.trackFilter = "needle";
     initial.filter.selections = { { "artist", 77 }, { "album", 88 } };
-    GetRelatedCategories(context, library, initial, receive);
+    library.GetRelatedCategories(context, initial, receive);
     if (!wait([&] {
             return status.has_value();
         }) ||
@@ -679,7 +678,7 @@ int main() {
     pageQuery.anchorKey = 3;
     pageQuery.offset = 1;
     pageQuery.limit = 1;
-    GetRelatedCategories(context, library, pageQuery, pageReceived);
+    library.GetRelatedCategories(context, pageQuery, pageReceived);
     if (!wait([&] {
             return pageStatus.has_value();
         }) ||
@@ -691,7 +690,7 @@ int main() {
     pageStatus.reset();
     pageQuery.anchorKey = 99;
     pageQuery.offset = 20;
-    GetRelatedCategories(context, library, pageQuery, pageReceived);
+    library.GetRelatedCategories(context, pageQuery, pageReceived);
     if (!wait([&] {
             return pageStatus.has_value();
         }) ||
@@ -726,7 +725,7 @@ int main() {
     trackQuery.limit = 1;
     std::optional<mc_result> trackStatus;
     TrackPage trackPage;
-    QueryTracks(context, library, trackQuery, [&](mc_result status, TrackPage page, std::string_view) {
+    library.QueryTracks(context, trackQuery, [&](mc_result status, TrackPage page, std::string_view) {
         trackStatus = status;
         trackPage = std::move(page);
     });
@@ -742,7 +741,7 @@ int main() {
     }
     trackStatus.reset();
     trackQuery.offset = 10;
-    QueryTracks(context, library, trackQuery, [&](mc_result status, TrackPage page, std::string_view) {
+    library.QueryTracks(context, trackQuery, [&](mc_result status, TrackPage page, std::string_view) {
         trackStatus = status;
         trackPage = std::move(page);
     });

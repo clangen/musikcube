@@ -171,7 +171,7 @@ void TrackListView::SetEditedTrackIds(const std::vector<int64_t>& ids) {
         return;
     }
     const auto origin = this->resultWindow->Result().Ref(0).Origin();
-    this->InstallTrackList(api::MakeTrackList(origin, ids.data(), ids.size()), this->lastQuery);
+    this->InstallTrackList(origin.MakeTrackList(ids.data(), ids.size()), this->lastQuery);
 }
 
 void TrackListView::SetTrackList(api::TrackList result) {
@@ -461,7 +461,7 @@ void TrackListView::ShowRatingOverlay() {
     const auto token = this->resultActionWork.CurrentToken();
     const auto dialogToken = this->ratingDialogWork.Begin();
     try {
-        api::ReadTrack(this->musikcore, *track, { MC_TRACK_FIELD_RATING },
+        track->Read(this->musikcore, { MC_TRACK_FIELD_RATING },
             this->resultActionWork.Wrap(
                 [this, track, token, dialogToken, selectedIndex]
                 (mc_result status, api::TrackPage page, std::string_view) {
@@ -479,7 +479,7 @@ void TrackListView::ShowRatingOverlay() {
                             return;
                         }
                         try {
-                            api::SetTrackRating(this->musikcore, *track, value,
+                            track->SetRating(this->musikcore, value,
                                 this->resultActionWork.Wrap([this](mc_result status, std::string_view) {
                                     if (status == MC_OK) {
                                         this->InvalidateData();

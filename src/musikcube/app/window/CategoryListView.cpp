@@ -140,7 +140,7 @@ void CategoryListView::ReadCategoryPage(std::shared_ptr<std::vector<api::Categor
     query.nameMatchMode = this->matchType;
     query.offset = categories->size();
     query.limit = MC_CATEGORY_QUERY_MAX_LIMIT;
-    this->activeQuery = api::FilterCategoriesByName(this->musikcore, query,
+    this->activeQuery = this->musikcore.FilterCategoriesByName(query,
         this->categoryWork.Wrap([this, categories](mc_result status, api::CategoryPage result, std::string_view) {
             auto& page = result.entries;
             this->activeQuery = 0;
@@ -239,7 +239,7 @@ void CategoryListView::RefreshPlayingCategory() {
         }
 
         const auto& field = this->fieldIdColumn.empty() ? this->fieldName : this->fieldIdColumn;
-        this->playingQuery = api::ReadTrack(this->musikcore, *track, { field },
+        this->playingQuery = track->Read(this->musikcore, { field },
             this->playingWork.Wrap([this](mc_result status, api::TrackPage page, std::string_view) {
                 this->playingQuery = 0;
                 if (status != MC_OK || !page.Size()) {

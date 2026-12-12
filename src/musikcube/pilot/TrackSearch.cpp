@@ -171,7 +171,7 @@ namespace {
             error.clear();
 
             const auto current = generation;
-            searchRequest = OpenTrackSearch(context, library, TrackSearch { { filter } },
+            searchRequest = library.OpenTrackSearch(context, TrackSearch { { filter } },
                 [this, current](mc_result status, TrackList tracks, std::string_view message) {
                     if (current != generation)
                         return;
@@ -210,8 +210,7 @@ namespace {
             const auto current = selectionGeneration;
 
             /* Re-resolve the selected identity when an action needs current metadata. */
-            selectionRequest = ReadTrack(context, identity,
-                [this, current, id](mc_result status, TrackPage page, std::string_view) {
+            selectionRequest = identity.Read(context, [this, current, id](mc_result status, TrackPage page, std::string_view) {
                     if (current != selectionGeneration) return;
                     selectionRequest = 0;
                     if (status == MC_ERROR_NOT_FOUND) selectionStatus = "Selected track is unavailable";

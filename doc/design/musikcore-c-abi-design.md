@@ -891,7 +891,7 @@ to a `std::string` to keep it independently. Numeric accessors return
 `std::optional`, and duration is in `std::chrono::seconds`. Use
 `Value(key)` or `Values(key)` for arbitrary requested tags.
 
-C++ range reads and the short `ReadTrack(context, track, completion)`
+C++ range reads and the short `track.Read(context, completion)`
 overload request title, artist, album, and duration by default. Pass a
 field list to choose a different projection.
 

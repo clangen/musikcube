@@ -214,7 +214,7 @@ void NowPlayingLayout::OnPlaylistSelected(const api::Library& library, int64_t p
     this->CancelPlaylistLoad();
 
     try {
-        this->playlistRequest = api::OpenPlaylist(this->musikcore, library, playlistId,
+        this->playlistRequest = library.OpenPlaylist(this->musikcore, playlistId,
             this->playlistWork.Begin([this](mc_result status, api::TrackList tracks, std::string_view) {
                 this->playlistRequest = 0;
                 if (status == MC_OK && this->apiPlayback.ReplaceQueue(tracks) == MC_OK) {
@@ -282,7 +282,7 @@ void NowPlayingLayout::SaveQueueToPlaylist(std::shared_ptr<const api::Library> l
     }
     auto tracks = snapshot->Tracks();
     if (!tracks && !snapshot->Size()) {
-        tracks = api::MakeTrackList(*library, nullptr, 0);
+        tracks = library->MakeTrackList(nullptr, 0);
     }
     PlayQueueOverlays::ShowSavePlaylistOverlay(this->musikcore, library,
         this->playlistWork.CurrentToken(), playlist, std::move(tracks));

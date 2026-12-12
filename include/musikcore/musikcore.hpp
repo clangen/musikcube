@@ -7,6 +7,7 @@
 #include <musikcore/context.hpp>
 #include <musikcore/subscriptions.hpp>
 #include <musikcore/library.hpp>
+#include <musikcore/library/remote-session.hpp>
 #include <musikcore/playback.hpp>
 #include <musikcore/player.hpp>
 #include <musikcore/media.hpp>

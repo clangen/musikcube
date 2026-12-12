@@ -296,7 +296,7 @@ namespace runtime_tests {
         const bool running = completion.wait_for(std::chrono::seconds(0)) == std::future_status::timeout;
         const auto library = context.GetLibrary();
         if (library) {
-            api::SavePlaylistByIds(context, *library, 0, "During tag read", {},
+            library->SavePlaylistByIds(context, 0, "During tag read", {},
                 [&](mc_result status, int64_t, std::string_view) { saved = status; });
         }
         const bool savedWhileReading = AwaitTestHost(host, [&] {

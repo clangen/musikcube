@@ -73,7 +73,7 @@ namespace {
         }
         query_test_release_wakeup();
 
-        OpenTrackSearch(context, TrackSearch{ { originTitle } },
+        context.OpenTrackSearch(TrackSearch{ { originTitle } },
             [&](mc_result status, TrackList result, std::string_view) {
                 if (status == MC_OK) {
                     initial = std::move(result);
@@ -86,7 +86,7 @@ namespace {
 
         const auto search = [&](std::string_view title) {
             const auto token = generation->CurrentToken();
-            return OpenTrackSearch(context, TrackSearch{ { title } },
+            return context.OpenTrackSearch(TrackSearch{ { title } },
                 [&, token](mc_result status, TrackList result, std::string_view) {
                     if (!token.IsCurrent()) {
                         if (status == MC_OK) ++closedView;
@@ -115,6 +115,18 @@ namespace {
             return false;
         }
 
+        TrackPage pinnedPage;
+        pinned->QueryTracks(context, { { originTitle }, { MC_TRACK_FIELD_TITLE } },
+            [&](mc_result status, TrackPage page, std::string_view) {
+                if (status == MC_OK) {
+                    pinnedPage = std::move(page);
+                }
+            });
+        if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK ||
+            pinnedPage.Size() != 1 || pinnedPage.Track(0).Title() != originTitle) {
+            return false;
+        }
+
         search(destinationTitle);
         if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK ||
             switchedLibrary != 1 || rendered != 1 || visible.Size() != 1 || visible.Id(0) != reference.Id()) {
@@ -127,7 +139,7 @@ namespace {
                 resolved = std::move(page);
             }
         };
-        ReadTracks(context, visible, range, receivePage);
+        visible.Read(context, range, receivePage);
         if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK ||
             resolved.Size() != 1 || resolved.Track(0).Title() != destinationTitle) {
             return false;
@@ -135,14 +147,14 @@ namespace {
 
         /* Both libraries contain the same track ID. Resolve the reference after releasing the old handle. */
         resolved = {};
-        ReadTrack(context, reference, { MC_TRACK_FIELD_TITLE }, receivePage);
+        reference.Read(context, { MC_TRACK_FIELD_TITLE }, receivePage);
         if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK ||
             resolved.Size() != 1 || resolved.Track(0).Title() != originTitle) {
             return false;
         }
 
         resolved = {};
-        ReadTracks(context, initial, range, receivePage);
+        initial.Read(context, range, receivePage);
         initial = {};
         if (!query_test_wait_for_wakeup(++wakes) || context.Dispatch() != MC_OK ||
             resolved.Size() != 1 || resolved.Track(0).Title() != originTitle) {

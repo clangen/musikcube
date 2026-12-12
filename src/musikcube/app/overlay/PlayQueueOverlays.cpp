@@ -136,7 +136,7 @@ static void showPlaylistMessage(const std::string& text) {
 static void readCategoryId(api::Context& musikcore, const api::TrackRef& track,
     AsyncCallbackScope::Token token, const char* field, std::function<void(int64_t)> resolved)
 {
-    api::ReadTrack(musikcore, track, { field },
+    track.Read(musikcore, { field },
         [token, field, resolved = std::move(resolved)](mc_result status, api::TrackPage page, std::string_view) {
             if (!token.IsCurrent() || status != MC_OK || !page.Size()) {
                 return;
@@ -268,7 +268,7 @@ void PlayQueueOverlays::ShowAddTrackOverlay(
                     }
                     else if (index == AddToPlaylist) {
                         const auto id = track->Id();
-                        auto selection = api::MakeTrackList(track->Origin(), &id, 1);
+                        auto selection = track->Origin().MakeTrackList(&id, 1);
                         if (addToPlaylist) {
                             addToPlaylist(std::move(selection));
                         }
@@ -292,13 +292,13 @@ static void openCategoryTracks(api::Context& musikcore, const api::Library& libr
     const std::string& field, const std::string& value, int64_t id, api::TrackSearchCompletion completion)
 {
     if (field == MagicConstants::DirectoryCategoryType) {
-        api::OpenDirectory(musikcore, library, value, std::move(completion));
+        library.OpenDirectory(musikcore, value, std::move(completion));
     }
     else if (field == MC_LIBRARY_CATEGORY_PLAYLISTS) {
-        api::OpenPlaylist(musikcore, library, id, std::move(completion));
+        library.OpenPlaylist(musikcore, id, std::move(completion));
     }
     else {
-        api::OpenCategory(musikcore, library, field, id, MC_TRACK_SEARCH_ALBUM, std::move(completion));
+        library.OpenCategory(musikcore, field, id, MC_TRACK_SEARCH_ALBUM, std::move(completion));
     }
 }
 
@@ -420,7 +420,7 @@ void PlayQueueOverlays::ShowAlbumDividerOverlay(
 
                     readCategoryId(musikcore, *firstTrack, token, MC_TRACK_FIELD_ALBUM_ID,
                         [&musikcore, firstTrack, token, index, addToPlaylist](int64_t albumId) {
-                            api::OpenCategory(musikcore, firstTrack->Origin(), MC_TRACK_FIELD_ALBUM, albumId,
+                            firstTrack->Origin().OpenCategory(musikcore, MC_TRACK_FIELD_ALBUM, albumId,
                                 MC_TRACK_SEARCH_ALBUM,
                                 [&musikcore, token, index, addToPlaylist](mc_result status, api::TrackList result, std::string_view) {
                                     if (status != MC_OK || !token.IsCurrent() || !result.Size()) {
@@ -462,8 +462,7 @@ void PlayQueueOverlays::ShowPlaylistPicker(api::Context& musikcore, const api::L
     const std::string& title, bool allowCreate, AsyncCallbackScope::Token token, PlaylistPickedCallback picked,
     int64_t preferredId)
 {
-    api::ListPlaylists(musikcore, library,
-        [title, allowCreate, token, picked = std::move(picked), preferredId]
+    library.ListPlaylists(musikcore, [title, allowCreate, token, picked = std::move(picked), preferredId]
         (mc_result status, std::vector<api::PlaylistEntry> playlists, std::string_view) mutable {
             if (!token.IsCurrent() || status != MC_OK) {
                 return;
@@ -524,10 +523,10 @@ void PlayQueueOverlays::ShowAddToPlaylistPicker(api::Context& musikcore,
         });
         try {
             if (id) {
-                api::AppendTracksToPlaylist(musikcore, *target, id, *tracks, complete);
+                target->AppendTracksToPlaylist(musikcore, id, *tracks, complete);
             }
             else {
-                api::SavePlaylist(musikcore, *target, 0, name, *tracks, complete);
+                target->SavePlaylist(musikcore, 0, name, *tracks, complete);
             }
         }
         catch (const api::Error& error) {
@@ -561,7 +560,7 @@ void PlayQueueOverlays::ShowSavePlaylistOverlay(api::Context& musikcore, std::sh
         completed = playlistCompletion(token, std::move(saved))](const std::string& name) {
         if (token.IsCurrent()) {
             try {
-                api::SavePlaylist(musikcore, *target, id, name, *tracks, completed);
+                target->SavePlaylist(musikcore, id, name, *tracks, completed);
             }
             catch (const api::Error& error) {
                 showTrackWriteError(error);
@@ -587,7 +586,7 @@ void PlayQueueOverlays::ShowRenamePlaylistOverlay(api::Context& musikcore, std::
         (const std::string& name) {
             if (token.IsCurrent()) {
                 try {
-                    api::RenamePlaylist(musikcore, *target, id, name, completed);
+                    target->RenamePlaylist(musikcore, id, name, completed);
                 }
                 catch (const api::Error& error) {
                     musik::core::api::WriteLog(MC_LOG_ERROR, "PlayQueueOverlays", error.what());
@@ -604,7 +603,7 @@ void PlayQueueOverlays::ShowDeletePlaylistOverlay(api::Context& musikcore, std::
         [&musikcore, target, token, id = playlist.id, completed = playlistCompletion(token, std::move(deleted))] {
             if (token.IsCurrent()) {
                 try {
-                    api::DeletePlaylist(musikcore, *target, id, completed);
+                    target->DeletePlaylist(musikcore, id, completed);
                 }
                 catch (const api::Error& error) {
                     musik::core::api::WriteLog(MC_LOG_ERROR, "PlayQueueOverlays", error.what());

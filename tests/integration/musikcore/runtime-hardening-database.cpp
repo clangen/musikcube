@@ -317,7 +317,7 @@ namespace runtime_tests {
         std::optional<mc_result> status;
         api::Context context(options);
         api::Library library(directory);
-        api::QueryTracks(context, library, {}, [&](mc_result result, api::TrackPage, std::string_view) {
+        library.QueryTracks(context, {}, [&](mc_result result, api::TrackPage, std::string_view) {
             status = result;
         });
 

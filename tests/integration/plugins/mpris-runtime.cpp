@@ -144,7 +144,7 @@ int main() {
 
     TrackList tracks;
     std::optional<mc_result> searched;
-    OpenTrackSearch(context, TrackSearch{ { "Fixture Artist" } }, [&](mc_result status, TrackList result, std::string_view) {
+    context.OpenTrackSearch(TrackSearch{ { "Fixture Artist" } }, [&](mc_result status, TrackList result, std::string_view) {
         searched = status;
         tracks = std::move(result);
     });

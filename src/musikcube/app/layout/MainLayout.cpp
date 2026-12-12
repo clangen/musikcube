@@ -209,7 +209,7 @@ void MainLayout::Start() {
     this->musikcore.SetLibraryChangedCallback([](void* data, bool selectionChanged) {
         static_cast<MainLayout*>(data)->OnLibraryChanged(selectionChanged);
     }, this);
-    api::SetPlaylistChangedCallback(this->musikcore, [](void* data, mc_playlist_event event, int64_t id) {
+    this->musikcore.SetPlaylistChangedCallback([](void* data, mc_playlist_event event, int64_t id) {
         auto& layout = *static_cast<MainLayout*>(data);
         if (layout.libraryLayout) {
             layout.libraryLayout->OnPlaylistChanged(event, id);
@@ -236,7 +236,7 @@ void MainLayout::Shutdown() {
     this->playback.SetChangedCallback(nullptr);
     api::Indexer(this->musikcore).SetCallback(nullptr);
     this->musikcore.SetLibraryChangedCallback(nullptr);
-    api::SetPlaylistChangedCallback(this->musikcore, nullptr);
+    this->musikcore.SetPlaylistChangedCallback(nullptr);
     if (this->libraryLayout) this->libraryLayout->CancelLibraryRequests();
     this->musikcore.Shutdown();
     MessageQueue().Remove(nullptr, message::DispatchCoreRequests);

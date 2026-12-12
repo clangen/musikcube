@@ -611,8 +611,7 @@ namespace {
             return wait([&] { return context.Dispatch() == MC_OK && calls == expected; });
         };
 
-        OpenTrackSearch(
-            context, TrackSearch { { "Origin" } }, [&](mc_result result, TrackList found, std::string_view) {
+        context.OpenTrackSearch(TrackSearch { { "Origin" } }, [&](mc_result result, TrackList found, std::string_view) {
                 status = result;
                 tracks = std::move(found);
                 ++calls;
@@ -629,7 +628,7 @@ namespace {
             page = std::move(found);
             ++calls;
         };
-        ReadTracks(context, tracks, range, receive);
+        tracks.Read(context, range, receive);
         if (!dispatch(2) || status != MC_OK || page.Size() != 2 || page.Track(0).Title() != "Origin" ||
             !page.Track(0).ReplayGain() || page.Track(0).ReplayGain()->track_gain.value != -7.5f || page.Track(0).ReplayGain()->album_peak.present ||
             page.Id(1) != 17 || page.Track(1).Value(MC_TRACK_FIELD_TITLE).data() || page.Track(1).ReplayGain())
@@ -664,7 +663,7 @@ namespace {
         }
 
         /* Switch before releasing a cancelled remote read. The next remote request stays on its origin. */
-        const auto pending = ReadTracks(context, tracks, range, receive);
+        const auto pending = tracks.Read(context, range, receive);
         if (context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK || notice.local ||
             context.Dispatch() != MC_OK || !notice.local)
         {
@@ -685,7 +684,7 @@ namespace {
         if (context.GetLibraryStatus().kind != MC_LIBRARY_LOCAL || !context.GetLibrary()) {
             return failure(__LINE__);
         }
-        QueryTracks(context, TrackQuery { { "" } }, receive);
+        context.QueryTracks(TrackQuery { { "" } }, receive);
         if (!dispatch(3) || status != MC_OK) {
             std::fprintf(stderr, "Local handoff: status=%d calls=%u\n", status, calls);
             return failure(__LINE__);
@@ -696,7 +695,7 @@ namespace {
         {
             return failure(__LINE__);
         }
-        ReadTrack(context, reference, { MC_TRACK_FIELD_TITLE }, receive);
+        reference.Read(context, { MC_TRACK_FIELD_TITLE }, receive);
         if (!server.ReleaseHeld(true) || !dispatch(5) || status != MC_ERROR_IO) {
             return failure(__LINE__);
         }
@@ -713,12 +712,12 @@ namespace {
         {
             return failure(__LINE__);
         }
-        ReadTrack(context, reference, { MC_TRACK_FIELD_TITLE }, receive);
+        reference.Read(context, { MC_TRACK_FIELD_TITLE }, receive);
         if (!dispatch(6) || status != MC_ERROR_IO) {
             return failure(__LINE__);
         }
 
-        OpenPlaylist(context, *reconnected, 1,
+        reconnected->OpenPlaylist(context, 1,
             [&](mc_result result, TrackList found, std::string_view) {
                 status = result;
                 tracks = std::move(found);
@@ -747,7 +746,7 @@ namespace {
         }
 
         bool listed = false;
-        ListPlaylists(context, *reconnected, [&](mc_result result, auto playlists, std::string_view) {
+        reconnected->ListPlaylists(context, [&](mc_result result, auto playlists, std::string_view) {
             listed = result == MC_OK && playlists.size() == 1 &&
                 playlists.front().id == kPlaylistId && playlists.front().name == "Loopback Playlist";
             ++calls;
@@ -759,11 +758,11 @@ namespace {
             status = id == kPlaylistId ? result : MC_ERROR_NOT_FOUND;
             ++calls;
         };
-        AppendPlaylistByIds(context, *reconnected, kPlaylistId, { 42, 17, 42 }, written);
+        reconnected->AppendPlaylistByIds(context, kPlaylistId, { 42, 17, 42 }, written);
         if (!server.ReleaseHeld(false) || !dispatch(9) || status != MC_OK) {
             return failure(__LINE__);
         }
-        DeletePlaylist(context, *reconnected, kPlaylistId, written);
+        reconnected->DeletePlaylist(context, kPlaylistId, written);
         if (!server.ReleaseHeld(false) || !dispatch(10) || status != MC_OK) {
             return failure(__LINE__);
         }
@@ -773,27 +772,27 @@ namespace {
             tracks = std::move(selection);
             ++calls;
         };
-        OpenCategory(context, *reconnected, MC_TRACK_FIELD_ALBUM, 1, MC_TRACK_SEARCH_ALBUM, receiveSelection);
+        reconnected->OpenCategory(context, MC_TRACK_FIELD_ALBUM, 1, MC_TRACK_SEARCH_ALBUM, receiveSelection);
         if (!server.ReleaseHeld(false) || !dispatch(11) || status != MC_OK || tracks.Size() != 3 ||
             !tracks.StartsAlbum(2) || tracks.AlbumDurationSeconds(2) != 4)
         {
             return failure(__LINE__);
         }
         const auto album = std::move(tracks);
-        OpenDirectory(context, *reconnected, "/remote/music", receiveSelection);
+        reconnected->OpenDirectory(context, "/remote/music", receiveSelection);
         if (!server.ReleaseHeld(false) || !dispatch(12) || status != MC_OK || tracks.Size() != 3 ||
             tracks.Id(0) != 42 || tracks.Id(1) != 17 || tracks.Id(2) != 42 || !tracks.StartsAlbum(0))
         {
             return failure(__LINE__);
         }
 
-        OpenTrackSearch(context, *reconnected, TrackSearch { { "Invalid IDs" } }, receiveSelection);
+        reconnected->OpenTrackSearch(context, TrackSearch { { "Invalid IDs" } }, receiveSelection);
         if (!server.ReleaseHeld(false) || !dispatch(13) || status != MC_ERROR_IO || tracks) {
             return failure(__LINE__);
         }
 
         /* Album menu replies and previously loaded albums cannot edit the queue after reconnect. */
-        OpenCategory(context, *reconnected, MC_TRACK_FIELD_ALBUM, 1, MC_TRACK_SEARCH_ALBUM, receiveSelection);
+        reconnected->OpenCategory(context, MC_TRACK_FIELD_ALBUM, 1, MC_TRACK_SEARCH_ALBUM, receiveSelection);
         if (!server.WaitForHeldReply()) {
             return failure(__LINE__);
         }
@@ -821,7 +820,7 @@ namespace {
         }
 
         std::vector<std::string> fields;
-        ListCategoryFields(context, [&](mc_result result, std::vector<std::string> values, std::string_view) {
+        context.ListCategoryFields([&](mc_result result, std::vector<std::string> values, std::string_view) {
             if (result == MC_OK) {
                 fields = std::move(values);
             }
@@ -836,7 +835,7 @@ namespace {
         transport slots even while the server withholds every reply. */
         constexpr unsigned cancelledQueries = 64;
         for (unsigned i = 0; i <= cancelledQueries; ++i) {
-            const auto request = OpenTrackSearch(context, *reconnected, TrackSearch { { "Origin" } },
+            const auto request = reconnected->OpenTrackSearch(context, TrackSearch { { "Origin" } },
                 [&](mc_result result, TrackList, std::string_view) {
                     status = result;
                     ++calls;
@@ -921,8 +920,7 @@ namespace {
             mc_result status = MC_ERROR_INTERNAL;
             bool done = false;
             TrackList retained;
-            OpenTrackSearch(
-                context, selected, { "Scope acceptance" }, [&](mc_result result, TrackList tracks, std::string_view) {
+            selected.OpenTrackSearch(context, { "Scope acceptance" }, [&](mc_result result, TrackList tracks, std::string_view) {
                     status = result;
                     retained = std::move(tracks);
                     done = true;
@@ -939,7 +937,7 @@ namespace {
                 selected.SelectSources({ source });
                 done = false;
                 TrackList filtered;
-                OpenTrackSearch(context, selected, { "Scope acceptance" },
+                selected.OpenTrackSearch(context, { "Scope acceptance" },
                     [&](mc_result result, TrackList rows, std::string_view) {
                         status = result;
                         filtered = std::move(rows);
@@ -1002,7 +1000,7 @@ namespace {
             selected.SelectSources({});
             done = false;
             TrackPage page;
-            ReadTracks(context, retained, { 1, 1, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_SOURCE_ID } },
+            retained.Read(context, { 1, 1, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_SOURCE_ID } },
                 [&](mc_result result, TrackPage rows, std::string_view) {
                     status = result;
                     page = std::move(rows);
@@ -1019,7 +1017,7 @@ namespace {
             auto retainedRef = retained.Ref(0);
             retained = TrackList();
             done = false;
-            ReadTrack(context, retainedRef, { MC_TRACK_FIELD_TITLE },
+            retainedRef.Read(context, { MC_TRACK_FIELD_TITLE },
                 [&](mc_result result, TrackPage rows, std::string_view) {
                     status = result;
                     page = std::move(rows);
@@ -1034,7 +1032,7 @@ namespace {
                 return failure(__LINE__);
             }
             done = false;
-            SetTrackRating(context, retainedRef, 3, [&](mc_result result, std::string_view) {
+            retainedRef.SetRating(context, 3, [&](mc_result result, std::string_view) {
                 status = result;
                 done = true;
             });
@@ -1046,9 +1044,9 @@ namespace {
                 return failure(__LINE__);
             }
             const int64_t directIds[] { hiddenId, fileId, INT64_MAX, fileId };
-            auto direct = MakeTrackList(selected, directIds, 4);
+            auto direct = selected.MakeTrackList(directIds, 4);
             done = false;
-            ReadTracks(context, direct, { 0, 4, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_RATING } },
+            direct.Read(context, { 0, 4, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_RATING } },
                 [&](mc_result result, TrackPage rows, std::string_view) {
                     status = result;
                     page = std::move(rows);
@@ -1082,7 +1080,7 @@ namespace {
             const auto contents = [&](int64_t id, const std::vector<int64_t>& expected) {
                 done = false;
                 TrackList tracks;
-                OpenPlaylist(context, selected, id, [&](mc_result result, TrackList rows, std::string_view) {
+                selected.OpenPlaylist(context, id, [&](mc_result result, TrackList rows, std::string_view) {
                     status = result;
                     tracks = std::move(rows);
                     done = true;
@@ -1119,7 +1117,7 @@ namespace {
             const auto entryIds = [&](std::vector<int64_t>& ids) {
                 done = false;
                 TrackList tracks;
-                OpenPlaylist(context, selected, globalId, [&](mc_result result, TrackList rows, std::string_view) {
+                selected.OpenPlaylist(context, globalId, [&](mc_result result, TrackList rows, std::string_view) {
                     status = result;
                     tracks = std::move(rows);
                     done = true;
@@ -1183,7 +1181,7 @@ namespace {
             }
             done = false;
             TrackList pendingContents;
-            OpenPlaylist(context, selected, globalId, [&](mc_result result, TrackList rows, std::string_view) {
+            selected.OpenPlaylist(context, globalId, [&](mc_result result, TrackList rows, std::string_view) {
                 status = result;
                 pendingContents = std::move(rows);
                 done = true;
@@ -1197,7 +1195,7 @@ namespace {
                 return failure(__LINE__);
             }
             done = false;
-            ListPlaylists(context, selected, [&](mc_result result, std::vector<PlaylistEntry>, std::string_view) {
+            selected.ListPlaylists(context, [&](mc_result result, std::vector<PlaylistEntry>, std::string_view) {
                 status = result;
                 done = true;
             });
@@ -1397,8 +1395,7 @@ namespace {
             CategoryNameQuery initialCategory;
             initialCategory.field = MC_TRACK_FIELD_ARTIST;
             initialCategory.nameFilter = "Fixture";
-            FilterCategoriesByName(
-                context, initialCategory, [matches](mc_result status, CategoryPage page, std::string_view) {
+            context.FilterCategoriesByName(initialCategory, [matches](mc_result status, CategoryPage page, std::string_view) {
                     const auto& categories = page.entries;
                     *matches = status == MC_OK && categories.size() == 1 &&
                         categories.front().value == "Fixture Artist";
@@ -1459,7 +1456,7 @@ namespace {
             multiQuery.limit = 10;
             std::optional<mc_result> multiStatus;
             TrackPage multiPage;
-            QueryTracks(context, *library, multiQuery, [&](mc_result result, TrackPage page, std::string_view) {
+            library->QueryTracks(context, multiQuery, [&](mc_result result, TrackPage page, std::string_view) {
                 multiStatus = result;
                 multiPage = std::move(page);
             });
@@ -1471,7 +1468,7 @@ namespace {
             }
             multiStatus.reset();
             TrackList multiTracks;
-            OpenTrackSearch(context, *library, TrackSearch { multiFilter },
+            library->OpenTrackSearch(context, TrackSearch { multiFilter },
                 [&](mc_result result, TrackList tracks, std::string_view) {
                     multiStatus = result;
                     multiTracks = std::move(tracks);
@@ -1606,7 +1603,7 @@ namespace {
             bool searchDone = false;
             mc_result searchStatus = MC_ERROR_INTERNAL;
             if (mc_library_clear_scope(selected) != MC_OK) { return failure(__LINE__); }
-            OpenTrackSearch(context, *library, {}, [&](mc_result status, TrackList rows, std::string_view) {
+            library->OpenTrackSearch(context, {}, [&](mc_result status, TrackList rows, std::string_view) {
                 searchStatus = status; originalTracks = std::move(rows); searchDone = true;
             });
             if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && searchDone; }) ||
@@ -1675,7 +1672,7 @@ namespace {
                 ProfilePhase searchProfile(sample == 6 ? (overRemote ? "remote_search" : "local_search") : nullptr);
                 auto start = Clock::now();
                 const auto expected = calls + 1;
-                OpenTrackSearch(context, *target, {}, receiveResult(output));
+                target->OpenTrackSearch(context, {}, receiveResult(output));
                 if (!dispatch(expected)) {
                     return failure(__LINE__);
                 }
@@ -1685,7 +1682,7 @@ namespace {
                 ProfilePhase readProfile(sample == 6 ? (overRemote ? "remote_page" : "local_page") : nullptr);
                 start = Clock::now();
                 const auto readExpected = calls + 1;
-                ReadTracks(context, output, fields, receivePage(overRemote ? remotePage : localPage));
+                output.Read(context, fields, receivePage(overRemote ? remotePage : localPage));
                 if (!dispatch(readExpected)) {
                     return failure(__LINE__);
                 }
@@ -1710,9 +1707,9 @@ namespace {
         /* The same ordered IDs cross both backends, including duplicates and a missing row. */
         const int64_t reordered[] = { localTracks.Id(0), localTracks.Id(0), INT64_MAX };
         for (bool overRemote : { false, true }) {
-            auto result = MakeTrackList(overRemote ? *remote : *local, reordered, 3);
+            auto result = (overRemote ? *remote : *local).MakeTrackList(reordered, 3);
             const auto expected = calls + 1;
-            ReadTracks(context, result, { 0, 3, { MC_TRACK_FIELD_TITLE } }, receivePage(overRemote ? remotePage : localPage));
+            result.Read(context, { 0, 3, { MC_TRACK_FIELD_TITLE } }, receivePage(overRemote ? remotePage : localPage));
             if (!dispatch(expected)) {
                 return failure(__LINE__);
             }
@@ -1725,9 +1722,9 @@ namespace {
         }
 
         for (bool overRemote : { false, true }) {
-            auto missing = MakeTrackList(overRemote ? *remote : *local, reordered + 2, 1).Ref(0);
+            auto missing = (overRemote ? *remote : *local).MakeTrackList(reordered + 2, 1).Ref(0);
             const auto expected = calls + 1;
-            ReadTrack(context, missing, { MC_TRACK_FIELD_TITLE }, receivePage(overRemote ? remotePage : localPage));
+            missing.Read(context, { MC_TRACK_FIELD_TITLE }, receivePage(overRemote ? remotePage : localPage));
             if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == expected; }) ||
                 status != MC_ERROR_NOT_FOUND || (overRemote ? bool(remotePage) : bool(localPage)))
             {
@@ -1739,7 +1736,7 @@ namespace {
             const auto& tracks = overRemote ? remoteTracks : localTracks;
             auto& page = overRemote ? remotePage : localPage;
             const auto expected = calls + 1;
-            ReadTracks(context, tracks, { 0, 2, { MC_TRACK_FIELD_LYRICS } }, receivePage(page));
+            tracks.Read(context, { 0, 2, { MC_TRACK_FIELD_LYRICS } }, receivePage(page));
             if (!dispatch(expected) || page.Size() != 2) {
                 return failure(__LINE__);
             }
@@ -1763,7 +1760,7 @@ namespace {
             const auto& tracks = overRemote ? remoteTracks : localTracks;
             auto& page = overRemote ? remotePage : localPage;
             const auto expected = calls + 1;
-            ReadTracks(context, tracks, { 0, 2, { MC_TRACK_FIELD_GENRE } }, receivePage(page));
+            tracks.Read(context, { 0, 2, { MC_TRACK_FIELD_GENRE } }, receivePage(page));
             if (!dispatch(expected) || page.Size() != 2) {
                 return failure(__LINE__);
             }
@@ -1778,14 +1775,14 @@ namespace {
                 }
             }
         }
-        const auto emptyRemote = MakeTrackList(*remote, nullptr, 0);
+        const auto emptyRemote = remote->MakeTrackList(nullptr, 0);
         const auto emptyGenreExpected = calls + 1;
-        ReadTracks(context, emptyRemote, { 0, 1, { MC_TRACK_FIELD_GENRE } }, receivePage(remotePage));
+        emptyRemote.Read(context, { 0, 1, { MC_TRACK_FIELD_GENRE } }, receivePage(remotePage));
         if (!dispatch(emptyGenreExpected) || !remotePage || remotePage.Size() || remotePage.FieldCount() != 1) {
             return failure(__LINE__);
         }
         const auto emptyExpected = calls + 1;
-        ReadTracks(context, emptyRemote, {}, receivePage(remotePage));
+        emptyRemote.Read(context, {}, receivePage(remotePage));
         if (!dispatch(emptyExpected) || !remotePage || remotePage.Size() || remotePage.FieldCount() != 4) {
             return failure(__LINE__);
         }
@@ -1808,9 +1805,9 @@ namespace {
         };
         const auto readEdges = [&] {
             for (bool overRemote : { false, true }) {
-                auto result = MakeTrackList(overRemote ? *remote : *local, edgeIds, 2);
+                auto result = (overRemote ? *remote : *local).MakeTrackList(edgeIds, 2);
                 const auto expected = calls + 1;
-                ReadTracks(context, result, { 0, 2, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_RATING } },
+                result.Read(context, { 0, 2, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_RATING } },
                     receivePage(overRemote ? remotePage : localPage));
                 if (!dispatch(expected)) {
                     return false;
@@ -1852,7 +1849,7 @@ namespace {
         for (bool overRemote : { false, true }) {
             const uint32_t rating = overRemote ? MC_TRACK_RATING_MAX : 0;
             const auto expectedRating = calls + 1;
-            SetTrackRating(context, (overRemote ? remoteTracks : localTracks).Ref(0), rating,
+            (overRemote ? remoteTracks : localTracks).Ref(0).SetRating(context, rating,
                 [&](mc_result result, std::string_view) {
                     status = result;
                     ++calls;
@@ -1861,8 +1858,7 @@ namespace {
                 return failure(__LINE__);
             }
             const auto expectedRead = calls + 1;
-            ReadTrack(context, (overRemote ? localTracks : remoteTracks).Ref(0),
-                { MC_TRACK_FIELD_RATING }, receivePage(localPage));
+            (overRemote ? localTracks : remoteTracks).Ref(0).Read(context, { MC_TRACK_FIELD_RATING }, receivePage(localPage));
             if (!dispatch(expectedRead) || localPage.Track(0).Rating() != rating) {
                 return failure(__LINE__);
             }
@@ -1872,7 +1868,7 @@ namespace {
         {
             ProfilePhase profile("save_playlist_10000");
             const auto expected = calls + 1;
-            SavePlaylistByIds(context, *local, 0, "API Baseline Playlist", ids,
+            local->SavePlaylistByIds(context, 0, "API Baseline Playlist", ids,
                 [&](mc_result result, int64_t id, std::string_view) { status = result; playlist = id; ++calls; });
             if (!dispatch(expected) || playlist <= 0) {
                 return failure(__LINE__);
@@ -1923,7 +1919,7 @@ namespace {
         }
         TrackList queueTracks;
         const auto queueExpected = calls + 1;
-        OpenPlaylist(context, *playbackLibrary, playlist, receiveResult(queueTracks));
+        playbackLibrary->OpenPlaylist(context, playlist, receiveResult(queueTracks));
         if (!dispatch(queueExpected)) {
             return failure(__LINE__);
         }
@@ -1948,7 +1944,7 @@ namespace {
                 ProfilePhase profile(sample == 6 ? (overRemote ? "remote_playlist_10000" : "local_playlist_10000") : nullptr);
                 const auto start = Clock::now();
                 const auto expected = calls + 1;
-                OpenPlaylist(context, overRemote ? *remote : *local, playlist, receiveResult(overRemote ? remoteTracks : localTracks));
+                (overRemote ? *remote : *local).OpenPlaylist(context, playlist, receiveResult(overRemote ? remoteTracks : localTracks));
                 if (!dispatch(expected)) {
                     return failure(__LINE__);
                 }
@@ -1965,7 +1961,7 @@ namespace {
             queueTimes.push_back(micros(start));
         }
         const auto expected = calls + 1;
-        DeletePlaylist(context, *remote, playlist,
+        remote->DeletePlaylist(context, playlist,
             [&](mc_result result, int64_t, std::string_view) { status = result; ++calls; });
         if (!dispatch(expected)) {
             return failure(__LINE__);
@@ -1991,7 +1987,7 @@ namespace {
         dispatch. an old synchronous lookup needs the deadline to escape. */
         TrackList startupTracks;
         const auto startupExpected = calls + 1;
-        OpenTrackSearch(context, *playbackLibrary, {}, receiveResult(startupTracks));
+        playbackLibrary->OpenTrackSearch(context, {}, receiveResult(startupTracks));
         if (!dispatch(startupExpected) || startupTracks.Size() < 3) {
             return failure(__LINE__);
         }
@@ -2299,7 +2295,7 @@ namespace {
         /* Hold a reply across disconnect and reconnect before opening the replacement library. */
         TrackList lateTracks;
         const auto lateExpected = calls + 1;
-        OpenTrackSearch(context, *remote, { kHeldSearch }, receiveResult(lateTracks));
+        remote->OpenTrackSearch(context, { kHeldSearch }, receiveResult(lateTracks));
         if (!server.WaitForHeldReply() || session.Disconnect() != MC_OK || !connect() ||
             !server.ReleaseHeld(false) ||
             !AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == lateExpected; }) ||
@@ -2310,7 +2306,7 @@ namespace {
 
         /* A retained result must stay bound to the connection that produced it. */
         const auto staleExpected = calls + 1;
-        ReadTracks(context, remoteTracks, { 0, 1, { MC_TRACK_FIELD_TITLE } }, receivePage(remotePage));
+        remoteTracks.Read(context, { 0, 1, { MC_TRACK_FIELD_TITLE } }, receivePage(remotePage));
         if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == staleExpected; }) ||
             status != MC_ERROR_IO || remotePage)
         {
@@ -2318,7 +2314,7 @@ namespace {
         }
 
         const auto staleWriteExpected = calls + 1;
-        SetTrackRating(context, remoteTracks.Ref(0), 0,
+        remoteTracks.Ref(0).SetRating(context, 0,
             [&](mc_result result, std::string_view) {
                 status = result;
                 ++calls;
@@ -2331,7 +2327,7 @@ namespace {
 
         const auto newLibrary = session.OpenLibrary();
         const auto newExpected = calls + 1;
-        OpenTrackSearch(context, newLibrary, {}, receiveResult(remoteTracks));
+        newLibrary.OpenTrackSearch(context, {}, receiveResult(remoteTracks));
         if (!dispatch(newExpected) || !remoteTracks) {
             return failure(__LINE__);
         }
@@ -2545,7 +2541,7 @@ namespace {
         auto remoteLibrary = session.OpenLibrary();
         std::optional<mc_result> searched;
         TrackList tracks;
-        OpenTrackSearch(context, remoteLibrary, {}, [&](mc_result status, TrackList result, std::string_view) {
+        remoteLibrary.OpenTrackSearch(context, {}, [&](mc_result status, TrackList result, std::string_view) {
             searched = status;
             tracks = std::move(result);
         });
@@ -2557,7 +2553,7 @@ namespace {
         transport slot. a late response must not deliver a second callback. */
         unsigned scopeCallbacks = 0;
         searched.reset();
-        OpenTrackSearch(context, remoteLibrary, { kHeldSearch }, [&](mc_result status, TrackList, std::string_view) {
+        remoteLibrary.OpenTrackSearch(context, { kHeldSearch }, [&](mc_result status, TrackList, std::string_view) {
             searched = status;
             ++scopeCallbacks;
         });
@@ -2576,7 +2572,7 @@ namespace {
             return failure(__LINE__);
         }
         searched.reset();
-        OpenTrackSearch(context, remoteLibrary, {}, [&](mc_result status, TrackList, std::string_view) {
+        remoteLibrary.OpenTrackSearch(context, {}, [&](mc_result status, TrackList, std::string_view) {
             searched = status;
         });
         if (!wait([&] {
@@ -3202,10 +3198,10 @@ namespace {
 
         const int64_t id = 1;
         const std::vector<int64_t> oversized(100001, id);
-        if (playback.ReplaceQueue(MakeTrackList(secondLibrary, oversized.data(), oversized.size())) != MC_ERROR_REQUEST_TOO_LARGE) {
+        if (playback.ReplaceQueue(secondLibrary.MakeTrackList(oversized.data(), oversized.size())) != MC_ERROR_REQUEST_TOO_LARGE) {
             return failure(__LINE__);
         }
-        const auto tracks = MakeTrackList(secondLibrary, &id, 1);
+        const auto tracks = secondLibrary.MakeTrackList(&id, 1);
         if (playback.HotSwapQueue(tracks, tracks.Size()) != MC_ERROR_NOT_FOUND) {
             return failure(__LINE__);
         }
@@ -3440,7 +3436,7 @@ namespace {
         }
         std::optional<mc_result> read;
         TrackPage page;
-        ReadTracks(context, foreign, { 1000, 1, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_THUMBNAIL_ID } },
+        foreign.Read(context, { 1000, 1, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_THUMBNAIL_ID } },
             [&](mc_result result, TrackPage found, std::string_view) {
                 read = result;
                 page = std::move(found);
@@ -3452,7 +3448,7 @@ namespace {
             return failure(__LINE__);
         }
         read.reset();
-        const auto cancelled = ReadTracks(context, foreign, { 999, 1, { MC_TRACK_FIELD_TITLE } },
+        const auto cancelled = foreign.Read(context, { 999, 1, { MC_TRACK_FIELD_TITLE } },
             [&](mc_result result, TrackPage, std::string_view) { read = result; });
         if (!server.WaitForHeldReply() || context.Cancel(cancelled) != MC_OK ||
             !wait([&] { return read.has_value(); }) || *read != MC_ERROR_CANCELLED || !server.ReleaseHeld(false))
@@ -3460,7 +3456,7 @@ namespace {
             return failure(__LINE__);
         }
         read.reset();
-        ReadTracks(context, foreign, { 999, 1, { MC_TRACK_FIELD_TITLE } },
+        foreign.Read(context, { 999, 1, { MC_TRACK_FIELD_TITLE } },
             [&](mc_result result, TrackPage, std::string_view) { read = result; });
         if (!server.WaitForHeldReply() || context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK ||
             !server.ReleaseHeld(false) || !wait([&] { return read.has_value(); }) || *read != MC_ERROR_STALE_SNAPSHOT)
@@ -3502,7 +3498,7 @@ namespace {
         {
             return failure(__LINE__);
         }
-        OpenTrackSearch(context, {}, [&](mc_result result, TrackList selection, std::string_view) {
+        context.OpenTrackSearch({}, [&](mc_result result, TrackList selection, std::string_view) {
             completed = result;
             tracks = std::move(selection);
         });
@@ -3515,7 +3511,7 @@ namespace {
         int cancelled = 0;
         bool unexpected = false;
         for (int i = 0; i < 64; ++i) {
-            OpenTrackSearch(context, TrackSearch { { kCapacitySearch } }, [&](mc_result result, TrackList, std::string_view) {
+            context.OpenTrackSearch(TrackSearch { { kCapacitySearch } }, [&](mc_result result, TrackList, std::string_view) {
                 ++cancelled;
                 unexpected |= result != MC_ERROR_CANCELLED;
             });
@@ -3526,7 +3522,7 @@ namespace {
             return failure(__LINE__);
         }
         completed.reset();
-        OpenTrackSearch(context, {}, [&](mc_result result, TrackList, std::string_view) { completed = result; });
+        context.OpenTrackSearch({}, [&](mc_result result, TrackList, std::string_view) { completed = result; });
         if (!wait([&] { return completed.has_value(); }) || completed != MC_OK ||
             !server.ReleaseHeld(false) || !server.WaitForReleasedReply() ||
             context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK || !wait(remoteReady))
@@ -3555,7 +3551,7 @@ namespace {
 
         const auto readOrigin = [&] {
             completed.reset();
-            ReadTrack(context, origin, { MC_TRACK_FIELD_TITLE },
+            origin.Read(context, { MC_TRACK_FIELD_TITLE },
                 [&](mc_result result, TrackPage found, std::string_view) {
                     completed = result;
                     page = std::move(found);
@@ -3746,7 +3742,7 @@ namespace {
             return failure(__LINE__);
         }
         completed.reset();
-        OpenTrackSearch(context, {}, [&](mc_result result, TrackList selection, std::string_view) {
+        context.OpenTrackSearch({}, [&](mc_result result, TrackList selection, std::string_view) {
             completed = result;
             tracks = std::move(selection);
         });
@@ -3757,14 +3753,14 @@ namespace {
             return failure(__LINE__);
         }
         completed.reset();
-        OpenTrackSearch(context, TrackSearch { { kHeldSearch } }, [&](mc_result result, TrackList, std::string_view) {
+        context.OpenTrackSearch(TrackSearch { { kHeldSearch } }, [&](mc_result result, TrackList, std::string_view) {
             completed = result;
         });
         if (!explicitServer.WaitForHeldReply()) {
             return failure(__LINE__);
         }
         std::optional<mc_result> excessStatus;
-        OpenTrackSearch(context, {}, [&](mc_result result, TrackList, std::string_view) { excessStatus = result; });
+        context.OpenTrackSearch({}, [&](mc_result result, TrackList, std::string_view) { excessStatus = result; });
         if (!wait([&] { return excessStatus.has_value(); }) || excessStatus != MC_ERROR_BUSY || completed) {
             return failure(__LINE__);
         }
@@ -3780,7 +3776,7 @@ namespace {
             return failure(__LINE__);
         }
         completed.reset();
-        OpenTrackSearch(context, explicitLibrary, {}, [&](mc_result result, TrackList list, std::string_view) {
+        explicitLibrary.OpenTrackSearch(context, {}, [&](mc_result result, TrackList list, std::string_view) {
             completed = result == MC_OK && list.Size() == 2 ? MC_OK : MC_ERROR_INTERNAL;
         });
         if (!explicitServer.ReleaseHeld(false) || !wait([&] { return completed.has_value(); }) || completed != MC_OK) {

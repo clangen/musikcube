@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < samples; ++i) {
             ProfilePhase searchProfile(i + 1 == samples ? "search_10000_ids" : nullptr);
             auto start = Clock::now();
-            api::OpenTrackSearch(context, library, { {}, MC_TRACK_SEARCH_TITLE },
+            library.OpenTrackSearch(context, { {}, MC_TRACK_SEARCH_TITLE },
                 [&](mc_result status, api::TrackList value, std::string_view) {
                     completed = status;
                     result = std::move(value);
@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
             searchProfile.Finish();
             ProfilePhase readProfile(i + 1 == samples ? "read_1000_titles" : nullptr);
             start = Clock::now();
-            api::ReadTracks(context, result, {0, 1000, {MC_TRACK_FIELD_TITLE}},
+            result.Read(context, {0, 1000, {MC_TRACK_FIELD_TITLE}},
                 [&](mc_result status, api::TrackPage value, std::string_view) {
                     completed = status; page = std::move(value);
                 });
@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
         adopted = {};
         const api::TrackRange range{0, 1000, {MC_TRACK_FIELD_TITLE}};
         ProfilePhase cppSubmit("submit_page_cpp", true);
-        api::ReadTracks(context, result, range, [&](mc_result status, api::TrackPage value, std::string_view) {
+        result.Read(context, range, [&](mc_result status, api::TrackPage value, std::string_view) {
             completed = status; page = std::move(value);
         });
         const auto cppCounts = cppSubmit.Finish();
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < samples; ++i) {
             ProfilePhase profile(i + 1 == samples ? "make_result_10000_ids" : nullptr);
             const auto start = Clock::now();
-            const auto copy = api::MakeTrackList(library, repeated.data(), repeated.size());
+            const auto copy = library.MakeTrackList(repeated.data(), repeated.size());
             if (copy.Size() != rows || copy.Id(rows - 1) != repeated.front()) return 1;
             results.push_back(elapsed(start));
             profile.Finish();

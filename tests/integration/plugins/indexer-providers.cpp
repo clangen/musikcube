@@ -116,7 +116,7 @@ namespace {
         mc_result status = MC_ERROR_BUSY;
         std::vector<int64_t> ids;
         TrackList result;
-        OpenTrackSearch(context, TrackSearch {}, [&](mc_result resultStatus, TrackList tracks, std::string_view) {
+        context.OpenTrackSearch(TrackSearch {}, [&](mc_result resultStatus, TrackList tracks, std::string_view) {
             status = resultStatus;
             for (size_t row = 0; row < tracks.Size(); ++row) {
                 ids.push_back(tracks.Id(row));
@@ -132,7 +132,7 @@ namespace {
             TrackRange range;
             range.limit = 100;
             range.fields = { artist ? MC_TRACK_FIELD_ARTIST : MC_TRACK_FIELD_TITLE };
-            ReadTracks(context, result, range, [&](mc_result resultStatus, TrackPage page, std::string_view) {
+            result.Read(context, range, [&](mc_result resultStatus, TrackPage page, std::string_view) {
                 status = resultStatus;
                 if (resultStatus == MC_OK && page.Size()) {
                     if (artist) {
@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
         auto library = context.GetLibrary();
         require(library.has_value(), "get source catalog");
         std::optional<std::vector<SourceEntry>> sources;
-        ListSources(context, *library, [&](mc_result result, std::vector<SourceEntry> entries, std::string_view) {
+        library->ListSources(context, [&](mc_result result, std::vector<SourceEntry> entries, std::string_view) {
             require(result == MC_OK, "list source labels");
             sources = std::move(entries);
         });

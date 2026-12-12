@@ -428,7 +428,7 @@ bool BrowseLayout::ProcessPlaylistOperation(const std::string& key) {
     if (Hotkeys::Is(Hotkeys::BrowsePlaylistsNew, key)) {
         if (auto target = library()) {
             PlayQueueOverlays::ShowSavePlaylistOverlay(this->musikcore, target, token, {},
-                api::MakeTrackList(*target, nullptr, 0), refresh);
+                target->MakeTrackList(nullptr, 0), refresh);
         }
         return true;
     }
@@ -448,7 +448,7 @@ bool BrowseLayout::ProcessPlaylistOperation(const std::string& key) {
                 }
             });
             if (const auto library = this->musikcore.GetLibrary()) {
-                api::SavePlaylist(this->musikcore, *library, selected, {}, *tracks, std::move(saved));
+                library->SavePlaylist(this->musikcore, selected, {}, *tracks, std::move(saved));
             }
         }
         catch (const api::Error& error) {

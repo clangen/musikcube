@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
         if (!library || context.Services() != MC_SERVICE_ALL) {
             return 1;
         }
-        api::QueryTracks(context, *library, {}, [&](mc_result status, api::TrackPage page, std::string_view error) {
+        library->QueryTracks(context, {}, [&](mc_result status, api::TrackPage page, std::string_view error) {
             done = true;
             result = status;
             if (status != MC_OK) {

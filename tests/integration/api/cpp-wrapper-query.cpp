@@ -35,7 +35,7 @@ namespace wrapper_tests {
     /* Retain views while replacing their pages to catch use-after-free without copying metadata strings. */
     bool checkQuery(const char *directory) {
         using musik::core::api::Error;
-        using musik::core::api::QueryTracks;
+
         using musik::core::api::TrackQuery;
 
         try {
@@ -75,7 +75,7 @@ namespace wrapper_tests {
 
             /* Hold the worker after its first query so the second is cancelled while queued. */
             const TrackQuery query { { "Morning Light" }, { MC_TRACK_FIELD_TITLE, "composer" } };
-            const auto first = QueryTracks(context, *library, query,
+            const auto first = library->QueryTracks(context, query,
                 [&](mc_result result, TrackPage received, std::string_view) {
                     ++completed;
                     on_dispatcher = std::this_thread::get_id() == dispatchThread;
@@ -83,7 +83,7 @@ namespace wrapper_tests {
                 });
             if (!first || !query_test_wait_for_wakeup(1)) return false;
 
-            const auto second = QueryTracks(context, *library, query,
+            const auto second = library->QueryTracks(context, query,
                 [&](mc_result result, TrackPage received, std::string_view) {
                     ++cancelled;
                     cancelled_without_page = result == MC_ERROR_CANCELLED && !received;
@@ -113,7 +113,7 @@ namespace wrapper_tests {
     /* Verify ordered searches, grouping, projected reads, and track identities through the wrapper. */
     bool checkSearch(const char *directory) {
         using musik::core::api::Error;
-        using musik::core::api::QueryTracks;
+
         using musik::core::api::TrackQuery;
 
         TrackPage visible;
@@ -131,7 +131,7 @@ namespace wrapper_tests {
 
         const auto search = [&](std::string_view text, size_t offset = 0) {
             const auto current = ++generation;
-            return QueryTracks(context, *library, TrackQuery { { text }, { MC_TRACK_FIELD_TITLE }, offset, 1 },
+            return library->QueryTracks(context, TrackQuery { { text }, { MC_TRACK_FIELD_TITLE }, offset, 1 },
                 [&, current](mc_result status, TrackPage page, std::string_view) {
                     if (current != generation) {
                         ++stale;
@@ -146,8 +146,7 @@ namespace wrapper_tests {
         /* A rejected request must release the wrapper's captured callback state. */
         const auto marker = std::make_shared<int>(0);
         try {
-            QueryTracks(
-                context, *library, TrackQuery { { "" }, {}, 0, 2 }, [marker](mc_result, TrackPage, std::string_view) {
+            library->QueryTracks(context, TrackQuery { { "" }, {}, 0, 2 }, [marker](mc_result, TrackPage, std::string_view) {
                 });
             return false;
         } catch (const Error &error) {
@@ -207,17 +206,17 @@ namespace wrapper_tests {
         };
 
         /* Artist matching reaches records whose titles do not contain the term. */
-        OpenTrackSearch(context, *library, TrackSearch { { "  fixture artist  " } }, receive_tracks);
+        library->OpenTrackSearch(context, TrackSearch { { "  fixture artist  " } }, receive_tracks);
         if (!dispatch() || tracks.Size() != 2 || !tracks.StartsAlbum(0) || tracks.StartsAlbum(1) ||
             tracks.AlbumDurationSeconds(0) != 2 || tracks.AlbumDurationSeconds(1) != 0) return false;
 
         const auto second = tracks.Id(1);
         auto identity = tracks.Ref(1);
-        ReadTracks(context, tracks, TrackRange{ 1, 1, { MC_TRACK_FIELD_TITLE } }, receive_page);
+        tracks.Read(context, TrackRange{ 1, 1, { MC_TRACK_FIELD_TITLE } }, receive_page);
         tracks = {};
         if (!dispatch() || page.Size() != 1 || page.Id(0) != second || page.Value(0, 0) != "Evening Flight") return false;
         if (identity.Id() != second) return false;
-        ReadTrack(context, identity, receive_page);
+        identity.Read(context, receive_page);
         identity = {};
         if (!dispatch() || page.Size() != 1) return false;
         const auto row = page.Track(0);
@@ -225,11 +224,10 @@ namespace wrapper_tests {
             row.Album() != "Fixture Album" || row.Duration() != std::chrono::seconds(1)) return false;
 
         /* Title sort reverses the fixture's track-number order and drops grouping. */
-        OpenTrackSearch(context, *library,
-            TrackSearch { { "Light|Flight", MC_TRACK_SEARCH_REGEX }, MC_TRACK_SEARCH_TITLE }, receive_tracks);
+        library->OpenTrackSearch(context, TrackSearch { { "Light|Flight", MC_TRACK_SEARCH_REGEX }, MC_TRACK_SEARCH_TITLE }, receive_tracks);
         if (!dispatch() || tracks.Size() != 2 || tracks.Id(0) != second || tracks.StartsAlbum(0)) return false;
 
-        ReadTracks(context, tracks, TrackRange{ 0, 2, { MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_TITLE } }, receive_page);
+        tracks.Read(context, TrackRange{ 0, 2, { MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_TITLE } }, receive_page);
         if (!dispatch() || page.Size() != 2 || page.Track(0).Title() != "Evening Flight" ||
             page.Track(0).TrackNumber() != 2 || page.Track(1).Title() != "Morning Light" ||
             !page.Track(0).SameSnapshot(page.Track(0)) || page.Track(0).SameSnapshot(page.Track(1)) ||
@@ -238,14 +236,14 @@ namespace wrapper_tests {
         /* reordered snapshots reuse metadata by ID, including duplicate positions.
            different projections accumulate without turning unknown fields into empty values. */
         const int64_t reorderedIds[] = { tracks.Id(1), tracks.Id(0), tracks.Id(1) };
-        auto reordered = MakeTrackList(*library, reorderedIds, 3);
+        auto reordered = library->MakeTrackList(reorderedIds, 3);
         const auto cached = reordered.CachedTrack(0, { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_TRACK });
         if (!cached || cached->Title() != "Morning Light" || cached->TrackNumber() != 1 ||
             !reordered.CachedTrack(2, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(3, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(0, { "unread-field" })) return false;
         auto otherLibrary = Library(directory);
-        auto isolated = MakeTrackList(otherLibrary, reorderedIds, 3);
+        auto isolated = otherLibrary.MakeTrackList(reorderedIds, 3);
         if (isolated.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) return false;
         mc_track_page* invalid = nullptr;
         if (mc_track_list_get_cached_track(reordered.Get(), 0, nullptr, 1, &invalid) != MC_ERROR_INVALID_ARGUMENT ||
@@ -256,7 +254,7 @@ namespace wrapper_tests {
         if (!reorderedWindow.CachedTrack(0) || reorderedWindow.CachedTrack(0)->Title() != "Morning Light" ||
             !reorderedWindow.CachedTrack(1) || reorderedWindow.CachedTrack(1)->Title() != "Evening Flight") return false;
 
-        ReadTracks(context, tracks, TrackRange{ 2, 1, {} }, receive_page);
+        tracks.Read(context, TrackRange{ 2, 1, {} }, receive_page);
         if (!dispatch() || !page || page.Size()) return false;
 
         using Update = TrackListWindow::ViewportUpdate;
@@ -267,8 +265,7 @@ namespace wrapper_tests {
             bounded.SetViewport(0, 0, 0) != Update::InvalidRange ||
             bounded.SetViewport(0, 0, 1) != Update::Unchanged) return false;
 
-        OpenTrackSearch(context, *library,
-            TrackSearch { { "Light|Flight", MC_TRACK_SEARCH_REGEX }, MC_TRACK_SEARCH_TITLE }, receive_tracks);
+        library->OpenTrackSearch(context, TrackSearch { { "Light|Flight", MC_TRACK_SEARCH_REGEX }, MC_TRACK_SEARCH_TITLE }, receive_tracks);
         if (!dispatch() || tracks.Size() != 2) return false;
 
         unsigned changes = 0;
@@ -305,7 +302,7 @@ namespace wrapper_tests {
             constexpr size_t queueCapacity = 64;
             for (size_t i = 0; i < queueCapacity; ++i) {
                 queued.push_back(
-                    QueryTracks(context, *library, TrackQuery { { "" } }, [](mc_result, TrackPage, std::string_view) {
+                    library->QueryTracks(context, TrackQuery { { "" } }, [](mc_result, TrackPage, std::string_view) {
                     }));
             }
         } catch (const Error&) {

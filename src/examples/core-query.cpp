@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
                 library.SelectSources({ static_cast<int32_t>(id) });
             }
         }
-        api::QueryTracks(context, library, {}, [&](mc_result status, api::TrackPage page, std::string_view error) {
+        library.QueryTracks(context, {}, [&](mc_result status, api::TrackPage page, std::string_view error) {
             done = true;
             result = status;
             if (status != MC_OK) std::cerr << error << '\n';

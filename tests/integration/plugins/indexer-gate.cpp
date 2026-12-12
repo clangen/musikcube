@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
     require(mode != "cancel" || events.checkpointCancelled, "checkpoint reports cancellation after rollback");
     mc_result status = MC_ERROR_BUSY;
     size_t count = 0;
-    OpenTrackSearch(context, TrackSearch {}, [&](mc_result result, TrackList tracks, std::string_view) {
+    context.OpenTrackSearch(TrackSearch {}, [&](mc_result result, TrackList tracks, std::string_view) {
         status = result;
         count = tracks.Size();
     });

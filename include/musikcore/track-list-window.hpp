@@ -143,7 +143,7 @@ namespace musik { namespace core { namespace api {
                 for (const auto& field : this->fields) range.fields.emplace_back(field);
                 const auto version = *this->windowVersion;
                 const std::weak_ptr<const StateVersion> lifetime = this->windowVersion;
-                this->request = ReadTracks(this->context, this->result, range,
+                this->request = this->result.Read(this->context, range,
                     [this, lifetime, version, next](mc_result status, TrackPage page, std::string_view) {
                         /* Clear or destruction can precede a completion already queued for dispatch. */
                         const auto current = lifetime.lock();

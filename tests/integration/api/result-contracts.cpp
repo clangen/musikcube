@@ -98,7 +98,7 @@ namespace {
         };
         /* Missing and explicit-empty metadata must remain distinguishable so
            bindings can represent absence without guessing from string length. */
-        api::QueryTracks(context, library, { {}, { MC_TRACK_FIELD_TITLE, "empty", "multi", "missing" } }, receive);
+        library.QueryTracks(context, { {}, { MC_TRACK_FIELD_TITLE, "empty", "multi", "missing" } }, receive);
         if (!dispatch(1) || status != MC_OK || page.Size() != 2 || page.Total() != 3 ||
             page.Track(0).Title() != unicode || page.Track(1).Title() != longTitle ||
             page.Value(0, 1).data() == nullptr || !page.Value(0, 1).empty() || page.ValueCount(0, 2) != 2 ||
@@ -131,7 +131,7 @@ namespace {
         categoryQuery.anchorKey = 4;
         api::CategoryPage categoryPage;
         next = calls + 1;
-        api::GetRelatedCategories(context, library, categoryQuery, [&](mc_result result, api::CategoryPage value, std::string_view) {
+        library.GetRelatedCategories(context, categoryQuery, [&](mc_result result, api::CategoryPage value, std::string_view) {
             ++calls; status = result; categoryPage = std::move(value);
         });
         if (!dispatch(next) || status != MC_OK || categoryPage.total != 1 || categoryPage.anchorIndex != 0 ||
@@ -139,14 +139,14 @@ namespace {
         const auto missingPath = std::string(root) + "/missing-catalog";
         api::Library missing(missingPath);
         next = calls + 1;
-        api::GetRelatedCategories(context, missing, categoryQuery, [&](mc_result result, api::CategoryPage, std::string_view) {
+        missing.GetRelatedCategories(context, categoryQuery, [&](mc_result result, api::CategoryPage, std::string_view) {
             ++calls; status = result;
         });
         if (!dispatch(next) || status != MC_ERROR_IO || std::filesystem::exists(missingPath)) return false;
 
         /* Album boundaries/durations belong to the result snapshot, rather
            than being recomputed from each later page of current metadata. */
-        api::OpenTrackSearch(context, library, {}, [&](mc_result result, api::TrackList value, std::string_view) {
+        library.OpenTrackSearch(context, {}, [&](mc_result result, api::TrackList value, std::string_view) {
             ++calls;
             status = result;
             search = std::move(value);
@@ -157,7 +157,7 @@ namespace {
         /* Reordered duplicates and a nonexistent positive ID detect SQL order
            leaking through the public result's saved membership. */
         api::TrackList byDuration;
-        api::OpenTrackSearch(context, library, { {}, MC_TRACK_SEARCH_DURATION },
+        library.OpenTrackSearch(context, { {}, MC_TRACK_SEARCH_DURATION },
             [&](mc_result result, api::TrackList value, std::string_view) {
                 ++calls;
                 status = result;
@@ -171,10 +171,10 @@ namespace {
 
         reference = search.Ref(0);
         const int64_t ids[] = {2, 1, 2, 999, 3};
-        ordered = api::MakeTrackList(library, ids, 5);
+        ordered = library.MakeTrackList(ids, 5);
         for (const auto offset : {size_t{0}, size_t{3}, size_t{5}, SIZE_MAX}) {
             const auto expected = calls + 1;
-            api::ReadTracks(context, ordered, {offset, 3, {MC_TRACK_FIELD_TITLE}}, receive);
+            ordered.Read(context, {offset, 3, {MC_TRACK_FIELD_TITLE}}, receive);
             if (!dispatch(expected) || status != MC_OK || page.Total() != 5) {
                 return false;
             }
@@ -194,16 +194,16 @@ namespace {
 
         /* Empty reads still describe their projection, allowing callers to
            inspect a successful page uniformly without a special null result. */
-        const auto empty = api::MakeTrackList(library, nullptr, 0);
+        const auto empty = library.MakeTrackList(nullptr, 0);
         auto expected = calls + 1;
-        api::ReadTracks(context, empty, {0, 0, {MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ALBUM}}, receive);
+        empty.Read(context, {0, 0, {MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ALBUM}}, receive);
         if (!dispatch(expected) || status != MC_OK || page.Size() || page.Total() != 0 || page.FieldCount() != 2) {
             return false;
         }
         /* Release inputs before dispatch: accepted work must retain everything
            it needs, and a zero limit must use the context default of two. */
         expected = calls + 1;
-        api::ReadTracks(context, ordered, {}, receive);
+        ordered.Read(context, {}, receive);
         ordered = {};
         library = api::Library(static_cast<mc_library*>(nullptr));
         if (!dispatch(expected) || status != MC_OK || page.Size() != 2 || page.Id(0) != 2) return false;
@@ -211,7 +211,7 @@ namespace {
         /* Fail only after the C page is ready, targeting the wrapper's shared
            owner allocation. It must release the page and report one failure. */
         expected = calls + 1;
-        api::ReadTrack(context, reference, receive);
+        reference.Read(context, receive);
         if (!test_host_event_wait(event.get())) return false;
         TestFailNextAllocation();
         if (context.Dispatch() != MC_OK || calls != expected || status != MC_ERROR_INTERNAL || page) return false;
@@ -220,7 +220,7 @@ namespace {
            while range reads keep the old slot and album summary unchanged. */
         if (sqlite3_exec(raw, "UPDATE tracks SET visible=0 WHERE id=1", nullptr, nullptr, nullptr) != SQLITE_OK) return false;
         expected = calls + 1;
-        api::ReadTrack(context, reference, receive);
+        reference.Read(context, receive);
         if (!dispatch(expected) || status != MC_ERROR_NOT_FOUND || page) return false;
         /* the public callback must retain the requested action and precise
         status reason after the borrowed native error has been destroyed. */
@@ -228,7 +228,7 @@ namespace {
             return false;
         }
         expected = calls + 1;
-        api::ReadTracks(context, search, {0, 3, {MC_TRACK_FIELD_TITLE}}, receive);
+        search.Read(context, {0, 3, {MC_TRACK_FIELD_TITLE}}, receive);
         if (!dispatch(expected) || status != MC_OK || page.Size() != 3 || page.Id(0) != 1 || page.Total() != 3 ||
             page.Value(0, 0).data() || search.AlbumDurationSeconds(0) != 3)
         {
@@ -236,7 +236,7 @@ namespace {
         }
         api::Library reopened(root);
         expected = calls + 1;
-        api::QueryTracks(context, reopened, { {}, { MC_TRACK_FIELD_TITLE }, 100, 2 }, receive);
+        reopened.QueryTracks(context, { {}, { MC_TRACK_FIELD_TITLE }, 100, 2 }, receive);
         if (!dispatch(expected) || status != MC_OK || page.Size() != 0 || page.Total() != 2) {
             return false;
         }
@@ -253,15 +253,14 @@ namespace {
         api::TrackQuery filtered;
         filtered.filter = browse;
         expected = calls + 1;
-        api::QueryTracks(context, reopened, filtered, receive);
+        reopened.QueryTracks(context, filtered, receive);
         if (!dispatch(expected) || status != MC_OK || page.Total() != 1 || page.Size() != 1 || page.Id(0) != 2) {
             return false;
         }
         expected = calls + 1;
         api::TrackList matching;
         api::TrackSearch filteredSearch { browse, MC_TRACK_SEARCH_ALBUM };
-        api::OpenTrackSearch(
-            context, reopened, filteredSearch, [&](mc_result result, api::TrackList value, std::string_view) {
+        reopened.OpenTrackSearch(context, filteredSearch, [&](mc_result result, api::TrackList value, std::string_view) {
                 ++calls;
                 status = result;
                 matching = std::move(value);
@@ -275,7 +274,7 @@ namespace {
             api::TrackSearch orderedSearch { {}, static_cast<mc_track_search_order>(order) };
             api::TrackList orderedValues;
             expected = calls + 1;
-            api::OpenTrackSearch(context, reopened, orderedSearch, [&](mc_result result, api::TrackList value, std::string_view) {
+            reopened.OpenTrackSearch(context, orderedSearch, [&](mc_result result, api::TrackList value, std::string_view) {
                 ++calls; status = result; orderedValues = std::move(value);
             });
             if (!dispatch(expected) || status != MC_OK || orderedValues.Size() != 2 ||
@@ -292,7 +291,7 @@ namespace {
             return false;
         }
         expected = calls + 1;
-        api::QueryTracks(context, reopened, {}, receive);
+        reopened.QueryTracks(context, {}, receive);
         if (!dispatch(expected) || status != MC_ERROR_IO || page) return false;
         if (failureMessage != "Read track details: A read, write, or connection operation failed") {
             return false;

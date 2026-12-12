@@ -293,7 +293,7 @@ namespace runtime_tests {
                 nullptr) == MC_ERROR_UNSUPPORTED)) {
             return false;
         }
-        api::OpenTrackSearch(context, {}, [&](mc_result status, api::TrackList, std::string_view) {
+        context.OpenTrackSearch({}, [&](mc_result status, api::TrackList, std::string_view) {
             ++completions;
             completed = status;
         });

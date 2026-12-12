@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_DETAIL_ASYNC_HPP
 #define MUSIKCORE_DETAIL_ASYNC_HPP
 
-#include <musikcore/context.hpp>
+#include <musikcore/detail/context.hpp>
 #include <memory>
 #include <utility>
 

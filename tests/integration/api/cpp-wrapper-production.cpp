@@ -183,7 +183,7 @@ namespace wrapper_tests {
             using Categories = library::query::CategoryListQuery;
             const auto categories = std::make_shared<Categories>(Categories::MatchType::Substring, key);
             if (!selected->EnqueueAndWait(categories, kWaitIndefinite) || !categories->GetResult()->size()) return false;
-            api::OpenCategory(context, *source, key, categories->GetResult()->at(0).id,
+            source->OpenCategory(context, key, categories->GetResult()->at(0).id,
                 MC_TRACK_SEARCH_ALBUM, receive(*result));
             if (!query_test_wait_for_wakeup(++wake) || context.Dispatch() != MC_OK ||
                 result->Size() != 2 || !result->StartsAlbum(0) || result->StartsAlbum(1) ||
@@ -194,7 +194,7 @@ namespace wrapper_tests {
             : std::filesystem::path(directory) / ".." / ".." / "media").lexically_normal();
         context.SetLibrary(*source);
         bool fieldsListed = false;
-        api::ListCategoryFields(context, [&](mc_result status, std::vector<std::string> fields, std::string_view) {
+        context.ListCategoryFields([&](mc_result status, std::vector<std::string> fields, std::string_view) {
             fieldsListed = status == MC_OK &&
                 std::ranges::find(fields, MC_TRACK_FIELD_ALBUM) != fields.end() &&
                 std::ranges::find(fields, MC_TRACK_FIELD_ARTIST) != fields.end();
@@ -202,16 +202,16 @@ namespace wrapper_tests {
         if (!query_test_wait_for_wakeup(++wake) || context.Dispatch() != MC_OK || !fieldsListed) {
             return false;
         }
-        api::OpenDirectory(context, *source, path.string(), receive(folder));
+        source->OpenDirectory(context, path.string(), receive(folder));
         if (!query_test_wait_for_wakeup(++wake) || context.Dispatch() != MC_OK ||
             folder.Size() != 2 || !folder.StartsAlbum(0) || folder.AlbumDurationSeconds(0) != 2 ||
             folder.Id(0) != album.Id(0) || folder.Id(1) != album.Id(1) ||
             artist.Id(0) != album.Id(0) || artist.Id(1) != album.Id(1)) return false;
 
         const std::array ids{album.Id(1), album.Id(0), album.Id(1)};
-        const auto queue = api::MakeTrackList(*source, ids.data(), ids.size());
+        const auto queue = source->MakeTrackList(ids.data(), ids.size());
         api::TrackPage page;
-        api::ReadTracks(context, queue, {0, ids.size(), {MC_TRACK_FIELD_TITLE}},
+        queue.Read(context, {0, ids.size(), {MC_TRACK_FIELD_TITLE}},
             [&](mc_result status, api::TrackPage tracks, std::string_view) {
                 if (status == MC_OK) page = std::move(tracks);
             });
@@ -243,7 +243,7 @@ namespace wrapper_tests {
             return false;
         }
 
-        OpenTrackSearch(context, *library, TrackSearch{ { "Fixture Artist" } },
+        library->OpenTrackSearch(context, TrackSearch{ { "Fixture Artist" } },
             [&](mc_result status, TrackList result, std::string_view) {
                 if (status == MC_OK) tracks = std::move(result);
             });
@@ -251,7 +251,7 @@ namespace wrapper_tests {
 
         /* Closing the library rejects reads even while its database file is present. */
         musik::core::library::DefaultLocalService()->Close();
-        OpenTrackSearch(context, *library, TrackSearch{ { "Fixture Artist" } },
+        library->OpenTrackSearch(context, TrackSearch{ { "Fixture Artist" } },
             [&](mc_result status, TrackList, std::string_view) { completed = status; });
         return query_test_wait_for_wakeup(wakes + 2) && context.Dispatch() == MC_OK && completed == MC_ERROR_IO;
     }

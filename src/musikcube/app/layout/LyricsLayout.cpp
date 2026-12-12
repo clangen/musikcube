@@ -165,7 +165,7 @@ void LyricsLayout::LoadLyricsForCurrentTrack() {
         this->trackTitle = metadata ? metadata->Title() : std::string_view {};
         this->trackArtist = metadata ? metadata->Artist() : std::string_view {};
         this->SetState(State::Loading);
-        this->lyricsRequest = api::ReadTrack(this->musikcore, *track, { MC_TRACK_FIELD_LYRICS },
+        this->lyricsRequest = track->Read(this->musikcore, { MC_TRACK_FIELD_LYRICS },
             this->lyricsWork.Wrap([this](mc_result status, api::TrackPage page, std::string_view) {
                 this->lyricsRequest = 0;
                 if (status != MC_OK || !page.Size()) {

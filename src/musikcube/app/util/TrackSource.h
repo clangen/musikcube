@@ -15,7 +15,7 @@ namespace musik { namespace cube {
         mc_request_id Open(musik::core::api::Context& context, const musik::core::api::Library& library,
             musik::core::api::TrackSearchCompletion completion) const
         {
-            return musik::core::api::OpenCategory(context, library, this->field, this->id, this->order,
+            return library.OpenCategory(context, this->field, this->id, this->order,
                 std::move(completion));
         }
     };
@@ -28,7 +28,7 @@ namespace musik { namespace cube {
         mc_request_id Open(musik::core::api::Context& context, const musik::core::api::Library& library,
             musik::core::api::TrackSearchCompletion completion) const
         {
-            return musik::core::api::OpenDirectory(context, library, this->path, std::move(completion));
+            return library.OpenDirectory(context, this->path, std::move(completion));
         }
     };
 

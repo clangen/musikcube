@@ -49,10 +49,10 @@ int main() {
             reported = status == MC_ERROR_INTERNAL && entries.empty() && !diagnostic.empty();
         };
         if (fields) {
-            api::ListCategoryFields(context, complete);
+            context.ListCategoryFields(complete);
         }
         else {
-            api::ListPlaylists(context, library, complete);
+            library.ListPlaylists(context, complete);
         }
         const char* name = "name";
         const mc_playlist_entry playlist { 1, {name, 4}, MC_PLAYLIST_GLOBAL, 0 };

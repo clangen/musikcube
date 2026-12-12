@@ -73,7 +73,7 @@ namespace wrapper_tests {
         options.wakeup = query_test_wakeup;
         api::Context context(options);
         const auto wakes = query_test_wakeup_count();
-        api::OpenTrackSearch(context, *source, api::TrackSearch{ { "Fixture Artist" } },
+        source->OpenTrackSearch(context, api::TrackSearch{ { "Fixture Artist" } },
             [&](mc_result status, api::TrackList tracks, std::string_view) {
                 if (status == MC_OK) result = std::move(tracks);
             });
@@ -113,7 +113,7 @@ namespace wrapper_tests {
             }
 
             const std::array ids { result.Id(0), result.Id(0) };
-            const auto duplicates = api::MakeTrackList(*source, ids.data(), ids.size());
+            const auto duplicates = source->MakeTrackList(ids.data(), ids.size());
             if (playback.Play(duplicates, 0) != MC_OK ||
                 !AwaitTestHost(engineMessages, [&] { return output->starts == 1; }))
             {
@@ -191,7 +191,7 @@ namespace wrapper_tests {
             auto tracks = before->Tracks();
             bool loaded = false;
             const auto wake = query_test_wakeup_count();
-            api::ReadTracks(context, tracks, {}, [&](mc_result status, api::TrackPage, std::string_view) {
+            tracks.Read(context, {}, [&](mc_result status, api::TrackPage, std::string_view) {
                 loaded = status == MC_OK;
             });
             if (!query_test_wait_for_wakeup(wake + 1) || context.Dispatch() != MC_OK || !loaded ||
@@ -206,7 +206,7 @@ namespace wrapper_tests {
             }
             /* appending from another matching view must not replace the queue's warmed cache. */
             const auto other = OpenFixtureLibrary();
-            const auto appended = api::MakeTrackList(*other, ids.data(), ids.size());
+            const auto appended = other->MakeTrackList(ids.data(), ids.size());
             if (playback.UseTrack(appended.Ref(0), MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
                 !playback.Queue()->Tracks().CachedTrack(1, { MC_TRACK_FIELD_TITLE }))
             {
@@ -384,7 +384,7 @@ namespace wrapper_tests {
             const auto writeRating = [&](uint32_t rating) {
                 std::optional<mc_result> status;
                 const auto before = query_test_wakeup_count();
-                api::SetTrackRating(context, result.Ref(0), rating,
+                result.Ref(0).SetRating(context, rating,
                     [&](mc_result result, std::string_view) { status = result; });
                 return query_test_wait_for_wakeup(before + 1) && context.Dispatch() == MC_OK && status == MC_OK;
             };
@@ -688,13 +688,13 @@ namespace wrapper_tests {
             constexpr auto playlistName = "Queue Load Fixture";
             auto wake = query_test_wakeup_count();
             int64_t playlistId = 0;
-            api::SavePlaylistByIds(context, *source, 0, playlistName, { first.Id() },
+            source->SavePlaylistByIds(context, 0, playlistName, { first.Id() },
                 [&](mc_result status, int64_t id, std::string_view) { if (status == MC_OK) playlistId = id; });
             if (!query_test_wait_for_wakeup(wake + 1) || context.Dispatch() != MC_OK || playlistId <= 0) return playbackFailure(__LINE__);
 
             wake = query_test_wakeup_count();
             bool listed = false;
-            api::ListPlaylists(context, *source, [&](mc_result status, auto entries, std::string_view) {
+            source->ListPlaylists(context, [&](mc_result status, auto entries, std::string_view) {
                 listed = status == MC_OK && std::any_of(entries.begin(), entries.end(), [&](const auto& entry) {
                     return entry.id == playlistId && entry.name == playlistName;
                 });
@@ -703,13 +703,13 @@ namespace wrapper_tests {
 
             wake = query_test_wakeup_count();
             bool overwritten = false;
-            api::SavePlaylistByIds(context, *source, playlistId, {}, { second.Id(), first.Id(), second.Id() },
+            source->SavePlaylistByIds(context, playlistId, {}, { second.Id(), first.Id(), second.Id() },
                 [&](mc_result status, int64_t id, std::string_view) { overwritten = status == MC_OK && id == playlistId; });
             if (!query_test_wait_for_wakeup(wake + 1) || context.Dispatch() != MC_OK || !overwritten) return playbackFailure(__LINE__);
 
             wake = query_test_wakeup_count();
             bool appended = false;
-            api::AppendPlaylistByIds(context, *source, playlistId, { first.Id(), first.Id() },
+            source->AppendPlaylistByIds(context, playlistId, { first.Id(), first.Id() },
                 [&](mc_result status, int64_t id, std::string_view) { appended = status == MC_OK && id == playlistId; });
             if (!query_test_wait_for_wakeup(wake + 1) || context.Dispatch() != MC_OK || !appended) return playbackFailure(__LINE__);
 
@@ -718,7 +718,7 @@ namespace wrapper_tests {
                 loaded = status == MC_OK ? playback->ReplaceQueue(tracks) : status;
             };
             wake = query_test_wakeup_count();
-            api::OpenPlaylist(context, *source, playlistId, load);
+            source->OpenPlaylist(context, playlistId, load);
             if (!query_test_wait_for_wakeup(wake + 1) || context.Dispatch() != MC_OK || loaded != MC_OK ||
                 transport->state != musik::core::audio::PlaybackState::Stopped) return playbackFailure(__LINE__);
             const auto loadedQueue = playback->Queue();
@@ -741,7 +741,7 @@ namespace wrapper_tests {
 
             /* Switch after the request becomes ready but before dispatching its result. */
             wake = query_test_wakeup_count();
-            api::OpenPlaylist(context, *source, playlistId, load);
+            source->OpenPlaylist(context, playlistId, load);
             if (!query_test_wait_for_wakeup(wake + 1)) return playbackFailure(__LINE__);
             service.SelectLibrary(remote);
             const bool ignored = context.Dispatch() == MC_OK && loaded == MC_ERROR_NOT_FOUND &&
@@ -758,21 +758,21 @@ namespace wrapper_tests {
             const auto mutated = [&](mc_result status, int64_t id, std::string_view) {
                 mutation = id == playlistId ? status : MC_ERROR_NOT_FOUND;
             };
-            api::RenamePlaylist(context, *source, playlistId, renamedName, mutated);
+            source->RenamePlaylist(context, playlistId, renamedName, mutated);
             if (!query_test_dispatch_until(context.Get(), [&] { return mutation != MC_ERROR_INTERNAL; }) || mutation != MC_OK) return playbackFailure(__LINE__);
             listed = false;
-            api::ListPlaylists(context, *source, [&](mc_result status, auto entries, std::string_view) {
+            source->ListPlaylists(context, [&](mc_result status, auto entries, std::string_view) {
                 listed = status == MC_OK && std::any_of(entries.begin(), entries.end(), [&](const auto& entry) {
                     return entry.id == playlistId && entry.name == renamedName;
                 });
             });
             if (!query_test_dispatch_until(context.Get(), [&] { return listed; })) return playbackFailure(__LINE__);
             mutation = MC_ERROR_INTERNAL;
-            api::DeletePlaylist(context, *source, playlistId, mutated);
+            source->DeletePlaylist(context, playlistId, mutated);
             if (!query_test_dispatch_until(context.Get(), [&] { return mutation != MC_ERROR_INTERNAL; }) || mutation != MC_OK ||
                 service.Queue().Count() != preservedQueueSize) return playbackFailure(__LINE__);
             bool removed = false;
-            api::ListPlaylists(context, *source, [&](mc_result status, auto entries, std::string_view) {
+            source->ListPlaylists(context, [&](mc_result status, auto entries, std::string_view) {
                 removed = status == MC_OK && std::none_of(entries.begin(), entries.end(),
                     [&](const auto& entry) { return entry.id == playlistId; });
             });
@@ -1061,7 +1061,7 @@ namespace wrapper_tests {
             }
             const auto trackWake = query_test_wakeup_count();
             bool readCurrent = false;
-            api::ReadTrack(context, *retainedTrack, { MC_TRACK_FIELD_ALBUM_ID, MC_TRACK_FIELD_TITLE },
+            retainedTrack->Read(context, { MC_TRACK_FIELD_ALBUM_ID, MC_TRACK_FIELD_TITLE },
                 [&](mc_result status, api::TrackPage page, std::string_view) {
                     readCurrent = status == MC_OK && page.Size() == 1 && page.Id(0) == retainedTrack->Id() &&
                         !page.Value(0, 0).empty() && page.Value(0, 1) == "Evening Flight";

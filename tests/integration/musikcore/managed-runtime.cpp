@@ -483,7 +483,7 @@ namespace {
         if (!library) {
             return false;
         }
-        SavePlaylistByIds(context, *library, 0, "Scope session paging", { expectedId, expectedId, expectedId },
+        library->SavePlaylistByIds(context, 0, "Scope session paging", { expectedId, expectedId, expectedId },
             [&](mc_result status, int64_t id, std::string_view) {
                 saved = status;
                 playlistId = id;
@@ -1057,7 +1057,7 @@ namespace {
             return false;
         }
         auto observed = std::make_shared<std::optional<bool>>();
-        const auto request = ReadTracks(context, display, TrackRange {
+        const auto request = display.Read(context, TrackRange {
             .offset = 999,
             .limit = 2,
             .fields = { MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ALBUM_ID },
@@ -1073,7 +1073,7 @@ namespace {
             return false;
         }
         saved.reset();
-        DeletePlaylist(context, *library, playlistId, [&](mc_result status, int64_t, std::string_view) {
+        library->DeletePlaylist(context, playlistId, [&](mc_result status, int64_t, std::string_view) {
             saved = status;
         });
         return awaitSaved();
@@ -1142,7 +1142,7 @@ namespace {
 
         TrackList remoteTrack;
         std::optional<mc_result> opened;
-        OpenTrackSearch(context, TrackSearch{ { "Morning Light" } },
+        context.OpenTrackSearch(TrackSearch{ { "Morning Light" } },
             [&](mc_result status, TrackList result, std::string_view) {
                 opened = status;
                 remoteTrack = std::move(result);
@@ -1207,7 +1207,7 @@ namespace {
             supplies their metadata while playback notifications are pending. */
             TrackList nextTrack;
             std::optional<mc_result> nextOpened;
-            OpenTrackSearch(context, TrackSearch{ { "Evening Flight" } },
+            context.OpenTrackSearch(TrackSearch{ { "Evening Flight" } },
                 [&](mc_result status, TrackList result, std::string_view) {
                     nextOpened = status;
                     nextTrack = std::move(result);
@@ -1246,7 +1246,7 @@ namespace {
 
             /* exercise the real server's category and playlist wire operations. */
             std::optional<bool> fieldsOk;
-            ListCategoryFields(context, [&](mc_result status, std::vector<std::string> fields, std::string_view) {
+            context.ListCategoryFields([&](mc_result status, std::vector<std::string> fields, std::string_view) {
                 fieldsOk = status == MC_OK && std::ranges::find(fields, "artist") != fields.end();
             });
             if (!waitFor(context, host, [&] { return fieldsOk.has_value(); }) || !*fieldsOk) {
@@ -1259,7 +1259,7 @@ namespace {
             }
             std::optional<mc_result> saved;
             int64_t playlistId = 0;
-            SavePlaylist(context, *library, 0, "Server cutover fixture", remoteTrack,
+            library->SavePlaylist(context, 0, "Server cutover fixture", remoteTrack,
                 [&](mc_result status, int64_t id, std::string_view) { saved = status; playlistId = id; });
             if (!waitFor(context, host, [&] { return saved.has_value(); }) || saved != MC_OK || playlistId <= 0) {
                 std::fputs("Remote playlist creation failed\n", stderr);
@@ -1268,7 +1268,7 @@ namespace {
             /* both libraries have this numeric ID. a late confirmation must never
             overwrite or append matching numbers from the other library. */
             const int64_t collidingId = nextTrack.Id(0);
-            const auto foreign = MakeTrackList(*localLibrary, &collidingId, 1);
+            const auto foreign = localLibrary->MakeTrackList(&collidingId, 1);
             mc_request_id rejected = 1;
             const auto unexpected = [](mc_result, int64_t, const mc_error*, void*) { std::abort(); };
             if (mc_library_save_playlist_from_tracks_async(context.Get(), library->Get(), playlistId, "", foreign.Get(),
@@ -1280,7 +1280,7 @@ namespace {
                 return false;
             }
             std::optional<bool> readOk;
-            OpenPlaylist(context, *library, playlistId,
+            library->OpenPlaylist(context, playlistId,
                 [&](mc_result status, TrackList tracks, std::string_view) {
                     readOk = status == MC_OK && tracks.Size() == 1 && tracks.Id(0) == remoteTrack.Id(0);
                 });
@@ -1289,7 +1289,7 @@ namespace {
                 return false;
             }
             std::optional<mc_result> deleted;
-            DeletePlaylist(context, *library, playlistId,
+            library->DeletePlaylist(context, playlistId,
                 [&](mc_result status, int64_t, std::string_view) { deleted = status; });
             if (!waitFor(context, host, [&] { return deleted.has_value(); }) || deleted != MC_OK) {
                 std::fputs("Remote playlist deletion failed\n", stderr);
@@ -1536,7 +1536,7 @@ namespace {
             return false;
         }
 
-        OpenTrackSearch(context, TrackSearch{ { "Morning Light" } },
+        context.OpenTrackSearch(TrackSearch{ { "Morning Light" } },
             [&](mc_result status, TrackList result, std::string_view) {
                 wrongThread = std::this_thread::get_id() != owner;
                 complete = status;
@@ -1783,7 +1783,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::optional<mc_result> readStatus;
-    OpenTrackSearch(reopened, TrackSearch{ { "Morning Light" } },
+    reopened.OpenTrackSearch(TrackSearch{ { "Morning Light" } },
         [&](mc_result status, TrackList tracks, std::string_view) {
             readStatus = status == MC_OK && tracks.Size() ? MC_OK : MC_ERROR_INTERNAL;
         });

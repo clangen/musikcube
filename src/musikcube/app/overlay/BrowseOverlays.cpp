@@ -68,8 +68,7 @@ void BrowseOverlays::ShowCategoryChooser(api::Context& musikcore, AsyncCallbackS
     std::function<void(std::string, std::string)> callback)
 {
     try {
-        api::ListCategoryFields(musikcore,
-            [token, callback = std::move(callback)](mc_result status, std::vector<std::string> fields, std::string_view) {
+        musikcore.ListCategoryFields([token, callback = std::move(callback)](mc_result status, std::vector<std::string> fields, std::string_view) {
                 if (status != MC_OK || !token.IsCurrent()) {
                     return;
                 }
