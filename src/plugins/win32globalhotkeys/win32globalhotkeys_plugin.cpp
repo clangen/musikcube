@@ -188,10 +188,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     const auto result = mc_plugin_host_validate(version, host, api, error);
     if (result != MC_OK) return result;
     *api = MC_PLUGIN_API_DEFAULT;
-    api->id = { "e2678930-ecd4-43b8-85e0-e41d634445b2", 36 };
-    api->name = { "Windows Global Hotkeys", sizeof("Windows Global Hotkeys") - 1 };
+    api->id = "e2678930-ecd4-43b8-85e0-e41d634445b2";
+    api->name = "Windows Global Hotkeys";
     api->version = musik::cube::PluginVersion;
-    api->author = { "clangen", 7 };
+    api->author = "clangen";
     api->initialize = Initialize;
     api->shutdown = Shutdown;
     return MC_OK;

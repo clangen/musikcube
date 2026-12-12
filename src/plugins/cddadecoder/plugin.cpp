@@ -35,7 +35,7 @@ namespace {
                 delete static_cast<CddaStream*>(instance);
             },
         .open =
-            [](void* instance, mc_string_view uri, mc_stream_open_flags flags, mc_error**) {
+            [](void* instance, const char* uri, mc_stream_open_flags flags, mc_error**) {
                 return Call([&] {
                     return static_cast<CddaStream*>(instance)->Open(uri, flags);
                 });
@@ -106,10 +106,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "0862b76d-67cd-4e54-b5d1-6a2c8e5101a4", 36 };
-    plugin->name = { "CD Audio", sizeof("CD Audio") - 1 };
+    plugin->id = "0862b76d-67cd-4e54-b5d1-6a2c8e5101a4";
+    plugin->name = "CD Audio";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "musikcube", 9 };
+    plugin->author = "musikcube";
     plugin->initialize = Initialize;
     plugin->shutdown = Shutdown;
     return MC_OK;

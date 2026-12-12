@@ -3,7 +3,7 @@
 #include <musikcore/plugin/registration.hpp>
 
 namespace {
-    const mc_text_setting DeviceSetting { .key = { "device_id", 9 }, .default_value = { "", 0 } };
+    const mc_text_setting DeviceSetting { .key = "device_id", .default_value = "" };
     const mc_configuration_api Configuration {
         .struct_size = sizeof(mc_configuration_api),
         .integers = nullptr,
@@ -33,10 +33,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "13903ab8-b387-4de9-86e3-14ba22057dcd", 36 };
-    plugin->name = { "sndio", 5 };
+    plugin->id = "13903ab8-b387-4de9-86e3-14ba22057dcd";
+    plugin->name = "sndio";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = Initialize;
     plugin->shutdown = Shutdown;
     return MC_OK;

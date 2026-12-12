@@ -89,9 +89,10 @@ static void checkEntryValidation(void) {
     host.abi_version = MC_PLUGIN_ABI_VERSION;
 
     /* invalid prefixes and missing callbacks fail before touching output fields. */
-    plugin.name.length = 123;
+    const char sentinel[] = "untouched";
+    plugin.name = sentinel;
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, NULL, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT &&
-            plugin.name.length == 123,
+            plugin.name == sentinel,
         "null host leaves output unchanged");
     host.struct_size = sizeof(uint32_t);
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
@@ -141,7 +142,7 @@ static void checkEntryValidation(void) {
         "null output table is rejected");
     plugin.struct_size = sizeof(uint32_t);
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT &&
-            plugin.name.length == 123,
+            plugin.name == sentinel,
         "truncated output table is unchanged");
 
     /* a newer caller's tail is not part of this SDK's writable prefix. */
@@ -220,8 +221,8 @@ int main(void) {
         !visualizer_factory.create, "visualizer factory");
     /* an empty source cannot accidentally write, rescan, or claim an identity. */
     require(writer.struct_size == sizeof(writer) && !writer.create_record && !writer.save, "indexer writer");
-    require(source.struct_size == sizeof(source) && !source.source_key.length && !source.stable_ids &&
-            !source.display_name.length,
+    require(source.struct_size == sizeof(source) && !source.source_key && !source.stable_ids &&
+            !source.display_name,
         "indexer source");
     require(
         source_host.struct_size == sizeof(source_host) && !source_host.request_rescan && !source_host.schedule_async,

@@ -164,9 +164,9 @@ mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_
 
     return exception_barrier(nullptr, [&]() -> mc_result {
         RemoteLibraryService::ConnectionOptions config;
-        config.host.assign(options->host.data, options->host.length);
-        if (options->password.length) {
-            config.password.assign(options->password.data, options->password.length);
+        config.host = options->host;
+        if (options->password) {
+            config.password = options->password;
         }
         if (options->websocket_port) {
             config.websocketPort = options->websocket_port;

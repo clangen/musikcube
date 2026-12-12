@@ -48,7 +48,7 @@ namespace {
                 enumeration.failed = true;
                 return FALSE;
             }
-            const mc_output_device device { { deviceId.data(), deviceId.size() }, { name.data(), name.size() } };
+            const mc_output_device device { deviceId.c_str(), name.c_str() };
             enumeration.read(enumeration.user, &device);
             enumeration.found = true;
             return enumeration.wanted ? FALSE : TRUE;

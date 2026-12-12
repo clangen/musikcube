@@ -107,8 +107,8 @@ void ColorThemeOverlay::Show(std::function<void()> callback) {
             (ListOverlay* overlay, IScrollAdapterPtr adapter, size_t index) mutable {
                 if (index == 0) {
                     prefs.Write({
-                        api::Setting(cube::prefs::keys::ColorTheme, ""),
-                        api::Setting(cube::prefs::keys::DisableCustomColors, true)
+                        api::Setting(cube::prefs::keys::ColorTheme.c_str(), ""),
+                        api::Setting(cube::prefs::keys::DisableCustomColors.c_str(), true)
                     });
 
                     if (!disableCustomColors) {
@@ -119,8 +119,8 @@ void ColorThemeOverlay::Show(std::function<void()> callback) {
                     std::string selected = themes.at(index - 1);
                     if (selected != currentTheme) {
                         prefs.Write({
-                            api::Setting(cube::prefs::keys::ColorTheme, selected),
-                            api::Setting(cube::prefs::keys::DisableCustomColors, false)
+                            api::Setting(cube::prefs::keys::ColorTheme.c_str(), selected),
+                            api::Setting(cube::prefs::keys::DisableCustomColors.c_str(), false)
                         });
                         Colors::SetTheme(selected);
                         if (disableCustomColors) {

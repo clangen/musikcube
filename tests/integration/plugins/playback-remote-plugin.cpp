@@ -109,7 +109,7 @@ namespace {
                         return;
                     }
                     constexpr char id[] = "org.musikcube.test.playback-remote";
-                    const auto reload = mc_plugin_apply_settings({id, sizeof(id) - 1});
+                    const auto reload = mc_plugin_apply_settings(id);
                     if (reload == MC_ERROR_BUSY && list() == MC_OK) {
                         this->dispatch->post_async(this->dispatch->context, [](void*) -> mc_result {
                             record("worker-controls-restored\n");
@@ -127,7 +127,7 @@ namespace {
 #else
                     record("reload-begin\n");
                     constexpr char other[] = "org.musikcube.test.playback-remote-peer";
-                    const auto status = mc_plugin_apply_settings({other, sizeof(other) - 1});
+                    const auto status = mc_plugin_apply_settings(other);
                     record(status == MC_OK ? "reload-finished\n" : "reload-failed\n");
 #endif
                     return MC_OK;
@@ -382,12 +382,12 @@ namespace {
         }
 
         /* the callback receives views that are valid for this call only. */
-        static void MC_CALL LibraryFields(mc_result result, const mc_string_view* fields,
+        static void MC_CALL LibraryFields(mc_result result, const char* const* fields,
             size_t count, const mc_error*, void*)
         {
             bool artist = false;
             for (size_t i = 0; i < count; ++i) {
-                if (std::string_view(fields[i].data, fields[i].length) == "artist") {
+                if (std::string_view(fields[i]) == "artist") {
                     artist = true;
                 }
             }
@@ -492,12 +492,12 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
 #ifdef MUSIKCORE_TEST_REMOTE_PEER
-    plugin->id = { "org.musikcube.test.playback-remote-peer", sizeof("org.musikcube.test.playback-remote-peer") - 1 };
+    plugin->id = "org.musikcube.test.playback-remote-peer";
 #else
-    plugin->id = { "org.musikcube.test.playback-remote", sizeof("org.musikcube.test.playback-remote") - 1 };
+    plugin->id = "org.musikcube.test.playback-remote";
 #endif
-    plugin->name = { "Playback remote fixture", sizeof("Playback remote fixture") - 1 };
-    plugin->version = { "1", 1 };
+    plugin->name = "Playback remote fixture";
+    plugin->version = "1";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

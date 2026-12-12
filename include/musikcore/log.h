@@ -27,7 +27,7 @@ typedef void (MC_CALL *mc_log_fn)(void* user_data, mc_log_level level, mc_string
  * Queue a diagnostic from any thread. The logger copies both UTF-8 views.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_log_write(mc_log_level level, mc_string_view tag, mc_string_view text);
+MC_API mc_result MC_CALL mc_log_write(mc_log_level level, const char* tag, const char* text);
 
 /** @} */
 

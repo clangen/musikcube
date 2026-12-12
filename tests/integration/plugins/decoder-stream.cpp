@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
     mc_stream input = MC_STREAM_DEFAULT;
     require(musik::core::io::CreateLocalFileSource(input) == MC_OK, "create input");
     const mc_string_view uri { filename.data(), filename.size() };
-    require(input.api->open(input.instance, uri, MC_STREAM_OPEN_READ, nullptr) == MC_OK, "open input");
+    require(input.api->open(input.instance, filename.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK, "open input");
     require(factory.Invoke([&](const auto& table) {
         run(table, input);
         return MC_OK;

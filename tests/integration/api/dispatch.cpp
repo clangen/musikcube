@@ -540,11 +540,11 @@ static bool check_online_rejection(State& state) {
     mc_request_id request = 42;
     auto text = [](mc_result, mc_string_view, void*) {};
     auto link = [](mc_result, mc_string_view, mc_string_view, void*) {};
-    if (mc_lyrics_find_async(state.context, {}, {}, text, nullptr, &request) != MC_ERROR_INVALID_ARGUMENT || request) {
+    if (mc_lyrics_find_async(state.context, "", "", text, nullptr, &request) != MC_ERROR_INVALID_ARGUMENT || request) {
         return false;
     }
     request = 42;
-    if (mc_lastfm_complete_link_async(state.context, {}, text, nullptr, &request) != MC_ERROR_INVALID_ARGUMENT || request) {
+    if (mc_lastfm_complete_link_async(state.context, "", text, nullptr, &request) != MC_ERROR_INVALID_ARGUMENT || request) {
         return false;
     }
     request = 42;

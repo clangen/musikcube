@@ -46,13 +46,13 @@ typedef struct mc_visualizer_factory {
     void* context;
     const mc_plugin_visualizer_vtable* instance_api;
     /* Name and table storage remain valid through plugin shutdown. */
-    mc_string_view name;
+    const char* name;
     mc_visualizer_inputs inputs;
     /* On failure leave out_instance null; services remain valid until destroy. */
     mc_result (MC_CALL* create)(void* context, const mc_plugin_services* services, void** out_instance, mc_error** error);
 } mc_visualizer_factory;
 
-#define MC_VISUALIZER_FACTORY_DEFAULT { sizeof(mc_visualizer_factory), NULL, NULL, { NULL, 0 }, 0, NULL }
+#define MC_VISUALIZER_FACTORY_DEFAULT { sizeof(mc_visualizer_factory), NULL, NULL, NULL, 0, NULL }
 
 #ifdef __cplusplus
 }

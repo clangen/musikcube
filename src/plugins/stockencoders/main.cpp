@@ -17,8 +17,8 @@ namespace {
         ".alac", ".aac", "audio/aac", ".m4a", ".wma", "audio/x-ms-wma", ".wv"
     };
 
-    std::string normalize(mc_string_view text) {
-        std::string result(text.data, text.length);
+    std::string normalize(const char* text) {
+        std::string result(text);
         std::transform(result.begin(), result.end(), result.begin(), [](unsigned char c) {
             return static_cast<char>(std::tolower(c));
         });
@@ -42,13 +42,13 @@ namespace {
     const mc_encoder_factory factoryTemplate {
         sizeof(mc_encoder_factory),
         nullptr,
-        [](void*, mc_string_view format, uint32_t* supported) {
+        [](void*, const char* format, uint32_t* supported) {
             return invoke([&]() -> mc_result {
                 *supported = formats.count(normalize(format)) ? 1 : 0;
                 return MC_OK;
             });
         },
-        [](void* context, const mc_plugin_services*, mc_string_view format, mc_encoder* output, mc_error**) {
+        [](void* context, const mc_plugin_services*, const char* format, mc_encoder* output, mc_error**) {
             return invoke([&]() -> mc_result {
                 auto type = normalize(format);
                 if (type == ".mp3" || type == "audio/mpeg") {
@@ -82,10 +82,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "d4d13803-a285-4481-ad1e-106131e0d523", 36 };
-    plugin->name = { "Stock Audio Encoders", sizeof("Stock Audio Encoders") - 1 };
+    plugin->id = "d4d13803-a285-4481-ad1e-106131e0d523";
+    plugin->name = "Stock Audio Encoders";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = [](void* state) { delete static_cast<PluginState*>(state); };
     return MC_OK;

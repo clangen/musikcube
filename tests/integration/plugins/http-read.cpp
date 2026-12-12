@@ -57,12 +57,12 @@ static void withHttpStream(const std::string& directory, const std::string& data
 
     mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
     settings.read_integer = [](void*, const mc_integer_setting* field, int32_t* value) -> mc_result {
-        const std::string_view key(field->key.data, field->key.length);
+        const std::string_view key(field->key);
         *value = key == "precache_buffer_size_bytes" || key == "chunk_size_bytes" ? Chunk : field->default_value;
         return MC_OK;
     };
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
-    services.data_directory = { data.data(), data.size() };
+    services.data_directory = data.c_str();
     services.settings = &settings;
     mc_stream stream = MC_STREAM_DEFAULT;
     require(factory.Invoke([&](const auto& table) {
@@ -76,7 +76,7 @@ static void withHttpStream(const std::string& directory, const std::string& data
 
 int checkHttpCacheClient(const char* plugins, const char* directory, const std::string& url, char expected) {
     withHttpStream(plugins, directory, [&](const mc_stream& stream) {
-        require(stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        require(stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open shared-cache stream");
         std::array<char, Chunk> buffer;
         size_t total = 0;
@@ -126,7 +126,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
         std::promise<void> append, finish;
         std::thread writer(serve, std::ref(listener), append.get_future(), finish.get_future());
 
-        require(stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        require(stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open on the flushed prefix");
 
         std::array<char, Chunk + 1> buffer;
@@ -184,7 +184,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             require(released.wait_for(5s) == std::future_status::ready, "release stalled server");
         });
 
-        require(stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        require(stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open published prefix before stall");
         mc_stream_info info = MC_STREAM_INFO_DEFAULT;
         const auto infoStatus = stream.api->get_info(stream.instance, &info);
@@ -240,7 +240,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
                 }
             }
         });
-        require(stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        require(stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open redirected response");
         mc_stream_info info = MC_STREAM_INFO_DEFAULT;
         require(stream.api->get_info(stream.instance, &info) == MC_OK &&
@@ -278,7 +278,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             socket << "HTTP/1.0 200 OK\r\nContent-Length: " << Chunk << "\r\n\r\n"
                    << std::string(Chunk, 'P') << std::flush;
         });
-        require(stream.api->open(stream.instance, { selector.data(), selector.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        require(stream.api->open(stream.instance, selector.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open authenticated remote track");
         server.join();
         require(authorized, "remote track supplies basic credentials");
@@ -309,7 +309,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             require(released.wait_for(5s) == std::future_status::ready, "release stalled open server");
         });
         auto opening = std::async(std::launch::async, [&] {
-            return stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr);
+            return stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr);
         });
         require(accepted.get_future().wait_for(2s) == std::future_status::ready, "server received open request");
         awaitWait("waiting for initial HTTP data");
@@ -340,7 +340,7 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             while (std::getline(socket, line) && line != "\r") {}
             socket << "HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n" << std::flush;
         });
-        const auto status = stream.api->open(stream.instance, { url.data(), url.size() }, MC_STREAM_OPEN_READ, nullptr);
+        const auto status = stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr);
         server.join();
         require(status == MC_ERROR_IO, "HTTP failure reaches caller");
         std::lock_guard lock(diagnosticMutex);

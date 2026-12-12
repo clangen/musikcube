@@ -52,12 +52,9 @@ interfaces before any system header declares stat or seek. */
 #include <memory>
 
 namespace {
-    constexpr mc_integer_setting setting(std::string_view key, int value, int minimum) {
+    constexpr mc_integer_setting setting(const char* key, int value, int minimum) {
         return {
-            .key = {
-                .data = key.data(),
-                .length = key.size(),
-            },
+            .key = key,
             .default_value = value,
             .minimum = minimum,
             .maximum = INT32_MAX,
@@ -113,7 +110,7 @@ const mc_configuration_api& HttpDataStream::Configuration() {
 mc_result HttpDataStream::Create(
     LruDiskCache& cache, const mc_plugin_host& host, const mc_plugin_services& services, void** instance)
 {
-    if (!services.settings || !services.data_directory.length) {
+    if (!services.settings || !services.data_directory || !*services.data_directory) {
         return MC_ERROR_UNSUPPORTED;
     }
     Options options {};
@@ -133,9 +130,7 @@ mc_result HttpDataStream::Create(
         return status;
     }
 
-    const auto directory = services.data_directory;
-    options.directory =
-        std::filesystem::u8path(directory.data, directory.data + directory.length) / "cache" / "httpclient";
+    options.directory = std::filesystem::u8path(services.data_directory) / "cache" / "httpclient";
     *instance = new HttpDataStream(cache, host, std::move(options));
     return MC_OK;
 }
@@ -150,18 +145,18 @@ HttpDataStream::~HttpDataStream() {
     Close();
 }
 
-mc_result HttpDataStream::Open(mc_string_view uri, mc_stream_open_flags flags) {
+mc_result HttpDataStream::Open(const char* uri, mc_stream_open_flags flags) {
     if (flags != MC_STREAM_OPEN_READ) {
         return MC_ERROR_UNSUPPORTED;
     }
     if (cancelled) {
         return MC_ERROR_CANCELLED;
     }
-    if (opened || !uri.data || !uri.length || std::memchr(uri.data, 0, uri.length)) {
+    if (opened || !uri || !*uri) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     opened = true;
-    url.assign(uri.data, uri.length);
+    url.assign(uri);
     originalUri = url;
     if (url.compare(0, RemoteTrack.size(), RemoteTrack) == 0) {
         try {

@@ -37,11 +37,11 @@ namespace musik { namespace core { namespace api {
         std::vector<std::string> Paths() const {
             std::vector<std::string> paths;
             const auto status = mc_indexer_read_paths(this->context.Get(),
-                [](void* data, const mc_string_view* values, size_t count) {
+                [](void* data, const char* const* values, size_t count) {
                     auto& paths = *static_cast<std::vector<std::string>*>(data);
                     paths.reserve(count);
                     for (size_t i = 0; i < count; ++i) {
-                        paths.emplace_back(AsStringView(values[i]));
+                        paths.emplace_back(values[i]);
                     }
                 }, &paths);
             if (status != MC_OK && status != MC_ERROR_UNSUPPORTED) {
@@ -55,7 +55,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         mc_result AddPath(std::string_view path) {
-            return mc_indexer_add_path(this->context.Get(), { path.data(), path.size() });
+            return mc_indexer_add_path(this->context.Get(), std::string(path).c_str());
         }
 
         /**
@@ -63,7 +63,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         mc_result RemovePath(std::string_view path) {
-            return mc_indexer_remove_path(this->context.Get(), { path.data(), path.size() });
+            return mc_indexer_remove_path(this->context.Get(), std::string(path).c_str());
         }
 
         /**

@@ -292,9 +292,9 @@ void SettingsLayout::OnAdvancedSettingsActivate(cursespp::TextLabel* label) {
     SchemaOverlay::Show(
         _TSTR("settings_advanced_settings"),
         advancedSettings(this->prefs),
-        [this](std::string_view key, const api::SettingValue& value) {
+        [this](const std::string& key, const api::SettingValue& value) {
             try {
-                this->prefs.Write({ std::visit([key](const auto& item) { return api::Setting(key, item); }, value) });
+                this->prefs.Write({ std::visit([key](const auto& item) { return api::Setting(key.c_str(), item); }, value) });
                 return this->prefs.Save();
             }
             catch (const api::Error& error) {

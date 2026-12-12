@@ -14,7 +14,7 @@ extern "C" {
 definition so they agree on what a saved value means. */
 typedef struct mc_integer_setting {
     /* case-sensitive UTF-8 key in the plugin's setting file. */
-    mc_string_view key;
+    const char* key;
 
     /* value used when the setting is absent or outside its declared range. */
     int32_t default_value;
@@ -28,7 +28,7 @@ typedef struct mc_integer_setting {
 /* describes a plugin option that can be switched on or off. */
 typedef struct mc_boolean_setting {
     /* case-sensitive UTF-8 setting key. */
-    mc_string_view key;
+    const char* key;
 
     /* value used when no valid setting is saved. */
     bool default_value;
@@ -37,7 +37,7 @@ typedef struct mc_boolean_setting {
 /* describes an adjustable floating-point plugin option. */
 typedef struct mc_number_setting {
     /* case-sensitive UTF-8 setting key. */
-    mc_string_view key;
+    const char* key;
 
     /* finite value used when no valid setting is saved. */
     double default_value;
@@ -55,10 +55,10 @@ typedef struct mc_number_setting {
 /* describes an unrestricted UTF-8 plugin setting. */
 typedef struct mc_text_setting {
     /* case-sensitive UTF-8 setting key. */
-    mc_string_view key;
+    const char* key;
 
     /* fallback used when no value is saved. */
-    mc_string_view default_value;
+    const char* default_value;
 } mc_text_setting;
 
 /* register this immutable description to expose the plugin's settings in the
@@ -113,13 +113,13 @@ typedef struct mc_plugin_settings_service {
     mc_result(MC_CALL* read_integer)(void* context, const mc_integer_setting* setting, int32_t* value);
 
     /* read a saved boolean, using fallback if it is absent or invalid. */
-    mc_result(MC_CALL* read_boolean)(void* context, mc_string_view key, bool fallback, bool* value);
+    mc_result(MC_CALL* read_boolean)(void* context, const char* key, bool fallback, bool* value);
 
     /* read a finite number, using the finite fallback if it is absent or invalid. */
-    mc_result(MC_CALL* read_number)(void* context, mc_string_view key, double fallback, double* value);
+    mc_result(MC_CALL* read_number)(void* context, const char* key, double fallback, double* value);
 
     /* read text with a fallback; the callback's view is valid only during the call. */
-    mc_result(MC_CALL* read_text)(void* context, mc_string_view key, mc_string_view fallback,
+    mc_result(MC_CALL* read_text)(void* context, const char* key, const char* fallback,
         mc_setting_text_fn read, void* user_data);
 
     /* validate a batch and persist it before publishing the in-memory update.

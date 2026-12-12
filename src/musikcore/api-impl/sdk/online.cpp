@@ -48,7 +48,7 @@ namespace {
     };
 }
 
-mc_result MC_CALL mc_lyrics_find_async(mc_context* context, mc_string_view artist, mc_string_view title,
+mc_result MC_CALL mc_lyrics_find_async(mc_context* context, const char* artist, const char* title,
     mc_online_text_fn complete, void* userData, mc_request_id* request)
 {
     if (request) {
@@ -59,8 +59,8 @@ mc_result MC_CALL mc_lyrics_find_async(mc_context* context, mc_string_view artis
     }
 
     return exception_barrier(nullptr, [&] {
-        return submitOnline<std::string>(*context, [artist = std::string(artist.data ? artist.data : "", artist.length),
-            title = std::string(title.data, title.length)](std::stop_token cancelled, auto finish) {
+        return submitOnline<std::string>(*context, [artist = std::string(artist ? artist : ""),
+            title = std::string(title)](std::stop_token cancelled, auto finish) {
             auddio::FindLyrics(artist, title, cancelled, [finish](std::string text) {
                 const auto status = text.empty() ? MC_ERROR_NOT_FOUND : MC_OK;
                 finish(status, std::move(text));
@@ -104,7 +104,7 @@ mc_result MC_CALL mc_lastfm_request_link_async(mc_context* context, mc_lastfm_li
     });
 }
 
-mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, mc_string_view token,
+mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, const char* token,
     mc_online_text_fn complete, void* userData, mc_request_id* request)
 {
     if (request) {
@@ -115,7 +115,7 @@ mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, mc_string_v
     }
 
     return exception_barrier(nullptr, [&] {
-        return submitOnline<lastfm::Session>(*context, [token = std::string(token.data, token.length)](std::stop_token cancelled, auto finish) {
+        return submitOnline<lastfm::Session>(*context, [token = std::string(token)](std::stop_token cancelled, auto finish) {
             lastfm::CreateSession(token, cancelled, [finish](lastfm::Session session) {
                 const auto status = session.valid ? MC_OK : MC_ERROR_IO;
                 finish(status, std::move(session));

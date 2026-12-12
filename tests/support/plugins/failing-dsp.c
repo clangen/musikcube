@@ -26,7 +26,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** state, mc
     static const mc_dsp_vtable methods = { sizeof(mc_dsp_vtable), destroy, process };
     static const mc_dsp_factory factory = { sizeof(mc_dsp_factory), NULL, &methods, create, reload };
     mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-    capability.id = (mc_string_view) { MC_PLUGIN_CAPABILITY_DSP, sizeof(MC_PLUGIN_CAPABILITY_DSP) - 1 };
+    capability.id = MC_PLUGIN_CAPABILITY_DSP;
     capability.api = &factory;
     capability.api_size = sizeof(factory);
     return host->register_plugin_capability(host->host_context, &capability);
@@ -42,8 +42,8 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = (mc_plugin_api) MC_PLUGIN_API_DEFAULT;
-    plugin->id = (mc_string_view) { "test.failing.dsp", 16 };
-    plugin->name = (mc_string_view) { "Failing DSP", 11 };
+    plugin->id = "test.failing.dsp";
+    plugin->name = "Failing DSP";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown_plugin;
     return MC_OK;

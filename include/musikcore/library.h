@@ -155,11 +155,11 @@ typedef struct mc_library_options {
     uint32_t struct_size;
     /** A value from mc_library_kind. */
     mc_library_kind kind;
-    /** UTF-8 local database directory or remote endpoint. Copied at creation. */
-    mc_string_view locator;
+    /** Required nonempty NUL-terminated UTF-8 local database directory or remote endpoint. Copied at creation. */
+    const char *locator;
 } mc_library_options;
 
-#define MC_LIBRARY_OPTIONS_DEFAULT { sizeof(mc_library_options), MC_LIBRARY_LOCAL, { NULL, 0 } }
+#define MC_LIBRARY_OPTIONS_DEFAULT { sizeof(mc_library_options), MC_LIBRARY_LOCAL, NULL }
 
 /**
  * Create a library instance. The output slot must be empty. Creating a remote handle by endpoint
@@ -198,10 +198,10 @@ MC_CHECK_ENUM(mc_remote_state);
 typedef struct mc_remote_options {
     /** Size of this struct in bytes. */
     uint32_t struct_size;
-    /** UTF-8 hostname or address. Copied. */
-    mc_string_view host;
-    /** UTF-8 server password. Copied. Empty means no password. */
-    mc_string_view password;
+    /** Required nonempty NUL-terminated UTF-8 hostname or address. Copied. */
+    const char *host;
+    /** NUL-terminated UTF-8 server password. Copied. NULL or empty means no password. */
+    const char *password;
     /** WebSocket port. Zero selects the default. */
     uint16_t websocket_port;
     /** Audio HTTP port. Zero selects the default. */
@@ -219,7 +219,7 @@ typedef struct mc_remote_options {
     uint64_t max_pending_queries;
 } mc_remote_options;
 
-#define MC_REMOTE_OPTIONS_DEFAULT { sizeof(mc_remote_options), { NULL, 0 }, { NULL, 0 }, 0, 0, false, false, 0, 0 }
+#define MC_REMOTE_OPTIONS_DEFAULT { sizeof(mc_remote_options), NULL, NULL, 0, 0, false, false, 0, 0 }
 
 /** Receive the result of a connection attempt and the resulting session state. */
 typedef void (MC_CALL *mc_remote_connect_fn)(mc_result status, mc_remote_state state,
@@ -460,7 +460,7 @@ MC_API mc_result MC_CALL mc_library_open_playlist_async(
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_open_category_async(
-    mc_context *context, const mc_library *library, mc_string_view category, int64_t id,
+    mc_context *context, const mc_library *library, const char* category, int64_t id,
     mc_track_search_order order, mc_track_search_completion_fn completion, void *user_data, mc_request_id *out_request);
 
 /**
@@ -468,7 +468,7 @@ MC_API mc_result MC_CALL mc_library_open_category_async(
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_open_directory_async(
-    mc_context *context, const mc_library *library, mc_string_view directory,
+    mc_context *context, const mc_library *library, const char* directory,
     mc_track_search_completion_fn completion, void *user_data, mc_request_id *out_request);
 
 /**
@@ -561,7 +561,7 @@ typedef void(MC_CALL* mc_category_page_completion_fn)(
     mc_result status, const mc_category_page* page, const mc_error* error, void* user_data);
 
 /** Receive the available category field names. Copy names before returning. */
-typedef void (MC_CALL *mc_category_fields_completion_fn)(mc_result status, const mc_string_view* fields,
+typedef void (MC_CALL *mc_category_fields_completion_fn)(mc_result status, const char* const* fields,
     size_t count, const mc_error* error, void* user_data);
 
 /**
@@ -664,7 +664,7 @@ typedef void (MC_CALL *mc_thumbnail_completion_fn)(mc_result status, mc_byte_vie
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_list_albums_async(mc_context* context, const mc_library* library,
-    mc_string_view filter, mc_album_list_completion_fn completion, void* user_data, mc_request_id* out_request);
+    const char* filter, mc_album_list_completion_fn completion, void* user_data, mc_request_id* out_request);
 
 /**
  * Read encoded artwork by positive cover ID from the supplied library. Bytes are valid only during
@@ -711,7 +711,7 @@ MC_API mc_result MC_CALL mc_library_create_playlist_async(mc_context* context, c
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_save_playlist_async(
-    mc_context *context, const mc_library *library, int64_t playlist_id, mc_string_view name,
+    mc_context *context, const mc_library *library, int64_t playlist_id, const char* name,
     const int64_t *track_ids, size_t track_count, mc_playlist_write_completion_fn completion,
     void *user_data, mc_request_id *out_request);
 
@@ -720,7 +720,7 @@ MC_API mc_result MC_CALL mc_library_save_playlist_async(
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_rename_playlist_async(
-    mc_context *context, const mc_library *library, int64_t playlist_id, mc_string_view name,
+    mc_context *context, const mc_library *library, int64_t playlist_id, const char* name,
     mc_playlist_write_completion_fn completion, void *user_data, mc_request_id *out_request);
 
 /**
@@ -747,7 +747,7 @@ MC_API mc_result MC_CALL mc_library_append_playlist_async(
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_save_playlist_from_tracks_async(
-    mc_context* context, const mc_library* library, int64_t playlist_id, mc_string_view name,
+    mc_context* context, const mc_library* library, int64_t playlist_id, const char* name,
     const mc_track_list* tracks, mc_playlist_write_completion_fn completion,
     void* user_data, mc_request_id* out_request);
 

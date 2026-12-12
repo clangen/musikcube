@@ -64,7 +64,7 @@ static EncoderOwner getEncoder(Context& context, const std::string& format) {
     const auto extension = "." + format;
     auto encoder = std::make_unique<mc_encoder>(mc_encoder MC_ENCODER_DEFAULT);
     const auto& media = *context.media;
-    if (media.create_encoder(media.context, { extension.data(), extension.size() }, encoder.get(), nullptr) != MC_OK) {
+    if (media.create_encoder(media.context, extension.c_str(), encoder.get(), nullptr) != MC_OK) {
         return {};
     }
     return EncoderOwner(encoder.release());

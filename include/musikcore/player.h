@@ -92,7 +92,7 @@ MC_API mc_result MC_CALL mc_player_create(mc_context* context, mc_player** out_p
  *
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_player_play_uri(mc_player* player, mc_string_view uri);
+MC_API mc_result MC_CALL mc_player_play_uri(mc_player* player, const char* uri);
 
 /**
  * Pause playback. Output device errors are returned to the caller.

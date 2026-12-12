@@ -167,7 +167,7 @@ bool Stream::OpenStream(std::string uri, Output* output) {
 
 bool Stream::OpenDecoder(std::string uri, Output* output) {
     const auto& media = musik::core::plugin::Media();
-    const mc_string_view path { uri.data(), uri.size() };
+    const char* path = uri.c_str();
     const auto failed = [](const char* operation, mc_result status) {
         if (status != MC_ERROR_CANCELLED) {
             musik::debug::error(TAG, std::string(operation) + " failed (status " + std::to_string(status) + ")");

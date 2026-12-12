@@ -413,7 +413,11 @@ namespace musik { namespace core { namespace api {
         explicit Library(std::string_view locator, mc_library_kind kind = MC_LIBRARY_LOCAL) {
             mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
             options.kind = kind;
-            options.locator = { locator.data(), locator.size() };
+            if (locator.find('\0') != std::string_view::npos) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+            const std::string path(locator);
+            options.locator = path.c_str();
             mc_library* handle = nullptr;
             const auto result = mc_library_create(&options, &handle);
             if (result != MC_OK) {
@@ -765,7 +769,7 @@ namespace musik { namespace core { namespace api {
     inline mc_request_id OpenCategory(Context& context, const Library& library, std::string_view category, int64_t id,
         mc_track_search_order order, TrackSearchCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_open_category_async(context.Get(), library.Get(), { category.data(), category.size() },
+            return mc_library_open_category_async(context.Get(), library.Get(), std::string(category).c_str(),
                 id, order, detail::completeLibraryRequest<mc_track_list, TrackList, TrackSearchCompletion>, state,
                 request);
         });
@@ -779,7 +783,7 @@ namespace musik { namespace core { namespace api {
     inline mc_request_id OpenDirectory(
         Context& context, const Library& library, std::string_view directory, TrackSearchCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_open_directory_async(context.Get(), library.Get(), { directory.data(), directory.size() },
+            return mc_library_open_directory_async(context.Get(), library.Get(), std::string(directory).c_str(),
                 detail::completeLibraryRequest<mc_track_list, TrackList, TrackSearchCompletion>, state, request);
         });
     }
@@ -962,8 +966,8 @@ namespace musik { namespace core { namespace api {
             return { category.key, std::string(AsStringView(category.value)) };
         }
 
-        inline std::string copyEntry(const mc_string_view& field) {
-            return std::string(AsStringView(field));
+        inline std::string copyEntry(const char* field) {
+            return std::string(field);
         }
 
         inline PlaylistEntry copyEntry(const mc_playlist_entry& playlist) {
@@ -1016,7 +1020,7 @@ namespace musik { namespace core { namespace api {
     inline mc_request_id ListCategoryFields(Context& context, CategoryFieldsCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
             return mc_library_list_category_fields_async(context.Get(), nullptr,
-                detail::completeEntryList<std::string, mc_string_view>, state, request);
+                detail::completeEntryList<std::string, const char*>, state, request);
         });
     }
 
@@ -1040,7 +1044,7 @@ namespace musik { namespace core { namespace api {
     inline mc_request_id SavePlaylistByIds(Context& context, const Library& library, int64_t id, std::string_view name,
         const std::vector<int64_t>& tracks, PlaylistWriteCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_save_playlist_async(context.Get(), library.Get(), id, { name.data(), name.size() },
+            return mc_library_save_playlist_async(context.Get(), library.Get(), id, std::string(name).c_str(),
                 tracks.data(), tracks.size(), detail::completePlaylistWrite, state, request);
         });
     }
@@ -1065,7 +1069,7 @@ namespace musik { namespace core { namespace api {
     inline mc_request_id SavePlaylist(Context& context, const Library& library, int64_t id, std::string_view name,
         const TrackList& tracks, PlaylistWriteCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_save_playlist_from_tracks_async(context.Get(), library.Get(), id, { name.data(), name.size() },
+            return mc_library_save_playlist_from_tracks_async(context.Get(), library.Get(), id, std::string(name).c_str(),
                 tracks.Get(), detail::completePlaylistWrite, state, request);
         });
     }
@@ -1113,7 +1117,7 @@ namespace musik { namespace core { namespace api {
     inline mc_request_id RenamePlaylist(Context& context, const Library& library, int64_t id, std::string_view name,
         PlaylistWriteCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-            return mc_library_rename_playlist_async(context.Get(), library.Get(), id, { name.data(), name.size() },
+            return mc_library_rename_playlist_async(context.Get(), library.Get(), id, std::string(name).c_str(),
                 detail::completePlaylistWrite, state, request);
         });
     }

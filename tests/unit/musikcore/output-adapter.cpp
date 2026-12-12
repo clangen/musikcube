@@ -87,7 +87,7 @@ struct TestOutput {
 
     /* publish callback-scoped metadata through the generated factory. */
     static mc_result VisitDevices(mc_output_device_fn read, void* user) {
-        const mc_output_device device { { "test", 4 }, { "Test output", 11 } };
+        const mc_output_device device { "test", "Test output" };
         read(user, &device);
         return MC_OK;
     }
@@ -123,7 +123,7 @@ template<typename T> static const mc_output_factory& factoryFor() {
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     host.host_context = &factory;
     host.register_plugin_capability = [](void* context, const mc_plugin_capability* capability) -> mc_result {
-        require(std::string(capability->id.data, capability->id.length) == MC_PLUGIN_CAPABILITY_OUTPUT,
+        require(std::string(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT,
             "adapter supplies the output capability identifier");
         require(capability->api_size == sizeof(mc_output_factory), "adapter supplies the correct table size");
         *static_cast<const mc_output_factory**>(context) = static_cast<const mc_output_factory*>(capability->api);
@@ -145,7 +145,7 @@ static void checkRegistration() {
                 nullptr,
                 [](void* user, const mc_output_device* device) {
                     ++*static_cast<unsigned*>(user);
-                    require(device->id.length == 4, "device callback receives implementation metadata");
+                    require(std::string_view(device->id) == "test", "device callback receives implementation metadata");
                 },
                 &devices) == MC_OK &&
             devices == 1,

@@ -99,13 +99,13 @@ int main() {
     truncated.struct_size = offsetof(mc_indexer_source_info, display_name);
     if (firstFactory->instance_api->get_info(firstSource, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
         firstFactory->instance_api->get_info(firstSource, &truncated) != MC_ERROR_INVALID_ARGUMENT ||
-        truncated.source_key.length != 0)
+        truncated.source_key != nullptr)
     {
         return EXIT_FAILURE;
     }
     mc_indexer_source_info info = MC_INDEXER_SOURCE_INFO_DEFAULT;
     if (firstFactory->instance_api->get_info(firstSource, &info) != MC_OK ||
-        std::string(info.display_name.data, info.display_name.length) != "Test music")
+        std::string(info.display_name) != "Test music")
     {
         return EXIT_FAILURE;
     }

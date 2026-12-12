@@ -69,7 +69,7 @@ typedef struct mc_stream_vtable {
     void (MC_CALL* destroy)(void* instance);
 
     /* open once. copy any URI bytes needed after the call. create, truncate and append require write. */
-    mc_result (MC_CALL* open)(void* instance, mc_string_view uri, mc_stream_open_flags flags, mc_error** error);
+    mc_result (MC_CALL* open)(void* instance, const char* uri, mc_stream_open_flags flags, mc_error** error);
 
     /* finish IO; allows reporting flush failures before destruction. */
     mc_result (MC_CALL* close)(void* instance);

@@ -51,7 +51,7 @@ namespace musik { namespace core { namespace plugin {
                 [](void* p) {
                     delete static_cast<SubtrackSource*>(p);
                 },
-                [](void* p, mc_string_view uri, mc_stream_open_flags flags, mc_error** error) -> mc_result {
+                [](void* p, const char* uri, mc_stream_open_flags flags, mc_error** error) -> mc_result {
                     try {
                         return static_cast<SubtrackSource*>(p)->Open(uri, flags, error);
                     }
@@ -142,14 +142,14 @@ namespace musik { namespace core { namespace plugin {
             }
         }
 
-        mc_result Open(mc_string_view uri, mc_stream_open_flags flags, mc_error** error) {
+        mc_result Open(const char* uri, mc_stream_open_flags flags, mc_error** error) {
             std::string path;
             int track;
-            this->uri.assign(uri.data, uri.length);
+            this->uri.assign(uri);
             if (flags != MC_STREAM_OPEN_READ || !Parse(this->uri, path, track)) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            const mc_string_view filename { path.data(), path.size() };
+            const char* filename = path.c_str();
             mc_stream child = MC_STREAM_DEFAULT;
             const auto status = media.create_stream(media.context, filename, &child, error);
             if (status != MC_OK) {

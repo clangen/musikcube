@@ -36,8 +36,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     throw std::runtime_error("fixture entry failure");
 #else
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "org.musikcube.throwing", 22 };
-    plugin->name = { "Throwing fixture", 16 };
+    plugin->id = "org.musikcube.throwing";
+    plugin->name = "Throwing fixture";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

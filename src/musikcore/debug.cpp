@@ -272,15 +272,15 @@ namespace musik {
 
 }
 
-mc_result MC_CALL mc_log_write(mc_log_level level, mc_string_view tag, mc_string_view text) {
+mc_result MC_CALL mc_log_write(mc_log_level level, const char* tag, const char* text) {
     using namespace musik::core::ffi;
     if (level > MC_LOG_ERROR || !valid_text(tag) || !valid_text(text)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
     return exception_barrier(nullptr, [&] {
-        enqueue(static_cast<debug_level>(level), std::string(tag.data ? tag.data : "", tag.length),
-            std::string(text.data ? text.data : "", text.length));
+        enqueue(static_cast<debug_level>(level), std::string(tag ? tag : ""),
+            std::string(text ? text : ""));
         return MC_OK;
     });
 }

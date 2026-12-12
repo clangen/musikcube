@@ -43,21 +43,21 @@ namespace musik { namespace core { namespace api {
         OutputConfiguration settings;
         const auto result = mc_output_read_configuration([](void* data, const mc_output_configuration* value) {
             auto& output = *static_cast<OutputConfiguration*>(data);
-            output.selectedDriver = AsStringView(value->selected_driver);
+            output.selectedDriver = value->selected_driver;
             output.transport = value->transport;
             output.drivers.reserve(value->driver_count);
             for (size_t i = 0; i < value->driver_count; ++i) {
-                output.drivers.emplace_back(AsStringView(value->drivers[i]));
+                output.drivers.emplace_back(value->drivers[i]);
             }
 
             output.devices.reserve(value->device_count);
             for (size_t i = 0; i < value->device_count; ++i) {
                 const auto& device = value->devices[i];
-                output.devices.push_back({ std::string(AsStringView(device.id)), std::string(AsStringView(device.name)) });
+                output.devices.push_back({ std::string(device.id), std::string(device.name) });
             }
             output.selectedDevice = {
-                std::string(AsStringView(value->selected_device.id)),
-                std::string(AsStringView(value->selected_device.name))
+                std::string(value->selected_device.id),
+                std::string(value->selected_device.name)
             };
         }, &settings);
         if (result != MC_OK && result != MC_ERROR_UNSUPPORTED) {
@@ -71,7 +71,7 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result SelectOutputDriver(std::string_view name) {
-        return mc_output_select_driver({ name.data(), name.size() });
+        return mc_output_select_driver(std::string(name).c_str());
     }
 
     /**
@@ -79,7 +79,7 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result SelectOutputDevice(std::string_view driver, std::string_view id) {
-        return mc_output_select_device({ driver.data(), driver.size() }, { id.data(), id.size() });
+        return mc_output_select_device(std::string(driver).c_str(), std::string(id).c_str());
     }
 
     /**

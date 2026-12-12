@@ -12,6 +12,10 @@ namespace musik { namespace core { namespace ffi {
             (text.length ? text.data && !std::memchr(text.data, '\0', text.length) : allow_empty);
     }
 
+    inline bool valid_text(const char* text, bool allow_empty = true) {
+        return allow_empty || (text && *text);
+    }
+
     inline bool valid_ids(const int64_t* ids, size_t count) {
         if ((count && !ids) || count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(*ids)) return false;
         for (size_t i = 0; i < count; ++i) if (ids[i] <= 0) return false;

@@ -24,8 +24,8 @@ namespace {
 
     void ReportDefault(mc_output_device_fn read, void* user) {
         const mc_output_device device {
-            .id = { "default", 7 },
-            .name = { "Default", 7 },
+            .id = "default",
+            .name = "Default",
         };
         read(user, &device);
     }
@@ -98,9 +98,7 @@ mc_result SndioOut::Prepare(const mc_output_options& options, const mc_output_ca
         return MC_ERROR_IO;
     }
 
-    std::string device = options.device_id.length
-        ? std::string(options.device_id.data, options.device_id.length)
-        : "default";
+    std::string device = options.device_id && *options.device_id ? options.device_id : "default";
     /* preserve the legacy custom-device setting when the default is selected. */
     if (device == "default" && this->services && this->services->settings) {
         struct Setting { std::string value; bool failed = false; } setting;
@@ -114,8 +112,8 @@ mc_result SndioOut::Prepare(const mc_output_options& options, const mc_output_ca
             }
         };
         const auto* settings = this->services->settings;
-        const auto status = settings->read_text(settings->context, { "device_id", 9 },
-            { "", 0 }, read, &setting);
+        const auto status = settings->read_text(settings->context, "device_id",
+            "", read, &setting);
         if (status != MC_OK || setting.failed) {
             return MC_ERROR_INTERNAL;
         }

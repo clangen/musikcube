@@ -20,10 +20,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "4c9ea57b-2892-4de3-b0db-05b9e4ae3f33", 36 };
-    plugin->name = { "ASIO", 4 };
+    plugin->id = "4c9ea57b-2892-4de3-b0db-05b9e4ae3f33";
+    plugin->name = "ASIO";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "musikcube team", 14 };
+    plugin->author = "musikcube team";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

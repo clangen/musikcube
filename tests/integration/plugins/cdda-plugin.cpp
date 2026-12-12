@@ -39,7 +39,7 @@ namespace {
     }
 
     mc_result MC_CALL Register(void*, const mc_plugin_capability* capability) {
-        const std::string_view id(capability->id.data, capability->id.length);
+        const std::string_view id(capability->id);
         if (id == MC_PLUGIN_CAPABILITY_STREAM) {
             streamFactory = static_cast<const mc_stream_factory*>(capability->api);
         }

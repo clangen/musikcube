@@ -27,8 +27,7 @@ static std::atomic<double> lastValue { 0 };
 static std::atomic<bool> rejectCommand { false };
 static std::thread commandCompletion;
 static mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-    if (capability->id.length == std::strlen(MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE) &&
-        std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE, capability->id.length) == 0)
+    if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE)
     {
         factory = static_cast<const mc_playback_remote_factory*>(capability->api);
     }

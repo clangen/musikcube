@@ -20,7 +20,7 @@ typedef struct mc_tag_reader_vtable {
     void (MC_CALL* destroy)(void* instance);
 
     /* read the UTF-8 file path. path and writer expire when this call returns. */
-    mc_result (MC_CALL* read)(void* instance, mc_string_view uri,
+    mc_result (MC_CALL* read)(void* instance, const char* uri,
         const mc_metadata_writer* writer, mc_error** error);
 } mc_tag_reader_vtable;
 
@@ -38,7 +38,7 @@ typedef struct mc_tag_reader_factory {
     const mc_tag_reader_vtable* instance_api;
 
     /* write one if this reader handles the extension, or zero otherwise. */
-    mc_result (MC_CALL* can_read)(void* context, mc_string_view extension, uint32_t* supported);
+    mc_result (MC_CALL* can_read)(void* context, const char* extension, uint32_t* supported);
 
     /* write the new reader to instance; on failure set it to null. */
     mc_result (MC_CALL* create)(void* context, const mc_plugin_services* services,

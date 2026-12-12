@@ -20,8 +20,7 @@ namespace {
     }
 
     mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-        if (capability->id.length == sizeof(MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE) - 1 &&
-            std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE, capability->id.length) == 0)
+        if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_PLAYBACK_REMOTE)
         {
             factory = static_cast<const mc_playback_remote_factory*>(capability->api);
         }

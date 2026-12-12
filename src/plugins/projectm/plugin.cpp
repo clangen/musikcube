@@ -19,8 +19,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "org.musikcube.visualizer.projectm", sizeof("org.musikcube.visualizer.projectm") - 1 };
-    plugin->name = { "projectM", 8 };
+    plugin->id = "org.musikcube.visualizer.projectm";
+    plugin->name = "projectM";
     plugin->version = musik::cube::PluginVersion;
     plugin->initialize = Initialize;
     plugin->shutdown = Shutdown;

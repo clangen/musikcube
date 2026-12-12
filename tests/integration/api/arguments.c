@@ -80,7 +80,7 @@ int main(void) {
     CHECK(mc_player_create(context, &uri_player) == MC_ERROR_UNSUPPORTED && !uri_player);
     CHECK(mc_player_create(NULL, &uri_player) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_player_destroy(&uri_player) == MC_OK && !uri_player);
-    CHECK(mc_player_play_uri(NULL, name) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_player_play_uri(NULL, name.data) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_player_pause(NULL) == MC_ERROR_INVALID_ARGUMENT);
     mc_player_snapshot uri_snapshot = MC_PLAYER_SNAPSHOT_DEFAULT;
     CHECK(mc_player_get_snapshot(NULL, &uri_snapshot) == MC_ERROR_INVALID_ARGUMENT);
@@ -99,10 +99,10 @@ int main(void) {
     CHECK(indexer_state == MC_INDEXER_IDLE);
     CHECK(mc_indexer_schedule(context, MC_INDEXER_REBUILD + 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_read_configuration(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_output_read_driver_configuration(name, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_output_configure(name, malformed) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_output_select_driver(name) == MC_ERROR_UNSUPPORTED);
-    CHECK(mc_output_select_device(name, malformed) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_output_read_driver_configuration(name.data, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_output_configure(NULL, "") == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_output_select_driver(name.data) == MC_ERROR_UNSUPPORTED);
+    CHECK(mc_output_select_device(NULL, "") == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_set_transport(MC_OUTPUT_GAPLESS) == MC_ERROR_UNSUPPORTED);
     CHECK(mc_output_set_transport((mc_output_transport) -1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_gain_settings(NULL) == MC_ERROR_INVALID_ARGUMENT);
@@ -113,14 +113,14 @@ int main(void) {
     CHECK(mc_visualizer_list(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_visualizer_show(0) == MC_ERROR_NOT_FOUND);
     CHECK(mc_visualizer_hide() == MC_ERROR_NOT_FOUND);
-    const mc_setting_entry setting = { { "test", 4 }, { MC_SETTING_BOOLEAN, { false } } };
+    const mc_setting_entry setting = { "test", { MC_SETTING_BOOLEAN, { false } } };
     CHECK(mc_settings_write(MC_SETTINGS_APPLICATION, NULL, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_settings_write(MC_SETTINGS_APPLICATION, NULL, 0) == MC_OK);
     CHECK(mc_settings_write(MC_SETTINGS_APPLICATION, &setting, 1) == MC_ERROR_UNSUPPORTED);
     CHECK(mc_settings_write(MC_SETTINGS_APPLICATION, &setting, SIZE_MAX) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_plugins_list(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_plugin_set_enabled(name, false) == MC_ERROR_NOT_FOUND);
-    CHECK(mc_plugin_write_setting(name, &setting) == MC_ERROR_NOT_FOUND);
+    CHECK(mc_plugin_set_enabled(name.data, false) == MC_ERROR_NOT_FOUND);
+    CHECK(mc_plugin_write_setting(name.data, &setting) == MC_ERROR_NOT_FOUND);
     mc_equalizer_state equalizer = MC_EQUALIZER_STATE_DEFAULT;
     CHECK(mc_equalizer_get_state(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_equalizer_get_state(&equalizer) == MC_ERROR_UNSUPPORTED);
@@ -133,14 +133,13 @@ int main(void) {
     CHECK(mc_context_shutdown(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(NULL, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(context, 0) == MC_ERROR_INVALID_ARGUMENT);
-    /* Impossible lengths and embedded NUL must be rejected before copying;
-       backend path handling must not interpret a different string than C saw. */
+    /* A library requires a nonempty locator. */
     CHECK(mc_library_create(NULL, &library) == MC_ERROR_INVALID_ARGUMENT);
-    options.locator = oversized;
+    options.locator = NULL;
     CHECK(mc_library_create(&options, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    options.locator = malformed;
+    options.locator = "";
     CHECK(mc_library_create(&options, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    options.locator = (mc_string_view){".", 1};
+    options.locator = ".";
     CHECK(mc_library_create(&options, &library) == MC_OK);
     options.kind = MC_LIBRARY_REMOTE;
     CHECK(mc_library_create(&options, &remote) == MC_OK);
@@ -187,20 +186,20 @@ int main(void) {
     search.filter.track_filter = name;
     search.order = UINT32_MAX;
     REJECT(mc_library_open_track_search_async(context, library, &search, result_done, NULL, &request), MC_ERROR_UNSUPPORTED);
-    REJECT(mc_library_open_category_async(context, library, oversized, 1, MC_TRACK_SEARCH_ALBUM, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_open_directory_async(context, library, malformed, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_open_category_async(context, library, NULL, 1, MC_TRACK_SEARCH_ALBUM, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_open_directory_async(context, library, NULL, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_open_playlist_async(context, library, 0, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     /* An unbound identity has no playlist backend; invalid counts/IDs must
        still be diagnosed before that unsupported-backend path. */
     REJECT(mc_library_list_playlists_async(context, library, list_done, NULL, &request), MC_ERROR_UNSUPPORTED);
-    REJECT(mc_library_save_playlist_async(context, NULL, 0, name, ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_save_playlist_async(context, NULL, 0, name.data, ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_append_playlist_async(context, NULL, 1, ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_rename_playlist_async(context, NULL, 1, name, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_rename_playlist_async(context, NULL, 1, name.data, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_delete_playlist_async(context, NULL, 1, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_save_playlist_async(context, library, 0, name, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_save_playlist_async(context, library, 0, name, invalid_ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_save_playlist_async(context, library, 0, name.data, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_save_playlist_async(context, library, 0, name.data, invalid_ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_append_playlist_async(context, library, 1, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_rename_playlist_async(context, library, 1, oversized, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_rename_playlist_async(context, library, 1, NULL, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_delete_playlist_async(context, library, -1, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     /* A remote identity alone does not establish a readable session. Result
        and reference reads must return UNSUPPORTED instead of dereferencing a

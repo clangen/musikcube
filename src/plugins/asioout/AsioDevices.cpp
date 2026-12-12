@@ -50,7 +50,7 @@ namespace asio {
         }
 
         void readDevice(const Device& device, mc_output_device_fn read, void* context) {
-            const mc_string_view name { device.name.data(), device.name.size() };
+            const char* name = device.name.c_str();
             const mc_output_device output {
                 .id = name,
                 .name = name,

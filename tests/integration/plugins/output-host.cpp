@@ -195,8 +195,8 @@ int main(int argc, char** argv) {
         environmentFlag("MUSIKCORE_TEST_OUTPUT_SETTINGS", true);
         {
             mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
-            settings.read_boolean = [](void*, mc_string_view key, bool, bool* value) -> mc_result {
-                if (std::string_view(key.data, key.length) != "fixture") {
+            settings.read_boolean = [](void*, const char* key, bool, bool* value) -> mc_result {
+                if (std::string_view(key) != "fixture") {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
                 *value = true;
@@ -310,11 +310,11 @@ int main(int argc, char** argv) {
     };
     mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
     settings.context = &clock;
-    settings.read_boolean = [](void*, mc_string_view, bool fallback, bool* value) -> mc_result {
+    settings.read_boolean = [](void*, const char*, bool fallback, bool* value) -> mc_result {
         *value = fallback;
         return MC_OK;
     };
-    settings.read_number = [](void* data, mc_string_view, double, double* value) -> mc_result {
+    settings.read_number = [](void* data, const char*, double, double* value) -> mc_result {
         auto& clock = *static_cast<Clock*>(data);
         std::lock_guard lock(visualizationMutex);
         ++clock.reads;

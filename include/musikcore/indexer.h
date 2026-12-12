@@ -38,7 +38,7 @@ typedef enum mc_indexer_event MC_ENUM_BASE {
 MC_CHECK_ENUM(mc_indexer_event);
 
 /** Receive the configured directories. The paths are valid until this callback returns. */
-typedef void (MC_CALL *mc_indexer_paths_fn)(void* user_data, const mc_string_view* paths, size_t count);
+typedef void (MC_CALL *mc_indexer_paths_fn)(void* user_data, const char* const* paths, size_t count);
 
 /** Receive a scan event. For progress and terminal events, updates counts the items processed. */
 typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, mc_indexer_event event, int updates);
@@ -62,13 +62,13 @@ MC_API mc_result MC_CALL mc_indexer_read_paths(
  * Add a directory to the local indexer’s configured paths.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_indexer_add_path(mc_context* context, mc_string_view path);
+MC_API mc_result MC_CALL mc_indexer_add_path(mc_context* context, const char* path);
 
 /**
  * Remove a directory from the local indexer’s configured paths.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_indexer_remove_path(mc_context* context, mc_string_view path);
+MC_API mc_result MC_CALL mc_indexer_remove_path(mc_context* context, const char* path);
 
 /**
  * Queue a scan and return. Observe MC_INDEXER_FINISHED or MC_INDEXER_CANCELLED to learn when the

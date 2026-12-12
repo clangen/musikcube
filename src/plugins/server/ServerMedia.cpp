@@ -12,10 +12,7 @@ namespace server {
     }
 
     bool MediaStream::Open(const mc_plugin_media_service& media, const std::string& uri, mc_stream_open_flags flags) {
-        const mc_string_view path {
-            .data = uri.data(),
-            .length = uri.size(),
-        };
+        const char* path = uri.c_str();
         return media.create_stream(media.context, path, &stream, nullptr) == MC_OK &&
             stream.api->open(stream.instance, path, flags, nullptr) == MC_OK;
     }

@@ -56,7 +56,7 @@ public:
 
     ~HttpDataStream();
 
-    mc_result Open(mc_string_view uri, mc_stream_open_flags flags);
+    mc_result Open(const char* uri, mc_stream_open_flags flags);
     mc_result Close();
     void Interrupt();
     mc_result Info(mc_stream_info& info);

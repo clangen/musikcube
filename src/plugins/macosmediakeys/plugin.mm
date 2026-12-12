@@ -203,10 +203,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "e850a2eb-5aaa-4322-b63e-bf1c1593805b", 36 };
-    plugin->name = { "macOS Media Keys", 16 };
+    plugin->id = "e850a2eb-5aaa-4322-b63e-bf1c1593805b";
+    plugin->name = "macOS Media Keys";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

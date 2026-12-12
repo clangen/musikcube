@@ -34,7 +34,7 @@ bool context_test_allocation_failures() {
     const std::string directory(512, 'x');
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_NONE;
-    options.plugin_directory = {directory.data(), directory.size()};
+    options.plugin_directory = directory.c_str();
     unsigned failures = 0;
     unsigned successes = 0;
     /* Standard libraries allocate different numbers of container nodes during

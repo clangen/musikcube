@@ -12,8 +12,8 @@ namespace musik { namespace core { namespace ffi {
     namespace {
         /* file URIs require decoding before the regular-file fallback. provider
         URIs keep their spelling; catalog credential URIs belong to track APIs. */
-        mc_result normalizeUri(mc_string_view view, std::string& uri) {
-            uri.assign(view.data, view.length);
+        mc_result normalizeUri(const char* path, std::string& uri) {
+            uri.assign(path);
             const auto colon = uri.find(':');
             std::string scheme = uri.substr(0, colon);
             std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) {
@@ -107,12 +107,12 @@ namespace musik { namespace core { namespace ffi {
         }
     }
 
-    mc_result UriPlayer::Play(mc_string_view view) {
+    mc_result UriPlayer::Play(const char* path) {
         if (!this->IsActive()) {
             return MC_ERROR_NOT_FOUND;
         }
         std::string uri;
-        const auto normalized = normalizeUri(view, uri);
+        const auto normalized = normalizeUri(path, uri);
         if (normalized != MC_OK) {
             return normalized;
         }

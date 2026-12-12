@@ -59,8 +59,8 @@ namespace musik { namespace core { namespace audio {
         void MC_CALL collectDevice(void* context, const mc_output_device* device) {
             auto& list = *static_cast<std::vector<Output::Device>*>(context);
             list.push_back({
-                .id = std::string(device->id.data ? device->id.data : "", device->id.length),
-                .name = std::string(device->name.data ? device->name.data : "", device->name.length),
+                .id = std::string(device->id ? device->id : ""),
+                .name = std::string(device->name ? device->name : ""),
             });
         }
     }
@@ -326,17 +326,18 @@ namespace musik { namespace core { namespace audio {
         return this->device;
     }
 
-    mc_string_view Output::PlaybackDeviceId() const {
+    const std::string& Output::PlaybackDeviceId() const {
         if (!this->device.empty()) {
             for (const auto& candidate : this->Devices()) {
                 if (candidate.id == this->device) {
-                    return text(this->device);
+                    return this->device;
                 }
             }
         }
         /* a saved device can be unplugged between tracks. follow the system
         default until it returns, keeping the user's pin for next time. */
-        return {};
+        static const std::string systemDefault;
+        return systemDefault;
     }
 
     bool Output::SetDefaultDevice(const char* device) {
@@ -361,14 +362,14 @@ namespace musik { namespace core { namespace audio {
 
     int Output::GetDefaultSampleRate() {
         std::lock_guard lock(this->ordinary);
-        const auto deviceId = this->PlaybackDeviceId();
+        const auto& deviceId = this->PlaybackDeviceId();
         std::lock_guard lifecycle(this->lifecycle);
         if (this->EnsureInstance() != MC_OK) {
             return -1;
         }
         mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
         const auto result = this->factory.Invoke([&](const auto&) {
-            return this->api->get_default_format(this->instance, deviceId, &format);
+            return this->api->get_default_format(this->instance, text(deviceId), &format);
         });
         return result == MC_OK && format.sample_rate <= INT_MAX ? static_cast<int>(format.sample_rate) : -1;
     }
@@ -561,7 +562,7 @@ namespace musik { namespace core { namespace audio {
 
         mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
         options.format = pcm.format;
-        options.device_id = this->PlaybackDeviceId();
+        options.device_id = this->PlaybackDeviceId().c_str();
         options.initial_volume = this->volume.load();
         this->capacity = std::max<size_t>(pcm.frame_count * QueueBufferCount, MinimumQueueFrames);
         options.queue_capacity_frames = this->capacity;

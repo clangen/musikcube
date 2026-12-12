@@ -118,7 +118,7 @@ bool TranscodingAudioDataStream::PublishCache() {
     if (cache.fail()) {
         return false;
     }
-    if (encoder->api->finalize(encoder->instance, { temporaryFile.data(), temporaryFile.size() }) != MC_OK) {
+    if (encoder->api->finalize(encoder->instance, temporaryFile.c_str()) != MC_OK) {
         return false;
     }
     if (cacheFile.empty()) {

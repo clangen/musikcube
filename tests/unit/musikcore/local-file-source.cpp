@@ -29,7 +29,7 @@ namespace {
 
     /* exercise create, short read, EOF, seek, and length through the same
     stream. a seek beyond 4 GiB checks offset width without allocating disk space. */
-    void checkFile(mc_string_view path) {
+    void checkFile(const char* path) {
         Source owner;
         auto& [size, file, api] = owner.stream;
         require(api->open(file, path, MC_STREAM_OPEN_CREATE | MC_STREAM_OPEN_READ |
@@ -65,7 +65,7 @@ namespace {
 
     /* Stop can arrive before open or between reads. neither case may revive
     the cancelled file or turn cancellation into an ordinary end of stream. */
-    void checkInterrupt(mc_string_view path) {
+    void checkInterrupt(const char* path) {
         Source pending;
         pending.stream.api->interrupt(pending.stream.instance);
         require(pending.stream.api->open(pending.stream.instance, path, MC_STREAM_OPEN_READ, nullptr) ==
@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
     require(argc == 2, "fixture directory");
     PluginCandidates files(musik::core::sdk::fs::pathFromUtf8(argv[1]));
     const auto filename = files.Directory("track.WAV");
-    const mc_string_view path { filename.data(), filename.size() };
+    const char* path = filename.c_str();
     checkFile(path);
     checkInterrupt(path);
 }

@@ -49,7 +49,7 @@ MC_API void MC_CALL mc_settings_close(mc_settings_store** store);
 typedef void (MC_CALL *mc_setting_read_fn)(void* user_data, const mc_setting_value* value);
 
 /** Receive one key. Its text is valid during this call. */
-typedef void (MC_CALL *mc_setting_key_fn)(void* user_data, mc_string_view key);
+typedef void (MC_CALL *mc_setting_key_fn)(void* user_data, const char* key);
 
 /**
  * Read a setting using the fallback’s type. Missing or incompatible values use the fallback. Empty
@@ -57,7 +57,7 @@ typedef void (MC_CALL *mc_setting_key_fn)(void* user_data, mc_string_view key);
  * @lifetime_callback{Values supplied to the callback}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_settings_read(mc_settings_scope scope, mc_string_view key,
+MC_API mc_result MC_CALL mc_settings_read(mc_settings_scope scope, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* user_data);
 
 /**
@@ -87,7 +87,7 @@ MC_API mc_result MC_CALL mc_settings_list_keys(mc_settings_scope scope, mc_setti
  * @lifetime_callback{Values supplied to the callback}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_view key,
+MC_API mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* user_data);
 
 /**

@@ -13,17 +13,17 @@ class ServerSettings {
 public:
     explicit ServerSettings(const mc_plugin_settings_service& settings) : settings(settings) {}
 
-    bool Boolean(std::string_view key, bool fallback = false) const {
+    bool Boolean(const char* key, bool fallback = false) const {
         bool value = fallback;
-        if (this->settings.read_boolean(this->settings.context, View(key), fallback, &value) != MC_OK) {
+        if (this->settings.read_boolean(this->settings.context, key, fallback, &value) != MC_OK) {
             throw std::runtime_error("could not read server setting");
         }
         return value;
     }
 
-    int32_t Integer(std::string_view key, int32_t fallback = 0) const {
+    int32_t Integer(const char* key, int32_t fallback = 0) const {
         const mc_integer_setting setting {
-            .key = View(key),
+            .key = key,
             .default_value = fallback,
             .minimum = std::numeric_limits<int32_t>::min(),
             .maximum = std::numeric_limits<int32_t>::max(),
@@ -35,7 +35,7 @@ public:
         return value;
     }
 
-    std::string Text(std::string_view key, std::string_view fallback = {}) const {
+    std::string Text(const char* key, const char* fallback = "") const {
         struct Result {
             std::string value;
             bool failed { false };
@@ -49,7 +49,7 @@ public:
                 result.failed = true;
             }
         };
-        if (this->settings.read_text(this->settings.context, View(key), View(fallback), read, &result) != MC_OK ||
+        if (this->settings.read_text(this->settings.context, key, fallback, read, &result) != MC_OK ||
             result.failed)
         {
             throw std::runtime_error("could not read server setting");
@@ -58,12 +58,6 @@ public:
     }
 
 private:
-    static mc_string_view View(std::string_view text) {
-        return {
-            .data = text.data(),
-            .length = text.size(),
-        };
-    }
 
     const mc_plugin_settings_service& settings;
 };

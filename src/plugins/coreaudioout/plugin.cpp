@@ -52,10 +52,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "7277a19f-a5f7-4123-ac2d-c36273097b72", 36 };
-    plugin->name = { "CoreAudio", 9 };
+    plugin->id = "7277a19f-a5f7-4123-ac2d-c36273097b72";
+    plugin->name = "CoreAudio";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

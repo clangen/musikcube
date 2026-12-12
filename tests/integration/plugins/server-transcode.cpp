@@ -36,7 +36,7 @@ namespace {
             out->length = 3;
             return MC_OK;
         },
-        [](void*, mc_string_view) -> mc_result { return MC_OK; },
+        [](void*, const char*) -> mc_result { return MC_OK; },
     };
 
     server::EncoderOwner testEncoder(bool fail) {
@@ -53,7 +53,7 @@ namespace {
         [](void*, const mc_stream*, uint32_t, uint32_t, uint32_t) -> mc_result { return MC_OK; },
         [](void*, const mc_pcm_view*, mc_encoded_block*) -> mc_result { return MC_OK; },
         [](void*, mc_encoded_block*) -> mc_result { return MC_OK; },
-        [](void*, mc_string_view) -> mc_result { return MC_ERROR_PLUGIN; },
+        [](void*, const char*) -> mc_result { return MC_ERROR_PLUGIN; },
     };
 #ifdef TEST_SERVER_STOCK_ENCODER
     /* allow the real FLAC muxer to write its header, then simulate a full disk
@@ -106,14 +106,14 @@ namespace {
         const auto& media = *context.media;
         mc_encoder encoder = MC_ENCODER_DEFAULT;
         constexpr char format[] = ".flac";
-        if (!TEST_CHECK(media.create_encoder(media.context, { format, sizeof(format) - 1 }, &encoder, nullptr) == MC_OK)) {
+        if (!TEST_CHECK(media.create_encoder(media.context, format, &encoder, nullptr) == MC_OK)) {
             return false;
         }
         mc_encoded_block block = MC_ENCODED_BLOCK_DEFAULT;
         const bool prepared = encoder.api->initialize(encoder.instance, &destination, 8000, 1, 128) == MC_OK &&
             encoder.api->encode(encoder.instance, &pcm, &block) == MC_OK;
         gate.fail = true;
-        const bool failed = encoder.api->finalize(encoder.instance, { nullptr, 0 }) != MC_OK;
+        const bool failed = encoder.api->finalize(encoder.instance, nullptr) != MC_OK;
         encoder.api->destroy(encoder.instance);
         return TEST_CHECK(prepared && failed);
     }

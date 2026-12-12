@@ -133,8 +133,8 @@ namespace {
             if ((field.key == serverprefs::MetadataEnabled || field.key == serverprefs::AudioEnabled) &&
                 std::get<bool>(field.value))
             {
-                stopped.push_back(api::Setting(field.key, false));
-                configured.push_back(api::Setting(field.key, true));
+                stopped.push_back(api::Setting(field.key.c_str(), false));
+                configured.push_back(api::Setting(field.key.c_str(), true));
                 metadataEnabled = metadataEnabled || field.key == serverprefs::MetadataEnabled;
             }
         }

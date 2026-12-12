@@ -18,7 +18,7 @@ std::unique_ptr<musik::core::ffi::ContextRuntime> musik::core::ffi::make_context
     return {};
 }
 
-mc_result MC_CALL mc_settings_read(mc_settings_scope scope, mc_string_view key,
+mc_result MC_CALL mc_settings_read(mc_settings_scope scope, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void*)
 {
     using namespace musik::core::ffi;
@@ -63,7 +63,7 @@ mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** s
 
 void MC_CALL mc_settings_close(mc_settings_store**) {}
 
-mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_view key,
+mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* user_data) {
     return store ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
@@ -85,22 +85,22 @@ mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void*) {
     return read ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_plugin_set_enabled(mc_string_view filename, bool) {
+mc_result MC_CALL mc_plugin_set_enabled(const char* filename, bool) {
     return musik::core::ffi::valid_text(filename, false) ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_plugin_read_settings(mc_string_view id, mc_plugin_setting_fn read, void*) {
+mc_result MC_CALL mc_plugin_read_settings(const char* id, mc_plugin_setting_fn read, void*) {
     return read && musik::core::ffi::valid_text(id, false) ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_plugin_write_setting(mc_string_view id, const mc_setting_entry* entry) {
+mc_result MC_CALL mc_plugin_write_setting(const char* id, const mc_setting_entry* entry) {
     using namespace musik::core::ffi;
     return entry && valid_text(id, false) && valid_setting_entries(entry, 1)
         ? MC_ERROR_NOT_FOUND
         : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_setting_entry* entries, size_t count) {
+mc_result MC_CALL mc_plugin_write_settings(const char* id, const mc_setting_entry* entries, size_t count) {
     using namespace musik::core::ffi;
     return valid_text(id, false) && valid_setting_entries(entries, count) ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
 }
@@ -109,20 +109,20 @@ mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn read, 
     return read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_read_driver_configuration(mc_string_view driver, mc_output_configuration_fn read, void*) {
+mc_result MC_CALL mc_output_read_driver_configuration(const char* driver, mc_output_configuration_fn read, void*) {
     return musik::core::ffi::valid_text(driver, false) && read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_configure(mc_string_view driver, mc_string_view deviceId) {
+mc_result MC_CALL mc_output_configure(const char* driver, const char* deviceId) {
     return musik::core::ffi::valid_text(driver, false) && musik::core::ffi::valid_text(deviceId)
         ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_select_driver(mc_string_view driver) {
+mc_result MC_CALL mc_output_select_driver(const char* driver) {
     return musik::core::ffi::valid_text(driver, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_select_device(mc_string_view driver, mc_string_view deviceId) {
+mc_result MC_CALL mc_output_select_device(const char* driver, const char* deviceId) {
     return musik::core::ffi::valid_text(driver, false) && musik::core::ffi::valid_text(deviceId)
         ? MC_ERROR_UNSUPPORTED
         : MC_ERROR_INVALID_ARGUMENT;
@@ -212,7 +212,7 @@ mc_result MC_CALL mc_path_read(mc_path_kind kind, mc_path_fn read, void*) {
     return read && kind <= MC_PATH_PLUGINS ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_locale_load(mc_string_view directory) {
+mc_result MC_CALL mc_locale_load(const char* directory) {
     return musik::core::ffi::valid_text(directory, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
@@ -224,11 +224,11 @@ mc_result MC_CALL mc_locale_read_selected(mc_locale_text_fn read, void*) {
     return read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_locale_select(mc_string_view locale) {
+mc_result MC_CALL mc_locale_select(const char* locale) {
     return musik::core::ffi::valid_text(locale, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_locale_translate(mc_string_view key, mc_locale_text_fn read, void* userData) {
+mc_result MC_CALL mc_locale_translate(const char* key, mc_locale_text_fn read, void* userData) {
     if (!read || !musik::core::ffi::valid_text(key, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -236,19 +236,19 @@ mc_result MC_CALL mc_locale_translate(mc_string_view key, mc_locale_text_fn read
     return MC_OK;
 }
 
-mc_result MC_CALL mc_locale_read_integer(mc_string_view key, int32_t* value) {
+mc_result MC_CALL mc_locale_read_integer(const char* key, int32_t* value) {
     return value && musik::core::ffi::valid_text(key, false)
         ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_log_write(mc_log_level level, mc_string_view tag, mc_string_view text) {
+mc_result MC_CALL mc_log_write(mc_log_level level, const char* tag, const char* text) {
     using namespace musik::core::ffi;
     return level <= MC_LOG_ERROR && valid_text(tag) && valid_text(text)
         ? MC_ERROR_UNSUPPORTED
         : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_lyrics_find_async(mc_context* context, mc_string_view artist, mc_string_view title,
+mc_result MC_CALL mc_lyrics_find_async(mc_context* context, const char* artist, const char* title,
     mc_online_text_fn complete, void*, mc_request_id* request)
 {
     if (request) {
@@ -267,7 +267,7 @@ mc_result MC_CALL mc_lastfm_request_link_async(mc_context* context, mc_lastfm_li
     return context && complete && request ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, mc_string_view token,
+mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, const char* token,
     mc_online_text_fn complete, void*, mc_request_id* request)
 {
     if (request) {
@@ -286,6 +286,6 @@ mc_result MC_CALL mc_lastfm_unlink(void) {
     return MC_ERROR_UNSUPPORTED;
 }
 
-mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id) {
+mc_result MC_CALL mc_plugin_apply_settings(const char* id) {
     return musik::core::ffi::valid_text(id, false) ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
 }

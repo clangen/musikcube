@@ -42,8 +42,8 @@ namespace {
             std::lock_guard lock(mutex);
             samples.resize(options.queue_capacity_frames * Channels);
             callbacks = supplied;
-            knownTiming = std::string_view(options.device_id.data, options.device_id.length) != "unknown";
-            callbackCompletion = std::string_view(options.device_id.data, options.device_id.length) == "callback";
+            knownTiming = std::string_view(options.device_id ? options.device_id : "") != "unknown";
+            callbackCompletion = std::string_view(options.device_id ? options.device_id : "") == "callback";
             playedSnapshot = 0;
             pending.clear();
             pending.reserve(64);
@@ -136,10 +136,10 @@ namespace {
         }
         mc_result Flush() { return MC_ERROR_UNSUPPORTED; }
         static mc_result VisitDevices(mc_output_device_fn read, void* data) {
-            for (const std::string_view id : { "known", "unknown", "callback" }) {
+            for (const char* id : { "known", "unknown", "callback" }) {
                 const mc_output_device device {
-                    .id = { id.data(), id.size() },
-                    .name = { id.data(), id.size() },
+                    .id = id,
+                    .name = id,
                 };
                 read(data, &device);
             }
@@ -214,8 +214,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "test.copied.output", 18 };
-    plugin->name = { "Copied output", 13 };
+    plugin->id = "test.copied.output";
+    plugin->name = "Copied output";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

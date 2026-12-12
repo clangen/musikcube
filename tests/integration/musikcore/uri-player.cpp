@@ -148,7 +148,7 @@ namespace {
     saved setting file, then with caching enabled through the public API.
     the loopback server counts requests to verify that the provider sees both. */
     bool checkHttpSettings(api::Context& context, test_host_event* event, const std::string& http) {
-        constexpr mc_string_view id { "b153adad-ee98-4331-ad32-4ff7f34828cd", 36 };
+        constexpr char id[] = "b153adad-ee98-4331-ad32-4ff7f34828cd";
         struct Settings {
             size_t count = 0;
             int maxFiles = -1;
@@ -157,7 +157,7 @@ namespace {
         if (!TEST_CHECK(mc_plugin_read_settings(id, [](void* data, const mc_plugin_setting* setting) {
             auto& observed = *static_cast<Settings*>(data);
             ++observed.count;
-            if (std::string_view(setting->key.data, setting->key.length) == "max_cache_files") {
+            if (std::string_view(setting->key) == "max_cache_files") {
                 observed.maxFiles = setting->value.data.integer;
             }
         }, &settings) == MC_OK) || !TEST_CHECK(settings.count == 5 && settings.maxFiles == 0)) {
@@ -174,7 +174,7 @@ namespace {
                 ++*static_cast<unsigned*>(data);
             };
             mc_setting_entry entry {};
-            entry.key = { "max_cache_files", 15 };
+            entry.key = "max_cache_files";
             entry.value.type = MC_SETTING_INTEGER;
             entry.value.data.integer = 0;
             readStatus = mc_plugin_read_settings(id, read, &workerCallbacks);
@@ -189,10 +189,10 @@ namespace {
 
         /* reject the entire batch when a later value violates the schema. */
         mc_setting_entry batch[2] {};
-        batch[0].key = { "max_cache_files", 15 };
+        batch[0].key = "max_cache_files";
         batch[0].value.type = MC_SETTING_INTEGER;
         batch[0].value.data.integer = 4;
-        batch[1].key = { "read_timeout_seconds", 20 };
+        batch[1].key = "read_timeout_seconds";
         batch[1].value.type = MC_SETTING_INTEGER;
         batch[1].value.data.integer = 0;
         if (!TEST_CHECK(mc_plugin_write_settings(id, batch, 2) == MC_ERROR_INVALID_ARGUMENT)) {
@@ -208,7 +208,7 @@ namespace {
         if (!TEST_CHECK(mc_plugin_read_settings(id, [](void* data, const mc_plugin_setting* setting) {
             auto& observed = *static_cast<Settings*>(data);
             ++observed.count;
-            if (std::string_view(setting->key.data, setting->key.length) == "max_cache_files") {
+            if (std::string_view(setting->key) == "max_cache_files") {
                 observed.maxFiles = setting->value.data.integer;
             }
         }, &settings) == MC_OK) || !TEST_CHECK(settings.maxFiles == 0)) {
@@ -231,13 +231,13 @@ namespace {
         };
 
         mc_setting_entry change {};
-        change.key = { "read_timeout_seconds", 20 };
+        change.key = "read_timeout_seconds";
         change.value.type = MC_SETTING_INTEGER;
         change.value.data.integer = 0;
         if (!TEST_CHECK(mc_plugin_write_setting(id, &change) == MC_ERROR_INVALID_ARGUMENT) || !replay("/uncached")) {
             return false;
         }
-        change.key = { "max_cache_files", 15 };
+        change.key = "max_cache_files";
         change.value.data.integer = 4;
         return TEST_CHECK(mc_plugin_write_setting(id, &change) == MC_OK) && replay("/cached");
     }
@@ -249,7 +249,7 @@ namespace {
     {
         Players peer;
         const auto url = http + "/overlap.wav";
-        const mc_string_view uri { url.data(), url.size() };
+        const char* uri = url.c_str();
         if (!TEST_CHECK(mc_player_play_uri(first, uri) == MC_OK) ||
             !TEST_CHECK(waitForRequest("/overlap.wav")) ||
             !TEST_CHECK(mc_player_create(context.Get(), &peer.first) == MC_OK) ||
@@ -267,7 +267,7 @@ namespace {
         mc_player* stalled, const std::string& path, const std::string& http)
     {
         const auto blocked = http + "/blocked-independent.wav";
-        if (!TEST_CHECK(mc_player_play_uri(stalled, { blocked.data(), blocked.size() }) == MC_OK) ||
+        if (!TEST_CHECK(mc_player_play_uri(stalled, blocked.c_str()) == MC_OK) ||
             !TEST_CHECK(waitForRequest("/blocked-independent.wav")) ||
             !TEST_CHECK(state(stalled) == MC_PLAYER_BUFFERING)) {
             return false;
@@ -277,13 +277,13 @@ namespace {
         session's playback and destruction. no timer releases the stalled read. */
         Players independent;
         if (!TEST_CHECK(mc_player_create(context.Get(), &independent.first) == MC_OK) ||
-            !TEST_CHECK(mc_player_play_uri(independent.first, { path.data(), path.size() }) == MC_OK) ||
+            !TEST_CHECK(mc_player_play_uri(independent.first, path.c_str()) == MC_OK) ||
             !await(context, event, [&] { return state(independent.first) == MC_PLAYER_PLAYING; },
                 "independent playing with stalled peer") ||
             !await(context, event, [&] { return state(independent.first) == MC_PLAYER_FINISHED; },
                 "independent EOF with stalled peer") ||
             !TEST_CHECK(state(stalled) == MC_PLAYER_BUFFERING) ||
-            !TEST_CHECK(mc_player_play_uri(independent.first, { path.data(), path.size() }) == MC_OK) ||
+            !TEST_CHECK(mc_player_play_uri(independent.first, path.c_str()) == MC_OK) ||
             !await(context, event, [&] { return state(independent.first) == MC_PLAYER_PLAYING; },
                 "independent restart with stalled peer")) {
             return false;
@@ -302,7 +302,7 @@ namespace {
         /* Gate on a request whose response body the server never sends. */
         auto openBlocked = [&](const std::string& route) {
             const auto url = http + route;
-            return TEST_CHECK(mc_player_play_uri(player, { url.data(), url.size() }) == MC_OK) &&
+            return TEST_CHECK(mc_player_play_uri(player, url.c_str()) == MC_OK) &&
                 TEST_CHECK(waitForRequest(route)) &&
                 TEST_CHECK(state(player) == MC_PLAYER_BUFFERING) &&
                 TEST_CHECK(mc_player_seek(player, 0.1) == MC_ERROR_BUSY);
@@ -319,7 +319,7 @@ namespace {
         }
 
         /* Reuse the same handle while the old decoder is still waiting for data. */
-        return TEST_CHECK(mc_player_play_uri(player, { path.data(), path.size() }) == MC_OK) &&
+        return TEST_CHECK(mc_player_play_uri(player, path.c_str()) == MC_OK) &&
             await(context, event, [&] { return state(player) == MC_PLAYER_PLAYING; }, "replacement playing") &&
             await(context, event, [&] { return state(player) == MC_PLAYER_FINISHED; }, "replacement EOF");
     }
@@ -369,9 +369,9 @@ namespace {
         });
         if (!TEST_CHECK(workerControls) ||
             !TEST_CHECK(mc_player_create(context.Get(), &players.first) == MC_ERROR_INVALID_ARGUMENT) ||
-            !TEST_CHECK(mc_player_play_uri(players.first, { nullptr, 1 }) == MC_ERROR_INVALID_ARGUMENT) ||
-            !TEST_CHECK(mc_player_play_uri(players.first, { "file:///x%00y", 13 }) == MC_ERROR_INVALID_ARGUMENT) ||
-            !TEST_CHECK(mc_player_play_uri(players.first, { "musikcore:private", 17 }) == MC_ERROR_UNSUPPORTED) ||
+            !TEST_CHECK(mc_player_play_uri(players.first, nullptr) == MC_ERROR_INVALID_ARGUMENT) ||
+            !TEST_CHECK(mc_player_play_uri(players.first, "file:///x%00y") == MC_ERROR_INVALID_ARGUMENT) ||
+            !TEST_CHECK(mc_player_play_uri(players.first, "musikcore:private") == MC_ERROR_UNSUPPORTED) ||
             !TEST_CHECK(mc_player_set_volume(players.first, std::numeric_limits<double>::quiet_NaN()) == MC_ERROR_INVALID_ARGUMENT) ||
             !TEST_CHECK(mc_player_seek(players.first, -1) == MC_ERROR_INVALID_ARGUMENT) ||
             !TEST_CHECK(mc_player_seek(players.first, 0) == MC_ERROR_NOT_FOUND)) {
@@ -380,7 +380,7 @@ namespace {
 
         /* opening owns its URI bytes before returning, even during buffering. */
         std::string temporary = path;
-        if (!TEST_CHECK(mc_player_play_uri(players.first, { temporary.data(), temporary.size() }) == MC_OK)) {
+        if (!TEST_CHECK(mc_player_play_uri(players.first, temporary.c_str()) == MC_OK)) {
             return false;
         }
         temporary.assign(temporary.size(), 'x');
@@ -394,7 +394,7 @@ namespace {
 
         /* closing another live player cannot wait on this paused player's worker. */
         if (!TEST_CHECK(mc_player_create(context.Get(), &players.second) == MC_OK) ||
-            !TEST_CHECK(mc_player_play_uri(players.second, { path.data(), path.size() }) == MC_OK) ||
+            !TEST_CHECK(mc_player_play_uri(players.second, path.c_str()) == MC_OK) ||
             !await(context, event.get(), [&] {
                 return state(players.second) == MC_PLAYER_PLAYING;
             },
@@ -424,7 +424,7 @@ namespace {
 
         /* file URI decoding and asynchronous failures must reach the same host loop. */
         const auto encoded = fileUri(path);
-        if (!TEST_CHECK(mc_player_play_uri(players.first, { encoded.data(), encoded.size() }) == MC_OK) ||
+        if (!TEST_CHECK(mc_player_play_uri(players.first, encoded.c_str()) == MC_OK) ||
             !await(context, event.get(), [&] {
                 return state(players.first) == MC_PLAYER_FINISHED;
             },
@@ -432,7 +432,7 @@ namespace {
             return false;
         }
         const std::string missing = path + ".missing";
-        if (!TEST_CHECK(mc_player_play_uri(players.first, { missing.data(), missing.size() }) == MC_OK) ||
+        if (!TEST_CHECK(mc_player_play_uri(players.first, missing.c_str()) == MC_OK) ||
             !await(context, event.get(), [&] {
                 return state(players.first) == MC_PLAYER_FAILED;
             },
@@ -444,7 +444,7 @@ namespace {
         a queued callback targeting a destroyed URI player. */
         for (unsigned cycle = 0; cycle < 12; ++cycle) {
             if (!TEST_CHECK(mc_player_create(context.Get(), &players.second) == MC_OK) ||
-                !TEST_CHECK(mc_player_play_uri(players.second, { path.data(), path.size() }) == MC_OK) ||
+                !TEST_CHECK(mc_player_play_uri(players.second, path.c_str()) == MC_OK) ||
                 !TEST_CHECK(mc_player_destroy(&players.second) == MC_OK)) {
                 return false;
             }
@@ -460,7 +460,7 @@ namespace {
             /* Exercise teardown after the server has rejected an open with 429. */
             const auto retry = http + "/retry.wav";
             if (!TEST_CHECK(mc_player_create(context.Get(), &players.second) == MC_OK) ||
-                !TEST_CHECK(mc_player_play_uri(players.second, { retry.data(), retry.size() }) == MC_OK) ||
+                !TEST_CHECK(mc_player_play_uri(players.second, retry.c_str()) == MC_OK) ||
                 !await(context, event.get(), [&] { return retrying; }, "HTTP retry backoff")) {
                 return false;
             }
@@ -470,7 +470,7 @@ namespace {
             }
 
             const auto url = http + "/tone.wav";
-            if (!TEST_CHECK(mc_player_play_uri(players.first, { url.data(), url.size() }) == MC_OK) ||
+            if (!TEST_CHECK(mc_player_play_uri(players.first, url.c_str()) == MC_OK) ||
                 !await(context, event.get(), [&] {
                     return state(players.first) == MC_PLAYER_FINISHED;
                 },
@@ -480,7 +480,7 @@ namespace {
             /* a broken chunked response must fail and leave the next open free
             to download a complete copy at the same URL. */
             const auto truncated = http + "/truncated.wav";
-            const mc_string_view interruptedUri { truncated.data(), truncated.size() };
+            const char* interruptedUri = truncated.c_str();
             if (!TEST_CHECK(mc_player_play_uri(players.first, interruptedUri) == MC_OK) ||
                 !await(context, event.get(), [&] { return state(players.first) == MC_PLAYER_FAILED; },
                     "truncated HTTP transfer") ||
@@ -493,7 +493,7 @@ namespace {
 
             /* a completed empty source is EOF, not an endless buffering wait. */
             const auto empty = http + "/empty.wav";
-            if (!TEST_CHECK(mc_player_play_uri(players.first, { empty.data(), empty.size() }) == MC_OK) ||
+            if (!TEST_CHECK(mc_player_play_uri(players.first, empty.c_str()) == MC_OK) ||
                 !await(context, event.get(), [&] { return state(players.first) == MC_PLAYER_FAILED; }, "empty HTTP failure"))
             {
                 return false;
@@ -502,7 +502,7 @@ namespace {
             /* a response stays open after exceeding the default precache size.
             playback must start from readiness, without waiting for HTTP EOF. */
             const auto live = http + "/live.wav";
-            if (!TEST_CHECK(mc_player_play_uri(players.first, { live.data(), live.size() }) == MC_OK) ||
+            if (!TEST_CHECK(mc_player_play_uri(players.first, live.c_str()) == MC_OK) ||
                 !await(context, event.get(), [&] {
                     return state(players.first) == MC_PLAYER_PLAYING;
                 },
@@ -511,7 +511,7 @@ namespace {
                 return false;
             }
             const auto blocked = http + "/blocked.wav";
-            if (!TEST_CHECK(mc_player_play_uri(players.first, { blocked.data(), blocked.size() }) == MC_OK)) {
+            if (!TEST_CHECK(mc_player_play_uri(players.first, blocked.c_str()) == MC_OK)) {
                 return false;
             }
             /* the parent signals only after the blocked request reaches its
@@ -541,7 +541,7 @@ namespace {
         idle handles. the HTTP parent acknowledges the second blocked request. */
         const auto closingUri = http.empty() ? path : http + "/blocked-context.wav";
         if (!TEST_CHECK(mc_player_set_callback(players.first, Observer::Changed, &observer) == MC_OK) ||
-            !TEST_CHECK(mc_player_play_uri(players.first, { closingUri.data(), closingUri.size() }) == MC_OK)) {
+            !TEST_CHECK(mc_player_play_uri(players.first, closingUri.c_str()) == MC_OK)) {
             return false;
         }
         if (!http.empty()) {

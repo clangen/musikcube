@@ -44,7 +44,7 @@ typedef struct mc_setting_value {
 /** One key/value pair in a settings update batch. */
 typedef struct mc_setting_entry {
     /** Nonempty key scoped to the setting store. */
-    mc_string_view key;
+    const char* key;
     /** Value to copy into the store. */
     mc_setting_value value;
 } mc_setting_entry;

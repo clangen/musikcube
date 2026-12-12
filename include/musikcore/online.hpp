@@ -38,7 +38,7 @@ namespace musik { namespace core { namespace api {
         OnlineTextCompletion completion)
     {
         return detail::submitRequest(std::move(completion), [&](void* data, mc_request_id* request) {
-            return mc_lyrics_find_async(context.Get(), { artist.data(), artist.size() }, { title.data(), title.size() },
+            return mc_lyrics_find_async(context.Get(), std::string(artist).c_str(), std::string(title).c_str(),
                 detail::onlineTextCompleted, data, request);
         });
     }
@@ -60,7 +60,7 @@ namespace musik { namespace core { namespace api {
      */
     inline mc_request_id CompleteLastFmLink(Context& context, std::string_view token, OnlineTextCompletion completion) {
         return detail::submitRequest(std::move(completion), [&](void* data, mc_request_id* request) {
-            return mc_lastfm_complete_link_async(context.Get(), { token.data(), token.size() },
+            return mc_lastfm_complete_link_async(context.Get(), std::string(token).c_str(),
                 detail::onlineTextCompleted, data, request);
         });
     }

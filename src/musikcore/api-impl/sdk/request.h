@@ -30,7 +30,7 @@ namespace musik { namespace core { namespace ffi {
         virtual void Start(mc_context& context, const std::string& pluginDirectory,
             mc_services services, uint32_t flags, mc_log_fn log, void* logData) = 0;
         virtual mc_result CreatePlayer(mc_player**) { return MC_ERROR_UNSUPPORTED; }
-        virtual mc_result CreateMediaStream(mc_string_view, mc_media_open_flags, mc_media_stream**, mc_error**) {
+        virtual mc_result CreateMediaStream(const char*, mc_media_open_flags, mc_media_stream**, mc_error**) {
             return MC_ERROR_UNSUPPORTED;
         }
         virtual mc_result ConfigurePlaybackDestination(mc_playback_destination,

@@ -124,7 +124,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     };
     const mc_plugin_capability capability = {
         .struct_size = sizeof(mc_plugin_capability),
-        .id = { MC_PLUGIN_CAPABILITY_ANALYZER, sizeof(MC_PLUGIN_CAPABILITY_ANALYZER) - 1 },
+        .id = MC_PLUGIN_CAPABILITY_ANALYZER,
         .api = &factory,
         .api_size = sizeof(factory),
     };
@@ -142,11 +142,11 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     }
     *plugin = (mc_plugin_api) MC_PLUGIN_API_DEFAULT;
 #ifdef ANALYZER_FAILING
-    plugin->id = (mc_string_view) { "test.analyzer.failure", 21 };
-    plugin->name = (mc_string_view) { "Failing analyzer fixture", 24 };
+    plugin->id = "test.analyzer.failure";
+    plugin->name = "Failing analyzer fixture";
 #else
-    plugin->id = (mc_string_view) { "test.analyzer", 13 };
-    plugin->name = (mc_string_view) { "Analyzer fixture", 16 };
+    plugin->id = "test.analyzer";
+    plugin->name = "Analyzer fixture";
 #endif
     plugin->initialize = initialize;
     plugin->shutdown = shutdown_plugin;

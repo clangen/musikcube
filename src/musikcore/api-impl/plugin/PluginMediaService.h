@@ -31,9 +31,9 @@ namespace musik { namespace core { namespace plugin {
             mc_plugin_services services;
         };
 
-        static mc_result MC_CALL CreateStream(void*, mc_string_view, mc_stream*, mc_error**);
+        static mc_result MC_CALL CreateStream(void*, const char*, mc_stream*, mc_error**);
         static mc_result MC_CALL CreateDecoder(void*, const mc_stream*, mc_decoder*, mc_error**);
-        static mc_result MC_CALL CreateEncoder(void*, mc_string_view, mc_encoder*, mc_error**);
+        static mc_result MC_CALL CreateEncoder(void*, const char*, mc_encoder*, mc_error**);
 
         std::string dataDirectory;
         mc_plugin_media_service api;

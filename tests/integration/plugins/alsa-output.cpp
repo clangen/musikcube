@@ -25,14 +25,12 @@ static void require(bool value, const char* message) {
 static const mc_output_factory* factory = nullptr;
 static const mc_configuration_api* configuration = nullptr;
 static mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-    if (capability->id.length == std::strlen(MC_PLUGIN_CAPABILITY_CONFIGURATION) &&
-        std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_CONFIGURATION, capability->id.length) == 0)
+    if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_CONFIGURATION)
     {
         configuration = static_cast<const mc_configuration_api*>(capability->api);
         return MC_OK;
     }
-    require(capability->id.length == std::strlen(MC_PLUGIN_CAPABILITY_OUTPUT) &&
-        std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_OUTPUT, capability->id.length) == 0,
+    require(std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT,
         "output capability");
     factory = static_cast<const mc_output_factory*>(capability->api);
     return MC_OK;
@@ -50,7 +48,7 @@ static void MC_CALL completed(void* context, uint64_t token, mc_result status) {
 static void MC_CALL ready(void*) {}
 
 static mc_result MC_CALL readLatency(void* context, const mc_integer_setting* setting, int32_t* value) {
-    require(std::string_view(setting->key.data, setting->key.length) == "latency_ms", "latency setting key");
+    require(std::string_view(setting->key) == "latency_ms", "latency setting key");
     const auto saved = *static_cast<int32_t*>(context);
     *value = saved >= setting->minimum && saved <= setting->maximum ? saved : setting->default_value;
     return MC_OK;
@@ -77,7 +75,7 @@ int main(int argc, char** argv) {
     require(plugin.initialize(&host, &state, nullptr) == MC_OK && factory, "register output");
     require(configuration && configuration->integer_count == 1, "register latency configuration");
     const auto& latency = configuration->integers[0];
-    require(std::string_view(latency.key.data, latency.key.length) == "latency_ms" &&
+    require(std::string_view(latency.key) == "latency_ms" &&
         latency.default_value == 500 && latency.minimum == 10 && latency.maximum == 5000,
         "latency setting describes milliseconds, default, and bounds");
     void* instance = nullptr;
@@ -90,7 +88,7 @@ int main(int argc, char** argv) {
     callbacks.ready = ready;
     mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
     options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
-    options.device_id = { "null", 4 };
+    options.device_id = "null";
     options.queue_capacity_frames = 512;
     options.initial_volume = 0.5;
     require(api->prepare(instance, &options, &callbacks, nullptr) == MC_OK, "prepare ALSA null device");
@@ -161,11 +159,11 @@ int main(int argc, char** argv) {
         require(api->prepare(instance, &options, &callbacks, nullptr) == MC_OK && requestedLatency() == 500000,
             "out-of-range saved latency uses default");
         require(api->stop(instance) == MC_OK, "stop defaulted output");
-        options.device_id = { "unavailable", 11 };
+        options.device_id = "unavailable";
         require(api->prepare(instance, &options, &callbacks, nullptr) == MC_OK,
             "unavailable pinned device falls back to default");
         require(api->stop(instance) == MC_OK, "stop fallback device");
-        options.device_id = { "null", 4 };
+        options.device_id = "null";
         auto stall = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "mc_test_alsa_stall"));
         auto stallDrain = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "mc_test_alsa_stall_drain"));
         auto unstall = reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "mc_test_alsa_unstall"));

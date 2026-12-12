@@ -18,10 +18,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "521934a5-2263-41a4-9852-937d0b63f196", 36 };
-    plugin->name = { "PortAudio", 9 };
+    plugin->id = "521934a5-2263-41a4-9852-937d0b63f196";
+    plugin->name = "PortAudio";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

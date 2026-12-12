@@ -4,7 +4,6 @@ run with the desired HOME/XDG_CONFIG_HOME and a plugin directory argument. */
 #include <musikcore/musikcore.h>
 #include "host-wakeup.h"
 #include <stdio.h>
-#include <string.h>
 
 struct query_state {
     bool done;
@@ -45,7 +44,7 @@ int main(int argc, char** argv) {
     options.services, e.g. MC_SERVICE_PLAYBACK adds Library and Plugins, but
     leaves Indexer off. there is no manual prerequisite startup sequence. */
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-    options.plugin_directory = (mc_string_view) { argv[1], strlen(argv[1]) };
+    options.plugin_directory = argv[1];
     options.flags = MC_CONTEXT_START_LOCAL;
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event;

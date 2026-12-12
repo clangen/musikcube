@@ -39,8 +39,7 @@ namespace {
     }
 
     mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-        if (capability->id.length == sizeof(MC_PLUGIN_CAPABILITY_VISUALIZER) - 1 &&
-            std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_VISUALIZER, capability->id.length) == 0)
+        if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_VISUALIZER)
         {
             visualizer = static_cast<const mc_visualizer_factory*>(capability->api);
         }
@@ -117,32 +116,32 @@ int main(int argc, char** argv) {
     settings.read_integer = [](void* data, const mc_integer_setting* setting, int32_t* value) -> mc_result {
         ++settingReads;
         auto& expected = *static_cast<ProjectMSettings*>(data);
-        *value = std::string_view(setting->key.data, setting->key.length) == "window_width" ? expected.width
+        *value = std::string_view(setting->key) == "window_width" ? expected.width
                                                                                             : expected.height;
         return MC_OK;
     };
-    settings.read_boolean = [](void* data, mc_string_view key, bool fallback, bool* value) -> mc_result {
+    settings.read_boolean = [](void* data, const char* key, bool fallback, bool* value) -> mc_result {
         auto& expected = *static_cast<ProjectMSettings*>(data);
-        const std::string_view name(key.data, key.length);
+        const std::string_view name(key);
         *value = name == "automatic"           ? expected.automatic
             : name == "controls_visible"       ? expected.controlsVisible
             : name == "reduce_transition_work" ? expected.reduceTransitionWork
                                                : fallback;
         return MC_OK;
     };
-    settings.read_number = [](void* data, mc_string_view key, double, double* value) -> mc_result {
+    settings.read_number = [](void* data, const char* key, double, double* value) -> mc_result {
         auto& expected = *static_cast<ProjectMSettings*>(data);
-        *value = std::string_view(key.data, key.length) == "audio_gain" ? expected.gain : expected.duration;
+        *value = std::string_view(key) == "audio_gain" ? expected.gain : expected.duration;
         return MC_OK;
     };
-    settings.read_text = [](void* data, mc_string_view key, mc_string_view fallback, mc_setting_text_fn callback,
+    settings.read_text = [](void* data, const char* key, const char* fallback, mc_setting_text_fn callback,
                              void* user) -> mc_result {
         auto& expected = *static_cast<ProjectMSettings*>(data);
-        if (std::string_view(key.data, key.length) == "preset") {
+        if (std::string_view(key) == "preset") {
             callback(user, { expected.preset.data(), std::strlen(expected.preset.data()) });
         }
         else {
-            callback(user, fallback);
+            callback(user, { fallback, std::strlen(fallback) });
         }
         return MC_OK;
     };
@@ -150,7 +149,7 @@ int main(int argc, char** argv) {
         auto& expected = *static_cast<ProjectMSettings*>(data);
         bool matches = count == 10;
         for (size_t i = 0; i < count; ++i) {
-            const std::string_view key(entries[i].key.data, entries[i].key.length);
+            const std::string_view key(entries[i].key);
             const auto& value = entries[i].value;
             if (key == "automatic") {
                 matches &= value.data.boolean == expected.automatic;

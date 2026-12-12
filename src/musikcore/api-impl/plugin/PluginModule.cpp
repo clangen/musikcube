@@ -36,15 +36,26 @@ namespace musik { namespace core { namespace ffi {
                 (!text.length || utf8::is_valid(text.data, text.data + text.length));
         }
 
+        bool validText(const char* text, size_t maximum = MC_PLUGIN_METADATA_MAX_BYTES) {
+            if (!text) {
+                return true;
+            }
+            size_t size = 0;
+            while (size <= maximum && text[size]) {
+                ++size;
+            }
+            return size <= maximum && utf8::is_valid(text, text + size);
+        }
+
         /* accept 1..MC_PLUGIN_ID_MAX_BYTES ASCII characters from [A-Za-z0-9_.-].
         stable identifiers exclude whitespace and non-ASCII text so matching
         needs no locale rules or Unicode normalization. */
-        bool validId(mc_string_view id) {
-            if (!id.length || !validText(id, MC_PLUGIN_ID_MAX_BYTES)) {
+        bool validId(const char* id) {
+            if (!id || !*id || !validText(id, MC_PLUGIN_ID_MAX_BYTES)) {
                 return false;
             }
-            for (size_t i = 0; i < id.length; ++i) {
-                const char c = id.data[i];
+            for (size_t i = 0; id[i]; ++i) {
+                const char c = id[i];
                 if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
                         c == '_' || c == '-'))
                 {
@@ -99,7 +110,7 @@ namespace musik { namespace core { namespace ffi {
                     for (size_t i = 0; i < count; ++i) {
                         const auto& field = fields[i];
                         if (!validId(field.key) || !validValue(field) ||
-                            !keys.emplace(field.key.data, field.key.length).second)
+                            !keys.emplace(field.key).second)
                         {
                             return false;
                         }
@@ -175,7 +186,7 @@ namespace musik { namespace core { namespace ffi {
             if (id == MC_PLUGIN_CAPABILITY_VISUALIZER) {
                 return validFactory<mc_visualizer_factory>(capability, [](const auto& factory, const auto& methods) {
                     constexpr auto allowed = MC_VISUALIZER_INPUT_PCM | MC_VISUALIZER_INPUT_SPECTRUM;
-                    return validText(factory.name) && factory.name.length && factory.inputs &&
+                    return validText(factory.name) && factory.name && *factory.name && factory.inputs &&
                         !(factory.inputs & ~allowed) && methods.show && methods.hide && methods.is_visible &&
                         (!(factory.inputs & MC_VISUALIZER_INPUT_PCM) || methods.write_pcm) &&
                         (!(factory.inputs & MC_VISUALIZER_INPUT_SPECTRUM) || methods.write_spectrum);
@@ -419,7 +430,7 @@ namespace musik { namespace core { namespace ffi {
             if (declaredSize != capability->api_size) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
-            const std::string id(capability->id.data, capability->id.length);
+            const std::string id(capability->id);
             if (!validCapability(id, *capability)) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
@@ -473,7 +484,7 @@ namespace musik { namespace core { namespace ffi {
                 return fail(MC_ERROR_PLUGIN, "Plugin returned an error with success", error);
             }
             if (this->api.struct_size != sizeof(mc_plugin_api) || !compatible(this->api.abi_version) ||
-                !validId(this->api.id) || !this->api.name.length || !validText(this->api.name) ||
+                !validId(this->api.id) || !this->api.name || !*this->api.name || !validText(this->api.name) ||
                 !validText(this->api.version) || !validText(this->api.author) || !this->api.initialize ||
                 !this->api.shutdown)
             {
@@ -482,14 +493,11 @@ namespace musik { namespace core { namespace ffi {
 
             /* own metadata before initialization can start freeing plugin state.
             readers never need to follow plugin-owned views during teardown. */
-            const auto copy = [](mc_string_view text) {
-                return text.length ? std::string(text.data, text.length) : std::string();
-            };
             auto info = this->Describe();
-            info.id = copy(this->api.id);
-            info.name = copy(this->api.name);
-            info.version = copy(this->api.version);
-            info.author = copy(this->api.author);
+            info.id = this->api.id;
+            info.name = this->api.name;
+            info.version = this->api.version ? this->api.version : "";
+            info.author = this->api.author ? this->api.author : "";
             {
                 std::lock_guard<std::mutex> lock(this->mutex);
                 this->metadata = std::move(info);

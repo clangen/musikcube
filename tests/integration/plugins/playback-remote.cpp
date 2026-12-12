@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
         options.wakeup_user_data = wake.get();
         musik::core::api::Context context(options);
         constexpr char id[] = "org.musikcube.test.playback-remote";
-        require(mc_plugin_apply_settings({id, sizeof(id) - 1}) == MC_OK, "restart while a plugin worker uses a global SDK call");
+        require(mc_plugin_apply_settings(id) == MC_OK, "restart while a plugin worker uses a global SDK call");
         waitForEvents(context, wake.get(), path, [](const std::string& events) {
             return events.find("join-released-worker\n") != std::string::npos &&
                 events.find("worker-controls-restored\n") != std::string::npos;

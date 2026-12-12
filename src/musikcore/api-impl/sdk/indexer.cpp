@@ -38,21 +38,21 @@ mc_result MC_CALL mc_indexer_read_paths(const mc_context* context, mc_indexer_pa
     });
 }
 
-mc_result MC_CALL mc_indexer_add_path(mc_context* context, mc_string_view path) {
+mc_result MC_CALL mc_indexer_add_path(mc_context* context, const char* path) {
     if (!context || !musik::core::ffi::valid_text(path, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.AddIndexerPath(std::string(path.data, path.length));
+        return runtime.AddIndexerPath(std::string(path));
     });
 }
 
-mc_result MC_CALL mc_indexer_remove_path(mc_context* context, mc_string_view path) {
+mc_result MC_CALL mc_indexer_remove_path(mc_context* context, const char* path) {
     if (!context || !musik::core::ffi::valid_text(path, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return context->CallOnContextThread([&](musik::core::ffi::ContextRuntime& runtime) {
-        return runtime.RemoveIndexerPath(std::string(path.data, path.length));
+        return runtime.RemoveIndexerPath(std::string(path));
     });
 }
 

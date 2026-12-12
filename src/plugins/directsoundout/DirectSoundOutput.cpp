@@ -348,18 +348,13 @@ mc_result DirectSoundOutput::Prepare(const mc_output_options& options, const mc_
     host's UTF-8 DirectSound GUID into the form required by DirectSoundCreate8. */
     GUID id {};
     GUID* selected = nullptr;
-    if (options.device_id.length) {
-        if (options.device_id.length > INT_MAX) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, options.device_id.data,
-            static_cast<int>(options.device_id.length), nullptr, 0);
+    if (options.device_id && *options.device_id) {
+        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, options.device_id, -1, nullptr, 0);
         if (!length) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         std::wstring text(static_cast<size_t>(length), L'\0');
-        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, options.device_id.data,
-                static_cast<int>(options.device_id.length), text.data(), length) ||
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, options.device_id, -1, text.data(), length) ||
             FAILED(CLSIDFromString(text.c_str(), &id)))
         {
             return MC_ERROR_INVALID_ARGUMENT;

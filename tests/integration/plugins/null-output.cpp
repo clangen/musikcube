@@ -120,7 +120,7 @@ public:
     mc_result PrepareMissingDevice(Returns& returned) {
         mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
         options.format = { sizeof(mc_audio_format), 1000, 1, 0 };
-        options.device_id = { "missing", 7 };
+        options.device_id = "missing";
         const auto callbacks = returned.Callbacks();
         require(this->api.stop(this->instance) == MC_OK, "host stops before changing device");
         const auto result = this->api.prepare(this->instance, &options, &callbacks, nullptr);

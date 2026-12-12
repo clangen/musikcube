@@ -43,7 +43,7 @@ namespace {
         if (!info || !info->name || info->maxOutputChannels <= 0) {
             return MC_ERROR_NOT_FOUND;
         }
-        const mc_string_view name { info->name, std::strlen(info->name) };
+        const char* name = info->name;
         const mc_output_device device { name, name };
         read(context, &device);
         return MC_OK;
@@ -115,7 +115,7 @@ mc_result PortAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     if (!this->initialized) {
         return MC_ERROR_IO;
     }
-    const auto device = findDevice(options.device_id);
+    const auto device = findDevice({ options.device_id, options.device_id ? std::strlen(options.device_id) : 0 });
     const auto* info = device == paNoDevice ? nullptr : Pa_GetDeviceInfo(device);
     if (!info || options.format.channels > static_cast<uint32_t>(info->maxOutputChannels)) {
         return MC_ERROR_NOT_FOUND;

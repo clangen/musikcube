@@ -12,7 +12,7 @@ namespace musik { namespace core { namespace plugin {
     : dataDirectory(GetDataDirectory())
     , settings(SettingsService(pluginName))
     , services(services) {
-        this->services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };
+        this->services.data_directory = this->dataDirectory.c_str();
         this->services.settings = &this->settings;
         this->services.media = &Media();
     }

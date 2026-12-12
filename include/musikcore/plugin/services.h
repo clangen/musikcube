@@ -25,8 +25,9 @@ struct mc_plugin_services {
     /* shared stream and decoder factories. valid for the instance lifetime. */
     const mc_plugin_media_service* media;
 
-    /* UTF-8 application data directory. the host owns the bytes. empty if unavailable. */
-    mc_string_view data_directory;
+    /* NUL-terminated UTF-8 application data directory, owned by the host until the instance is destroyed.
+       NULL or an empty string means unavailable. */
+    const char* data_directory;
 
     /* saved settings for this plugin. required for output and indexer
     source instances and valid for the instance lifetime. */
@@ -51,7 +52,7 @@ struct mc_plugin_services {
     const mc_dispatch* instance_dispatch;
 };
 
-#define MC_PLUGIN_SERVICES_DEFAULT { sizeof(mc_plugin_services), NULL, NULL, NULL, { NULL, 0 }, NULL, NULL, NULL, NULL, NULL, NULL }
+#define MC_PLUGIN_SERVICES_DEFAULT { sizeof(mc_plugin_services), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 
 /* bind during create. after create succeeds, use post_async or post_sync
 directly and check its result. keep the instance and any data used by a

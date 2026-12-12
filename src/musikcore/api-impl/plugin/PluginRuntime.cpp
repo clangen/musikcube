@@ -135,7 +135,8 @@ namespace musik { namespace core { namespace plugin {
 
         pluginRegistry = std::make_unique<musik::core::ffi::PluginRegistry>(
             *mainDispatcher, [](mc_log_level level, mc_string_view tag, mc_string_view text) {
-                mc_log_write(level, tag, text);
+                mc_log_write(level, std::string(tag.data ? tag.data : "", tag.length).c_str(),
+                    std::string(text.data ? text.data : "", text.length).c_str());
             });
         const auto settings = Settings::ForComponent(prefs::components::Plugins);
         const auto status = pluginRegistry->Initialize(directory, [&](const std::string& filename) {
@@ -228,42 +229,42 @@ namespace musik { namespace core { namespace plugin {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {
-            const std::string key(setting->key.data, setting->key.length);
+            const std::string key(setting->key);
             const auto saved = static_cast<Settings*>(context)->GetInt(key, setting->default_value);
             *value = saved >= setting->minimum && saved <= setting->maximum ? saved : setting->default_value;
             return MC_OK;
         });
     }
 
-    static mc_result MC_CALL readBoolean(void* context, mc_string_view key, bool fallback, bool* value) {
+    static mc_result MC_CALL readBoolean(void* context, const char* key, bool fallback, bool* value) {
         if (!value || !ffi::valid_text(key, false)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {
-            *value = static_cast<Settings*>(context)->GetBool(std::string(key.data, key.length), fallback);
+            *value = static_cast<Settings*>(context)->GetBool(key, fallback);
             return MC_OK;
         });
     }
 
-    static mc_result MC_CALL readNumber(void* context, mc_string_view key, double fallback, double* value) {
+    static mc_result MC_CALL readNumber(void* context, const char* key, double fallback, double* value) {
         if (!value || !std::isfinite(fallback) || !ffi::valid_text(key, false)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {
-            const auto saved = static_cast<Settings*>(context)->GetDouble(std::string(key.data, key.length), fallback);
+            const auto saved = static_cast<Settings*>(context)->GetDouble(key, fallback);
             *value = std::isfinite(saved) ? saved : fallback;
             return MC_OK;
         });
     }
 
     static mc_result MC_CALL readText(
-        void* context, mc_string_view key, mc_string_view fallback, mc_setting_text_fn read, void* userData) {
+        void* context, const char* key, const char* fallback, mc_setting_text_fn read, void* userData) {
         if (!read || !ffi::valid_text(key, false) || !ffi::valid_text(fallback)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {
-            const std::string keyText(key.data, key.length);
-            const std::string fallbackText(fallback.data ? fallback.data : "", fallback.length);
+            const std::string keyText(key);
+            const std::string fallbackText(fallback ? fallback : "");
             const auto value = static_cast<Settings*>(context)->GetString(keyText, fallbackText);
             read(userData, { value.data(), value.size() });
             return MC_OK;
@@ -280,7 +281,7 @@ namespace musik { namespace core { namespace plugin {
         return ffi::exception_barrier(nullptr, [&] {
             auto values = nlohmann::json::object();
             for (size_t i = 0; i < count; ++i) {
-                values[std::string(entries[i].key.data, entries[i].key.length)] =
+                values[std::string(entries[i].key)] =
                     Settings::EncodeValue(entries[i].value);
             }
             return static_cast<Settings*>(context)->SetValues(values, true) ? MC_OK : MC_ERROR_IO;

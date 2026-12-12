@@ -152,8 +152,8 @@ namespace {
 
     void reportDevice(mc_output_device_fn read, void* user, const std::string& id, const std::string& name) {
         const mc_output_device device {
-            .id = { id.data(), id.size() },
-            .name = { name.data(), name.size() },
+            .id = id.c_str(),
+            .name = name.c_str(),
         };
         read(user, &device);
     }
@@ -197,7 +197,7 @@ mc_result PulseOut::Prepare(const mc_output_options& options, const mc_output_ca
     this->linearVolume = false;
     if (this->services && this->services->settings) {
         const auto* prefs = this->services->settings;
-        const mc_string_view key { LinearVolumeKey, sizeof(LinearVolumeKey) - 1 };
+        const char* key = LinearVolumeKey;
         const auto status = prefs->read_boolean(prefs->context, key, false, &this->linearVolume);
         if (status != MC_OK) {
             return status;
@@ -245,7 +245,7 @@ mc_result PulseOut::Prepare(const mc_output_options& options, const mc_output_ca
         return MC_ERROR_IO;
     }
 
-    const std::string device(options.device_id.data ? options.device_id.data : "", options.device_id.length);
+    const std::string device(options.device_id ? options.device_id : "");
     if (!this->ConnectStream(spec, device.empty() ? nullptr : device.c_str()) &&
         (device.empty() || !this->ConnectStream(spec, nullptr)))
     {

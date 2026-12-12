@@ -529,13 +529,10 @@ mc_result MC_CALL PluginLibraryService::ListCategoryFields(
             return result;
         }
         const auto fields = query->GetResult();
-        std::vector<mc_string_view> views;
+        std::vector<const char*> views;
         views.reserve(fields->size());
         for (const auto& field : *fields) {
-            views.push_back({
-                .data = field.value.data(),
-                .length = field.value.size(),
-            });
+            views.push_back(field.value.c_str());
         }
         try {
             completion(MC_OK, views.data(), views.size(), nullptr, userData);

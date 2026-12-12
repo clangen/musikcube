@@ -20,8 +20,7 @@ static void require(bool value, const char* message) {
 
 static const mc_output_factory* factory = nullptr;
 static mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-    require(capability->id.length == std::strlen(MC_PLUGIN_CAPABILITY_OUTPUT) &&
-        std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_OUTPUT, capability->id.length) == 0,
+    require(std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT,
         "output capability");
     factory = static_cast<const mc_output_factory*>(capability->api);
     return MC_OK;
@@ -49,8 +48,8 @@ int main(int argc, char** argv) {
     void* state = nullptr;
     require(plugin.initialize(&host, &state, nullptr) == MC_OK && factory, "register output");
     mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
-    settings.read_boolean = [](void*, mc_string_view key, bool, bool* value) -> mc_result {
-        require(key.length == 19 && std::memcmp(key.data, "force_linear_volume", 19) == 0,
+    settings.read_boolean = [](void*, const char* key, bool, bool* value) -> mc_result {
+        require(std::strcmp(key, "force_linear_volume") == 0,
             "read PulseAudio setting");
         *value = true;
         return MC_OK;
@@ -72,7 +71,7 @@ int main(int argc, char** argv) {
     if (!device) {
         device = "null";
     }
-    options.device_id = { device, std::strlen(device) };
+    options.device_id = device;
     options.queue_capacity_frames = 512;
     options.initial_volume = 0.5;
     const auto forbidWait = reinterpret_cast<void (*)(int)>(dlsym(RTLD_DEFAULT, "mc_test_pulse_forbid_wait"));
@@ -130,7 +129,7 @@ int main(int argc, char** argv) {
         "stop clears the timing snapshot");
     require(api->queue_audio_buffer(instance, &block) == MC_ERROR_CANCELLED, "stopped output rejects audio");
 
-    options.device_id = { "unavailable", 11 };
+    options.device_id = "unavailable";
     require(api->prepare(instance, &options, &callbacks, nullptr) == MC_OK,
         "unavailable pinned device falls back to default");
     int gate[2];
@@ -145,7 +144,7 @@ int main(int argc, char** argv) {
     stallDrain(-1);
     close(gate[0]);
     close(gate[1]);
-    options.device_id = { device, std::strlen(device) };
+    options.device_id = device;
     api->destroy(instance);
     output_contract::Check(*factory, &services, options);
     plugin.shutdown(state);

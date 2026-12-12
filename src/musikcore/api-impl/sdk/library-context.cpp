@@ -97,9 +97,12 @@ mc_result MC_CALL mc_context_read_library_status(const mc_context* context, mc_l
             status = context->library.status;
         }
         const mc_library_status snapshot {
-            status.kind, status.state, status.error, status.configured,
-            { status.endpoint.data(), status.endpoint.size() },
-            { status.serverVersion.data(), status.serverVersion.size() }
+            .kind = status.kind,
+            .state = status.state,
+            .error = status.error,
+            .configured = status.configured,
+            .endpoint = status.endpoint.c_str(),
+            .server_version = status.serverVersion.c_str(),
         };
         read(userData, &snapshot);
         return MC_OK;

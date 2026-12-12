@@ -39,7 +39,7 @@ typedef struct mc_encoder_vtable {
     /* emit delayed bytes after the last PCM block. */
     mc_result (MC_CALL* flush)(void* instance, mc_encoded_block* block);
     /* complete the stream, or update metadata in the completed file at uri. */
-    mc_result (MC_CALL* finalize)(void* instance, mc_string_view uri);
+    mc_result (MC_CALL* finalize)(void* instance, const char* uri);
 } mc_encoder_vtable;
 
 #define MC_ENCODER_VTABLE_DEFAULT { sizeof(mc_encoder_vtable), NULL, 0, NULL, NULL, NULL, NULL }
@@ -63,10 +63,10 @@ typedef struct mc_encoder_factory {
     /* plugin-owned shared state, or null. */
     void* context;
     /* inspect a call-scoped format without creating an instance. */
-    mc_result (MC_CALL* can_handle)(void* context, mc_string_view format, uint32_t* supported);
+    mc_result (MC_CALL* can_handle)(void* context, const char* format, uint32_t* supported);
     /* create an encoder in an empty slot. failure leaves it empty. */
     mc_result (MC_CALL* create)(void* context, const mc_plugin_services* services,
-        mc_string_view format, mc_encoder* output, mc_error** error);
+        const char* format, mc_encoder* output, mc_error** error);
 } mc_encoder_factory;
 
 #define MC_ENCODER_FACTORY_DEFAULT { sizeof(mc_encoder_factory), NULL, NULL, NULL }

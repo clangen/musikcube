@@ -85,7 +85,7 @@ namespace musik { namespace core { namespace plugin {
             provider.services = provider.streams.Services();
             provider.services.audio_scratch = &ffi::audio_scratch_buffers::Host();
             provider.services.media = &this->api;
-            provider.services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };
+            provider.services.data_directory = this->dataDirectory.c_str();
             provider.services.settings = &provider.settings;
         }
     }
@@ -103,14 +103,14 @@ namespace musik { namespace core { namespace plugin {
         return result;
     }
 
-    mc_result MC_CALL PluginMediaService::CreateStream(void* context, mc_string_view uri, mc_stream* output, mc_error** error) {
+    mc_result MC_CALL PluginMediaService::CreateStream(void* context, const char* uri, mc_stream* output, mc_error** error) {
         return ffi::exception_barrier(error, [&]() -> mc_result {
-            if (!output || output->struct_size < sizeof(*output) || output->instance || !uri.length || !validView(uri)) {
+            if (!output || output->struct_size < sizeof(*output) || output->instance || !uri || !*uri) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             auto& host = *static_cast<PluginMediaService*>(context);
             mc_media_hint hint = MC_MEDIA_HINT_DEFAULT;
-            hint.uri = uri;
+            hint.uri = {uri, std::strlen(uri)};
             for (const auto& provider : host.providers) {
                 bool claimed = false;
                 const auto status = tryCreate(provider.streams, provider.services, hint, *output, claimed, error);
@@ -162,10 +162,10 @@ namespace musik { namespace core { namespace plugin {
             return MC_ERROR_UNSUPPORTED;
         });
     }
-    mc_result MC_CALL PluginMediaService::CreateEncoder(void* context, mc_string_view format, mc_encoder* output, mc_error** error) {
+    mc_result MC_CALL PluginMediaService::CreateEncoder(void* context, const char* format, mc_encoder* output, mc_error** error) {
         return ffi::exception_barrier(error, [&]() -> mc_result {
             if (!output || output->struct_size < sizeof(*output) || output->instance ||
-                !format.length || !validView(format))
+                !format || !*format)
             {
                 return MC_ERROR_INVALID_ARGUMENT;
             }

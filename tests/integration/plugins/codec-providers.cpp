@@ -79,8 +79,8 @@ namespace {
 
     /* 1200 stereo frames force a short second GME block after the usual 1024.
     the legacy conversion wrote the full block even for a shorter destination. */
-    mc_result MC_CALL readNumber(void*, mc_string_view key, double fallback, double* result) {
-        *result = std::string_view(key.data, key.length) == "default_track_length_secs" ? 0.025 : fallback;
+    mc_result MC_CALL readNumber(void*, const char* key, double fallback, double* result) {
+        *result = std::string_view(key) == "default_track_length_secs" ? 0.025 : fallback;
         return MC_OK;
     }
 
@@ -196,7 +196,7 @@ namespace {
         services.audio_scratch = &observed;
         mc_stream input = MC_STREAM_DEFAULT;
         check(musik::core::io::CreateLocalFileSource(input) == MC_OK, "create file source");
-        check(input.api->open(input.instance, { path.data(), path.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        check(input.api->open(input.instance, path.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open PCM file");
         void* decoder = nullptr;
         const auto& api = *factory.instance_api;
@@ -274,7 +274,7 @@ namespace {
     {
         mc_stream file = MC_STREAM_DEFAULT;
         check(musik::core::io::CreateLocalFileSource(file) == MC_OK, "create input");
-        check(file.api->open(file.instance, { path.data(), path.size() }, MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+        check(file.api->open(file.instance, path.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open input");
         auto methods = *file.api;
         probe = { file.api, fs::file_size(musik::core::sdk::fs::pathFromUtf8(path)) };
@@ -370,7 +370,7 @@ namespace {
             return factory.create(factory.context, &services, &stream.instance, nullptr);
         }) == MC_OK,
             "create source");
-        check(stream.api->open(stream.instance, uriView, MC_STREAM_OPEN_READ, nullptr) == MC_OK, "open container");
+        check(stream.api->open(stream.instance, uri.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK, "open container");
         mc_stream_info info = MC_STREAM_INFO_DEFAULT;
         check(stream.api->get_info(stream.instance, &info) == MC_OK &&
                 std::string_view(info.uri.data, info.uri.length) == uri,
@@ -445,12 +445,12 @@ int main(int argc, char** argv) {
     const auto utf8 = file.u8string();
     const std::string path(utf8.begin(), utf8.end());
     mc_plugin_media_service media = MC_PLUGIN_MEDIA_SERVICE_DEFAULT;
-    media.create_stream = [](void*, mc_string_view, mc_stream* stream, mc_error**) {
+    media.create_stream = [](void*, const char*, mc_stream* stream, mc_error**) {
         return musik::core::io::CreateLocalFileSource(*stream);
     };
     mc_plugin_settings_service prefs = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
     prefs.read_number = readNumber;
-    prefs.read_boolean = [](void*, mc_string_view, bool fallback, bool* result) -> mc_result {
+    prefs.read_boolean = [](void*, const char*, bool fallback, bool* result) -> mc_result {
         *result = fallback;
         return MC_OK;
     };
@@ -465,7 +465,7 @@ int main(int argc, char** argv) {
         const auto settings = registry.Find<mc_configuration_api>(plugin);
         check(settings.Invoke([](const auto& schema) {
             check(schema.boolean_count == 1 && !schema.booleans[0].default_value &&
-                std::string_view(schema.booleans[0].key.data, schema.booleans[0].key.length) == "split_genres_on_semicolon",
+                std::string_view(schema.booleans[0].key) == "split_genres_on_semicolon",
                 "publish the genre splitting option");
             return MC_OK;
         }) == MC_OK, "tag reader settings");
@@ -492,17 +492,17 @@ int main(int argc, char** argv) {
         const auto factory = registry.Find<mc_tag_reader_factory>(plugin);
         const auto readTags = [&](const auto& api) {
             uint32_t supported = 0;
-            check(api.can_read(api.context, { "wav", 3 }, &supported) == MC_OK && supported, "accept WAV tags");
+            check(api.can_read(api.context, "wav", &supported) == MC_OK && supported, "accept WAV tags");
             void* instance = nullptr;
             check(api.create(api.context, &services, &instance, nullptr) == MC_OK, "create tag reader");
-            const auto status = api.instance_api->read(instance, { path.data(), path.size() }, &writer, nullptr);
+            const auto status = api.instance_api->read(instance, path.c_str(), &writer, nullptr);
             api.instance_api->destroy(instance);
             return status;
         };
         check(factory.Invoke(readTags) == MC_OK, "read WAV tags");
         check(tags.genres == std::set<std::string> { "Drone;  Ambient;;" }, "preserve original genre by default");
-        prefs.read_boolean = [](void*, mc_string_view key, bool fallback, bool* value) -> mc_result {
-            check(std::string_view(key.data, key.length) == "split_genres_on_semicolon" && !fallback, "genre setting");
+        prefs.read_boolean = [](void*, const char* key, bool fallback, bool* value) -> mc_result {
+            check(std::string_view(key) == "split_genres_on_semicolon" && !fallback, "genre setting");
             *value = true;
             return MC_OK;
         };
@@ -521,7 +521,7 @@ int main(int argc, char** argv) {
         check(factory.Invoke([&](const auto& api) {
             void* instance = nullptr;
             check(api.create(api.context, &services, &instance, nullptr) == MC_OK, "create reader for failure");
-            const auto result = api.instance_api->read(instance, { path.data(), path.size() }, &writer, nullptr);
+            const auto result = api.instance_api->read(instance, path.c_str(), &writer, nullptr);
             api.instance_api->destroy(instance);
             return result;
         }) == MC_ERROR_IO, "report metadata write failure");

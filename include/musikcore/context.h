@@ -85,10 +85,10 @@ typedef struct mc_library_status {
     mc_library_connection_error error;
     /** Whether the selected library is configured. */
     bool configured;
-    /** Callback-scoped remote endpoint. Empty for a local library. */
-    mc_string_view endpoint;
-    /** Callback-scoped version reported by the remote server. */
-    mc_string_view server_version;
+    /** NUL-terminated UTF-8 remote endpoint, valid during the callback. Always non-null. Empty for a local library. */
+    const char *endpoint;
+    /** NUL-terminated UTF-8 server version, valid during the callback. Always non-null. Empty when unavailable. */
+    const char *server_version;
 } mc_library_status;
 
 /** Inspect the status and its strings before this callback returns. */
@@ -152,11 +152,11 @@ typedef struct mc_context_options {
      */
     uint32_t requested_abi_version;
     /**
-     * Provider directory, copied at creation; used when MC_SERVICE_PLUGINS is selected.
-     * Discovery fixes it for the process; empty reuses that directory, or selects the host
+     * Optional NUL-terminated UTF-8 provider directory, copied at creation; used when MC_SERVICE_PLUGINS is selected.
+     * Discovery fixes it for the process; NULL or empty reuses that directory, or selects the host
      * default on first discovery.
      */
-    mc_string_view plugin_directory;
+    const char *plugin_directory;
     /**
      * Optional MC_CONTEXT_* flags; zero uses normal startup. Logging requires at least one
      * service; START_LOCAL requires MC_SERVICE_LIBRARY after dependency expansion.
@@ -201,7 +201,7 @@ typedef struct mc_context_options {
 } mc_context_options;
 
 #define MC_CONTEXT_OPTIONS_DEFAULT \
-    { sizeof(mc_context_options), 0, { NULL, 0 }, 0, NULL, NULL, 0, 0, 0, NULL, NULL, MC_SERVICE_ALL }
+    { sizeof(mc_context_options), 0, NULL, 0, NULL, NULL, 0, 0, 0, NULL, NULL, MC_SERVICE_ALL }
 
 /**
  * Null options use defaults. Callers own directory storage and may release it on return.

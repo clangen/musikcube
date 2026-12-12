@@ -41,8 +41,8 @@ namespace musik { namespace core { namespace api {
      * returns.
      * @thread_any
      */
-    inline mc_setting_entry Setting(std::string_view key, bool value) {
-        mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_BOOLEAN, {} } };
+    inline mc_setting_entry Setting(const char* key, bool value) {
+        mc_setting_entry entry { key, { MC_SETTING_BOOLEAN, {} } };
         entry.value.data.boolean = value;
         return entry;
     }
@@ -52,8 +52,8 @@ namespace musik { namespace core { namespace api {
      * returns.
      * @thread_any
      */
-    inline mc_setting_entry Setting(std::string_view key, int32_t value) {
-        mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_INTEGER, {} } };
+    inline mc_setting_entry Setting(const char* key, int32_t value) {
+        mc_setting_entry entry { key, { MC_SETTING_INTEGER, {} } };
         entry.value.data.integer = value;
         return entry;
     }
@@ -63,8 +63,8 @@ namespace musik { namespace core { namespace api {
      * returns.
      * @thread_any
      */
-    inline mc_setting_entry Setting(std::string_view key, double value) {
-        mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_NUMBER, {} } };
+    inline mc_setting_entry Setting(const char* key, double value) {
+        mc_setting_entry entry { key, { MC_SETTING_NUMBER, {} } };
         entry.value.data.number = value;
         return entry;
     }
@@ -74,8 +74,8 @@ namespace musik { namespace core { namespace api {
      * returns.
      * @thread_any
      */
-    inline mc_setting_entry Setting(std::string_view key, std::string_view value) {
-        mc_setting_entry entry { { key.data(), key.size() }, { MC_SETTING_TEXT, {} } };
+    inline mc_setting_entry Setting(const char* key, std::string_view value) {
+        mc_setting_entry entry { key, { MC_SETTING_TEXT, {} } };
         entry.value.data.text = { value.data(), value.size() };
         return entry;
     }
@@ -85,7 +85,7 @@ namespace musik { namespace core { namespace api {
      * returns.
      * @thread_any
      */
-    inline mc_setting_entry Setting(std::string_view key, const char* value) {
+    inline mc_setting_entry Setting(const char* key, const char* value) {
         return Setting(key, value ? std::string_view(value) : std::string_view {});
     }
 
@@ -122,7 +122,7 @@ namespace musik { namespace core { namespace api {
          * Read a Boolean setting. Missing or incompatible values use the fallback.
          * @thread_any
          */
-        bool GetBool(std::string_view key, bool fallback = false) const {
+        bool GetBool(const std::string& key, bool fallback = false) const {
             mc_setting_value value { MC_SETTING_BOOLEAN, {} };
             value.data.boolean = fallback;
             bool result = fallback;
@@ -136,7 +136,7 @@ namespace musik { namespace core { namespace api {
          * Read a integer setting. Missing or incompatible values use the fallback.
          * @thread_any
          */
-        int32_t GetInt(std::string_view key, int32_t fallback = 0) const {
+        int32_t GetInt(const std::string& key, int32_t fallback = 0) const {
             mc_setting_value value { MC_SETTING_INTEGER, {} };
             value.data.integer = fallback;
             int32_t result = fallback;
@@ -150,7 +150,7 @@ namespace musik { namespace core { namespace api {
          * Read a numeric setting. Missing or incompatible values use the fallback.
          * @thread_any
          */
-        double GetDouble(std::string_view key, double fallback = 0.0) const {
+        double GetDouble(const std::string& key, double fallback = 0.0) const {
             mc_setting_value value { MC_SETTING_NUMBER, {} };
             value.data.number = fallback;
             double result = fallback;
@@ -165,7 +165,7 @@ namespace musik { namespace core { namespace api {
          * string also uses a nonempty fallback.
          * @thread_any
          */
-        std::string GetString(std::string_view key, std::string_view fallback = {}) const {
+        std::string GetString(const std::string& key, std::string_view fallback = {}) const {
             mc_setting_value value { MC_SETTING_TEXT, {} };
             value.data.text = { fallback.data(), fallback.size() };
             std::string result;
@@ -179,32 +179,32 @@ namespace musik { namespace core { namespace api {
          * Update a Boolean setting in memory. Call Save() to persist it.
          * @thread_any
          */
-        void SetBool(std::string_view key, bool value) {
-            this->Write({ Setting(key, value) });
+        void SetBool(const std::string& key, bool value) {
+            this->Write({ Setting(key.c_str(), value) });
         }
 
         /**
          * Update a integer setting in memory. Call Save() to persist it.
          * @thread_any
          */
-        void SetInt(std::string_view key, int32_t value) {
-            this->Write({ Setting(key, value) });
+        void SetInt(const std::string& key, int32_t value) {
+            this->Write({ Setting(key.c_str(), value) });
         }
 
         /**
          * Update a numeric setting in memory. Call Save() to persist it.
          * @thread_any
          */
-        void SetDouble(std::string_view key, double value) {
-            this->Write({ Setting(key, value) });
+        void SetDouble(const std::string& key, double value) {
+            this->Write({ Setting(key.c_str(), value) });
         }
 
         /**
          * Update a text setting in memory. Call Save() to persist it.
          * @thread_any
          */
-        void SetString(std::string_view key, std::string_view value) {
-            this->Write({ Setting(key, value) });
+        void SetString(const std::string& key, std::string_view value) {
+            this->Write({ Setting(key.c_str(), value) });
         }
 
         /**
@@ -231,8 +231,8 @@ namespace musik { namespace core { namespace api {
          */
         std::vector<std::string> Keys() const {
             std::vector<std::string> keys;
-            const auto status = mc_settings_store_list_keys(this->store.get(), [](void* data, mc_string_view key) {
-                static_cast<std::vector<std::string>*>(data)->emplace_back(AsStringView(key));
+            const auto status = mc_settings_store_list_keys(this->store.get(), [](void* data, const char* key) {
+                static_cast<std::vector<std::string>*>(data)->emplace_back(key);
             }, &keys);
             if (status != MC_OK) {
                 throw Error(status);
@@ -256,8 +256,8 @@ namespace musik { namespace core { namespace api {
             }
         }
 
-        void Read(std::string_view key, const mc_setting_value& fallback, mc_setting_read_fn read, void* data) const {
-            const auto status = mc_settings_store_read(this->store.get(), { key.data(), key.size() }, &fallback, read, data);
+        void Read(const std::string& key, const mc_setting_value& fallback, mc_setting_read_fn read, void* data) const {
+            const auto status = mc_settings_store_read(this->store.get(), key.c_str(), &fallback, read, data);
             if (status != MC_OK) {
                 throw Error(status);
             }

@@ -21,8 +21,8 @@ namespace musik { namespace core { namespace api {
         std::vector<PluginInfo> result;
         const auto status = mc_plugins_list([](void* data, const mc_plugin_info* plugin) {
             static_cast<std::vector<PluginInfo>*>(data)->push_back({
-                std::string(AsStringView(plugin->id)), std::string(AsStringView(plugin->name)),
-                std::string(AsStringView(plugin->version)), std::string(AsStringView(plugin->filename)),
+                plugin->id, plugin->name,
+                plugin->version, plugin->filename,
                 plugin->enabled
             });
         }, &result);
@@ -33,15 +33,15 @@ namespace musik { namespace core { namespace api {
     }
 
     inline mc_result SetPluginEnabled(std::string_view filename, bool enabled) {
-        return mc_plugin_set_enabled({ filename.data(), filename.size() }, enabled);
+        return mc_plugin_set_enabled(std::string(filename).c_str(), enabled);
     }
 
     inline std::optional<std::vector<SettingField>> ReadPluginSettings(std::string_view id) {
         std::vector<SettingField> fields;
-        const auto status = mc_plugin_read_settings({ id.data(), id.size() },
+        const auto status = mc_plugin_read_settings(std::string(id).c_str(),
             [](void* data, const mc_plugin_setting* setting) {
                 SettingField field;
-                field.key = AsStringView(setting->key);
+                field.key = setting->key;
                 field.minimum = setting->minimum;
                 field.maximum = setting->maximum;
                 field.precision = setting->precision;
@@ -76,16 +76,16 @@ namespace musik { namespace core { namespace api {
     }
 
     inline mc_result ApplyPluginSettings(std::string_view id) {
-        return mc_plugin_apply_settings({ id.data(), id.size() });
+        return mc_plugin_apply_settings(std::string(id).c_str());
     }
 
     inline mc_result WritePluginSettings(std::string_view id, const std::vector<mc_setting_entry>& entries) {
-        return mc_plugin_write_settings({ id.data(), id.size() }, entries.data(), entries.size());
+        return mc_plugin_write_settings(std::string(id).c_str(), entries.data(), entries.size());
     }
 
-    inline mc_result WritePluginSetting(std::string_view id, std::string_view key, const SettingValue& value) {
-        const auto entry = std::visit([key](const auto& data) { return Setting(key, data); }, value);
-        return mc_plugin_write_setting({ id.data(), id.size() }, &entry);
+    inline mc_result WritePluginSetting(std::string_view id, const std::string& key, const SettingValue& value) {
+        const auto entry = std::visit([&key](const auto& data) { return Setting(key.c_str(), data); }, value);
+        return mc_plugin_write_setting(std::string(id).c_str(), &entry);
     }
 } } }
 

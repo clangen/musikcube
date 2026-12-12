@@ -71,7 +71,7 @@ namespace {
                 return MC_ERROR_UNSUPPORTED;
             }
             Device device;
-            const auto found = asio::FindDevice(options.device_id, device);
+            const auto found = asio::FindDevice({ options.device_id, options.device_id ? std::strlen(options.device_id) : 0 }, device);
             if (found != MC_OK) {
                 return found;
             }

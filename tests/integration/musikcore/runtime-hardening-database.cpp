@@ -258,7 +258,7 @@ namespace runtime_tests {
         auto libraryOptions = mc_library_options MC_LIBRARY_OPTIONS_DEFAULT;
         const auto rootText = path.parent_path().u8string();
         const std::string root(reinterpret_cast<const char*>(rootText.data()), rootText.size());
-        libraryOptions.locator = { root.data(), root.size() };
+        libraryOptions.locator = root.c_str();
         mc_library* raw = nullptr;
         if (!TEST_CHECK(mc_library_create(&libraryOptions, &raw) == MC_OK)) {
             return false;

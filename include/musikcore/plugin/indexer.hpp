@@ -133,7 +133,7 @@ namespace musik { namespace core { namespace plugin {
         bool Boolean(const char* key, bool fallback) const {
             bool value = fallback;
             if (this->settings.read_boolean(this->settings.context,
-                { key, std::strlen(key) }, fallback, &value) != MC_OK)
+                key, fallback, &value) != MC_OK)
             {
                 throw std::runtime_error("could not read indexer setting");
             }
@@ -143,7 +143,7 @@ namespace musik { namespace core { namespace plugin {
         double Number(const char* key, double fallback) const {
             double value = fallback;
             if (this->settings.read_number(this->settings.context,
-                { key, std::strlen(key) }, fallback, &value) != MC_OK)
+                key, fallback, &value) != MC_OK)
             {
                 throw std::runtime_error("could not read indexer setting");
             }
@@ -164,8 +164,8 @@ namespace musik { namespace core { namespace plugin {
                     result.failed = true;
                 }
             };
-            if (this->settings.read_text(this->settings.context, { key, std::strlen(key) },
-                { fallback, std::strlen(fallback) }, read, &result) != MC_OK || result.failed)
+            if (this->settings.read_text(this->settings.context, key,
+                fallback, read, &result) != MC_OK || result.failed)
             {
                 throw std::runtime_error("could not read indexer setting");
             }
@@ -236,10 +236,10 @@ namespace musik { namespace core { namespace plugin {
                 const auto& key = Source::Key();
                 const auto& label = Source::Label();
                 auto& source = *static_cast<Source*>(instance);
-                info->source_key = { key.data(), key.size() };
+                info->source_key = key.c_str();
                 info->stable_ids = source.HasStableIds();
                 info->validate_existing_tracks = source.NeedsTrackScan();
-                info->display_name = { label.data(), label.size() };
+                info->display_name = label.c_str();
                 return MC_OK;
             }
             catch (...) {

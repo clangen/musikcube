@@ -125,7 +125,7 @@ static int hide_fixture_track(const char *root) {
 /* Create a public local identity for the supplied isolated database directory. */
 static mc_library *open_local_library(const char *directory) {
     mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
-    options.locator = (mc_string_view){ directory, strlen(directory) };
+    options.locator = directory;
     mc_library *library = NULL;
     mc_library_create(&options, &library);
     return library;

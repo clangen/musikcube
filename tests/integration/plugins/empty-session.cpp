@@ -1,7 +1,6 @@
 #include <musikcore/musikcore.h>
 
 #include <cstdio>
-#include <cstring>
 
 static bool require(bool condition, const char* message) {
     if (!condition) {
@@ -19,7 +18,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-    options.plugin_directory = { argv[1], std::strlen(argv[1]) };
+    options.plugin_directory = argv[1];
     options.services = MC_SERVICE_PLAYBACK;
     mc_context* context = nullptr;
     if (!require(mc_context_create(&options, &context, nullptr) == MC_OK, "start engine")) {

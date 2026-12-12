@@ -22,8 +22,7 @@ int main(int argc, char** argv) {
         options.wakeup = test_host_event_signal;
         options.wakeup_user_data = event.get();
         if (argc == 3) {
-            const std::string_view plugins(argv[2]);
-            options.plugin_directory = { plugins.data(), plugins.size() };
+            options.plugin_directory = argv[2];
         }
         /* state outlives both the player and context, including exception cleanup. */
         struct PlaybackState {

@@ -267,7 +267,7 @@ int main(int argc, char** argv) {
     createCatalog(directory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Files',1,0),(2,'Provider',1,7)");
     const auto locator = directory.string();
     auto options = mc_library_options MC_LIBRARY_OPTIONS_DEFAULT;
-    options.locator = { locator.data(), locator.size() };
+    options.locator = locator.c_str();
     mc_library* library = nullptr;
     mc_library* independent = nullptr;
     require(mc_library_create(&options, &library) == MC_OK && mc_library_create(&options, &independent) == MC_OK,
@@ -393,7 +393,7 @@ int main(int argc, char** argv) {
     const auto otherDirectory = directory / "other";
     createCatalog(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other catalog',1,0)");
     const auto otherLocator = otherDirectory.string();
-    options.locator = { otherLocator.data(), otherLocator.size() };
+    options.locator = otherLocator.c_str();
     mc_library* other = nullptr;
     require(mc_library_create(&options, &other) == MC_OK, "create separate catalog");
     Reply otherReply;

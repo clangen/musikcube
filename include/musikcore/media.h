@@ -59,14 +59,14 @@ typedef struct mc_media_stream_info {
     uint32_t flags;
     /** Total bytes when MC_MEDIA_LENGTH_KNOWN is set; default zero. */
     uint64_t length_bytes;
-    /** UTF-8 URI, possibly containing credentials, until handle destruction. */
-    mc_string_view uri;
+    /** NUL-terminated UTF-8 URI. It may contain credentials and stays valid until the stream is destroyed. */
+    const char* uri;
     /** MIME type until handle destruction; empty means unknown. */
-    mc_string_view content_type;
+    const char* content_type;
     /** Extension without a dot until handle destruction; empty means unknown. */
-    mc_string_view extension;
+    const char* extension;
 } mc_media_stream_info;
-#define MC_MEDIA_STREAM_INFO_DEFAULT { sizeof(mc_media_stream_info), 0, 0, { NULL, 0 }, { NULL, 0 }, { NULL, 0 } }
+#define MC_MEDIA_STREAM_INFO_DEFAULT { sizeof(mc_media_stream_info), 0, 0, NULL, NULL, NULL }
 
 /** Read-only interleaved float32 audio; a view does not own its samples. */
 typedef struct mc_media_pcm_view {
@@ -107,7 +107,7 @@ typedef struct mc_media_encoder_options {
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_media_stream_create(
-    mc_context* context, mc_string_view uri, mc_media_open_flags flags, mc_media_stream** out_stream, mc_error** error);
+    mc_context* context, const char* uri, mc_media_open_flags flags, mc_media_stream** out_stream, mc_error** error);
 
 /**
  * Open the resource. An open attempt can only be made once, even if it fails. Share the handle with
@@ -233,7 +233,7 @@ MC_API void MC_CALL mc_media_pcm_destroy(mc_media_pcm** pcm);
  * @owner_caller{Returned handle, release with mc_media_encoder_destroy()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_media_encoder_create(mc_media_stream** output, mc_string_view format,
+MC_API mc_result MC_CALL mc_media_encoder_create(mc_media_stream** output, const char* format,
     const mc_media_encoder_options* options, mc_media_encoder** out_encoder, mc_error** error);
 
 /**

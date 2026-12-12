@@ -26,7 +26,7 @@ namespace musik { namespace core { namespace plugin {
     , pluginId(pluginId) {
         /* the source may retain these services until its instance is destroyed. */
         this->services.settings = &this->settings;
-        this->services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };
+        this->services.data_directory = this->dataDirectory.c_str();
         this->services.media = &Media();
 
         /* let the source request a rescan when its external data changes. */
@@ -53,19 +53,25 @@ namespace musik { namespace core { namespace plugin {
                 /* validate the source's identity before using it to identify saved tracks. */
                 mc_indexer_source_info info = MC_INDEXER_SOURCE_INFO_DEFAULT;
                 const auto inspected = table.instance_api->get_info(this->instance, &info);
+                const auto validName = [](const char* name) {
+                    if (!name || !*name) {
+                        return false;
+                    }
+                    size_t size = 0;
+                    while (size <= MC_PLUGIN_METADATA_MAX_BYTES && name[size]) {
+                        ++size;
+                    }
+                    return size <= MC_PLUGIN_METADATA_MAX_BYTES && utf8::is_valid(name, name + size);
+                };
                 if (inspected != MC_OK || info.struct_size < sizeof(info) ||
-                    info.source_key.length > MC_PLUGIN_METADATA_MAX_BYTES || !ffi::valid_text(info.source_key, false) ||
-                    !utf8::is_valid(info.source_key.data, info.source_key.data + info.source_key.length) ||
-                    info.stable_ids > 1 || info.validate_existing_tracks > 1 ||
-                    info.display_name.length > MC_PLUGIN_METADATA_MAX_BYTES ||
-                    !ffi::valid_text(info.display_name, false) ||
-                    !utf8::is_valid(info.display_name.data, info.display_name.data + info.display_name.length))
+                    !validName(info.source_key) || !validName(info.display_name) ||
+                    info.stable_ids > 1 || info.validate_existing_tracks > 1)
                 {
                     return MC_ERROR_PLUGIN;
                 }
 
-                this->sourceKey.assign(info.source_key.data, info.source_key.length);
-                this->label.assign(info.display_name.data, info.display_name.length);
+                this->sourceKey.assign(info.source_key);
+                this->label.assign(info.display_name);
                 this->sourceId = library::IndexerSourceId(this->pluginId, this->sourceKey);
                 this->stableIds = info.stable_ids != 0;
                 this->validateTracks = info.validate_existing_tracks != 0;

@@ -24,7 +24,7 @@ typedef void (MC_CALL *mc_lastfm_link_fn)(
  * request cancellation.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_lyrics_find_async(mc_context* context, mc_string_view artist, mc_string_view title,
+MC_API mc_result MC_CALL mc_lyrics_find_async(mc_context* context, const char* artist, const char* title,
     mc_online_text_fn complete, void* user_data, mc_request_id* out_request);
 
 /**
@@ -40,7 +40,7 @@ MC_API mc_result MC_CALL mc_lastfm_request_link_async(mc_context* context,
  * to the completion.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, mc_string_view token,
+MC_API mc_result MC_CALL mc_lastfm_complete_link_async(mc_context* context, const char* token,
     mc_online_text_fn complete, void* user_data, mc_request_id* out_request);
 
 /**

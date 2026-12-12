@@ -984,7 +984,7 @@ namespace {
                 if (source == 7) {
                     categories = {};
                     if (mc_library_list_albums_async(
-                            context.Get(), selected.Get(), { nullptr, 0 },
+                            context.Get(), selected.Get(), "",
                             [](mc_result result, const mc_album_entry*, size_t count, const mc_error*, void* data) {
                                 auto& categories = *static_cast<Categories*>(data);
                                 categories = { true, result, count };
@@ -1176,7 +1176,7 @@ namespace {
                 return failure(__LINE__);
             }
             write = {};
-            if (mc_library_save_playlist_async(context.Get(), selected.Get(), globalId, { "", 0 },
+            if (mc_library_save_playlist_async(context.Get(), selected.Get(), globalId, "",
                     mixed, 3, receiveWrite, &write, &request) != MC_OK ||
                 !writeMatches(MC_OK) || !contents(globalId, { fileId, providerId, fileId })) {
                 return failure(__LINE__);
@@ -1245,7 +1245,7 @@ namespace {
                             : operation == 1
                             ? mc_library_append_playlist_async(context.Get(), selected.Get(), ownedId, invalid.data(),
                                   invalid.size(), receiveWrite, &write, &request)
-                            : mc_library_save_playlist_async(context.Get(), selected.Get(), ownedId, { nullptr, 0 },
+                            : mc_library_save_playlist_async(context.Get(), selected.Get(), ownedId, "",
                                   invalid.data(), invalid.size(), receiveWrite, &write, &request);
                         if (submitted != MC_OK || !writeMatches(MC_ERROR_INVALID_ARGUMENT) ||
                             !contents(ownedId, { matchingId, matchingId }))
@@ -1269,7 +1269,7 @@ namespace {
                     return failure(__LINE__);
                 }
                 write = {};
-                if (mc_library_save_playlist_async(context.Get(), selected.Get(), ownedId, { nullptr, 0 }, duplicates,
+                if (mc_library_save_playlist_async(context.Get(), selected.Get(), ownedId, "", duplicates,
                         2, receiveWrite, &write, &request) != MC_OK ||
                     !writeMatches(MC_OK) || !contents(ownedId, { matchingId, matchingId }))
                 {
@@ -1355,7 +1355,7 @@ namespace {
                     mc_track_list_destroy(&result);
                 },
                 &called, &read);
-            const auto writeStatus = mc_library_save_playlist_async(context.Get(), library.Get(), 1, {}, &trackId, 1,
+            const auto writeStatus = mc_library_save_playlist_async(context.Get(), library.Get(), 1, "", &trackId, 1,
                 [](mc_result, int64_t, const mc_error*, void* data) {
                     *static_cast<bool*>(data) = true;
                 },
@@ -1368,7 +1368,7 @@ namespace {
         }
         mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
         constexpr std::string_view loopback = "127.0.0.1";
-        options.host = { loopback.data(), loopback.size() };
+        options.host = loopback.data();
         options.websocket_port = server.Port();
         RemoteSession session(options);
 
@@ -2356,7 +2356,7 @@ namespace {
         {
             Server server(false, {}, version, true);
             auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-            options.host = { "127.0.0.1", 9 };
+            options.host = "127.0.0.1";
             options.websocket_port = server.Port();
             auto session = std::make_unique<RemoteSession>(options);
             std::optional<mc_result> status;
@@ -2395,7 +2395,7 @@ namespace {
             const auto version = std::to_string(MUSIKCUBE_VERSION_MAJOR + 2) + ".0.0";
             Server server(false, {}, version);
             auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-            options.host = { "127.0.0.1", 9 };
+            options.host = "127.0.0.1";
             options.websocket_port = server.Port();
             auto session = std::make_unique<RemoteSession>(options);
             std::optional<mc_result> status;
@@ -2430,7 +2430,7 @@ namespace {
                 return true;
             });
             auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-            options.host = { "127.0.0.1", 9 };
+            options.host = "127.0.0.1";
             options.websocket_port = held.Port();
             RemoteSession session(options);
             mc_remote_state observed = MC_REMOTE_DISCONNECTED;
@@ -2450,7 +2450,7 @@ namespace {
         }
         Server compatible(false, {}, required + ".999");
         auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-        options.host = { "127.0.0.1", 9 };
+        options.host = "127.0.0.1";
         options.websocket_port = compatible.Port();
         RemoteSession session(options);
         std::optional<mc_result> status;
@@ -2528,7 +2528,7 @@ namespace {
 
         Server server(true, {}, {}, false, true);
         auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-        options.host = { "127.0.0.1", 9 };
+        options.host = "127.0.0.1";
         options.websocket_port = server.Port();
         options.http_port = server.Port();
         options.max_pending_queries = 1;
@@ -3140,7 +3140,7 @@ namespace {
             return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && ready(); });
         };
         auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-        options.host = { "127.0.0.1", 9 };
+        options.host = "127.0.0.1";
         options.websocket_port = firstServer.Port();
         RemoteSession first(options);
         options.websocket_port = secondServer.Port();
@@ -3352,9 +3352,9 @@ namespace {
         }));
         api::Settings settings { MC_SETTINGS_APPLICATION };
         settings.Write({
-            Setting(prefs::keys::RemoteLibraryHostname, "127.0.0.1"),
-            Setting(prefs::keys::RemoteLibraryWssPort, static_cast<int32_t>(server.Port())),
-            Setting(prefs::keys::RemoteLibraryViewed, true)
+            Setting(prefs::keys::RemoteLibraryHostname.c_str(), "127.0.0.1"),
+            Setting(prefs::keys::RemoteLibraryWssPort.c_str(), static_cast<int32_t>(server.Port())),
+            Setting(prefs::keys::RemoteLibraryViewed.c_str(), true)
         });
         runtime::MessageQueue host;
         auto options = TestHostOptions(host);
@@ -3477,9 +3477,9 @@ namespace {
         Server server(true);
         api::Settings settings { MC_SETTINGS_APPLICATION };
         settings.Write({
-            Setting(prefs::keys::RemoteLibraryHostname, "127.0.0.1"),
-            Setting(prefs::keys::RemoteLibraryWssPort, static_cast<int32_t>(server.Port())),
-            Setting(prefs::keys::RemoteLibraryViewed, true)
+            Setting(prefs::keys::RemoteLibraryHostname.c_str(), "127.0.0.1"),
+            Setting(prefs::keys::RemoteLibraryWssPort.c_str(), static_cast<int32_t>(server.Port())),
+            Setting(prefs::keys::RemoteLibraryViewed.c_str(), true)
         });
 
         TrackList tracks;
@@ -3584,7 +3584,7 @@ namespace {
         /* A separately configured connection can own the managed playback queue. */
         Server explicitServer(true);
         auto remoteOptions = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
-        remoteOptions.host = { "127.0.0.1", 9 };
+        remoteOptions.host = "127.0.0.1";
         remoteOptions.websocket_port = explicitServer.Port();
         remoteOptions.max_pending_queries = 1;
         /* destroying a session retires its queued initial snapshot. */

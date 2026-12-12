@@ -68,8 +68,9 @@ typedef struct mc_output_options {
     /* negotiated PCM format, copied during prepare; default unset. */
     mc_audio_format format;
 
-    /* non-owning UTF-8 device ID, copied during prepare; empty selects default. */
-    mc_string_view device_id;
+    /* NUL-terminated UTF-8 device ID, borrowed until prepare returns. NULL or an empty string selects
+       the default device. */
+    const char* device_id;
 
     /* maximum queued frames; zero selects the backend's bounded default. */
     size_t queue_capacity_frames;
@@ -78,7 +79,7 @@ typedef struct mc_output_options {
     double initial_volume;
 } mc_output_options;
 
-#define MC_OUTPUT_OPTIONS_DEFAULT { sizeof(mc_output_options), MC_AUDIO_FORMAT_DEFAULT, { NULL, 0 }, 0, 1.0 }
+#define MC_OUTPUT_OPTIONS_DEFAULT { sizeof(mc_output_options), MC_AUDIO_FORMAT_DEFAULT, NULL, 0, 1.0 }
 
 /* an audio block musikcore asks an output plugin to play. token identifies that
 block when the plugin reports completion, so musikcore knows which buffer to reuse. */

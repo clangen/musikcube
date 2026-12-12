@@ -51,7 +51,7 @@ namespace {
     constexpr size_t DefaultCapacity = 32768;
     constexpr char LatencyKey[] = "latency_ms";
     constexpr mc_integer_setting LatencySetting {
-        .key = { LatencyKey, sizeof(LatencyKey) - 1 },
+        .key = LatencyKey,
         .default_value = 500,
         .minimum = 10,
         .maximum = 5000,
@@ -60,8 +60,8 @@ namespace {
 
     void reportDevice(mc_output_device_fn read, void* user, const char* id, const char* name) {
         const mc_output_device device {
-            .id = { id, std::strlen(id) },
-            .name = { name, std::strlen(name) },
+            .id = id,
+            .name = name,
         };
         read(user, &device);
     }
@@ -126,8 +126,7 @@ mc_result AlsaOut::Prepare(const mc_output_options& options, const mc_output_cal
         }
     }
 
-    const std::string device = options.device_id.length
-        ? std::string(options.device_id.data, options.device_id.length) : "default";
+    const std::string device = options.device_id && *options.device_id ? options.device_id : "default";
 
     /* a stopped writer must be able to wake even if ALSA never becomes ready. */
     this->wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);

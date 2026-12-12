@@ -29,13 +29,13 @@ int main(int argc, char** argv) {
     require(static_cast<bool>(factory), "find encoder factory");
     require(factory.Invoke([&](const mc_encoder_factory& api) -> mc_result {
         uint32_t supported = 1;
-        require(api.can_handle(api.context, { ".other", 6 }, &supported) == MC_OK && !supported, "decline format");
-        require(api.can_handle(api.context, { ".bytes", 6 }, &supported) == MC_OK && supported, "accept format");
+        require(api.can_handle(api.context, ".other", &supported) == MC_OK && !supported, "decline format");
+        require(api.can_handle(api.context, ".bytes", &supported) == MC_OK && supported, "accept format");
 
         mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
         mc_encoder first = MC_ENCODER_DEFAULT;
         mc_encoder second = MC_ENCODER_DEFAULT;
-        const mc_string_view format { ".bytes", 6 };
+        const char* format = ".bytes";
         require(api.create(api.context, &services, format, &first, nullptr) == MC_OK, "create first");
         require(api.create(api.context, &services, format, &second, nullptr) == MC_OK, "create second");
         require(first.instance && second.instance && first.instance != second.instance, "independent instances");
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
         require(firstBlock.data != secondBlock.data && firstBlock.data[0] == 1, "separate packet storage");
         require(first.api->flush(first.instance, &firstBlock) == MC_OK &&
             firstBlock.length == 1 && firstBlock.data[0] == '!', "flush tail");
-        require(first.api->finalize(first.instance, { nullptr, 0 }) == MC_OK, "finalize first");
+        require(first.api->finalize(first.instance, nullptr) == MC_OK, "finalize first");
         first.api->destroy(first.instance);
         require(secondBlock.data[0] == 1, "second remains valid after first destroy");
         second.api->destroy(second.instance);

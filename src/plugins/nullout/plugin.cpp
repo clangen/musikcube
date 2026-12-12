@@ -42,7 +42,7 @@ namespace {
         NullOutput& operator=(NullOutput&&) = delete;
 
         mc_result Prepare(const mc_output_options& options, const mc_output_callbacks& callbacks) {
-            if (!knownDevice(options.device_id)) {
+            if (!knownDevice({ options.device_id, options.device_id ? std::strlen(options.device_id) : 0 })) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             this->format = options.format;
@@ -176,7 +176,7 @@ namespace {
         double GetVolume() const { return this->volume; }
 
         static mc_result VisitDevices(mc_output_device_fn read, void* user) {
-            const mc_output_device device { { DeviceId, sizeof(DeviceId) - 1 }, { "Null Output", 11 } };
+            const mc_output_device device { DeviceId, "Null Output" };
             read(user, &device);
             return MC_OK;
         }
@@ -233,10 +233,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { PluginId, sizeof(PluginId) - 1 };
-    plugin->name = { "Null Output", 11 };
+    plugin->id = PluginId;
+    plugin->name = "Null Output";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "musikcube", 9 };
+    plugin->author = "musikcube";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

@@ -16,7 +16,7 @@ namespace musik { namespace core { namespace ffi {
         mc_result Close();
         bool IsActive() const { return this->active.load(); }
         void Shutdown();
-        mc_result Play(mc_string_view view);
+        mc_result Play(const char* path);
         mc_result Control(PlayerCommand command, double value);
         mc_result Snapshot(mc_player_snapshot& result) const;
         mc_result SetCallback(mc_player_changed_fn callback, void* data);

@@ -36,7 +36,7 @@ static void MC_CALL rejected_destroy(void* instance) {
 #endif
 
 #ifdef BAD_TAG_READER
-static mc_result MC_CALL rejected_can_read(void* context, mc_string_view extension, uint32_t* supported) {
+static mc_result MC_CALL rejected_can_read(void* context, const char* extension, uint32_t* supported) {
     (void) context;
     (void) extension;
     (void) supported;
@@ -94,8 +94,7 @@ static mc_result MC_CALL register_again(void* context) {
     const fixture_state* state = context;
     char id[] = "probe";
     mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-    capability.id.data = id;
-    capability.id.length = sizeof(id) - 1;
+    capability.id = id;
     capability.api = &state->probe;
     capability.api_size = sizeof(state->probe);
 #ifdef BAD_CAPABILITY
@@ -130,7 +129,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
 #if defined(BAD_CONFIGURATION)
     /* HTTP-style settings must have a valid fallback even when no file exists. */
     static const mc_integer_setting field = {
-        .key = { "count", 5 },
+        .key = "count",
         .default_value = 0,
         .minimum = 1,
         .maximum = 2,
@@ -143,15 +142,15 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     static const char id[] = MC_PLUGIN_CAPABILITY_CONFIGURATION;
 #elif defined(BAD_NUMBER_CONFIGURATION)
     static const mc_number_setting field = {
-        .key = { "number", 6 }, .default_value = 2, .minimum = 3, .maximum = 4, .precision = 1,
+        .key = "number", .default_value = 2, .minimum = 3, .maximum = 4, .precision = 1,
     };
     static const mc_configuration_api factory = {
         .struct_size = sizeof(mc_configuration_api), .numbers = &field, .number_count = 1,
     };
     static const char id[] = MC_PLUGIN_CAPABILITY_CONFIGURATION;
 #elif defined(DUPLICATE_CONFIGURATION)
-    static const mc_boolean_setting boolean = { .key = { "same", 4 }, .default_value = true };
-    static const mc_text_setting text = { .key = { "same", 4 }, .default_value = { "", 0 } };
+    static const mc_boolean_setting boolean = { .key = "same", .default_value = true };
+    static const mc_text_setting text = { .key = "same", .default_value = "" };
     static const mc_configuration_api factory = {
         .struct_size = sizeof(mc_configuration_api), .booleans = &boolean, .boolean_count = 1,
         .texts = &text, .text_count = 1,
@@ -194,7 +193,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     static const mc_visualizer_factory factory = {
         .struct_size = sizeof(factory),
         .instance_api = &methods,
-        .name = { "fixture", 7 },
+        .name = "fixture",
         .inputs = MC_VISUALIZER_INPUT_PCM,
         .create = rejected_create,
     };
@@ -219,7 +218,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     static const char id[] = MC_PLUGIN_CAPABILITY_OUTPUT;
 #endif
     mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-    capability.id = (mc_string_view) { id, sizeof(id) - 1 };
+    capability.id = id;
     capability.api = &factory;
     capability.api_size = sizeof(factory);
     return host->register_plugin_capability(host->host_context, &capability);
@@ -229,11 +228,11 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     !defined(BAD_NUMBER_CONFIGURATION) && !defined(DUPLICATE_CONFIGURATION) && !defined(BAD_PLAYBACK_REMOTE) && \
     !defined(BAD_TAG_READER) && !defined(BAD_ANALYZER) && !defined(BAD_VISUALIZER)
     /* exercise the same mixed setting types needed by index source plugins. */
-    static const mc_boolean_setting boolean = { .key = { "enabled", 7 }, .default_value = true };
+    static const mc_boolean_setting boolean = { .key = "enabled", .default_value = true };
     static const mc_number_setting number = {
-        .key = { "seconds", 7 }, .default_value = 2.5, .minimum = 0.0, .maximum = 10.0, .precision = 1,
+        .key = "seconds", .default_value = 2.5, .minimum = 0.0, .maximum = 10.0, .precision = 1,
     };
-    static const mc_text_setting text = { .key = { "label", 5 }, .default_value = { "default", 7 } };
+    static const mc_text_setting text = { .key = "label", .default_value = "default" };
     static const mc_configuration_api settings = {
         .struct_size = sizeof(mc_configuration_api),
         .booleans = &boolean, .boolean_count = 1,
@@ -241,8 +240,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
         .texts = &text, .text_count = 1,
     };
     mc_plugin_capability settingsCapability = MC_PLUGIN_CAPABILITY_DEFAULT;
-    settingsCapability.id = (mc_string_view) { MC_PLUGIN_CAPABILITY_CONFIGURATION,
-        sizeof(MC_PLUGIN_CAPABILITY_CONFIGURATION) - 1 };
+    settingsCapability.id = MC_PLUGIN_CAPABILITY_CONFIGURATION;
     settingsCapability.api = &settings;
     settingsCapability.api_size = sizeof(settings);
     if (host->register_plugin_capability(host->host_context, &settingsCapability) != MC_OK) {
@@ -299,12 +297,12 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     return MC_ERROR_PLUGIN;
 #endif
     mc_plugin_api result = MC_PLUGIN_API_DEFAULT;
-    result.id = (mc_string_view) { "org.musikcube.fixture", sizeof("org.musikcube.fixture") - 1 };
+    result.id = "org.musikcube.fixture";
 #ifdef INIT_FAIL
-    result.id = (mc_string_view) { "org.musikcube.failure", sizeof("org.musikcube.failure") - 1 };
+    result.id = "org.musikcube.failure";
 #endif
     /* escaped UTF-8 is independent of the compiler source encoding. */
-    result.name = (mc_string_view) { "pure C fixture \xe2\x99\xab", sizeof("pure C fixture \xe2\x99\xab") - 1 };
+    result.name = "pure C fixture \xe2\x99\xab";
     result.initialize = initialize;
     result.shutdown = shutdown;
 #ifdef INCOMPATIBLE
@@ -323,10 +321,10 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     result.shutdown = NULL;
 #endif
 #ifdef BAD_ID
-    result.id = (mc_string_view) { "bad/id", 6 };
+    result.id = "bad/id";
 #endif
 #ifdef BAD_UTF8
-    result.name = (mc_string_view) { "\xc0\x80", 2 };
+    result.name = "\xc0\x80";
 #endif
     *output = result;
     (void) error;

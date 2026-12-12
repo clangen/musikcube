@@ -17,8 +17,8 @@ int main(int argc, char** argv) {
     try {
         namespace api = musik::core::api;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-        const std::string_view plugins(argv[1]);
-        options.plugin_directory = { plugins.data(), plugins.size() };
+
+        options.plugin_directory = argv[1];
         options.flags = MC_CONTEXT_START_LOCAL;
         options.wakeup = test_host_event_signal;
         options.wakeup_user_data = event.get();

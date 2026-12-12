@@ -88,7 +88,7 @@ namespace musik { namespace core { namespace api {
              *
              * @thread_any
              */
-            mc_result Play(std::string_view uri) { return mc_player_play_uri(this->player, { uri.data(), uri.size() }); }
+            mc_result Play(std::string_view uri) { return mc_player_play_uri(this->player, std::string(uri).c_str()); }
 
             /**
              * Pause playback.

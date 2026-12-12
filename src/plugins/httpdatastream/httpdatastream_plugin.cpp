@@ -94,7 +94,7 @@ namespace {
         delete static_cast<HttpDataStream*>(input);
     }
 
-    mc_result MC_CALL open(void* input, mc_string_view uri, mc_stream_open_flags flags, mc_error**) {
+    mc_result MC_CALL open(void* input, const char* uri, mc_stream_open_flags flags, mc_error**) {
         return call([&] {
             return static_cast<HttpDataStream*>(input)->Open(uri, flags);
         });
@@ -188,9 +188,9 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = text("b153adad-ee98-4331-ad32-4ff7f34828cd");
-    plugin->name = text("HTTP stream");
-    plugin->author = text("clangen");
+    plugin->id = "b153adad-ee98-4331-ad32-4ff7f34828cd";
+    plugin->name = "HTTP stream";
+    plugin->author = "clangen";
     plugin->version = musik::cube::PluginVersion;
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

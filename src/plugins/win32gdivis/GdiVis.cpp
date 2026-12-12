@@ -207,10 +207,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     const auto result = mc_plugin_host_validate(version, host, api, error);
     if (result != MC_OK) return result;
     *api = MC_PLUGIN_API_DEFAULT;
-    api->id = { "4b0f37f7-96fe-438c-acf2-bbdd53ce1ddf", 36 };
-    api->name = { "GdiVis", 6 };
+    api->id = "4b0f37f7-96fe-438c-acf2-bbdd53ce1ddf";
+    api->name = "GdiVis";
     api->version = musik::cube::PluginVersion;
-    api->author = { "clangen", 7 };
+    api->author = "clangen";
     api->initialize = Initialize;
     api->shutdown = Shutdown;
     return MC_OK;

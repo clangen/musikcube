@@ -227,8 +227,8 @@ namespace musik { namespace core { namespace api {
                     status.state = value->state;
                     status.error = value->error;
                     status.configured = value->configured;
-                    status.endpoint = std::string(AsStringView(value->endpoint));
-                    status.serverVersion = std::string(AsStringView(value->server_version));
+                    status.endpoint = value->endpoint;
+                    status.serverVersion = value->server_version;
                 }, &status);
             if (result != MC_OK) {
                 throw Error(result);

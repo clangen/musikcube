@@ -14,9 +14,9 @@ extern "C" {
 /** A device ID and display name for one output driver. */
 typedef struct mc_output_device {
     /** Stable device identifier scoped to its driver. */
-    mc_string_view id;
+    const char* id;
     /** Display name for the device. */
-    mc_string_view name;
+    const char* name;
 } mc_output_device;
 
 /** Selects how playback moves between tracks. @ingroup c_output */
@@ -29,11 +29,11 @@ MC_CHECK_ENUM(mc_output_transport);
 /** The available drivers and devices and the current selection. */
 typedef struct mc_output_configuration {
     /** Available driver names. */
-    const mc_string_view* drivers;
+    const char* const* drivers;
     /** Number of available drivers. */
     size_t driver_count;
     /** Effective driver name after applying fallback. */
-    mc_string_view selected_driver;
+    const char* selected_driver;
     /** Available devices for the effective driver. */
     const mc_output_device* devices;
     /** Number of available devices. */
@@ -62,26 +62,26 @@ MC_API mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_output_read_driver_configuration(
-    mc_string_view driver, mc_output_configuration_fn read, void* user_data);
+    const char* driver, mc_output_configuration_fn read, void* user_data);
 
 /**
  * Select a driver and device together. An empty device selects its default.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_configure(mc_string_view driver, mc_string_view device_id);
+MC_API mc_result MC_CALL mc_output_configure(const char* driver, const char* device_id);
 
 /**
  * Select an available driver by name. Unknown names return MC_ERROR_NOT_FOUND.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_select_driver(mc_string_view driver);
+MC_API mc_result MC_CALL mc_output_select_driver(const char* driver);
 
 /**
  * Select a device on the effective driver. An empty ID restores its default. Returns
  * MC_ERROR_NOT_FOUND if the driver changed or the device is unavailable.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_select_device(mc_string_view driver, mc_string_view device_id);
+MC_API mc_result MC_CALL mc_output_select_device(const char* driver, const char* device_id);
 
 /**
  * Configure the next output reload. Unsupported driver combinations are rejected.

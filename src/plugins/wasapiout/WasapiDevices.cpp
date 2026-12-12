@@ -127,8 +127,8 @@ namespace {
             return MC_ERROR_IO;
         }
         const mc_output_device item {
-            .id = { id.data(), id.size() },
-            .name = { name.data(), name.size() },
+            .id = id.c_str(),
+            .name = name.c_str(),
         };
         read(user, &item);
         return MC_OK;

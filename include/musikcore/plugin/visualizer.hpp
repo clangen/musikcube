@@ -2,7 +2,7 @@
 
 #include <musikcore/plugin/registration.hpp>
 #include <new>
-#include <string_view>
+#include <string>
 #include <type_traits>
 
 namespace musik { namespace core { namespace plugin {
@@ -37,9 +37,9 @@ namespace musik { namespace core { namespace plugin {
                 return MC_ERROR_UNSUPPORTED;
             },
         };
-        static const std::string_view name(T::Name());
+        static const std::string name(T::Name());
         static const mc_visualizer_factory factory {
-            sizeof(mc_visualizer_factory), nullptr, &methods, { name.data(), name.size() }, T::Inputs,
+            sizeof(mc_visualizer_factory), nullptr, &methods, name.c_str(), T::Inputs,
             [](void*, const mc_plugin_services* services, void** instance, mc_error**) -> mc_result {
                 try { *instance = new T(*services); return MC_OK; }
                 catch (...) { *instance = nullptr; return MC_ERROR_INTERNAL; }

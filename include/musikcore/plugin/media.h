@@ -20,7 +20,7 @@ typedef struct mc_plugin_media_service {
 
     /* select by URI without IO. on success the caller owns an unopened
     stream and can publish it for cancellation before calling open. */
-    mc_result (MC_CALL* create_stream)(void* context, mc_string_view uri, mc_stream* out_stream, mc_error** error);
+    mc_result (MC_CALL* create_stream)(void* context, const char* uri, mc_stream* out_stream, mc_error** error);
 
     /* select using the opened stream's metadata without consuming bytes.
     the caller owns the unopened decoder and keeps the stream alive until
@@ -30,7 +30,7 @@ typedef struct mc_plugin_media_service {
 
     /* select a compressor by extension or MIME type. the caller destroys it. */
     mc_result (MC_CALL* create_encoder)(
-        void* context, mc_string_view format, mc_encoder* out_encoder, mc_error** error);
+        void* context, const char* format, mc_encoder* out_encoder, mc_error** error);
 } mc_plugin_media_service;
 
 #define MC_PLUGIN_MEDIA_SERVICE_DEFAULT { sizeof(mc_plugin_media_service), NULL, NULL, NULL, NULL }

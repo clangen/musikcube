@@ -26,10 +26,6 @@ namespace {
         return config ? MC_OK : MC_ERROR_UNSUPPORTED;
     }
 
-    mc_string_view pluginView(std::string_view text) {
-        return { text.data(), text.size() };
-    }
-
     std::string_view pluginText(mc_string_view text) {
         return std::string_view(text.data ? text.data : "", text.length);
     }
@@ -48,10 +44,10 @@ mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* data) {
         }
         for (const auto& plugin : plugins) {
             const mc_plugin_info row {
-                .id = pluginView(plugin.id),
-                .name = pluginView(plugin.name),
-                .version = pluginView(plugin.version),
-                .filename = pluginView(plugin.filename),
+                .id = plugin.id.c_str(),
+                .name = plugin.name.c_str(),
+                .version = plugin.version.c_str(),
+                .filename = plugin.filename.c_str(),
                 .enabled = plugin.enabled,
             };
             read(data, &row);
@@ -60,12 +56,12 @@ mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* data) {
     });
 }
 
-mc_result MC_CALL mc_plugin_set_enabled(mc_string_view filename, bool enabled) {
+mc_result MC_CALL mc_plugin_set_enabled(const char* filename, bool enabled) {
     if (!ffi::valid_text(filename, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return plugin::Call([&] {
-        auto key = pluginText(filename);
+        auto key = std::string_view(filename);
         const auto plugins = plugin::ListPlugins();
         if (!std::ranges::any_of(plugins, [key](const auto& plugin) { return pluginFilename(plugin.filename) == key; })) {
             return MC_ERROR_NOT_FOUND;
@@ -75,14 +71,14 @@ mc_result MC_CALL mc_plugin_set_enabled(mc_string_view filename, bool enabled) {
     });
 }
 
-mc_result MC_CALL mc_plugin_read_settings(mc_string_view id, mc_plugin_setting_fn read, void* data) {
+mc_result MC_CALL mc_plugin_read_settings(const char* id, mc_plugin_setting_fn read, void* data) {
     if (!read || !ffi::valid_text(id, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return plugin::Call([&]() -> mc_result {
         ffi::PluginRegistry::Capability<mc_configuration_api> configuration;
         std::string settingsName;
-        const auto lookup = resolveConfiguration(pluginText(id), configuration, settingsName);
+        const auto lookup = resolveConfiguration(id, configuration, settingsName);
         if (lookup != MC_OK) {
             return lookup;
         }
@@ -134,9 +130,8 @@ mc_result MC_CALL mc_plugin_read_settings(mc_string_view id, mc_plugin_setting_f
             const auto store = Settings::ForPlugin(settingsName);
             for (size_t i = 0; i < schema.text_count; ++i) {
                 const auto& field = schema.texts[i];
-                const std::string key(field.key.data, field.key.length);
-                const std::string fallback(field.default_value.data ? field.default_value.data : "",
-                    field.default_value.length);
+                const std::string key(field.key);
+                const std::string fallback(field.default_value ? field.default_value : "");
                 const auto value = store->GetString(key, fallback);
                 mc_plugin_setting row {};
                 row.key = field.key;
@@ -150,14 +145,14 @@ mc_result MC_CALL mc_plugin_read_settings(mc_string_view id, mc_plugin_setting_f
     });
 }
 
-mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_setting_entry* entries, size_t count) {
+mc_result MC_CALL mc_plugin_write_settings(const char* id, const mc_setting_entry* entries, size_t count) {
     if (!ffi::valid_text(id, false) || !ffi::valid_setting_entries(entries, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return plugin::Call([&]() -> mc_result {
         ffi::PluginRegistry::Capability<mc_configuration_api> configuration;
         std::string settingsName;
-        const auto lookup = resolveConfiguration(pluginText(id), configuration, settingsName);
+        const auto lookup = resolveConfiguration(id, configuration, settingsName);
         if (lookup != MC_OK) {
             return lookup;
         }
@@ -165,13 +160,13 @@ mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_setting_e
         const auto valid = configuration.Invoke([&](const mc_configuration_api& schema) -> mc_result {
             for (size_t index = 0; index < count; ++index) {
                 const auto& entry = entries[index];
-                const auto key = pluginText(entry.key);
+                const std::string_view key(entry.key);
                 if (updates.contains(std::string(key))) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
                 const auto find = [&](const auto* fields, size_t count) -> decltype(fields) {
                     for (size_t i = 0; i < count; ++i) {
-                        if (pluginText(fields[i].key) == key) {
+                        if (fields[i].key == key) {
                             return &fields[i];
                         }
                     }
@@ -216,16 +211,16 @@ mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_setting_e
     });
 }
 
-mc_result MC_CALL mc_plugin_write_setting(mc_string_view id, const mc_setting_entry* entry) {
+mc_result MC_CALL mc_plugin_write_setting(const char* id, const mc_setting_entry* entry) {
     if (!entry) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return mc_plugin_write_settings(id, entry, 1);
 }
 
-mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id) {
+mc_result MC_CALL mc_plugin_apply_settings(const char* id) {
     if (!ffi::valid_text(id, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::ApplySettings(pluginText(id));
+    return plugin::ApplySettings(id);
 }

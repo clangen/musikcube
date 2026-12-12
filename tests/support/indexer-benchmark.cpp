@@ -45,11 +45,11 @@ int main(int argc, char** argv) {
     if (!wake) {
         return 1;
     }
-    const std::string_view plugins(argv[2]);
+
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_INDEXER;
     options.flags = MC_CONTEXT_START_LOCAL | MC_CONTEXT_ENABLE_LOGGING;
-    options.plugin_directory = { plugins.data(), plugins.size() };
+    options.plugin_directory = argv[2];
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = wake.get();
     try {

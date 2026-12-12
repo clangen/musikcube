@@ -18,7 +18,7 @@ namespace musik { namespace core { namespace ffi {
         MediaSession& operator=(const MediaSession&) = delete;
 
         mc_result CreateStream(
-            mc_string_view uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error);
+            const char* uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error);
         void Shutdown() noexcept;
 
     private:
@@ -26,6 +26,6 @@ namespace musik { namespace core { namespace ffi {
     };
 
     mc_result create_media_stream(
-        mc_context* context, mc_string_view uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error);
+        mc_context* context, const char* uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error);
 } } }
 #endif

@@ -198,7 +198,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     };
     const mc_plugin_capability capability = {
         .struct_size = sizeof(mc_plugin_capability),
-        .id = { MC_PLUGIN_CAPABILITY_DECODER, sizeof(MC_PLUGIN_CAPABILITY_DECODER) - 1 },
+        .id = MC_PLUGIN_CAPABILITY_DECODER,
         .api = &factory,
         .api_size = sizeof(factory),
     };
@@ -218,8 +218,8 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = (mc_plugin_api) MC_PLUGIN_API_DEFAULT;
-    plugin->id = (mc_string_view) { "test.bytes", 10 };
-    plugin->name = (mc_string_view) { "Byte decoder", 12 };
+    plugin->id = "test.bytes";
+    plugin->name = "Byte decoder";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown_decoder;
     return MC_OK;

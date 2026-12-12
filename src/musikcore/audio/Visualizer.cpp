@@ -69,9 +69,9 @@ namespace {
             services.settings = &settings;
             services.media = &plugin::Media();
             services.audio_scratch = &plugin::AudioScratch();
-            services.data_directory = { directory.data(), directory.size() };
+            services.data_directory = directory.c_str();
             const auto status = this->factory.Invoke([&](const auto& table) {
-                name.assign(table.name.data, table.name.length);
+                name.assign(table.name);
                 inputs = table.inputs;
                 api = table.instance_api;
                 return table.create(table.context, &services, &instance, nullptr);
@@ -471,13 +471,5 @@ void vis::ReportCaptureFailure(mc_result result) noexcept {
     const char* message = result == MC_ERROR_IO
         ? "visualization worker unavailable; audio continues"
         : "visualization capture allocation failed; audio continues";
-    const mc_string_view tag {
-        .data = "Visualizer",
-        .length = sizeof("Visualizer") - 1,
-    };
-    const mc_string_view detail {
-        .data = message,
-        .length = std::char_traits<char>::length(message),
-    };
-    (void) mc_log_write(MC_LOG_WARNING, tag, detail);
+    (void) mc_log_write(MC_LOG_WARNING, "Visualizer", message);
 }

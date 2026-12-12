@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
         const std::string directory(directoryBytes.begin(), directoryBytes.end());
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
-        options.plugin_directory = { directory.data(), directory.size() };
+        options.plugin_directory = directory.c_str();
         musik::core::api::Context context(options);
         Listener listener(read);
         const auto providers = musik::core::plugin::ListOutputCapabilities();

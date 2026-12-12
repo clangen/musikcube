@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
         };
         mc_request_id request = 0;
         require(mc_library_save_playlist_async(
-                    context.Get(), library, 0, { "During scan", 11 }, nullptr, 0,
+                    context.Get(), library, 0, "During scan", nullptr, 0,
                     [](mc_result result, int64_t, const mc_error*, void* data) {
                         auto& reply = *static_cast<Reply*>(data);
                         reply.status = result;

@@ -55,10 +55,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "668a75e6-1816-4c75-a361-a9d48906f23f", 36 };
-    plugin->name = { "ALSA", sizeof("ALSA") - 1 };
+    plugin->id = "668a75e6-1816-4c75-a361-a9d48906f23f";
+    plugin->name = "ALSA";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "Julian Cromarty, clangen", 24 };
+    plugin->author = "Julian Cromarty, clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
     const auto plugins = (directory / "plugins").string();
     auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_PLAYBACK;
-    options.plugin_directory = { plugins.data(), plugins.size() };
+    options.plugin_directory = plugins.c_str();
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = wake.get();
     musik::core::api::Context context(options);
@@ -61,16 +61,16 @@ int main(int argc, char** argv) {
         constexpr char pluginId[] = "668a75e6-1816-4c75-a361-a9d48906f23f";
         constexpr char key[] = "latency_ms";
         mc_setting_entry setting {};
-        setting.key = { key, sizeof(key) - 1 };
+        setting.key = key;
         setting.value.type = MC_SETTING_INTEGER;
         setting.value.data.integer = 5001;
-        require(mc_plugin_write_setting({ pluginId, sizeof(pluginId) - 1 }, &setting) == MC_ERROR_INVALID_ARGUMENT,
+        require(mc_plugin_write_setting(pluginId, &setting) == MC_ERROR_INVALID_ARGUMENT,
             "reject latency above the declared range");
         setting.value.data.integer = 9;
-        require(mc_plugin_write_setting({ pluginId, sizeof(pluginId) - 1 }, &setting) == MC_ERROR_INVALID_ARGUMENT,
+        require(mc_plugin_write_setting(pluginId, &setting) == MC_ERROR_INVALID_ARGUMENT,
             "reject latency below the declared range");
         setting.value.data.integer = 125;
-        require(mc_plugin_write_setting({ pluginId, sizeof(pluginId) - 1 }, &setting) == MC_OK,
+        require(mc_plugin_write_setting(pluginId, &setting) == MC_OK,
             "save valid ALSA latency");
     }
     require(musik::core::api::SelectOutputDevice(argv[1], argv[2]) == MC_OK, "select native output");

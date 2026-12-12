@@ -35,7 +35,7 @@ inline void NormalizeProjectMSettings(ProjectMSettings& settings) {
     settings.preset.back() = 0;
 }
 
-inline mc_string_view ProjectMSettingKey(std::string_view key) {
+inline mc_string_view ProjectMSettingText(std::string_view key) {
     return { key.data(), key.size() };
 }
 
@@ -46,19 +46,19 @@ inline ProjectMSettings LoadProjectMSettings(const mc_plugin_settings_service* s
     }
     auto boolean = [&](const char* key, bool& value) {
         if (store->read_boolean) {
-            store->read_boolean(store->context, ProjectMSettingKey(key), value, &value);
+            store->read_boolean(store->context, key, value, &value);
         }
     };
     auto number = [&](const char* key, float& value) {
         double saved = value;
-        if (store->read_number && store->read_number(store->context, ProjectMSettingKey(key), value, &saved) == MC_OK) {
+        if (store->read_number && store->read_number(store->context, key, value, &saved) == MC_OK) {
             value = static_cast<float>(saved);
         }
     };
     auto integer = [&](const char* key, int32_t minimum, int32_t& value) {
         if (store->read_integer) {
             const mc_integer_setting field {
-                .key = ProjectMSettingKey(key),
+                .key = key,
                 .default_value = value,
                 .minimum = minimum,
                 .maximum = 8192,
@@ -69,7 +69,7 @@ inline ProjectMSettings LoadProjectMSettings(const mc_plugin_settings_service* s
     auto text = [&](const char* key, std::array<char, 4096>& value) {
         if (store->read_text) {
             store->read_text(
-                store->context, ProjectMSettingKey(key), { "", 0 },
+                store->context, key, "",
                 [](void* user, mc_string_view text) {
                     auto& target = *static_cast<std::array<char, 4096>*>(user);
                     if (text.length < target.size()) {
@@ -105,7 +105,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
     }
     const mc_setting_entry values[] {
         {
-            .key = ProjectMSettingKey("automatic"),
+            .key = "automatic",
             .value = {
                 .type = MC_SETTING_BOOLEAN,
                 .data = {
@@ -114,7 +114,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("controls_visible"),
+            .key = "controls_visible",
             .value = {
                 .type = MC_SETTING_BOOLEAN,
                 .data = {
@@ -123,7 +123,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("fullscreen"),
+            .key = "fullscreen",
             .value = {
                 .type = MC_SETTING_BOOLEAN,
                 .data = {
@@ -132,7 +132,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("reduce_transition_work"),
+            .key = "reduce_transition_work",
             .value = {
                 .type = MC_SETTING_BOOLEAN,
                 .data = {
@@ -141,7 +141,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("duration_seconds"),
+            .key = "duration_seconds",
             .value = {
                 .type = MC_SETTING_NUMBER,
                 .data = {
@@ -150,7 +150,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("audio_gain"),
+            .key = "audio_gain",
             .value = {
                 .type = MC_SETTING_NUMBER,
                 .data = {
@@ -159,7 +159,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("window_width"),
+            .key = "window_width",
             .value = {
                 .type = MC_SETTING_INTEGER,
                 .data = {
@@ -168,7 +168,7 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("window_height"),
+            .key = "window_height",
             .value = {
                 .type = MC_SETTING_INTEGER,
                 .data = {
@@ -177,20 +177,20 @@ inline mc_result SaveProjectMSettings(const mc_plugin_settings_service* store, c
             },
         },
         {
-            .key = ProjectMSettingKey("preset_directory"),
+            .key = "preset_directory",
             .value = {
                 .type = MC_SETTING_TEXT,
                 .data = {
-                    .text = ProjectMSettingKey(settings.directory.data()),
+                    .text = ProjectMSettingText(settings.directory.data()),
                 },
             },
         },
         {
-            .key = ProjectMSettingKey("preset"),
+            .key = "preset",
             .value = {
                 .type = MC_SETTING_TEXT,
                 .data = {
-                    .text = ProjectMSettingKey(settings.preset.data()),
+                    .text = ProjectMSettingText(settings.preset.data()),
                 },
             },
         },

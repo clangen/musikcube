@@ -7,7 +7,6 @@ use core-engine.c/cpp instead to let the context own the configured engine. */
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 struct completion {
     bool done;
@@ -61,11 +60,11 @@ int main(int argc, char** argv) {
     host.wakeup = test_host_event_signal;
     host.wakeup_user_data = event;
     mc_remote_options endpoint = MC_REMOTE_OPTIONS_DEFAULT;
-    endpoint.host = (mc_string_view) { argv[1], strlen(argv[1]) };
+    endpoint.host = argv[1];
     endpoint.websocket_port = (uint16_t) port;
     const char* password = getenv("MUSIKCORE_REMOTE_PASSWORD");
     if (password) {
-        endpoint.password = (mc_string_view) { password, strlen(password) };
+        endpoint.password = password;
     }
 
     mc_context* context = NULL;

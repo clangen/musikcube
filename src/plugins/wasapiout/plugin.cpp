@@ -68,10 +68,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "871cb3c2-0002-49cd-9410-5207cb3cfd4a", 36 };
-    plugin->name = { "WASAPI", 6 };
+    plugin->id = "871cb3c2-0002-49cd-9410-5207cb3cfd4a";
+    plugin->name = "WASAPI";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

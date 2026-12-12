@@ -2,7 +2,6 @@
 
 #include <chrono>
 #include <cstdio>
-#include <cstring>
 #include "../host-wakeup.h"
 #include <memory>
 
@@ -17,7 +16,7 @@ int main(int argc, char** argv) {
     }
     mc_player_state state = MC_PLAYER_STOPPED;
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
-    options.plugin_directory = { argv[1], std::strlen(argv[1]) };
+    options.plugin_directory = argv[1];
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = wake.get();
     options.services = MC_SERVICE_PLUGINS;
@@ -28,7 +27,7 @@ int main(int argc, char** argv) {
         mc_player_set_callback(player, [](void* data, const mc_player_snapshot* snapshot) {
             *static_cast<mc_player_state*>(data) = snapshot->state;
         }, &state) != MC_OK ||
-        mc_player_play_uri(player, { argv[2], std::strlen(argv[2]) }) != MC_OK)
+        mc_player_play_uri(player, argv[2]) != MC_OK)
     {
         std::fputs("installed decoder consumer could not start playback\n", stderr);
         return 1;

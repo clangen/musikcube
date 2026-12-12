@@ -3,6 +3,7 @@
 
 #include <musikcore/log.h>
 
+#include <string>
 #include <string_view>
 
 namespace musik { namespace core { namespace api {
@@ -17,7 +18,7 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result WriteLog(mc_log_level level, std::string_view tag, std::string_view text) {
-        return mc_log_write(level, { tag.data(), tag.size() }, { text.data(), text.size() });
+        return mc_log_write(level, std::string(tag).c_str(), std::string(text).c_str());
     }
 
     /** @} */

@@ -14,14 +14,14 @@ namespace musik { namespace core { namespace plugin {
     , services(this->factory.Services())
     , dataDirectory(GetDataDirectory()) {
         this->services.settings = &this->settings;
-        this->services.data_directory = { this->dataDirectory.data(), this->dataDirectory.size() };
+        this->services.data_directory = this->dataDirectory.c_str();
         this->services.media = &Media();
     }
 
     bool TagReader::CanRead(const std::string& extension) const {
         uint32_t supported = 0;
         const auto status = this->factory.Invoke([&](const auto& table) {
-            return table.can_read(table.context, { extension.data(), extension.size() }, &supported);
+            return table.can_read(table.context, extension.c_str(), &supported);
         });
         return status == MC_OK && supported;
     }
@@ -36,7 +36,7 @@ namespace musik { namespace core { namespace plugin {
                 return created;
             }
             musik::contract::Assert(instance, "tag reader factory returned no instance");
-            const auto result = table.instance_api->read(instance, { uri.data(), uri.size() }, &writer, nullptr);
+            const auto result = table.instance_api->read(instance, uri.c_str(), &writer, nullptr);
             table.instance_api->destroy(instance);
             return result;
         }) == MC_OK;

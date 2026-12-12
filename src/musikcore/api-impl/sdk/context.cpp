@@ -5,9 +5,6 @@
 
 namespace {
     std::atomic<bool> context_active{ false };
-    bool valid_directory(mc_string_view directory) {
-        return musik::core::ffi::valid_text(directory);
-    }
 }
 
 mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services) {
@@ -68,12 +65,8 @@ mc_result MC_CALL mc_context_create(
             return fail(MC_ERROR_UNSUPPORTED, "Local startup requires the library service", out_error);
         }
 
-        /* Check that the optional plugin directory can be copied. */
         const auto plugins = read_option(options, &mc_context_options::plugin_directory,
             offsetof(mc_context_options, plugin_directory));
-        if (!valid_directory(plugins)) {
-            return fail(MC_ERROR_INVALID_ARGUMENT, "Invalid directory view", out_error);
-        }
 
         /* Avoid allocating a context when the process slot is already occupied. */
         if (context_active.load()) {
@@ -93,7 +86,7 @@ mc_result MC_CALL mc_context_create(
 
         /* Claim the process slot after allocations succeed. */
         std::unique_ptr<mc_context> context(new mc_context{
-            std::string(plugins.length ? plugins.data : "", plugins.length),
+            std::string(plugins ? plugins : ""),
             read_option(options, &mc_context_options::wakeup, offsetof(mc_context_options, wakeup)),
             read_option(options, &mc_context_options::wakeup_user_data, offsetof(mc_context_options, wakeup_user_data)),
             { std::min(default_rows, row_cap), row_cap, field_cap }, services

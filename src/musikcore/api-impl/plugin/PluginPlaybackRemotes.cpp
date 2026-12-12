@@ -40,7 +40,7 @@ namespace musik { namespace core { namespace plugin {
             this->services.media = &Media();
             this->services.audio_scratch = &AudioScratch();
             this->services.instance_dispatch = &this->dispatch.Table();
-            this->services.data_directory = { this->directory.data(), this->directory.size() };
+            this->services.data_directory = this->directory.c_str();
             this->playbackService.context = this;
             this->playbackService.read_state = ReadState;
             this->playbackService.control_async = ControlAsync;

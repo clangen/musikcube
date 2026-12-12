@@ -402,7 +402,7 @@ void MC_CALL mc_settings_close(mc_settings_store** store) {
     }
 }
 
-mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_view key,
+mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* data)
 {
     if (!store || !ffi::valid_text(key, false) || !read ||
@@ -413,7 +413,7 @@ mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, mc_string_vie
 
     return ffi::exception_barrier(nullptr, [&] {
         std::string text;
-        const auto value = store->settings->ReadValue(settingText(key), *fallback, text);
+        const auto value = store->settings->ReadValue(key, *fallback, text);
         read(data, &value);
         return MC_OK;
     });
@@ -430,7 +430,7 @@ mc_result MC_CALL mc_settings_store_write(mc_settings_store* store, const mc_set
     return ffi::exception_barrier(nullptr, [&] {
         auto values = json::object();
         for (size_t i = 0; i < count; ++i) {
-            values[settingText(entries[i].key)] = Settings::EncodeValue(entries[i].value);
+            values[entries[i].key] = Settings::EncodeValue(entries[i].value);
         }
         store->settings->SetValues(values);
         return MC_OK;
@@ -454,13 +454,13 @@ mc_result MC_CALL mc_settings_store_list_keys(mc_settings_store* store, mc_setti
         std::vector<std::string> keys;
         store->settings->GetKeys(keys);
         for (const auto& key : keys) {
-            read(data, { key.data(), key.size() });
+            read(data, key.c_str());
         }
         return MC_OK;
     });
 }
 
-mc_result MC_CALL mc_settings_read(mc_settings_scope scope, mc_string_view key,
+mc_result MC_CALL mc_settings_read(mc_settings_scope scope, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* data) {
     if (!ffi::valid_setting_scope(scope)) {
         return MC_ERROR_INVALID_ARGUMENT;

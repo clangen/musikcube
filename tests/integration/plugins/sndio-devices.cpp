@@ -18,8 +18,7 @@ namespace {
     }
 
     mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-        if (capability->id.length == sizeof(MC_PLUGIN_CAPABILITY_OUTPUT) - 1 &&
-            std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_OUTPUT, capability->id.length) == 0)
+        if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT)
         {
             output = static_cast<const mc_output_factory*>(capability->api);
         }

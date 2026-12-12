@@ -9,7 +9,7 @@ mc_result MC_CALL mc_player_create(mc_context* context, mc_player** out_player) 
     });
 }
 
-mc_result musik::core::ffi::create_media_stream(mc_context* context, mc_string_view uri,
+mc_result musik::core::ffi::create_media_stream(mc_context* context, const char* uri,
     mc_media_open_flags flags, mc_media_stream** output, mc_error** error)
 {
     return context->CallOnContextThread([&](auto& runtime) {

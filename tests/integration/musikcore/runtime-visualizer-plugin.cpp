@@ -15,7 +15,7 @@ namespace {
         static const char* Name() { return "Headless runtime visualizer"; }
 
         explicit Visualizer(const mc_plugin_services& services)
-        : marker(std::filesystem::u8path(std::string(services.data_directory.data, services.data_directory.length)) /
+        : marker(std::filesystem::u8path(services.data_directory ? services.data_directory : "") /
             "visualizer-lifecycle.txt") {}
         ~Visualizer() noexcept { Record('R'); }
 
@@ -54,10 +54,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
     const auto result = mc_plugin_host_validate(version, host, api, error);
     if (result != MC_OK) return result;
     *api = MC_PLUGIN_API_DEFAULT;
-    api->id = { "runtime-visualizer", 18 };
-    api->name = { "RuntimeVisualizer", 17 };
-    api->version = { "1", 1 };
-    api->author = { "musikcube tests", 15 };
+    api->id = "runtime-visualizer";
+    api->name = "RuntimeVisualizer";
+    api->version = "1";
+    api->author = "musikcube tests";
     api->initialize = Initialize;
     api->shutdown = Shutdown;
     return MC_OK;

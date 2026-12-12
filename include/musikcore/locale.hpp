@@ -18,7 +18,7 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result LoadLocales(std::string_view directory) {
-        return mc_locale_load({ directory.data(), directory.size() });
+        return mc_locale_load(std::string(directory).c_str());
     }
 
     /**
@@ -27,8 +27,8 @@ namespace musik { namespace core { namespace api {
      */
     inline std::vector<std::string> ReadLocales() {
         std::vector<std::string> locales;
-        mc_locale_list([](void* data, mc_string_view text) {
-            static_cast<std::vector<std::string>*>(data)->emplace_back(text.data, text.length);
+        mc_locale_list([](void* data, const char* text) {
+            static_cast<std::vector<std::string>*>(data)->emplace_back(text);
         }, &locales);
         return locales;
     }
@@ -39,8 +39,8 @@ namespace musik { namespace core { namespace api {
      */
     inline std::string ReadSelectedLocale() {
         std::string locale;
-        mc_locale_read_selected([](void* data, mc_string_view text) {
-            static_cast<std::string*>(data)->assign(text.data, text.length);
+        mc_locale_read_selected([](void* data, const char* text) {
+            static_cast<std::string*>(data)->assign(text);
         }, &locale);
         return locale;
     }
@@ -50,7 +50,7 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result SelectLocale(std::string_view locale) {
-        return mc_locale_select({ locale.data(), locale.size() });
+        return mc_locale_select(std::string(locale).c_str());
     }
 
     /**
@@ -60,8 +60,8 @@ namespace musik { namespace core { namespace api {
      */
     inline std::string Translate(std::string_view key) {
         std::string text;
-        if (mc_locale_translate({ key.data(), key.size() }, [](void* data, mc_string_view translation) {
-            static_cast<std::string*>(data)->assign(translation.data, translation.length);
+        if (mc_locale_translate(std::string(key).c_str(), [](void* data, const char* translation) {
+            static_cast<std::string*>(data)->assign(translation);
         }, &text) != MC_OK)
         {
             return std::string(key);
@@ -75,7 +75,7 @@ namespace musik { namespace core { namespace api {
      */
     inline int32_t LocaleInteger(std::string_view key, int32_t fallback) {
         int32_t value = fallback;
-        mc_locale_read_integer({ key.data(), key.size() }, &value);
+        mc_locale_read_integer(std::string(key).c_str(), &value);
         return value;
     }
 

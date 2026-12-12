@@ -842,20 +842,17 @@ namespace {
         bool failed { false };
     };
 
-    std::string copyText(mc_string_view value) {
-        return std::string(value.data ? value.data : "", value.length);
-    }
 
     /* copy callback-scoped views before the engine releases the snapshot. */
     void MC_CALL readOutputDrivers(void* data, const mc_output_configuration* configuration) noexcept {
         auto& output = *static_cast<OutputConfiguration*>(data);
         try {
-            output.selectedDriver = copyText(configuration->selected_driver);
-            output.selectedDevice = copyText(configuration->selected_device.id);
+            output.selectedDriver = configuration->selected_driver;
+            output.selectedDevice = configuration->selected_device.id;
             output.drivers.reserve(configuration->driver_count);
             for (size_t i = 0; i < configuration->driver_count; ++i) {
                 output.drivers.push_back({
-                    .name = copyText(configuration->drivers[i]),
+                    .name = configuration->drivers[i],
                     .devices = {},
                     .failed = false,
                 });
@@ -873,8 +870,8 @@ namespace {
             for (size_t i = 0; i < configuration->device_count; ++i) {
                 const auto& device = configuration->devices[i];
                 output.devices.push_back({
-                    .id = copyText(device.id),
-                    .name = copyText(device.name),
+                    .id = device.id,
+                    .name = device.name,
                 });
             }
         }
@@ -890,11 +887,7 @@ namespace {
             return false;
         }
         for (auto& driver : configuration.drivers) {
-            const mc_string_view name {
-                .data = driver.name.data(),
-                .length = driver.name.size(),
-            };
-            const auto status = mc_output_read_driver_configuration(name, readOutputDevices, &driver);
+            const auto status = mc_output_read_driver_configuration(driver.name.c_str(), readOutputDevices, &driver);
             if (driver.failed) {
                 return false;
             }
@@ -934,15 +927,7 @@ namespace {
     bool selectOutput(const json& options, json&) {
         const auto driver = options.value(wire::field::driver_name, std::string());
         const auto device = options.value(wire::field::device_id, std::string());
-        const mc_string_view driverName {
-            .data = driver.data(),
-            .length = driver.size(),
-        };
-        const mc_string_view deviceId {
-            .data = device.data(),
-            .length = device.size(),
-        };
-        return mc_output_configure(driverName, deviceId) == MC_OK &&
+        return mc_output_configure(driver.c_str(), device.c_str()) == MC_OK &&
             mc_output_reload() == MC_OK;
     }
 

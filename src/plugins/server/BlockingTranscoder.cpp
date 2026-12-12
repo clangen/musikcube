@@ -69,7 +69,7 @@ bool BlockingTranscoder::Run(Context& context, mc_encoder& encoder, const std::s
         mc_encoded_block block = MC_ENCODED_BLOCK_DEFAULT;
         success = encoder.api->encode(encoder.instance, &pcm, &block) == MC_OK && input.Read(pcm) == MC_OK;
     }
-    success = success && encoder.api->finalize(encoder.instance, { nullptr, 0 }) == MC_OK;
+    success = success && encoder.api->finalize(encoder.instance, nullptr) == MC_OK;
     success = output.Close() && success;
 
     std::error_code error;

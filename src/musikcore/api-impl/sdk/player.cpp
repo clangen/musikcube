@@ -19,7 +19,7 @@ static mc_result withSession(const mc_player& player, Operation operation) {
 #endif
 }
 
-mc_result MC_CALL mc_player_play_uri(mc_player* player, mc_string_view uri) {
+mc_result MC_CALL mc_player_play_uri(mc_player* player, const char* uri) {
     if (!player || !musik::core::ffi::valid_text(uri, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }

@@ -218,16 +218,16 @@ bool Locale::ReadInteger(const std::string& key, int32_t& value) {
 
 namespace {
     void readLocaleText(mc_locale_text_fn read, void* userData, const std::string& text) {
-        read(userData, { text.data(), text.size() });
+        read(userData, text.c_str());
     }
 }
 
-mc_result MC_CALL mc_locale_load(mc_string_view directory) {
+mc_result MC_CALL mc_locale_load(const char* directory) {
     if (!ffi::valid_text(directory, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        Locale::Instance().Initialize(std::string(directory.data, directory.length));
+        Locale::Instance().Initialize(std::string(directory));
         return MC_OK;
     });
 }
@@ -254,34 +254,34 @@ mc_result MC_CALL mc_locale_read_selected(mc_locale_text_fn read, void* userData
     });
 }
 
-mc_result MC_CALL mc_locale_select(mc_string_view locale) {
+mc_result MC_CALL mc_locale_select(const char* locale) {
     if (!ffi::valid_text(locale, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        return Locale::Instance().SetSelectedLocale(std::string(locale.data, locale.length))
+        return Locale::Instance().SetSelectedLocale(std::string(locale))
             ? MC_OK
             : MC_ERROR_NOT_FOUND;
     });
 }
 
-mc_result MC_CALL mc_locale_translate(mc_string_view key, mc_locale_text_fn read, void* userData) {
+mc_result MC_CALL mc_locale_translate(const char* key, mc_locale_text_fn read, void* userData) {
     if (!read || !ffi::valid_text(key, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        readLocaleText(read, userData, Locale::Instance().Translate(std::string(key.data, key.length)));
+        readLocaleText(read, userData, Locale::Instance().Translate(std::string(key)));
         return MC_OK;
     });
 }
 
-mc_result MC_CALL mc_locale_read_integer(mc_string_view key, int32_t* value) {
+mc_result MC_CALL mc_locale_read_integer(const char* key, int32_t* value) {
     if (!value || !ffi::valid_text(key, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
     return ffi::exception_barrier(nullptr, [&] {
-        return Locale::Instance().ReadInteger(std::string(key.data, key.length), *value)
+        return Locale::Instance().ReadInteger(std::string(key), *value)
             ? MC_OK : MC_ERROR_NOT_FOUND;
     });
 }

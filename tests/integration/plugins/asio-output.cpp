@@ -14,7 +14,7 @@ namespace {
     constexpr mc_string_view missingDriver { MissingDriver, sizeof(MissingDriver) - 1 };
 
     mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-        const std::string_view id(capability->id.data, capability->id.length);
+        const std::string_view id(capability->id);
         if (id == MC_PLUGIN_CAPABILITY_OUTPUT) {
             factory = static_cast<const mc_output_factory*>(capability->api);
         }
@@ -30,10 +30,10 @@ namespace {
     }
 
     void MC_CALL readDevice(void*, const mc_output_device* device) {
-        Require(device->id.length && device->name.length, "driver has a stable ID and label");
+        Require(device->id && *device->id && device->name && *device->name, "driver has a stable ID and label");
     }
 
-    void checkDriver(const mc_plugin_services& services, mc_string_view device, const mc_audio_format& format) {
+    void checkDriver(const mc_plugin_services& services, const char* device, const mc_audio_format& format) {
         mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
         options.format = format;
         options.device_id = device;
@@ -66,7 +66,7 @@ namespace {
         Require(completion.count == 2 && completion.token == 2 && completion.result == MC_OK,
             "complete the resumed token once");
         Require(api.stop(instance) == MC_OK, "stop driver");
-        options.device_id = missingDriver;
+        options.device_id = MissingDriver;
         Require(api.prepare(instance, &options, &callbacks, nullptr) == MC_ERROR_NOT_FOUND,
             "an unknown driver does not reopen the previous device");
         Require(api.stop(instance) == MC_OK, "stop after failed prepare");
@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
     Require(api.stop(instance) == MC_OK, "stop unopened output");
     api.destroy(instance);
     if (!driver.empty()) {
-        checkDriver(services, device, format);
+        checkDriver(services, driver.c_str(), format);
     }
     plugin.shutdown(state);
     FreeLibrary(library);

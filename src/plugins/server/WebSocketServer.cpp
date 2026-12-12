@@ -232,7 +232,7 @@ void WebSocketServer::HandleAuthentication(connection_hdl connection, json& requ
     if (name == wire::request::authenticate) {
         std::string sent = request[wire::field::options][wire::field::password];
 
-        std::string actual = context.settings.Text(serverprefs::Password, defaults::password);
+        std::string actual = context.settings.Text(serverprefs::Password.c_str(), defaults::password.c_str());
 
         if (sent == actual) {
             this->connections[connection].authenticated = true; /* mark as authed */

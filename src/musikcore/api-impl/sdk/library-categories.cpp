@@ -58,17 +58,14 @@ namespace musik { namespace core { namespace library {
     mc_result ListCategoryFields(const LibraryRequestContext& requestContext,
         mc_category_fields_completion_fn callback, void* data, mc_request_id* request)
     {
-        using Fields = CategoryResult<mc_string_view>;
+        using Fields = CategoryResult<const char*>;
         auto command = std::make_shared<query::AllCategoriesQuery>();
         auto collect = [](query::AllCategoriesQuery& command, std::unique_ptr<Fields>& output) {
             output = std::make_unique<Fields>();
             output->values = command.GetResult();
             output->entries.reserve(output->values->size());
             for (const auto& row : *output->values) {
-                output->entries.push_back({
-                    .data = row.value.data(),
-                    .length = row.value.size(),
-                });
+                output->entries.push_back(row.value.c_str());
             }
             return MC_OK;
         };

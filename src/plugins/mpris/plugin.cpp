@@ -17,10 +17,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "457df67f-f489-415f-975e-282f470b1c10", 36 };
-    plugin->name = { "MPRIS interface", 15 };
+    plugin->id = "457df67f-f489-415f-975e-282f470b1c10";
+    plugin->name = "MPRIS interface";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "brunosmmm", 9 };
+    plugin->author = "brunosmmm";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

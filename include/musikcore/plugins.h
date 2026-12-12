@@ -11,20 +11,20 @@ extern "C" {
 has only its filename and saved enablement. use its filename to re-enable it. */
 typedef struct mc_plugin_info {
     /* plugin ID, empty when the binary was skipped. */
-    mc_string_view id;
+    const char* id;
     /* display name, empty when the binary was skipped. */
-    mc_string_view name;
+    const char* name;
     /* plugin version, empty when the binary was skipped. */
-    mc_string_view version;
+    const char* version;
     /* Binary filename within the plugin directory. */
-    mc_string_view filename;
+    const char* filename;
     /* saved enablement for the next session. toggling it does not load or unload the current binary. */
     bool enabled;
 } mc_plugin_info;
 
 typedef struct mc_plugin_setting {
     /* Setting key declared by the plugin. */
-    mc_string_view key;
+    const char* key;
     /* Configured value, falling back to the plugin's default. */
     mc_setting_value value;
     /* Inclusive lower and upper limits for numeric values. */
@@ -50,16 +50,16 @@ worker. Each row and its strings are valid only during the callback. */
 MC_API mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* user_data);
 /* Persist the enabled setting for the installed filename. Already-created
    plugin instances remain valid. */
-MC_API mc_result MC_CALL mc_plugin_set_enabled(mc_string_view filename, bool enabled);
+MC_API mc_result MC_CALL mc_plugin_set_enabled(const char* filename, bool enabled);
 /* Read the plugin's exposed settings by ID. A missing schema returns
    MC_ERROR_UNSUPPORTED. Rows are borrowed for each callback. */
-MC_API mc_result MC_CALL mc_plugin_read_settings(mc_string_view id, mc_plugin_setting_fn read, void* user_data);
+MC_API mc_result MC_CALL mc_plugin_read_settings(const char* id, mc_plugin_setting_fn read, void* user_data);
 /* validate every entry against the plugin schema before persisting the batch.
 if any entry is invalid or a key is repeated, none are saved. */
-MC_API mc_result MC_CALL mc_plugin_write_settings(mc_string_view id, const mc_setting_entry* entries, size_t count);
+MC_API mc_result MC_CALL mc_plugin_write_settings(const char* id, const mc_setting_entry* entries, size_t count);
 
 /* validate and persist a setting declared by the plugin's schema. */
-MC_API mc_result MC_CALL mc_plugin_write_setting(mc_string_view id, const mc_setting_entry* entry);
+MC_API mc_result MC_CALL mc_plugin_write_setting(const char* id, const mc_setting_entry* entry);
 
 /* Apply saved plugin settings. The selected audio output reloads asynchronously.
    Restarting a playback remote can join its workers. To request that restart
@@ -68,7 +68,7 @@ MC_API mc_result MC_CALL mc_plugin_write_setting(mc_string_view id, const mc_set
    worker returns MC_ERROR_BUSY for a playback remote because the worker
    waiting for the result could itself be joined. Saved settings survive a
    failed restart. Returns MC_OK when no live action is needed. */
-MC_API mc_result MC_CALL mc_plugin_apply_settings(mc_string_view id);
+MC_API mc_result MC_CALL mc_plugin_apply_settings(const char* id);
 
 #ifdef __cplusplus
 }

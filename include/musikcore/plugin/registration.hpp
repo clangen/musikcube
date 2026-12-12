@@ -16,10 +16,10 @@
 namespace musik { namespace core { namespace plugin {
 
     namespace detail {
-        template<typename Table, size_t N>
-        mc_result RegisterTable(const mc_plugin_host& host, const char (&id)[N], const Table& table) {
+        template<typename Table>
+        mc_result RegisterTable(const mc_plugin_host& host, const char* id, const Table& table) {
             mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-            capability.id = { id, N - 1 };
+            capability.id = id;
             capability.api = &table;
             capability.api_size = sizeof(table);
             return host.register_plugin_capability(host.host_context, &capability);

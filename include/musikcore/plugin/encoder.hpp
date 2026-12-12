@@ -55,9 +55,9 @@ namespace musik { namespace core { namespace plugin {
                     return MC_OK;
                 });
             },
-            [](void* instance, mc_string_view uri) {
+            [](void* instance, const char* uri) {
                 return detail::encoderCall([&]() -> mc_result {
-                    std::string path(uri.data ? uri.data : "", uri.length);
+                    std::string path(uri ? uri : "");
                     return static_cast<Encoder*>(instance)->Finalize(path.c_str()) ? MC_OK : MC_ERROR_PLUGIN;
                 });
             },
@@ -85,7 +85,7 @@ namespace musik { namespace core { namespace plugin {
                 });
             },
             [](void*, mc_encoded_block*) -> mc_result { return MC_OK; },
-            [](void* instance, mc_string_view) {
+            [](void* instance, const char*) {
                 return detail::encoderCall([&]() -> mc_result {
                     return static_cast<Encoder*>(instance)->Finalize() ? MC_OK : MC_ERROR_PLUGIN;
                 });

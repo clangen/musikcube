@@ -401,7 +401,7 @@ void WebSocketServer::RespondWithQueryTracksByCategory(connection_hdl connection
 
 void WebSocketServer::RespondWithListCategories(connection_hdl connection, json& request) {
     JsonRows result;
-    const auto collect = [](mc_result status, const mc_string_view* fields, size_t count,
+    const auto collect = [](mc_result status, const char* const* fields, size_t count,
         const mc_error*, void* data) {
         auto& output = *static_cast<JsonRows*>(data);
         try {
@@ -410,7 +410,7 @@ void WebSocketServer::RespondWithListCategories(connection_hdl connection, json&
                 return;
             }
             for (size_t i = 0; i < count; ++i) {
-                output.rows.push_back(string(fields[i]));
+                output.rows.push_back(fields[i]);
             }
         }
         catch (...) {

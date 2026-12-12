@@ -78,7 +78,7 @@ namespace {
         return file.fd >= 0 ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
     }
 
-    mc_result MC_CALL open(void* instance, mc_string_view uri, mc_stream_open_flags flags, mc_error**) noexcept {
+    mc_result MC_CALL open(void* instance, const char* uri, mc_stream_open_flags flags, mc_error**) noexcept {
         auto& file = *static_cast<File*>(instance);
         if (file.interrupted.load()) {
             return MC_ERROR_CANCELLED;
@@ -86,14 +86,14 @@ namespace {
         constexpr auto writeOptions = MC_STREAM_OPEN_CREATE | MC_STREAM_OPEN_TRUNCATE | MC_STREAM_OPEN_APPEND;
         const bool read = flags & MC_STREAM_OPEN_READ;
         const bool write = flags & MC_STREAM_OPEN_WRITE;
-        if (file.attempted || !uri.data || !uri.length || (!read && !write) || (!write && (flags & writeOptions)) ||
+        if (file.attempted || !uri || !*uri || (!read && !write) || (!write && (flags & writeOptions)) ||
             (flags & ~(writeOptions | MC_STREAM_OPEN_READ | MC_STREAM_OPEN_WRITE)))
         {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         file.attempted = true;
         try {
-            file.uri.assign(uri.data, uri.length);
+            file.uri.assign(uri);
             if (file.uri.find('\0') != std::string::npos) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }

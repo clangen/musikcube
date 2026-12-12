@@ -41,7 +41,7 @@ namespace {
             record("prepare", 7);
             std::lock_guard lock(this->mutex);
             this->callbacks = callbacks;
-            this->mode.assign(options.device_id.data ? options.device_id.data : "", options.device_id.length);
+            this->mode = options.device_id ? options.device_id : "";
             this->stopped = false;
             if (this->mode == "usb" && !usbConnected()) {
                 return MC_ERROR_NOT_FOUND;
@@ -154,7 +154,7 @@ namespace {
             if (this->services && this->services->settings && this->services->settings->read_number) {
                 double played = 0;
                 const auto* settings = this->services->settings;
-                const auto result = settings->read_number(settings->context, { "played", 6 }, 0, &played);
+                const auto result = settings->read_number(settings->context, "played", 0, &played);
                 if (result != MC_OK) {
                     return result;
                 }
@@ -174,19 +174,18 @@ namespace {
         static mc_result VisitDevices(mc_output_device_fn read, void* data) {
             ReadDefaultDevice(read, data);
             /* these fixture devices exercise specific driver behaviors. */
-            for (const std::string_view id : { "fail", "fail-second", "hold", "ready", "block", "stale", "duplicate" }) {
-                const mc_string_view text { id.data(), id.size() };
-                const mc_output_device device { text, text };
+            for (const char* id : { "fail", "fail-second", "hold", "ready", "block", "stale", "duplicate" }) {
+                const mc_output_device device { id, id };
                 read(data, &device);
             }
             if (usbConnected()) {
-                const mc_output_device usb { { "usb", 3 }, { "USB", 3 } };
+                const mc_output_device usb { "usb", "USB" };
                 read(data, &usb);
             }
             return MC_OK;
         }
         static mc_result ReadDefaultDevice(mc_output_device_fn read, void* data) {
-            const mc_output_device device { { "builtin", 7 }, { "Speakers", 8 } };
+            const mc_output_device device { "builtin", "Speakers" };
             read(data, &device);
             return MC_OK;
         }
@@ -197,7 +196,7 @@ namespace {
                 }
                 bool enabled = false;
                 const auto* prefs = services->settings;
-                const auto result = prefs->read_boolean(prefs->context, { "fixture", 7 }, false, &enabled);
+                const auto result = prefs->read_boolean(prefs->context, "fixture", false, &enabled);
                 if (result != MC_OK || !enabled) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
@@ -239,7 +238,7 @@ namespace {
                 return MC_ERROR_PLUGIN;
             }
             bool value = false;
-            const mc_string_view key { "fixture", 7 };
+            const char* key = "fixture";
             if (services->settings->read_boolean(services->settings->context, key, false, &value) != MC_OK ||
                 !value)
             {
@@ -280,8 +279,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "output.test", 11 };
-    plugin->name = { "Recording Output", 16 };
+    plugin->id = "output.test";
+    plugin->name = "Recording Output";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

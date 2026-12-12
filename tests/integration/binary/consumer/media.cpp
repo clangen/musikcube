@@ -1,5 +1,4 @@
 #include <musikcore/media.hpp>
-#include <cstring>
 #include <future>
 #include <type_traits>
 #include <utility>
@@ -14,7 +13,7 @@ extern "C" int media_cpp_contract(const char* directory, const char* inputPath, 
     try {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
-        options.plugin_directory = { directory, std::strlen(directory) };
+        options.plugin_directory = directory;
         Context context(options);
         auto create = std::async(std::launch::async, [&] { return MediaStream(context, inputPath); });
         while (create.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) {

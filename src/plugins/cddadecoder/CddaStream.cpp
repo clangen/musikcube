@@ -59,15 +59,15 @@ bool CddaStream::CanHandle(const mc_media_hint& hint) {
     return ParseTrack(std::string_view(hint.uri.data ? hint.uri.data : "", hint.uri.length), drive, track);
 }
 
-mc_result CddaStream::Open(mc_string_view value, mc_stream_open_flags flags) {
+mc_result CddaStream::Open(const char* value, mc_stream_open_flags flags) {
     return this->OpenTrack(value, flags);
 }
 
 mc_result CddaStream::Inspect(mc_string_view value) {
-    return this->OpenTrack(value, MC_STREAM_OPEN_READ);
+    return this->OpenTrack(std::string(value.data, value.length).c_str(), MC_STREAM_OPEN_READ);
 }
 
-mc_result CddaStream::OpenTrack(mc_string_view value, mc_stream_open_flags flags) {
+mc_result CddaStream::OpenTrack(const char* value, mc_stream_open_flags flags) {
     if (this->cancelled.load()) {
         return MC_ERROR_CANCELLED;
     }
@@ -76,7 +76,7 @@ mc_result CddaStream::OpenTrack(mc_string_view value, mc_stream_open_flags flags
     }
     char letter = 0;
     unsigned track = 0;
-    const std::string_view view(value.data ? value.data : "", value.length);
+    const std::string_view view(value ? value : "");
     if (!ParseTrack(view, letter, track)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }

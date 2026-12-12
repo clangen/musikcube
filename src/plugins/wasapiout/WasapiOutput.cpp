@@ -310,14 +310,13 @@ struct WasapiOutput::State {
     mc_result Prepare(const Request& request) {
         if (request.options != &this->savedOptions) {
             try {
-                this->savedId.assign(request.options->device_id.data ? request.options->device_id.data : "",
-                    request.options->device_id.length);
+                this->savedId = request.options->device_id ? request.options->device_id : "";
             }
             catch (...) {
                 return MC_ERROR_INTERNAL;
             }
             this->savedOptions = *request.options;
-            this->savedOptions.device_id = { this->savedId.data(), this->savedId.size() };
+            this->savedOptions.device_id = this->savedId.c_str();
             this->savedCallbacks = *request.callbacks;
             this->routing = request.routing;
             this->exclusive = request.exclusive;
@@ -328,7 +327,7 @@ struct WasapiOutput::State {
         if (!this->renderer) {
             return MC_ERROR_INTERNAL;
         }
-        auto result = this->renderer->Open(options.device_id);
+        auto result = this->renderer->Open({ this->savedId.c_str(), this->savedId.size() });
         if (result != MC_OK) {
             this->Close();
             return result;
@@ -390,7 +389,7 @@ struct WasapiOutput::State {
             }
 
             /* Keep paused audio on its current endpoint until it can drain. */
-            if (!this->paused && this->routing && !this->savedOptions.device_id.length &&
+            if (!this->paused && this->routing && this->savedId.empty() &&
                 this->notification->changed.exchange(false))
             {
                 /* Finish queued audio on the old endpoint when possible. A
@@ -416,7 +415,7 @@ struct WasapiOutput::State {
             const HRESULT availability = this->renderer->Available(available);
 
             if ((availability == AUDCLNT_E_DEVICE_INVALIDATED || availability == AUDCLNT_E_RESOURCES_INVALIDATED) &&
-                !retriedInvalidation && !this->paused && this->routing && !this->savedOptions.device_id.length)
+                !retriedInvalidation && !this->paused && this->routing && this->savedId.empty())
             {
                 /* Invalidation can precede the default-change callback. Try
                 the current default once without waiting for that callback. */

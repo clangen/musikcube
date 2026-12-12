@@ -236,7 +236,7 @@ namespace musik { namespace core { namespace ffi {
             return MC_OK;
         }
 
-        mc_result CreateMediaStream(mc_string_view uri, mc_media_open_flags flags,
+        mc_result CreateMediaStream(const char* uri, mc_media_open_flags flags,
             mc_media_stream** output, mc_error** error) override
         {
             if (!this->pluginsInitialized) {
@@ -304,10 +304,10 @@ namespace musik { namespace core { namespace ffi {
             if (!this->indexer) { return MC_ERROR_UNSUPPORTED; }
             std::vector<std::string> paths;
             this->indexer->GetPaths(paths);
-            std::vector<mc_string_view> views;
+            std::vector<const char*> views;
             views.reserve(paths.size());
             for (const auto& path : paths) {
-                views.push_back({ .data = path.data(), .length = path.size(), });
+                views.push_back(path.c_str());
             }
             callback(data, views.data(), views.size());
             return MC_OK;

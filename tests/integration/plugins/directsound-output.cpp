@@ -19,7 +19,7 @@ namespace {
         if (!value) { std::fprintf(stderr, "DirectSound: %s\n", message); std::abort(); }
     }
     mc_result MC_CALL Register(void*, const mc_plugin_capability* capability) {
-        if (std::string_view(capability->id.data, capability->id.length) == MC_PLUGIN_CAPABILITY_OUTPUT)
+        if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT)
             factory = static_cast<const mc_output_factory*>(capability->api);
         return MC_OK;
     }
@@ -33,7 +33,7 @@ namespace {
     }
     void MC_CALL Ready(void* context) { ++static_cast<Callbacks*>(context)->ready; }
     void MC_CALL Found(void* context, const mc_output_device* device) {
-        require(device->id.length && device->name.length, "device has id and name");
+        require(device->id && *device->id && device->name && *device->name, "device has id and name");
         *static_cast<bool*>(context) = true;
     }
 }

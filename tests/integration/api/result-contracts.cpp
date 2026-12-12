@@ -114,12 +114,12 @@ namespace {
         /* explicit catalog handles support categories on a read-only connection. */
         struct FieldState { unsigned* calls; mc_result* status; bool found; } fieldState { &calls, &status, false };
         mc_request_id fieldRequest = 0;
-        const auto fieldsCallback = [](mc_result result, const mc_string_view* fields, size_t count,
+        const auto fieldsCallback = [](mc_result result, const char* const* fields, size_t count,
             const mc_error*, void* data) {
             auto& state = *static_cast<FieldState*>(data);
             ++*state.calls; *state.status = result;
             for (size_t i = 0; i < count; ++i) {
-                if (std::string_view(fields[i].data, fields[i].length) == "year") state.found = true;
+                if (std::string_view(fields[i]) == "year") state.found = true;
             }
         };
         auto next = calls + 1;

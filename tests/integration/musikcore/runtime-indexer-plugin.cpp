@@ -104,9 +104,9 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "org.musikcube.test.runtime-indexer", sizeof("org.musikcube.test.runtime-indexer") - 1 };
-    plugin->name = { "RuntimeIndexer", 14 };
-    plugin->version = { "1", 1 };
+    plugin->id = "org.musikcube.test.runtime-indexer";
+    plugin->name = "RuntimeIndexer";
+    plugin->version = "1";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

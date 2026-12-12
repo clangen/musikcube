@@ -65,10 +65,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "org.musikcube.decoder.gme", 25 };
-    plugin->name = { "GME decoder", sizeof("GME decoder") - 1 };
+    plugin->id = "org.musikcube.decoder.gme";
+    plugin->name = "GME decoder";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = [](void*) {};
     return MC_OK;

@@ -86,10 +86,10 @@ namespace {
         std::lock_guard<std::mutex> lock(mutex);
         --instances;
     }
-    mc_result MC_CALL open(void* instance, mc_string_view uri, mc_stream_open_flags, mc_error**) {
+    mc_result MC_CALL open(void* instance, const char* uri, mc_stream_open_flags, mc_error**) {
         record();
         auto& stream = *static_cast<Stream*>(instance);
-        stream.uri.assign(uri.data, uri.length);
+        stream.uri.assign(uri);
         if (stream.uri == "testmedia:dispatch") {
             auto markReceived = [](void* instance, void* data) -> mc_result {
                 auto& stream = *static_cast<Stream*>(instance);
@@ -196,7 +196,7 @@ namespace {
             .create = create,
         };
         mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-        capability.id = { MC_PLUGIN_CAPABILITY_STREAM, sizeof(MC_PLUGIN_CAPABILITY_STREAM) - 1 };
+        capability.id = MC_PLUGIN_CAPABILITY_STREAM;
         capability.api = &factory;
         capability.api_size = sizeof(factory);
         return host->register_plugin_capability(host->host_context, &capability);
@@ -246,8 +246,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "test.application.media", 22 };
-    plugin->name = { "Application media fixture", 25 };
+    plugin->id = "test.application.media";
+    plugin->name = "Application media fixture";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

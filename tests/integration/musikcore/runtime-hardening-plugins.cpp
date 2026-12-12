@@ -94,7 +94,7 @@ namespace runtime_tests {
         const std::string path(reinterpret_cast<const char*>(encoded.data()), encoded.size());
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
-        options.plugin_directory = { path.data(), path.size() };
+        options.plugin_directory = path.c_str();
         mc_context* failed = nullptr;
         if (!TEST_CHECK(mc_context_create(&options, &failed, nullptr) == MC_ERROR_INVALID_ARGUMENT && !failed)) {
             return false;
@@ -198,16 +198,16 @@ namespace runtime_tests {
         const auto& media = musik::core::plugin::Media();
         /* invalid encoder requests must fail before any factory can create one. */
         mc_encoder invalid = MC_ENCODER_DEFAULT;
-        if (!TEST_CHECK(media.create_encoder(media.context, { nullptr, 0 }, &invalid, nullptr) ==
+        if (!TEST_CHECK(media.create_encoder(media.context, nullptr, &invalid, nullptr) ==
                 MC_ERROR_INVALID_ARGUMENT) ||
-            !TEST_CHECK(media.create_encoder(media.context, { ".mp3", 4 }, nullptr, nullptr) ==
+            !TEST_CHECK(media.create_encoder(media.context, ".mp3", nullptr, nullptr) ==
                 MC_ERROR_INVALID_ARGUMENT) ||
-            !TEST_CHECK(media.create_encoder(media.context, { nullptr, 4 }, &invalid, nullptr) ==
+            !TEST_CHECK(media.create_encoder(media.context, nullptr, &invalid, nullptr) ==
                 MC_ERROR_INVALID_ARGUMENT))
         {
             return false;
         }
-        const mc_string_view pathView { filename.data(), filename.size() };
+        const char* pathView = filename.c_str();
         const auto writeFlags = MC_STREAM_OPEN_WRITE | MC_STREAM_OPEN_CREATE | MC_STREAM_OPEN_TRUNCATE;
         mc_stream source = MC_STREAM_DEFAULT;
         if (!TEST_CHECK(media.create_stream(media.context, pathView, &source, nullptr) == MC_OK)) {
@@ -246,7 +246,7 @@ namespace runtime_tests {
             const auto childEncoded = child.u8string();
             const std::string uri = std::string(prefix) + "://0/" +
                 std::string(reinterpret_cast<const char*>(childEncoded.data()), childEncoded.size());
-            const mc_string_view view { uri.data(), uri.size() };
+            const char* view = uri.c_str();
             for (bool cancel : { false, true }) {
                 mc_stream nested = MC_STREAM_DEFAULT;
                 if (!TEST_CHECK(media.create_stream(media.context, view, &nested, nullptr) == MC_OK)) {
@@ -289,7 +289,7 @@ namespace runtime_tests {
         const auto& media = musik::core::plugin::Media();
         mc_encoder encoder = MC_ENCODER_DEFAULT;
         constexpr char format[] = "runtime-fixture-unsupported-codec";
-        if (!TEST_CHECK(media.create_encoder(media.context, { format, sizeof(format) - 1 }, &encoder,
+        if (!TEST_CHECK(media.create_encoder(media.context, format, &encoder,
                 nullptr) == MC_ERROR_UNSUPPORTED)) {
             return false;
         }

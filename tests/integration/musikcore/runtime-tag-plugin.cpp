@@ -14,8 +14,8 @@ namespace {
     bool lastEntered = false;
     bool released = false;
 
-    mc_result MC_CALL canRead(void*, mc_string_view extension, uint32_t* supported) {
-        const std::string_view name(extension.data, extension.length);
+    mc_result MC_CALL canRead(void*, const char* extension, uint32_t* supported) {
+        const std::string_view name(extension);
         *supported = name == "scanfixture" || name == ".scanfixture";
         return MC_OK;
     }
@@ -27,8 +27,8 @@ namespace {
 
     void MC_CALL destroy(void*) {}
 
-    mc_result MC_CALL read(void*, mc_string_view uri, const mc_metadata_writer* writer, mc_error**) {
-        const std::string_view name(uri.data, uri.length);
+    mc_result MC_CALL read(void*, const char* uri, const mc_metadata_writer* writer, mc_error**) {
+        const std::string_view name(uri);
         const auto filename = name.substr(name.find_last_of("/\\") + 1);
         if (filename == "sibling.scanfixture" || filename == "cover.scanfixture") {
             auto result = writer->set_value(writer->context, { "album", 5 }, { "Shared", 6 });
@@ -93,9 +93,9 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = {"org.musikcube.test.runtime-tag", sizeof("org.musikcube.test.runtime-tag") - 1};
-    plugin->name = {"Runtime tag reader", sizeof("Runtime tag reader") - 1};
-    plugin->version = {"1", 1};
+    plugin->id = "org.musikcube.test.runtime-tag";
+    plugin->name = "Runtime tag reader";
+    plugin->version = "1";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

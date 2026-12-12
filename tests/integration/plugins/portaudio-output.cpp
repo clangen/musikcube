@@ -20,7 +20,7 @@ namespace {
     }
 
     mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-        if (std::string_view(capability->id.data, capability->id.length) == MC_PLUGIN_CAPABILITY_OUTPUT) {
+        if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT) {
             factory = static_cast<const mc_output_factory*>(capability->api);
         }
         return MC_OK;

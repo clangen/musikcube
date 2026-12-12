@@ -103,7 +103,7 @@ namespace {
         std::ofstream(directory / "fixture.json") <<
             R"({"integers":{"limit":-3,"overflow":18446744073709551615,"wrong_type":2.5}})";
 
-        constexpr mc_string_view missing { "missing", sizeof("missing") - 1 };
+        const char* missing = "missing";
         int32_t unchanged = 17;
         const bool passed = LoadLocales(directory.string()) == MC_OK &&
             SelectLocale("fixture") == MC_OK &&
@@ -149,8 +149,8 @@ namespace {
 
         std::string text = "public";
         mc_setting_entry values[] = {
-            { { name, sizeof(name) - 1 }, { MC_SETTING_TEXT, {} } },
-            { { length, sizeof(length) - 1 }, { MC_SETTING_INTEGER, {} } }
+            { name, { MC_SETTING_TEXT, {} } },
+            { length, { MC_SETTING_INTEGER, {} } }
         };
         values[0].value.data.text = { text.data(), text.size() };
         values[1].value.data.integer = 42;
@@ -258,7 +258,7 @@ namespace {
     }
 
     mc_result ConfigureServer(const ServerConfiguration& value) {
-        const std::pair<std::string_view, api::SettingValue> fields[] {
+        const std::pair<const char*, api::SettingValue> fields[] {
             { "websocket_server_enabled", value.metadataEnabled },
             { "http_server_enabled", value.audioEnabled },
             { "use_ipv6", value.ipv6 },
@@ -1271,7 +1271,7 @@ namespace {
             const auto foreign = MakeTrackList(*localLibrary, &collidingId, 1);
             mc_request_id rejected = 1;
             const auto unexpected = [](mc_result, int64_t, const mc_error*, void*) { std::abort(); };
-            if (mc_library_save_playlist_from_tracks_async(context.Get(), library->Get(), playlistId, {}, foreign.Get(),
+            if (mc_library_save_playlist_from_tracks_async(context.Get(), library->Get(), playlistId, "", foreign.Get(),
                     unexpected, nullptr, &rejected) != MC_ERROR_NOT_FOUND || rejected != 0 ||
                 mc_library_append_tracks_to_playlist_async(context.Get(), library->Get(), playlistId, foreign.Get(),
                     unexpected, nullptr, &rejected) != MC_ERROR_NOT_FOUND || rejected != 0)

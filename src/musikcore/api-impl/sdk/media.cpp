@@ -44,10 +44,6 @@ namespace musik { namespace core { namespace ffi {
             return format.struct_size >= sizeof(format) && format.sample_rate && format.channels;
         }
 
-        mc_string_view view(const std::string& value) {
-            return { value.data(), value.size() };
-        }
-
         /* a root owns either a stream or a codec and its consumed stream. the
         session retains roots until native cleanup finishes, even if the caller
         releases its last public handle while shutdown is starting. */
@@ -368,14 +364,14 @@ struct mc_media_pcm {
 };
 
 mc_result MediaSession::CreateStream(
-    mc_string_view uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error)
+    const char* uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error)
 {
     Call call(this->state);
     if (!call.admitted) {
         return MC_ERROR_NOT_FOUND;
     }
     auto resource = std::make_shared<Stream>();
-    resource->uri.assign(uri.data, uri.length);
+    resource->uri = uri;
     resource->flags = flags;
     auto handle = std::make_unique<mc_media_stream>(mc_media_stream { this->state, resource });
     {
@@ -451,11 +447,11 @@ namespace musik { namespace core { namespace ffi { namespace {
 } } } }
 
 mc_result MC_CALL mc_media_stream_create(
-    mc_context* context, mc_string_view uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error)
+    mc_context* context, const char* uri, mc_media_open_flags flags, mc_media_stream** output, mc_error** error)
 {
     constexpr uint32_t allFlags =
         MC_MEDIA_OPEN_READ | MC_MEDIA_OPEN_WRITE | MC_MEDIA_OPEN_CREATE | MC_MEDIA_OPEN_TRUNCATE | MC_MEDIA_OPEN_APPEND;
-    if (!context || !text(uri) || !output || *output || (error && *error) || (flags & ~allFlags) ||
+    if (!context || (!uri || !*uri) || !output || *output || (error && *error) || (flags & ~allFlags) ||
         !(flags & (MC_MEDIA_OPEN_READ | MC_MEDIA_OPEN_WRITE)) ||
         (!(flags & MC_MEDIA_OPEN_WRITE) &&
             (flags & (MC_MEDIA_OPEN_CREATE | MC_MEDIA_OPEN_TRUNCATE | MC_MEDIA_OPEN_APPEND))) ||
@@ -475,7 +471,7 @@ mc_result MC_CALL mc_media_stream_open(mc_media_stream* stream, mc_error** error
         }
         resource.attempted = true;
         auto result = invoke([&] {
-            return resource.native.api->open(resource.native.instance, view(resource.uri), resource.flags, error);
+            return resource.native.api->open(resource.native.instance, resource.uri.c_str(), resource.flags, error);
         });
         if (result != MC_OK) {
             return result;
@@ -488,7 +484,7 @@ mc_result MC_CALL mc_media_stream_open(mc_media_stream* stream, mc_error** error
             return result;
         }
         auto copy = [](mc_string_view from, std::string& to) {
-            if (from.length && !from.data) {
+            if (!valid_text(from)) {
                 return false;
             }
             to.assign(from.data ? from.data : "", from.length);
@@ -524,8 +520,8 @@ mc_result MC_CALL mc_media_stream_get_info(const mc_media_stream* stream, mc_med
         if (result != MC_OK) {
             return result;
         }
-        *info = { sizeof(*info), current.flags, current.length_bytes, view(resource.uri), view(resource.mime),
-            view(resource.extension) };
+        *info = { sizeof(*info), current.flags, current.length_bytes, resource.uri.c_str(), resource.mime.c_str(),
+            resource.extension.c_str() };
         return MC_OK;
     });
 }
@@ -733,10 +729,10 @@ void MC_CALL mc_media_pcm_destroy(mc_media_pcm** pcm) {
     }
 }
 
-mc_result MC_CALL mc_media_encoder_create(mc_media_stream** output, mc_string_view format,
+mc_result MC_CALL mc_media_encoder_create(mc_media_stream** output, const char* format,
     const mc_media_encoder_options* options, mc_media_encoder** encoder, mc_error** error)
 {
-    if (!text(format) || !options || options->struct_size < sizeof(*options) ||
+    if ((!format || !*format) || !options || options->struct_size < sizeof(*options) ||
         !formatValid(options->format) || !options->bitrate_kbps)
     {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -827,7 +823,7 @@ mc_result MC_CALL mc_media_encoder_finish(mc_media_encoder* encoder, mc_error** 
                 }
                 if (resource.result == MC_OK) {
                     resource.result = invoke([&] {
-                        return resource.native.api->finalize(resource.native.instance, view(resource.output->uri));
+                        return resource.native.api->finalize(resource.native.instance, resource.output->uri.c_str());
                     });
                 }
             }

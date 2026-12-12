@@ -300,7 +300,7 @@ static bool isAuthenticated(MHD_Connection *connection, Context& context) {
                 std::string decoded = websocketpp::base64_decode(encoded);
                 std::vector<std::string> userPass = str::Split(decoded, ":");
                 if (userPass.size() == 2) {
-                    std::string password = context.settings.Text(serverprefs::Password, defaults::password);
+                    std::string password = context.settings.Text(serverprefs::Password.c_str(), defaults::password.c_str());
                     return userPass[0] == "default" && userPass[1] == password;
                 }
             }

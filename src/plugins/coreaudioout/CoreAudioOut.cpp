@@ -105,7 +105,7 @@ namespace {
         if (id.empty() || name.empty()) {
             return MC_ERROR_NOT_FOUND;
         }
-        const mc_output_device item { { id.data(), id.size() }, { name.data(), name.size() } };
+        const mc_output_device item { id.c_str(), name.c_str() };
         read(data, &item);
         return MC_OK;
     }
@@ -131,7 +131,7 @@ namespace {
 }
 
 mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_output_callbacks& callbacks) {
-    auto device = findDevice(options.device_id);
+    auto device = findDevice({ options.device_id, options.device_id ? std::strlen(options.device_id) : 0 });
     if (device == kAudioObjectUnknown) {
         return MC_ERROR_NOT_FOUND;
     }
@@ -154,13 +154,13 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     format.mBytesPerPacket = format.mBytesPerFrame;
     AudioComponentDescription description {};
     description.componentType = kAudioUnitType_Output;
-    description.componentSubType = options.device_id.length ? kAudioUnitSubType_HALOutput : kAudioUnitSubType_DefaultOutput;
+    description.componentSubType = options.device_id && *options.device_id ? kAudioUnitSubType_HALOutput : kAudioUnitSubType_DefaultOutput;
     description.componentManufacturer = kAudioUnitManufacturer_Apple;
     const auto component = AudioComponentFindNext(nullptr, &description);
     if (!component || AudioComponentInstanceNew(component, &this->unit) != noErr) {
         return MC_ERROR_IO;
     }
-    if (options.device_id.length && AudioUnitSetProperty(this->unit, kAudioOutputUnitProperty_CurrentDevice,
+    if (options.device_id && *options.device_id && AudioUnitSetProperty(this->unit, kAudioOutputUnitProperty_CurrentDevice,
         kAudioUnitScope_Global, 0, &device, sizeof(device)) != noErr)
     {
         return MC_ERROR_IO;

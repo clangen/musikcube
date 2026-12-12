@@ -27,7 +27,7 @@ namespace {
 
     void MC_CALL destroy(void* instance) { delete static_cast<Stream*>(instance); }
 
-    mc_result MC_CALL open(void* instance, mc_string_view, mc_stream_open_flags, mc_error**) {
+    mc_result MC_CALL open(void* instance, const char*, mc_stream_open_flags, mc_error**) {
         auto& stream = *static_cast<Stream*>(instance);
         std::unique_lock lock(stream.mutex);
         std::puts("analysis-open");
@@ -72,7 +72,7 @@ namespace {
             .create = create,
         };
         mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-        capability.id = { MC_PLUGIN_CAPABILITY_STREAM, sizeof(MC_PLUGIN_CAPABILITY_STREAM) - 1 };
+        capability.id = MC_PLUGIN_CAPABILITY_STREAM;
         capability.api = &factory;
         capability.api_size = sizeof(factory);
         return host->register_plugin_capability(host->host_context, &capability);
@@ -89,8 +89,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "test.analysis.block", 19 };
-    plugin->name = { "Blocking analysis stream", 24 };
+    plugin->id = "test.analysis.block";
+    plugin->name = "Blocking analysis stream";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

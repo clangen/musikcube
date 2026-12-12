@@ -15,25 +15,18 @@
 
 int media_cpp_contract(const char* directory, const char* input, const char* output);
 
-static mc_string_view text(const char* value) {
-    return (mc_string_view) {
-        .data = value,
-        .length = strlen(value),
-    };
-}
-
 static mc_context* context_create(const char* directory) {
     mc_context* context = NULL;
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_PLUGINS;
-    options.plugin_directory = text(directory);
+    options.plugin_directory = directory;
     CHECK(mc_context_create(&options, &context, NULL) == MC_OK);
     return context;
 }
 
 static mc_media_stream* stream_create(mc_context* context, const char* uri, uint32_t flags) {
     mc_media_stream* stream = NULL;
-    CHECK(mc_media_stream_create(context, text(uri), flags, &stream, NULL) == MC_OK);
+    CHECK(mc_media_stream_create(context, uri, flags, &stream, NULL) == MC_OK);
     return stream;
 }
 
@@ -57,23 +50,17 @@ static void invalid_inputs(mc_context* context) {
     mc_media_encoder* encoder = NULL;
     mc_media_encoder_options options = encoder_options();
     int calls = media_fixture_control(0);
-    CHECK(mc_media_stream_create(context, text("testmedia:unused"), 0, &stream, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_media_stream_create(context, text("testmedia:unused"), 0x80000001u, &stream, NULL) ==
+    CHECK(mc_media_stream_create(context, "testmedia:unused", 0, &stream, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_media_stream_create(context, "testmedia:unused", 0x80000001u, &stream, NULL) ==
         MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_media_stream_create(context, text("testmedia:unused"), MC_MEDIA_OPEN_READ | MC_MEDIA_OPEN_CREATE, &stream,
+    CHECK(mc_media_stream_create(context, "testmedia:unused", MC_MEDIA_OPEN_READ | MC_MEDIA_OPEN_CREATE, &stream,
               NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_media_stream_create(context, text("testmedia:unused"),
+    CHECK(mc_media_stream_create(context, "testmedia:unused",
               MC_MEDIA_OPEN_WRITE | MC_MEDIA_OPEN_APPEND | MC_MEDIA_OPEN_TRUNCATE, &stream,
               NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_media_stream_create(context, (mc_string_view) {
-        .data = "testmedia:x\0y",
-        .length = 13,
-    }, MC_MEDIA_OPEN_READ, &stream,
+    CHECK(mc_media_stream_create(context, "", MC_MEDIA_OPEN_READ, &stream,
               NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_media_stream_create(context, (mc_string_view) {
-        .data = NULL,
-        .length = 12,
-    }, MC_MEDIA_OPEN_READ, &stream, NULL) ==
+    CHECK(mc_media_stream_create(context, NULL, MC_MEDIA_OPEN_READ, &stream, NULL) ==
         MC_ERROR_INVALID_ARGUMENT);
     CHECK(!stream && calls == media_fixture_control(0));
     stream = stream_create(context, "testmedia:unused", MC_MEDIA_OPEN_READ);
@@ -82,11 +69,11 @@ static void invalid_inputs(mc_context* context) {
     CHECK(stream && !decoder && calls == media_fixture_control(0));
     CHECK(mc_media_stream_open(stream, NULL) == MC_OK);
     calls = media_fixture_control(0);
-    CHECK(mc_media_stream_create(context, text("testmedia:unused"), MC_MEDIA_OPEN_READ, &stream, NULL) ==
+    CHECK(mc_media_stream_create(context, "testmedia:unused", MC_MEDIA_OPEN_READ, &stream, NULL) ==
         MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_media_encoder_create(&stream, text(".bytes"), &options, &encoder, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_media_encoder_create(&stream, ".bytes", &options, &encoder, NULL) == MC_ERROR_INVALID_ARGUMENT);
     options.format.channels = 0;
-    CHECK(mc_media_encoder_create(&stream, text(".bytes"), &options, &encoder, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_media_encoder_create(&stream, ".bytes", &options, &encoder, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(stream && !encoder && calls == media_fixture_control(0));
     size_t count = 123;
     mc_media_read_state state = MC_MEDIA_MORE;
@@ -104,6 +91,7 @@ static void local_io(mc_context* context, const char* path) {
     CHECK(mc_media_stream_write(stream, bytes, sizeof(bytes), &count, NULL) == MC_OK && count == sizeof(bytes));
     mc_media_stream_info current = MC_MEDIA_STREAM_INFO_DEFAULT;
     CHECK(mc_media_stream_get_info(stream, &current) == MC_OK && current.length_bytes == sizeof(bytes));
+    CHECK(current.uri && strcmp(current.uri, path) == 0 && current.extension && current.content_type);
     uint64_t offset = 0;
     CHECK(mc_media_stream_tell(stream, &offset) == MC_OK && offset == sizeof(bytes));
     CHECK(mc_media_stream_destroy(&stream) == MC_OK && !stream);
@@ -154,10 +142,10 @@ static void encode(mc_context* context, const char* path, const char* format) {
         stream_open(context, path, MC_MEDIA_OPEN_WRITE | MC_MEDIA_OPEN_CREATE | MC_MEDIA_OPEN_TRUNCATE);
     mc_media_encoder* encoder = NULL;
     mc_media_encoder_options options = encoder_options();
-    CHECK(mc_media_encoder_create(&stream, text("unsupported-fixture-format"), &options, &encoder, NULL) ==
+    CHECK(mc_media_encoder_create(&stream, "unsupported-fixture-format", &options, &encoder, NULL) ==
         MC_ERROR_UNSUPPORTED);
     CHECK(stream && !encoder);
-    CHECK(mc_media_encoder_create(&stream, text(format), &options, &encoder, NULL) == MC_OK && !stream);
+    CHECK(mc_media_encoder_create(&stream, format, &options, &encoder, NULL) == MC_OK && !stream);
     CHECK(mc_media_encoder_open(encoder, NULL) == MC_OK);
     const float samples[] = { 0.1f, 0.2f, 0.3f };
     mc_media_pcm_view view = MC_MEDIA_PCM_VIEW_DEFAULT;
@@ -184,7 +172,7 @@ static void errors(mc_context* context) {
     media_fixture_control(5);
     mc_media_stream* failed = NULL;
     mc_error* error = NULL;
-    CHECK(mc_media_stream_create(context, text("testmedia:factory-fail"), MC_MEDIA_OPEN_READ, &failed, &error) ==
+    CHECK(mc_media_stream_create(context, "testmedia:factory-fail", MC_MEDIA_OPEN_READ, &failed, &error) ==
             MC_ERROR_IO &&
         !failed);
     mc_error_destroy(&error);
@@ -210,7 +198,7 @@ static void errors(mc_context* context) {
     CHECK(mc_media_stream_write(stream, "xyz", 3, &count, NULL) == MC_ERROR_IO && count == 1);
     mc_media_encoder_options options = encoder_options();
     mc_media_encoder* encoder = NULL;
-    CHECK(mc_media_encoder_create(&stream, text(".bytes"), &options, &encoder, NULL) == MC_OK);
+    CHECK(mc_media_encoder_create(&stream, ".bytes", &options, &encoder, NULL) == MC_OK);
     CHECK(mc_media_encoder_open(encoder, NULL) == MC_OK);
     float sample = 0.5f;
     mc_media_pcm_view view = MC_MEDIA_PCM_VIEW_DEFAULT;
@@ -222,18 +210,18 @@ static void errors(mc_context* context) {
     CHECK(mc_media_encoder_finish(encoder, NULL) == MC_ERROR_IO);
     CHECK(mc_media_encoder_destroy(&encoder) == MC_OK);
     stream = stream_open(context, "testmedia:cancel-encoder", MC_MEDIA_OPEN_WRITE);
-    CHECK(mc_media_encoder_create(&stream, text(".bytes"), &options, &encoder, NULL) == MC_OK);
+    CHECK(mc_media_encoder_create(&stream, ".bytes", &options, &encoder, NULL) == MC_OK);
     CHECK(mc_media_encoder_interrupt(encoder) == MC_OK);
     CHECK(mc_media_encoder_open(encoder, NULL) == MC_ERROR_CANCELLED);
     CHECK(mc_media_encoder_destroy(&encoder) == MC_OK);
     stream = stream_open(context, "testmedia:finalize-fail", MC_MEDIA_OPEN_WRITE);
-    CHECK(mc_media_encoder_create(&stream, text(".failbytes"), &options, &encoder, NULL) == MC_OK);
+    CHECK(mc_media_encoder_create(&stream, ".failbytes", &options, &encoder, NULL) == MC_OK);
     CHECK(mc_media_encoder_open(encoder, NULL) == MC_OK);
     CHECK(mc_media_encoder_finish(encoder, NULL) == MC_ERROR_IO);
     CHECK(mc_media_encoder_finish(encoder, NULL) == MC_ERROR_IO);
     CHECK(mc_media_encoder_destroy(&encoder) == MC_OK);
     stream = stream_open(context, "testmedia:partial-write", MC_MEDIA_OPEN_WRITE);
-    CHECK(mc_media_encoder_create(&stream, text(".bytes"), &options, &encoder, NULL) == MC_OK);
+    CHECK(mc_media_encoder_create(&stream, ".bytes", &options, &encoder, NULL) == MC_OK);
     CHECK(mc_media_encoder_open(encoder, NULL) == MC_OK);
     CHECK(mc_media_encoder_write(encoder, &view, NULL) == MC_OK);
     CHECK(mc_media_encoder_finish(encoder, NULL) == MC_OK);
@@ -292,7 +280,7 @@ static void cancellation(const char* directory, int mode) {
     }
     if (mode == 3) {
         mc_media_encoder_options options = encoder_options();
-        CHECK(mc_media_encoder_create(&call.stream, text(".bytes"), &options, &call.encoder, NULL) == MC_OK);
+        CHECK(mc_media_encoder_create(&call.stream, ".bytes", &options, &call.encoder, NULL) == MC_OK);
         CHECK(mc_media_encoder_open(call.encoder, NULL) == MC_OK);
     }
     media_fixture_control(3);

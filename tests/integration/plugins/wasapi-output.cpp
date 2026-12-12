@@ -28,7 +28,7 @@ namespace {
         }
     }
     mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-        const std::string_view id(capability->id.data, capability->id.length);
+        const std::string_view id(capability->id);
         if (id == MC_PLUGIN_CAPABILITY_OUTPUT) {
             factory = static_cast<const mc_output_factory*>(capability->api);
         }
@@ -44,8 +44,8 @@ namespace {
         bool resample = false;
         bool exclusive = false;
     };
-    mc_result MC_CALL readBoolean(void* context, mc_string_view key, bool fallback, bool* value) {
-        const std::string_view name(key.data, key.length);
+    mc_result MC_CALL readBoolean(void* context, const char* key, bool fallback, bool* value) {
+        const std::string_view name(key);
         const auto& settings = *static_cast<Settings*>(context);
         *value = name == "allow_decoder_resampling" ? settings.resample
             : name == "exclusive_mode" ? settings.exclusive
@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
     bool foundExclusive = false;
     for (size_t i = 0; i < configuration->boolean_count; ++i) {
         const auto& setting = configuration->booleans[i];
-        if (std::string_view(setting.key.data, setting.key.length) == "exclusive_mode") {
+        if (std::string_view(setting.key) == "exclusive_mode") {
             foundExclusive = !setting.default_value;
         }
     }

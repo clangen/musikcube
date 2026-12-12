@@ -138,7 +138,7 @@ namespace musik { namespace core { namespace audio {
         static void MC_CALL Ready(void*) noexcept;
         mc_result Prepare(const mc_pcm_view& pcm, const std::atomic_bool& revoked);
         mc_result EnsureInstance();
-        mc_string_view PlaybackDeviceId() const;
+        const std::string& PlaybackDeviceId() const;
         std::unique_lock<std::timed_mutex> LockForControl();
         mc_result SetPaused(bool pause);
         mc_result ApplyVolume();

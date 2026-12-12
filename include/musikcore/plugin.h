@@ -30,14 +30,14 @@ typedef struct mc_plugin_capability {
     /* bytes available in this descriptor; initialize with the default below. */
     uint32_t struct_size;
     /* nonempty ASCII identifier, using letters, digits, '.', '_', or '-'. */
-    mc_string_view id;
+    const char* id;
     /* immutable, suitably aligned table; null is invalid when registering. */
     const void* api;
     /* readable table bytes, matching its leading struct_size; default zero. */
     uint32_t api_size;
 } mc_plugin_capability;
 
-#define MC_PLUGIN_CAPABILITY_DEFAULT { sizeof(mc_plugin_capability), { NULL, 0 }, NULL, 0 }
+#define MC_PLUGIN_CAPABILITY_DEFAULT { sizeof(mc_plugin_capability), NULL, NULL, 0 }
 
 /* provided by the core, not imported symbols. the table/context remain valid
 from entry until shutdown returns. log/error functions are bootstrap-safe and
@@ -78,7 +78,7 @@ typedef struct mc_plugin_host {
 
 #define MC_PLUGIN_HOST_DEFAULT { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL, NULL }
 
-/* metadata views are UTF-8, limited to MC_PLUGIN_METADATA_MAX_BYTES (IDs use
+/* metadata strings are UTF-8, limited to MC_PLUGIN_METADATA_MAX_BYTES (IDs use
 MC_PLUGIN_ID_MAX_BYTES), and refer to immutable plugin storage through shutdown.
 initialize/shutdown run on the loading thread. initialize owns all persistent
 allocation; entry must leave no state needing cleanup if negotiation fails.
@@ -94,13 +94,13 @@ typedef struct mc_plugin_api {
     than host. the default initializer uses MC_PLUGIN_ABI_VERSION. */
     uint32_t abi_version;
     /* nonempty stable ASCII plugin ID; same alphabet as capability IDs. */
-    mc_string_view id;
+    const char* id;
     /* UTF-8 display name; nonempty. default empty until entry fills it. */
-    mc_string_view name;
+    const char* name;
     /* UTF-8 version text; optional, default empty. */
-    mc_string_view version;
+    const char* version;
     /* UTF-8 author text; optional, default empty. */
-    mc_string_view author;
+    const char* author;
     /* initialize and register capabilities. out_plugin_context points to a
     null slot: assign plugin-owned state before any further fallible work.
     optional error transfers ownership to the host. required, default null. */
@@ -112,7 +112,7 @@ typedef struct mc_plugin_api {
 } mc_plugin_api;
 
 #define MC_PLUGIN_API_DEFAULT { sizeof(mc_plugin_api), MC_PLUGIN_ABI_VERSION, \
-    { NULL, 0 }, { NULL, 0 }, { NULL, 0 }, { NULL, 0 }, NULL, NULL }
+    NULL, NULL, NULL, NULL, NULL, NULL }
 
 /* validate the host ABI/callbacks and the caller-provided plugin-table capacity
 before mc_plugin_get_api reads host callbacks or writes plugin metadata. newer

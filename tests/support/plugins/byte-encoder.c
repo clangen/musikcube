@@ -92,7 +92,7 @@ static mc_result MC_CALL flush(void* opaque, mc_encoded_block* output) {
     return emit(encoder, 1, output);
 }
 
-static mc_result MC_CALL finalize(void* opaque, mc_string_view uri) {
+static mc_result MC_CALL finalize(void* opaque, const char* uri) {
     (void) uri;
     return ((owned_encoder*) opaque)->fail_finalize ? MC_ERROR_IO : MC_OK;
 }
@@ -117,16 +117,16 @@ static const mc_encoder_vtable file_methods = {
     .finalize = finalize,
 };
 
-static mc_result MC_CALL can_handle(void* context, mc_string_view format, uint32_t* supported) {
+static mc_result MC_CALL can_handle(void* context, const char* format, uint32_t* supported) {
     (void) context;
-    *supported = (format.length == 6 && memcmp(format.data, ".bytes", 6) == 0) ||
-        (format.length == 10 && memcmp(format.data, ".filebytes", 10) == 0) ||
-        (format.length == 10 && memcmp(format.data, ".failbytes", 10) == 0);
+    *supported = (strcmp(format, ".bytes") == 0) ||
+        (strcmp(format, ".filebytes") == 0) ||
+        (strcmp(format, ".failbytes") == 0);
     return MC_OK;
 }
 
 static mc_result MC_CALL create(
-    void* context, const mc_plugin_services* services, mc_string_view format, mc_encoder* output, mc_error** error)
+    void* context, const mc_plugin_services* services, const char* format, mc_encoder* output, mc_error** error)
 {
     (void) services;
     (void) format;
@@ -138,8 +138,8 @@ static mc_result MC_CALL create(
     encoder->owner = context;
     ++encoder->owner->instances;
     output->instance = encoder;
-    encoder->file_mode = format.length == 10 && memcmp(format.data, ".filebytes", 10) == 0;
-    encoder->fail_finalize = format.length == 10 && memcmp(format.data, ".failbytes", 10) == 0;
+    encoder->file_mode = strcmp(format, ".filebytes") == 0;
+    encoder->fail_finalize = strcmp(format, ".failbytes") == 0;
     output->api = encoder->file_mode ? &file_methods : &methods;
     return MC_OK;
 }
@@ -153,7 +153,7 @@ static mc_result MC_CALL start(const mc_plugin_host* host, void** context, mc_er
     *context = state;
     state->factory = (mc_encoder_factory) { sizeof(mc_encoder_factory), state, can_handle, create };
     mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-    capability.id = (mc_string_view) { MC_PLUGIN_CAPABILITY_ENCODER, sizeof(MC_PLUGIN_CAPABILITY_ENCODER) - 1 };
+    capability.id = MC_PLUGIN_CAPABILITY_ENCODER;
     capability.api = &state->factory;
     capability.api_size = sizeof(state->factory);
     return host->register_plugin_capability(host->host_context, &capability);
@@ -176,10 +176,10 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = (mc_plugin_api) MC_PLUGIN_API_DEFAULT;
-    plugin->id = (mc_string_view) { "test.bytes.encoder", 18 };
-    plugin->name = (mc_string_view) { "byte encoder", 12 };
-    plugin->version = (mc_string_view) { "1", 1 };
-    plugin->author = (mc_string_view) { "tests", 5 };
+    plugin->id = "test.bytes.encoder";
+    plugin->name = "byte encoder";
+    plugin->version = "1";
+    plugin->author = "tests";
     plugin->initialize = start;
     plugin->shutdown = stop;
     return MC_OK;

@@ -55,10 +55,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "ab79e0f2-53d8-4774-ad00-266a30c50427", 36 };
-    plugin->name = { "PipeWire", 8 };
+    plugin->id = "ab79e0f2-53d8-4774-ad00-266a30c50427";
+    plugin->name = "PipeWire";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

@@ -269,7 +269,7 @@ static void saveSettings() {
 
     for (const auto& pair : NAME_TO_ID) {
         keys.push_back(Hotkeys::Get(pair.second));
-        entries.push_back(musik::core::api::Setting(pair.first, keys.back()));
+        entries.push_back(musik::core::api::Setting(pair.first.c_str(), keys.back()));
     }
 
     hotkeyStore().Write(entries);

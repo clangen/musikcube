@@ -61,8 +61,8 @@ namespace {
     constexpr char BufferSizeKey[] = "output_buffer_size_in_samples";
     constexpr char BufferCountKey[] = "output_buffer_count";
     constexpr mc_integer_setting Settings[] = {
-        { .key = { BufferSizeKey, sizeof(BufferSizeKey) - 1 }, .default_value = 2048, .minimum = 256, .maximum = 32768 },
-        { .key = { BufferCountKey, sizeof(BufferCountKey) - 1 }, .default_value = 16, .minimum = 8, .maximum = 64 },
+        { .key = BufferSizeKey, .default_value = 2048, .minimum = 256, .maximum = 32768 },
+        { .key = BufferCountKey, .default_value = 16, .minimum = 8, .maximum = 64 },
     };
 
     void initializePipeWire() {
@@ -208,7 +208,7 @@ mc_result PipeWireOut::VisitDevices(mc_output_device_fn read, void* user) {
     const auto result = discover(discovery);
     if (result == MC_OK) {
         for (const auto& [id, name] : discovery.devices) {
-            const mc_output_device device { .id = { id.data(), id.size() }, .name = { name.data(), name.size() } };
+            const mc_output_device device { .id = id.c_str(), .name = name.c_str() };
             read(user, &device);
         }
     }
@@ -248,9 +248,9 @@ mc_result PipeWireOut::Prepare(const mc_output_options& options, const mc_output
     }
 
     uint32_t target = PW_ID_ANY;
-    if (options.device_id.length) {
-        const auto begin = options.device_id.data;
-        const auto end = begin + options.device_id.length;
+    if (options.device_id && *options.device_id) {
+        const auto begin = options.device_id;
+        const auto end = begin + std::strlen(begin);
         const auto parsed = std::from_chars(begin, end, target);
         if (parsed.ec != std::errc() || parsed.ptr != end) {
             return MC_ERROR_INVALID_ARGUMENT;

@@ -22,8 +22,7 @@ static void require(bool value, const char* message) {
 
 static const mc_output_factory* factory = nullptr;
 static mc_result MC_CALL registerCapability(void*, const mc_plugin_capability* capability) {
-    if (capability->id.length == std::strlen(MC_PLUGIN_CAPABILITY_OUTPUT) &&
-        std::memcmp(capability->id.data, MC_PLUGIN_CAPABILITY_OUTPUT, capability->id.length) == 0)
+    if (std::string_view(capability->id) == MC_PLUGIN_CAPABILITY_OUTPUT)
     {
         factory = static_cast<const mc_output_factory*>(capability->api);
     }
@@ -78,7 +77,7 @@ int main(int argc, char** argv) {
     options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
     const char* device = std::getenv("MUSIKCUBE_TEST_PIPEWIRE_DEVICE");
     if (device) {
-        options.device_id = { device, std::strlen(device) };
+        options.device_id = device;
     }
     options.queue_capacity_frames = 4096;
     require(api->prepare(instance, &options, &callbacks, nullptr) == MC_OK, "prepare PipeWire sink");

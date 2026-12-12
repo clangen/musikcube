@@ -161,7 +161,7 @@ static void checkPublicPlayback(const std::string& directory) {
     service also attempts to connect to a remote server in this fixture. */
     options.services = MC_SERVICE_PLUGINS;
     options.flags = MC_CONTEXT_ENABLE_LOGGING;
-    options.plugin_directory = { directory.data(), directory.size() };
+    options.plugin_directory = directory.c_str();
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event.get();
     musik::core::api::Context context(options);
@@ -279,7 +279,7 @@ static bool checkNativeOutput(const PluginCandidates& candidates) {
         return api.read_default_device(
             api.context,
             [](void* state, const mc_output_device* device) {
-                static_cast<std::string*>(state)->assign(device->id.data, device->id.length);
+                static_cast<std::string*>(state)->assign(device->id);
             },
             &nativeDefault);
     });

@@ -143,7 +143,7 @@ mc_result MC_CALL mc_library_create(const mc_library_options* options, mc_librar
             return MC_ERROR_INVALID_ARGUMENT;
         }
 
-        std::string target(locator.data, locator.length);
+        std::string target(locator);
         auto instance = std::make_shared<musik::core::library::Library>(std::move(target),
             kind == MC_LIBRARY_LOCAL ? musik::core::LibraryService::Type::Local : musik::core::LibraryService::Type::Remote);
         *out_library = new mc_library { std::move(instance) };
@@ -194,7 +194,7 @@ mc_result MC_CALL mc_context_get_library(const mc_context* context, mc_library**
     });
 }
 
-mc_result MC_CALL mc_library_list_albums_async(mc_context* context, const mc_library* library, mc_string_view filter,
+mc_result MC_CALL mc_library_list_albums_async(mc_context* context, const mc_library* library, const char* filter,
     mc_album_list_completion_fn completion, void* user_data, mc_request_id* out_request) {
     if (!out_request) {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -208,7 +208,7 @@ mc_result MC_CALL mc_library_list_albums_async(mc_context* context, const mc_lib
         if (!requestContext.library) {
             return MC_ERROR_NOT_FOUND;
         }
-        return catalog::ListAlbums(requestContext, std::string(filter.data ? filter.data : "", filter.length), completion,
+        return catalog::ListAlbums(requestContext, std::string(filter ? filter : ""), completion,
             user_data, out_request);
     });
 }
@@ -264,8 +264,8 @@ mc_result MC_CALL mc_library_open_playlist_async(mc_context* context, const mc_l
     });
 }
 
-static mc_result openSelection(mc_context* context, const mc_library* library, mc_string_view category,
-    mc_string_view directory, int64_t id, mc_track_search_order order, mc_track_search_completion_fn completion,
+static mc_result openSelection(mc_context* context, const mc_library* library, const char* category,
+    const char* directory, int64_t id, mc_track_search_order order, mc_track_search_completion_fn completion,
     void* data, mc_request_id* request) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!request) {
@@ -275,7 +275,7 @@ static mc_result openSelection(mc_context* context, const mc_library* library, m
         if (!context || !completion || int(order) < 0 || order > MC_TRACK_SEARCH_DURATION) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        const auto input = category.length ? category : directory;
+        const auto input = category && *category ? category : directory;
         if (!valid_text(input, false)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
@@ -283,20 +283,20 @@ static mc_result openSelection(mc_context* context, const mc_library* library, m
         if (!requestContext.library) {
             return MC_ERROR_NOT_FOUND;
         }
-        return catalog::OpenSelection(requestContext, std::string(category.data ? category.data : "", category.length),
-            std::string(directory.data ? directory.data : "", directory.length), id,
+        return catalog::OpenSelection(requestContext, std::string(category ? category : ""),
+            std::string(directory ? directory : ""), id,
             static_cast<query::TrackSortType>(order), completion, data, request);
     });
 }
 
 mc_result MC_CALL mc_library_open_category_async(mc_context* context, const mc_library* library,
-    mc_string_view category, int64_t id, mc_track_search_order order, mc_track_search_completion_fn completion,
+    const char* category, int64_t id, mc_track_search_order order, mc_track_search_completion_fn completion,
     void* data, mc_request_id* request) {
     return openSelection(context, library, category, {}, id, order, completion, data, request);
 }
 
 mc_result MC_CALL mc_library_open_directory_async(mc_context* context, const mc_library* library,
-    mc_string_view directory, mc_track_search_completion_fn completion, void* data, mc_request_id* request) {
+    const char* directory, mc_track_search_completion_fn completion, void* data, mc_request_id* request) {
     return openSelection(context, library, {}, directory, 0, MC_TRACK_SEARCH_ALBUM, completion, data, request);
 }
 
@@ -441,14 +441,14 @@ mc_result MC_CALL mc_library_list_playlists_async(mc_context* context, const mc_
 }
 
 mc_result MC_CALL mc_library_save_playlist_async(mc_context* context, const mc_library* library, int64_t id,
-    mc_string_view name, const int64_t* ids, size_t count, mc_playlist_write_completion_fn completion, void* data,
+    const char* name, const int64_t* ids, size_t count, mc_playlist_write_completion_fn completion, void* data,
     mc_request_id* request) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!request) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         *request = 0;
-        if (!context || !library || !completion || id < 0 || (!id && !name.length) || !valid_text(name) ||
+        if (!context || !library || !completion || id < 0 || (!id && (!name || !*name)) || !valid_text(name) ||
             !valid_ids(ids, count))
         {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -457,7 +457,7 @@ mc_result MC_CALL mc_library_save_playlist_async(mc_context* context, const mc_l
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return catalog::SavePlaylist({ context, instance }, id, std::string(name.data ? name.data : "", name.length),
+        return catalog::SavePlaylist({ context, instance }, id, std::string(name ? name : ""),
             count ? std::vector<int64_t>(ids, ids + count) : std::vector<int64_t> {}, false, completion, data, request);
     });
 }
@@ -482,7 +482,7 @@ mc_result MC_CALL mc_library_append_playlist_async(mc_context* context, const mc
 }
 
 static mc_result writePlaylistTracks(mc_context* context, const mc_library* library, int64_t id,
-    mc_string_view name, const mc_track_list* tracks, bool append, mc_playlist_write_completion_fn completion,
+    const char* name, const mc_track_list* tracks, bool append, mc_playlist_write_completion_fn completion,
     void* data, mc_request_id* request)
 {
     if (!request) {
@@ -502,7 +502,7 @@ static mc_result writePlaylistTracks(mc_context* context, const mc_library* libr
 }
 
 mc_result MC_CALL mc_library_save_playlist_from_tracks_async(mc_context* context, const mc_library* library, int64_t id,
-    mc_string_view name, const mc_track_list* tracks, mc_playlist_write_completion_fn completion,
+    const char* name, const mc_track_list* tracks, mc_playlist_write_completion_fn completion,
     void* data, mc_request_id* request)
 {
     return writePlaylistTracks(context, library, id, name, tracks, false, completion, data, request);
@@ -543,7 +543,7 @@ mc_result MC_CALL mc_library_remove_playlist_rows_async(mc_context* context, con
 }
 
 mc_result MC_CALL mc_library_rename_playlist_async(mc_context* context, const mc_library* library, int64_t id,
-    mc_string_view name, mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) {
+    const char* name, mc_playlist_write_completion_fn completion, void* data, mc_request_id* request) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!request) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -556,7 +556,7 @@ mc_result MC_CALL mc_library_rename_playlist_async(mc_context* context, const mc
         if (!instance) {
             return MC_ERROR_NOT_FOUND;
         }
-        return catalog::RenamePlaylist({ context, instance }, id, std::string(name.data, name.length), completion, data, request);
+        return catalog::RenamePlaylist({ context, instance }, id, std::string(name), completion, data, request);
     });
 }
 

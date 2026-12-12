@@ -4,8 +4,8 @@
 
 const mc_configuration_api& OpenMptIndexerConfiguration() {
     static const mc_text_setting fields[] {
-        { { "default_album_name", 18 }, { "[unknown %s album]", 18 } },
-        { { "default_artist_name", 19 }, { "[unknown %s artist]", 19 } },
+        { "default_album_name", "[unknown %s album]" },
+        { "default_artist_name", "[unknown %s artist]" },
     };
     static const mc_configuration_api schema {
         .struct_size = sizeof(mc_configuration_api),

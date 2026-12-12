@@ -463,8 +463,8 @@ namespace {
     const mc_stream_vtable gatedMethods {
         .struct_size = sizeof(mc_stream_vtable),
         .destroy = [](void* instance) { delete static_cast<GatedSource*>(instance); capture().ReleaseSource(); },
-        .open = [](void* instance, mc_string_view uri, mc_stream_open_flags, mc_error**) -> mc_result {
-            const std::string_view path(uri.data, uri.length);
+        .open = [](void* instance, const char* uri, mc_stream_open_flags, mc_error**) -> mc_result {
+            const std::string_view path(uri);
             auto& source = *static_cast<GatedSource*>(instance);
             source.playing = path == stalledDuringPlayback || path == failedDuringPlayback;
             if (source.playing || path == stalledDecoderInput) {
@@ -729,7 +729,7 @@ namespace {
         *state = nullptr;
         const mc_plugin_capability capability {
             .struct_size = sizeof(mc_plugin_capability),
-            .id = { MC_PLUGIN_CAPABILITY_STREAM, sizeof(MC_PLUGIN_CAPABILITY_STREAM) - 1 },
+            .id = MC_PLUGIN_CAPABILITY_STREAM,
             .api = &gatedFactory,
             .api_size = sizeof(gatedFactory),
         };
@@ -751,8 +751,8 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "capture.output", 14 };
-    plugin->name = { driver, sizeof(driver) - 1 };
+    plugin->id = "capture.output";
+    plugin->name = driver;
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

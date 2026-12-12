@@ -96,7 +96,7 @@ typedef struct mc_indexer_source_info {
     uint32_t struct_size;
 
     /* stable UTF-8 key scoped to the plugin; the host copies it. */
-    mc_string_view source_key;
+    const char* source_key;
 
     /* one if external IDs survive rescans and rebuilds, otherwise zero. */
     uint32_t stable_ids;
@@ -107,11 +107,11 @@ typedef struct mc_indexer_source_info {
     /* nonempty UTF-8 name shown in source selectors, at most
     MC_PLUGIN_METADATA_MAX_BYTES bytes. plugin-owned; the host copies it
     after get_info() returns. independent of source_key and plugin metadata. */
-    mc_string_view display_name;
+    const char* display_name;
 
 } mc_indexer_source_info;
 
-#define MC_INDEXER_SOURCE_INFO_DEFAULT { sizeof(mc_indexer_source_info), { NULL, 0 }, 0, 0, { NULL, 0 } }
+#define MC_INDEXER_SOURCE_INFO_DEFAULT { sizeof(mc_indexer_source_info), NULL, 0, 0, NULL }
 
 /** Choose whether to keep changes made since the last checkpoint of a successful scan. @ingroup c_plugin_types */
 typedef enum mc_indexer_scan_decision MC_ENUM_BASE {

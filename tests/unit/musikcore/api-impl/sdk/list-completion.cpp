@@ -54,8 +54,8 @@ int main() {
         else {
             api::ListPlaylists(context, library, complete);
         }
-        const mc_string_view name { "name", 4 };
-        const mc_playlist_entry playlist { 1, name, MC_PLAYLIST_GLOBAL, 0 };
+        const char* name = "name";
+        const mc_playlist_entry playlist { 1, {name, 4}, MC_PLAYLIST_GLOBAL, 0 };
         TestFailNextAllocation();
         try {
             if (fields) {

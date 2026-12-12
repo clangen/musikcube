@@ -113,7 +113,7 @@ int main(int argc, char** argv) {
 
     CddaStream cancelled;
     cancelled.Interrupt();
-    Require(cancelled.Open({ "G:\\Track01.cda", 14 }, MC_STREAM_OPEN_READ) == MC_ERROR_CANCELLED,
+    Require(cancelled.Open("G:\\Track01.cda", MC_STREAM_OPEN_READ) == MC_ERROR_CANCELLED,
         "interrupt before open remains latched");
     std::array<unsigned char, 4> cancelledBytes {};
     size_t cancelledCount = 0;
@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
 
     const std::string path(argv[1]);
     CddaStream stream;
-    Require(stream.Open({ path.data(), path.size() }, MC_STREAM_OPEN_READ) == MC_OK, "open audio track");
+    Require(stream.Open(path.c_str(), MC_STREAM_OPEN_READ) == MC_OK, "open audio track");
 
     if (argc > 2 && std::strcmp(argv[2], "--metadata") == 0) {
         std::stop_source interrupted;
@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
     if (path.size() == 14) {
         const std::string legacyPath = path.substr(0, 3) + path.substr(8);
         CddaStream legacy;
-        Require(legacy.Open({ legacyPath.data(), legacyPath.size() }, MC_STREAM_OPEN_READ) == MC_OK,
+        Require(legacy.Open(legacyPath.c_str(), MC_STREAM_OPEN_READ) == MC_OK,
             "open a legacy CDDA track URI");
     }
 
@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
     /* Race interruption against an actual multi-sector drive read. A fast
     drive may complete first; otherwise interruption must release the reader. */
     CddaStream concurrent;
-    Require(concurrent.Open({ path.data(), path.size() }, MC_STREAM_OPEN_READ) == MC_OK,
+    Require(concurrent.Open(path.c_str(), MC_STREAM_OPEN_READ) == MC_OK,
         "open track for concurrent interruption");
     std::vector<unsigned char> longRead(512 * 1024);
     std::promise<void> started;

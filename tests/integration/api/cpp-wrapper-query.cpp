@@ -27,7 +27,8 @@ namespace wrapper_tests {
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
         return OpenFixtureLibrary();
 #else
-        return std::make_shared<const Library>(directory);
+        const std::string storage = std::string(directory) + "-outside-view";
+        return std::make_shared<const Library>(std::string_view(storage).substr(0, std::string_view(directory).size()));
 #endif
     }
 
@@ -36,6 +37,16 @@ namespace wrapper_tests {
         using musik::core::api::Error;
         using musik::core::api::QueryTracks;
         using musik::core::api::TrackQuery;
+
+        try {
+            Library invalid(std::string_view("a\0b", 3));
+            return false;
+        }
+        catch (const Error& error) {
+            if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
+                return false;
+            }
+        }
 
         TrackPage page;
         unsigned completed = 0;

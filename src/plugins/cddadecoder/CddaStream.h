@@ -38,7 +38,7 @@ public:
     CddaStream& operator=(const CddaStream&) = delete;
 
     static bool CanHandle(const mc_media_hint& hint);
-    mc_result Open(mc_string_view uri, mc_stream_open_flags flags);
+    mc_result Open(const char* uri, mc_stream_open_flags flags);
     /* Read only the disc layout, without starting the audio reader. */
     mc_result Inspect(mc_string_view uri);
     mc_result Close();
@@ -52,7 +52,7 @@ public:
 private:
     mc_result Control(DWORD code, void* input, DWORD inputSize, void* output, DWORD outputSize, DWORD& bytes,
         uint64_t generation = UINT64_MAX);
-    mc_result OpenTrack(mc_string_view uri, mc_stream_open_flags flags);
+    mc_result OpenTrack(const char* uri, mc_stream_open_flags flags);
     void ReadAhead() noexcept;
     mc_result WaitForReserve(std::unique_lock<std::mutex>& lock, uint64_t generation, uint64_t offset);
     static constexpr size_t SectorBytes = 2352;

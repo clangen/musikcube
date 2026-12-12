@@ -11,7 +11,7 @@
 namespace {
     constexpr char splitGenresKey[] = "split_genres_on_semicolon";
     constexpr mc_boolean_setting splitGenres {
-        .key = { splitGenresKey, sizeof(splitGenresKey) - 1 },
+        .key = splitGenresKey,
         .default_value = false,
     };
     constexpr mc_configuration_api configuration {
@@ -20,9 +20,9 @@ namespace {
         .boolean_count = 1,
     };
 
-    mc_result MC_CALL canRead(void*, mc_string_view extension, uint32_t* supported) {
+    mc_result MC_CALL canRead(void*, const char* extension, uint32_t* supported) {
         try {
-            const std::string text(extension.data ? extension.data : "", extension.length);
+            const std::string text(extension ? extension : "");
             TaglibMetadataReader reader;
             *supported = reader.CanRead(text.c_str()) ? 1 : 0;
             return MC_OK;
@@ -55,9 +55,9 @@ namespace {
         delete static_cast<TaglibMetadataReader*>(instance);
     }
 
-    mc_result MC_CALL read(void* instance, mc_string_view uri, const mc_metadata_writer* writer, mc_error**) {
+    mc_result MC_CALL read(void* instance, const char* uri, const mc_metadata_writer* writer, mc_error**) {
         try {
-            const std::string path(uri.data, uri.length);
+            const std::string path(uri);
             MetadataWriter target(*writer);
             if (!static_cast<TaglibMetadataReader*>(instance)->Read(path.c_str(), &target)) {
                 return MC_ERROR_PLUGIN;
@@ -98,9 +98,9 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "c77ea7a4-5d57-4f17-8521-aba8eeadeda7", 36 };
-    plugin->name = { "TagLib metadata reader", sizeof("TagLib metadata reader") - 1 };
-    plugin->author = { "Daniel Önnerby, clangen", sizeof("Daniel Önnerby, clangen") - 1 };
+    plugin->id = "c77ea7a4-5d57-4f17-8521-aba8eeadeda7";
+    plugin->name = "TagLib metadata reader";
+    plugin->author = "Daniel Önnerby, clangen";
     plugin->version = musik::cube::PluginVersion;
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;

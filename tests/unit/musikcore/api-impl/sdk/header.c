@@ -80,7 +80,7 @@ int main(void) {
     const mc_media_pcm_view media_pcm = MC_MEDIA_PCM_VIEW_DEFAULT;
     const mc_media_encoder_options media_encoder = MC_MEDIA_ENCODER_OPTIONS_DEFAULT;
     if (media_info.struct_size != sizeof(media_info) || media_info.flags || media_info.length_bytes ||
-        media_info.uri.data || media_info.uri.length || media_info.content_type.data || media_info.extension.data ||
+        media_info.uri || media_info.content_type || media_info.extension ||
         media_pcm.struct_size != sizeof(media_pcm) || media_pcm.data || media_pcm.frame_count ||
         media_pcm.format.struct_size != sizeof(mc_audio_format) || media_pcm.format.channels ||
         media_encoder.struct_size != sizeof(media_encoder) || media_encoder.bitrate_kbps != MC_MEDIA_DEFAULT_BITRATE_KBPS ||

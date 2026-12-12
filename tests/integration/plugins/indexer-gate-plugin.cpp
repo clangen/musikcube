@@ -41,18 +41,19 @@ namespace {
     void MC_CALL destroy(void* instance) { delete static_cast<Source*>(instance); }
 
     mc_result MC_CALL info(void*, mc_indexer_source_info* output) {
-        output->source_key = { "index-gate", 10 };
-        output->display_name = { "Index fixture", 13 };
+        output->source_key = "index-gate";
+        output->display_name = "Index fixture";
         output->stable_ids = 1;
         const auto mode = testMode();
         if (mode == "label-empty") {
-            output->display_name = { nullptr, 0 };
+            output->display_name = nullptr;
         }
         else if (mode == "label-invalid") {
-            output->display_name = { "\xff", 1 };
+            output->display_name = "\xff";
         }
         else if (mode == "label-long") {
-            output->display_name = { "oversized", MC_PLUGIN_METADATA_MAX_BYTES + 1 };
+            static const std::string oversized(MC_PLUGIN_METADATA_MAX_BYTES + 1, 'a');
+            output->display_name = oversized.c_str();
         }
         output->validate_existing_tracks = mode == "playlist-validation" ||
             mode == "validation-fail" || mode == "validation-cancel";
@@ -259,7 +260,7 @@ namespace {
         factory.instance_api = &operations;
         factory.create = create;
         mc_plugin_capability capability = MC_PLUGIN_CAPABILITY_DEFAULT;
-        capability.id = { MC_PLUGIN_CAPABILITY_INDEXER_SOURCE, sizeof(MC_PLUGIN_CAPABILITY_INDEXER_SOURCE) - 1 };
+        capability.id = MC_PLUGIN_CAPABILITY_INDEXER_SOURCE;
         capability.api = &factory;
         capability.api_size = sizeof(factory);
         return host->register_plugin_capability(host->host_context, &capability);
@@ -276,9 +277,9 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return result;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "org.musikcube.test.index-gate", 29 };
-    plugin->name = { "Index gate fixture", 18 };
-    plugin->version = { "1", 1 };
+    plugin->id = "org.musikcube.test.index-gate";
+    plugin->name = "Index gate fixture";
+    plugin->version = "1";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;

@@ -43,7 +43,7 @@ namespace cursespp {
     public:
         using Field = musik::core::api::SettingField;
         using Value = musik::core::api::SettingValue;
-        using Write = std::function<mc_result(std::string_view, const Value&)>;
+        using Write = std::function<mc_result(const std::string&, const Value&)>;
 
         static void Show(const std::string& title, std::vector<Field> fields, Write write,
             std::function<void(bool)> completed = {});

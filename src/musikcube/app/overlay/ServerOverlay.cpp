@@ -121,7 +121,7 @@ namespace {
     }
 
     mc_result configureServer(const ServerConfiguration& value) {
-        const std::pair<std::string_view, api::SettingValue> fields[] {
+        const std::pair<const char*, api::SettingValue> fields[] {
             { "websocket_server_enabled", value.metadataEnabled },
             { "http_server_enabled", value.audioEnabled },
             { "use_ipv6", value.ipv6 },

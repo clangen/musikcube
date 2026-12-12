@@ -48,10 +48,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = { "f993ec34-ab43-4c6a-9a0a-6462b4ae1a1c", 36 };
-    plugin->name = { "FFmpeg decoder", sizeof("FFmpeg decoder") - 1 };
+    plugin->id = "f993ec34-ab43-4c6a-9a0a-6462b4ae1a1c";
+    plugin->name = "FFmpeg decoder";
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = { "clangen", 7 };
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = [](void*) {
     };

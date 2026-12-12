@@ -123,11 +123,11 @@ int main(int argc, char** argv) {
     CHECK(test_host_run_worker(wrong_thread, &state) && state.rejected_off_thread);
 
     mc_library_options local_options = MC_LIBRARY_OPTIONS_DEFAULT;
-    local_options.locator = text(argv[1]);
+    local_options.locator = argv[1];
     CHECK(mc_library_create(&local_options, &local_library) == MC_OK);
 
     mc_remote_options remote_options = MC_REMOTE_OPTIONS_DEFAULT;
-    remote_options.host = text("127.0.0.1");
+    remote_options.host = "127.0.0.1";
     remote_options.websocket_port = (uint16_t) port;
     CHECK(mc_remote_session_create(&remote_options, &session) == MC_OK);
     CHECK(mc_remote_session_connect_async(state.context, session, connected, &connection, &request) == MC_OK);

@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event;
     mc_library_options library_options = MC_LIBRARY_OPTIONS_DEFAULT;
-    library_options.locator = (mc_string_view){ argv[1], strlen(argv[1]) };
+    library_options.locator = argv[1];
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
     mc_request_id request = 0;
     struct query_state state = { 0, MC_ERROR_INTERNAL };

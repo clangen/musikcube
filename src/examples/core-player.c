@@ -4,7 +4,6 @@ usage: core-player <URI> [plugin-directory]. output uses saved settings. */
 #include <musikcore/musikcore.h>
 #include "host-wakeup.h"
 #include <stdio.h>
-#include <string.h>
 
 struct playback_state {
     bool done;
@@ -38,12 +37,12 @@ int main(int argc, char** argv) {
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event;
     if (argc == 3) {
-        options.plugin_directory = (mc_string_view) { argv[2], strlen(argv[2]) };
+        options.plugin_directory = argv[2];
     }
     if (mc_context_create(&options, &context, NULL) == MC_OK &&
         mc_player_create(context, &player) == MC_OK &&
         mc_player_set_callback(player, changed, &state) == MC_OK &&
-        mc_player_play_uri(player, (mc_string_view) { argv[1], strlen(argv[1]) }) == MC_OK) {
+        mc_player_play_uri(player, argv[1]) == MC_OK) {
         /* a long track may emit no changes for minutes; wait for the event
         rather than treating the test adapter's short default timeout as EOF. */
         while (!state.done && test_host_event_wait_for(event, UINT32_MAX)) {

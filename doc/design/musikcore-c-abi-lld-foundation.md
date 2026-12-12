@@ -392,7 +392,14 @@ never sleeps.
 The supported reduced-test and production surfaces are summarized in the
 [HLD](musikcore-c-abi-hld.md#current-experimental-scope). Unsupported operations
 reject admission with `MC_ERROR_UNSUPPORTED` and deliver no callback.
-In production, `plugin_directory` is copied and used when Plugins is selected;
+Context creation copies the optional NUL-terminated UTF-8 `plugin_directory`.
+Library creation copies the required nonempty `locator`. Remote session creation
+copies its required nonempty `host` and optional `password`. The library status
+callback exposes non-null NUL-terminated `endpoint` and `server_version` strings
+until it returns. Rebuild native clients and regenerate bindings for the revised
+experimental struct layouts.
+
+In production, the plugin directory is used when Plugins is selected;
 that service starts provider discovery. Its process-selected directory is shared
 by both discovery paths; omitting it on a later context reuses the original
 selection. `plugins.runtime` tests explicit/custom, omitted, and explicit-again

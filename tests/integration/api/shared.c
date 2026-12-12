@@ -55,7 +55,7 @@ cleanup:
    references in derived identities. */
 static int check_owned_outputs(void) {
     mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
-    options.locator = (mc_string_view){ ".", 1 };
+    options.locator = ".";
     mc_library* library = NULL;
     mc_track_list* tracks = NULL;
     mc_track_ref* track = NULL;
@@ -131,22 +131,17 @@ static int check_context_lifecycle(void) {
     if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) goto cleanup;
 
     options.requested_abi_version = MC_ABI_VERSION;
-    /* Reject a nonzero length with null storage before trying to copy it. */
-    options.plugin_directory.length = 1;
-    if (mc_context_create(&options, &context, NULL) != MC_ERROR_INVALID_ARGUMENT || context) goto cleanup;
-
     /* omitted service selection defaults to a full engine, which this ABI-only
     fixture deliberately does not provide. failure must release the process slot. */
     options.struct_size = offsetof(mc_context_options, services);
-    options.plugin_directory.length = 0;
     if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) goto cleanup;
     options.struct_size = sizeof(options);
     options.services = MC_SERVICE_NONE;
     if (mc_context_create(&options, &context, &error) != MC_OK || !context || error) goto cleanup;
     mc_media_stream* media = NULL;
     const mc_string_view media_uri = { "fixture.bytes", 13 };
-    if (mc_media_stream_create(context, media_uri, 0, &media, NULL) != MC_ERROR_INVALID_ARGUMENT || media ||
-        mc_media_stream_create(context, media_uri, MC_MEDIA_OPEN_READ, &media, NULL) != MC_ERROR_UNSUPPORTED || media)
+    if (mc_media_stream_create(context, media_uri.data, 0, &media, NULL) != MC_ERROR_INVALID_ARGUMENT || media ||
+        mc_media_stream_create(context, media_uri.data, MC_MEDIA_OPEN_READ, &media, NULL) != MC_ERROR_UNSUPPORTED || media)
     {
         goto cleanup;
     }

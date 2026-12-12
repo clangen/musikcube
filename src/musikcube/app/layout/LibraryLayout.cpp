@@ -67,7 +67,7 @@ namespace keys = musik::cube::prefs::keys;
     (this->visibleLayout == target) && \
         (this->shortcuts && !this->shortcuts->IsFocused())
 
-static void rememberSessionValue(std::string_view key, std::string_view value) {
+static void rememberSessionValue(const std::string& key, std::string_view value) {
     api::Settings session { MC_SETTINGS_SESSION };
     session.SetString(key, value);
     session.Save();

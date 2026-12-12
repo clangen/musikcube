@@ -7,7 +7,11 @@
  * See @ref threading for calling rules and @ref ownership for handle and pointer lifetimes.
  */
 
-/** @defgroup c_api C API */
+/** @defgroup c_api C API
+ * Text passed as `const char *` is a NUL-terminated UTF-8 string. String
+ * literals can be used directly. An `mc_string_view` carries its byte length
+ * so callers can read a slice without copying it or searching for its end.
+ */
 /** @defgroup c_playback Library playback and play queue
  * @ingroup c_api
  * Select a local or remote playback service. Each service manages a play queue and provides

@@ -44,46 +44,42 @@
 #include <cstring>
 
 namespace {
-    mc_string_view text(const char* value) {
-        return { value, std::strlen(value) };
-    }
-
     const mc_configuration_api& configuration() {
         static const mc_integer_setting integers[] {
             {
-                .key = text(serverprefs::MetadataPort.c_str()),
+                .key = serverprefs::MetadataPort.c_str(),
                 .default_value = serverprefs::DefaultMetadataPort,
                 .minimum = 1,
                 .maximum = 65535,
             },
             {
-                .key = text(serverprefs::AudioPort.c_str()),
+                .key = serverprefs::AudioPort.c_str(),
                 .default_value = serverprefs::DefaultAudioPort,
                 .minimum = 1,
                 .maximum = 65535,
             },
             {
-                .key = text(serverprefs::CacheCount.c_str()),
+                .key = serverprefs::CacheCount.c_str(),
                 .default_value = serverprefs::DefaultCacheCount,
                 .minimum = 0,
                 .maximum = 100000,
             },
             {
-                .key = text(serverprefs::ActiveTranscodeLimit.c_str()),
+                .key = serverprefs::ActiveTranscodeLimit.c_str(),
                 .default_value = serverprefs::DefaultActiveTranscodeLimit,
                 .minimum = 0,
                 .maximum = 100000,
             },
         };
         static const mc_boolean_setting booleans[] {
-            { .key = text(serverprefs::MetadataEnabled.c_str()), .default_value = true },
-            { .key = text(serverprefs::AudioEnabled.c_str()), .default_value = true },
-            { .key = text(serverprefs::UseIpv6.c_str()), .default_value = defaults::use_ipv6 },
-            { .key = text(serverprefs::SynchronousTranscoding.c_str()), .default_value = defaults::transcoder_synchronous },
-            { .key = text(prefs::transcoder_synchronous_fallback.c_str()), .default_value = defaults::transcoder_synchronous_fallback },
+            { .key = serverprefs::MetadataEnabled.c_str(), .default_value = true },
+            { .key = serverprefs::AudioEnabled.c_str(), .default_value = true },
+            { .key = serverprefs::UseIpv6.c_str(), .default_value = defaults::use_ipv6 },
+            { .key = serverprefs::SynchronousTranscoding.c_str(), .default_value = defaults::transcoder_synchronous },
+            { .key = prefs::transcoder_synchronous_fallback.c_str(), .default_value = defaults::transcoder_synchronous_fallback },
         };
         static const mc_text_setting texts[] {
-            { .key = text(serverprefs::Password.c_str()), .default_value = text("") },
+            { .key = serverprefs::Password.c_str(), .default_value = "" },
         };
         static const mc_configuration_api value {
             .struct_size = sizeof(mc_configuration_api),
@@ -108,8 +104,7 @@ namespace {
         , webSocketServer(this->context)
         {
             this->context.settingsService = *services.settings;
-            this->context.dataDirectory.assign(services.data_directory.data ? services.data_directory.data : "",
-                services.data_directory.length);
+            this->context.dataDirectory = services.data_directory ? services.data_directory : "";
             this->context.host = services.host;
             this->context.library = services.library;
             this->context.media = services.media;
@@ -128,10 +123,10 @@ namespace {
 
         mc_result Start() {
             this->context.stopping.store(false);
-            if (this->context.settings.Boolean(serverprefs::AudioEnabled, true) && !this->httpServer.Start()) {
+            if (this->context.settings.Boolean(serverprefs::AudioEnabled.c_str(), true) && !this->httpServer.Start()) {
                 return MC_ERROR_IO;
             }
-            if (this->context.settings.Boolean(serverprefs::MetadataEnabled, true) && !this->webSocketServer.Start()) {
+            if (this->context.settings.Boolean(serverprefs::MetadataEnabled.c_str(), true) && !this->webSocketServer.Start()) {
                 return MC_ERROR_IO;
             }
             return MC_OK;
@@ -173,10 +168,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
         return status;
     }
     *plugin = MC_PLUGIN_API_DEFAULT;
-    plugin->id = text(serverprefs::PluginGuid);
-    plugin->name = text(serverprefs::PluginName);
+    plugin->id = serverprefs::PluginGuid;
+    plugin->name = serverprefs::PluginName;
     plugin->version = musik::cube::PluginVersion;
-    plugin->author = text("clangen");
+    plugin->author = "clangen";
     plugin->initialize = initialize;
     plugin->shutdown = shutdown;
     return MC_OK;
