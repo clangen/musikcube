@@ -73,8 +73,22 @@ namespace wrapper_tests {
                 if (error.Result() != MC_ERROR_BUSY) return false;
             }
 
+            TrackQuery invalid;
+            invalid.filter.trackFilter = std::string_view("Morning\0Light", 13);
+            try {
+                library->QueryTracks(context, invalid, [](mc_result, TrackPage, std::string_view) {});
+                return false;
+            }
+            catch (const Error& error) {
+                if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
+                    return false;
+                }
+            }
+
             /* Hold the worker after its first query so the second is cancelled while queued. */
-            const TrackQuery query { { "Morning Light" }, { MC_TRACK_FIELD_TITLE, "composer" } };
+            TrackQuery query;
+            query.filter.trackFilter = std::string_view("Morning Light!").substr(0, 13);
+            query.fields = { MC_TRACK_FIELD_TITLE, std::string_view("composer!").substr(0, 8) };
             const auto first = library->QueryTracks(context, query,
                 [&](mc_result result, TrackPage received, std::string_view) {
                     ++completed;

@@ -77,15 +77,11 @@ namespace musik { namespace core { namespace api {
 
         inline mc_request_id QueryTracks(
             Context& context, const mc_library* library, const TrackQuery& query, TrackQueryCompletion completion) {
-            const auto fields = detail::fieldViews(query.fields);
+            QueryStrings strings;
+            const auto fields = strings.Fields(query.fields);
 
-            std::vector<mc_category_selection> selections;
-            for (const auto& item : query.filter.selections) {
-                selections.push_back({ { item.field.data(), item.field.size() }, item.key });
-            }
             mc_track_query options = MC_TRACK_QUERY_DEFAULT;
-            options.filter = { { query.filter.trackFilter.data(), query.filter.trackFilter.size() },
-                query.filter.trackMatchMode, selections.data(), selections.size() };
+            options.filter = strings.Filter(query.filter);
             options.fields = fields.data();
             options.field_count = fields.size();
             options.offset = query.offset;
@@ -99,13 +95,9 @@ namespace musik { namespace core { namespace api {
 
         inline mc_request_id OpenTrackSearch(
             Context& context, const mc_library* library, const TrackSearch& search, TrackSearchCompletion completion) {
-            std::vector<mc_category_selection> selections;
-            for (const auto& item : search.filter.selections) {
-                selections.push_back({ { item.field.data(), item.field.size() }, item.key });
-            }
+            QueryStrings strings;
             mc_track_search options = MC_TRACK_SEARCH_DEFAULT;
-            options.filter = { { search.filter.trackFilter.data(), search.filter.trackFilter.size() },
-                search.filter.trackMatchMode, selections.data(), selections.size() };
+            options.filter = strings.Filter(search.filter);
             options.order = search.order;
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
                 return mc_library_open_track_search_async(context.Get(), library, &options,
@@ -140,9 +132,10 @@ namespace musik { namespace core { namespace api {
 
         inline mc_request_id FilterCategoriesByName(
             Context& context, const mc_library* library, const CategoryNameQuery& query, CategoryPageCompletion completion) {
+            QueryStrings strings;
             auto options = mc_category_name_query MC_CATEGORY_NAME_QUERY_DEFAULT;
-            options.field = { query.field.data(), query.field.size() };
-            options.name_filter = { query.nameFilter.data(), query.nameFilter.size() };
+            options.field = strings.Copy(query.field);
+            options.name_filter = strings.Copy(query.nameFilter);
             options.name_match_mode = query.nameMatchMode;
             options.anchor_key = query.anchorKey ? &*query.anchorKey : nullptr;
             options.offset = query.offset;
@@ -155,15 +148,11 @@ namespace musik { namespace core { namespace api {
 
         inline mc_request_id GetRelatedCategories(
             Context& context, const mc_library* library, const RelatedCategoriesQuery& query, CategoryPageCompletion completion) {
-            std::vector<mc_category_selection> selections;
-            for (const auto& item : query.filter.selections) {
-                selections.push_back({ { item.field.data(), item.field.size() }, item.key });
-            }
+            QueryStrings strings;
             auto options = mc_related_categories_query MC_RELATED_CATEGORIES_QUERY_DEFAULT;
-            options.field = { query.field.data(), query.field.size() };
-            options.name_filter = { query.nameFilter.data(), query.nameFilter.size() };
-            options.filter = { { query.filter.trackFilter.data(), query.filter.trackFilter.size() },
-                query.filter.trackMatchMode, selections.data(), selections.size() };
+            options.field = strings.Copy(query.field);
+            options.name_filter = strings.Copy(query.nameFilter);
+            options.filter = strings.Filter(query.filter);
             options.anchor_key = query.anchorKey ? &*query.anchorKey : nullptr;
             options.offset = query.offset;
             options.limit = query.limit;

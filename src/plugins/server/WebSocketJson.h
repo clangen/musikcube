@@ -21,11 +21,11 @@ namespace websocket_json {
         Artist, ArtistId, Genre, GenreId, ThumbnailId
     };
 
-    inline constexpr mc_string_view TrackFields[] {
-        stringView(MC_TRACK_FIELD_EXTERNAL_ID), stringView(MC_TRACK_FIELD_TITLE), stringView(MC_TRACK_FIELD_TRACK),
-        stringView(MC_TRACK_FIELD_ALBUM), stringView(MC_TRACK_FIELD_ALBUM_ID), stringView(MC_TRACK_FIELD_ALBUM_ARTIST),
-        stringView(MC_TRACK_FIELD_ALBUM_ARTIST_ID), stringView(MC_TRACK_FIELD_ARTIST), stringView(MC_TRACK_FIELD_VISUAL_ARTIST_ID),
-        stringView(MC_TRACK_FIELD_GENRE), stringView(MC_TRACK_FIELD_VISUAL_GENRE_ID), stringView(MC_TRACK_FIELD_THUMBNAIL_ID),
+    inline constexpr const char* TrackFields[] {
+        MC_TRACK_FIELD_EXTERNAL_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_TRACK,
+        MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_ALBUM_ID, MC_TRACK_FIELD_ALBUM_ARTIST,
+        MC_TRACK_FIELD_ALBUM_ARTIST_ID, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_VISUAL_ARTIST_ID,
+        MC_TRACK_FIELD_GENRE, MC_TRACK_FIELD_VISUAL_GENRE_ID, MC_TRACK_FIELD_THUMBNAIL_ID,
     };
 
     nlohmann::json playbackOverviewToJson(const mc_playback_state& playbackState, const mc_play_queue* queue,
@@ -36,7 +36,7 @@ namespace websocket_json {
     nlohmann::json albumToJson(const nlohmann::json& album);
 
     bool validFields(const nlohmann::json& options);
-    std::vector<mc_string_view> requestedFields(const nlohmann::json& options);
+    std::vector<const char*> requestedFields(const nlohmann::json& options);
 
     /* serialize the requested display columns, preserving each tag's separate values. */
     nlohmann::json pageToJson(const mc_track_page* page, bool serverIds);

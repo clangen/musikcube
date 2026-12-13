@@ -489,11 +489,11 @@ int HttpServer::HandleAudioTrackRequest(
 
     musik::core::api::TrackList tracks(rawTracks);
     enum TrackField : size_t { Duration, Filename, Title, ExternalId };
-    const mc_string_view fields[] {
-        { .data = MC_TRACK_FIELD_DURATION, .length = sizeof(MC_TRACK_FIELD_DURATION) - 1 },
-        { .data = MC_TRACK_FIELD_FILENAME, .length = sizeof(MC_TRACK_FIELD_FILENAME) - 1 },
-        { .data = MC_TRACK_FIELD_TITLE, .length = sizeof(MC_TRACK_FIELD_TITLE) - 1 },
-        { .data = MC_TRACK_FIELD_EXTERNAL_ID, .length = sizeof(MC_TRACK_FIELD_EXTERNAL_ID) - 1 },
+    const char* const fields[] {
+        MC_TRACK_FIELD_DURATION,
+        MC_TRACK_FIELD_FILENAME,
+        MC_TRACK_FIELD_TITLE,
+        MC_TRACK_FIELD_EXTERNAL_ID,
     };
     auto range = mc_track_range MC_TRACK_RANGE_DEFAULT;
     range.limit = 1;

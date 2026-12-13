@@ -110,7 +110,7 @@ bool musik::core::ffi::LibraryRequestContext::IsCurrent() const {
 namespace {
     using namespace musik::core::ffi;
 
-    bool copyFields(const mc_string_view* fields, size_t count, size_t maximum, std::vector<std::string>& names) {
+    bool copyFields(const char* const* fields, size_t count, size_t maximum, std::vector<std::string>& names) {
         if ((count && !fields) || count > maximum || count > static_cast<size_t>(PTRDIFF_MAX) / sizeof(*fields)) {
             return false;
         }
@@ -118,7 +118,7 @@ namespace {
             if (!valid_text(fields[i], false)) {
                 return false;
             }
-            names.emplace_back(fields[i].data, fields[i].length);
+            names.emplace_back(fields[i]);
         }
         if (names.empty()) {
             names.emplace_back(MC_TRACK_FIELD_TITLE);
@@ -358,7 +358,7 @@ mc_result MC_CALL mc_library_filter_categories_by_name_async(mc_context* context
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return exception_barrier(nullptr, [&]() -> mc_result {
-        if (!valid_text(query->field, false) || !valid_text(query->name_filter) ||
+        if (!valid_text(query->field, false) ||
             (query->anchor_key && *query->anchor_key < 0) || query->offset > static_cast<size_t>(INT64_MAX) ||
             query->limit > MC_CATEGORY_QUERY_MAX_LIMIT)
         {
@@ -371,8 +371,8 @@ mc_result MC_CALL mc_library_filter_categories_by_name_async(mc_context* context
         if (!requestContext.library) {
             return MC_ERROR_NOT_FOUND;
         }
-        return catalog::QueryCategories(requestContext, std::string(query->field.data, query->field.length),
-            std::string(query->name_filter.data ? query->name_filter.data : "", query->name_filter.length),
+        return catalog::QueryCategories(requestContext, std::string(query->field),
+            query->name_filter ? query->name_filter : "",
             query->name_match_mode, "", MC_TRACK_SEARCH_SUBSTRING, {}, query->anchor_key ? *query->anchor_key : -1,
             query->offset, query->limit ? query->limit : MC_CATEGORY_QUERY_DEFAULT_LIMIT, completion, data, request);
     });
@@ -391,7 +391,7 @@ mc_result MC_CALL mc_library_get_related_categories_async(mc_context* context, c
     return exception_barrier(nullptr, [&]() -> mc_result {
         const auto nameFilter = read_option(query, &mc_related_categories_query::name_filter,
             offsetof(mc_related_categories_query, name_filter));
-        if (!valid_text(query->field, false) || !valid_text(nameFilter) || (query->anchor_key && *query->anchor_key < 0) ||
+        if (!valid_text(query->field, false) || (query->anchor_key && *query->anchor_key < 0) ||
             query->offset > static_cast<size_t>(INT64_MAX) || query->limit > MC_CATEGORY_QUERY_MAX_LIMIT)
         {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -406,7 +406,7 @@ mc_result MC_CALL mc_library_get_related_categories_async(mc_context* context, c
         if (!requestContext.library) {
             return MC_ERROR_NOT_FOUND;
         }
-        const std::string field(query->field.data, query->field.length);
+        const std::string field(query->field);
         if (field == MC_LIBRARY_CATEGORY_PLAYLISTS) {
             return MC_ERROR_UNSUPPORTED;
         }
@@ -415,7 +415,7 @@ mc_result MC_CALL mc_library_get_related_categories_async(mc_context* context, c
             categoryPredicates.emplace_back(item.field, item.key);
         }
         return catalog::QueryCategories(requestContext, field,
-            std::string(nameFilter.data ? nameFilter.data : "", nameFilter.length),
+            nameFilter ? nameFilter : "",
             MC_TRACK_SEARCH_SUBSTRING, std::move(term),
             query->filter.track_match_mode, std::move(categoryPredicates), query->anchor_key ? *query->anchor_key : -1,
             query->offset, query->limit ? query->limit : MC_CATEGORY_QUERY_DEFAULT_LIMIT, completion, data, request);
@@ -741,7 +741,7 @@ mc_result MC_CALL mc_track_list_read_async(mc_context* context, const mc_track_l
 }
 
 mc_result MC_CALL mc_track_list_get_cached_track(const mc_track_list* tracks, size_t trackIndex,
-    const mc_string_view* fields, size_t field_count, mc_track_page** out_page)
+    const char* const* fields, size_t field_count, mc_track_page** out_page)
 {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!tracks || !out_page || *out_page) {
@@ -797,7 +797,7 @@ void MC_CALL mc_track_ref_destroy(mc_track_ref** track) {
     *track = nullptr;
 }
 
-mc_result MC_CALL mc_track_ref_read_async(mc_context* context, const mc_track_ref* track, const mc_string_view* fields,
+mc_result MC_CALL mc_track_ref_read_async(mc_context* context, const mc_track_ref* track, const char* const* fields,
     size_t field_count, mc_track_query_completion_fn completion, void* user_data, mc_request_id* out_request) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!out_request) {
@@ -990,7 +990,7 @@ mc_result MC_CALL mc_library_create_playlist_async(mc_context* context, const mc
             }
             owner = options->source_id;
         }
-        return catalog::SavePlaylist({ context, library->instance }, 0, std::string(name.data, name.length),
+        return catalog::SavePlaylist({ context, library->instance }, 0, std::string(name),
             count ? std::vector<int64_t>(ids, ids + count) : std::vector<int64_t> {}, false, completion, data, request,
             owner);
     });

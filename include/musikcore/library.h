@@ -331,8 +331,8 @@ MC_CHECK_ENUM(mc_track_search_order);
 
 /** Select a category value returned by a page to constrain subsequent queries. */
 typedef struct mc_category_selection {
-    /** Category field that produced the key; copied during submission. */
-    mc_string_view field;
+    /** Nonempty category field that produced the key; copied during submission. */
+    const char* field;
     /** Opaque field-scoped key from the result; zero is valid. */
     int64_t key;
 } mc_category_selection;
@@ -344,8 +344,8 @@ enum {
 
 /** Select tracks for a track query or related-category query. */
 typedef struct mc_library_filter {
-    /** Optional title, artist, album, or genre text; copied during submission. */
-    mc_string_view track_filter;
+    /** Title, artist, album, or genre text copied during submission. NULL or empty omits the text constraint. */
+    const char* track_filter;
     /** Match mode for track_filter; defaults to substring. */
     mc_track_search_mode track_match_mode;
     /**
@@ -360,7 +360,7 @@ typedef struct mc_library_filter {
     size_t selection_count;
 } mc_library_filter;
 
-#define MC_LIBRARY_FILTER_DEFAULT { { NULL, 0 }, MC_TRACK_SEARCH_SUBSTRING, NULL, 0 }
+#define MC_LIBRARY_FILTER_DEFAULT { NULL, MC_TRACK_SEARCH_SUBSTRING, NULL, 0 }
 
 /** Open a stable track result with a shared filter and ordering. */
 typedef struct mc_track_search {
@@ -385,8 +385,8 @@ typedef struct mc_track_range {
     size_t offset;
     /** Maximum tracks to read. Zero uses the context default. */
     size_t limit;
-    /** Requested keys in field order. Copied during submission. */
-    const mc_string_view *fields;
+    /** Nonempty metadata keys in field order. The core copies each key during submission. */
+    const char *const *fields;
     /** Number of keys. Zero requests the title. */
     size_t field_count;
 } mc_track_range;
@@ -436,8 +436,8 @@ typedef struct mc_track_query {
     uint32_t struct_size;
     /** Track text and category constraints. */
     mc_library_filter filter;
-    /** Requested UTF-8 metadata keys in result order. Copied during submission. */
-    const mc_string_view *fields;
+    /** Nonempty metadata keys in result order. The core copies each key during submission. */
+    const char *const *fields;
     /** Number of keys, up to the context's field limit. Zero selects title. */
     size_t field_count;
     /** Number of matching rows to skip. */
@@ -510,15 +510,15 @@ MC_CHECK_ENUM(mc_playlist_ownership);
 typedef struct mc_playlist_create_options {
     /** Supplied bytes; trailing absent fields use zero defaults. */
     uint32_t struct_size;
-    /** UTF-8 name, copied on submission. */
-    mc_string_view name;
+    /** Nonempty UTF-8 name, copied on submission. */
+    const char* name;
     /** MC_PLAYLIST_GLOBAL by default, or MC_PLAYLIST_SOURCE. */
     mc_playlist_ownership ownership;
     /** Nonnegative library source ID when ownership is SOURCE; zero means Files. */
     int32_t source_id;
 } mc_playlist_create_options;
 
-#define MC_PLAYLIST_CREATE_OPTIONS_DEFAULT { sizeof(mc_playlist_create_options), { NULL, 0 }, MC_PLAYLIST_GLOBAL, 0 }
+#define MC_PLAYLIST_CREATE_OPTIONS_DEFAULT { sizeof(mc_playlist_create_options), NULL, MC_PLAYLIST_GLOBAL, 0 }
 
 /** One saved playlist and its owning source, if any. */
 typedef struct mc_playlist_entry {
@@ -617,10 +617,10 @@ enum {
 typedef struct mc_category_name_query {
     /** Size of this struct in bytes. */
     uint32_t struct_size;
-    /** Metadata category key; copied during submission. */
-    mc_string_view field;
-    /** Optional category-name text; copied during submission. */
-    mc_string_view name_filter;
+    /** Nonempty metadata category key; copied during submission. */
+    const char* field;
+    /** Category name copied during submission. NULL or empty matches all names. */
+    const char* name_filter;
     /** Category-name match mode; defaults to substring. */
     mc_track_search_mode name_match_mode;
     /** Optional field-scoped anchor key; copied during submission, including zero. */
@@ -631,7 +631,7 @@ typedef struct mc_category_name_query {
     size_t limit;
 } mc_category_name_query;
 #define MC_CATEGORY_NAME_QUERY_DEFAULT                                                                                 \
-    { sizeof(mc_category_name_query), { NULL, 0 }, { NULL, 0 }, MC_TRACK_SEARCH_SUBSTRING, NULL, 0,                    \
+    { sizeof(mc_category_name_query), NULL, NULL, MC_TRACK_SEARCH_SUBSTRING, NULL, 0,                                 \
         MC_CATEGORY_QUERY_DEFAULT_LIMIT }
 
 /** List distinct category values related to the supplied library filter. */
@@ -639,10 +639,10 @@ typedef struct mc_related_categories_query {
     /** Size of this struct in bytes. */
     uint32_t struct_size;
     /**
-     * Category key, including custom metadata; duration groups exact seconds and rating groups exact
-     * values from 0 through MC_TRACK_RATING_MAX.
+     * Nonempty category key copied during submission. Custom keys are allowed. Duration groups exact
+     * seconds and rating groups exact values from 0 through MC_TRACK_RATING_MAX.
      */
-    mc_string_view field;
+    const char* field;
     /** Track text and category selections; copied during submission. */
     mc_library_filter filter;
     /** Optional field-scoped anchor key; copied during submission, including zero. */
@@ -651,12 +651,12 @@ typedef struct mc_related_categories_query {
     size_t offset;
     /** Maximum rows; zero selects MC_CATEGORY_QUERY_DEFAULT_LIMIT. */
     size_t limit;
-    /** Optional substring to match category names. */
-    mc_string_view name_filter;
+    /** Substring copied during submission. NULL or empty matches all names. */
+    const char* name_filter;
 } mc_related_categories_query;
 #define MC_RELATED_CATEGORIES_QUERY_DEFAULT                                                                            \
-    { sizeof(mc_related_categories_query), { NULL, 0 }, MC_LIBRARY_FILTER_DEFAULT, NULL, 0,                            \
-        MC_CATEGORY_QUERY_DEFAULT_LIMIT, { NULL, 0 } }
+    { sizeof(mc_related_categories_query), NULL, MC_LIBRARY_FILTER_DEFAULT, NULL, 0,                                  \
+        MC_CATEGORY_QUERY_DEFAULT_LIMIT, NULL }
 
 /**
  * Pages contain exact total and anchor index; absent anchors use SIZE_MAX. Anchor_key is optional,
@@ -872,7 +872,7 @@ MC_API mc_result MC_CALL mc_track_list_read_async(
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_track_list_get_cached_track(
-    const mc_track_list *tracks, size_t track_index, const mc_string_view *fields,
+    const mc_track_list *tracks, size_t track_index, const char *const *fields,
     size_t field_count, mc_track_page **out_page);
 
 /**
@@ -916,7 +916,7 @@ MC_API void MC_CALL mc_track_ref_destroy(mc_track_ref **track);
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_track_ref_read_async(mc_context *context, const mc_track_ref *track,
-    const mc_string_view *fields, size_t field_count, mc_track_query_completion_fn completion,
+    const char *const *fields, size_t field_count, mc_track_query_completion_fn completion,
     void *user_data, mc_request_id *out_request);
 
 /**

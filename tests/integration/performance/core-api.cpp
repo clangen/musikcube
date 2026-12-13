@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
         }
         /* Compare equivalent C/C++ submissions on the caller thread. Worker
            allocations cannot be attributed to wrapper callback state. */
-        const mc_string_view field{MC_TRACK_FIELD_TITLE, sizeof(MC_TRACK_FIELD_TITLE) - 1};
+        const char* field = MC_TRACK_FIELD_TITLE;
         mc_track_range rawRange = MC_TRACK_RANGE_DEFAULT;
         rawRange.fields = &field; rawRange.field_count = 1; rawRange.limit = 1000;
         struct RawCompletion { mc_result result; mc_track_page* page; } raw{MC_ERROR_INTERNAL, nullptr};

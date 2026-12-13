@@ -47,7 +47,7 @@ namespace musik { namespace core { namespace ffi {
     inline mc_result copyLibraryFilter(const mc_library_filter& filter, std::string& text,
         std::vector<library::query::CategorySelection>& selections)
     {
-        if (!valid_text(filter.track_filter) || filter.selection_count > MC_LIBRARY_FILTER_MAX_SELECTIONS ||
+        if (filter.selection_count > MC_LIBRARY_FILTER_MAX_SELECTIONS ||
             (filter.selection_count && !filter.selections))
         {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -55,7 +55,7 @@ namespace musik { namespace core { namespace ffi {
         if (filter.track_match_mode > MC_TRACK_SEARCH_REGEX) {
             return MC_ERROR_UNSUPPORTED;
         }
-        text.assign(filter.track_filter.data ? filter.track_filter.data : "", filter.track_filter.length);
+        text = filter.track_filter ? filter.track_filter : "";
         const auto first = text.find_first_not_of(" \t\n\r\f\v");
         text = first == std::string::npos ? "" : text.substr(first, text.find_last_not_of(" \t\n\r\f\v") - first + 1);
         std::map<std::string, std::set<int64_t>> seen;
@@ -64,7 +64,7 @@ namespace musik { namespace core { namespace ffi {
             if (!valid_text(selection.field, false) || selection.key < 0) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
-            const std::string key(selection.field.data, selection.field.length);
+            const std::string key(selection.field);
             auto& keys = seen[key];
             if (seen.size() > MC_LIBRARY_FILTER_MAX_FIELDS) {
                 return MC_ERROR_INVALID_ARGUMENT;

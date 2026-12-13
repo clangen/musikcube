@@ -81,7 +81,7 @@ namespace {
     };
 
     Page readTracks(const mc_plugin_library_service& library, const mc_track_list* tracks, size_t offset, size_t limit,
-        const std::vector<mc_string_view>* fields = nullptr) {
+        const std::vector<const char*>* fields = nullptr) {
         auto range = mc_track_range MC_TRACK_RANGE_DEFAULT;
         range.offset = offset;
         range.limit = limit;

@@ -87,14 +87,16 @@ namespace websocket_json {
     bool validFields(const json& options) {
         const auto& fields = options.at(wire::field::fields);
         return fields.is_array() && fields.size() <= MC_TRACK_QUERY_MAX_FIELDS &&
-            std::all_of(fields.begin(), fields.end(), [](const json& field) { return field.is_string(); });
+            std::all_of(fields.begin(), fields.end(), [](const json& field) {
+                return field.is_string() && field.get_ref<const std::string&>().find('\0') == std::string::npos;
+            });
     }
 
-    std::vector<mc_string_view> requestedFields(const json& options) {
-        std::vector<mc_string_view> names;
+    std::vector<const char*> requestedFields(const json& options) {
+        std::vector<const char*> names;
         if (options.contains(wire::field::fields)) {
             for (const auto& name : options.at(wire::field::fields)) {
-                names.push_back(stringView(name.get_ref<const std::string&>()));
+                names.push_back(name.get_ref<const std::string&>().c_str());
             }
         }
         return names;
@@ -172,10 +174,7 @@ namespace websocket_json {
             if (matchFields) {
                 for (size_t j = 0; j < mc_track_page_get_field_count(page); ++j) {
                     const auto name = mc_track_page_get_field_name(page, j);
-                    if (name.length == TrackFields[i].length &&
-                        std::string_view(name.data, name.length) ==
-                            std::string_view(TrackFields[i].data, TrackFields[i].length))
-                    {
+                    if (std::string_view(name.data, name.length) == TrackFields[i]) {
                         indexes[i] = j;
                         break;
                     }

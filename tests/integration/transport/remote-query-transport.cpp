@@ -963,13 +963,11 @@ namespace {
                     auto& categories = *static_cast<Categories*>(data);
                     categories = { true, result, page ? page->count : 0 };
                 };
-                for (const mc_string_view field :
-                    { mc_string_view { "genre", 5 }, mc_string_view { "artist", 6 }, mc_string_view { "album", 5 } })
-                {
+                for (const char* field : { "genre", "artist", "album" }) {
                     categories = {};
                     auto query = mc_related_categories_query MC_RELATED_CATEGORIES_QUERY_DEFAULT;
                     query.field = field;
-                    query.filter.track_filter = { "Scope acceptance", 16 };
+                    query.filter.track_filter = "Scope acceptance";
                     if (mc_library_get_related_categories_async(
                             context.Get(), selected.Get(), &query, receiveCategories, &categories, &request) != MC_OK ||
                         !await([&] {
@@ -1103,7 +1101,7 @@ namespace {
                 return tracks.PlaylistTrackId(expected.size()) == 0;
             };
             auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
-            create.name = { "Scope acceptance playlist", 25 };
+            create.name = "Scope acceptance playlist";
             const int64_t mixed[] { fileId, providerId, fileId };
             if (mc_library_create_playlist_async(
                     context.Get(), selected.Get(), &create, mixed, 3, receiveWrite, &write, &request) != MC_OK ||
@@ -1430,27 +1428,30 @@ namespace {
                     categories.status == MC_OK;
             };
             auto categoryQuery = mc_related_categories_query MC_RELATED_CATEGORIES_QUERY_DEFAULT;
-            categoryQuery.field = { "genre", 5 };
-            categoryQuery.filter.track_filter = { "Evening", 7 };
+            categoryQuery.field = "genre";
+            categoryQuery.filter.track_filter = "Evening";
             if (mc_library_get_related_categories_async(
                     context.Get(), nullptr, &categoryQuery, deliver, &categories, &request) != MC_OK ||
                 !ready() || categories.rows.size() != 1 || categories.rows[0].second != "Electronic")
             {
                 return failure(__LINE__);
             }
-            const mc_category_selection selection { { "genre", 5 }, categories.rows[0].first };
+            const mc_category_selection selection {
+                .field = "genre",
+                .key = categories.rows[0].first,
+            };
             categories = {};
-            categoryQuery.filter.track_filter = { "Morning", 7 };
+            categoryQuery.filter.track_filter = "Morning";
             if (mc_library_get_related_categories_async(
                     context.Get(), nullptr, &categoryQuery, deliver, &categories, &request) != MC_OK ||
                 !ready() || categories.rows.size() != 1 || categories.rows[0].second != "Ambient") {
                 return failure(__LINE__);
             }
             LibraryFilter multiFilter;
-            multiFilter.selections = { { "genre", selection.key }, { "genre", categories.rows[0].first },
-                { "genre", selection.key } };
+            multiFilter.selections = { { selection.field, selection.key }, { selection.field, categories.rows[0].first },
+                { selection.field, selection.key } };
             for (int64_t key = 100000; key < 101000; ++key) {
-                multiFilter.selections.push_back({ "genre", key });
+                multiFilter.selections.push_back({ selection.field, key });
             }
             TrackQuery multiQuery;
             multiQuery.filter = multiFilter;
@@ -1481,11 +1482,14 @@ namespace {
             std::vector<mc_category_selection> alternatives;
             alternatives.reserve(multiFilter.selections.size());
             for (const auto& item : multiFilter.selections) {
-                alternatives.push_back({ { item.field.data(), item.field.size() }, item.key });
+                alternatives.push_back({
+                    .field = selection.field,
+                    .key = item.key,
+                });
             }
             categories = {};
-            categoryQuery.field = { "artist", 6 };
-            categoryQuery.filter.track_filter = { nullptr, 0 };
+            categoryQuery.field = "artist";
+            categoryQuery.filter.track_filter = nullptr;
             categoryQuery.filter.selections = alternatives.data();
             categoryQuery.filter.selection_count = alternatives.size();
             if (mc_library_get_related_categories_async(
@@ -1495,8 +1499,8 @@ namespace {
             }
 
             categories = {};
-            categoryQuery.field = { "album", 5 };
-            categoryQuery.filter.track_filter = { "Morning", 7 };
+            categoryQuery.field = "album";
+            categoryQuery.filter.track_filter = "Morning";
             categoryQuery.filter.selections = &selection;
             categoryQuery.filter.selection_count = 1;
             if (mc_library_get_related_categories_async(
@@ -1508,8 +1512,8 @@ namespace {
             /* a custom output constrained by another custom field must work
             through both local and remote query execution. */
             categories = {};
-            categoryQuery.field = { "composer", 8 };
-            categoryQuery.filter.track_filter = { "Morning", 7 };
+            categoryQuery.field = "composer";
+            categoryQuery.filter.track_filter = "Morning";
             categoryQuery.filter.selections = nullptr;
             categoryQuery.filter.selection_count = 0;
             if (mc_library_get_related_categories_async(
@@ -1517,9 +1521,12 @@ namespace {
                 !ready() || categories.rows.empty()) {
                 return failure(__LINE__);
             }
-            const mc_category_selection composer { { "composer", 8 }, categories.rows.front().first };
+            const mc_category_selection composer {
+                .field = "composer",
+                .key = categories.rows.front().first,
+            };
             categories = {};
-            categoryQuery.field = { "language", 8 };
+            categoryQuery.field = "language";
             categoryQuery.filter.selections = &composer;
             categoryQuery.filter.selection_count = 1;
             if (mc_library_get_related_categories_async(
@@ -1536,8 +1543,8 @@ namespace {
             scope.sources = &sources;
             if (mc_library_set_scope(selected, &scope) != MC_OK) { return failure(__LINE__); }
             categories = {};
-            categoryQuery.field = { "artist", 6 };
-            categoryQuery.filter.track_filter = { nullptr, 0 };
+            categoryQuery.field = "artist";
+            categoryQuery.filter.track_filter = nullptr;
             categoryQuery.filter.selections = nullptr;
             categoryQuery.filter.selection_count = 0;
             if (mc_library_get_related_categories_async(
@@ -1551,7 +1558,7 @@ namespace {
             sources.count = 1;
             if (mc_library_set_scope(selected, &scope) != MC_OK) { return failure(__LINE__); }
             categories = {};
-            categoryQuery.filter.track_filter = { "Fixture", 7 };
+            categoryQuery.filter.track_filter = "Fixture";
             if (mc_library_get_related_categories_async(
                     context.Get(), nullptr, &categoryQuery, deliver, &categories, &request) != MC_OK ||
                 !ready() || categories.rows.size() != 1)
@@ -1571,7 +1578,7 @@ namespace {
                 return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && saved.done; });
             };
             auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
-            create.name = { "Owned scope fixture", 19 };
+            create.name = "Owned scope fixture";
             create.ownership = MC_PLAYLIST_SOURCE;
             create.source_id = 7;
             if (mc_library_create_playlist_async(context.Get(), selected, &create, nullptr, 0,
@@ -2654,7 +2661,7 @@ namespace {
             return failure(__LINE__);
         }
         const mc_string_view externalId { "hidden-fixture", 14 };
-        const mc_string_view titleField { MC_TRACK_FIELD_TITLE, sizeof(MC_TRACK_FIELD_TITLE) - 1 };
+        const char* titleField = MC_TRACK_FIELD_TITLE;
         auto hiddenRange = mc_track_range MC_TRACK_RANGE_DEFAULT;
         hiddenRange.fields = &titleField;
         hiddenRange.field_count = 1;
@@ -2699,7 +2706,7 @@ namespace {
             return failure(__LINE__);
         }
         mc_track_list_destroy(&scoped);
-        search.filter.track_filter = { "Hidden fixture", 14 };
+        search.filter.track_filter = "Hidden fixture";
         mc_track_list* searchResult = nullptr;
         if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_OK ||
             !searchResult || mc_track_list_get_count(searchResult) != 0)
@@ -2722,7 +2729,7 @@ namespace {
             return failure(__LINE__);
         }
         mc_category_selection invalidSelection {
-            .field = { "artist", 6 },
+            .field = "artist",
             .key = -1,
         };
         search.filter.selections = &invalidSelection;
@@ -2733,7 +2740,7 @@ namespace {
             return failure(__LINE__);
         }
         invalidSelection.key = 0;
-        invalidSelection.field = { nullptr, 6 };
+        invalidSelection.field = nullptr;
         if (hiddenHost.search_tracks(hiddenHost.context, nullptr, &search, -1, 0, &searchResult) != MC_ERROR_INVALID_ARGUMENT ||
             searchResult)
         {
@@ -2918,10 +2925,7 @@ namespace {
         {
             return failure(__LINE__);
         }
-        const mc_string_view field {
-            .data = MC_TRACK_FIELD_TITLE,
-            .length = sizeof(MC_TRACK_FIELD_TITLE) - 1,
-        };
+        const char* field = MC_TRACK_FIELD_TITLE;
         auto range = mc_track_range MC_TRACK_RANGE_DEFAULT;
         range.limit = 1;
         range.fields = &field;

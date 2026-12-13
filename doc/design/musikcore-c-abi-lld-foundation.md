@@ -399,6 +399,19 @@ callback exposes non-null NUL-terminated `endpoint` and `server_version` strings
 until it returns. Rebuild native clients and regenerate bindings for the revised
 experimental struct layouts.
 
+- [x] Use NUL-terminated UTF-8 for library filters, category keys, field arrays,
+  and playlist creation names. The core copies query inputs before returning.
+  A null or empty filter omits that text constraint. Field names must be
+  nonempty. C++ callers can pass slices and get an error for embedded
+  NULs. Covered by `musikcore.abi.arguments`, `musikcore.abi.query`,
+  `musikcore.integration.api.cpp.query`, `musikcore.abi.remote_query_transport`
+  and `musikcore.unit.plugins.server_fields`.
+  Rebuild clients and plugins using the shared search and range structs together
+  and regenerate bindings. The experimental version stays fixed. The range
+  struct size is unchanged but each field array element is now a pointer.
+  Results and callbacks retain explicit lengths so slices and remote text
+  with embedded NULs can be returned intact.
+
 In production, the plugin directory is used when Plugins is selected;
 that service starts provider discovery. Its process-selected directory is shared
 by both discovery paths; omitting it on a later context reuses the original

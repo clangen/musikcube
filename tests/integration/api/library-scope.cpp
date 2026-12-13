@@ -217,7 +217,7 @@ namespace {
 
     void checkCreationBoundary(mc_context* context, mc_library* library) {
         auto options = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
-        options.name = { "Boundary", 8 };
+        options.name = "Boundary";
         unsigned callbacks = 0;
         const auto completion = [](mc_result, int64_t, const mc_error*, void* data) {
             ++*static_cast<unsigned*>(data);
@@ -241,9 +241,9 @@ namespace {
         reject();
         options.struct_size = sizeof(options);
         options.source_id = 0;
-        options.name = { nullptr, 8 };
+        options.name = nullptr;
         reject();
-        options.name = { "Boundary", 8 };
+        options.name = "Boundary";
         mc_request_id request = 99;
         require(mc_library_create_playlist_async(
                     context, library, &options, nullptr, 0, completion, &callbacks, &request) == MC_ERROR_UNSUPPORTED &&

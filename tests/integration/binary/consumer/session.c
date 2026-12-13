@@ -33,10 +33,6 @@ typedef struct reply {
     mc_track_page* page;
 } reply;
 
-static mc_string_view text(const char* value) {
-    return (mc_string_view) { value, strlen(value) };
-}
-
 static void MC_CALL connected(mc_result status, mc_remote_state state, const mc_error* error, void* data) {
     (void) error;
     reply* result = data;
@@ -141,12 +137,12 @@ int main(int argc, char** argv) {
     /* The fixture withholds this reply until the client selects the local catalog. */
     CHECK(mc_library_register_listener(state.context, library_changed, &state, &state.listener) == MC_OK);
     mc_track_search query = MC_TRACK_SEARCH_DEFAULT;
-    query.filter.track_filter = text("Held remote search");
+    query.filter.track_filter = "Held remote search";
     CHECK(mc_library_open_track_search_async(state.context, remote_library, &query, search_done, &remote, &request) == MC_OK);
     mc_library_destroy(&remote_library);
     CHECK(mc_context_set_library(state.context, local_library) == MC_OK);
     mc_library_destroy(&local_library);
-    query.filter.track_filter = text("Morning Light");
+    query.filter.track_filter = "Morning Light";
     CHECK(mc_library_open_track_search_async(state.context, NULL, &query, search_done, &local, &request) == MC_OK);
     CHECK(puts("release") >= 0 && fflush(stdout) == 0);
 
@@ -176,7 +172,7 @@ int main(int argc, char** argv) {
     CHECK(mc_context_dispatch(state.context) == MC_OK && state.notifications == 1);
 
     /* Shut down on the owner thread with a remote reply still withheld. */
-    query.filter.track_filter = text("Held remote search");
+    query.filter.track_filter = "Held remote search";
     CHECK(mc_library_open_track_search_async(state.context, NULL, &query, search_done, &pending, &request) == MC_OK);
     CHECK(mc_context_shutdown(state.context) == MC_OK);
     CHECK(pending.calls == 1 && pending.on_owner && pending.status == MC_ERROR_CANCELLED && !pending.tracks);

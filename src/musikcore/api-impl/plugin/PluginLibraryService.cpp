@@ -376,7 +376,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
             fields.emplace_back(MC_TRACK_FIELD_TITLE);
         }
         for (size_t i = 0; i < range->field_count; ++i) {
-            fields.emplace_back(range->fields[i].data, range->fields[i].length);
+            fields.emplace_back(range->fields[i]);
         }
         auto output = std::make_unique<mc_track_page>();
         const auto& ids = tracks->data->ids;

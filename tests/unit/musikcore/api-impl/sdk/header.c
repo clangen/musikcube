@@ -95,7 +95,7 @@ int main(void) {
     const mc_library_source_filter sources = MC_LIBRARY_SOURCE_FILTER_DEFAULT;
     const mc_playlist_create_options playlist = MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
     if (scope.struct_size != sizeof(scope) || scope.sources || sources.struct_size != sizeof(sources) || sources.ids ||
-        sources.count || playlist.struct_size != sizeof(playlist) || playlist.name.data || playlist.name.length ||
+        sources.count || playlist.struct_size != sizeof(playlist) || playlist.name ||
         playlist.ownership != MC_PLAYLIST_GLOBAL || playlist.source_id)
     {
         fputs("library scope and playlist defaults failed\n", stderr);

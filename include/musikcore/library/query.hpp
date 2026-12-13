@@ -27,7 +27,7 @@ namespace musik { namespace core { namespace api {
 
     /**
      * Select tracks by text and category values. Text and field views must remain valid through
-     * submission; accepted requests copy them.
+     * submission. Accepted requests copy them. Embedded NULs cause MC_ERROR_INVALID_ARGUMENT.
      */
     struct LibraryFilter {
         std::string_view trackFilter;

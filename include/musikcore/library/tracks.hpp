@@ -6,6 +6,7 @@
 #include <musikcore/library/query.hpp>
 #include <charconv>
 #include <chrono>
+#include <deque>
 
 namespace musik { namespace core { namespace api {
     /** @addtogroup cpp_library
@@ -185,16 +186,38 @@ namespace musik { namespace core { namespace api {
             (*completion)(result, std::move(owned), AsStringView(mc_error_get_message(error)));
         }
 
-        /* Build the C field array for a submission. It does not copy string
-           bytes; the C API copies them before the submitting call returns. */
-        inline std::vector<mc_string_view> fieldViews(const std::vector<std::string_view>& names) {
-            std::vector<mc_string_view> fields;
-            fields.reserve(names.size());
-            for (const auto name : names) {
-                fields.push_back({ name.data(), name.size() });
+        /* keep pointers stable while copying slices for a single synchronous submission. */
+        class QueryStrings {
+        public:
+            const char* Copy(std::string_view text) {
+                if (text.find('\0') != std::string_view::npos) {
+                    throw Error(MC_ERROR_INVALID_ARGUMENT);
+                }
+                return this->strings.emplace_back(text).c_str();
             }
-            return fields;
-        }
+
+            std::vector<const char*> Fields(const std::vector<std::string_view>& names) {
+                std::vector<const char*> fields;
+                fields.reserve(names.size());
+                for (const auto name : names) {
+                    fields.push_back(this->Copy(name));
+                }
+                return fields;
+            }
+
+            mc_library_filter Filter(const LibraryFilter& filter) {
+                this->selections.reserve(filter.selections.size());
+                for (const auto& item : filter.selections) {
+                    this->selections.push_back({ this->Copy(item.field), item.key });
+                }
+                return { this->Copy(filter.trackFilter), filter.trackMatchMode, this->selections.data(),
+                    this->selections.size() };
+            }
+
+        private:
+            std::deque<std::string> strings;
+            std::vector<mc_category_selection> selections;
+        };
     }
 
     /**
@@ -244,7 +267,8 @@ namespace musik { namespace core { namespace api {
          */
         mc_request_id Read(
             Context& context, const std::vector<std::string_view>& names, TrackQueryCompletion completion) const {
-            const auto fields = detail::fieldViews(names);
+            detail::QueryStrings strings;
+            const auto fields = strings.Fields(names);
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
                 return mc_track_ref_read_async(context.Get(), Get(), fields.data(), fields.size(),
                     detail::completeLibraryRequest<mc_track_page, TrackPage, TrackQueryCompletion>, state, request);
@@ -303,11 +327,8 @@ namespace musik { namespace core { namespace api {
          * Read() to obtain current metadata asynchronously.
          */
         std::optional<Track> CachedTrack(size_t trackIndex, const std::vector<std::string_view>& names) const {
-            std::vector<mc_string_view> fields;
-            fields.reserve(names.size());
-            for (const auto name : names) {
-                fields.push_back({ name.data(), name.size() });
-            }
+            detail::QueryStrings strings;
+            const auto fields = strings.Fields(names);
             mc_track_page* cached = nullptr;
             const auto status = mc_track_list_get_cached_track(
                 Get(), trackIndex, fields.data(), fields.size(), &cached);
@@ -339,7 +360,8 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         mc_request_id Read(Context& context, const TrackRange& range, TrackQueryCompletion completion) const {
-            const auto fields = detail::fieldViews(range.fields);
+            detail::QueryStrings strings;
+            const auto fields = strings.Fields(range.fields);
             mc_track_range options = MC_TRACK_RANGE_DEFAULT;
             options.offset = range.offset;
             options.limit = range.limit;

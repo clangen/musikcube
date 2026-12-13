@@ -8,7 +8,6 @@ void MC_CALL query_test_wakeup(void *data);
 int query_test_wait_for_wakeup(unsigned count);
 void query_test_release_wakeup(void);
 
-#define STRING_VIEW(text) { (text), sizeof(text) - 1 }
 #define MOOD_KEY "mood"
 #define COMMENT_KEY "comment"
 #define MISSING_KEY "missing"
@@ -134,7 +133,7 @@ static mc_library *open_local_library(const char *directory) {
 /* Verify hidden tracks retain their old result positions while direct reference reads report NOT_FOUND. */
 static int check_stable_range(mc_context *context, const mc_library *library, const char *directory) {
     mc_track_search search = MC_TRACK_SEARCH_DEFAULT;
-    search.filter.track_filter = (mc_string_view) STRING_VIEW("The Band");
+    search.filter.track_filter = "The Band";
     mc_track_list *tracks = NULL;
     mc_track_ref *track = NULL;
     struct completion range = { 0 };
@@ -215,17 +214,16 @@ static int check_indexed_library(const char *directory) {
         return 1;
     }
 
-    const mc_string_view fields[indexed_field_count] = {
-        [indexed_title] = STRING_VIEW(MC_TRACK_FIELD_TITLE),
-        [indexed_artist] = STRING_VIEW(MC_TRACK_FIELD_ARTIST),
-        [indexed_genre] = STRING_VIEW(MC_TRACK_FIELD_GENRE),
-        [indexed_composer] = STRING_VIEW("composer"),
-        [indexed_writer] = STRING_VIEW("writer"),
-        [indexed_language] = STRING_VIEW("language"),
+    const char* const fields[indexed_field_count] = {
+        [indexed_title] = MC_TRACK_FIELD_TITLE,
+        [indexed_artist] = MC_TRACK_FIELD_ARTIST,
+        [indexed_genre] = MC_TRACK_FIELD_GENRE,
+        [indexed_composer] = "composer",
+        [indexed_writer] = "writer",
+        [indexed_language] = "language",
     };
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
-    query.filter.track_filter.data = indexed_title_value;
-    query.filter.track_filter.length = sizeof(indexed_title_value) - 1;
+    query.filter.track_filter = indexed_title_value;
     query.fields = fields;
     query.field_count = indexed_field_count;
 
@@ -293,15 +291,15 @@ int main(int argc, char **argv) {
     int passed = 0;
     char term[] = "Live%";
     char mood[] = MOOD_KEY;
-    const mc_string_view fields[fixture_field_count + 1] = {
-        [fixture_mood] = STRING_VIEW(mood),
-        [fixture_title] = STRING_VIEW(MC_TRACK_FIELD_TITLE),
-        [fixture_duration] = STRING_VIEW(MC_TRACK_FIELD_DURATION),
-        [fixture_artist] = STRING_VIEW(MC_TRACK_FIELD_ARTIST),
-        [fixture_comment] = STRING_VIEW(COMMENT_KEY),
-        [fixture_missing] = STRING_VIEW(MISSING_KEY),
-        [fixture_custom] = STRING_VIEW(CUSTOM_KEY),
-        [fixture_field_count] = STRING_VIEW(MC_TRACK_FIELD_ID),
+    const char* const fields[fixture_field_count + 1] = {
+        [fixture_mood] = mood,
+        [fixture_title] = MC_TRACK_FIELD_TITLE,
+        [fixture_duration] = MC_TRACK_FIELD_DURATION,
+        [fixture_artist] = MC_TRACK_FIELD_ARTIST,
+        [fixture_comment] = COMMENT_KEY,
+        [fixture_missing] = MISSING_KEY,
+        [fixture_custom] = CUSTOM_KEY,
+        [fixture_field_count] = MC_TRACK_FIELD_ID,
     };
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
 
@@ -323,8 +321,7 @@ int main(int argc, char **argv) {
 
     query.fields = fields;
     query.field_count = fixture_field_count;
-    query.filter.track_filter.data = term;
-    query.filter.track_filter.length = sizeof(term) - 1;
+    query.filter.track_filter = term;
     query.offset = 1;
     query.limit = 1;
 

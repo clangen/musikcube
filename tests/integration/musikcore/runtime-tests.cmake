@@ -14,6 +14,17 @@ if(WIN32)
 endif()
 add_dependencies(musikcube_integration_tests musikcore_runtime_hardening_test)
 if(TARGET server)
+  add_executable(musikcore_server_fields_test ../unit/musikcore/server-fields.cpp
+    "${PROJECT_SOURCE_DIR}/src/plugins/server/WebSocketJson.cpp")
+  target_include_directories(musikcore_server_fields_test PRIVATE
+    "${PROJECT_SOURCE_DIR}/src" ${VENDOR_INCLUDE_DIRECTORIES})
+  target_link_libraries(musikcore_server_fields_test PRIVATE musikcore)
+  target_compile_features(musikcore_server_fields_test PRIVATE cxx_std_20)
+  set_target_properties(musikcore_server_fields_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+  add_dependencies(musikcube_unit_tests musikcore_server_fields_test)
+  add_test(NAME musikcore.unit.plugins.server_fields COMMAND musikcore_server_fields_test)
+  set_tests_properties(musikcore.unit.plugins.server_fields PROPERTIES LABELS "unit;musikcore;plugins;server;contract")
+
   target_sources(musikcore_runtime_hardening_test PRIVATE
     ../integration/plugins/server-transcode.cpp
     "${PROJECT_SOURCE_DIR}/src/plugins/server/ServerMedia.cpp"

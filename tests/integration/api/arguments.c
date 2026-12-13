@@ -48,10 +48,8 @@ int main(void) {
     mc_playback_state playback_state = MC_PLAYBACK_STATE_DEFAULT;
     mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
     mc_play_queue* queue = NULL;
-    const mc_string_view name = {"name", 4};
-    const char embedded_nul[] = {'x', 0, 'y'};
-    const mc_string_view malformed = {embedded_nul, sizeof(embedded_nul)};
-    const mc_string_view oversized = {"x", SIZE_MAX};
+    const char* name = "name";
+    const char* invalid_field = NULL;
     const int64_t ids[] = {1, 2, 1};
     const int64_t invalid_ids[] = {1, -2};
     size_t count = 99;
@@ -80,7 +78,7 @@ int main(void) {
     CHECK(mc_player_create(context, &uri_player) == MC_ERROR_UNSUPPORTED && !uri_player);
     CHECK(mc_player_create(NULL, &uri_player) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_player_destroy(&uri_player) == MC_OK && !uri_player);
-    CHECK(mc_player_play_uri(NULL, name.data) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_player_play_uri(NULL, name) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_player_pause(NULL) == MC_ERROR_INVALID_ARGUMENT);
     mc_player_snapshot uri_snapshot = MC_PLAYER_SNAPSHOT_DEFAULT;
     CHECK(mc_player_get_snapshot(NULL, &uri_snapshot) == MC_ERROR_INVALID_ARGUMENT);
@@ -99,9 +97,9 @@ int main(void) {
     CHECK(indexer_state == MC_INDEXER_IDLE);
     CHECK(mc_indexer_schedule(context, MC_INDEXER_REBUILD + 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_read_configuration(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_output_read_driver_configuration(name.data, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_output_read_driver_configuration(name, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_configure(NULL, "") == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_output_select_driver(name.data) == MC_ERROR_UNSUPPORTED);
+    CHECK(mc_output_select_driver(name) == MC_ERROR_UNSUPPORTED);
     CHECK(mc_output_select_device(NULL, "") == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_output_set_transport(MC_OUTPUT_GAPLESS) == MC_ERROR_UNSUPPORTED);
     CHECK(mc_output_set_transport((mc_output_transport) -1) == MC_ERROR_INVALID_ARGUMENT);
@@ -119,8 +117,8 @@ int main(void) {
     CHECK(mc_settings_write(MC_SETTINGS_APPLICATION, &setting, 1) == MC_ERROR_UNSUPPORTED);
     CHECK(mc_settings_write(MC_SETTINGS_APPLICATION, &setting, SIZE_MAX) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_plugins_list(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_plugin_set_enabled(name.data, false) == MC_ERROR_NOT_FOUND);
-    CHECK(mc_plugin_write_setting(name.data, &setting) == MC_ERROR_NOT_FOUND);
+    CHECK(mc_plugin_set_enabled(name, false) == MC_ERROR_NOT_FOUND);
+    CHECK(mc_plugin_write_setting(name, &setting) == MC_ERROR_NOT_FOUND);
     mc_equalizer_state equalizer = MC_EQUALIZER_STATE_DEFAULT;
     CHECK(mc_equalizer_get_state(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_equalizer_get_state(&equalizer) == MC_ERROR_UNSUPPORTED);
@@ -158,15 +156,12 @@ int main(void) {
     CHECK(mc_library_query_tracks_async(context, library, &query, page_done, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     /* Invalid text, reserved flags, and absent field arrays must not reach a
        worker that could dereference caller storage after this function returns. */
-    query.filter.track_filter = oversized;
-    REJECT(mc_library_query_tracks_async(context, library, &query, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    query.filter.track_filter = malformed;
-    REJECT(mc_library_query_tracks_async(context, library, &query, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    query.filter.track_filter = (mc_string_view) { NULL, 0 };
     query.flags = 1;
     REJECT(mc_library_query_tracks_async(context, library, &query, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);
     query.flags = 0;
-    query.fields = &oversized; query.field_count = 1;
+    query.fields = &invalid_field; query.field_count = 1;
+    REJECT(mc_library_query_tracks_async(context, library, &query, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    invalid_field = "";
     REJECT(mc_library_query_tracks_async(context, library, &query, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     query.fields = NULL;
     REJECT(mc_library_query_tracks_async(context, library, &query, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
@@ -181,8 +176,15 @@ int main(void) {
 
     /* Search/selection entry points must share text/enum validation rather
        than admitting inputs that only one backend happens to understand. */
-    search.filter.track_filter = oversized;
+    const mc_category_selection invalid_selection = {
+        .field = NULL,
+        .key = 1,
+    };
+    search.filter.selections = &invalid_selection;
+    search.filter.selection_count = 1;
     REJECT(mc_library_open_track_search_async(context, library, &search, result_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    search.filter.selections = NULL;
+    search.filter.selection_count = 0;
     search.filter.track_filter = name;
     search.order = UINT32_MAX;
     REJECT(mc_library_open_track_search_async(context, library, &search, result_done, NULL, &request), MC_ERROR_UNSUPPORTED);
@@ -192,12 +194,12 @@ int main(void) {
     /* An unbound identity has no playlist backend; invalid counts/IDs must
        still be diagnosed before that unsupported-backend path. */
     REJECT(mc_library_list_playlists_async(context, library, list_done, NULL, &request), MC_ERROR_UNSUPPORTED);
-    REJECT(mc_library_save_playlist_async(context, NULL, 0, name.data, ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_save_playlist_async(context, NULL, 0, name, ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_append_playlist_async(context, NULL, 1, ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_rename_playlist_async(context, NULL, 1, name.data, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_rename_playlist_async(context, NULL, 1, name, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_delete_playlist_async(context, NULL, 1, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_save_playlist_async(context, library, 0, name.data, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    REJECT(mc_library_save_playlist_async(context, library, 0, name.data, invalid_ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_save_playlist_async(context, library, 0, name, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
+    REJECT(mc_library_save_playlist_async(context, library, 0, name, invalid_ids, 2, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_append_playlist_async(context, library, 1, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_rename_playlist_async(context, library, 1, NULL, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_delete_playlist_async(context, library, -1, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
@@ -205,7 +207,7 @@ int main(void) {
        and reference reads must return UNSUPPORTED instead of dereferencing a
        nonexistent backend, even when the requested fields use defaults. */
     REJECT(mc_track_list_read_async(context, tracks, NULL, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    range.fields = &malformed; range.field_count = 1;
+    range.fields = &invalid_field; range.field_count = 1;
     REJECT(mc_track_list_read_async(context, tracks, &range, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     range.fields = NULL; range.field_count = 0;
     REJECT(mc_track_list_read_async(context, remote_tracks, &range, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);

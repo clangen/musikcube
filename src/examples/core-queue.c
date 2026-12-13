@@ -2,7 +2,6 @@
 
 #include <musikcore/musikcore.h>
 #include <stdio.h>
-#include <string.h>
 
 struct search_result {
     bool done;
@@ -46,8 +45,7 @@ int main(int argc, char** argv) {
     struct search_result matches = { false, MC_ERROR_INTERNAL, NULL };
 
     mc_track_search search = MC_TRACK_SEARCH_DEFAULT;
-    search.filter.track_filter.data = argv[2];
-    search.filter.track_filter.length = strlen(argv[2]);
+    search.filter.track_filter = argv[2];
     mc_request_id request = 0;
     mc_result status = mc_context_create(&options, &context, NULL);
     if (status != MC_OK) {
