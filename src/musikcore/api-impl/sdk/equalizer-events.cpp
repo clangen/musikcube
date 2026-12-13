@@ -9,7 +9,7 @@ void musik::core::ffi::publish_equalizer_event(mc_context& context) {
         }
         context.equalizer.pending = std::move(listeners);
     }
-    context.mainDispatcher->Queue()->Wake();
+    context.mainDispatcher->Wake();
 }
 
 mc_result MC_CALL mc_equalizer_register_listener(

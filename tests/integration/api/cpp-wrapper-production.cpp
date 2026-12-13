@@ -1,7 +1,7 @@
 #include "cpp-wrapper-cases.h"
 #include <musikcore/musikcore.hpp>
 #include "../../support/CoreRuntime.h"
-#include <musikcore/message.hpp>
+#include <musikcore/message-queue.hpp>
 #include <musikcore/library/QueryRegistry.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/CategoryListQuery.h>

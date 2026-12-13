@@ -72,8 +72,6 @@ namespace musik { namespace core { namespace runtime {
         virtual void Unregister(IMessageTarget* target) = 0;
         virtual void RegisterForBroadcasts(IMessageTargetPtr target) = 0;
         virtual void UnregisterForBroadcasts(IMessageTarget* target) = 0;
-        virtual void WaitAndDispatch(int64_t timeoutMillis = -1) = 0;
-        virtual void Dispatch() = 0;
     };
 
     /* a targeted or broadcast message with a type and two integer payloads.

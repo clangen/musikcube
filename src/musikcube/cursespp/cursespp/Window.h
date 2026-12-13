@@ -74,6 +74,7 @@ namespace cursespp {
             static void SetNavigationKeys(std::shared_ptr<INavigationKeys> keys);
             static musik::core::runtime::IMessageQueue& MessageQueue();
 
+            static void DispatchMessages();
             static void SetQueueWakeup(std::function<void()> wakeup);
 
             /* IWindow */

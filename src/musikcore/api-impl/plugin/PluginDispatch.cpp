@@ -7,9 +7,8 @@
 namespace musik { namespace core { namespace ffi {
 
     PluginDispatch::PluginDispatch(runtime::Dispatcher& mainDispatcher, PluginCallState& calls, size_t commandLimit)
-    : mainDispatcher(mainDispatcher)
-    , calls(calls)
-    , commandLimit(commandLimit) {
+    : calls(calls)
+    , owner(mainDispatcher, commandLimit) {
         this->table.context = this;
         this->table.post_async = Post;
         this->table.post_sync = Call;
@@ -40,7 +39,7 @@ namespace musik { namespace core { namespace ffi {
         auto& self = *static_cast<PluginDispatch*>(context);
         return exception_barrier(nullptr, [&] {
             auto run = pluginCallback(self.calls, callback, data);
-            return self.mainDispatcher.Post(std::move(run), &self);
+            return self.owner.Post(std::move(run));
         });
     }
 
@@ -51,7 +50,7 @@ namespace musik { namespace core { namespace ffi {
         auto& self = *static_cast<PluginDispatch*>(context);
         return exception_barrier(nullptr, [&] {
             auto run = pluginCallback(self.calls, callback, data);
-            return self.mainDispatcher.Call(std::move(run), {}, &self);
+            return self.owner.Call(std::move(run));
         });
     }
 
@@ -59,13 +58,13 @@ namespace musik { namespace core { namespace ffi {
         auto run = [this, command = std::move(command)] {
             PluginCallState::Scope active(this->calls);
             try {
-                command(this->stop.stop_requested());
+                command(this->owner.StopToken().stop_requested());
             }
             catch (...) {
                 musik::contract::Assert(false, "plugin command completion threw");
             }
         };
-        return this->mainDispatcher.Queue()->PostCommand(this, std::move(run), this->commandLimit);
+        return this->owner.PostCommand(std::move(run));
     }
 
     mc_result MC_CALL PluginDispatch::PostInstance(
@@ -79,7 +78,7 @@ namespace musik { namespace core { namespace ffi {
         auto& module = *static_cast<PluginDispatch*>(dispatch->context);
         return exception_barrier(nullptr, [&] {
             auto run = pluginCallback(module.calls, callback, dispatch->instance, data);
-            return module.mainDispatcher.Post(std::move(run), &module);
+            return module.owner.Post(std::move(run));
         });
     }
 
@@ -94,7 +93,7 @@ namespace musik { namespace core { namespace ffi {
         auto& module = *static_cast<PluginDispatch*>(dispatch->context);
         return exception_barrier(nullptr, [&] {
             auto run = pluginCallback(module.calls, callback, dispatch->instance, data);
-            return module.mainDispatcher.Call(std::move(run), {}, &module);
+            return module.owner.Call(std::move(run));
         });
     }
 

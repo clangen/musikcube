@@ -219,6 +219,20 @@ while a completion can remain queued.
 
 ### Dispatch and notifications
 
+- [x] Separate plugin and worker ownership from message scheduling. See the
+  [queue migration notes](#message-queue-migration). Tests under
+  `musikcore.runtime.message_queue` cover steady deadlines, debounce, scoped
+  posting, wrong-thread teardown, stopped requests and command order.
+  `mixed_delivery` checks ordering and reentrant removal on the shared schedule.
+  `cancel_during_start` checks ownership cancellation while the producer is still starting.
+  `retained_messages` checks a message handle after dispatcher shutdown and destruction.
+  `wrong_thread_join` and `wrong_thread_cancel` require rejection before callbacks.
+  `interrupted_removal`, `failed_replacement`, `failed_hook`, `wakeup_cleanup`
+  and `deadline_overflow` cover the scheduler failure paths.
+  `musikcore.abi.dispatch` covers retrying interrupted delivery.
+  `musikcore.abi.interrupted_shutdown` checks that interrupted service cleanup
+  terminates before release. Native Windows timer validation remains open.
+
 - [x] Add mc_context_wait_and_dispatch() and mc_request_wait() with C++ wrappers.
   `musikcore.abi.dispatch` checks wakeups without a hook, synchronous worker calls,
   cancellation, repeated waits, thread binding and reentrancy. The installed SDK
@@ -241,6 +255,35 @@ is introduced later, reserve
 lossless terminal/state notification capacity at admission, coalesce only the
 documented progress/invalidation records, and transfer ownership on dequeue.
 This future mechanism must preserve the separation selected in ADR-0002.
+
+#### Message queue migration
+
+Rebuild code including `musikcore/message.hpp` or `musikcore/message-queue.hpp`.
+The `IMessageQueue` virtual table and concrete queue layout changed. C
+signatures, plugin function tables and ordinary message operations are unchanged.
+
+- `IMessageQueue` no longer declares `Dispatch()` or `WaitAndDispatch()`.
+  Standalone hosts call those methods on their concrete `MessageQueue`.
+  Custom queue implementations should remove the corresponding `override`
+  specifiers. Engine clients pump the owning context with `mc_context_dispatch()`
+  or `mc_context_wait_and_dispatch()`. Internal services use the owning
+  `Dispatcher`. Keep passing `IMessageQueue&` to producers.
+- Subclasses calling `GetNextMessageTime()` now receive
+  `std::optional<std::chrono::steady_clock::time_point>`. An empty optional
+  means no pending message. Subtract `steady_clock::now()` from the deadline
+  and round positive durations up to the host timer resolution. See the
+  [Windows loop](../../src/musikwin/app/view/MainWindow.cpp).
+- Task helpers such as `PostTask()`, `PostScopedTask()`, `PostCommand()`,
+  registration, admission checks, selective drains and task removal are
+  internal. Applications posting to an engine context can use
+  `mc_context_post_async()` or `mc_context_post_sync()`. Plugins use the
+  dispatch table supplied by their host. The host owns the drain sequence.
+  Standalone C++ loops can post targeted messages and unregister the target
+  to discard pending messages. They must arrange any required completion
+  before unregistering. There is no public selective task drain.
+- Keep custom message `Target()` and `Type()` accessors stable, nonthrowing
+  and free of queue calls. Matching reads them under the scheduler lock.
+  A wakeup hook must return before replacing the hook or closing its queue.
 
 ### Error objects
 
@@ -471,9 +514,10 @@ callback. Playlist arrays/names and error messages expire when it returns;
 playlist-write IDs are values with no owned payload.
 
 Allocating/dispatching operations use the C exception barrier. Scalar getters
-and normal destructors do not allocate or invoke host code. Context destruction
-contains cleanup failures. Foreign callbacks must not throw; dispatch contains
-callback exceptions but currently has no public diagnostic channel for them.
+and normal destructors do not allocate or invoke host code. Interrupted
+mandatory cleanup terminates before unsafe release. Foreign callbacks must
+not throw. Dispatch contains callback exceptions but currently has no public
+diagnostic channel for them.
 
 ### Library, result, and playback semantics
 

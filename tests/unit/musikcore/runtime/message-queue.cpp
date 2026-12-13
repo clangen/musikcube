@@ -8,11 +8,35 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <new>
 #include <functional>
 #include <future>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <vector>
+
+/* fail one allocation on the producer thread only. */
+static thread_local std::size_t failAllocation = 0;
+
+void* operator new(std::size_t count) {
+    if (failAllocation && --failAllocation == 0) {
+        throw std::bad_alloc();
+    }
+    if (void* memory = std::malloc(count ? count : 1)) {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+
+void operator delete(void* memory) noexcept {
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::size_t) noexcept {
+    std::free(memory);
+}
 
 namespace {
     using namespace musik::core::runtime;
@@ -47,11 +71,10 @@ namespace {
             std::function<void(IMessage&)> action;
     };
 
-    /* Expose the existing protected scheduling observation so tests can check
-       head/empty transitions without sleeping until distant deadlines. */
+    /* inspect the next deadline without waiting for a delayed message. */
     class Queue final : public MessageQueue {
-        public:
-            int64_t NextTime() { return this->GetNextMessageTime(); }
+    public:
+        using MessageQueue::GetNextMessageTime;
     };
 
     /* Run a cleanup action when the final message owner releases its payload.
@@ -70,6 +93,89 @@ namespace {
         private:
             std::function<void()> cleanup;
     };
+
+    bool checkInterruptedRemoval() {
+        /* simulate a failure during removal even on platforms where an empty
+        list needs no allocation. the caller must be able to retry. */
+        struct Interrupted final : Message {
+            explicit Interrupted(IMessageTarget* target)
+            : Message(target, 1, 0, 0) {}
+
+            IMessageTarget* Target() override {
+                if (this->fail) {
+                    throw std::bad_alloc();
+                }
+                return Message::Target();
+            }
+
+            bool fail = false;
+        };
+
+        Target target;
+        Queue queue;
+        queue.Register(&target);
+        auto message = std::make_shared<Interrupted>(&target);
+        queue.Post(message);
+        message->fail = true;
+        try {
+            queue.Debounce(Message::Create(&target, 1, 43));
+            return false;
+        }
+        catch (const std::bad_alloc&) {
+            message->fail = false;
+        }
+        queue.Dispatch();
+        CHECK(target.seen.size() == 1 && target.seen.front().first == 0);
+        target.seen.clear();
+
+        queue.Post(message);
+        message->fail = true;
+        try {
+            queue.Unregister(&target);
+            return false;
+        }
+        catch (const std::bad_alloc&) {
+            message->fail = false;
+        }
+        queue.Post(Message::Create(&target, 2));
+        CHECK(queue.Contains(&target, 1) && queue.Contains(&target, 2));
+        queue.Unregister(&target);
+        queue.Dispatch();
+        CHECK(target.seen.empty());
+        return true;
+    }
+
+    bool checkFailedReplacement() {
+        /* cover the replacement node as well as timer startup. the number
+        of allocations depends on the standard library. */
+        for (int delay : { 0, 60000 }) {
+            for (std::size_t index = 1;; ++index) {
+                Target target;
+                Queue queue;
+                queue.Register(&target);
+                if (delay) {
+                    queue.SetWakeup([] {});
+                }
+                queue.Post(Message::Create(&target, 1, 42));
+                auto replacement = Message::Create(&target, 1, 43);
+                failAllocation = index;
+                try {
+                    queue.Debounce(std::move(replacement), delay);
+                    failAllocation = 0;
+                    CHECK(index > 1 && queue.Contains(&target, 1));
+                    queue.Unregister(&target);
+                    break;
+                }
+                catch (const std::bad_alloc&) {
+                    CHECK(!failAllocation);
+                }
+                queue.Dispatch();
+                CHECK(target.seen.size() == 1 && target.seen.front().first == 42);
+                queue.Unregister(&target);
+            }
+        }
+        return true;
+    }
 
     /* Registration gates delivery, and equally ready messages retain posting
        order. Negative delays must act immediately rather than wrap into the future. */
@@ -94,7 +200,7 @@ namespace {
             CHECK(target.seen[i].first == static_cast<int64_t>((i + 1) * 10 + 1));
             CHECK(target.seen[i].second == static_cast<int64_t>((i + 1) * 10 + 2));
         }
-        CHECK(!queue.Contains(&target) && queue.NextTime() == -1);
+        CHECK(!queue.Contains(&target) && !queue.GetNextMessageTime());
         queue.Dispatch();
         CHECK(target.seen.size() == 3);
         return true;
@@ -225,18 +331,24 @@ namespace {
     /* Pending delays are checked through queue state, not timing thresholds.
        Debounce must replace only matching target/type entries and update the head. */
     bool checkDelayAndDebounce() {
+        using namespace std::chrono;
         Target target;
         Queue queue;
         queue.Register(&target);
-        queue.Post(Message::Create(&target, 1), 60000);
-        const auto future = queue.NextTime();
+        constexpr milliseconds delay = seconds(60);
+        const auto before = steady_clock::now() + delay;
+        queue.Post(Message::Create(&target, 1), delay.count());
+        const auto after = steady_clock::now() + delay;
+        const auto future = queue.GetNextMessageTime();
+        CHECK(future && *future >= before && *future <= after);
         queue.Dispatch();
         CHECK(target.seen.empty() && queue.Contains(&target, 1));
         queue.Post(Message::Create(&target, 2));
-        CHECK(queue.NextTime() < future);
+        const auto immediate = queue.GetNextMessageTime();
+        CHECK(immediate && *immediate < *future);
         queue.Dispatch();
         CHECK(target.seen.size() == 1 && target.seen[0].type == 2);
-        CHECK(queue.NextTime() == future);
+        CHECK(queue.GetNextMessageTime() == future);
 
         queue.Post(Message::Create(&target, 1), 60000);
         queue.Debounce(Message::Create(&target, 1, 99), 0);
@@ -250,7 +362,7 @@ namespace {
         queue.Debounce(Message::Create(&target, 1, 100));
         queue.Dispatch();
         CHECK(target.seen.size() == 3 && target.seen.back().first == 101);
-        CHECK(!queue.Contains(&target) && queue.NextTime() == -1);
+        CHECK(!queue.Contains(&target) && !queue.GetNextMessageTime());
         return true;
     }
 
@@ -337,7 +449,9 @@ namespace {
 
         std::promise<bool> ready;
         auto outcome = ready.get_future();
-        std::thread waiter([&] { ready.set_value(queue.WaitForReady(stop)); });
+        std::thread waiter([&] {
+            ready.set_value(queue.WaitForReady(stop));
+        });
         queue.Post(Message::Create(&target, 2));
         if (outcome.wait_for(2s) != std::future_status::ready) {
             stop.store(true);
@@ -350,11 +464,68 @@ namespace {
         CHECK(target.seen.size() == 1 && target.seen.front().type == 2 && queue.Contains(&target, 1));
 
         bool interrupted = false;
-        std::thread stoppingWaiter([&] { interrupted = !queue.WaitForReady(stop); });
+        std::thread stoppingWaiter([&] {
+            interrupted = !queue.WaitForReady(stop);
+        });
         stop.store(true);
         queue.WakeWaiters();
         stoppingWaiter.join();
         CHECK(interrupted && queue.Contains(&target, 1));
+        return true;
+    }
+
+    bool checkDeadlineOverflow() {
+        Target target;
+        Queue queue;
+        queue.Register(&target);
+        queue.Post(Message::Create(&target, 1), (std::numeric_limits<int64_t>::max)());
+        queue.Dispatch();
+        CHECK(target.seen.empty());
+        CHECK(queue.GetNextMessageTime() == (std::chrono::steady_clock::time_point::max)());
+        return true;
+    }
+
+    bool checkFailedHook() {
+        /* fail each producer allocation until installation succeeds. the hook
+        must never outlive a failed attempt to install it. */
+        for (std::size_t index = 1;; ++index) {
+            std::atomic<bool> invoked { false };
+            Queue queue;
+            queue.Broadcast(Message::Create(nullptr, 1), 60000);
+            failAllocation = index;
+            try {
+                queue.SetWakeup([&] { invoked = true; });
+                failAllocation = 0;
+                queue.Wake();
+                CHECK(invoked);
+                return true;
+            }
+            catch (const std::bad_alloc&) {
+                failAllocation = 0;
+                queue.Wake();
+                CHECK(!invoked);
+            }
+        }
+    }
+
+    bool checkWakeupCleanup() {
+        Target target;
+        unsigned released = 0;
+        Queue queue;
+        queue.Register(&target);
+        auto install = [&] {
+            auto capture = std::make_shared<TrackedMessage>(&target, 1, [&] {
+                queue.Remove(&target);
+                ++released;
+            });
+            queue.SetWakeup([capture] {});
+        };
+        install();
+        queue.Post(Message::Create(&target, 1));
+        install();
+        CHECK(released == 1 && !queue.Contains(&target));
+        queue.Close();
+        CHECK(released == 2);
         return true;
     }
 
@@ -412,63 +583,6 @@ namespace {
         return true;
     }
 
-    bool checkScopedPosts() {
-        Queue queue;
-        int first, second;
-        std::vector<int> seen;
-        queue.RegisterOwner(&first);
-        queue.RegisterOwner(&second);
-        queue.PostTask([&] {
-            queue.UnregisterOwner(&second);
-            queue.DrainOwner(&second);
-            seen.push_back(1);
-        });
-        queue.PostScopedTask([&] { seen.push_back(2); }, &first);
-        queue.PostScopedTask([&] { seen.push_back(3); }, &second);
-        queue.Dispatch();
-        CHECK(seen == std::vector<int>({3, 1, 2}));
-        CHECK(queue.PostScopedTask([] {}, &second) == MC_ERROR_CANCELLED);
-        CHECK(queue.PostScopedTask([] {}, &first) == MC_OK);
-
-        /* A background post can throw. The owner still has to run later tasks,
-           including callbacks accepted before a plugin stops. */
-        auto throwing = [] { throw std::runtime_error("test task failed"); };
-        queue.PostTask(throwing);
-        queue.PostTask([&] { seen.push_back(4); });
-        queue.PostScopedTask(throwing, &first);
-        queue.PostScopedTask([&] { seen.push_back(5); }, &first);
-        try {
-            queue.UnregisterOwner(&first);
-            queue.DrainOwner(&first);
-            queue.Dispatch();
-        }
-        catch (...) {
-            return false;
-        }
-        CHECK(seen == std::vector<int>({3, 1, 2, 5, 4}));
-        return true;
-    }
-
-    bool checkStoppedCommands() {
-        Queue queue;
-        int first, second;
-        queue.RegisterOwner(&first);
-        queue.RegisterOwner(&second);
-        std::vector<int> seen;
-        /* stop the first instance with both commands already in the dispatch batch. */
-        queue.PostTask([&] {
-            queue.UnregisterOwner(&first);
-            queue.DrainStoppedOwners();
-            seen.push_back(2);
-        });
-        CHECK(queue.PostCommand(&second, [&] { seen.push_back(3); }, 1) == MC_OK);
-        CHECK(queue.PostCommand(&first, [&] { seen.push_back(1); }, 1) == MC_OK);
-        queue.Dispatch();
-        CHECK(seen == std::vector<int>({1, 2, 3}));
-        CHECK(queue.PostCommand(&first, [] {}, 1) == MC_ERROR_CANCELLED);
-        return true;
-    }
-
     /* Concurrent producers may change the head while the host drains batches.
        Track every ID to catch dropped or duplicate delivery, not just total count. */
     bool checkConcurrentPosting() {
@@ -507,7 +621,7 @@ namespace {
         }
         CHECK(std::all_of(occurrences.begin(), occurrences.end(), [](unsigned count) { return count == 1; }));
         queue.Dispatch();
-        CHECK(target.seen.size() == total && queue.NextTime() == -1);
+        CHECK(target.seen.size() == total && !queue.GetNextMessageTime());
         return true;
     }
 }
@@ -516,6 +630,8 @@ namespace {
    behavior can be rerun directly without starting the production app. */
 int main(int argc, char** argv) {
     const std::pair<const char*, bool (*)()> cases[] = {
+        {"interrupted_removal", checkInterruptedRemoval},
+        {"failed_replacement", checkFailedReplacement},
         {"registration_order", checkRegistrationAndOrder},
         {"filtered_removal", checkFilteredRemoval},
         {"unregister_during_dispatch", checkUnregisterDuringDispatch},
@@ -528,8 +644,9 @@ int main(int argc, char** argv) {
         {"wait_wakeup", checkWaitAndWakeup},
         {"wait_ready", checkWaitForReady},
         {"host_wakeup", checkHostWakeup},
-        {"scoped_posts", checkScopedPosts},
-        {"stopped_commands", checkStoppedCommands},
+        {"deadline_overflow", checkDeadlineOverflow},
+        {"failed_hook", checkFailedHook},
+        {"wakeup_cleanup", checkWakeupCleanup},
         {"concurrent_posting", checkConcurrentPosting},
     };
     if (argc == 2) {

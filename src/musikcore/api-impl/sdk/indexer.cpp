@@ -19,7 +19,7 @@ void musik::core::ffi::publish_indexer_event(mc_context& context, mc_indexer_eve
         }
     }
 
-    context.mainDispatcher->Queue()->Wake();
+    context.mainDispatcher->Wake();
 }
 
 mc_result MC_CALL mc_indexer_get_state(const mc_context* context, mc_indexer_state* state) {

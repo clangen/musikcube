@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
             { "result_windows", [&] { return checkResultWindows(argv[1]); } },
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
             { "message_cleanup", [] { return checkMessageCleanup(); } },
-            { "playback_commands", [] { return checkPlaybackCommands(); } },
+            { "playback_commands", [&] { return checkPlaybackCommands(runtime); } },
             { "remote_payloads", [] { return checkRemoteQueryPayloads(); } },
             { "browse_reads", [&] { return checkBrowseReads(argv[1], argc == 5 ? argv[4] : nullptr); } },
             { "selected_backend", [] { return checkSelectedBackend(); } },

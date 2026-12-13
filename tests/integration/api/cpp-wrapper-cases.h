@@ -9,13 +9,15 @@ extern "C" unsigned query_test_wakeup_count();
 extern "C" void query_test_release_wakeup(void);
 bool query_test_dispatch_until(mc_context*, const std::function<bool()>&);
 
+class CoreRuntime;
+
 namespace wrapper_tests {
     bool checkQuery(const char* directory);
     bool checkSearch(const char* directory);
     bool checkResultWindows(const char* directory);
 #ifdef MUSIKCORE_TEST_PRODUCTION_RUNTIME
     bool checkMessageCleanup();
-    bool checkPlaybackCommands();
+    bool checkPlaybackCommands(CoreRuntime& host);
     bool checkRemoteQueryPayloads();
     bool checkBrowseReads(const char* directory, const char* mediaDirectory);
     bool checkSelectedBackend();

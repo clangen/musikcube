@@ -1,5 +1,6 @@
 #include "context-internal.h"
 #include "../common/error.h"
+#include <musikcore/common/Contract.h>
 #include <utility>
 
 using namespace musik::core::ffi;
@@ -76,7 +77,9 @@ namespace {
 
         void Notify() override {
             if (active && !pending.exchange(true)) {
-                if (auto target = mainDispatcher.lock()) target->Queue()->Wake();
+                if (auto target = this->mainDispatcher.lock()) {
+                    target->Wake();
+                }
             }
         }
 
@@ -177,15 +180,23 @@ mc_result MC_CALL mc_request_cancel(mc_context* context, mc_request_id request) 
 }
 
 mc_result MC_CALL mc_context_shutdown(mc_context* context) {
-    if (!context) return MC_ERROR_INVALID_ARGUMENT;
+    if (!context) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
     return exception_barrier(nullptr, [&] {
         auto stop = [&] {
-            context->libraryReadDispatcher.Shutdown();
-            context->blockingIoDispatcher.Shutdown();
+            const auto reads = context->libraryReadDispatcher.Shutdown();
+            musik::contract::Assert(reads == MC_OK, "library read dispatcher failed to stop");
+            const auto io = context->blockingIoDispatcher.Shutdown();
+            musik::contract::Assert(io == MC_OK, "blocking I/O dispatcher failed to stop");
             for (const auto& weak : context->notifications) {
-                if (auto notification = weak.lock()) notification->Deactivate();
+                if (auto notification = weak.lock()) {
+                    notification->Deactivate();
+                }
             }
-            if (context->runtime) context->runtime->Stop();
+            if (context->runtime) {
+                context->runtime->Stop();
+            }
             ServiceEvents events;
             events.Collect(*context);
             events.Notify(*context);

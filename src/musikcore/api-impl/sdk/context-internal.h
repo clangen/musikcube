@@ -25,7 +25,9 @@ struct mc_context {
     , track_query_limits(query_limits)
     , services(services)
     {
-        if (signal) mainDispatcher->Queue()->SetWakeup([signal, signal_data] { signal(signal_data); });
+        if (signal) {
+            this->mainDispatcher->SetWakeup([signal, signal_data] { signal(signal_data); });
+        }
     }
 
     std::string plugin_directory;

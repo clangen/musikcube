@@ -36,7 +36,24 @@ public:
     CoreRuntime(CoreRuntime&&) = delete;
     CoreRuntime& operator=(CoreRuntime&&) = delete;
     /* Return the fixture-owned host queue; callers must not retain it beyond the fixture's lifetime. */
-    musik::core::runtime::MessageQueue& Queue() noexcept { return *this->mainDispatcher->Queue(); }
+    musik::core::runtime::IMessageQueue& Queue() noexcept { return *this->mainDispatcher->Queue(); }
+
+    void Dispatch() {
+        if (const auto status = this->mainDispatcher->Dispatch(); status != MC_OK) {
+            throw musik::core::api::Error(status);
+        }
+    }
+
+    /* CTest bounds the process if the expected event never arrives. */
+    template<class Predicate> bool Await(Predicate ready) {
+        while (!ready()) {
+            if (this->mainDispatcher->WaitAndDispatch({}) != MC_OK) {
+                return false;
+            }
+        }
+        return true;
+    }
+
 private:
     void Stop() {
         const auto status = this->mainDispatcher->Shutdown([] {

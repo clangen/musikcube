@@ -6,6 +6,7 @@
 #include <musikcore/api-impl/sdk/player-handle.h>
 #include <musikcore/api-impl/sdk/media-session.h>
 #include <musikcore/api-impl/common/error.h>
+#include <musikcore/common/Contract.h>
 
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
@@ -49,7 +50,7 @@ namespace musik { namespace core { namespace ffi {
     /* Borrows a queue that outlives the logging thread. */
     class DispatchLogBackend final : public debug::IBackend {
     public:
-        explicit DispatchLogBackend(runtime::MessageQueue& queue) : queue(queue) {}
+        explicit DispatchLogBackend(runtime::IMessageQueue& queue) : queue(queue) {}
 
         void verbose(const std::string& tag, const std::string& text) override {
             this->Post(MC_LOG_VERBOSE, tag, text);
@@ -75,7 +76,7 @@ namespace musik { namespace core { namespace ffi {
             });
         }
 
-        runtime::MessageQueue& queue;
+        runtime::IMessageQueue& queue;
     };
 
     /* Borrows the context for the lifetime of its runtime broadcasts. Neither copyable nor movable. */
@@ -133,7 +134,7 @@ namespace musik { namespace core { namespace ffi {
                 this->Stop();
             }
             catch (...) {
-                /* explicit shutdown reports failure; destruction must not throw. */
+                musik::contract::Assert(false, "managed services failed to stop before destruction");
             }
         }
 
@@ -344,7 +345,6 @@ namespace musik { namespace core { namespace ffi {
             }
             this->stopping = true;
 
-            bool failure = false;
             if (this->mediaSession) {
                 this->mediaSession->Shutdown();
                 this->mediaSession.reset();
@@ -353,12 +353,12 @@ namespace musik { namespace core { namespace ffi {
             this->playbackRemotes.reset();
             for (auto& weak : this->players) {
                 if (const auto player = weak.lock()) {
-                    Cleanup([&] { player->Shutdown(); }, failure);
+                    player->Shutdown();
                 }
             }
             this->players.clear();
             if (this->indexer) {
-                Cleanup([&] { this->indexer->Shutdown(); }, failure);
+                this->indexer->Shutdown();
                 this->indexStarted.Reset();
                 this->indexProgress.Reset();
                 this->indexFinished.Reset();
@@ -377,31 +377,28 @@ namespace musik { namespace core { namespace ffi {
             }
             /* stop players while provider services and libraries remain available. */
             if (this->playback) {
-                Cleanup([&] { this->playback->Shutdown(); }, failure);
+                this->playback->Shutdown();
             }
 
             if (this->pluginsInitialized) {
                 /* visualizer APIs can acquire providers without Playback. retire
                 their cache for every provider session, after any player workers. */
-                Cleanup([] { musik::core::audio::vis::Shutdown(); }, failure);
-                /* transports own C output instances; release them while their
-                plugin tables are still mapped, after server users have stopped. */
-                Cleanup([&] { this->playback.reset(); }, failure);
-                this->pluginsInitialized = false;
-                Cleanup([] { musik::core::plugin::Shutdown(); }, failure);
+                musik::core::audio::vis::Shutdown();
             }
-            Cleanup([&] { this->playback.reset(); }, failure);
+            /* release output instances while their plugin tables are still mapped. */
+            this->playback.reset();
+            if (this->pluginsInitialized) {
+                musik::core::plugin::Shutdown();
+                this->pluginsInitialized = false;
+            }
             if (this->librariesInitialized) {
+                musik::core::library::Shutdown();
                 this->librariesInitialized = false;
-                Cleanup([] { musik::core::library::Shutdown(); }, failure);
             }
 
             if (this->ownsLogging) {
+                musik::debug::Shutdown();
                 this->ownsLogging = false;
-                Cleanup([] { debug::Shutdown(); }, failure);
-            }
-            if (failure) {
-                throw std::runtime_error("Managed runtime shutdown failed");
             }
         }
 
@@ -467,17 +464,6 @@ namespace musik { namespace core { namespace ffi {
             this->active = std::move(selected);
         }
 
-        /* record failures without retaining provider-defined exception objects. */
-        template<typename Work>
-        static void Cleanup(Work&& work, bool& failure) noexcept {
-            try {
-                work();
-            }
-            catch (...) {
-                failure = true;
-            }
-        }
-
         void StartLogging(bool observe) {
             std::vector<std::unique_ptr<debug::IBackend>> backends;
             backends.push_back(std::make_unique<debug::SimpleFileBackend>());
@@ -515,7 +501,7 @@ namespace musik { namespace core { namespace ffi {
             publish_indexer_event(*this->context, MC_INDEXER_FINISHED, updates);
         }
 
-        std::shared_ptr<runtime::MessageQueue> queue;
+        std::shared_ptr<runtime::IMessageQueue> queue;
         LibraryService::Shared local;
         std::shared_ptr<library::RemoteLibraryService> remote;
         LibraryService::Shared active;

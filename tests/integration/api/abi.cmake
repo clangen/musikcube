@@ -62,6 +62,11 @@ set_target_properties(musikcore_abi_dispatch_test PROPERTIES
 )
 add_test(NAME musikcore.abi.dispatch COMMAND musikcore_abi_dispatch_test)
 set_tests_properties(musikcore.abi.dispatch PROPERTIES LABELS "integration;musikcore;abi;contract" TIMEOUT 20)
+add_test(NAME musikcore.abi.interrupted_shutdown COMMAND "${CMAKE_COMMAND}"
+  "-DHELPER=$<TARGET_FILE:musikcore_abi_dispatch_test>"
+  "-DMODE=--interrupted-shutdown" "-DEXPECTED=dispatcher service shutdown interrupted"
+  -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-dispatch-failure.cmake")
+set_tests_properties(musikcore.abi.interrupted_shutdown PROPERTIES LABELS "integration;musikcore;abi;contract" TIMEOUT 20)
 
 add_executable(musikcore_abi_query_test integration/api/query.c integration/api/query-support.cpp)
 target_link_libraries(musikcore_abi_query_test PRIVATE musikcore_abi0 musikcore_abi0_sqlite Threads::Threads)

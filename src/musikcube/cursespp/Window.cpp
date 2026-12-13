@@ -169,6 +169,10 @@ IMessageQueue& Window::MessageQueue() {
     return messageQueue;
 }
 
+void Window::DispatchMessages() {
+    messageQueue.Dispatch();
+}
+
 void Window::SetQueueWakeup(std::function<void()> wakeup) {
     messageQueue.SetWakeup(std::move(wakeup));
 }

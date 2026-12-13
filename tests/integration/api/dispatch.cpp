@@ -1,6 +1,7 @@
 #include <optional>
 #include "context-internal.h"
 #include "../../support/check.h"
+#include "../../support/FatalScope.h"
 #include <musikcore/online.h>
 #include <musikcore/context.hpp>
 
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <mutex>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -115,23 +117,18 @@ namespace {
     /* a reload from an earlier callback must settle a plugin request already
     moved into the same dispatch batch, before the old plugin can be freed. */
     bool check_scoped_batch_cancellation(State& state) {
-
-
-
-        int owner = 0;
+        std::stop_source owner;
         unsigned callbacks = 0;
         unsigned discarded = 0;
         bool settledBeforeReload = false;
         mc_request_id first = 0, second = 0;
         std::function<void(mc_result)> finishFirst, finishSecond;
         auto& mainDispatcher = *state.context->mainDispatcher;
-        mainDispatcher.Queue()->RegisterOwner(&owner);
         auto startFirst = saveFinish(finishFirst);
 
         auto completeFirst = [&](mc_result result) {
             if (result == MC_OK) ++callbacks;
-            mainDispatcher.Queue()->UnregisterOwner(&owner);
-            mainDispatcher.CancelOwned(&owner);
+            mainDispatcher.CancelOwned(owner);
             settledBeforeReload = callbacks == 2;
         };
 
@@ -146,11 +143,24 @@ namespace {
 
         auto completeSecond = [&](mc_result result) { if (result == MC_OK) ++callbacks; };
 
-        if (mainDispatcher.Read(startSecond, completeSecond, &second, &owner) != MC_OK) return false;
+        if (mainDispatcher.Read(startSecond, completeSecond, &second, owner.get_token()) != MC_OK) {
+            return false;
+        }
         /* both replies are ready before dispatch takes its snapshot. */
         finishFirst(MC_OK);
         finishSecond(MC_OK);
         if (mc_context_dispatch(state.context) != MC_OK || callbacks != 2 || discarded != 1 || !settledBeforeReload) {
+            return false;
+        }
+        /* a read racing with teardown must be rejected before the backend sees it. */
+        bool started = false;
+        auto late = [&](Dispatcher::Completion, std::stop_token) {
+            started = true;
+            return MC_OK;
+        };
+        if (!TEST_CHECK(mainDispatcher.Read(late, completeSecond, &second, owner.get_token()) == MC_ERROR_CANCELLED) ||
+            !TEST_CHECK(!started && second == 0))
+        {
             return false;
         }
         /* a late producer cannot invoke a callback a second time. */
@@ -923,8 +933,36 @@ static bool check_cpp_posts() {
         context.PostSync([] { return MC_ERROR_NOT_FOUND; }) == MC_ERROR_NOT_FOUND;
 }
 
+static int check_interrupted_shutdown() {
+    FatalScope scope;
+    struct Notification final : musik::core::ffi::ContextNotification {
+        void Notify() override {}
+        void Deactivate() override { throw std::runtime_error("notification still active"); }
+        void Deliver() override {}
+    };
+
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    mc_context* context = nullptr;
+    if (mc_context_create(&options, &context, nullptr) != MC_OK) {
+        return 1;
+    }
+    auto notification = std::make_shared<Notification>();
+    context->notifications.push_back(notification);
+
+    /* the first destroy must abort before a retry can release the unfinished context. */
+    const auto first = mc_context_destroy(&context);
+    const auto retry = mc_context_destroy(&context);
+    std::fprintf(stderr, "interrupted shutdown returned %d, retry returned %d, released=%d\n",
+        first, retry, context == nullptr);
+    return 1;
+}
+
 /* Run each lifecycle case independently so context/thread state cannot leak between scenarios. */
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--interrupted-shutdown") {
+        return check_interrupted_shutdown();
+    }
     return check_blocking_dispatch() && check_cpp_posts() && run_check("context posts", check_posts) &&
         context_test_allocation_failures() &&
         context_test_shutdown_retry() &&

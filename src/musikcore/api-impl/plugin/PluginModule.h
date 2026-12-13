@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginCallState.h"
+#include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/plugin.h>
 
@@ -13,8 +14,6 @@
 #include <stop_token>
 #include <vector>
 
-namespace musik { namespace core { namespace runtime { class Dispatcher; } } }
-
 namespace musik { namespace core { namespace ffi {
 
     using PluginLogger = std::function<void(mc_log_level, mc_string_view, mc_string_view)>;
@@ -26,13 +25,12 @@ namespace musik { namespace core { namespace ffi {
         MUSIK_DELETE_COPY_AND_MOVE(PluginDispatch);
 
         PluginDispatch(runtime::Dispatcher& mainDispatcher, PluginCallState& calls, size_t commandLimit = 0);
-        ~PluginDispatch();
 
         const mc_dispatch& Table() const { return this->table; }
-        void Open();
-        bool RequestStop();
-        std::stop_token StopToken() const { return this->stop.get_token(); }
-        void Close();
+        void Open() { this->owner.Open(); }
+        bool RequestStop() { return this->owner.RequestStop(); }
+        std::stop_token StopToken() const { return this->owner.StopToken(); }
+        void Close() { this->owner.Close(); }
 
         /* accepted service commands report cancellation before the host joins plugin workers. */
         mc_result PostCommand(std::function<void(bool stopped)> command);
@@ -43,11 +41,9 @@ namespace musik { namespace core { namespace ffi {
         static mc_result MC_CALL PostInstance(const mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*);
         static mc_result MC_CALL CallInstance(const mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*);
 
-        runtime::Dispatcher& mainDispatcher;
         PluginCallState& calls;
-        const size_t commandLimit;
-        std::stop_source stop;
         mc_dispatch table = MC_DISPATCH_DEFAULT;
+        runtime::DispatchOwner owner;
     };
 
     /* copied metadata survives native unload. disabled files are listed by filename alone. */

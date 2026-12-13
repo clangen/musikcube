@@ -692,7 +692,7 @@ void App::Layout() {
     which may lead panels to get destroyed and recreated, which can
     cause the screen to redraw outside of do_update() calls. so we dispatch
     messages, ensure our overlay is on top, then do a redraw. */
-    Window::MessageQueue().Dispatch();
+    Window::DispatchMessages();
 
     /* Dispatch can create an overlay or change focus. Activate it before its
        first paint so input sent in response to that screen reaches the new view. */

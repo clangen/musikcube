@@ -37,7 +37,9 @@
 #include <musikcore/config.h>
 #include <musikcore/message-queue.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <optional>
 #include <utility>
 
 static const DWORD WM_SCHEDULE_CORE_DISPATCH = WM_USER + 1;
@@ -48,54 +50,57 @@ using namespace musik::win;
 using namespace std::chrono;
 
 class MainWindow::Win32MessageQueue : public MessageQueue {
-    public:
-        Win32MessageQueue(HWND hwnd) : hwnd(hwnd) {
-            MessageQueue();
-            this->nextTimerTime = -1;
+public:
+    explicit Win32MessageQueue(HWND hwnd)
+    : hwnd(hwnd) {}
+
+    void Post(IMessagePtr message, int64_t delayMs = 0) override {
+        MessageQueue::Post(std::move(message), delayMs);
+        ::PostMessage(this->hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
+    }
+
+    void Broadcast(IMessagePtr message, int64_t delayMs = 0) override {
+        MessageQueue::Broadcast(std::move(message), delayMs);
+        ::PostMessage(this->hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
+    }
+
+    void Debounce(IMessagePtr message, int64_t delayMs = 0) override {
+        MessageQueue::Debounce(std::move(message), delayMs);
+        ::PostMessage(this->hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
+    }
+
+    void Reset() {
+        ::KillTimer(this->hwnd, DISPATCH_TIMER_ID);
+        this->nextTimerTime.reset();
+    }
+
+    void ScheduleNext() {
+        const auto next = this->GetNextMessageTime();
+        if (!next) {
+            this->Reset();
+            return;
+        }
+        if (this->nextTimerTime && *this->nextTimerTime <= *next) {
+            return;
         }
 
-        virtual void Post(IMessagePtr message, int64_t delayMs = 0) {
-            MessageQueue::Post(message, delayMs);
-            ::PostMessage(hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
+        const auto now = steady_clock::now();
+        if (*next <= now) {
+            this->Reset();
+            ::PostMessage(this->hwnd, WM_TIMER, DISPATCH_TIMER_ID, 0);
+            return;
         }
 
-        void Debounce(IMessagePtr message, int64_t delayMs = 0) override {
-            MessageQueue::Debounce(std::move(message), delayMs);
-            ::PostMessage(this->hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
+        const auto delay = ceil<milliseconds>(*next - now);
+        const auto interval = (std::min) (delay, milliseconds(USER_TIMER_MAXIMUM));
+        if (::SetTimer(this->hwnd, DISPATCH_TIMER_ID, static_cast<UINT>(interval.count()), nullptr)) {
+            this->nextTimerTime = next;
         }
+    }
 
-        void Reset() {
-            ::KillTimer(hwnd, DISPATCH_TIMER_ID);
-            this->nextTimerTime = -1;
-        }
-
-        void ScheduleNext() {
-            int64_t now = duration_cast<milliseconds>(
-                system_clock::now().time_since_epoch()).count();
-
-            int64_t next = this->GetNextMessageTime();
-
-            bool dispatch =
-                (nextTimerTime > 0 && next < this->nextTimerTime) ||
-                (next > 0 && nextTimerTime <= 0);
-
-            if (dispatch) {
-                int64_t delayMs = next - now;
-                if (delayMs > 0) {
-                    ::SetTimer(hwnd, DISPATCH_TIMER_ID, (UINT)delayMs, nullptr);
-                    this->nextTimerTime = next;
-                }
-                else {
-                    ::PostMessage(this->hwnd, WM_TIMER, DISPATCH_TIMER_ID, 0);
-                    ::KillTimer(this->hwnd, DISPATCH_TIMER_ID);
-                    this->nextTimerTime = -1;
-                }
-            }
-        }
-
-    private:
-        int64_t nextTimerTime;
-        HWND hwnd;
+private:
+    HWND hwnd;
+    std::optional<steady_clock::time_point> nextTimerTime;
 };
 
 MainWindow::MainWindow(const win32cpp::uichar* windowTitle)

@@ -873,14 +873,14 @@ namespace {
         unsigned count = 0;
     };
 
-    bool checkScopeAcceptance(musik::core::api::Context& context, musik::core::runtime::MessageQueue& host,
+    bool checkScopeAcceptance(musik::core::api::Context& context, CoreRuntime& host,
         const musik::core::api::Library& local, const musik::core::api::Library& remote, const char* database)
     {
         using namespace musik::core;
         using namespace musik::core::api;
         constexpr int64_t fileId = 900001, providerId = 900002, hiddenId = 900003;
         const auto events = std::make_shared<PlaylistEvents>();
-        host.RegisterForBroadcasts(events);
+        host.Queue().RegisterForBroadcasts(events);
         db::Connection fixture;
         if (fixture.Open(database) != db::Okay ||
             fixture.Execute(
@@ -907,13 +907,13 @@ namespace {
             }
             Library selected(raw);
             const auto await = [&](auto predicate) {
-                const bool completed = AwaitTestHost(host, [&] {
+                const bool completed = host.Await([&] {
                     return context.Dispatch() == MC_OK && predicate();
                 });
                 if (!completed) {
                     /* accepted callbacks borrow this function's stack. stop
                     before unwinding can leave those callbacks dangling. */
-                    std::fputs("scope acceptance request exceeded its completion deadline\n", stderr);
+                    std::fputs("scope acceptance dispatcher failed\n", stderr);
                     std::abort();
                 }
                 return completed;
@@ -1327,8 +1327,7 @@ namespace {
         using namespace musik::core;
         using namespace musik::core::api;
         // Exercise restoration across the first connection to the fixture server.
-        CoreRuntime runtime(/*connectRemote=*/false);
-        auto& host = runtime.Queue();
+        CoreRuntime host(/*connectRemote=*/false);
         const auto settings = musik::core::Settings::ForComponent(prefs::components::Settings);
         settings->SetInt(prefs::keys::LibraryType, static_cast<int>(LibraryService::Type::Local));
         const auto local = OpenFixtureLibrary();
@@ -1337,7 +1336,7 @@ namespace {
         }
         Server server(false, musik::core::library::DefaultLocalService());
         mc_remote_state connectionState = MC_REMOTE_DISCONNECTED;
-        Context context(TestHostOptions(host));
+        Context context(TestHostOptions(host.Queue()));
         /* a standalone library in a running engine must never submit work to the active backend. */
         {
             const Library library(musik::core::sdk::fs::pathToUtf8(
@@ -1375,7 +1374,7 @@ namespace {
                 [&](mc_result result, mc_remote_state state, std::string_view) {
                     connectionState = result == MC_OK ? state : MC_REMOTE_DISCONNECTED;
                 });
-            const bool completed = request && AwaitTestHost(host, [&] {
+            const bool completed = request && host.Await([&] {
                 return context.Dispatch() == MC_OK && connectionState != MC_REMOTE_CONNECTING;
             });
             return completed && connectionState == MC_REMOTE_CONNECTED && session.State() == MC_REMOTE_CONNECTED;
@@ -1399,7 +1398,7 @@ namespace {
                     *matches = status == MC_OK && categories.size() == 1 &&
                         categories.front().value == "Fixture Artist";
                 });
-            if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && matches->has_value(); }) ||
+            if (!host.Await([&] { return context.Dispatch() == MC_OK && matches->has_value(); }) ||
                 !matches->value())
             {
                 return failure(__LINE__);
@@ -1421,7 +1420,7 @@ namespace {
             };
             mc_request_id request = 0;
             const auto ready = [&] {
-                return AwaitTestHost(host,
+                return host.Await(
                            [&] {
                                return context.Dispatch() == MC_OK && categories.done;
                            }) &&
@@ -1462,7 +1461,7 @@ namespace {
                 multiStatus = result;
                 multiPage = std::move(page);
             });
-            if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && multiStatus.has_value(); }) ||
+            if (!host.Await([&] { return context.Dispatch() == MC_OK && multiStatus.has_value(); }) ||
                 multiStatus != MC_OK || multiPage.Total() != 2 || multiPage.Size() != 2) {
                 std::fprintf(stderr, "multi page kind=%d status=%d total=%zu rows=%zu\n",
                     library == local ? 0 : 1, (multiStatus ? static_cast<int>(*multiStatus) : -1), multiPage.Total(), multiPage.Size());
@@ -1475,7 +1474,7 @@ namespace {
                     multiStatus = result;
                     multiTracks = std::move(tracks);
                 });
-            if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && multiStatus.has_value(); }) ||
+            if (!host.Await([&] { return context.Dispatch() == MC_OK && multiStatus.has_value(); }) ||
                 multiStatus != MC_OK || multiTracks.Size() != 2) {
                 return failure(__LINE__);
             }
@@ -1575,7 +1574,7 @@ namespace {
                 saved = { true, result, id };
             };
             const auto waitSaved = [&] {
-                return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && saved.done; });
+                return host.Await([&] { return context.Dispatch() == MC_OK && saved.done; });
             };
             auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
             create.name = "Owned scope fixture";
@@ -1597,7 +1596,7 @@ namespace {
                 listed.done = true;
             };
             const auto waitListed = [&] {
-                return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && listed.done; }) && listed.status == MC_OK;
+                return host.Await([&] { return context.Dispatch() == MC_OK && listed.done; }) && listed.status == MC_OK;
             };
             if (mc_library_list_playlists_async(context.Get(), selected, listedCallback, &listed, &request) != MC_OK ||
                 !waitListed() || listed.found) { return failure(__LINE__); }
@@ -1614,7 +1613,7 @@ namespace {
             library->OpenTrackSearch(context, {}, [&](mc_result status, TrackList rows, std::string_view) {
                 searchStatus = status; originalTracks = std::move(rows); searchDone = true;
             });
-            if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && searchDone; }) ||
+            if (!host.Await([&] { return context.Dispatch() == MC_OK && searchDone; }) ||
                 searchStatus != MC_OK || originalTracks.Size() == 0) { return failure(__LINE__); }
             const auto fileId = originalTracks.Id(0);
             saved = {};
@@ -1639,7 +1638,7 @@ namespace {
         unsigned calls = 0;
         int64_t playlist = 0;
         const auto dispatch = [&](unsigned expected) {
-            return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == expected; }) && status == MC_OK;
+            return host.Await([&] { return context.Dispatch() == MC_OK && calls == expected; }) && status == MC_OK;
         };
         const auto resultMatches = [](const TrackList& a, const TrackList& b) {
             if (a.Size() != b.Size()) {
@@ -1733,7 +1732,7 @@ namespace {
             auto missing = (overRemote ? *remote : *local).MakeTrackList(reordered + 2, 1).Ref(0);
             const auto expected = calls + 1;
             missing.Read(context, { MC_TRACK_FIELD_TITLE }, receivePage(overRemote ? remotePage : localPage));
-            if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == expected; }) ||
+            if (!host.Await([&] { return context.Dispatch() == MC_OK && calls == expected; }) ||
                 status != MC_ERROR_NOT_FOUND || (overRemote ? bool(remotePage) : bool(localPage)))
             {
                 return failure(__LINE__);
@@ -1893,7 +1892,7 @@ namespace {
         transport->state = musik::core::audio::PlaybackState::Stopped;
         /* playback and library completions share the runtime queue in the
         app. wait on that same queue for both instead of pumping a second one. */
-        auto& playbackMessages = host;
+        auto& playbackMessages = host.Queue();
         /* A remote selection still restores the saved queue from the local library, before dispatch. */
         const std::vector<int64_t> savedIds { ids.front(), ids.front() };
         auto save = std::shared_ptr<library::query::PersistedPlayQueueQuery>(
@@ -1922,7 +1921,7 @@ namespace {
 
         appRemote->Connect();
         std::shared_ptr<const Library> playbackLibrary;
-        if (!AwaitTestHost(host, [&] { return bool(playbackLibrary = OpenFixtureLibrary(LibraryService::Type::Remote)); })) {
+        if (!host.Await([&] { return bool(playbackLibrary = OpenFixtureLibrary(LibraryService::Type::Remote)); })) {
             return failure(__LINE__);
         }
         TrackList queueTracks;
@@ -1931,8 +1930,8 @@ namespace {
         if (!dispatch(queueExpected)) {
             return failure(__LINE__);
         }
-        if (!AwaitTestHost(host, [&] {
-            playbackMessages.Dispatch();
+        if (!host.Await([&] {
+            host.Dispatch();
             return transport->starts == 1;
         }) || service.Queue().CurrentIndex() != 1 || transport->position != 12.5 ||
             transport->lastStartMode != audio::ITransport::StartMode::Wait) {
@@ -2016,7 +2015,7 @@ namespace {
             setTrack(localPlayback, startupIds[0]);
             std::optional<api::Track> first;
             localPlayback.Queue().ResolveTrack(0, {}, [&](const api::Track& track) { first = track; });
-            if (!AwaitTestHost(host, [&] { return first.has_value(); })) return failure(__LINE__);
+            if (!host.Await([&] { return first.has_value(); })) return failure(__LINE__);
             const auto second = localPlayback.GetTrack(0);
             if (!first || !second || first->Id() != startupIds[0] || !first->SameSnapshot(*second) || !first->Title().data()) {
                 return failure(__LINE__);
@@ -2051,7 +2050,7 @@ namespace {
             const bool edited = editQueue.wait_for(deadline) == std::future_status::ready;
             gate.release.set_value();
             editQueue.get();
-            const bool completed = AwaitTestHost(host, [&] { return metadataCompleted; });
+            const bool completed = host.Await([&] { return metadataCompleted; });
             sqlite3_trace_v2(db, 0, nullptr, nullptr);
             if (!entered || !edited || !completed || stale) return failure(__LINE__);
             observed.Reset();
@@ -2071,7 +2070,7 @@ namespace {
                 editingGate.get();
             };
             localPlayback.Play(0);
-            const bool started = AwaitTestHost(host, [&] { return localTransport->starts == 1; });
+            const bool started = host.Await([&] { return localTransport->starts == 1; });
             prepend.get();
             if (!started || localPlayback.Queue().CurrentIndex() != 1) return failure(__LINE__);
         }
@@ -2082,7 +2081,7 @@ namespace {
                 static_cast<long long>(startupIds[0]), static_cast<int>(startupStatus));
             return failure(__LINE__);
         }
-        if (!AwaitTestHost(host, [&] { return transport->starts == startupCount + 1; })) {
+        if (!host.Await([&] { return transport->starts == startupCount + 1; })) {
             std::fprintf(stderr, "Remote startup playback did not start track %lld: expected %u starts, got %u\n",
                 static_cast<long long>(startupIds[0]), startupCount + 1, transport->starts);
             return failure(__LINE__);
@@ -2106,7 +2105,7 @@ namespace {
         });
         transport->stream = musik::core::audio::StreamState::Playing;
         transport->StreamEvent.Publish(musik::core::audio::StreamState::Playing, transport->Uri());
-        playbackMessages.Dispatch();
+        host.Dispatch();
         {
             std::lock_guard lock(gateMutex);
             returned = true;
@@ -2116,9 +2115,9 @@ namespace {
         if (!receivedMetadata || !releasedWithoutTimeout) {
             return failure(__LINE__);
         }
-        if (!AwaitTestHost(host,
+        if (!host.Await(
                 [&] {
-                    playbackMessages.Dispatch();
+                    host.Dispatch();
                     return !transport->preparedUri.empty();
                 }))
         {
@@ -2130,8 +2129,8 @@ namespace {
         if (!service.Next() || service.Queue().CurrentIndex() != 1) return failure(__LINE__);
         transport->stream = audio::StreamState::Playing;
         transport->StreamEvent.Publish(audio::StreamState::Playing, transport->Uri());
-        if (!AwaitTestHost(host, [&] {
-            playbackMessages.Dispatch();
+        if (!host.Await([&] {
+            host.Dispatch();
             return !transport->preparedUri.empty();
         })) return failure(__LINE__);
         transport->position = 0;
@@ -2140,8 +2139,8 @@ namespace {
             service.Queue().CurrentIndex() != 0) return failure(__LINE__);
         service.Stop();
         transport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Stopped);
-        playbackMessages.Dispatch();
-        playbackMessages.Dispatch();
+        host.Dispatch();
+        host.Dispatch();
 
         /* stopping, replacement, and the deadline must retire the continuation,
         even though the network can still deliver the cancelled request's reply. */
@@ -2167,9 +2166,9 @@ namespace {
             }
             else if (scenario == 1) {
                 if (playback.Play(startup, 0) != MC_OK ||
-                    !AwaitTestHost(host,
+                    !host.Await(
                         [&] {
-                            playbackMessages.Dispatch();
+                            host.Dispatch();
                             return transport->starts == beforeStarts + 1;
                         }))
                 {
@@ -2185,7 +2184,7 @@ namespace {
                 } marker;
                 playbackMessages.Register(&marker);
                 playbackMessages.Post(runtime::Message::Create(&marker, 0), 100);
-                const bool expired = AwaitTestHost(host, [&] { return marker.delivered; });
+                const bool expired = host.Await([&] { return marker.delivered; });
                 playbackMessages.Unregister(&marker);
                 if (!expired) {
                     return failure(__LINE__);
@@ -2193,9 +2192,9 @@ namespace {
             }
             const auto expectedStarts = beforeStarts + (scenario == 1 ? 1 : 0);
             if (!server.ReleaseHeld(false) ||
-                !AwaitTestHost(host,
+                !host.Await(
                     [&] {
-                        playbackMessages.Dispatch();
+                        host.Dispatch();
                         return lateMetadata;
                     }) ||
                 transport->starts != expectedStarts)
@@ -2215,8 +2214,8 @@ namespace {
         server.HoldMetadata(startupIds[1]);
         if (!queueBeforeMove || playback.PlayQueueEntry(*queueBeforeMove, 1) != MC_OK || !server.WaitForHeldReply() ||
             playback.Move(*queueBeforeMove, 1, 0) != MC_OK || !server.ReleaseHeld(false) ||
-            !AwaitTestHost(host, [&] {
-                playbackMessages.Dispatch();
+            !host.Await([&] {
+                host.Dispatch();
                 return lateMetadata;
             }) || transport->starts != startsBeforeMove ||
             playback.PlayQueueEntry(*queueBeforeMove, 1) != MC_ERROR_STALE_SNAPSHOT)
@@ -2231,8 +2230,8 @@ namespace {
         const auto beforePosition = transport->position;
         service.Prepare(0, 17.5);
         if (!server.WaitForHeldReply() || transport->position != beforePosition || transport->starts != beforePrepare ||
-            !server.ReleaseHeld(false) || !AwaitTestHost(host, [&] {
-                playbackMessages.Dispatch();
+            !server.ReleaseHeld(false) || !host.Await([&] {
+                host.Dispatch();
                 return transport->starts == beforePrepare + 1;
             }) || transport->position != 17.5 || transport->lastStartMode != audio::ITransport::StartMode::Wait)
         {
@@ -2254,7 +2253,7 @@ namespace {
         }
         const auto destroyedStarts = destroyedTransport->starts;
         if (!server.ReleaseHeld(false) ||
-            !AwaitTestHost(host, [&] { playbackMessages.Dispatch(); return lateMetadata; }) ||
+            !host.Await([&] { host.Dispatch(); return lateMetadata; }) ||
             destroyedTransport->starts != destroyedStarts)
         {
             return failure(__LINE__);
@@ -2262,8 +2261,8 @@ namespace {
         metadataObserver.Reset();
         settings->SetInt(prefs::keys::PlaybackTrackQueryTimeoutMs, 30000);
         transport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Stopped);
-        playbackMessages.Dispatch();
-        playbackMessages.Dispatch();
+        host.Dispatch();
+        host.Dispatch();
 
         /* A lost library must clear a buffering track even without a stop event. */
         unsigned trackChanges = 0;
@@ -2271,9 +2270,9 @@ namespace {
         const std::vector trackEvents { MC_PLAYBACK_CHANGED_TRACK };
         auto trackListener = playback.RegisterListener([&](const mc_playback_event&) { ++trackChanges; }, trackEvents);
         if (playback.Play(queueTracks, 0) != MC_OK ||
-            !AwaitTestHost(host,
+            !host.Await(
                 [&] {
-                    playbackMessages.Dispatch();
+                    host.Dispatch();
                     return transport->starts == bufferingStart + 1;
                 }))
         {
@@ -2282,15 +2281,15 @@ namespace {
         transport->state = musik::core::audio::PlaybackState::Stopped;
         transport->stream = musik::core::audio::StreamState::Buffering;
         transport->StreamEvent.Publish(musik::core::audio::StreamState::Buffering, transport->Uri());
-        playbackMessages.Dispatch();
-        playbackMessages.Dispatch();
+        host.Dispatch();
+        host.Dispatch();
         if (trackChanges != 1 || !playback.CurrentTrack()) {
             return failure(__LINE__);
         }
         appRemote->Disconnect();
         service.InvalidateDisconnectedLibrary();
-        playbackMessages.Dispatch();
-        playbackMessages.Dispatch();
+        host.Dispatch();
+        host.Dispatch();
         if (trackChanges != 2 || playback.CurrentTrack() || service.GetPlaying()) {
             return failure(__LINE__);
         }
@@ -2302,7 +2301,7 @@ namespace {
         remote->OpenTrackSearch(context, { kHeldSearch }, receiveResult(lateTracks));
         if (!server.WaitForHeldReply() || session.Disconnect() != MC_OK || !connect() ||
             !server.ReleaseHeld(false) ||
-            !AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == lateExpected; }) ||
+            !host.Await([&] { return context.Dispatch() == MC_OK && calls == lateExpected; }) ||
             status != MC_ERROR_IO || lateTracks)
         {
             return failure(__LINE__);
@@ -2311,7 +2310,7 @@ namespace {
         /* A retained result must stay bound to the connection that produced it. */
         const auto staleExpected = calls + 1;
         remoteTracks.Read(context, { 0, 1, { MC_TRACK_FIELD_TITLE } }, receivePage(remotePage));
-        if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == staleExpected; }) ||
+        if (!host.Await([&] { return context.Dispatch() == MC_OK && calls == staleExpected; }) ||
             status != MC_ERROR_IO || remotePage)
         {
             return failure(__LINE__);
@@ -2323,7 +2322,7 @@ namespace {
                 status = result;
                 ++calls;
             });
-        if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && calls == staleWriteExpected; }) ||
+        if (!host.Await([&] { return context.Dispatch() == MC_OK && calls == staleWriteExpected; }) ||
             status != MC_ERROR_IO)
         {
             return failure(__LINE__);

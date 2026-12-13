@@ -36,10 +36,34 @@ set_target_properties(musikcore_message_queue_test PROPERTIES
   DISABLE_PRECOMPILE_HEADERS ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
 add_dependencies(musikcube_unit_tests musikcore_message_queue_test)
 foreach(case IN ITEMS registration_order filtered_removal unregister_during_dispatch
-    reentrant_removal reentrant_handler destructor_cleanup delay_debounce broadcasts
-    shared_payload_lifetime wait_wakeup wait_ready host_wakeup scoped_posts stopped_commands concurrent_posting)
+    reentrant_removal reentrant_handler destructor_cleanup delay_debounce interrupted_removal failed_replacement broadcasts
+    shared_payload_lifetime wait_wakeup wait_ready host_wakeup deadline_overflow failed_hook wakeup_cleanup concurrent_posting)
   add_test(NAME musikcore.runtime.message_queue.${case} COMMAND musikcore_message_queue_test "${case}")
   set_tests_properties(musikcore.runtime.message_queue.${case} PROPERTIES LABELS "unit;musikcore;runtime" TIMEOUT 10)
+endforeach()
+
+add_executable(musikcore_dispatch_scope_test unit/musikcore/runtime/dispatch-scope.cpp
+  "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp")
+target_include_directories(musikcore_dispatch_scope_test PRIVATE
+  "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(musikcore_dispatch_scope_test PRIVATE Threads::Threads)
+target_compile_features(musikcore_dispatch_scope_test PRIVATE cxx_std_20)
+set_target_properties(musikcore_dispatch_scope_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+add_dependencies(musikcube_unit_tests musikcore_dispatch_scope_test)
+function(add_dispatch_thread_test case mode expected)
+  add_test(NAME musikcore.runtime.message_queue.${case} COMMAND "${CMAKE_COMMAND}"
+    "-DHELPER=$<TARGET_FILE:musikcore_dispatch_scope_test>"
+    "-DMODE=${mode}" "-DEXPECTED=${expected} off the dispatcher thread"
+    -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-dispatch-failure.cmake")
+  set_tests_properties(musikcore.runtime.message_queue.${case} PROPERTIES
+    LABELS "unit;musikcore;runtime;contract" TIMEOUT 20)
+endfunction()
+add_dispatch_thread_test(wrong_thread --wrong-thread "dispatch owner stopped")
+add_dispatch_thread_test(wrong_thread_join --wrong-thread-join "plugin join started")
+add_dispatch_thread_test(wrong_thread_cancel --wrong-thread-cancel "owned requests cancelled")
+foreach(case IN ITEMS scoped_posts stopped_commands stopped_requests cancel_during_start mixed_delivery retained_messages)
+  add_test(NAME musikcore.runtime.message_queue.${case} COMMAND musikcore_dispatch_scope_test "${case}")
+  set_tests_properties(musikcore.runtime.message_queue.${case} PROPERTIES LABELS "unit;musikcore;runtime;contract" TIMEOUT 10)
 endforeach()
 
 add_executable(musikcore_playback_math_test unit/musikcore/playback-math.cpp)

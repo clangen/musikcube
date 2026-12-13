@@ -48,7 +48,7 @@ namespace {
         }
         previousSelection.request_stop();
         if (wake) {
-            context.mainDispatcher->Queue()->Wake();
+            context.mainDispatcher->Wake();
         }
         return MC_OK;
     }

@@ -1,6 +1,7 @@
 #include "context-internal.h"
 #include "../common/error.h"
 #include "../common/primitives.h"
+#include <musikcore/common/Contract.h>
 #include <algorithm>
 
 namespace {
@@ -96,6 +97,11 @@ mc_result MC_CALL mc_context_create(
         }
 
         if (services != MC_SERVICE_NONE) {
+            auto rollback = [&] {
+                auto* failed = context.release();
+                const auto status = mc_context_destroy(&failed);
+                musik::contract::Assert(status == MC_OK, "failed to stop a partially started context");
+            };
             try {
                 context->runtime = musik::core::ffi::make_context_runtime();
                 if (!context->runtime) {
@@ -109,26 +115,15 @@ mc_result MC_CALL mc_context_create(
                 context->runtime->Start(*context, context->plugin_directory, services, flags, log, logData);
             }
             catch (const std::system_error& error) {
-                auto* failed = context.release();
-                if (mc_context_destroy(&failed) != MC_OK) {
-                    mc_context_destroy(&failed);
-                }
+                rollback();
                 return fail(MC_ERROR_IO, error.what(), out_error);
             }
             catch (const std::invalid_argument& error) {
-                auto* failed = context.release();
-                if (mc_context_destroy(&failed) != MC_OK) {
-                    /* cleanup ran to completion; retry only releases the stopped owner. */
-                    mc_context_destroy(&failed);
-                }
+                rollback();
                 return fail(MC_ERROR_INVALID_ARGUMENT, error.what(), out_error);
             }
             catch (...) {
-                auto* failed = context.release();
-                if (mc_context_destroy(&failed) != MC_OK) {
-                    /* cleanup ran to completion; retry only releases the stopped owner. */
-                    mc_context_destroy(&failed);
-                }
+                rollback();
                 throw;
             }
         }

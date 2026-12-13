@@ -383,6 +383,8 @@ MC_API mc_result MC_CALL mc_request_cancel(mc_context *context, mc_request_id re
  * dispatch and MC_ERROR_WRONG_THREAD on another thread after binding. Stops the managed runtime,
  * invalidates its playback handles, settles requests, and waits for context-owned work and
  * wakeup hooks to stop. Caller-owned sessions have their own lifetime.
+ * If a fatal cleanup failure leaves a service unable to stop safely, musikcore
+ * terminates the process before releasing resources still in use.
  * @thread_dispatcher
  */
 MC_API mc_result MC_CALL mc_context_shutdown(mc_context *context);

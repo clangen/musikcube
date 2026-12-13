@@ -10,7 +10,7 @@ void musik::core::ffi::publish_playlist_event(mc_context& context, mc_playlist_e
         mc_playlist_event change { sizeof(mc_playlist_event), event, { playlistId } };
         context.playlists.events.emplace_back(std::move(listeners), change);
     }
-    context.mainDispatcher->Queue()->Wake();
+    context.mainDispatcher->Wake();
 }
 
 mc_result MC_CALL mc_playlist_register_listener(

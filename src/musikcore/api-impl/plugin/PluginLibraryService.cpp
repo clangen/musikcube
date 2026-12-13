@@ -117,9 +117,7 @@ PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::Lib
     .read_library_thumbnail = ReadLibraryThumbnail,
     .get_track_id = GetTrackId,
     .get_track_ids = GetTrackIds,
-} {
-    this->context.mainDispatcher->Queue()->RegisterOwner(this);
-}
+} {}
 
 PluginLibraryService::~PluginLibraryService() {
     this->CancelReads();
@@ -153,9 +151,7 @@ mc_result MC_CALL PluginLibraryService::GetTrackIds(void* context, const mc_trac
 }
 
 void PluginLibraryService::CancelReads() noexcept {
-    this->context.mainDispatcher->Queue()->UnregisterOwner(this);
-    this->cancelled.request_stop();
-    this->context.mainDispatcher->CancelOwned(this);
+    this->context.mainDispatcher->CancelOwned(this->cancelled);
 }
 
 namespace {
@@ -438,7 +434,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracksAsync(void* context, const mc_
                     state->callback(result, page, error, state->userData);
                 });
             },
-            state, &request, &self);
+            state, &request, self.cancelled.get_token());
         if (status != MC_OK) {
             delete state;
         }

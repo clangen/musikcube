@@ -685,7 +685,7 @@ uint64_t MC_CALL mc_track_list_get_album_duration(const mc_track_list* tracks, s
 
 mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc_track_list* tracks,
     const mc_track_range* range, mc_track_query_completion_fn callback, void* user_data, mc_request_id* out_request,
-    const void* owner) {
+    std::stop_token owner) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!out_request) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -700,7 +700,7 @@ mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc
             MC_TRACK_QUERY_MAX_LIMIT,
             MC_TRACK_QUERY_MAX_FIELDS,
         };
-        const auto& limits = owner ? pluginLimits : context_track_query_limits(*context);
+        const auto& limits = owner.stop_possible() ? pluginLimits : context_track_query_limits(*context);
         const auto offset = read_option(range, &mc_track_range::offset, offsetof(mc_track_range, offset));
         const auto limit = read_option(range, &mc_track_range::limit, offsetof(mc_track_range, limit));
         const auto count = read_option(range, &mc_track_range::field_count, offsetof(mc_track_range, field_count));
@@ -737,7 +737,7 @@ mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc
 mc_result MC_CALL mc_track_list_read_async(mc_context* context, const mc_track_list* tracks,
     const mc_track_range* range, mc_track_query_completion_fn completion, void* user_data, mc_request_id* out_request) {
     return musik::core::ffi::read_track_list_scoped(
-        context, tracks, range, completion, user_data, out_request, nullptr);
+        context, tracks, range, completion, user_data, out_request, {});
 }
 
 mc_result MC_CALL mc_track_list_get_cached_track(const mc_track_list* tracks, size_t trackIndex,

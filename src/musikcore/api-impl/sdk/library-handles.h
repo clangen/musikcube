@@ -20,7 +20,7 @@ namespace musik::core::ffi {
     struct LibraryRequestContext {
         LibraryRequestContext(mc_context* context, const mc_library* handle);
 
-        LibraryRequestContext(mc_context* context, library::Library::Shared library, const void* plugin = nullptr)
+        LibraryRequestContext(mc_context* context, library::Library::Shared library, std::stop_token plugin = {})
         : context(context), library(std::move(library)), plugin(plugin) {}
 
         /* Managed local reads use the catalog dispatcher. Standalone reads use
@@ -40,7 +40,7 @@ namespace musik::core::ffi {
 
         mc_context* context;
         library::Library::Shared library;
-        const void* plugin = nullptr;
+        std::stop_token plugin = {};
         std::shared_ptr<ScopedLibraryRequest> sourceFilter;
 
     private:

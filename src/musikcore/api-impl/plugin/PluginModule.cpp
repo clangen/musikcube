@@ -281,24 +281,6 @@ namespace musik { namespace core { namespace ffi {
     };
 
 
-    PluginDispatch::~PluginDispatch() {
-        this->Close();
-    }
-
-    void PluginDispatch::Open() {
-        this->mainDispatcher.Queue()->RegisterOwner(this);
-    }
-
-    bool PluginDispatch::RequestStop() {
-        this->mainDispatcher.Queue()->UnregisterOwner(this);
-        return this->stop.request_stop();
-    }
-
-    void PluginDispatch::Close() {
-        this->RequestStop();
-        this->mainDispatcher.Queue()->DrainOwner(this);
-    }
-
     std::unique_ptr<PluginModule> PluginModule::Open(const std::string& filename, runtime::Dispatcher& mainDispatcher,
         PluginLogger logger)
     {
