@@ -24,6 +24,15 @@ dispatcher. A nonblocking dispatch call lets a TUI, GUI, or runtime integrate
 without surrendering its event loop. The wakeup hook only signals that loop;
 it may run on producers and must not execute dispatch itself.
 
+Hosts without their own event loop can wait for one dispatch pass or for the
+delivery of a particular request. Both waits service the same queue, including
+synchronous calls from workers. Blocking solely on a request would deadlock a
+worker that needs the host to complete its work. The queue remembers explicit
+signals even without a wakeup hook. Request IDs are consecutive within a context
+and never reused. Between passes, an issued ID absent from the live set has
+already completed. This allows repeated waits without storing past results.
+The callback remains the only place that receives the operation outcome.
+
 An accepted request gets exactly one terminal callback. Cancellation competes
 with completion to select that outcome; it cannot retract one already selected.
 A rejected submission gets no callback. Inputs are copied or retained before
@@ -41,7 +50,7 @@ Bind dispatch/shutdown to one thread. Reject owner-thread violations with
 `MC_ERROR_WRONG_THREAD` and nested dispatch with `MC_ERROR_BUSY`, so callers can
 distinguish a permanent calling error from temporary reentrancy.
 Creation with services binds the creating thread. For a service-free context,
-the host chooses the owner by binding explicitly or by calling dispatch or
+the host chooses the owner by binding explicitly or by calling dispatch, a wait, or
 shutdown first. Registering an observer or configuring playback on a worker
 must never make that worker the host's event-loop thread.
 Service notifications and request completions share the host wakeup. Dispatch

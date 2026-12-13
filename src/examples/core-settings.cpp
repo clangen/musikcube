@@ -25,6 +25,7 @@ int main(int argc, char** argv) {
         if (argc == 2) {
             /* `SetString()` changes the in-memory value. `Save()` writes it to disk. */
             settings.SetString("music_directory", argv[1]);
+
             const auto status = settings.Save();
 
             if (status != MC_OK) {

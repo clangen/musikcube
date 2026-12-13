@@ -312,6 +312,44 @@ namespace musik::core::runtime {
         return status;
     }
 
+    mc_result Dispatcher::WaitAndDispatch(const std::function<void()>& notify, mc_request_id until) {
+        if (until) {
+            /* a rejected request ID must not bind a service-free context to this thread. */
+            std::lock_guard lock(this->mutex);
+            if (this->nextId && until >= this->nextId) {
+                return MC_ERROR_NOT_FOUND;
+            }
+        }
+        if (const auto status = this->Bind(); status != MC_OK) {
+            return status;
+        }
+
+        for (;;) {
+            {
+                std::lock_guard lock(this->mutex);
+                if (this->active || this->stopping) {
+                    return MC_ERROR_BUSY;
+                }
+                /* IDs are consecutive and never reused. between dispatch passes an
+                issued ID missing from the live list has already been delivered. */
+                const auto matches = [until](const auto& request) {
+                    return request->id == until;
+                };
+                if (until && std::none_of(this->requests.begin(), this->requests.end(), matches)) {
+                    return MC_OK;
+                }
+            }
+
+            if (!this->queue->WaitForReady(this->stopping)) {
+                return MC_ERROR_BUSY;
+            }
+            const auto status = this->Dispatch(notify);
+            if (!until || status != MC_OK) {
+                return status;
+            }
+        }
+    }
+
     mc_result Dispatcher::Shutdown(const std::function<void()>& stopServices) {
         std::thread worker;
         {

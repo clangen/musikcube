@@ -320,6 +320,16 @@ MC_API mc_result MC_CALL mc_context_get_playback(const mc_context* context, mc_p
  */
 MC_API mc_result MC_CALL mc_context_dispatch(mc_context *context);
 
+/**
+ * Wait for work, then run one dispatch pass. No wakeup hook is needed. A pass can
+ * deliver several callbacks or none, so check your exit condition after each pass.
+ * This binds an unbound dispatcher to the calling thread. Returns MC_ERROR_WRONG_THREAD
+ * on another thread and MC_ERROR_BUSY during dispatch or after shutdown begins.
+ * Do not hold locks needed by callbacks or call from a wakeup hook.
+ * @thread_dispatcher
+ */
+MC_API mc_result MC_CALL mc_context_wait_and_dispatch(mc_context* context);
+
 /** Bind an unbound context dispatcher to the calling thread without running any callbacks.
  * Returns MC_OK when this thread already owns the dispatcher. MC_ERROR_WRONG_THREAD means
  * another thread owns it and can receive work through mc_context_post_sync().
@@ -347,6 +357,19 @@ MC_API mc_result MC_CALL mc_context_post_async(mc_context* context, mc_dispatch_
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_fn callback, void* user_data);
+
+/**
+ * Dispatch work until the completion callback for this context's request has returned.
+ * Other callbacks may run. MC_OK means delivery finished, including failure or cancellation.
+ * Read the operation result in the callback. An already delivered request returns immediately.
+ *
+ * Pass the ID from a successful submission on this context. Zero returns MC_ERROR_INVALID_ARGUMENT.
+ * An ID never issued here returns MC_ERROR_NOT_FOUND. Different contexts can issue the same ID.
+ * The same thread and reentrancy rules apply as for mc_context_wait_and_dispatch().
+ * A failed wait does not cancel the request. Keep callback data alive through delivery.
+ * @thread_dispatcher
+ */
+MC_API mc_result MC_CALL mc_request_wait(mc_context* context, mc_request_id request);
 
 /**
  * Selects cancellation if no terminal result exists. A mutation already submitted to its backend

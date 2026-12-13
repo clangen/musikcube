@@ -57,6 +57,15 @@ namespace {
         }
     };
 
+    auto serviceNotifications(mc_context* context) {
+        return [context] {
+            /* notify observers of a write before delivering its completion. */
+            ServiceEvents events;
+            events.Collect(*context);
+            events.Notify(*context);
+        };
+    }
+
     /* Lets another thread wake the main dispatcher to run an observer's callback.
        For example, if a remote session changes state several times before the
        dispatcher runs, its observer gets one callback with the latest state. */
@@ -136,15 +145,29 @@ mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_fn callb
 }
 
 mc_result MC_CALL mc_context_dispatch(mc_context* context) {
-    if (!context) return MC_ERROR_INVALID_ARGUMENT;
+    if (!context) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
     return exception_barrier(nullptr, [&] {
-        return context->mainDispatcher->Dispatch([&] {
-            /* A queued catalog message publishes the change caused by its write.
-               Notify observers before delivering that write's ready completion. */
-            ServiceEvents events;
-            events.Collect(*context);
-            events.Notify(*context);
-        });
+        return context->mainDispatcher->Dispatch(serviceNotifications(context));
+    });
+}
+
+mc_result MC_CALL mc_context_wait_and_dispatch(mc_context* context) {
+    if (!context) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return exception_barrier(nullptr, [&] {
+        return context->mainDispatcher->WaitAndDispatch(serviceNotifications(context));
+    });
+}
+
+mc_result MC_CALL mc_request_wait(mc_context* context, mc_request_id request) {
+    if (!context || !request) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return exception_barrier(nullptr, [&] {
+        return context->mainDispatcher->WaitAndDispatch(serviceNotifications(context), request);
     });
 }
 

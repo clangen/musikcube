@@ -1,5 +1,6 @@
 #include <optional>
 #include "context-internal.h"
+#include "../../support/check.h"
 #include <musikcore/online.h>
 #include <musikcore/context.hpp>
 
@@ -813,6 +814,79 @@ static bool check_cancelled_queue(State& state) {
     return state.completions == 1 && state.result == MC_OK;
 }
 
+static bool check_blocking_dispatch() {
+    mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+    options.services = MC_SERVICE_NONE;
+    State state;
+    musik::core::api::Context context(options);
+    state.context = context.Get();
+    mc_request_id request = 0;
+    Dispatcher::Completion finish;
+    if (!TEST_CHECK(mc_context_wait_and_dispatch(nullptr) == MC_ERROR_INVALID_ARGUMENT) ||
+        !TEST_CHECK(mc_request_wait(nullptr, 1) == MC_ERROR_INVALID_ARGUMENT) ||
+        !TEST_CHECK(context.Wait(0) == MC_ERROR_INVALID_ARGUMENT) ||
+        !TEST_CHECK(context.Wait(1) == MC_ERROR_NOT_FOUND) ||
+        !TEST_CHECK(context.PostSync([] {}) == MC_ERROR_BUSY) ||
+        !TEST_CHECK(externalRead(state, request, finish) == MC_OK))
+    {
+        return false;
+    }
+
+    /* a completion can arrive before the first wait, without a wakeup hook or queued message. */
+    bool nestedRejected = false;
+    state.after_completion = [&] {
+        nestedRejected = context.WaitAndDispatch() == MC_ERROR_BUSY && context.Wait(request) == MC_ERROR_BUSY;
+    };
+    finish(MC_ERROR_IO);
+    if (!TEST_CHECK(context.WaitAndDispatch() == MC_OK) || !TEST_CHECK(nestedRejected) ||
+        !TEST_CHECK(state.completions == 1 && state.result == MC_ERROR_IO))
+    {
+        return false;
+    }
+
+    mc_result wrongThread = MC_OK;
+    mc_result wrongRequestThread = MC_OK;
+    std::thread other([&] {
+        wrongThread = context.WaitAndDispatch();
+        wrongRequestThread = context.Wait(request);
+    });
+    other.join();
+    if (!TEST_CHECK(wrongThread == MC_ERROR_WRONG_THREAD && wrongRequestThread == MC_ERROR_WRONG_THREAD)) {
+        return false;
+    }
+
+    /* waiting for an already delivered request must leave unrelated work queued. */
+    bool posted = false;
+    if (!TEST_CHECK(context.PostAsync([&] { posted = true; }) == MC_OK) ||
+        !TEST_CHECK(context.Wait(request) == MC_OK && !posted) ||
+        !TEST_CHECK(context.WaitAndDispatch() == MC_OK && posted))
+    {
+        return false;
+    }
+
+    /* the worker cannot finish until the waiting thread services its synchronous call. */
+    state.after_completion = {};
+    bool ranOnOwner = false;
+    const auto owner = std::this_thread::get_id();
+    auto work = [&] {
+        return context.PostSync([&] {
+            ranOnOwner = std::this_thread::get_id() == owner;
+        });
+    };
+    if (!TEST_CHECK(readOnWorker(state, work, request) == MC_OK) ||
+        !TEST_CHECK(context.Wait(request) == MC_OK && ranOnOwner) ||
+        !TEST_CHECK(state.completions == 2 && state.result == MC_OK && state.completion_thread == owner))
+    {
+        return false;
+    }
+
+    return TEST_CHECK(externalRead(state, request, finish) == MC_OK) &&
+        TEST_CHECK(mc_request_cancel(state.context, request) == MC_OK) && TEST_CHECK(context.Wait(request) == MC_OK) &&
+        TEST_CHECK(state.completions == 3 && state.result == MC_ERROR_CANCELLED) &&
+        TEST_CHECK(context.Shutdown() == MC_OK) && TEST_CHECK(context.WaitAndDispatch() == MC_ERROR_BUSY) &&
+        TEST_CHECK(context.Wait(request) == MC_ERROR_BUSY);
+}
+
 static bool check_cpp_posts() {
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_NONE;
@@ -826,7 +900,7 @@ static bool check_cpp_posts() {
 
 /* Run each lifecycle case independently so context/thread state cannot leak between scenarios. */
 int main() {
-    return check_cpp_posts() && run_check("context posts", check_posts) &&
+    return check_blocking_dispatch() && check_cpp_posts() && run_check("context posts", check_posts) &&
         context_test_allocation_failures() &&
         context_test_shutdown_retry() &&
         context_test_notification_dispatch_without_allocations() &&

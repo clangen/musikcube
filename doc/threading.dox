@@ -16,7 +16,10 @@
  * `mc_context_post_async()` to run code there, or `mc_context_post_sync()`
  * if you need to wait for the result.
  *
- * Dispatch, shutdown, and destruction belong in the host loop, outside callbacks.
+ * Dispatch, waits, shutdown, and destruction belong in the host loop, outside callbacks.
+ * The blocking waits run other callbacks on this thread. Release any locks they may
+ * need before waiting. To wake a sleeping dispatcher from a worker, post a callback
+ * with mc_context_post_async().
  * To request shutdown from a worker, signal the loop and let it shut down after
  * dispatch returns. Calling shutdown from a posted callback returns MC_ERROR_BUSY.
  *

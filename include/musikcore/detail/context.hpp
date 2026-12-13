@@ -179,6 +179,20 @@ namespace musik { namespace core { namespace api {
          */
         mc_result Dispatch() { return mc_context_dispatch(context); }
 
+        /**
+         * Wait for work and run one dispatch pass. No wakeup hook is needed.
+         * Check your exit condition after each pass. See mc_context_wait_and_dispatch().
+         * @thread_dispatcher
+         */
+        mc_result WaitAndDispatch() { return mc_context_wait_and_dispatch(this->context); }
+
+        /**
+         * Dispatch until this request's callback has returned. Other callbacks can also run.
+         * MC_OK confirms delivery. The callback receives the operation result. See mc_request_wait().
+         * @thread_dispatcher
+         */
+        mc_result Wait(mc_request_id request) { return mc_request_wait(this->context, request); }
+
         /** Queue work on the dispatcher. The context owns the callable until it returns.
          * @thread_any
          */

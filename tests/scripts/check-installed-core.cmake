@@ -86,6 +86,12 @@ if(INSTALLED_TEST_PLUGIN)
   file(RENAME "${runtime}/plugins/${INSTALLED_TEST_PLUGIN}" "${plugins}/${INSTALLED_TEST_PLUGIN}")
   run("${CMAKE_COMMAND}" -E env "HOME=${root}/config" "XDG_CONFIG_HOME=${root}/config" "APPDATA=${root}/config"
     "${consumer_bin}/managed${exe}" "${plugins}")
+  run("${CMAKE_COMMAND}" -E env "HOME=${root}/config" "XDG_CONFIG_HOME=${root}/config" "APPDATA=${root}/config"
+    "${consumer_bin}/audio_cpp${exe}" "${plugins}")
+  if(NOT last_output MATCHES "Null Output  \\[active\\]" OR NOT last_output MATCHES "Null Output  \\[null\\]" OR
+     NOT last_output MATCHES "None exposed")
+    message(FATAL_ERROR "Audio example did not inventory the installed output at ${root}: ${last_output}")
+  endif()
 endif()
 
 # share the indexed fixture, but isolate settings and load only null output.
@@ -96,7 +102,7 @@ endif()
 foreach(language IN ITEMS c cpp)
   run("${CMAKE_COMMAND}" -E env "HOME=${config_directory}" "XDG_CONFIG_HOME=${config_directory}" "APPDATA=${config_directory}"
     "${consumer_bin}/engine_${language}${exe}" "${plugins}")
-  if(NOT last_output MATCHES "Morning Light")
+  if(NOT last_output MATCHES "Morning Light" OR NOT last_output MATCHES "Library tracks: [1-9]")
     message(FATAL_ERROR "Installed engine ${language} did not read the configured catalog at ${root}\n${last_output}")
   endif()
 endforeach()

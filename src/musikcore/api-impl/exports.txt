@@ -4,6 +4,7 @@ mc_context_configure_playback_destination
 mc_context_create
 mc_context_destroy
 mc_context_dispatch
+mc_context_wait_and_dispatch
 mc_context_get_library
 mc_context_get_playback
 mc_context_get_services
@@ -162,6 +163,7 @@ mc_remote_session_open_library
 mc_remote_session_register_listener
 mc_remote_session_state
 mc_request_cancel
+mc_request_wait
 mc_settings_list_keys
 mc_settings_open
 mc_settings_open_named

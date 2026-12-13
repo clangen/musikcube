@@ -159,9 +159,10 @@ runtimes without requiring a common heap.
 Database queries, metadata loading, indexing, and other potentially blocking
 work do not become synchronous merely because they cross a C API.
 
-Each accepted request has one terminal callback delivered by nonblocking
-dispatch on a host-selected thread. Request IDs support cancellation. An
-optional wakeup hook posts work to sleeping host loops. Unsolicited
+Each accepted request has one terminal callback delivered by dispatch on a
+host-selected thread. Request IDs support cancellation and waiting for callback
+delivery. Hosts can run a nonblocking pass after a wakeup or wait for work and
+dispatch it directly. Unsolicited
 notifications use a separate queue. Shutdown settles outstanding callbacks
 before the host releases its state.
 

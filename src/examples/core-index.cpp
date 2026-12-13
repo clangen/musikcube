@@ -1,5 +1,3 @@
-#include "wakeup.h"
-
 #include <musikcore/indexer.hpp>
 
 #include <iostream>
@@ -20,16 +18,17 @@ int main(int argc, char** argv) {
     try {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_INDEXER;
-        options.wakeup = wake_main_thread;
         options.flags = MC_CONTEXT_START_LOCAL;
         options.plugin_directory = argv[1];
 
         Scan scan;
+
         api::Context context(options);
         api::Indexer indexer(context);
 
         /* adding a directory keeps it in the local library's list of scan locations. */
         auto status = indexer.AddPath(argv[2]);
+
         if (status != MC_OK) {
             throw api::Error(status);
         }
@@ -47,13 +46,13 @@ int main(int argc, char** argv) {
         });
 
         status = indexer.Schedule(MC_INDEXER_SCAN_LOCAL);
+
         if (status != MC_OK) {
             throw api::Error(status);
         }
 
         while (!scan.finished && !scan.cancelled) {
-            wait_for_work();
-            status = context.Dispatch();
+            status = context.WaitAndDispatch();
 
             if (status != MC_OK) {
                 throw api::Error(status);

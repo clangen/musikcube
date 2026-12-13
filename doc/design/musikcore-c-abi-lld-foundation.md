@@ -219,6 +219,12 @@ while a completion can remain queued.
 
 ### Dispatch and notifications
 
+- [x] Add mc_context_wait_and_dispatch() and mc_request_wait() with C++ wrappers.
+  `musikcore.abi.dispatch` checks wakeups without a hook, synchronous worker calls,
+  cancellation, repeated waits, thread binding and reentrancy. The installed SDK
+  examples exercise both waits through `musikcore.integration.api.installed_sdk`.
+  These additions export two symbols without changing existing layouts or signatures.
+
 - [x] Replace core sigslot usage and expose caller-owned subscriptions in C
   and header-only C++. `musikcore.unit.subscriptions` covers reentrant and
   concurrent disconnect, including mixed C/C++ delivery across a shared library.

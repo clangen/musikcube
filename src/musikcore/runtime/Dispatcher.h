@@ -85,6 +85,7 @@ namespace musik::core::runtime {
         void CancelOwned(const void* ownerId);
 
         mc_result Dispatch(const std::function<void()>& notify = {});
+        mc_result WaitAndDispatch(const std::function<void()>& notify, mc_request_id until = 0);
         mc_result Shutdown(const std::function<void()>& stopServices = {});
 
     private:

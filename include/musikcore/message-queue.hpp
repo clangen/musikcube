@@ -151,6 +151,13 @@ namespace musik { namespace core { namespace runtime {
         /* Signal the event loop without adding an entry to the queue. */
         void Wake() {
             std::unique_lock lock(mutex);
+            /* requests and service events have no queue entry. remember their signal
+            until dispatch even when the host has no external wakeup hook. */
+            if (!wakeup && !closed) {
+                wakePending = true;
+                changed.notify_all();
+                return;
+            }
             Wake(lock);
         }
 
@@ -267,6 +274,9 @@ namespace musik { namespace core { namespace runtime {
         bool WaitForReady(const std::atomic<bool>& stop) {
             std::unique_lock lock(mutex);
             while (!closed && !stop.load()) {
+                if (wakePending) {
+                    return true;
+                }
                 if (pending.empty()) {
                     changed.wait(lock);
                 }

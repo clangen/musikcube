@@ -3,8 +3,10 @@
  * @ingroup c_api
  * Create one context for the application. Start with MC_CONTEXT_OPTIONS_DEFAULT and
  * choose the services the application needs. With services enabled, create the context
- * on the thread that runs the event loop. Use the wakeup hook to signal that loop,
- * then call mc_context_dispatch() from the loop to run callbacks.
+ * on the thread that runs the event loop. A GUI can use the wakeup hook to signal
+ * that loop and call mc_context_dispatch() to run ready callbacks. A command-line
+ * program can use mc_request_wait() for a specific request or
+ * mc_context_wait_and_dispatch() for events. Neither wait needs a wakeup hook.
  *
  * When a request is accepted, keep its callback data alive until completion, including
  * during shutdown. Use mc_request_cancel() to request cancellation. A rejected request
@@ -15,7 +17,8 @@
  * @see @ref example_query_cpp
  * @ingroup cpp_api
  * Keep Context alive while using its services. Call Dispatch() from the host event
- * loop after a wakeup. PostAsync() queues a callable there. PostSync() waits for
+ * loop after a wakeup. Without a host loop, call Wait() for a request or
+ * WaitAndDispatch() for one pass. PostAsync() queues a callable there. PostSync() waits for
  * the callable's result and runs it directly if already on the dispatcher thread.
  * Close the context on that thread while its callback data is still alive.
  */
