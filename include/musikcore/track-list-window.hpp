@@ -82,7 +82,7 @@ namespace musik { namespace core { namespace api {
         /* The inclusive range must fit the cache. Rejected updates leave the viewport intact. */
         ViewportUpdate SetViewport(size_t first, size_t last, size_t size) {
             if (!size || first > last || first >= this->result.Size()) return ViewportUpdate::InvalidRange;
-            last = std::min(last, this->result.Size() - 1);
+            last = (std::min)(last, this->result.Size() - 1);
             if (last / size - first / size >= this->options.capacity) return ViewportUpdate::ExceedsCapacity;
             if (this->viewportKnown && size == this->pageSize && first == this->first && last == this->last) {
                 return ViewportUpdate::Unchanged;
@@ -166,7 +166,7 @@ namespace musik { namespace core { namespace api {
             const auto visible = (lastPage - firstPage) / this->pageSize + 1;
             const auto available = this->forward
                 ? (this->result.Size() - 1 - lastPage) / this->pageSize : firstPage / this->pageSize;
-            return std::min({ this->options.prefetch, this->options.capacity - visible, available });
+            return (std::min)({ this->options.prefetch, this->options.capacity - visible, available });
         }
 
         void Complete(size_t offset, mc_result status, TrackPage page) {

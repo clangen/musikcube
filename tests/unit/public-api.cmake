@@ -44,7 +44,7 @@ foreach(header IN LISTS public_cpp_headers)
   file(GENERATE OUTPUT "${unit}" CONTENT "#include <musikcore/${header}.hpp>\n")
   list(APPEND header_sources "${unit}")
 endforeach()
-add_library(musikcore_public_headers OBJECT ${header_sources})
+add_library(musikcore_public_headers OBJECT ${header_sources} unit/musikcore/api-impl/sdk/windows-min.cpp)
 target_include_directories(musikcore_public_headers PRIVATE "${PROJECT_SOURCE_DIR}/include")
 set_target_properties(musikcore_public_headers PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
   C_EXTENSIONS OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
