@@ -242,6 +242,14 @@ namespace {
         queue.Debounce(Message::Create(&target, 1, 99), 0);
         queue.Dispatch();
         CHECK(target.seen.size() == 2 && target.seen.back().first == 99);
+
+        /* releasing the replaced payload can submit a newer value for the same key. */
+        queue.Post(std::make_shared<TrackedMessage>(&target, 1, [&] {
+            queue.Debounce(Message::Create(&target, 1, 101));
+        }));
+        queue.Debounce(Message::Create(&target, 1, 100));
+        queue.Dispatch();
+        CHECK(target.seen.size() == 3 && target.seen.back().first == 101);
         CHECK(!queue.Contains(&target) && queue.NextTime() == -1);
         return true;
     }

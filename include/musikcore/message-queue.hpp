@@ -44,6 +44,7 @@
 #include <functional>
 #include <list>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <thread>
@@ -57,13 +58,15 @@ namespace musik { namespace core { namespace runtime {
         MessageQueue() = default;
         ~MessageQueue() override { Close(); }
 
-        void Post(IMessagePtr message, int64_t delayMs = 0) override { Enqueue(std::move(message), delayMs, false); }
+        void Post(IMessagePtr message, int64_t delayMs = 0) override {
+            this->Enqueue(std::move(message), delayMs, Delivery::Targeted);
+        }
 
         void Broadcast(IMessagePtr message, int64_t delayMs = 0) override {
             if (message->Target()) {
                 throw std::invalid_argument("broadcasts cannot have a target");
             }
-            Enqueue(std::move(message), delayMs, true);
+            this->Enqueue(std::move(message), delayMs, Delivery::Broadcast);
         }
 
         int Remove(IMessageTarget* target, int type = -1) override {
@@ -83,8 +86,7 @@ namespace musik { namespace core { namespace runtime {
         }
 
         void Debounce(IMessagePtr message, int64_t delayMs = 0) override {
-            Remove(message->Target(), message->Type());
-            Post(std::move(message), delayMs);
+            this->Enqueue(std::move(message), delayMs, Delivery::Debounced);
         }
 
         void Register(IMessageTarget* target) override {
@@ -366,6 +368,7 @@ namespace musik { namespace core { namespace runtime {
 
     private:
         using Clock = std::chrono::system_clock;
+        enum class Delivery { Targeted, Broadcast, Debounced };
 
         struct Entry {
             Clock::time_point time;
@@ -424,17 +427,27 @@ namespace musik { namespace core { namespace runtime {
             return {};
         }
 
-        void Enqueue(IMessagePtr message, int64_t delayMs, bool broadcast) {
+        void Enqueue(IMessagePtr message, int64_t delayMs, Delivery delivery) {
+            std::optional<Entries> removed;
             Entry entry;
             entry.message = std::move(message);
-            std::unique_lock lock(mutex);
-            if (closed || (!broadcast && !targets.count(entry.message->Target()))) {
+            std::unique_lock lock(this->mutex);
+            auto* target = entry.message->Target();
+            if (this->closed || (delivery != Delivery::Broadcast && !this->targets.count(target))) {
                 return;
             }
-            if (wakeup && delayMs > 0) {
-                StartTimer();
+            if (this->wakeup && delayMs > 0) {
+                this->StartTimer();
             }
-            Insert(lock, std::move(entry), delayMs);
+            if (delivery == Delivery::Debounced) {
+                /* publish the replacement before releasing old payloads. their
+                destructors can debounce the same message again. */
+                const auto type = entry.message->Type();
+                removed.emplace();
+                DetachMessages(this->batch, *removed, target, type);
+                DetachMessages(this->pending, *removed, target, type);
+            }
+            this->Insert(lock, std::move(entry), delayMs);
         }
 
         mc_result EnqueueTask(std::function<void()> task, const void* ownerId, bool scoped) {

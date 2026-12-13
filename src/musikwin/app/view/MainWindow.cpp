@@ -38,6 +38,7 @@
 #include <musikcore/message-queue.hpp>
 
 #include <chrono>
+#include <utility>
 
 static const DWORD WM_SCHEDULE_CORE_DISPATCH = WM_USER + 1;
 static const UINT_PTR DISPATCH_TIMER_ID = 1;
@@ -56,6 +57,11 @@ class MainWindow::Win32MessageQueue : public MessageQueue {
         virtual void Post(IMessagePtr message, int64_t delayMs = 0) {
             MessageQueue::Post(message, delayMs);
             ::PostMessage(hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
+        }
+
+        void Debounce(IMessagePtr message, int64_t delayMs = 0) override {
+            MessageQueue::Debounce(std::move(message), delayMs);
+            ::PostMessage(this->hwnd, WM_SCHEDULE_CORE_DISPATCH, 0, 0);
         }
 
         void Reset() {
