@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -85,6 +86,30 @@ namespace {
         auto completion = recordCompletion(state);
 
         return state.context->mainDispatcher->Read(start, completion, &request);
+    }
+
+    bool check_interrupted_dispatch(State& state) {
+        using namespace musik::core::runtime;
+        struct Target final : IMessageTarget {
+            void ProcessMessage(IMessage&) override { throw std::runtime_error("interrupted dispatch"); }
+        } target;
+
+        mc_request_id request = 0;
+        Dispatcher::Completion finish;
+        if (!TEST_CHECK(externalRead(state, request, finish) == MC_OK)) {
+            return false;
+        }
+        finish(MC_OK);
+        auto& queue = *state.context->mainDispatcher->Queue();
+        queue.Register(&target);
+        queue.Post(Message::Create(&target, 1));
+        const auto status = mc_context_dispatch(state.context);
+        queue.Unregister(&target);
+
+        return TEST_CHECK(status == MC_ERROR_INTERNAL && state.completions == 0) &&
+            TEST_CHECK(mc_request_wait(state.context, request) == MC_OK) &&
+            TEST_CHECK(state.completions == 1 && state.result == MC_OK) && TEST_CHECK(state.wakeups == 2) &&
+            TEST_CHECK(mc_context_dispatch(state.context) == MC_OK && state.completions == 1);
     }
 
     /* a reload from an earlier callback must settle a plugin request already
@@ -907,6 +932,7 @@ int main() {
         run_check("completion and cancellation", check_dispatch) &&
         run_check("repeated queued cancellation and independent workers", check_cancelled_queue) &&
         run_check("dispatch rearm", check_dispatch_rearm) &&
+        run_check("wait after interrupted dispatch", check_interrupted_dispatch) &&
         run_check("queue capacity and wakeup coalescing", check_queue_capacity) &&
         run_check("shutdown with a wakeup in flight", check_shutdown_wakeup) &&
         run_check("shutdown and destroy during callback", check_callback_lifecycle) &&

@@ -307,8 +307,17 @@ namespace musik::core::runtime {
             Complete(batch);
             return MC_OK;
         });
-        std::lock_guard lock(mutex);
-        active = false;
+        if (status != MC_OK) {
+            /* a handler interrupted this pass. keep undelivered requests visible to
+            `WaitAndDispatch()` and wake the host for the rest of both batches. */
+            {
+                std::lock_guard lock(this->mutex);
+                this->requests.splice(this->requests.begin(), this->batch);
+            }
+            this->queue->Wake();
+        }
+        std::lock_guard lock(this->mutex);
+        this->active = false;
         return status;
     }
 
