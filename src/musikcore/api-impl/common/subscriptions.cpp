@@ -63,11 +63,11 @@ mc_result MC_CALL mc_event_source_subscribe(
 
     return exception_barrier(nullptr, [&] {
         /* Allocate before registering so failure cannot leave a live callback. */
-        std::unique_ptr<mc_subscription> subscription(new mc_subscription);
-        subscription->connection = source->callbacks.Subscribe(
-            [callback, user_data](const void *event) { callback(user_data, event); });
-        *out_subscription = subscription.release();
-        return MC_OK;
+        return make_subscription(out_subscription, [&] {
+            return source->callbacks.Subscribe([callback, user_data](const void* event) {
+                callback(user_data, event);
+            });
+        });
     });
 }
 

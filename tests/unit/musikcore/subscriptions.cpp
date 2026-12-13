@@ -73,6 +73,32 @@ namespace {
         return TEST_CHECK(started && completed && finished.get() == 2);
     }
 
+    /* a worker disconnecting a dispatcher listener from inside another callback
+       must wait until the dispatcher has finished using the callback data. */
+    bool disconnectFromWorkerCallback() {
+        Subscriptions<> dispatcher, worker;
+        std::promise<void> entered, disconnecting, disconnected;
+        auto finished = disconnected.get_future();
+        bool waited = false;
+        auto listener = dispatcher.Subscribe([&] {
+            entered.set_value();
+            disconnecting.get_future().wait();
+            waited = finished.wait_for(50ms) == std::future_status::timeout;
+        }, std::this_thread::get_id());
+        auto other = worker.Subscribe([&] {
+            disconnecting.set_value();
+            listener.Reset();
+            disconnected.set_value();
+        });
+        std::jthread thread([&] {
+            entered.get_future().wait();
+            worker.Publish();
+        });
+        dispatcher.Publish();
+        thread.join();
+        return TEST_CHECK(waited);
+    }
+
     bool crossDisconnect() {
         Subscriptions<> first;
         Subscriptions<int> second;
@@ -166,6 +192,6 @@ namespace {
 }
 
 int main() {
-    return changesDuringDelivery() && waitsForRunningCallback() && crossDisconnect() &&
+    return changesDuringDelivery() && waitsForRunningCallback() && disconnectFromWorkerCallback() && crossDisconnect() &&
         releasesCallbackThatThrows() && nestedDeliveryScope() && crossSharedLibraryDisconnect() ? 0 : 1;
 }

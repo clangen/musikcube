@@ -949,16 +949,15 @@ mc_result MC_CALL mc_library_subscribe_scope(
             return MC_ERROR_INVALID_ARGUMENT;
         }
         const auto view = library->instance;
-        auto token = std::make_unique<mc_subscription>();
-        token->connection = view->GetScopeState()->SubscribeChanges([origin = view->weak_from_this(), callback, data] {
-            if (auto retained = origin.lock()) {
-                const mc_library handle { std::move(retained) };
-                const mc_library_scope_change event { &handle };
-                callback(data, &event);
-            }
+        return make_subscription(out, [&] {
+            return view->GetScopeState()->SubscribeChanges([origin = view->weak_from_this(), callback, data] {
+                if (auto retained = origin.lock()) {
+                    const mc_library handle { std::move(retained) };
+                    const mc_library_scope_change event { &handle };
+                    callback(data, &event);
+                }
+            });
         });
-        *out = token.release();
-        return MC_OK;
     });
 }
 

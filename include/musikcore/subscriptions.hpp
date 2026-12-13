@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -25,9 +26,10 @@ namespace musik { namespace core { namespace api {
         using Callback = std::function<void(Args...)>;
 
         struct Slot {
-            explicit Slot(Callback callback) : callback(std::move(callback)) {}
+            Slot(Callback callback, std::thread::id thread) : callback(std::move(callback)), deliveryThread(thread) {}
 
             const Callback callback;
+            const std::thread::id deliveryThread;
             std::mutex mutex;
             std::condition_variable idle;
             unsigned running {};
@@ -52,9 +54,9 @@ namespace musik { namespace core { namespace api {
 
     public:
         /** Move-only owner. Reset waits for callbacks already selected for delivery, so call it
-           outside locks those callbacks need. Reset inside a callback delivered
-           by the C or C++ subscription APIs skips the wait to prevent cyclic
-           waits. A callback may still be running on another thread.
+           outside locks those callbacks need. For subscriptions with a fixed delivery
+           thread, only that thread skips the wait. Other subscriptions skip the wait
+           inside any subscription callback to avoid deadlocks.
            Synchronize access to the same Connection separately. */
         class Connection {
         public:
@@ -86,7 +88,13 @@ namespace musik { namespace core { namespace api {
 
                 std::unique_lock<std::mutex> lock(slot->mutex);
                 slot->connected = false;
-                if (slot->running == 0 || mc_subscription_delivery_active()) {
+                /* a dispatcher runs callbacks on one thread. only that thread can
+                   be removing its own listener. an unrelated callback on a worker
+                   must wait before the caller can release its callback data. */
+                const bool skipWait = slot->deliveryThread == std::thread::id{}
+                    ? mc_subscription_delivery_active() != 0
+                    : slot->deliveryThread == std::this_thread::get_id();
+                if (slot->running == 0 || skipWait) {
                     return;
                 }
                 slot->idle.wait(lock, [&] { return slot->running == 0; });
@@ -108,14 +116,16 @@ namespace musik { namespace core { namespace api {
 
         /**
          * Register a callback. Keep the returned connection alive to keep receiving events.
+         * If all notifications run on one thread, supply its ID. Disconnecting
+         * from another thread then waits even inside an unrelated callback.
          * @thread_any
          */
-        [[nodiscard]] Connection Subscribe(Callback callback) {
+        [[nodiscard]] Connection Subscribe(Callback callback, std::thread::id deliveryThread = {}) {
             if (!callback) {
                 return {};
             }
 
-            auto slot = std::make_shared<Slot>(std::move(callback));
+            auto slot = std::make_shared<Slot>(std::move(callback), deliveryThread);
             std::lock_guard<std::mutex> lock(this->mutex);
 
             /* Subscription changes are infrequent. Share a snapshot so
@@ -141,6 +151,41 @@ namespace musik { namespace core { namespace api {
                 std::lock_guard<std::mutex> lock(this->mutex);
                 snapshot = this->slots;
             }
+            Deliver(snapshot, args...);
+        }
+
+        /** The listeners present when an event was queued. Disconnected listeners are skipped. */
+        class Delivery {
+        public:
+            Delivery() = default;
+
+            /** Deliver the event to the listeners still connected. */
+            void operator()(Args... args) const { Deliver(this->slots, args...); }
+
+            /** Check whether any listeners were captured. */
+            explicit operator bool() const { return bool(this->slots); }
+
+            /** Events can be combined when their listener lists match. */
+            bool operator==(const Delivery& other) const { return this->slots == other.slots; }
+
+        private:
+            friend class Subscriptions;
+            std::shared_ptr<const SlotList> slots;
+        };
+
+        /** Remember the current listeners for an event that will be delivered later. @thread_any */
+        Delivery Capture() {
+            std::lock_guard<std::mutex> lock(this->mutex);
+            Delivery delivery;
+            if (this->slots && std::any_of(this->slots->begin(), this->slots->end(),
+                [](const auto& slot) { return !slot.expired(); })) {
+                delivery.slots = this->slots;
+            }
+            return delivery;
+        }
+
+    private:
+        static void Deliver(const std::shared_ptr<const SlotList>& snapshot, Args... args) {
             if (!snapshot) {
                 return;
             }
@@ -176,7 +221,6 @@ namespace musik { namespace core { namespace api {
             }
         }
 
-    private:
         std::mutex mutex;
         std::shared_ptr<const SlotList> slots;
     };
