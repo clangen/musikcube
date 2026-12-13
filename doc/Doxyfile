@@ -1,7 +1,9 @@
 # Build the reference with sidebar symbol labels: python3 doc/generate-api.py
+EXAMPLE_PATH           = src/examples
 PROJECT_NAME           = "musikcore API"
 OUTPUT_DIRECTORY       = build/api-docs
 INPUT                  = doc/playback-api.dox \
+                         doc/examples.dox \
                          doc/library-api.dox \
                          doc/context-api.dox \
                          include/musikcore/subscriptions.h \

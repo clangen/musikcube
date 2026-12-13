@@ -61,17 +61,20 @@
  */
 
 /** @defgroup cpp_output Audio output
+ * @see @ref example_audio_cpp
  * @ingroup cpp_api
  * Select a driver and one of its devices. An empty device ID selects the driver’s default device.
  */
 
 /** @defgroup cpp_equalizer Equalizer
+ * @see @ref example_audio_cpp
  * @ingroup cpp_api
  * Read the band frequencies and gains before adjusting them. Gains are in decibels, ordered from
  * the lowest band to the highest.
  */
 
 /** @defgroup cpp_visualizer Visualization
+ * @see @ref example_audio_cpp
  * @ingroup cpp_api
  * List available visualizers and show one by its position in the list. The C API also provides
  * spectrum data for applications that draw their own display.
@@ -93,6 +96,7 @@
  */
 
 /** @defgroup cpp_settings Settings
+ * @see @ref example_settings_cpp
  * @ingroup cpp_api
  * Open the application or session store, or open a named store for your app. Writes update the in-memory store. Save the
  * store to persist the changes.

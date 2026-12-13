@@ -4,6 +4,8 @@
  * - @ref c_api — Use musikcore from C or implement a plugin using C function tables.
  * - @ref cpp_api — Use the header-only C++ classes and registration helpers.
  *
+ * Start with @ref library_examples for complete C and C++ programs.
+ *
  * See @ref threading for calling rules and @ref ownership for handle and pointer lifetimes.
  */
 
@@ -13,11 +15,13 @@
  * so callers can read a slice without copying it or searching for its end.
  */
 /** @defgroup c_playback Library playback and play queue
+ * @see @ref example_queue_c
  * @ingroup c_api
  * Select a local or remote playback service. Each service manages a play queue and provides
  * methods to control playback and edit the queue.
  */
 /** @defgroup c_player Standalone URI player
+ * @see @ref example_player_c
  * @ingroup c_api
  * Play a file or URI independently of library playback.
  */
@@ -31,10 +35,12 @@
  * Header-only wrappers for the C API.
  */
 /** @defgroup cpp_playback Library playback and play queue
+ * @see @ref example_queue_cpp
  * @ingroup cpp_api
  * Use Playback to control the selected playback service and PlayQueue to inspect a snapshot of its queue.
  */
 /** @defgroup cpp_player Standalone URI player
+ * @see @ref example_player_cpp
  * @ingroup cpp_api
  * Use Player to own and control an independent player.
  */

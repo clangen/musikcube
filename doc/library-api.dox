@@ -1,4 +1,5 @@
 /** @defgroup c_library Music library
+ * @see @ref example_query_c
  * @ingroup c_api
  * Use mc_library_query_tracks_async() to fetch a page of metadata. To keep the same
  * tracks in the same order while paging, open a list with mc_library_open_track_search_async()
@@ -22,6 +23,7 @@
  */
 
 /** @defgroup cpp_library Music library
+ * @see @ref example_query_cpp
  * @ingroup cpp_api
  * Use Library to browse tracks, categories, and playlists. QueryTracks returns a
  * TrackPage with the requested fields. OpenTrackSearch returns a TrackList for
@@ -41,6 +43,7 @@
  */
 
 /** @defgroup cpp_indexer Library indexing
+ * @see @ref example_index_cpp
  * @ingroup cpp_api
  * Use Indexer with a context that has MC_SERVICE_INDEXER enabled. Use Paths()
  * to see which directories are configured and Schedule() to request a scan.

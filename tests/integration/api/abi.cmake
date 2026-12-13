@@ -107,9 +107,16 @@ set_target_properties(musikcore_abi_cpp_test PROPERTIES
 add_dependencies(musikcube_integration_tests musikcore_abi_cpp_test)
 
 foreach(language IN ITEMS c cpp)
+  add_executable(musikcore_example_queue_${language}
+    "${PROJECT_SOURCE_DIR}/src/examples/core-queue.${language}")
+  target_link_libraries(musikcore_example_queue_${language} PRIVATE musikcore Threads::Threads)
+  set_target_properties(musikcore_example_queue_${language} PROPERTIES
+    C_STANDARD 11 C_STANDARD_REQUIRED ON CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+    RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
+  add_dependencies(musikcube_integration_tests musikcore_example_queue_${language})
+
   add_executable(musikcore_example_${language}
-    "${PROJECT_SOURCE_DIR}/src/examples/core-query.${language}" support/host-wakeup.cpp)
-  target_include_directories(musikcore_example_${language} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+    "${PROJECT_SOURCE_DIR}/src/examples/core-query.${language}")
   target_link_libraries(musikcore_example_${language} PRIVATE musikcore_cpp_abi0 Threads::Threads)
   set_target_properties(musikcore_example_${language} PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON
     C_EXTENSIONS OFF CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF

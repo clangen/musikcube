@@ -1,0 +1,83 @@
+/** @page library_examples musikcore example programs
+ *
+ * Each program has its own main function. The @subpage example_wakeup header is included
+ * alongside the samples in src/examples.
+ * From the repository root, build the examples against an installed musikcore SDK:
+ *
+ * @code{.sh}
+ * cmake -S src/examples -B build/examples -DCMAKE_PREFIX_PATH=/path/to/installed/sdk
+ * cmake --build build/examples
+ * @endcode
+ *
+ * @section example_index Index a music directory
+ * @subpage example_index_cpp adds a directory to the local library and waits for the
+ * scan to finish. Pass the plugin directory and an absolute path to your music.
+ * The indexer remembers the directory for future scans.
+ *
+ * @section example_audio Inspect the audio setup
+ * @subpage example_audio_cpp prints the output driver and device, the gain of each
+ * equalizer band, and the visualizers available from the specified plugin directory.
+ *
+ * @section example_query Print track titles
+ * Use @subpage example_query_c or @subpage example_query_cpp to read the first page of
+ * tracks from an existing local library. Pass the directory containing `musik.db`.
+ * The program opens that library explicitly, so it can query tracks without starting
+ * playback or loading plugins. An optional second argument limits the query to one source ID.
+ *
+ * @code{.sh}
+ * build/examples/query_c /path/to/library
+ * @endcode
+ *
+ * @section example_play Search for songs and play them
+ * Use @subpage example_queue_c or @subpage example_queue_cpp with a profile that already
+ * contains indexed music. Pass the plugin directory and part of a title, artist, or album.
+ * The program starts the local playback service, searches the profile's library, replaces
+ * the queue with the matching tracks, and plays from the first entry until playback stops. The profile’s repeat setting applies.
+ * An empty search result leaves the queue alone. Playback uses the profile's output device.
+ *
+ * @code{.sh}
+ * build/examples/queue_cpp /path/to/plugins "Kind of Blue"
+ * @endcode
+ *
+ * @section example_uri Play a file directly
+ * @subpage example_player_c and @subpage example_player_cpp open one song without a library.
+ * Pass a file path followed by the directory containing the decoder and output plugins.
+ * The program returns when the song ends or the player reports a failure.
+ *
+ * @section example_preferences Remember a music directory
+ * @subpage example_settings_cpp saves an application preference. Run it once with a
+ * directory argument, then again without arguments to read the saved value.
+ *
+ * The asynchronous examples use a condition variable. The context signals the main thread
+ * when work is ready, and the main thread calls dispatch. A GUI can wake its own event loop here.
+ */
+/** @page example_query_c Print track titles in C
+ * @include core-query.c
+ */
+/** @page example_query_cpp Print track titles in C++
+ * @include core-query.cpp
+ */
+/** @page example_queue_c Play library search results in C
+ * @include core-queue.c
+ */
+/** @page example_queue_cpp Play library search results in C++
+ * @include core-queue.cpp
+ */
+/** @page example_player_c Play a file in C
+ * @include core-player.c
+ */
+/** @page example_player_cpp Play a file in C++
+ * @include core-player.cpp
+ */
+/** @page example_settings_cpp Save and read an application preference in C++
+ * @include core-settings.cpp
+ */
+/** @page example_index_cpp Index a music directory in C++
+ * @include core-index.cpp
+ */
+/** @page example_audio_cpp Inspect the audio setup in C++
+ * @include core-audio.cpp
+ */
+/** @page example_wakeup Wake the main thread when callbacks are ready
+ * @include wakeup.h
+ */

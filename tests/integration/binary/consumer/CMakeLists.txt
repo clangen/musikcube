@@ -14,8 +14,7 @@ if(CONSUMER_SANITIZERS)
 endif()
 
 foreach(language IN ITEMS c cpp)
-  add_executable(query_${language} "${EXAMPLES}/core-query.${language}" "${SUPPORT}/host-wakeup.cpp")
-  target_include_directories(query_${language} PRIVATE "${SUPPORT}")
+  add_executable(query_${language} "${EXAMPLES}/core-query.${language}")
   target_link_libraries(query_${language} PRIVATE musikcore::musikcore Threads::Threads)
   set_target_properties(query_${language} PROPERTIES
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
@@ -24,8 +23,7 @@ endforeach()
 
 # compile both creation modes against the installed public SDK only.
 foreach(language IN ITEMS c cpp)
-  add_executable(engine_${language} "${EXAMPLES}/core-engine.${language}" "${SUPPORT}/host-wakeup.cpp")
-  target_include_directories(engine_${language} PRIVATE "${SUPPORT}")
+  add_executable(engine_${language} "${EXAMPLES}/core-engine.${language}")
   target_link_libraries(engine_${language} PRIVATE musikcore::musikcore Threads::Threads)
   set_target_properties(engine_${language} PROPERTIES
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF

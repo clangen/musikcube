@@ -1,28 +1,23 @@
-/* explicitly select MC_SERVICE_NONE when supplying an existing read-only
-catalog or remote session. the context still owns asynchronous requests,
-cancellation, wakeups, and callback dispatch; it starts no engine services.
-use core-engine.c/cpp instead to let the context own the configured engine. */
+#include "wakeup.h"
+
 #include <musikcore/musikcore.hpp>
-#include "host-wakeup.h"
 #include <iostream>
-#include <memory>
 
 int main(int argc, char** argv) {
-    /* optional source selection: a nonnegative catalog ID, or none for empty. */
     if (argc < 2 || argc > 3) {
+        std::cerr << "Usage: query LIBRARY_DIRECTORY [SOURCE_ID|none]\n";
         return 1;
     }
-    std::unique_ptr<test_host_event, decltype(&test_host_event_destroy)>
-        event(test_host_event_create(), test_host_event_destroy);
-    if (!event) return 1;
+
     try {
         namespace api = musik::core::api;
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+        /* read the existing library without starting playback or indexing. */
         options.services = MC_SERVICE_NONE;
-        options.wakeup = test_host_event_signal;
-        options.wakeup_user_data = event.get();
+        options.wakeup = wake_main_thread;
         bool done = false;
         mc_result result = MC_ERROR_INTERNAL;
+
         api::Context context(options);
         api::Library library(argv[1]);
         if (argc == 3) {
@@ -39,19 +34,34 @@ int main(int argc, char** argv) {
                 library.SelectSources({ static_cast<int32_t>(id) });
             }
         }
+
         library.QueryTracks(context, {}, [&](mc_result status, api::TrackPage page, std::string_view error) {
             done = true;
             result = status;
-            if (status != MC_OK) std::cerr << error << '\n';
-            for (size_t row = 0; row < page.Size(); ++row) std::cout << page.Track(row).Title() << '\n';
+            if (status != MC_OK) {
+                std::cerr << error << '\n';
+                return;
+            }
+            for (size_t row = 0; row < page.Size(); ++row) {
+                std::cout << page.Track(row).Title() << '\n';
+            }
         });
-        while (!done && test_host_event_wait(event.get())) {
-            if (context.Dispatch() != MC_OK) break;
+
+        /* `Dispatch()` runs the query completion on this thread. */
+        while (!done) {
+            wait_for_work();
+            if (context.Dispatch() != MC_OK) {
+                break;
+            }
         }
-        /* Drain before callback captures go out of scope, including on timeout. */
+
+        /* `Shutdown()` can run a pending callback, so keep its variables alive until it returns. */
         const bool passed = done && result == MC_OK;
         context.Shutdown();
         return passed ? 0 : 1;
     }
-    catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
+    catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }

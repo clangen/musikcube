@@ -1,4 +1,5 @@
 /** @defgroup c_context Context, requests, and dispatch
+ * @see @ref example_query_c
  * @ingroup c_api
  * Create one context for the application. Start with MC_CONTEXT_OPTIONS_DEFAULT and
  * choose the services the application needs. With services enabled, create the context
@@ -11,6 +12,7 @@
  */
 
 /** @defgroup cpp_context Context, requests, and dispatch
+ * @see @ref example_query_cpp
  * @ingroup cpp_api
  * Keep Context alive while using its services. Call Dispatch() from the host event
  * loop after a wakeup. PostAsync() queues a callable there. PostSync() waits for
@@ -20,13 +22,89 @@
 
 /** @defgroup c_events Events and subscriptions
  * @ingroup c_api
+ * @section recurring_callbacks Multiple listeners
+ *
+ * Each registration returns its own handle. Start with a null mc_subscription pointer.
+ * Call mc_unregister_listener(&listener) to disconnect just that listener and clear
+ * the pointer. Keep the callback data alive until the callback has finished.
+ *
+ * If you register from a worker thread, the dispatcher can run the first callback
+ * before registration returns. Initialize callback data before registering.
+ * If the first callback needs to unregister itself, register on the dispatcher
+ * thread so the handle is ready when the callback runs.
+ *
+ * The dispatcher passes a pointer to a read-only event. Check its type before
+ * reading the payload. Ignore types you do not recognize. The struct_size field
+ * gives the size of the entire event. Several payloads can fit in the same space,
+ * so the size alone cannot tell you which fields are valid.
+ *
+ * When extending the SDK, give a new payload a new event type. Keep the existing
+ * type values, field offsets and alignment stable. If a payload needs to grow
+ * independently, give it its own size field.
+ *
+ * The event is valid until the callback returns. Copy values you want to keep.
+ * For example, a player listener can copy event->payload.snapshot. If a payload
+ * contains a pointer, copy the data it points to as well.
+ *
+ * | What you want to observe | Registration | Event |
+ * | --- | --- | --- |
+ * | Library selection or connection status | mc_library_register_listener() | mc_library_event |
+ * | Changes to playlists | mc_playlist_register_listener() | mc_playlist_event |
+ * | Scan progress and completion | mc_indexer_register_listener() | mc_indexer_event |
+ * | Equalizer settings | mc_equalizer_register_listener() | mc_equalizer_event |
+ * | A remote session's connection state | mc_remote_session_register_listener() | mc_remote_session_event |
+ * | A standalone player | mc_player_register_listener() | mc_player_event |
+ * | The selected playback service | mc_playback_register_listener() | mc_playback_event |
+ * | The play queue | mc_play_queue_register_listener() | mc_play_queue_event |
+ *
+ * mc_event_source_subscribe() and mc_library_subscribe_scope() also support
+ * multiple subscribers. Use mc_subscription_destroy() for these subscriptions.
  * An event source calls subscribers on the thread that publishes the event. Subscribe
  * before publishing, and keep the returned subscription to disconnect later. Each
  * source defines the type of the event pointer. See mc_library_scope_change for an example.
+ *
+ * @section fixed_callbacks One callback per hook
+ *
+ * A context accepts one wakeup callback and one log callback in mc_context_options.
+ * A C++ TrackListWindow takes one change handler when you create it.
+ * Plugin and host function tables have one implementation per function.
+ * For example, an output has one completion hook and one readiness hook.
+ *
+ * @section operation_callbacks One callback per call
+ *
+ * Each request has its own completion. Starting another request leaves earlier
+ * completions in place. This covers library queries and edits, thumbnails, remote
+ * connections, online lookups, Last.fm and asynchronous plugin operations.
+ *
+ * A dispatch call supplies one function to run. Reads and enumerations supply one
+ * callback for that call, which may run once per item. Examples include paths,
+ * settings, translations, library status, indexer paths, output devices, plugin
+ * information and visualizers. None of these calls registers a lasting listener.
+ *
+ * @subsection callback_types Callback types by purpose
+ *
+ * | Scope | Callback types |
+ * | --- | --- |
+ * | Independent listeners | mc_library_changed_fn, mc_playlist_changed_fn, mc_indexer_event_fn, mc_equalizer_changed_fn, mc_remote_state_fn, mc_player_changed_fn, mc_playback_changed_fn, mc_play_queue_changed_fn, mc_event_fn |
+ * | One per context hook | mc_log_fn, mc_wakeup_fn |
+ * | One entry point per plugin module | mc_plugin_get_api_fn |
+ * | One per dispatch or delivery | mc_dispatch_fn, mc_plugin_dispatch_fn, mc_subscription_delivery_fn |
+ * | Library requests | mc_library_completion_fn, mc_library_sources_completion_fn, mc_album_list_completion_fn, mc_category_fields_completion_fn, mc_category_list_completion_fn, mc_category_page_completion_fn, mc_track_query_completion_fn, mc_track_search_completion_fn, mc_thumbnail_completion_fn, mc_playlist_list_completion_fn, mc_playlist_write_completion_fn |
+ * | Remote and online operations | mc_remote_connect_fn, mc_online_text_fn, mc_lastfm_link_fn |
+ * | Reads and enumerations | mc_indexer_paths_fn, mc_library_status_fn, mc_locale_text_fn, mc_path_fn, mc_output_configuration_fn, mc_output_device_fn, mc_plugin_info_fn, mc_plugin_setting_fn, mc_setting_key_fn, mc_setting_read_fn, mc_visualizer_list_fn |
+ * | Individual plugin operations | mc_library_album_list_fn, mc_library_text_fn, mc_setting_text_fn, mc_plugin_indexer_completion_fn, mc_playback_remote_access_fn, mc_playback_remote_completion_fn, mc_playback_remote_state_fn |
  */
 
 /** @defgroup cpp_events Events and subscriptions
  * @ingroup cpp_api
+ * RegisterListener() and the other subsystem registration methods accept
+ * std::function, so a lambda can capture the objects it needs. Keep the returned
+ * Listener for as long as you want updates. The callback receives a const
+ * reference to the event. Copy the fields you need before the callback returns.
+ * Call UnregisterListener() to stop early. If the first callback needs to do
+ * this, register on the dispatcher thread. From a worker thread the callback
+ * can run before the returned Listener has been assigned. Objects captured by reference must stay alive through the last callback.
+ *
  * Subscriptions lets a publisher choose the argument types its subscribers receive.
  * Keep the Connection returned by Subscribe() for as long as you want updates.
  * Publish() calls subscribers before returning. Two threads publishing at the same
