@@ -65,6 +65,15 @@ MC_API mc_result MC_CALL mc_event_source_publish(mc_event_source *source, const 
  */
 MC_API void MC_CALL mc_subscription_destroy(mc_subscription **subscription);
 
+/**
+ * Disconnect one subsystem listener and clear its handle. A null handle is safe.
+ * You can unregister from inside your callback. On another thread, this waits
+ * for the callback to finish. Release locks the callback needs before calling.
+ * A listener registered after an event was queued does not receive that event.
+ * @thread_any
+ */
+MC_API void MC_CALL mc_unregister_listener(mc_subscription** listener);
+
 /** Callback invoked on the thread delivering the subscription. It must return normally. */
 typedef void (MC_CALL *mc_subscription_delivery_fn)(void* data);
 

@@ -279,16 +279,6 @@ mc_result MC_CALL mc_playback_insert_result(
     });
 }
 
-mc_result MC_CALL mc_playback_set_queue_changed_callback(
-    mc_playback* playback, mc_play_queue_changed_fn callback, void* user_data) {
-    return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        if (!playback) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        return playback->SetQueueChangedCallback(callback, user_data);
-    });
-}
-
 void MC_CALL mc_playback_destroy(mc_playback** playback) {
     if (!playback) {
         return;
@@ -297,14 +287,14 @@ void MC_CALL mc_playback_destroy(mc_playback** playback) {
     *playback = nullptr;
 }
 
-mc_result MC_CALL mc_playback_set_changed_callback(mc_playback* playback, mc_playback_changed_fn callback,
-    void* user_data, const mc_playback_event* events, size_t event_count) {
-    if (!playback || (event_count && !events)) {
+mc_result MC_CALL mc_playback_register_listener(mc_playback* playback, mc_playback_changed_fn callback,
+    void* user_data, const mc_playback_event_type* events, size_t event_count, mc_subscription** out) {
+    if (!playback || !callback || !out || *out || (event_count && !events)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        std::vector<mc_playback_event> filter;
+        std::vector<mc_playback_event_type> filter;
         for (size_t i = 0; i < event_count; ++i) {
             const auto event = events[i];
             if (event < MC_PLAYBACK_CHANGED_TRACK || event > MC_PLAYBACK_CHANGED_TARGET) {
@@ -312,7 +302,7 @@ mc_result MC_CALL mc_playback_set_changed_callback(mc_playback* playback, mc_pla
             }
             filter.push_back(event);
         }
-        return playback->SetChangedCallback(callback, user_data, std::move(filter));
+        return playback->Subscribe(callback, user_data, std::move(filter), out);
     });
 }
 

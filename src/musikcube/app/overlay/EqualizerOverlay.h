@@ -78,6 +78,7 @@ namespace musik {
                 void OnEnabledChanged(cursespp::Checkbox* cb, bool checked);
 
                 musik::core::api::Context& musikcore;
+                musik::core::api::Listener equalizerListener;
                 mc_equalizer_state state;
                 std::shared_ptr<BandsAdapter> adapter;
                 std::shared_ptr<cursespp::Checkbox> enabledCb;

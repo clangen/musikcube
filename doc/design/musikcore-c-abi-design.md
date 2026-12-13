@@ -1622,7 +1622,7 @@ struct mc_visualizer_vtable {
 
 typedef struct mc_plugin_playback_event {
     uint32_t struct_size;
-    mc_playback_event event;
+    mc_playback_event_type event;
     mc_playback_state playback;
     const mc_track_ref *track;     /* callback-only identity. */
 } mc_plugin_playback_event;

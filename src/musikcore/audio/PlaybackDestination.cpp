@@ -11,11 +11,11 @@ PlaybackDestination::PlaybackDestination(std::shared_ptr<runtime::IMessageQueue>
 , events(std::make_shared<PlaybackEvents>(*this->queue))
 , local(localEngine) {
     if (localEngine) {
-        this->localObserver = localEngine->Events().lock()->Subscribe([](void* data, mc_playback_event event) {
+        this->localObserver = localEngine->Events().lock()->Subscribe([](void* data, const mc_playback_event* notification) {
             auto& selection = *static_cast<PlaybackDestination*>(data);
             if (!selection.remote) {
                 const auto events = selection.events;
-                events->DeliverOnOwner(event);
+                events->DeliverOnOwner(notification->type);
             }
         }, this);
         /* two rows can share the same loaded track. moving between them still changes the queue highlight. */
@@ -78,7 +78,7 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
             });
         }
     };
-    auto replacement = net::RemotePlaybackService::Open(service, [post](mc_playback_event event) {
+    auto replacement = net::RemotePlaybackService::Open(service, [post](mc_playback_event_type event) {
         post([event](PlaybackDestination& destination) {
             if (event == MC_PLAYBACK_CHANGED_TARGET) {
                 /* a connection or availability change invalidates everything the app is displaying. */
@@ -103,7 +103,7 @@ mc_result PlaybackDestination::SelectRemote(const std::shared_ptr<library::Remot
 
 void PlaybackDestination::NotifyAll() {
     for (int event = MC_PLAYBACK_CHANGED_TRACK; event <= MC_PLAYBACK_CHANGED_TARGET; ++event) {
-        this->events->Notify(static_cast<mc_playback_event>(event));
+        this->events->Notify(static_cast<mc_playback_event_type>(event));
     }
     this->queueChanged.Publish();
 }

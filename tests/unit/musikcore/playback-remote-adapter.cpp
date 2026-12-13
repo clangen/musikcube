@@ -31,7 +31,7 @@ struct TestRemote {
     /* the host can join even when start did not succeed. */
     mc_result Join() { return stopped ? MC_OK : MC_ERROR_PLUGIN; }
 
-    mc_playback_event lastEvent { MC_PLAYBACK_CHANGED_TRACK };
+    mc_playback_event_type lastEvent { MC_PLAYBACK_CHANGED_TRACK };
     unsigned queueChanges { 0 };
     bool stopped { false };
 };

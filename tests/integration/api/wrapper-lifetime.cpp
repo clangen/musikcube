@@ -26,10 +26,8 @@ int main(int argc, char** argv) {
         options.services = MC_SERVICE_PLUGINS;
         api::Context context(options);
         auto player = std::make_unique<api::Player>(context);
-        const auto destroy = [](void* data, const mc_player_snapshot*) {
-            static_cast<std::unique_ptr<api::Player>*>(data)->reset();
-        };
-        if (player->SetCallback(destroy, &player) != MC_OK || player->SetVolume(0.2) != MC_OK) {
+        auto listener = player->RegisterListener([&](const mc_player_event&) { player.reset(); });
+        if (player->SetVolume(0.2) != MC_OK) {
             return 1;
         }
         context.Dispatch();

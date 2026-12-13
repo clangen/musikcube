@@ -413,11 +413,11 @@ void LibraryLayout::ProcessMessage(musik::core::runtime::IMessage& message) {
     LayoutBase::ProcessMessage(message);
 }
 
-void LibraryLayout::OnPlaylistChanged(mc_playlist_event event, int64_t playlistId) {
+void LibraryLayout::OnPlaylistChanged(mc_playlist_event_type event, int64_t playlistId) {
     this->browseLayout->OnPlaylistChanged(event, playlistId);
 }
 
-void LibraryLayout::OnIndexerEvent(mc_indexer_event event, int updates) {
+void LibraryLayout::OnIndexerEvent(mc_indexer_event_type event, int updates) {
     const bool scanEnded = event == MC_INDEXER_FINISHED || event == MC_INDEXER_CANCELLED;
     if (event == MC_INDEXER_PROGRESS || scanEnded) {
         this->browseLayout->OnIndexerProgress(updates);

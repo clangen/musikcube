@@ -12,10 +12,10 @@ mc_context_post_sync
 mc_context_read_library_status
 mc_context_reconnect_remote_library
 mc_context_select_library
-mc_context_set_equalizer_changed_callback
+mc_equalizer_register_listener
 mc_context_set_library
-mc_context_set_library_changed_callback
-mc_context_set_playlist_changed_callback
+mc_library_register_listener
+mc_playlist_register_listener
 mc_context_shutdown
 mc_equalizer_get_state
 mc_equalizer_set_enabled
@@ -33,7 +33,7 @@ mc_indexer_get_state
 mc_indexer_read_paths
 mc_indexer_remove_path
 mc_indexer_schedule
-mc_indexer_set_callback
+mc_indexer_register_listener
 mc_lastfm_complete_link_async
 mc_lastfm_read_account
 mc_lastfm_request_link_async
@@ -133,9 +133,9 @@ mc_playback_queue_clear
 mc_playback_queue_move
 mc_playback_queue_remove
 mc_playback_replace_queue
-mc_playback_set_changed_callback
+mc_playback_register_listener
 mc_playback_set_preamp
-mc_playback_set_queue_changed_callback
+mc_play_queue_register_listener
 mc_playback_set_replay_gain
 mc_playback_use_track
 mc_player_create
@@ -145,7 +145,7 @@ mc_player_pause
 mc_player_play_uri
 mc_player_resume
 mc_player_seek
-mc_player_set_callback
+mc_player_register_listener
 mc_player_set_volume
 mc_player_stop
 mc_plugin_apply_settings
@@ -159,7 +159,7 @@ mc_remote_session_create
 mc_remote_session_destroy
 mc_remote_session_disconnect
 mc_remote_session_open_library
-mc_remote_session_set_callback
+mc_remote_session_register_listener
 mc_remote_session_state
 mc_request_cancel
 mc_settings_list_keys
@@ -206,3 +206,4 @@ mc_visualizer_list
 mc_visualizer_read_spectrum
 mc_visualizer_set_spectrum_enabled
 mc_visualizer_show
+mc_unregister_listener

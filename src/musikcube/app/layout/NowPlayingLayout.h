@@ -86,6 +86,7 @@ namespace musik { namespace cube {
             std::optional<musik::core::api::PlayQueue> queue;
             int reselectIndex; /* sigh... */
             musik::core::api::Context& musikcore;
+            musik::core::api::Listener queueListener;
             AsyncCallbackScope playlistWork;
             mc_request_id playlistRequest = 0;
     };

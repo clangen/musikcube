@@ -189,13 +189,13 @@ static void checkPublicPlayback(const std::string& directory) {
     } observed;
 
     musik::core::api::Player player(context);
-    require(player.SetCallback([](void* data, const mc_player_snapshot* snapshot) {
-        auto& observation = *static_cast<Observation*>(data);
-        observation.snapshot = *snapshot;
+    auto listener = player.RegisterListener([&observation = observed](const mc_player_event& notification) {
+        const auto* snapshot = &notification.payload.snapshot;
+        observation.snapshot = notification.payload.snapshot;
         ++observation.callbacks;
         std::fprintf(stderr, "CoreAudio callback #%u state=%u position=%.3fs duration=%.3fs\n",
             observation.callbacks, snapshot->state, snapshot->position, snapshot->duration);
-    }, &observed) == MC_OK, "subscribe to public player state");
+    });
 
     const auto transition = [&](const char* operation, mc_player_state expected, auto command) {
         using namespace std::chrono;

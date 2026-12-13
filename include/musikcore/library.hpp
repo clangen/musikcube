@@ -391,10 +391,6 @@ namespace musik { namespace core { namespace api {
         return Library(library);
     }
 
-    inline mc_result Context::SetPlaylistChangedCallback(mc_playlist_changed_fn callback, void* userData) {
-        return mc_context_set_playlist_changed_callback(Get(), callback, userData);
-    }
-
     /* A null library asks the C API to cancel the request if the selected library changes. */
     inline mc_request_id Context::FilterCategoriesByName(
         const CategoryNameQuery& query, CategoryPageCompletion completion) {

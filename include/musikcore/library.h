@@ -225,8 +225,30 @@ typedef struct mc_remote_options {
 typedef void (MC_CALL *mc_remote_connect_fn)(mc_result status, mc_remote_state state,
     const mc_error *error, void *user_data);
 
-/** Receive the latest connection state on the context dispatcher. */
-typedef void (MC_CALL *mc_remote_state_fn)(void* user_data, mc_remote_state state);
+/** Identifies the notification sent to the listener. */
+typedef enum mc_remote_session_event_type MC_ENUM_BASE {
+    MC_REMOTE_SESSION_STATE_CHANGED /**< The remote session reported its connection state. */
+} mc_remote_session_event_type;
+MC_CHECK_ENUM(mc_remote_session_event_type);
+
+/** Data for mc_remote_session_event. Check the event type before reading a field. */
+typedef union mc_remote_session_event_payload {
+    mc_remote_state state; /**< Current connection state. */
+} mc_remote_session_event_payload;
+
+/**
+ * The remote session reported its connection state.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_remote_session_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_remote_session_event_type type; /**< Which change occurred. */
+    mc_remote_session_event_payload payload; /**< Data for this event type. */
+} mc_remote_session_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_remote_state_fn)(void* user_data, const mc_remote_session_event* event);
 
 /**
  * Own a remote connection independently of app settings. Finish calls on the session before
@@ -249,15 +271,13 @@ MC_API void MC_CALL mc_remote_session_destroy(mc_remote_session **session);
 MC_API mc_remote_state MC_CALL mc_remote_session_state(const mc_remote_session *session);
 
 /**
- * Observe a session even when it is not the selected library. Register or remove an observer from
- * any ordinary thread. Registration requires a bound context dispatcher. Dispatch reports the
- * latest state and may combine several changes. Pass NULL to remove the observer. Replacement,
- * session destruction, and context shutdown discard queued delivery. Callbacks may remove
- * themselves. Keep user_data alive until removal/shutdown.
+ * Receive the current connection state and subsequent changes, even while another library is selected.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_remote_session_set_callback(mc_context* context, mc_remote_session* session,
-    mc_remote_state_fn callback, void* user_data);
+MC_API mc_result MC_CALL mc_remote_session_register_listener(
+    mc_context* context, mc_remote_session* session, mc_remote_state_fn callback, void* data, mc_subscription** out_subscription);
 
 /**
  * Complete on context dispatch when the connection succeeds or fails. A server major/minor
@@ -513,24 +533,41 @@ typedef struct mc_playlist_entry {
 } mc_playlist_entry;
 
 /** The kind of change made to a saved playlist. */
-typedef enum mc_playlist_event MC_ENUM_BASE {
+typedef enum mc_playlist_event_type MC_ENUM_BASE {
     MC_PLAYLIST_CONTENTS_CHANGED, /**< The tracks in a saved playlist changed. */
     MC_PLAYLIST_CREATED, /**< A playlist was created. */
     MC_PLAYLIST_RENAMED, /**< A playlist was renamed. */
     MC_PLAYLIST_DELETED /**< A playlist was deleted. */
-} mc_playlist_event;
-MC_CHECK_ENUM(mc_playlist_event);
+} mc_playlist_event_type;
+MC_CHECK_ENUM(mc_playlist_event_type);
 
-typedef void (MC_CALL *mc_playlist_changed_fn)(void* user_data, mc_playlist_event event, int64_t playlist_id);
+/** Data for mc_playlist_event. Check the event type before reading a field. */
+typedef union mc_playlist_event_payload {
+    int64_t playlist_id; /**< ID of the affected playlist. */
+} mc_playlist_event_payload;
 
 /**
- * Observe local playlist changes while the managed local library is selected. Register from any
- * ordinary thread. Dispatch delivers changes in order. Pass NULL to unsubscribe and discard queued
- * changes.
+ * A saved playlist changed.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_playlist_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_playlist_event_type type; /**< Which change occurred. */
+    mc_playlist_event_payload payload; /**< Data for this event type. */
+} mc_playlist_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_playlist_changed_fn)(void* user_data, const mc_playlist_event* event);
+
+/**
+ * Watch for playlists being created, renamed, edited, or deleted.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_context_set_playlist_changed_callback(
-    mc_context* context, mc_playlist_changed_fn callback, void* user_data);
+MC_API mc_result MC_CALL mc_playlist_register_listener(
+    mc_context* context, mc_playlist_changed_fn callback, void* user_data, mc_subscription** out_subscription);
 
 /** One named category value, valid during a category callback. */
 typedef struct mc_category_entry {

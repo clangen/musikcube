@@ -206,37 +206,39 @@ bool MainLayout::KeyPress(const std::string& key) {
 
 void MainLayout::Start() {
     MessageQueue().RegisterForBroadcasts(this->shared_from_this());
-    this->musikcore.SetLibraryChangedCallback([](void* data, bool selectionChanged) {
-        static_cast<MainLayout*>(data)->OnLibraryChanged(selectionChanged);
-    }, this);
-    this->musikcore.SetPlaylistChangedCallback([](void* data, mc_playlist_event event, int64_t id) {
-        auto& layout = *static_cast<MainLayout*>(data);
-        if (layout.libraryLayout) {
-            layout.libraryLayout->OnPlaylistChanged(event, id);
+    this->libraryListener = this->musikcore.RegisterLibraryListener([this](const mc_library_event& notification) {
+        if (notification.type == MC_LIBRARY_CHANGED) {
+            this->OnLibraryChanged(notification.payload.selection_changed);
         }
-    }, this);
-    this->playback.SetChangedCallback([](void* data, mc_playback_event event) {
-        auto& layout = *static_cast<MainLayout*>(data);
-        if (event == MC_PLAYBACK_CHANGED_TARGET) {
-            layout.UpdateTopBannerText();
+    });
+    this->playlistListener = this->musikcore.RegisterPlaylistListener([this](const mc_playlist_event& notification) {
+        if (this->libraryLayout && notification.type <= MC_PLAYLIST_DELETED) {
+            this->libraryLayout->OnPlaylistChanged(notification.type, notification.payload.playlist_id);
+        }
+    });
+    this->playbackListener = this->playback.RegisterListener([this](const mc_playback_event& notification) {
+        if (notification.type == MC_PLAYBACK_CHANGED_TARGET) {
+            this->UpdateTopBannerText();
         }
         else {
-            layout.UpdateWindowTitle();
+            this->UpdateWindowTitle();
         }
-    }, this, { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_TARGET });
-    api::Indexer(this->musikcore).SetCallback([](void* data, mc_indexer_event event, int updates) {
-        static_cast<MainLayout*>(data)->OnIndexerEvent(event, updates);
-    }, this);
+    }, { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_TARGET });
+    this->indexerListener = api::Indexer(this->musikcore).RegisterListener([this](const mc_indexer_event& notification) {
+        if (notification.type <= MC_INDEXER_CANCELLED) {
+            this->OnIndexerEvent(notification.type, notification.payload.updates);
+        }
+    });
     this->UpdateWindowTitle();
     this->musikcore.Dispatch();
 }
 
 void MainLayout::Shutdown() {
     this->CancelIndexerRefresh();
-    this->playback.SetChangedCallback(nullptr);
-    api::Indexer(this->musikcore).SetCallback(nullptr);
-    this->musikcore.SetLibraryChangedCallback(nullptr);
-    this->musikcore.SetPlaylistChangedCallback(nullptr);
+    this->playbackListener.UnregisterListener();
+    this->indexerListener.UnregisterListener();
+    this->libraryListener.UnregisterListener();
+    this->playlistListener.UnregisterListener();
     if (this->libraryLayout) this->libraryLayout->CancelLibraryRequests();
     this->musikcore.Shutdown();
     MessageQueue().Remove(nullptr, message::DispatchCoreRequests);
@@ -339,7 +341,7 @@ void MainLayout::OnLibraryChanged(bool) {
     this->Layout();
 }
 
-void MainLayout::OnIndexerEvent(mc_indexer_event event, int updates) {
+void MainLayout::OnIndexerEvent(mc_indexer_event_type event, int updates) {
     if (this->musikcore.GetLibraryStatus().kind != MC_LIBRARY_LOCAL) {
         return;
     }
@@ -366,7 +368,7 @@ void MainLayout::CancelIndexerRefresh() {
     }
 }
 
-void MainLayout::RefreshIndexerViews(mc_indexer_event event, int updates) {
+void MainLayout::RefreshIndexerViews(mc_indexer_event_type event, int updates) {
     this->syncUpdateCount = updates;
     if (this->libraryLayout) {
         this->libraryLayout->OnIndexerEvent(event, updates);

@@ -98,16 +98,16 @@ TrackListView::TrackListView(
     this->decorator = decorator;
     this->trackNumType = TrackRowRenderers::TrackNumType::Metadata;
     this->renderer = TrackRowRenderers::Get(TrackRowRenderers::Type::AlbumSort);
-    this->apiPlayback.SetQueueChangedCallback([](void* data) {
-        static_cast<TrackListView*>(data)->RefreshPlayingTrack();
-    }, this);
+    this->queueListener = this->apiPlayback.RegisterQueueListener([this](const mc_play_queue_event&) {
+        this->RefreshPlayingTrack();
+    });
     if (const auto playing = this->apiPlayback.CurrentTrack()) {
         this->playingId = playing->Id();
     }
 }
 
 TrackListView::~TrackListView() {
-    this->apiPlayback.SetQueueChangedCallback(nullptr);
+    this->queueListener.UnregisterListener();
     this->CancelTrackRequests();
 }
 

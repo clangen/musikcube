@@ -40,7 +40,7 @@ namespace {
             }
         }
 
-        static void MC_CALL Index(void* data, mc_indexer_event event, int) {
+        static void MC_CALL Index(void* data, mc_indexer_event_type event, int) {
             if (event == MC_INDEXER_CANCELLED || event == MC_INDEXER_FINISHED) {
                 static_cast<Events*>(data)->terminal = true;
             }
@@ -104,8 +104,10 @@ int main(int argc, char** argv) {
         std::ofstream(media / "sibling.scanfixture").put('x');
         require(indexer.AddPath(musik::core::sdk::fs::pathToUtf8(media)) == MC_OK, "add local tag fixture");
     }
-    require(indexer.SetCallback(Events::Index, &events) == MC_OK &&
-        indexer.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK, "schedule gated scan");
+    auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
+        Events::Index(&events, notification.type, notification.payload.updates);
+    });
+    require(indexer.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK, "schedule gated scan");
     const bool playlist = mode == "playlist" || mode == "playlist-validation";
     if (playlist) {
         wait(context, *event, [&] {

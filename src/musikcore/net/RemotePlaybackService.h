@@ -31,7 +31,7 @@ namespace musik { namespace core { namespace net {
     class RemotePlaybackService final : public audio::IPlaybackService, public std::enable_shared_from_this<RemotePlaybackService> {
     public:
         static std::shared_ptr<RemotePlaybackService> Open(const std::shared_ptr<library::RemoteLibraryService>& service,
-            std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged);
+            std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged);
 
         void Retire() override;
         static bool IsPlaybackMessage(const nlohmann::json& message);
@@ -67,9 +67,9 @@ namespace musik { namespace core { namespace net {
         using Clock = std::chrono::steady_clock;
 
         RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
-            std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged);
+            std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged);
         bool AcceptOverview(WebSocketClient& client, const nlohmann::json& data,
-            std::vector<mc_playback_event>& events, bool& queueChanged);
+            std::vector<mc_playback_event_type>& events, bool& queueChanged);
         bool AcceptPage(WebSocketClient& client, const nlohmann::json& data);
         void Refresh(WebSocketClient& client);
         bool ContinueQueueRead(WebSocketClient& client);
@@ -82,7 +82,7 @@ namespace musik { namespace core { namespace net {
             std::optional<std::vector<int64_t>> trackIds = std::nullopt);
 
         const std::weak_ptr<library::RemoteLibraryService> service;
-        const std::function<void(mc_playback_event)> changed;
+        const std::function<void(mc_playback_event_type)> changed;
         const std::function<void()> queueChanged;
         mutable std::mutex mutex;
         std::map<std::string, std::shared_ptr<MetadataRead>> metadataReads;

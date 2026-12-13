@@ -115,12 +115,13 @@ namespace musik {
 
                 void Update(TimeMode mode = TimeMode::Smooth);
 
-                void OnPlaybackChanged(mc_playback_event event);
+                void OnPlaybackChanged(mc_playback_event_type event);
                 void RefreshTrack();
 
                 Position shufflePos, repeatPos, volumePos, currentTimePos, timeBarPos;
                 std::map<std::string, Position> metadataFieldToPosition;
                 musik::core::api::Context& musikcore;
+                musik::core::api::Listener playbackListener;
                 AsyncCallbackScope trackMenuWork;
                 musik::core::api::Playback apiPlayback;
                 FocusTarget focus, lastFocus;

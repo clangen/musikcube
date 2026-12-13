@@ -24,14 +24,14 @@ namespace musik { namespace core { namespace audio {
         bool IsActive() const { return active.load(); }
         void Close();
         std::shared_ptr<LiveObserver> Subscribe(mc_playback_changed_fn callback, void* data,
-            std::vector<mc_playback_event> filter = {});
-        void Notify(mc_playback_event event);
+            std::vector<mc_playback_event_type> filter = {});
+        void Notify(mc_playback_event_type event);
         /* Forward an event already dispatched to the owner thread. */
-        void DeliverOnOwner(mc_playback_event event);
+        void DeliverOnOwner(mc_playback_event_type event);
         void Post(std::function<void()> deliver);
 
     private:
-        void NotifyObservers(mc_playback_event event, bool dispatched);
+        void NotifyObservers(mc_playback_event_type event, bool dispatched);
         void ProcessMessage(runtime::IMessage& message) override;
 
         const std::thread::id owner = std::this_thread::get_id();

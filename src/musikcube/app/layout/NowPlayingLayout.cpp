@@ -58,14 +58,12 @@ NowPlayingLayout::NowPlayingLayout(
 {
     this->InitializeWindows();
 
-    this->apiPlayback.SetQueueChangedCallback(
-        [](void* data) {
-            auto& layout = *static_cast<NowPlayingLayout*>(data);
-            if (layout.IsVisible()) {
-                layout.RequeryTrackList();
+    this->queueListener = this->apiPlayback.RegisterQueueListener(
+        [this](const mc_play_queue_event&) {
+            if (this->IsVisible()) {
+                this->RequeryTrackList();
             }
-        },
-        this);
+        });
 
     this->trackListView->SetRowRenderer(
         TrackRowRenderers::Get(TrackRowRenderers::Type::NowPlaying));

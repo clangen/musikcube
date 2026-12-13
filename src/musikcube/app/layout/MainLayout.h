@@ -76,9 +76,9 @@ namespace musik {
                 void ProcessMessage(musik::core::runtime::IMessage &message) override;
 
             private:
-                void OnIndexerEvent(mc_indexer_event event, int updates);
+                void OnIndexerEvent(mc_indexer_event_type event, int updates);
                 void CancelIndexerRefresh();
-                void RefreshIndexerViews(mc_indexer_event event, int updates);
+                void RefreshIndexerViews(mc_indexer_event_type event, int updates);
                 void UpdateWindowTitle();
                 void OnLibraryChanged(bool selectionChanged);
 
@@ -106,6 +106,10 @@ namespace musik {
                 int syncUpdateCount;
                 std::optional<int> pendingIndexerProgress;
                 musik::core::api::Context& musikcore;
+                musik::core::api::Listener libraryListener;
+                musik::core::api::Listener playlistListener;
+                musik::core::api::Listener indexerListener;
+                musik::core::api::Listener playbackListener;
                 UpdateCheck updateCheck;
         };
     }

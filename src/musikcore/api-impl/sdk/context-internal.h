@@ -1,6 +1,7 @@
 #pragma once
 
 #include "media-session.h"
+#include "../common/subscription-handle.h"
 #include "library-handles.h"
 #include <musikcore/context.h>
 #include <musikcore/equalizer.h>
@@ -44,32 +45,24 @@ struct mc_context {
         std::stop_source selectionChangedStop{std::nostopstate};
         std::shared_ptr<const musik::core::library::Library> view;
         musik::core::ffi::LibraryStatus status;
-        mc_library_changed_fn callback = nullptr;
-        void* userData = nullptr;
-        std::atomic<bool> deliverBatch{false};
-        bool pending = false;
-        bool selectionChanged = false;
+        musik::core::api::Subscriptions<const mc_library_event*> subscribers;
+        std::vector<std::pair<decltype(subscribers)::Delivery, mc_library_event>> events;
     } library;
 
     struct IndexerState {
-        mc_indexer_event_fn callback = nullptr;
-        void* userData = nullptr;
-        std::atomic<bool> deliverBatch{false};
-        std::vector<std::pair<mc_indexer_event, int>> events;
+        musik::core::api::Subscriptions<const mc_indexer_event*> subscribers;
+        std::vector<std::pair<decltype(subscribers)::Delivery, mc_indexer_event>> events;
     } indexer;
 
     struct PlaylistState {
-        mc_playlist_changed_fn callback = nullptr;
-        void* userData = nullptr;
-        std::atomic<bool> deliverBatch{false};
-        std::vector<std::pair<mc_playlist_event, int64_t>> events;
+        std::atomic<bool> deliverBatch { false };
+        musik::core::api::Subscriptions<const mc_playlist_event*> subscribers;
+        std::vector<std::pair<decltype(subscribers)::Delivery, mc_playlist_event>> events;
     } playlists;
 
     struct EqualizerState {
-        mc_equalizer_changed_fn callback = nullptr;
-        void* userData = nullptr;
-        std::atomic<bool> deliverBatch{false};
-        bool pending = false;
+        musik::core::api::Subscriptions<const mc_equalizer_event*> subscribers;
+        decltype(subscribers)::Delivery pending;
     } equalizer;
 
     std::unique_ptr<musik::core::ffi::ContextRuntime> runtime;

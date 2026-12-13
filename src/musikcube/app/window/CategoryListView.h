@@ -135,6 +135,7 @@ namespace musik {
                 Adapter *adapter;
 
                 musik::core::api::Context& musikcore;
+                musik::core::api::Listener queueListener;
                 musik::core::api::Playback playback;
                 AsyncCallbackScope categoryWork;
                 AsyncCallbackScope playingWork;

@@ -57,16 +57,39 @@ MC_API mc_result MC_CALL mc_equalizer_set_enabled(bool enabled);
  */
 MC_API mc_result MC_CALL mc_equalizer_set_gains(const double* gains, size_t count);
 
-/** Read the new settings when the context dispatcher reports a change. */
-typedef void (MC_CALL *mc_equalizer_changed_fn)(void* user_data);
+/** Identifies the notification sent to the listener. */
+typedef enum mc_equalizer_event_type MC_ENUM_BASE {
+    MC_EQUALIZER_CHANGED /**< The equalizer changed. Read the current settings. */
+} mc_equalizer_event_type;
+MC_CHECK_ENUM(mc_equalizer_event_type);
+
+/** Data for mc_equalizer_event. Check the event type before reading a field. */
+typedef union mc_equalizer_event_payload {
+    uint64_t reserved; /**< No additional data for the current event types. */
+} mc_equalizer_event_payload;
 
 /**
- * Register from any ordinary thread. Dispatch coalesces updates. Pass NULL to remove the observer
- * and discard any queued update.
+ * The equalizer changed. Read the current settings.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_equalizer_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_equalizer_event_type type; /**< Which change occurred. */
+    mc_equalizer_event_payload payload; /**< Data for this event type. */
+} mc_equalizer_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_equalizer_changed_fn)(void* user_data, const mc_equalizer_event* event);
+
+/**
+ * Watch for equalizer changes. Read the current settings when the callback runs.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_context_set_equalizer_changed_callback(
-    mc_context* context, mc_equalizer_changed_fn callback, void* user_data);
+MC_API mc_result MC_CALL mc_equalizer_register_listener(
+    mc_context* context, mc_equalizer_changed_fn callback, void* user_data, mc_subscription** out_subscription);
 
 /** @} */
 

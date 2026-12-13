@@ -11,7 +11,8 @@ namespace {
     struct ServiceEvents {
         decltype(mc_context::indexer.events) indexer;
         decltype(mc_context::playlists.events) playlists;
-        bool selectionChanged = false;
+        decltype(mc_context::library.events) library;
+        decltype(mc_context::equalizer.pending) equalizer;
 
         void Collect(mc_context& context) {
             std::lock_guard lock(context.mutex);
@@ -19,10 +20,8 @@ namespace {
             notifications.splice(notifications.end(), context.notifications);
             indexer.swap(context.indexer.events);
             playlists.swap(context.playlists.events);
-            selectionChanged = std::exchange(context.library.selectionChanged, false);
-            context.library.deliverBatch = std::exchange(context.library.pending, false);
-            context.equalizer.deliverBatch = std::exchange(context.equalizer.pending, false);
-            context.indexer.deliverBatch = !indexer.empty();
+            library.swap(context.library.events);
+            equalizer = std::exchange(context.equalizer.pending, {});
             context.playlists.deliverBatch = !playlists.empty();
         }
 
@@ -39,17 +38,22 @@ namespace {
                 std::lock_guard lock(context.mutex);
                 context.notifications.splice(context.notifications.end(), notifications);
             }
-            /* A callback can replace another observer. Its setter clears
-               deliverBatch so the new observer skips the old observer's events. */
-            auto notify = [](const auto& registration, auto... args) {
-                if (registration.deliverBatch && registration.callback) {
-                    exception_barrier(nullptr, [&] { registration.callback(registration.userData, args...); return MC_OK; });
+            for (const auto& [listeners, event] : library) {
+                listeners(&event);
+            }
+            for (const auto& [listeners, event] : indexer) {
+                listeners(&event);
+            }
+            for (const auto& [listeners, event] : playlists) {
+                if (!context.playlists.deliverBatch) {
+                    break;
                 }
-            };
-            notify(context.library, selectionChanged);
-            for (const auto& [event, progress] : indexer) notify(context.indexer, event, progress);
-            for (const auto& [event, id] : playlists) notify(context.playlists, event, id);
-            notify(context.equalizer);
+                listeners(&event);
+            }
+            if (equalizer) {
+                const mc_equalizer_event event { sizeof(mc_equalizer_event), MC_EQUALIZER_CHANGED, {} };
+                equalizer(&event);
+            }
         }
     };
 

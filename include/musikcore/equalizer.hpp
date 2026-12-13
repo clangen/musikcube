@@ -48,14 +48,11 @@ namespace musik { namespace core { namespace api {
         return mc_equalizer_set_gains(gains.data(), gains.size());
     }
 
-    /**
-     * Receive changes on the context dispatcher. Pass nullptr to remove the callback.
-     * @thread_any
-     */
-    inline mc_result SetEqualizerChangedCallback(
-        Context& context, mc_equalizer_changed_fn callback, void* userData = nullptr)
-    {
-        return mc_context_set_equalizer_changed_callback(context.Get(), callback, userData);
+    /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+    [[nodiscard]] inline Listener RegisterEqualizerListener(Context& context, std::function<void(const mc_equalizer_event&)> callback) {
+        return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+            return mc_equalizer_register_listener(context.Get(), invoke, data, out);
+        });
     }
 
     /** @} */

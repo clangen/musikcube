@@ -81,8 +81,8 @@ namespace musik { namespace core { namespace plugin {
                         return MC_ERROR_INTERNAL;
                     }
                 });
-                if (status != MC_OK || mc_playback_set_changed_callback(this->playback, Changed, this, nullptr, 0) != MC_OK ||
-                    mc_playback_set_queue_changed_callback(this->playback, QueueChanged, this) != MC_OK)
+                if (status != MC_OK || mc_playback_register_listener(this->playback, Changed, this, nullptr, 0, &this->playbackListener) != MC_OK ||
+                    mc_play_queue_register_listener(this->playback, QueueChanged, this, &this->queueListener) != MC_OK)
                 {
                     throw std::runtime_error("could not start playback remote");
                 }
@@ -103,8 +103,8 @@ namespace musik { namespace core { namespace plugin {
             }
             this->libraryService.CancelReads();
 
-            /* Destroying our handle also detaches its playback and queue callbacks.
-               This works even after the context stops accepting new calls. */
+            mc_unregister_listener(&this->playbackListener);
+            mc_unregister_listener(&this->queueListener);
             mc_playback_destroy(&this->playback);
             if (this->started) {
                 this->factory.InvokeCallback("playback remote stop threw", [&](const auto& api) {
@@ -206,15 +206,15 @@ namespace musik { namespace core { namespace plugin {
             return ffi::exception_barrier(nullptr, [&] { return self.dispatch.PostCommand(schedule); });
         }
 
-        static void MC_CALL Changed(void* context, mc_playback_event change) {
+        static void MC_CALL Changed(void* context, const mc_playback_event* change) {
             auto& self = *static_cast<Remote*>(context);
             mc_plugin_playback_event event = MC_PLUGIN_PLAYBACK_EVENT_DEFAULT;
-            event.event = change;
+            event.event = change->type;
             if (mc_playback_get_state(self.playback, &event.playback) != MC_OK) {
                 return;
             }
             api::TrackRef track;
-            if (change == MC_PLAYBACK_CHANGED_TRACK) {
+            if (change->type == MC_PLAYBACK_CHANGED_TRACK) {
                 mc_track_ref* identity = nullptr;
                 if (mc_playback_get_current_track(self.playback, &identity) == MC_OK) {
                     track = api::TrackRef(identity);
@@ -226,7 +226,7 @@ namespace musik { namespace core { namespace plugin {
             });
         }
 
-        static void MC_CALL QueueChanged(void* context) {
+        static void MC_CALL QueueChanged(void* context, const mc_play_queue_event*) {
             auto& self = *static_cast<Remote*>(context);
             self.factory.InvokeCallback("playback remote queue notification threw", [&](const auto& api) {
                 api.instance_api->queue_changed(self.instance);
@@ -246,6 +246,8 @@ namespace musik { namespace core { namespace plugin {
         mc_plugin_playback_service playbackService = MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT;
         mc_plugin_indexer_service indexerService = MC_PLUGIN_INDEXER_SERVICE_DEFAULT;
         mc_playback* playback = nullptr;
+        mc_subscription* playbackListener = nullptr;
+        mc_subscription* queueListener = nullptr;
         void* instance = nullptr;
         bool started = false;
     };

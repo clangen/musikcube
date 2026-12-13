@@ -56,14 +56,30 @@ typedef struct mc_player_snapshot {
 /** Initial values for a playback snapshot. */
 #define MC_PLAYER_SNAPSHOT_DEFAULT { sizeof(mc_player_snapshot), MC_PLAYER_STOPPED, 0, -1, 1 }
 
+/** Identifies the notification sent to the listener. */
+typedef enum mc_player_event_type MC_ENUM_BASE {
+    MC_PLAYER_STATE_CHANGED /**< The player reported a new snapshot. */
+} mc_player_event_type;
+MC_CHECK_ENUM(mc_player_event_type);
+
+/** Data for mc_player_event. Check the event type before reading a field. */
+typedef union mc_player_event_payload {
+    mc_player_snapshot snapshot; /**< State of this player when the callback runs. */
+} mc_player_event_payload;
+
 /**
- * Receive the latest state during `mc_context_dispatch()`. Several changes
- * can lead to a single callback. Keep user_data valid until replacing or removing the callback,
- * or until context shutdown returns.
- *
- * @lifetime_callback{Snapshot}
+ * The player reported a new snapshot.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
  */
-typedef void (MC_CALL *mc_player_changed_fn)(void* user_data, const mc_player_snapshot* snapshot);
+typedef struct mc_player_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_player_event_type type; /**< Which change occurred. */
+    mc_player_event_payload payload; /**< Data for this event type. */
+} mc_player_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_player_changed_fn)(void* user_data, const mc_player_event* event);
 
 /**
  * Create a player with its own output. Players share plugin and output settings.
@@ -153,12 +169,13 @@ MC_API mc_result MC_CALL mc_player_set_volume(mc_player* player, double volume);
 MC_API mc_result MC_CALL mc_player_get_snapshot(const mc_player* player, mc_player_snapshot* snapshot);
 
 /**
- * Receive state changes during context dispatch. Pass NULL to remove the
- * callback. Replacing the callback discards notifications queued for the old one.
- *
+ * Receive a snapshot when this player changes. Copy any values you need before returning.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_player_set_callback(mc_player* player, mc_player_changed_fn callback, void* user_data);
+MC_API mc_result MC_CALL mc_player_register_listener(
+    mc_player* player, mc_player_changed_fn callback, void* data, mc_subscription** out_subscription);
 
 /**
  * Stop the player and wait for playback to finish shutting down. After context shutdown,

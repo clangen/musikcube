@@ -33,8 +33,7 @@ foreach(language IN ITEMS c cpp)
 endforeach()
 
 foreach(language IN ITEMS c cpp)
-  add_executable(player_${language} "${EXAMPLES}/core-player.${language}" "${SUPPORT}/host-wakeup.cpp")
-  target_include_directories(player_${language} PRIVATE "${SUPPORT}")
+  add_executable(player_${language} "${EXAMPLES}/core-player.${language}")
   target_link_libraries(player_${language} PRIVATE musikcore::musikcore Threads::Threads)
   set_target_properties(player_${language} PROPERTIES
     C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF

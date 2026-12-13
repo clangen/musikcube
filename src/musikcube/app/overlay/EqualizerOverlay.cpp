@@ -128,16 +128,13 @@ EqualizerOverlay::EqualizerOverlay(api::Context& musikcore, const mc_equalizer_s
     style(*this->listView);
     this->listView->SetFrameVisible(true);
 
-    const auto status = api::SetEqualizerChangedCallback(musikcore, [](void* data) {
-        static_cast<EqualizerOverlay*>(data)->Refresh();
-    }, this);
-    if (status != MC_OK) {
-        throw api::Error(status);
-    }
+    this->equalizerListener = api::RegisterEqualizerListener(musikcore, [this](const mc_equalizer_event&) {
+        this->Refresh();
+    });
 }
 
 EqualizerOverlay::~EqualizerOverlay() {
-    api::SetEqualizerChangedCallback(this->musikcore, nullptr);
+    this->equalizerListener.UnregisterListener();
 }
 
 void EqualizerOverlay::ShowOverlay(api::Context& musikcore) {

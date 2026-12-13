@@ -90,7 +90,7 @@ namespace musik { namespace core { namespace ffi {
         CoreNotifications& operator=(CoreNotifications&&) = delete;
 
         void ProcessMessage(runtime::IMessage& input) override {
-            mc_playlist_event event;
+            mc_playlist_event_type event;
             switch (input.Type()) {
                 case message::LogRecord:
                     if (this->log) {

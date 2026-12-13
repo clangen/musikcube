@@ -554,12 +554,13 @@ static bool check_online_rejection(State& state) {
 static bool check_playlist_dispatch(State& state) {
     if (mc_context_bind_dispatcher(state.context) != MC_OK) return false;
     using namespace musik::core::ffi;
-    using Event = std::pair<mc_playlist_event, int64_t>;
+    using Event = std::pair<mc_playlist_event_type, int64_t>;
     std::vector<Event> events;
     auto& context = *state.context;
-    if (mc_context_set_playlist_changed_callback(&context, [](void* data, mc_playlist_event event, int64_t id) {
-        static_cast<std::vector<Event>*>(data)->emplace_back(event, id);
-    }, &events) != MC_OK)
+    mc_subscription* subscription = nullptr;
+    if (mc_playlist_register_listener(&context, [](void* data, const mc_playlist_event* notification) {
+        static_cast<std::vector<Event>*>(data)->emplace_back(notification->type, notification->payload.playlist_id);
+    }, &events, &subscription) != MC_OK)
     {
         return false;
     }
@@ -587,7 +588,8 @@ static bool check_playlist_dispatch(State& state) {
     const bool switched = select(MC_LIBRARY_REMOTE);
     const bool staleSuppressed = mc_context_dispatch(&context) == MC_OK && events.size() == 2;
 
-    return mc_context_set_playlist_changed_callback(&context, nullptr, nullptr) == MC_OK &&
+    mc_unregister_listener(&subscription);
+    return
         remote && remoteSuppressed && local && ordered && switched && staleSuppressed;
 }
 
@@ -600,8 +602,9 @@ static bool check_playlist_completion_order(State& state) {
     if (publish_library_selection(*state.context, {}, std::move(local), true) != MC_OK) return false;
 
     bool changed = false;
-    auto observed = [](void* data, mc_playlist_event, int64_t) { *static_cast<bool*>(data) = true; };
-    if (mc_context_set_playlist_changed_callback(state.context, observed, &changed) != MC_OK) return false;
+    auto observed = [](void* data, const mc_playlist_event*) { *static_cast<bool*>(data) = true; };
+    mc_subscription* subscription = nullptr;
+    if (mc_playlist_register_listener(state.context, observed, &changed, &subscription) != MC_OK) return false;
 
     struct PlaylistMessage : IMessageTarget {
         explicit PlaylistMessage(mc_context& context) : context(context) {}
@@ -623,8 +626,47 @@ static bool check_playlist_completion_order(State& state) {
     finish(MC_OK);
     const auto status = mc_context_dispatch(state.context);
     mainDispatcher.Queue()->Unregister(&publisher);
-    mc_context_set_playlist_changed_callback(state.context, nullptr, nullptr);
+    mc_unregister_listener(&subscription);
     return status == MC_OK && completedAfterChange;
+}
+
+/* disconnecting a listener from its own callback must leave the other listener active. */
+static bool check_independent_subscriptions(State& state) {
+    if (mc_context_bind_dispatcher(state.context) != MC_OK) {
+        return false;
+    }
+
+    struct Listener {
+        mc_subscription* subscription = nullptr;
+        int calls = 0;
+    } first, second, late;
+
+    auto disconnect = [](void* data, const mc_equalizer_event*) {
+        auto& listener = *static_cast<Listener*>(data);
+        ++listener.calls;
+        mc_unregister_listener(&listener.subscription);
+    };
+    auto count = [](void* data, const mc_equalizer_event*) { ++static_cast<Listener*>(data)->calls; };
+
+    const bool registered =
+        mc_equalizer_register_listener(state.context, disconnect, &first, &first.subscription) == MC_OK &&
+        mc_equalizer_register_listener(state.context, count, &second, &second.subscription) == MC_OK &&
+        mc_equalizer_register_listener(state.context, count, &second, &second.subscription) == MC_ERROR_INVALID_ARGUMENT;
+
+    musik::core::ffi::publish_equalizer_event(*state.context);
+    const auto initial = mc_context_dispatch(state.context);
+    musik::core::ffi::publish_equalizer_event(*state.context);
+    const auto again = mc_context_dispatch(state.context);
+
+    musik::core::ffi::publish_equalizer_event(*state.context);
+    mc_unregister_listener(&first.subscription);
+    mc_unregister_listener(&second.subscription);
+    /* registering before dispatch must not pick up a change queued for the old listeners. */
+    const auto added = mc_equalizer_register_listener(state.context, count, &late, &late.subscription);
+    const auto removed = mc_context_dispatch(state.context);
+    mc_unregister_listener(&late.subscription);
+    return added == MC_OK && late.calls == 0 && registered && initial == MC_OK && again == MC_OK && removed == MC_OK &&
+        first.calls == 1 && second.calls == 2;
 }
 
 static bool check_playlist_callback_replacement(State& state) {
@@ -638,6 +680,7 @@ static bool check_playlist_callback_replacement(State& state) {
 
     struct Listener {
         mc_context* context;
+        mc_subscription* subscription = nullptr;
         std::vector<int64_t> original;
         std::vector<int64_t> replacement;
     } listener {
@@ -645,14 +688,15 @@ static bool check_playlist_callback_replacement(State& state) {
         .original = {},
         .replacement = {},
     };
-    auto replace = [](void* data, mc_playlist_event, int64_t id) {
+    auto replace = [](void* data, const mc_playlist_event* notification) {
         auto& listener = *static_cast<Listener*>(data);
-        listener.original.push_back(id);
-        mc_context_set_playlist_changed_callback(listener.context, [](void* data, mc_playlist_event, int64_t id) {
-            static_cast<Listener*>(data)->replacement.push_back(id);
-        }, data);
+        listener.original.push_back(notification->payload.playlist_id);
+        mc_unregister_listener(&listener.subscription);
+        mc_playlist_register_listener(listener.context, [](void* data, const mc_playlist_event* notification) {
+            static_cast<Listener*>(data)->replacement.push_back(notification->payload.playlist_id);
+        }, data, &listener.subscription);
     };
-    if (mc_context_set_playlist_changed_callback(state.context, replace, &listener) != MC_OK) {
+    if (mc_playlist_register_listener(state.context, replace, &listener, &listener.subscription) != MC_OK) {
         return false;
     }
     publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 1);
@@ -660,7 +704,8 @@ static bool check_playlist_callback_replacement(State& state) {
     const auto first = mc_context_dispatch(state.context);
     publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 3);
     const auto second = mc_context_dispatch(state.context);
-    return mc_context_set_playlist_changed_callback(state.context, nullptr, nullptr) == MC_OK &&
+    mc_unregister_listener(&listener.subscription);
+    return
         first == MC_OK && second == MC_OK && listener.original == std::vector<int64_t> { 1 } &&
         listener.replacement == std::vector<int64_t> { 3 };
 }
@@ -675,7 +720,8 @@ static bool check_posts(State& state) {
     };
     bool workerRejected = false;
     std::thread workerBeforeBind([&] {
-        workerRejected = mc_context_set_playlist_changed_callback(state.context, nullptr, nullptr) == MC_ERROR_BUSY &&
+        mc_subscription* subscription = nullptr;
+        workerRejected = mc_playlist_register_listener(state.context, [](void*, const mc_playlist_event*) {}, nullptr, &subscription) == MC_ERROR_BUSY &&
             mc_context_configure_playback_destination(state.context, MC_PLAYBACK_DESTINATION_LOCAL, nullptr) == MC_ERROR_BUSY;
     });
     workerBeforeBind.join();
@@ -800,6 +846,7 @@ int main() {
         run_check("mutation cancellation", check_mutation_cancellation) &&
         run_check("online request rejection", check_online_rejection) &&
         run_check("playlist change before write completion", check_playlist_completion_order) &&
+        run_check("independent subscriptions", check_independent_subscriptions) &&
         run_check("playlist callback replacement during delivery", check_playlist_callback_replacement) &&
         run_check("playlist order and selection changes", check_playlist_dispatch) ? 0 : 1;
 }

@@ -39,6 +39,7 @@ namespace musik { namespace cube {
 
             State state { State::NotPlaying };
             musik::core::api::Context& musikcore;
+            musik::core::api::Listener playbackListener;
             musik::core::api::Playback playback;
             AsyncCallbackScope lyricsWork;
             mc_request_id lyricsRequest {};

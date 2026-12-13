@@ -14,7 +14,7 @@ namespace {
         bool finished = false;
         bool cancelled = false;
 
-        static void MC_CALL OnEvent(void* data, mc_indexer_event event, int scanned) {
+        static void MC_CALL OnEvent(void* data, mc_indexer_event_type event, int scanned) {
             auto& scan = *static_cast<Scan*>(data);
             if (event == MC_INDEXER_FINISHED) {
                 /* startup can finish an empty scan before the fixture path is registered. */
@@ -55,7 +55,10 @@ int main(int argc, char** argv) {
     try {
         Context context(options);
         Indexer indexer(context);
-        if (indexer.SetCallback(Scan::OnEvent, &scan) != MC_OK || indexer.AddPath(argv[1]) != MC_OK ||
+        auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
+            Scan::OnEvent(&scan, notification.type, notification.payload.updates);
+        });
+        if (indexer.AddPath(argv[1]) != MC_OK ||
             indexer.Schedule(MC_INDEXER_SCAN_LOCAL) != MC_OK)
         {
             return 1;

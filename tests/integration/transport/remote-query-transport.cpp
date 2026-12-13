@@ -528,7 +528,7 @@ namespace {
             Context* context = nullptr;
             bool local = false;
         } notice;
-        std::vector<mc_indexer_event> indexEvents;
+        std::vector<mc_indexer_event_type> indexEvents;
         runtime::MessageQueue host;
         auto options = TestHostOptions(host);
         options.services = MC_SERVICE_ALL;
@@ -553,12 +553,12 @@ namespace {
         if (indexer.AddPath(testPath) != MC_OK) {
             return failure(__LINE__);
         }
+        auto indexListener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
+            indexEvents.push_back(notification.type);
+        });
         const auto addedPaths = indexer.Paths();
         if (std::find(addedPaths.begin(), addedPaths.end(), testPath) == addedPaths.end() ||
             indexer.RemovePath(testPath) != MC_OK || indexer.Paths() != originalPaths ||
-            indexer.SetCallback([](void* data, mc_indexer_event event, int) {
-                static_cast<std::vector<mc_indexer_event>*>(data)->push_back(event);
-            }, &indexEvents) != MC_OK ||
             indexer.Schedule(MC_INDEXER_SCAN_LOCAL) != MC_OK ||
             !wait([&] {
                 const auto started = std::find(indexEvents.begin(), indexEvents.end(), MC_INDEXER_STARTED);
@@ -577,17 +577,18 @@ namespace {
                 const auto started = std::find(indexEvents.begin(), indexEvents.end(), MC_INDEXER_STARTED);
                 return started != indexEvents.end() &&
                     std::find(started, indexEvents.end(), MC_INDEXER_FINISHED) != indexEvents.end();
-            }) || indexer.SetCallback(nullptr) != MC_OK)
+            }))
         {
             return failure(__LINE__);
         }
 
-        if (context.SetLibraryChangedCallback([](void* data, bool selectionChanged) {
-            auto& notice = *static_cast<SelectionNotice*>(data);
-            if (selectionChanged && notice.context->GetLibraryStatus().kind == MC_LIBRARY_LOCAL) {
+        indexListener.UnregisterListener();
+        auto selectionListener = context.RegisterLibraryListener([&notice](const mc_library_event& notification) {
+            if (notification.payload.selection_changed && notice.context->GetLibraryStatus().kind == MC_LIBRARY_LOCAL) {
                 notice.local = notice.context->GetLibrary().has_value();
             }
-        }, &notice) != MC_OK || mc_context_set_library(context.Get(), nullptr) != MC_ERROR_UNSUPPORTED)
+        });
+        if (mc_context_set_library(context.Get(), nullptr) != MC_ERROR_UNSUPPORTED)
         {
             return failure(__LINE__);
         }
@@ -2261,12 +2262,8 @@ namespace {
         unsigned trackChanges = 0;
         const auto bufferingStart = transport->starts;
         const std::vector trackEvents { MC_PLAYBACK_CHANGED_TRACK };
-        if (playback.SetChangedCallback(
-                [](void* data, mc_playback_event) {
-                    ++*static_cast<unsigned*>(data);
-                },
-                &trackChanges, trackEvents) != MC_OK ||
-            playback.Play(queueTracks, 0) != MC_OK ||
+        auto trackListener = playback.RegisterListener([&](const mc_playback_event&) { ++trackChanges; }, trackEvents);
+        if (playback.Play(queueTracks, 0) != MC_OK ||
             !AwaitTestHost(host,
                 [&] {
                     playbackMessages.Dispatch();
@@ -2290,7 +2287,7 @@ namespace {
         if (trackChanges != 2 || playback.CurrentTrack() || service.GetPlaying()) {
             return failure(__LINE__);
         }
-        playback.SetChangedCallback(nullptr);
+        trackListener.UnregisterListener();
 
         /* Hold a reply across disconnect and reconnect before opening the replacement library. */
         TrackList lateTracks;
@@ -2360,9 +2357,7 @@ namespace {
             mc_remote_state observedState = MC_REMOTE_DISCONNECTED;
             std::string message;
             unsigned completions = 0;
-            if (session->SetCallback(context, [&](mc_remote_state state) { observedState = state; }) != MC_OK) {
-                return failure(__LINE__);
-            }
+            auto sessionListener = session->RegisterListener(context, [&](const mc_remote_session_event& notification) { observedState = notification.payload.state; });
             session->Connect(context, [&](mc_result result, mc_remote_state state, std::string_view error) {
                 status = result;
                 finalState = state;
@@ -2432,7 +2427,7 @@ namespace {
             mc_remote_state observed = MC_REMOTE_DISCONNECTED;
             unsigned calls = 0;
             bool cancelled = false;
-            session.SetCallback(context, [&](mc_remote_state state) { observed = state; });
+            auto stateListener = session.RegisterListener(context, [&](const mc_remote_session_event& notification) { observed = notification.payload.state; });
             const auto request = session.Connect(context, [&](mc_result status, mc_remote_state state, std::string_view) {
                 cancelled = status == MC_ERROR_CANCELLED && state == MC_REMOTE_DISCONNECTED;
                 ++calls;
@@ -3587,9 +3582,7 @@ namespace {
         bool destroyedCalled = false;
         {
             RemoteSession retired(remoteOptions);
-            if (retired.SetCallback(context, [&](mc_remote_state) { destroyedCalled = true; }) != MC_OK) {
-                return failure(__LINE__);
-            }
+            auto retiredListener = retired.RegisterListener(context, [&](const mc_remote_session_event&) { destroyedCalled = true; });
         }
         if (context.Dispatch() != MC_OK || destroyedCalled) {
             return failure(__LINE__);
@@ -3603,15 +3596,16 @@ namespace {
                 std::promise<void> destroyed;
                 bool waited = false;
             } state;
-            const auto callback = [](void* data, mc_remote_state) {
+            const auto callback = [](void* data, const mc_remote_session_event*) {
                 auto& state = *static_cast<Callback*>(data);
                 state.started.set_value();
                 state.closing.get_future().wait();
                 state.waited = state.destroyed.get_future().wait_for(std::chrono::milliseconds(30)) ==
                     std::future_status::timeout;
             };
+            mc_subscription* registration = nullptr;
             if (mc_remote_session_create(&remoteOptions, &retiring) != MC_OK ||
-                mc_remote_session_set_callback(context.Get(), retiring, callback, &state) != MC_OK) {
+                mc_remote_session_register_listener(context.Get(), retiring, callback, &state, &registration) != MC_OK) {
                 return failure(__LINE__);
             }
             auto destroy = std::async(std::launch::async, [&] {
@@ -3622,6 +3616,7 @@ namespace {
             });
             const auto dispatched = context.Dispatch();
             destroy.get();
+            mc_unregister_listener(&registration);
             if (dispatched != MC_OK || !state.waited) {
                 return failure(__LINE__);
             }
@@ -3632,14 +3627,10 @@ namespace {
         bool displacedCalled = false;
         {
             RemoteSession moving(remoteOptions);
-            if (moving.SetCallback(context, [&](mc_remote_state) { movedCalled = true; }) != MC_OK) {
-                return failure(__LINE__);
-            }
+            auto movingListener = moving.RegisterListener(context, [&](const mc_remote_session_event&) { movedCalled = true; });
             RemoteSession transferred(std::move(moving));
             RemoteSession destination(remoteOptions);
-            if (destination.SetCallback(context, [&](mc_remote_state) { displacedCalled = true; }) != MC_OK) {
-                return failure(__LINE__);
-            }
+            auto destinationListener = destination.RegisterListener(context, [&](const mc_remote_session_event&) { displacedCalled = true; });
             destination = std::move(transferred);
             if (context.Dispatch() != MC_OK || !movedCalled || displacedCalled) {
                 return failure(__LINE__);
@@ -3653,28 +3644,25 @@ namespace {
             bool retiredLibraryCalled = false;
             bool replacementLibraryCalled = false;
             bool replaced = false;
-            const mc_library_changed_fn markLibrary = [](void* data, bool) {
-                *static_cast<bool*>(data) = true;
-            };
-            if (context.SetLibraryChangedCallback(markLibrary, &retiredLibraryCalled) != MC_OK ||
-                session.SetCallback(context, [&](mc_remote_state) {
-                    replaced = context.SetLibraryChangedCallback(replace ? markLibrary : nullptr,
-                        replace ? &replacementLibraryCalled : nullptr) == MC_OK;
-                }) != MC_OK)
-            {
-                return failure(__LINE__);
-            }
+            auto selection = context.RegisterLibraryListener([&](const mc_library_event&) { retiredLibraryCalled = true; });
+            auto remoteListener = session.RegisterListener(context, [&](const mc_remote_session_event&) {
+                selection.UnregisterListener();
+                if (replace) {
+                    selection = context.RegisterLibraryListener([&](const mc_library_event&) { replacementLibraryCalled = true; });
+                }
+                replaced = true;
+            });
             const auto target = context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL
                 ? MC_LIBRARY_REMOTE
                 : MC_LIBRARY_LOCAL;
             if (context.SelectLibrary(target) != MC_OK || context.Dispatch() != MC_OK ||
-                !replaced || retiredLibraryCalled || replacementLibraryCalled ||
-                session.SetCallback(context, {}) != MC_OK)
+                !replaced || retiredLibraryCalled || replacementLibraryCalled)
             {
                 std::fprintf(stderr, "reentrant library replacement=%d retired=%d new=%d\n",
                     replaced, retiredLibraryCalled, replacementLibraryCalled);
                 return failure(__LINE__);
             }
+            remoteListener.UnregisterListener();
             /* the replacement starts receiving only fresh notifications. */
             if (replace &&
                 (context.SelectLibrary(target == MC_LIBRARY_LOCAL ? MC_LIBRARY_REMOTE : MC_LIBRARY_LOCAL) != MC_OK ||
@@ -3682,30 +3670,30 @@ namespace {
             {
                 return failure(__LINE__);
             }
-            if (context.SetLibraryChangedCallback(nullptr) != MC_OK) {
-                return failure(__LINE__);
-            }
+            selection.UnregisterListener();
         }
         /* an unselected session must wake the host and deliver on dispatch,
         independently of the context's selected-library notification. */
         std::vector<mc_remote_state> states;
         const auto owner = std::this_thread::get_id();
         bool wrongThread = false;
-        if (session.SetCallback(context, [&](mc_remote_state state) {
+        auto stateListener = session.RegisterListener(context, [&](const mc_remote_session_event& notification) {
             wrongThread |= std::this_thread::get_id() != owner;
-            states.push_back(state);
-        }) != MC_OK || !states.empty() || !wait([&] { return !states.empty(); }) ||
+            states.push_back(notification.payload.state);
+        });
+        if (!states.empty() || !wait([&] { return !states.empty(); }) ||
             states.back() != MC_REMOTE_DISCONNECTED)
         {
             return failure(__LINE__);
         }
         unsigned deliveries = 0;
         const auto registered = CallFromTestWorker(context.Get(), [&] {
-            return session.SetCallback(context, [&, count = 0u](mc_remote_state state) mutable {
+            stateListener = session.RegisterListener(context, [&, count = 0u](const mc_remote_session_event& notification) mutable {
                 deliveries = ++count;
                 wrongThread |= std::this_thread::get_id() != owner;
-                states.push_back(state);
+                states.push_back(notification.payload.state);
             });
+            return MC_OK;
         });
         if (registered != MC_OK || !wait([&] { return deliveries == 1; })) {
             return failure(__LINE__);
@@ -3721,21 +3709,21 @@ namespace {
         }
         /* replacing an observer discards queued delivery to the old callback. */
         bool retiredCalled = false;
-        if (session.SetCallback(context, [&](mc_remote_state) { retiredCalled = true; }) != MC_OK ||
-            session.SetCallback(context, {}) != MC_OK || context.Dispatch() != MC_OK || retiredCalled)
-        {
+        stateListener = session.RegisterListener(context, [&](const mc_remote_session_event&) { retiredCalled = true; });
+        stateListener.UnregisterListener();
+        if (context.Dispatch() != MC_OK || retiredCalled) {
             return failure(__LINE__);
         }
-        /* self-removal is safe even though the C++ wrapper owns the closure. */
+
         bool removed = false;
-        if (session.SetCallback(context, [&](mc_remote_state) {
-            removed = session.SetCallback(context, {}) == MC_OK;
-        }) != MC_OK || !wait([&] { return removed; })) {
+        stateListener = session.RegisterListener(context, [&](const mc_remote_session_event&) {
+            stateListener.UnregisterListener();
+            removed = true;
+        });
+        if (!wait([&] { return removed; })) {
             return failure(__LINE__);
         }
-        if (session.SetCallback(context, [&](mc_remote_state state) { states.push_back(state); }) != MC_OK) {
-            return failure(__LINE__);
-        }
+        stateListener = session.RegisterListener(context, [&](const mc_remote_session_event& notification) { states.push_back(notification.payload.state); });
 
         auto explicitLibrary = session.OpenLibrary();
         if (mc_context_set_library(context.Get(), explicitLibrary.Get()) != MC_OK) {
@@ -3803,8 +3791,8 @@ namespace {
         /* a caller-owned session can outlive its context without retaining
         host callback state or delivering a queued initial notification. */
         bool afterShutdown = false;
-        if (session.SetCallback(context, [&](mc_remote_state) { afterShutdown = true; }) != MC_OK ||
-            context.Close() != MC_OK || afterShutdown || session.Disconnect() != MC_OK)
+        stateListener = session.RegisterListener(context, [&](const mc_remote_session_event&) { afterShutdown = true; });
+        if (context.Close() != MC_OK || afterShutdown || session.Disconnect() != MC_OK)
         {
             return failure(__LINE__);
         }

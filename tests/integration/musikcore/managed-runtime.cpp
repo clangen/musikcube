@@ -181,21 +181,16 @@ namespace {
         }
 
         unsigned updates = 0;
-        if (SetEqualizerChangedCallback(context, [](void* data) {
-            ++*static_cast<unsigned*>(data);
-        }, &updates) != MC_OK)
-        {
-            return false;
-        }
+        auto listener = RegisterEqualizerListener(context, [&](const mc_equalizer_event&) { ++updates; });
 
         auto gains = EqualizerGains {};
         gains.front() = 1.0;
         const bool updated = SetEqualizerEnabled(!before->enabled) == MC_OK &&
             SetEqualizerGains(gains) == MC_OK &&
             waitFor(context, host, [&] { return updates != 0; });
-        const auto unsubscribed = SetEqualizerChangedCallback(context, nullptr);
+        listener.UnregisterListener();
         const auto after = CallFromTestWorker(context.Get(), [] { return ReadEqualizer(); });
-        return updated && unsubscribed == MC_OK && updates == 1 && after &&
+        return updated && updates == 1 && after &&
             before->enabled != after->enabled && after->bands[0].gain == gains.front();
     }
 

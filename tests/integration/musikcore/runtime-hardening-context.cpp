@@ -44,14 +44,16 @@ namespace runtime_tests {
             mc_playback* playback = nullptr;
             const bool player = (effective & MC_SERVICE_PLAYBACK) != 0;
             mc_indexer_state state = MC_INDEXER_IDLE;
+            mc_subscription* listener = nullptr;
             const auto scanner = effective & MC_SERVICE_INDEXER ? MC_OK : MC_ERROR_UNSUPPORTED;
             if (!TEST_CHECK(mc_context_get_playback(context.Get(), &playback) == (player ? MC_OK : MC_ERROR_UNSUPPORTED)) ||
                 !TEST_CHECK(mc_indexer_get_state(context.Get(), &state) == scanner) ||
-                !TEST_CHECK(mc_indexer_set_callback(context.Get(), nullptr, nullptr) == scanner))
+                !TEST_CHECK(mc_indexer_register_listener(context.Get(), [](void*, const mc_indexer_event*) {}, nullptr, &listener) == scanner))
             {
                 mc_playback_destroy(&playback);
                 return false;
             }
+            mc_unregister_listener(&listener);
             mc_playback_destroy(&playback);
 
             /* selections are fixed and safe to inspect from a non-owner thread;
@@ -175,14 +177,16 @@ namespace runtime_tests {
         auto other = std::async(std::launch::async, [&] {
             mc_context* retained = context.Get();
             mc_playback* acquired = nullptr;
+            mc_subscription* listener = nullptr;
             const bool correct = mc_context_dispatch(context.Get()) == MC_ERROR_WRONG_THREAD &&
                 mc_context_shutdown(context.Get()) == MC_ERROR_WRONG_THREAD &&
                 mc_context_destroy(&retained) == MC_ERROR_WRONG_THREAD && retained == context.Get() &&
                 mc_context_get_playback(context.Get(), &acquired) == MC_OK && acquired &&
                 context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) == MC_OK &&
-                mc_playback_set_queue_changed_callback(acquired, [](void*) {}, nullptr) == MC_OK &&
+                mc_play_queue_register_listener(acquired, [](void*, const mc_play_queue_event*) {}, nullptr, &listener) == MC_OK &&
                 mc_playback_control(acquired, MC_PLAYBACK_STOP, 0) == MC_OK &&
                 context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK && context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL;
+            mc_unregister_listener(&listener);
             mc_playback_destroy(&acquired);
             return correct;
         });

@@ -82,12 +82,11 @@ namespace musik { namespace core { namespace api {
             return mc_indexer_cancel(this->context.Get());
         }
 
-        /**
-         * Receive events on the context dispatcher. Pass nullptr to remove the callback.
-         * @thread_any
-         */
-        mc_result SetCallback(mc_indexer_event_fn callback, void* data = nullptr) {
-            return mc_indexer_set_callback(this->context.Get(), callback, data);
+        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterListener(std::function<void(const mc_indexer_event&)> callback) {
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_indexer_register_listener(this->context.Get(), invoke, data, out);
+            });
         }
 
     private:

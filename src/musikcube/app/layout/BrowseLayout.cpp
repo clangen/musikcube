@@ -261,7 +261,7 @@ void BrowseLayout::OnIndexerProgress(int count) {
     this->Post(message::IndexerProgress);
 }
 
-void BrowseLayout::OnPlaylistChanged(mc_playlist_event event, int64_t playlistId) {
+void BrowseLayout::OnPlaylistChanged(mc_playlist_event_type event, int64_t playlistId) {
     if (!this->IsPlaylist()) {
         return;
     }

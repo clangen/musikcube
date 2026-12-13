@@ -89,3 +89,7 @@ void MC_CALL mc_subscription_destroy(mc_subscription **subscription) {
         delete owned;
     }
 }
+
+void MC_CALL mc_unregister_listener(mc_subscription** listener) {
+    mc_subscription_destroy(listener);
+}

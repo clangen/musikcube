@@ -77,9 +77,9 @@ int main(int argc, char** argv) {
     require(musik::core::api::ReadOutputConfiguration().selectedDriver == argv[1], "selected output is active");
     mc_player_state state = MC_PLAYER_STOPPED;
     musik::core::api::Player player(context);
-    require(player.SetCallback([](void* data, const mc_player_snapshot* snapshot) {
-        *static_cast<mc_player_state*>(data) = snapshot->state;
-    }, &state) == MC_OK, "subscribe to player state");
+    auto listener = player.RegisterListener([&](const mc_player_event& notification) {
+        state = notification.payload.snapshot.state;
+    });
     require(player.Play(filename.string()) == MC_OK, "start playback");
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
     for (;;) {

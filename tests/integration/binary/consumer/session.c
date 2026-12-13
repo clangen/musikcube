@@ -15,6 +15,7 @@
 
 typedef struct host {
     mc_context* context;
+    mc_subscription* listener;
     test_host_event* event;
     const void* owner;
     unsigned notifications;
@@ -44,13 +45,15 @@ static void MC_CALL connected(mc_result status, mc_remote_state state, const mc_
     result->status = state == MC_REMOTE_CONNECTED ? status : MC_ERROR_IO;
 }
 
-static void MC_CALL library_changed(void* data, bool selection_changed) {
+static void MC_CALL library_changed(void* data, const mc_library_event* event) {
+    const bool selection_changed = event->payload.selection_changed;
     host* state = data;
     mc_context* original = state->context;
 
     state->notifications++;
+    mc_unregister_listener(&state->listener);
     state->callback_contract = state->owner == test_host_thread_token() && selection_changed &&
-        mc_context_set_library_changed_callback(original, NULL, NULL) == MC_OK &&
+        state->listener == NULL &&
         mc_context_dispatch(original) == MC_ERROR_BUSY &&
         mc_context_shutdown(original) == MC_ERROR_BUSY &&
         mc_context_destroy(&state->context) == MC_ERROR_BUSY && state->context == original;
@@ -136,7 +139,7 @@ int main(int argc, char** argv) {
     CHECK(mc_context_set_library(state.context, remote_library) == MC_OK);
 
     /* The fixture withholds this reply until the client selects the local catalog. */
-    CHECK(mc_context_set_library_changed_callback(state.context, library_changed, &state) == MC_OK);
+    CHECK(mc_library_register_listener(state.context, library_changed, &state, &state.listener) == MC_OK);
     mc_track_search query = MC_TRACK_SEARCH_DEFAULT;
     query.filter.track_filter = text("Held remote search");
     CHECK(mc_library_open_track_search_async(state.context, remote_library, &query, search_done, &remote, &request) == MC_OK);
@@ -184,6 +187,7 @@ int main(int argc, char** argv) {
     outcome = 0;
 
 cleanup:
+    mc_unregister_listener(&state.listener);
     mc_context_destroy(&state.context);
     mc_remote_session_destroy(&session);
     mc_library_destroy(&local_library);

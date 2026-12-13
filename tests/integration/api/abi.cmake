@@ -27,6 +27,7 @@ elseif(MSVC)
 endif()
 
 add_executable(musikcore_abi_dispatch_test
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/subscriptions.cpp"
   integration/api/dispatch.cpp
   integration/api/context-allocation.cpp
   unit/musikcore/api-impl/sdk/library-handles.cpp

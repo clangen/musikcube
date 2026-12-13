@@ -2,6 +2,7 @@
 #define MUSIKCORE_CONTEXT_H
 
 #include <musikcore/dispatch.h>
+#include <musikcore/subscriptions.h>
 #include <musikcore/log.h>
 #include <stdbool.h>
 
@@ -94,8 +95,30 @@ typedef struct mc_library_status {
 /** Inspect the status and its strings before this callback returns. */
 typedef void (MC_CALL *mc_library_status_fn)(void *user_data, const mc_library_status *status);
 
-/** Receive changes on the context dispatcher. A true argument means the library selection changed. */
-typedef void (MC_CALL *mc_library_changed_fn)(void *user_data, bool selection_changed);
+/** Identifies the notification sent to the listener. */
+typedef enum mc_library_event_type MC_ENUM_BASE {
+    MC_LIBRARY_CHANGED /**< The library selection or connection status changed. */
+} mc_library_event_type;
+MC_CHECK_ENUM(mc_library_event_type);
+
+/** Data for mc_library_event. Check the event type before reading a field. */
+typedef union mc_library_event_payload {
+    bool selection_changed; /**< True if the selected library changed. */
+} mc_library_event_payload;
+
+/**
+ * The library selection or connection status changed.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_library_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_library_event_type type; /**< Which change occurred. */
+    mc_library_event_payload payload; /**< Data for this event type. */
+} mc_library_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_library_changed_fn)(void* user_data, const mc_library_event* event);
 
 /** @} */
 
@@ -264,13 +287,13 @@ MC_API mc_result MC_CALL mc_context_read_library_status(
     const mc_context* context, mc_library_status_fn read, void* user_data);
 
 /**
- * Register from any ordinary thread. Deliver changes on dispatch before request completions.
- * Changes may be coalesced. Pass NULL to remove the observer and discard queued notification.
- * The observer may remove itself. Keep user_data alive through callback delivery.
+ * Watch the library selection and connection status. The callback receives true when the selection changes.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_context_set_library_changed_callback(
-    mc_context* context, mc_library_changed_fn callback, void* user_data);
+MC_API mc_result MC_CALL mc_library_register_listener(
+    mc_context* context, mc_library_changed_fn callback, void* user_data, mc_subscription** out_subscription);
 
 /** @} */
 

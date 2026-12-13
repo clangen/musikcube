@@ -1,19 +1,21 @@
 #include "context-internal.h"
 #include "../common/primitives.h"
 
-void musik::core::ffi::publish_indexer_event(mc_context& context, mc_indexer_event event, int updates) {
+void musik::core::ffi::publish_indexer_event(mc_context& context, mc_indexer_event_type event, int updates) {
     {
         std::lock_guard<std::mutex> lock(context.mutex);
-        if (context.mainDispatcher->IsStopping() || !context.indexer.callback) {
+        auto listeners = context.indexer.subscribers.Capture();
+        if (context.mainDispatcher->IsStopping() || !listeners) {
             return;
         }
         if (event == MC_INDEXER_PROGRESS && !context.indexer.events.empty() &&
-            context.indexer.events.back().first == event)
+            context.indexer.events.back().first == listeners && context.indexer.events.back().second.type == event)
         {
-            context.indexer.events.back().second = updates;
+            context.indexer.events.back().second.payload.updates = updates;
         }
         else {
-            context.indexer.events.emplace_back(event, updates);
+            mc_indexer_event change { sizeof(mc_indexer_event), event, { updates } };
+            context.indexer.events.emplace_back(std::move(listeners), change);
         }
     }
 
@@ -74,19 +76,16 @@ mc_result MC_CALL mc_indexer_cancel(mc_context* context) {
     });
 }
 
-mc_result MC_CALL mc_indexer_set_callback(mc_context* context, mc_indexer_event_fn callback, void* userData) {
-    if (!context) {
+mc_result MC_CALL mc_indexer_register_listener(
+    mc_context* context, mc_indexer_event_fn callback, void* data, mc_subscription** out)
+{
+    if (!context || !callback || !out || *out) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     if (!(context->services & MC_SERVICE_INDEXER)) {
         return MC_ERROR_UNSUPPORTED;
     }
     return context->mainDispatcher->Call([&] {
-        std::lock_guard lock(context->mutex);
-        context->indexer.deliverBatch = false;
-        context->indexer.callback = callback;
-        context->indexer.userData = userData;
-        context->indexer.events.clear();
-        return MC_OK;
+        return register_listener(context->indexer.subscribers, callback, data, out);
     });
 }

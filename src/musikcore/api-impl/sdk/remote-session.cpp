@@ -47,8 +47,10 @@ struct mc_remote_session {
 
     ~mc_remote_session() {
         this->stateChanged.Reset();
-        if (this->observer) {
-            this->observer->Deactivate();
+        for (const auto& weak : this->listeners) {
+            if (auto listener = weak.lock()) {
+                listener->Deactivate();
+            }
         }
         this->Disconnect();
         this->library->Close();
@@ -61,14 +63,16 @@ struct mc_remote_session {
 
     void OnState(State state) {
         const auto reported = publicState(state, this->library->WebSocketClient().LastConnectionError());
-        std::shared_ptr<musik::core::ffi::ContextNotification> observer;
+        decltype(this->listeners) listeners;
         {
-            std::lock_guard<std::mutex> lock(this->mutex);
+            std::lock_guard lock(this->mutex);
             this->observedState->store(reported);
-            observer = this->observer;
+            listeners = this->listeners;
         }
-        if (observer) {
-            observer->Notify();
+        for (const auto& weak : listeners) {
+            if (auto listener = weak.lock()) {
+                listener->Notify();
+            }
         }
         const auto socket = this->library->WebSocketClient().ConnectionState();
         if (state == State::Connected && socket == RemoteLibraryService::Client::State::Connected) {
@@ -111,49 +115,11 @@ struct mc_remote_session {
     std::function<void(mc_result, mc_remote_state, std::string)> pending;
     const std::shared_ptr<std::atomic<mc_remote_state>> observedState =
         std::make_shared<std::atomic<mc_remote_state>>(MC_REMOTE_DISCONNECTED);
-    std::shared_ptr<musik::core::ffi::ContextNotification> observer;
+    std::vector<std::weak_ptr<musik::core::ffi::ContextNotification>> listeners;
     musik::core::api::Subscriptions<State>::Connection stateChanged;
 };
 
 using namespace musik::core::ffi;
-
-mc_result MC_CALL mc_remote_session_set_callback(mc_context* context, mc_remote_session* session,
-    mc_remote_state_fn callback, void* userData)
-{
-    if (!context || !session) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return exception_barrier(nullptr, [&]() -> mc_result {
-        if (context->mainDispatcher->IsStopping()) {
-            return MC_ERROR_BUSY;
-        }
-        std::shared_ptr<ContextNotification> next;
-        if (callback) {
-            const auto state = session->observedState;
-            const auto status = create_context_notification(context, [state, callback, userData] {
-                callback(userData, state->load());
-            }, next);
-            if (status != MC_OK) {
-                return status;
-            }
-        }
-        std::shared_ptr<ContextNotification> previous;
-        {
-            std::lock_guard lock(session->mutex);
-            previous = std::exchange(session->observer, next);
-            session->observedState->store(publicState(session->library->GetConnectionState(),
-                session->library->WebSocketClient().LastConnectionError()));
-        }
-        if (previous) {
-            previous->Deactivate();
-        }
-        /* the snapshot is queued, never delivered inline during registration. */
-        if (next) {
-            next->Notify();
-        }
-        return MC_OK;
-    });
-}
 
 mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_remote_session **out_session) {
     if (!out_session || *out_session || !options || options->struct_size < offsetof(mc_remote_options, http_tls_allow_untrusted_certificate) ||
@@ -266,4 +232,38 @@ mc_result MC_CALL mc_remote_session_open_library(const mc_remote_session *sessio
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return OpenLibraryHandle(session->library, out_library);
+}
+
+mc_result MC_CALL mc_remote_session_register_listener(mc_context* context, mc_remote_session* session,
+    mc_remote_state_fn callback, void* data, mc_subscription** out)
+{
+    if (!context || !session || !callback || !out || *out) return MC_ERROR_INVALID_ARGUMENT;
+    struct Subscription final : mc_subscription {
+        std::shared_ptr<ContextNotification> listener;
+        ~Subscription() override {
+            if (listener) listener->Deactivate();
+        }
+    };
+
+    return exception_barrier(nullptr, [&]() -> mc_result {
+        auto subscription = std::make_unique<Subscription>();
+        auto& listener = subscription->listener;
+        const auto status = create_context_notification(context, [state = session->observedState, callback, data] {
+            const mc_remote_session_event event {
+                sizeof(mc_remote_session_event), MC_REMOTE_SESSION_STATE_CHANGED, { state->load() }
+            };
+            callback(data, &event);
+        }, listener);
+        if (status != MC_OK) return status;
+        {
+            std::lock_guard lock(session->mutex);
+            std::erase_if(session->listeners, [](const auto& weak) { return weak.expired(); });
+            session->listeners.emplace_back(listener);
+            session->observedState->store(publicState(session->library->GetConnectionState(),
+                session->library->WebSocketClient().LastConnectionError()));
+        }
+        listener->Notify();
+        *out = subscription.release();
+        return MC_OK;
+    });
 }

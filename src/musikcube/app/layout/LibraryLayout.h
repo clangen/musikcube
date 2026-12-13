@@ -64,8 +64,8 @@ namespace musik { namespace cube {
                 musik::core::api::Context& musikcore);
 
             void CancelLibraryRequests();
-            void OnIndexerEvent(mc_indexer_event event, int updates);
-            void OnPlaylistChanged(mc_playlist_event event, int64_t playlistId);
+            void OnIndexerEvent(mc_indexer_event_type event, int updates);
+            void OnPlaylistChanged(mc_playlist_event_type event, int64_t playlistId);
 
             cursespp::IWindowPtr FocusNext() override;
             cursespp::IWindowPtr FocusPrev() override;

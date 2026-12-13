@@ -40,9 +40,9 @@ struct mc_playback final {
 
     musik::core::StateVersion DestinationVersion() const;
 
-    mc_result SetQueueChangedCallback(mc_play_queue_changed_fn callback, void* data);
+    mc_result SubscribeQueue(mc_play_queue_changed_fn callback, void* data, mc_subscription** out);
+    mc_result Subscribe(mc_playback_changed_fn callback, void* data, std::vector<mc_playback_event_type> filter, mc_subscription** out);
 
-    mc_result SetChangedCallback(mc_playback_changed_fn callback, void* data, std::vector<mc_playback_event> filter);
 
 private:
     mc_playback(const mc_context& context, musik::core::audio::LocalPlaybackService* service, std::weak_ptr<musik::core::audio::PlaybackEvents> events,
@@ -55,8 +55,4 @@ private:
     const std::weak_ptr<musik::core::runtime::Dispatcher> mainDispatcher;
     const std::stop_token stop;
     const std::weak_ptr<musik::core::audio::PlaybackEvents> events;
-    std::shared_ptr<musik::core::audio::LiveObserver> liveObserver;
-    std::shared_ptr<musik::core::audio::QueueObserver> queueObserver;
-    musik::core::api::Subscriptions<>::Connection queueEdited;
-    musik::core::api::Subscriptions<size_t, std::optional<musik::core::api::Track>>::Connection trackChanged;
 };

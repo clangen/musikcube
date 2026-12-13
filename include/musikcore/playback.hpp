@@ -269,25 +269,20 @@ namespace musik { namespace core { namespace api {
             return metadata.Track(0);
         }
 
-        /**
-         * Receive queue changes on the context dispatcher. Pass nullptr to unsubscribe.
-         *
-         * @thread_any
-         */
-        mc_result SetQueueChangedCallback(mc_play_queue_changed_fn callback, void* data = nullptr) {
-            return mc_playback_set_queue_changed_callback(this->handle.get(), callback, data);
+        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterQueueListener(std::function<void(const mc_play_queue_event&)> callback) {
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_play_queue_register_listener(this->handle.get(), invoke, data, out);
+            });
         }
 
-        /**
-         * Receive playback changes on the context dispatcher. An empty filter selects all events. Pass
-         * nullptr to unsubscribe.
-         *
-         * @thread_any
-         */
-        mc_result SetChangedCallback(mc_playback_changed_fn callback, void* data = nullptr,
-            const std::vector<mc_playback_event>& events = {})
+        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterListener(std::function<void(const mc_playback_event&)> callback,
+            const std::vector<mc_playback_event_type>& events = {})
         {
-            return mc_playback_set_changed_callback(this->handle.get(), callback, data, events.data(), events.size());
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_playback_register_listener(this->handle.get(), invoke, data, events.data(), events.size(), out);
+            });
         }
 
         /**
@@ -394,13 +389,12 @@ namespace musik { namespace core { namespace api {
     }
 
     /**
-     * Own a playback handle and its event subscription. Destruction drops pending callbacks. Use a
-     * separate handle for each subscriber. This object cannot be copied or moved.
+     * Own a playback handle and its event subscription. Destruction drops pending callbacks. Multiple listeners may share a playback service. This object cannot be copied or moved.
      */
     class PlaybackEventSubscription {
     public:
         /** Receive the kind of playback change on the dispatcher. */
-        using Callback = std::function<void(mc_playback_event event)>;
+        using Callback = std::function<void(const mc_playback_event& event)>;
 
         /**
          * Take ownership of the handle and subscribe to the selected events. An empty filter selects
@@ -408,17 +402,9 @@ namespace musik { namespace core { namespace api {
          *
          * @thread_any
          */
-        PlaybackEventSubscription(Playback playback, Callback callback, const std::vector<mc_playback_event>& events = {})
-            : callback(std::make_shared<Callback>(std::move(callback))), playback(std::move(playback))
-        {
-            if (!*this->callback) {
-                throw Error(MC_ERROR_INVALID_ARGUMENT);
-            }
-            const auto status = this->playback.SetChangedCallback(Notify, this, events);
-            if (status != MC_OK) {
-                throw Error(status);
-            }
-        }
+        PlaybackEventSubscription(Playback playback, Callback callback, const std::vector<mc_playback_event_type>& events = {})
+            : playback(std::move(playback)), listener(this->playback.RegisterListener(std::move(callback), events)) {}
+
         PlaybackEventSubscription(const PlaybackEventSubscription& other) = delete;
         PlaybackEventSubscription(PlaybackEventSubscription&& other) = delete;
 
@@ -426,14 +412,8 @@ namespace musik { namespace core { namespace api {
         PlaybackEventSubscription& operator=(PlaybackEventSubscription&& other) = delete;
 
     private:
-        static void MC_CALL Notify(void* data, mc_playback_event event) {
-            /* The callback may destroy its own subscription. */
-            const auto callback = static_cast<PlaybackEventSubscription*>(data)->callback;
-            (*callback)(event);
-        }
-
-        std::shared_ptr<const Callback> callback;
         Playback playback;
+        Listener listener;
     };
 
     /**

@@ -178,6 +178,7 @@ namespace musik {
                 void HandlePageStatus(mc_result status);
                 void CancelTrackRequest();
                 musik::core::api::Context& musikcore;
+                musik::core::api::Listener queueListener;
                 std::unique_ptr<musik::core::api::TrackListWindow> resultWindow;
                 LatestRequest<TrackQuery, musik::core::api::TrackList> trackQuery;
                 AsyncCallbackScope resultActionWork;

@@ -105,8 +105,7 @@ int main() {
         *static_cast<bool*>(data) = true;
         return 0;
     }, &propertiesChanged) >= 0, "subscribe to MPRIS property changes");
-    require(playback.SetChangedCallback([](void*, mc_playback_event) {}, nullptr) == MC_OK,
-        "enqueue owner notifications for playback changes");
+    auto listener = playback.RegisterListener([](const mc_playback_event&) {});
     const auto wait = [&](auto predicate) {
         using namespace std::chrono;
         const auto deadline = steady_clock::now() + seconds(10);

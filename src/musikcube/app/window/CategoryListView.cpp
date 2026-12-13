@@ -77,14 +77,14 @@ CategoryListView::CategoryListView(
     this->fieldName = fieldName;
     this->fieldIdColumn = getFieldIdColumn(fieldName);
     this->adapter = new Adapter(*this);
-    this->playback.SetQueueChangedCallback([](void* data) {
-        static_cast<CategoryListView*>(data)->RefreshPlayingCategory();
-    }, this);
+    this->queueListener = this->playback.RegisterQueueListener([this](const mc_play_queue_event&) {
+        this->RefreshPlayingCategory();
+    });
     this->RefreshPlayingCategory();
 }
 
 CategoryListView::~CategoryListView() {
-    this->playback.SetQueueChangedCallback(nullptr);
+    this->queueListener.UnregisterListener();
     this->CancelQuery();
     this->playingWork.Invalidate();
     if (this->playingQuery) {

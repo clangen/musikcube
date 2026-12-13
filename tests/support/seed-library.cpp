@@ -36,7 +36,7 @@ namespace {
         bool indexed = false;
         bool cancelled = false;
 
-        static void MC_CALL OnIndexEvent(void* data, mc_indexer_event event, int scanned) {
+        static void MC_CALL OnIndexEvent(void* data, mc_indexer_event_type event, int scanned) {
             auto& state = *static_cast<SeedState*>(data);
             /* An upgrade can finish its own scan before the requested media scan. */
             if (event == MC_INDEXER_FINISHED && scanned >= state.expected) {
@@ -66,8 +66,10 @@ namespace {
         options.wakeup_user_data = event.get();
         Context context(options);
         Indexer indexer(context);
+        auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
+            SeedState::OnIndexEvent(&state, notification.type, notification.payload.updates);
+        });
         if (context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
-            indexer.SetCallback(SeedState::OnIndexEvent, &state) != MC_OK ||
             indexer.AddPath(media) != MC_OK || indexer.Schedule(MC_INDEXER_SCAN_LOCAL) != MC_OK)
         {
             return false;

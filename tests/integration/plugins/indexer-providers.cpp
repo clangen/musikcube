@@ -103,7 +103,7 @@ namespace {
 
     struct Scan {
         bool finished = false;
-        static void MC_CALL Event(void* user, mc_indexer_event event, int) {
+        static void MC_CALL Event(void* user, mc_indexer_event_type event, int) {
             if (event == MC_INDEXER_FINISHED) {
                 static_cast<Scan*>(user)->finished = true;
             }
@@ -246,8 +246,11 @@ int main(int argc, char** argv) {
                 "save source text setting");
         }
         Scan scan;
+        auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
+            Scan::Event(&scan, notification.type, notification.payload.updates);
+        });
         require(context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK &&
-            indexer.SetCallback(Scan::Event, &scan) == MC_OK && indexer.AddPath(path) == MC_OK,
+            indexer.AddPath(path) == MC_OK,
             "configure library scan");
         require(indexer.Schedule(MC_INDEXER_SCAN_LOCAL) == MC_OK, "schedule scan");
         wait(context, *event, [&] { return scan.finished; });

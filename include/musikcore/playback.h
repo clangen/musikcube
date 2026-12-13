@@ -179,7 +179,7 @@ MC_API mc_result MC_CALL mc_playback_get_current_track_metadata(const mc_playbac
     mc_track_page** out_page);
 
 /** Identifies the part of playback that changed. */
-typedef enum mc_playback_event MC_ENUM_BASE {
+typedef enum mc_playback_event_type MC_ENUM_BASE {
     /** The active track changed or became unavailable. Stream progress has its own event. */
     MC_PLAYBACK_CHANGED_TRACK = 1,
     MC_PLAYBACK_CHANGED_STATE, /**< Playback started, paused, resumed, or stopped. */
@@ -189,28 +189,37 @@ typedef enum mc_playback_event MC_ENUM_BASE {
     MC_PLAYBACK_CHANGED_MODE, /**< The shuffle or repeat mode changed. */
     /** Destination or availability changed. Reread with `mc_playback_get_status()`. */
     MC_PLAYBACK_CHANGED_TARGET
-} mc_playback_event;
-MC_CHECK_ENUM(mc_playback_event);
+} mc_playback_event_type;
+MC_CHECK_ENUM(mc_playback_event_type);
 
-/** Called on the context dispatcher. Read the current value for the reported event. */
-typedef void (MC_CALL *mc_playback_changed_fn)(void *user_data, mc_playback_event event);
+/** Data for mc_playback_event. Check the event type before reading a field. */
+typedef union mc_playback_event_payload {
+    uint64_t reserved; /**< No additional data for the current event types. */
+} mc_playback_event_payload;
 
 /**
- * Register or replace a playback callback. Pass NULL to unsubscribe. Each handle has its
- * own subscription, independent of queue notifications. An empty event list subscribes to all
- * kinds. A nonempty list is copied during registration. Repeated pending events of one kind may be
- * coalesced. Application handles initially deliver MC_PLAYBACK_CHANGED_TARGET when subscribed to
- * it. Each callback receives one event kind indicating which state to reread. Callbacks run outside
- * engine locks on the context dispatcher and may call playback APIs. Replacement, unsubscription, and
- * handle destruction discard queued delivery and wait for a callback running on another thread. A
- * callback can unsubscribe itself. Keep user_data alive through any invocation that has already
- * started.
- *
+ * The selected playback service changed. Read the value indicated by type.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_playback_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_playback_event_type type; /**< Which change occurred. */
+    mc_playback_event_payload payload; /**< Data for this event type. */
+} mc_playback_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_playback_changed_fn)(void* user_data, const mc_playback_event* event);
+
+/**
+ * Watch the selected playback service. Pass NULL and zero for all events, or list the events you want.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_playback_set_changed_callback(
-    mc_playback *playback, mc_playback_changed_fn callback, void *user_data,
-    const mc_playback_event *events, size_t event_count);
+MC_API mc_result MC_CALL mc_playback_register_listener(
+    mc_playback* playback, mc_playback_changed_fn callback, void* data,
+    const mc_playback_event_type* events, size_t event_count, mc_subscription** out_subscription);
 
 /** Whether the selected destination is ready to accept playback commands. */
 typedef enum mc_playback_availability MC_ENUM_BASE {
@@ -416,18 +425,39 @@ MC_API bool MC_CALL mc_play_queue_is_shuffled(const mc_play_queue *queue);
 MC_API mc_result MC_CALL mc_playback_play_queue_entry(
     mc_playback *playback, const mc_play_queue *queue, size_t index);
 
-/** Called on the dispatcher when queue entries or their order change. Read a fresh snapshot. */
-typedef void (MC_CALL *mc_play_queue_changed_fn)(void *user_data);
+/** Identifies the notification sent to the listener. */
+typedef enum mc_play_queue_event_type MC_ENUM_BASE {
+    MC_PLAY_QUEUE_CHANGED /**< The play queue changed. Read the current queue. */
+} mc_play_queue_event_type;
+MC_CHECK_ENUM(mc_play_queue_event_type);
+
+/** Data for mc_play_queue_event. Check the event type before reading a field. */
+typedef union mc_play_queue_event_payload {
+    uint64_t reserved; /**< No additional data for the current event types. */
+} mc_play_queue_event_payload;
 
 /**
- * Register for changes to queue entries or their order. The callback runs on the dispatcher.
- * Pending notifications may be coalesced. Replacing the callback discards pending delivery. Pass
- * NULL to unsubscribe. Keep user_data alive until unsubscription or handle destruction.
- *
+ * The play queue changed. Read the current queue.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_play_queue_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_play_queue_event_type type; /**< Which change occurred. */
+    mc_play_queue_event_payload payload; /**< Data for this event type. */
+} mc_play_queue_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_play_queue_changed_fn)(void* user_data, const mc_play_queue_event* event);
+
+/**
+ * Watch for changes to the play queue. Read the queue again when the callback runs.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_playback_set_queue_changed_callback(
-    mc_playback *playback, mc_play_queue_changed_fn callback, void *user_data);
+MC_API mc_result MC_CALL mc_play_queue_register_listener(
+    mc_playback* playback, mc_play_queue_changed_fn callback, void* data, mc_subscription** out_subscription);
 
 /**
  * Move the row at `from` to position `to` (both zero-based) in the captured queue. A stale snapshot

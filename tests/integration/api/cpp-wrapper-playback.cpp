@@ -55,8 +55,8 @@ namespace wrapper_tests {
         {
             ffi::UriPlayer player;
             mc_player_snapshot snapshot = MC_PLAYER_SNAPSHOT_DEFAULT;
-            if (player.SetCallback([](void*, const mc_player_snapshot*) {}, nullptr) != MC_ERROR_UNSUPPORTED ||
-                player.SetCallback(nullptr, nullptr) != MC_OK ||
+            mc_subscription* registration = nullptr;
+            if (player.Subscribe([](void*, const mc_player_event*) {}, nullptr, &registration) != MC_ERROR_UNSUPPORTED ||
                 player.Control(ffi::PlayerCommand::Volume, 0.5) != MC_OK ||
                 player.Snapshot(snapshot) != MC_OK || snapshot.volume != 0.5 || player.Close() != MC_OK)
             {
@@ -126,8 +126,8 @@ namespace wrapper_tests {
 
             const auto before = playback.Queue();
             unsigned notifications = 0;
+            auto queueListener = playback.RegisterQueueListener([&](const mc_play_queue_event&) { ++notifications; });
             if (!before || before->CurrentIndex() != 0 || !playback.CurrentTrack() ||
-                playback.SetQueueChangedCallback([](void* data) { ++*static_cast<unsigned*>(data); }, &notifications) != MC_OK ||
                 playback.PlayQueueEntry(*before, 1) != MC_OK)
             {
                 return playbackFailure(__LINE__);
@@ -642,46 +642,40 @@ namespace wrapper_tests {
             service.SelectLibrary(local);
             if (!rejected || !cleared || !captureMatches()) return playbackFailure(__LINE__);
 
-            /* Reenter subscription from the real dispatcher and destroy a peer with pending delivery. */
+            /* removing another listener before its turn skips that queued notification.
+            the new listener starts with the next queue change. */
             queue.Dispatch();
-            struct Observers {
-                api::Context& context;
-                audio::LocalPlaybackService& service;
-                api::Playback& primary;
-                std::optional<api::Playback> peer;
-                unsigned primaryCalls = 0;
-                unsigned cancelledCalls = 0;
-                unsigned replacementCalls = 0;
-                mc_result subscribed = MC_ERROR_INTERNAL;
-                mc_result unsubscribed = MC_ERROR_INTERNAL;
-            } observers{context, service, *playback, OpenFixturePlayback(*context.Get(), service)};
-            const auto countCall = [](void* data) { ++*static_cast<unsigned*>(data); };
-            const auto replacePeer = [](void* data) {
-                auto& state = *static_cast<Observers*>(data);
-                ++state.primaryCalls;
-                state.peer.reset();
-                state.peer.emplace(OpenFixturePlayback(*state.context.Get(), state.service));
-                state.subscribed = state.peer->SetQueueChangedCallback(
-                    [](void* count) { ++*static_cast<unsigned*>(count); }, &state.replacementCalls);
-                state.unsubscribed = state.primary.SetQueueChangedCallback(nullptr);
-            };
-
-            if (playback->SetQueueChangedCallback(replacePeer, &observers) != MC_OK ||
-                observers.peer->SetQueueChangedCallback(countCall, &observers.cancelledCalls) != MC_OK ||
-                playback->ClearQueue() != MC_OK || playback->ClearQueue() != MC_OK) return playbackFailure(__LINE__);
+            unsigned firstCalls = 0;
+            unsigned cancelledCalls = 0;
+            unsigned replacementCalls = 0;
+            api::Listener firstListener;
+            api::Listener secondListener;
+            /* a throwing listener must not prevent delivery to the other listeners. */
+            auto throwing = playback->RegisterQueueListener([](const mc_play_queue_event&) {
+                throw std::runtime_error("test listener failure");
+            });
+            firstListener = playback->RegisterQueueListener([&](const mc_play_queue_event& event) {
+                if (event.type == MC_PLAY_QUEUE_CHANGED && event.struct_size == sizeof(event)) {
+                    ++firstCalls;
+                }
+                secondListener = playback->RegisterQueueListener([&](const mc_play_queue_event&) { ++replacementCalls; });
+                firstListener.UnregisterListener();
+            });
+            secondListener = playback->RegisterQueueListener([&](const mc_play_queue_event&) { ++cancelledCalls; });
+            if (playback->ClearQueue() != MC_OK || playback->ClearQueue() != MC_OK) return playbackFailure(__LINE__);
             queue.Dispatch();
-            if (observers.primaryCalls || observers.cancelledCalls) return playbackFailure(__LINE__);
+            if (firstCalls || cancelledCalls) return playbackFailure(__LINE__);
             queue.Dispatch();
-            if (observers.primaryCalls != 1 || observers.cancelledCalls || observers.replacementCalls ||
-                observers.subscribed != MC_OK || observers.unsubscribed != MC_OK ||
+            throwing.UnregisterListener();
+            if (firstCalls != 1 || cancelledCalls || replacementCalls ||
                 playback->ClearQueue() != MC_OK) return playbackFailure(__LINE__);
             queue.Dispatch();
             queue.Dispatch();
-            if (observers.replacementCalls != 1 || playback->ClearQueue() != MC_OK) return playbackFailure(__LINE__);
+            if (replacementCalls != 1 || playback->ClearQueue() != MC_OK) return playbackFailure(__LINE__);
             queue.Dispatch();
-            if (observers.peer->SetQueueChangedCallback(nullptr) != MC_OK) return playbackFailure(__LINE__);
+            secondListener.UnregisterListener();
             queue.Dispatch();
-            if (observers.replacementCalls != 1) return playbackFailure(__LINE__);
+            if (replacementCalls != 1) return playbackFailure(__LINE__);
 
             /* Load through the typed playlist query with playback stopped. */
             const std::vector savedIds{ second.Id(), first.Id(), second.Id(), first.Id(), first.Id() };
@@ -822,8 +816,8 @@ namespace wrapper_tests {
                 auto destinationQueue = std::make_shared<runtime::MessageQueue>();
                 auto destination = std::make_shared<audio::PlaybackDestination>(destinationQueue, &stateService);
                 unsigned deliveries = 0;
-                auto observer = destination->Events()->Subscribe([](void* data, mc_playback_event event) {
-                    if (event == MC_PLAYBACK_CHANGED_VOLUME) ++*static_cast<unsigned*>(data);
+                auto observer = destination->Events()->Subscribe([](void* data, const mc_playback_event* notification) {
+                    if (notification->type == MC_PLAYBACK_CHANGED_VOLUME) ++*static_cast<unsigned*>(data);
                 }, &deliveries);
                 const auto engineEvents = stateService.Events().lock();
                 engineEvents->Notify(MC_PLAYBACK_CHANGED_VOLUME);
@@ -836,22 +830,26 @@ namespace wrapper_tests {
             }
             auto statePlayback = OpenFixturePlayback(*context.Get(), stateService);
             struct LiveEvents {
-                std::vector<mc_playback_event> received;
+                std::vector<mc_playback_event_type> received;
             } live;
-            const auto record = [](void* data, mc_playback_event event) {
+            const auto record = [](void* data, const mc_playback_event* notification) {
                 auto& events = *static_cast<LiveEvents*>(data);
-                events.received.push_back(event);
+                events.received.push_back(notification->type);
             };
             mc_result subscribed = MC_ERROR_INTERNAL;
-            std::thread subscribe([&] { subscribed = statePlayback.SetChangedCallback(record, &live); });
+            mc_subscription* listener = nullptr;
+            std::thread subscribe([&] {
+                subscribed = mc_playback_register_listener(statePlayback.Get(), record, &live, nullptr, 0, &listener);
+            });
             subscribe.join();
             if (subscribed != MC_OK) {
                 return playbackFailure(__LINE__);
             }
-            constexpr auto invalidEvent = static_cast<mc_playback_event>(0);
-            if (mc_playback_set_changed_callback(statePlayback.Get(), record, &live, nullptr, 1) !=
+            mc_subscription* invalid = nullptr;
+            constexpr auto invalidEvent = static_cast<mc_playback_event_type>(0);
+            if (mc_playback_register_listener(statePlayback.Get(), record, &live, nullptr, 1, &invalid) !=
                     MC_ERROR_INVALID_ARGUMENT ||
-                mc_playback_set_changed_callback(statePlayback.Get(), record, &live, &invalidEvent, 1) !=
+                mc_playback_register_listener(statePlayback.Get(), record, &live, &invalidEvent, 1, &invalid) !=
                     MC_ERROR_INVALID_ARGUMENT)
             {
                 return playbackFailure(__LINE__);
@@ -861,19 +859,19 @@ namespace wrapper_tests {
             const auto owner = std::this_thread::get_id();
             bool deliveredOnOwner = true;
             api::PlaybackEventSubscription subscriber(OpenFixturePlayback(*context.Get(), stateService),
-                [&](mc_playback_event event) {
+                [&](const mc_playback_event& notification) {
                     deliveredOnOwner &= std::this_thread::get_id() == owner;
-                    record(&scoped, event);
+                    scoped.received.push_back(notification.type);
                 });
             LiveEvents filtered;
             std::vector filter { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_VOLUME };
             api::PlaybackEventSubscription filteredSubscriber(OpenFixturePlayback(*context.Get(), stateService),
-                [&](mc_playback_event event) { record(&filtered, event); }, filter);
+                [&](const mc_playback_event& notification) { filtered.received.push_back(notification.type); }, filter);
             std::fill(filter.begin(), filter.end(), MC_PLAYBACK_CHANGED_MODE);
 
             unsigned destroyedCalls = 0;
             auto destroyed = std::make_unique<api::PlaybackEventSubscription>(OpenFixturePlayback(*context.Get(), stateService),
-                [&](mc_playback_event) { ++destroyedCalls; });
+                [&](const mc_playback_event&) { ++destroyedCalls; });
 
             /* Seed the values the engine will capture, then restore the library after hydration. */
             constexpr auto playbackTitle = "$Playback metadata";
@@ -928,7 +926,10 @@ namespace wrapper_tests {
             stateTransport->VolumeChanged.Publish();
             stateMessages.Dispatch();
             LiveEvents replacement;
-            std::thread replace([&] { subscribed = statePlayback.SetChangedCallback(record, &replacement); });
+            std::thread replace([&] {
+                mc_unregister_listener(&listener);
+                subscribed = mc_playback_register_listener(statePlayback.Get(), record, &replacement, nullptr, 0, &listener);
+            });
             replace.join();
             stateMessages.Dispatch();
             if (subscribed != MC_OK || live.received != allEvents || !replacement.received.empty() ||
@@ -940,7 +941,7 @@ namespace wrapper_tests {
             std::unique_ptr<api::PlaybackEventSubscription> self;
             size_t selfCalls = 0;
             self = std::make_unique<api::PlaybackEventSubscription>(OpenFixturePlayback(*context.Get(), stateService),
-                [&](mc_playback_event) {
+                [&](const mc_playback_event&) {
                     self.reset();
                     ++selfCalls;
                 });
@@ -965,7 +966,7 @@ namespace wrapper_tests {
                 bool callbackFinished = false;
                 size_t calls = 0;
             } inFlight;
-            const auto block = [](void* data, mc_playback_event) {
+            const auto block = [](void* data, const mc_playback_event*) {
                 auto& state = *static_cast<InFlight*>(data);
                 std::unique_lock lock(state.mutex);
                 ++state.calls;
@@ -976,7 +977,8 @@ namespace wrapper_tests {
                 }
                 state.callbackFinished = true;
             };
-            if (statePlayback.SetChangedCallback(block, &inFlight) != MC_OK) {
+            mc_unregister_listener(&listener);
+            if (mc_playback_register_listener(statePlayback.Get(), block, &inFlight, nullptr, 0, &listener) != MC_OK) {
                 return playbackFailure(__LINE__);
             }
             stateTransport->VolumeChanged.Publish();
@@ -990,7 +992,7 @@ namespace wrapper_tests {
                     inFlight.attempting = true;
                     inFlight.changed.notify_one();
                 }
-                subscribed = statePlayback.SetChangedCallback(nullptr);
+                mc_unregister_listener(&listener);
                 {
                     std::lock_guard lock(inFlight.mutex);
                     inFlight.returned = inFlight.callbackFinished;
@@ -1080,10 +1082,10 @@ namespace wrapper_tests {
             stateMessages.Dispatch();
             stateMessages.Dispatch();
             unsigned trackChanges = 0;
-            const mc_playback_event trackEvent = MC_PLAYBACK_CHANGED_TRACK;
-            if (mc_playback_set_changed_callback(statePlayback.Get(), [](void* data, mc_playback_event) {
+            const mc_playback_event_type trackEvent = MC_PLAYBACK_CHANGED_TRACK;
+            if (mc_playback_register_listener(statePlayback.Get(), [](void* data, const mc_playback_event*) {
                 ++*static_cast<unsigned*>(data);
-            }, &trackChanges, &trackEvent, 1) != MC_OK || statePlayback.Play(result, 1) != MC_OK ||
+            }, &trackChanges, &trackEvent, 1, &listener) != MC_OK || statePlayback.Play(result, 1) != MC_OK ||
                 !AwaitTestHost(stateMessages, [&] { return stateService.Queue().CurrentIndex() == 1; }))
             {
                 return playbackFailure(__LINE__);
@@ -1111,11 +1113,12 @@ namespace wrapper_tests {
             }
 
             /* closing the session drops a notification already queued for a surviving SDK handle. */
+            mc_unregister_listener(&listener);
             unsigned positionChanges = 0;
-            const mc_playback_event positionEvent = MC_PLAYBACK_CHANGED_POSITION;
-            if (mc_playback_set_changed_callback(statePlayback.Get(), [](void* data, mc_playback_event) {
+            const mc_playback_event_type positionEvent = MC_PLAYBACK_CHANGED_POSITION;
+            if (mc_playback_register_listener(statePlayback.Get(), [](void* data, const mc_playback_event*) {
                 ++*static_cast<unsigned*>(data);
-            }, &positionChanges, &positionEvent, 1) != MC_OK) {
+            }, &positionChanges, &positionEvent, 1, &listener) != MC_OK) {
                 return playbackFailure(__LINE__);
             }
             stateService.SetTimeChangeMode(audio::TimeChangeMode::Seek);
@@ -1125,7 +1128,7 @@ namespace wrapper_tests {
             if (positionChanges != 0 || statePlayback.Control(MC_PLAYBACK_STOP) != MC_ERROR_NOT_FOUND) {
                 return playbackFailure(__LINE__);
             }
-            statePlayback.SetChangedCallback(nullptr);
+            mc_unregister_listener(&listener);
         }
         /* shutdown drains accepted worker calls before it tears down services. */
         const auto output = std::make_shared<TestTransport>();
@@ -1139,8 +1142,9 @@ namespace wrapper_tests {
         if (!queued || closed != MC_OK || finalCall.get() != MC_OK || output->volume != 0.375) {
             return playbackFailure(__LINE__);
         }
+        mc_subscription* late = nullptr;
         return playback->Control(MC_PLAYBACK_STOP) == MC_ERROR_NOT_FOUND &&
-            playback->SetChangedCallback(nullptr) == MC_ERROR_NOT_FOUND &&
+            mc_playback_register_listener(playback->Get(), [](void*, const mc_playback_event*) {}, nullptr, nullptr, 0, &late) == MC_ERROR_NOT_FOUND &&
             !playback->State() && !playback->Queue() && !playback->CurrentTrack();
     }
 }

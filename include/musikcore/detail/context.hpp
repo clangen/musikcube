@@ -5,6 +5,7 @@
 #include <musikcore/library/query.hpp>
 
 #include <cstdio>
+#include <functional>
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
@@ -62,6 +63,69 @@ namespace musik { namespace core { namespace api {
     private:
         mc_result resultCode;
     };
+
+    /** Owns one registration. Destruction disconnects it. Move-only. @ingroup cpp_events */
+    class Listener {
+    public:
+        /** Create an empty listener. */
+        Listener() = default;
+
+        /** Take ownership of a C registration and keep its callback data alive until disconnection. */
+        explicit Listener(mc_subscription* handle, std::shared_ptr<void> callback = {})
+            : handle(handle, [callback = std::move(callback)](mc_subscription* value) {
+                mc_unregister_listener(&value);
+            }) {}
+
+        Listener(const Listener&) = delete;
+        Listener& operator=(const Listener&) = delete;
+
+        /** Transfer this registration without interrupting notifications. */
+        Listener(Listener&&) noexcept = default;
+
+        /** Disconnect the previous listener and take ownership of the new registration. */
+        Listener& operator=(Listener&&) noexcept = default;
+
+        /** Disconnect this listener. Other listeners stay registered. @thread_any */
+        void UnregisterListener() { this->handle.reset(); }
+
+    private:
+        std::shared_ptr<mc_subscription> handle;
+    };
+
+    namespace detail {
+        template<class Event>
+        struct ListenerCallback : std::enable_shared_from_this<ListenerCallback<Event>> {
+            explicit ListenerCallback(std::function<void(const Event&)> callback) : callback(std::move(callback)) {}
+
+            static void MC_CALL Invoke(void* data, const Event* event) noexcept {
+                /* a listener may unregister itself while its callback is running. */
+                auto listener = static_cast<ListenerCallback*>(data)->shared_from_this();
+                try {
+                    listener->callback(*event);
+                }
+                catch (...) {
+                    /* one listener must not prevent the others from receiving the event. */
+                    std::fputs("musikcore: listener threw an exception\n", stderr);
+                }
+            }
+
+            std::function<void(const Event&)> callback;
+        };
+
+        template<class Event, class Register>
+        Listener registerListener(std::function<void(const Event&)> callback, Register registerCallback) {
+            if (!callback) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+            auto listener = std::make_shared<ListenerCallback<Event>>(std::move(callback));
+            mc_subscription* handle = nullptr;
+            const auto status = registerCallback(ListenerCallback<Event>::Invoke, listener.get(), &handle);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            return Listener(handle, std::move(listener));
+        }
+    }
 
     /**
      * Owns the application’s services and runs their callbacks. Keep the context alive while
@@ -193,11 +257,12 @@ namespace musik { namespace core { namespace api {
          */
         std::optional<Library> GetLibrary() const;
 
-        /**
-         * Observe edits to saved playlists. Pass nullptr to stop receiving changes.
-         * @thread_any
-         */
-        mc_result SetPlaylistChangedCallback(mc_playlist_changed_fn callback, void* userData = nullptr);
+        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterPlaylistListener(std::function<void(const mc_playlist_event&)> callback) {
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_playlist_register_listener(Get(), invoke, data, out);
+            });
+        }
 
         /**
          * Search the names of values in one category, such as artist names.
@@ -297,12 +362,12 @@ namespace musik { namespace core { namespace api {
             }
             return status;
         }
-        /**
-         * Receive library changes during dispatch. Pass nullptr to remove the callback.
-         * @thread_any
-         */
-        mc_result SetLibraryChangedCallback(mc_library_changed_fn callback, void* data = nullptr) {
-            return mc_context_set_library_changed_callback(this->context, callback, data);
+
+        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterLibraryListener(std::function<void(const mc_library_event&)> callback) {
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_library_register_listener(Get(), invoke, data, out);
+            });
         }
 
         /**

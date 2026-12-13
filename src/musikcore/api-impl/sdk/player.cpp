@@ -72,14 +72,6 @@ mc_result MC_CALL mc_player_get_snapshot(const mc_player* player, mc_player_snap
         return status;
     });
 }
-mc_result MC_CALL mc_player_set_callback(mc_player* player, mc_player_changed_fn callback, void* data) {
-    if (!player) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return withSession(*player, [&](auto& session) {
-        return session.SetCallback(callback, data);
-    });
-}
 mc_result MC_CALL mc_player_destroy(mc_player** player) {
     if (!player || !*player) {
         return MC_OK;
@@ -91,4 +83,9 @@ mc_result MC_CALL mc_player_destroy(mc_player** player) {
     delete *player;
     *player = nullptr;
     return MC_OK;
+}
+
+mc_result MC_CALL mc_player_register_listener(mc_player* player, mc_player_changed_fn callback, void* data, mc_subscription** out) {
+    if (!player || !callback || !out || *out) return MC_ERROR_INVALID_ARGUMENT;
+    return withSession(*player, [&](auto& session) { return session.Subscribe(callback, data, out); });
 }

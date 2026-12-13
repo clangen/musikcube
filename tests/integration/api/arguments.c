@@ -90,9 +90,9 @@ int main(void) {
     CHECK(mc_context_select_library(context, MC_LIBRARY_LOCAL) == MC_ERROR_UNSUPPORTED);
     CHECK(mc_context_select_library(context, MC_LIBRARY_NONE) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_context_read_library_status(context, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_context_set_library_changed_callback(NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_context_set_playlist_changed_callback(NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_context_set_equalizer_changed_callback(NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playlist_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_equalizer_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_context_reconnect_remote_library(context) == MC_ERROR_UNSUPPORTED);
     mc_indexer_state indexer_state = MC_INDEXER_IDLE;
     CHECK(mc_indexer_get_state(context, &indexer_state) == MC_ERROR_UNSUPPORTED);
@@ -218,7 +218,7 @@ int main(void) {
     CHECK(mc_playback_get_state(NULL, &playback_state) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_current_track(NULL, &track) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_current_track_metadata(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_playback_set_changed_callback(NULL, NULL, NULL, NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playback_register_listener(NULL, NULL, NULL, NULL, 0, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_queue(NULL, &queue) == MC_ERROR_INVALID_ARGUMENT && !queue);
     CHECK(mc_playback_control(NULL, MC_PLAYBACK_STOP, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_play_result(NULL, tracks, 0) == MC_ERROR_INVALID_ARGUMENT);
@@ -228,7 +228,7 @@ int main(void) {
     CHECK(mc_playback_queue_move(NULL, NULL, 0, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_queue_remove(NULL, NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_queue_clear(NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_playback_set_queue_changed_callback(NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_play_queue_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     /* Read-only accessors deliberately support null handles with consistent
        empty sentinels, allowing bindings to inspect absent owned values safely. */
     CHECK(!mc_play_queue_get_ids(NULL, &count) && count == 0);

@@ -20,12 +20,6 @@ mc_remote_state MC_CALL mc_remote_session_state(const mc_remote_session*) {
     return MC_REMOTE_DISCONNECTED;
 }
 
-mc_result MC_CALL mc_remote_session_set_callback(mc_context*, mc_remote_session*,
-    mc_remote_state_fn, void*)
-{
-    return MC_ERROR_INVALID_ARGUMENT;
-}
-
 mc_result MC_CALL mc_remote_session_connect_async(mc_context*, mc_remote_session*,
     mc_remote_connect_fn, void*, mc_request_id* out_request)
 {
@@ -40,5 +34,9 @@ mc_result MC_CALL mc_remote_session_disconnect(mc_remote_session*) {
 }
 
 mc_result MC_CALL mc_remote_session_open_library(const mc_remote_session*, mc_library**) {
+    return MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_remote_session_register_listener(mc_context*, mc_remote_session*, mc_remote_state_fn, void*, mc_subscription**) {
     return MC_ERROR_INVALID_ARGUMENT;
 }

@@ -29,19 +29,35 @@ typedef enum mc_indexer_state MC_ENUM_BASE {
 MC_CHECK_ENUM(mc_indexer_state);
 
 /** Identifies the start, progress, or end of a scan. */
-typedef enum mc_indexer_event MC_ENUM_BASE {
+typedef enum mc_indexer_event_type MC_ENUM_BASE {
     MC_INDEXER_STARTED, /**< A scan has started. */
     MC_INDEXER_PROGRESS, /**< The scan has processed more items. */
     MC_INDEXER_FINISHED, /**< The scan finished normally. */
     MC_INDEXER_CANCELLED /**< The scan ended after cancellation. */
-} mc_indexer_event;
-MC_CHECK_ENUM(mc_indexer_event);
+} mc_indexer_event_type;
+MC_CHECK_ENUM(mc_indexer_event_type);
 
 /** Receive the configured directories. The paths are valid until this callback returns. */
 typedef void (MC_CALL *mc_indexer_paths_fn)(void* user_data, const char* const* paths, size_t count);
 
-/** Receive a scan event. For progress and terminal events, updates counts the items processed. */
-typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, mc_indexer_event event, int updates);
+/** Data for mc_indexer_event. Check the event type before reading a field. */
+typedef union mc_indexer_event_payload {
+    int updates; /**< Number of items processed so far. */
+} mc_indexer_event_payload;
+
+/**
+ * A scan started, progressed, or ended.
+ * Ignore unknown event types. Copy any data you need after the callback returns.
+ * @lifetime_callback{Event and its payload}
+ */
+typedef struct mc_indexer_event {
+    uint32_t struct_size; /**< Size of this event in bytes. */
+    mc_indexer_event_type type; /**< Which change occurred. */
+    mc_indexer_event_payload payload; /**< Data for this event type. */
+} mc_indexer_event;
+
+/** Receive an event on the context dispatcher. */
+typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, const mc_indexer_event* event);
 
 /**
  * Read the state of the local indexer. Calls from another thread wait for the context dispatcher.
@@ -87,11 +103,14 @@ MC_API mc_result MC_CALL mc_indexer_schedule(mc_context* context, mc_indexer_sca
 MC_API mc_result MC_CALL mc_indexer_cancel(mc_context* context);
 
 /**
- * Receive scan events on the context dispatcher. Several progress updates may arrive as one. Pass
- * NULL to remove the callback and discard pending events.
+ * Follow scan progress and find out when a scan finishes or is cancelled. Several updates can arrive together.
+ * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_indexer_set_callback(mc_context* context, mc_indexer_event_fn callback, void* user_data);
+MC_API mc_result MC_CALL mc_indexer_register_listener(
+    mc_context* context, mc_indexer_event_fn callback, void* user_data, mc_subscription** out_subscription);
+
 
 #ifdef __cplusplus
 }

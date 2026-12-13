@@ -59,7 +59,7 @@ namespace {
             bool valid = true;
 
             /* callbacks may inspect state, but cannot destroy their active delivery. */
-            static void MC_CALL Changed(void* data, const mc_player_snapshot*) {
+            static void MC_CALL Changed(void* data, const mc_player_event*) {
                 auto& self = *static_cast<Observer*>(data);
                 ++self.calls;
                 self.valid &= self.owner == std::this_thread::get_id();
@@ -114,34 +114,22 @@ namespace {
         return uri;
     }
 
-    /* A replaces B's callback after both messages have entered the same
-    dispatch batch. B's old generation must not notify either observer; a later
-    real change must still reach the replacement normally. */
+    /* the first player replaces the second player's listener while both changes
+       are queued. only a later change should reach the new listener. */
     bool checkObserverReplacement(api::Context& context) {
         api::Player first(context), second(context);
-        struct State {
-                mc_player* second;
-                unsigned oldCalls = 0;
-                unsigned newCalls = 0;
-        } state { second.Get() };
-        second.SetCallback([](void* data, const mc_player_snapshot*) {
-            ++static_cast<State*>(data)->oldCalls;
-        },
-            &state);
-        first.SetCallback([](void* data, const mc_player_snapshot*) {
-            auto& state = *static_cast<State*>(data);
-            mc_player_set_callback(state.second, [](void* data, const mc_player_snapshot*) {
-                ++static_cast<State*>(data)->newCalls;
-            },
-                &state);
-        },
-            &state);
+        unsigned oldCalls = 0;
+        unsigned newCalls = 0;
+        auto secondListener = second.RegisterListener([&](const mc_player_event&) { ++oldCalls; });
+        auto firstListener = first.RegisterListener([&](const mc_player_event&) {
+            secondListener = second.RegisterListener([&](const mc_player_event&) { ++newCalls; });
+        });
         if (!TEST_CHECK(first.SetVolume(0.2) == MC_OK) || !TEST_CHECK(second.SetVolume(0.3) == MC_OK) ||
-            !TEST_CHECK(context.Dispatch() == MC_OK) || !TEST_CHECK(state.oldCalls == 0 && state.newCalls == 0) ||
+            !TEST_CHECK(context.Dispatch() == MC_OK) || !TEST_CHECK(oldCalls == 0 && newCalls == 0) ||
             !TEST_CHECK(second.SetVolume(0.4) == MC_OK) || !TEST_CHECK(context.Dispatch() == MC_OK)) {
             return false;
         }
-        return TEST_CHECK(state.oldCalls == 0 && state.newCalls == 1);
+        return TEST_CHECK(oldCalls == 0 && newCalls == 1);
     }
 
     /* replay a short chunked track first with disk caching disabled in the
@@ -358,7 +346,10 @@ namespace {
             return false;
         }
         observer.slot = &players.first;
-        if (!TEST_CHECK(mc_player_set_callback(players.first, Observer::Changed, &observer) == MC_OK)) {
+        mc_subscription* registration = nullptr;
+        const auto status = mc_player_register_listener(players.first, Observer::Changed, &observer, &registration);
+        api::Listener listener(registration);
+        if (!TEST_CHECK(status == MC_OK)) {
             return false;
         }
 
@@ -540,7 +531,10 @@ namespace {
         /* shutting down the context also interrupts live child work, not just
         idle handles. the HTTP parent acknowledges the second blocked request. */
         const auto closingUri = http.empty() ? path : http + "/blocked-context.wav";
-        if (!TEST_CHECK(mc_player_set_callback(players.first, Observer::Changed, &observer) == MC_OK) ||
+        mc_subscription* closingRegistration = nullptr;
+        const auto closingStatus = mc_player_register_listener(players.first, Observer::Changed, &observer, &closingRegistration);
+        api::Listener closingListener(closingRegistration);
+        if (!TEST_CHECK(closingStatus == MC_OK) ||
             !TEST_CHECK(mc_player_play_uri(players.first, closingUri.c_str()) == MC_OK)) {
             return false;
         }

@@ -66,21 +66,20 @@ LyricsLayout::LyricsLayout(api::Context& musikcore)
     this->infoText = std::make_shared<TextLabel>("", text::AlignCenter);
     this->AddWindow(this->infoText);
 
-    this->playback.SetChangedCallback([](void* data, mc_playback_event) {
-        auto& view = *static_cast<LyricsLayout*>(data);
+    this->playbackListener = this->playback.RegisterListener([this](const mc_playback_event&) {
         /* A playback notification supersedes the old track, even across equal catalog IDs. */
-        view.refreshLyrics = true;
-        if (view.IsVisible()) {
-            view.LoadLyricsForCurrentTrack();
+        this->refreshLyrics = true;
+        if (this->IsVisible()) {
+            this->LoadLyricsForCurrentTrack();
         }
         else {
-            view.CancelLyrics();
+            this->CancelLyrics();
         }
-    }, this, { MC_PLAYBACK_CHANGED_TRACK });
+    }, { MC_PLAYBACK_CHANGED_TRACK });
 }
 
 LyricsLayout::~LyricsLayout() {
-    this->playback.SetChangedCallback(nullptr);
+    this->playbackListener.UnregisterListener();
     this->CancelLyrics();
 }
 

@@ -110,7 +110,7 @@ typedef struct mc_plugin_playback_event {
     uint32_t struct_size;
 
     /** Part of playback that changed. Defaults to MC_PLAYBACK_CHANGED_TRACK. */
-    mc_playback_event event;
+    mc_playback_event_type event;
 
     /** Playback state when the host reports the change. */
     mc_playback_state playback;

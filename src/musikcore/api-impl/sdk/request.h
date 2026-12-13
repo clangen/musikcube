@@ -77,8 +77,8 @@ namespace musik { namespace core { namespace ffi {
     std::shared_ptr<const musik::core::library::Library> context_library(const mc_context& context);
     mc_result set_context_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status);
-    void publish_indexer_event(mc_context& context, mc_indexer_event event, int updates);
-    void publish_playlist_event(mc_context& context, mc_playlist_event event, int64_t playlistId);
+    void publish_indexer_event(mc_context& context, mc_indexer_event_type event, int updates);
+    void publish_playlist_event(mc_context& context, mc_playlist_event_type event, int64_t playlistId);
     void publish_equalizer_event(mc_context& context);
     mc_result publish_library_selection(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status, bool selectionChanged);

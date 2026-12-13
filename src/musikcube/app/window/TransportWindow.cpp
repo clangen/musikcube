@@ -352,9 +352,9 @@ TransportWindow::TransportWindow(api::Context& musikcore)
 , focus(FocusNone) {
     Strings.Initialize();
     this->SetFrameVisible(false);
-    this->apiPlayback.SetChangedCallback([](void* data, mc_playback_event event) {
-        static_cast<TransportWindow*>(data)->OnPlaybackChanged(event);
-    }, this);
+    this->playbackListener = this->apiPlayback.RegisterListener([this](const mc_playback_event& notification) {
+        this->OnPlaybackChanged(notification.type);
+    });
     this->lastTime = DEFAULT_TIME;
     this->shufflePos.y = 0;
     this->repeatPos.y = 1;
@@ -364,7 +364,7 @@ TransportWindow::TransportWindow(api::Context& musikcore)
 }
 
 TransportWindow::~TransportWindow() {
-    this->apiPlayback.SetChangedCallback(nullptr);
+    this->playbackListener.UnregisterListener();
 }
 
 void TransportWindow::SetFocus(FocusTarget target) {
@@ -519,7 +519,7 @@ void TransportWindow::ProcessMessage(IMessage &message) {
     }
 }
 
-void TransportWindow::OnPlaybackChanged(mc_playback_event event) {
+void TransportWindow::OnPlaybackChanged(mc_playback_event_type event) {
     if (event == MC_PLAYBACK_CHANGED_TRACK || event == MC_PLAYBACK_CHANGED_TARGET) {
         this->RefreshTrack();
         this->lastTime = DEFAULT_TIME;

@@ -32,7 +32,6 @@ namespace musik { namespace core { namespace api {
         RemoteSession& operator=(RemoteSession&& other) noexcept {
             if (this != &other) {
                 this->session.reset();
-                this->observer = std::move(other.observer);
                 this->session = std::move(other.session);
             }
             return *this;
@@ -49,17 +48,10 @@ namespace musik { namespace core { namespace api {
             });
         }
 
-        /** Observers run only on context dispatch and may remove themselves. */
-        mc_result SetCallback(Context& context, std::function<void(mc_remote_state state)> callback) {
-            /* keep ownership changes on the callback thread. a callback can even replace itself. */
-            return context.PostSync([&] {
-                auto next = callback ? std::make_shared<Observer>(std::move(callback)) : nullptr;
-                const auto status = mc_remote_session_set_callback(
-                    context.Get(), this->session.get(), next ? Changed : nullptr, next.get());
-                if (status == MC_OK) {
-                    this->observer = std::move(next);
-                }
-                return status;
+        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterListener(Context& context, std::function<void(const mc_remote_session_event&)> callback) {
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_remote_session_register_listener(context.Get(), this->session.get(), invoke, data, out);
             });
         }
 
@@ -89,27 +81,12 @@ namespace musik { namespace core { namespace api {
             void operator()(mc_remote_session* handle) const noexcept { mc_remote_session_destroy(&handle); }
         };
 
-        struct Observer : std::enable_shared_from_this<Observer> {
-            explicit Observer(std::function<void(mc_remote_state)> callback)
-            : callback(std::move(callback)) {}
-
-            const std::function<void(mc_remote_state)> callback;
-        };
-
         static void MC_CALL CompleteConnect(
             mc_result status, mc_remote_state state, const mc_error* error, void* data) {
             const std::unique_ptr<ConnectCompletion> completion(static_cast<ConnectCompletion*>(data));
             (*completion)(status, state, AsStringView(mc_error_get_message(error)));
         }
 
-        static void MC_CALL Changed(void* data, mc_remote_state state) {
-            /* removal or session destruction inside the callback can release its
-            storage; keep this invocation alive until user code returns. */
-            const auto observer = static_cast<Observer*>(data)->shared_from_this();
-            observer->callback(state);
-        }
-
-        std::shared_ptr<Observer> observer;
         std::unique_ptr<mc_remote_session, Deleter> session;
     };
 

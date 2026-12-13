@@ -34,9 +34,15 @@ namespace {
                 context.playlists.deliverBatch = false;
                 context.playlists.events.clear();
             }
-            if (context.library.callback) {
-                context.library.pending = true;
-                context.library.selectionChanged |= selectionChanged;
+            if (auto listeners = context.library.subscribers.Capture()) {
+                auto& events = context.library.events;
+                if (!events.empty() && events.back().first == listeners) {
+                    events.back().second.payload.selection_changed |= selectionChanged;
+                }
+                else {
+                    mc_library_event event { sizeof(mc_library_event), MC_LIBRARY_CHANGED, { selectionChanged } };
+                    events.emplace_back(std::move(listeners), event);
+                }
                 wake = true;
             }
         }
@@ -109,27 +115,20 @@ mc_result MC_CALL mc_context_read_library_status(const mc_context* context, mc_l
     });
 }
 
-mc_result MC_CALL mc_context_set_library_changed_callback(
-    mc_context* context, mc_library_changed_fn callback, void* userData)
-{
-    if (!context) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-
-    return context->mainDispatcher->Call([&] {
-        std::lock_guard lock(context->mutex);
-        context->library.deliverBatch = false;
-        context->library.callback = callback;
-        context->library.userData = userData;
-        context->library.pending = false;
-        context->library.selectionChanged = false;
-        return MC_OK;
-    });
-}
-
 namespace musik { namespace core { namespace ffi {
 
     const TrackQueryLimits &context_track_query_limits(const mc_context &context) {
         return context.track_query_limits;
     }
 } } }
+
+mc_result MC_CALL mc_library_register_listener(
+    mc_context* context, mc_library_changed_fn callback, void* data, mc_subscription** out)
+{
+    if (!context || !callback || !out || *out) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return context->mainDispatcher->Call([&] {
+        return register_listener(context->library.subscribers, callback, data, out);
+    });
+}

@@ -2,7 +2,9 @@
 
 #include <musikcore/audio/PlaybackWorkers.h>
 #include <musikcore/message.hpp>
+#include <optional>
 #include <musikcore/player.h>
+#include "../common/subscription-handle.h"
 
 namespace musik { namespace core { namespace ffi {
     enum class PlayerCommand { Pause, Resume, Stop, Seek, Volume };
@@ -19,7 +21,7 @@ namespace musik { namespace core { namespace ffi {
         mc_result Play(const char* path);
         mc_result Control(PlayerCommand command, double value);
         mc_result Snapshot(mc_player_snapshot& result) const;
-        mc_result SetCallback(mc_player_changed_fn callback, void* data);
+        mc_result Subscribe(mc_player_changed_fn callback, void* data, mc_subscription** out);
         UriPlayer(const UriPlayer&) = delete;
         UriPlayer& operator=(const UriPlayer&) = delete;
 
@@ -41,9 +43,8 @@ namespace musik { namespace core { namespace ffi {
         mc_player_state state = MC_PLAYER_STOPPED;
         std::atomic<bool> active { true };
         mutable std::mutex mutex;
-        bool pending = false;
-        mc_player_changed_fn callback = nullptr;
-        void* data = nullptr;
+        api::Subscriptions<const mc_player_event*> subscribers;
+        std::optional<decltype(subscribers)::Delivery> pending;
         bool delivering = false;
     };
 } } }

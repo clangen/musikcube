@@ -125,13 +125,11 @@ namespace musik { namespace core { namespace api {
              */
             mc_result SetVolume(double volume) { return mc_player_set_volume(this->player, volume); }
 
-            /**
-             * Receive the latest state on dispatch. Pass nullptr to unsubscribe.
-             *
-             * @thread_any
-             */
-            mc_result SetCallback(mc_player_changed_fn callback, void* data = nullptr) {
-                return mc_player_set_callback(this->player, callback, data);
+            /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+            [[nodiscard]] Listener RegisterListener(std::function<void(const mc_player_event&)> callback) {
+                return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                    return mc_player_register_listener(this->player, invoke, data, out);
+                });
             }
 
             /**

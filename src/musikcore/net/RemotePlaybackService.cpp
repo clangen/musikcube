@@ -51,14 +51,14 @@ namespace musik { namespace core { namespace net {
     };
 
     RemotePlaybackService::RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
-        std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
+        std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged)
     : service(service)
     , changed(std::move(changed))
     , queueChanged(std::move(queueChanged)) {
     }
 
     std::shared_ptr<RemotePlaybackService> RemotePlaybackService::Open(const std::shared_ptr<library::RemoteLibraryService>& service,
-        std::function<void(mc_playback_event)> changed, std::function<void()> queueChanged)
+        std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged)
     {
         auto playback = std::shared_ptr<RemotePlaybackService>(new RemotePlaybackService(service, std::move(changed), std::move(queueChanged)));
         service->ObservePlayback(playback);
@@ -362,7 +362,7 @@ namespace musik { namespace core { namespace net {
     }
 
     bool RemotePlaybackService::AcceptOverview(WebSocketClient& client, const Json& data,
-        std::vector<mc_playback_event>& events, bool& queueChanged)
+        std::vector<mc_playback_event_type>& events, bool& queueChanged)
     {
         mc_playback_state sample = MC_PLAYBACK_STATE_DEFAULT;
         const auto& state = data.at(wire::field::playback_state);
@@ -572,7 +572,7 @@ namespace musik { namespace core { namespace net {
         const StateVersion connection = info.state == WebSocketClient::State::Connected ? info.connectionVersion : StateVersion{};
         const auto previous = this->status;
         const auto now = Clock::now();
-        std::vector<mc_playback_event> events;
+        std::vector<mc_playback_event_type> events;
         bool queueChanged = false;
         const bool reconnected = this->connectionVersion != connection;
         if (reconnected) {

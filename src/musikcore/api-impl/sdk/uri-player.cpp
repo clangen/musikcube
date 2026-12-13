@@ -100,8 +100,6 @@ namespace musik { namespace core { namespace ffi {
         this->workers.Close();
         this->track.reset();
         this->output.reset();
-        this->callback = nullptr;
-        this->data = nullptr;
         if (this->queue) {
             this->queue->Unregister(this);
         }
@@ -186,34 +184,22 @@ namespace musik { namespace core { namespace ffi {
         return MC_OK;
     }
 
-    mc_result UriPlayer::SetCallback(mc_player_changed_fn callback, void* data) {
-        if (!this->IsActive()) {
-            return MC_ERROR_NOT_FOUND;
-        }
-        if (!this->queue) {
-            return callback ? MC_ERROR_UNSUPPORTED : MC_OK;
-        }
-        std::lock_guard lock(this->mutex);
-        this->queue->Remove(this);
-        this->pending = false;
-        this->callback = callback;
-        this->data = callback ? data : nullptr;
-        return MC_OK;
+    mc_result UriPlayer::Subscribe(mc_player_changed_fn callback, void* data, mc_subscription** out) {
+        if (!this->IsActive()) return MC_ERROR_NOT_FOUND;
+        if (!this->queue) return MC_ERROR_UNSUPPORTED;
+        return register_listener(this->subscribers, callback, data, out);
     }
 
     void UriPlayer::ProcessMessage(runtime::IMessage&) {
-        {
+        auto listeners = [&] {
             std::lock_guard lock(this->mutex);
-            this->pending = false;
-        }
-        if (this->active.load() && this->callback) {
-            mc_player_snapshot snapshot = MC_PLAYER_SNAPSHOT_DEFAULT;
-            this->Snapshot(snapshot);
+            return std::exchange(this->pending, {});
+        }();
+        if (listeners && *listeners && this->active.load()) {
+            mc_player_event event { sizeof(mc_player_event), MC_PLAYER_STATE_CHANGED, { MC_PLAYER_SNAPSHOT_DEFAULT } };
+            this->Snapshot(event.payload.snapshot);
             this->delivering = true;
-            ffi::exception_barrier(nullptr, [&] {
-                this->callback(this->data, &snapshot);
-                return MC_OK;
-            });
+            (*listeners)(&event);
             this->delivering = false;
         }
     }
@@ -261,10 +247,14 @@ namespace musik { namespace core { namespace ffi {
     }
 
     void UriPlayer::Notify() {
-        if (this->queue && this->active.load() && !this->pending) {
-            /* snapshot readers can wait for a host wakeup even without registering a callback. */
-            this->queue->Post(runtime::Message::Create(this, Changed));
-            this->pending = true;
+        if (!this->queue || !this->active.load()) {
+            return;
         }
+        /* apps can wait for a wakeup and read the snapshot without a listener. */
+        if (!this->pending) {
+            this->queue->Post(runtime::Message::Create(this, Changed));
+        }
+        /* a listener added later should only hear about the next change. */
+        this->pending = this->subscribers.Capture();
     }
 } } }

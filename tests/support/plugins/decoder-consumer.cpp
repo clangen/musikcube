@@ -22,11 +22,12 @@ int main(int argc, char** argv) {
     options.services = MC_SERVICE_PLUGINS;
     mc_context* context = nullptr;
     mc_player* player = nullptr;
+    mc_subscription* listener = nullptr;
     if (mc_context_create(&options, &context, nullptr) != MC_OK ||
         mc_player_create(context, &player) != MC_OK ||
-        mc_player_set_callback(player, [](void* data, const mc_player_snapshot* snapshot) {
-            *static_cast<mc_player_state*>(data) = snapshot->state;
-        }, &state) != MC_OK ||
+        mc_player_register_listener(player, [](void* data, const mc_player_event* notification) {
+            *static_cast<mc_player_state*>(data) = notification->payload.snapshot.state;
+        }, &state, &listener) != MC_OK ||
         mc_player_play_uri(player, argv[2]) != MC_OK)
     {
         std::fputs("installed decoder consumer could not start playback\n", stderr);
@@ -35,6 +36,7 @@ int main(int argc, char** argv) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (mc_context_dispatch(context) == MC_OK && state != MC_PLAYER_FAILED) {
         if (state == MC_PLAYER_FINISHED) {
+            mc_unregister_listener(&listener);
             mc_player_destroy(&player);
             return mc_context_destroy(&context) == MC_OK ? 0 : 1;
         }
@@ -44,6 +46,7 @@ int main(int argc, char** argv) {
             break;
         }
     }
+    mc_unregister_listener(&listener);
     std::fprintf(stderr, "installed decoder playback failed or timed out (state %u)\n", state);
     mc_player_destroy(&player);
     mc_context_destroy(&context);

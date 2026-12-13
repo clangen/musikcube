@@ -3,26 +3,22 @@
 void musik::core::ffi::publish_equalizer_event(mc_context& context) {
     {
         std::lock_guard<std::mutex> lock(context.mutex);
-        if (context.mainDispatcher->IsStopping() || !context.equalizer.callback) {
+        auto listeners = context.equalizer.subscribers.Capture();
+        if (context.mainDispatcher->IsStopping() || !listeners) {
             return;
         }
-        context.equalizer.pending = true;
+        context.equalizer.pending = std::move(listeners);
     }
     context.mainDispatcher->Queue()->Wake();
 }
 
-mc_result MC_CALL mc_context_set_equalizer_changed_callback(
-    mc_context* context, mc_equalizer_changed_fn callback, void* data)
+mc_result MC_CALL mc_equalizer_register_listener(
+    mc_context* context, mc_equalizer_changed_fn callback, void* data, mc_subscription** out)
 {
-    if (!context) {
+    if (!context || !callback || !out || *out) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return context->mainDispatcher->Call([&] {
-        std::lock_guard<std::mutex> lock(context->mutex);
-        context->equalizer.deliverBatch = false;
-        context->equalizer.pending = false;
-        context->equalizer.callback = callback;
-        context->equalizer.userData = callback ? data : nullptr;
-        return MC_OK;
+        return register_listener(context->equalizer.subscribers, callback, data, out);
     });
 }

@@ -145,17 +145,15 @@ namespace runtime_tests {
             unsigned finished = 0;
         } events;
         api::Indexer scanner(context);
-        /* distinguish the cancelled scan from its newer successful rescan through the C callback. */
-        const auto record = [](void* data, mc_indexer_event event, int) {
-            auto& events = *static_cast<Events*>(data);
-            if (event == MC_INDEXER_CANCELLED) {
+        /* distinguish the cancelled scan from its newer successful rescan. */
+        auto listener = scanner.RegisterListener([&events](const mc_indexer_event& notification) {
+            if (notification.type == MC_INDEXER_CANCELLED) {
                 ++events.cancelled;
-            } else if (event == MC_INDEXER_FINISHED) {
+            } else if (notification.type == MC_INDEXER_FINISHED) {
                 ++events.finished;
             }
-        };
-        if (!TEST_CHECK(scanner.SetCallback(record, &events) == MC_OK) ||
-            !TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK) || !TEST_CHECK(waitScan()) ||
+        });
+        if (!TEST_CHECK(scanner.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK) || !TEST_CHECK(waitScan()) ||
             !TEST_CHECK(scanner.Cancel() == MC_OK))
         {
             return false;
@@ -378,21 +376,17 @@ namespace runtime_tests {
             unsigned cancelled = 0;
         } events;
         /* count lossless terminal events separately from coalescible progress notifications. */
-        const auto record = [](void* data, mc_indexer_event event, int) {
-            auto& events = *static_cast<Events*>(data);
-            if (event == MC_INDEXER_STARTED) {
+        auto listener = scanner.RegisterListener([&events](const mc_indexer_event& notification) {
+            if (notification.type == MC_INDEXER_STARTED) {
                 ++events.started;
             }
-            else if (event == MC_INDEXER_FINISHED) {
+            else if (notification.type == MC_INDEXER_FINISHED) {
                 ++events.finished;
             }
-            else if (event == MC_INDEXER_CANCELLED) {
+            else if (notification.type == MC_INDEXER_CANCELLED) {
                 ++events.cancelled;
             }
-        };
-        if (!TEST_CHECK(scanner.SetCallback(record, &events) == MC_OK)) {
-            return false;
-        }
+        });
         /* pump managed dispatch from real wakeups while enforcing the shared bounded deadline. */
         const auto await = [&](auto ready) {
             return AwaitTestHost(host, [&] {

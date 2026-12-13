@@ -695,7 +695,7 @@ namespace {
         options.services = MC_SERVICE_PLUGINS;
         api::Context context(options);
         api::Player player(context);
-        player.SetCallback([](void*, const mc_player_snapshot*) {});
+        auto listener = player.RegisterListener([](const mc_player_event&) {});
 
         for (const auto* name : { "samples.bytes", "empty-more.bytes", "read-error.bytes" }) {
             const bool complete = std::string_view(name) == "samples.bytes";
@@ -946,7 +946,7 @@ namespace {
         options.services = MC_SERVICE_PLUGINS;
         api::Context context(options);
         api::Player player(context);
-        player.SetCallback([](void*, const mc_player_snapshot*) {});
+        auto listener = player.RegisterListener([](const mc_player_event&) {});
         mc_player_state state {};
         /* the source supplies playable audio, then blocks until stopped so
         EOF cannot race the host's control commands. */
