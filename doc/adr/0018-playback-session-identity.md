@@ -22,8 +22,8 @@ keeps playback and positional snapshots valid.
 Create one persistent version 4 UUID per database inside its schema
 transaction. Send it in the authenticated server environment. Require it
 before exposing a remote library. A UUID identifies a database across restarts.
-It never authorizes reuse of a track reference, snapshot or in-flight request
-on another connection.
+Within the same session, [ADR-0019](0019-remote-library-reconnection.md)
+defines how retained results and queues survive a reconnect.
 
 When saving sessions is enabled, store the database UUID, ordered IDs,
 active row and position in seconds together in a private playback session
@@ -58,4 +58,4 @@ The remote server owns its own playback destination and session.
 A byte-for-byte database copy carries its UUID. Treat copies as the same
 database for session restore. Independently edited copies need separate
 identities before sharing an application profile. Live queue edits continue
-to compare the actual writer or remote connection.
+to compare the actual writer or the remote session and its database.

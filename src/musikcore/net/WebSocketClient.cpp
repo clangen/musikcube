@@ -154,19 +154,25 @@ void WebSocketClient::CreateSocket() {
                     this->SetDisconnected(ConnectionError::IncompatibleVersion);
                     return;
                 }
-                this->libraryUuid = uuid->get<std::string>();
                 this->apiVersion = environment.contains(wire::field::api_version) &&
                     environment[wire::field::api_version].is_number_integer()
                     ? environment[wire::field::api_version].get<int64_t>()
                     : 0;
                 this->serverVersion = environment[wire::field::app_version].get<std::string>();
+                if (!this->ignoreVersionMismatch && !isVersionCompatible(this->serverVersion)) {
+                    lock.unlock();
+                    this->SetDisconnected(ConnectionError::IncompatibleVersion);
+                    return;
+                }
+
+                /* only a successful login to a different database retires browsing views.
+                a later return to the old UUID must not revive them. */
+                if (this->libraryUuid != uuid->get_ref<const std::string&>()) {
+                    this->libraryUuid = uuid->get<std::string>();
+                    this->libraryVersion.Advance();
+                }
             }
-            if (!this->ignoreVersionMismatch && !isVersionCompatible(this->serverVersion)) {
-                this->SetDisconnected(ConnectionError::IncompatibleVersion);
-            }
-            else {
-                this->SetState(State::Connected);
-            }
+            this->SetState(State::Connected);
         }
         else if (name == wire::request::send_raw_query && responseJson[wire::field::type] == wire::type::response) {
             PendingQuery pending;
@@ -238,8 +244,11 @@ void WebSocketClient::SetDisconnected(ConnectionError errorCode) {
     this->SetState(State::Disconnected, errorCode);
 }
 
-StateVersion WebSocketClient::ConnectionVersion() const {
-    std::unique_lock<decltype(this->mutex)> lock(this->mutex);
+StateVersion WebSocketClient::ConnectionVersion(StateVersion libraryVersion) const {
+    std::lock_guard lock(this->mutex);
+    if (libraryVersion != StateVersion{} && libraryVersion != this->libraryVersion) {
+        return {};
+    }
     return this->state == State::Connected ? this->socket->version : StateVersion{};
 }
 
@@ -318,7 +327,6 @@ void WebSocketClient::Connect(const std::string& host, unsigned short port, cons
                 }
                 this->CreateSocket();
                 this->serverVersion.clear();
-                this->libraryUuid.clear();
                 this->state = State::Connecting;
                 this->connectionError = ConnectionError::None;
             }
@@ -416,8 +424,9 @@ WebSocketClient::ConnectionInfo WebSocketClient::GetConnectionInfo() const {
     return {
         .state = this->state,
         .connectionVersion = this->socket ? this->socket->version : StateVersion{},
+        .libraryVersion = this->libraryVersion,
         .apiVersion = this->apiVersion,
-        .libraryUuid = this->libraryUuid,
+        .libraryUuid = this->state == State::Connected ? this->libraryUuid : std::string{},
     };
 }
 

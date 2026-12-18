@@ -280,9 +280,9 @@ same owned results for either backend. Discovery, connection settings, and
 library selection expose the backend distinction.
 
 The header-only C++ `api::Library` owns an opaque C `mc_library` handle.
-The handle, its results, and individual track references share a concrete
-`Library`. It records their library origin and source selection. A managed
-remote view also captures the connection generation when opened.
+The handle retains its library origin and source selection. Remote views
+follow the same authenticated database across reconnects. Retained results,
+track references and the local play queue remain usable.
 
 C entry points validate inputs. Each operation constructs its typed query and
 converts its result in one place. Managed operations submit to the existing
@@ -302,6 +302,8 @@ Explicit local libraries and their tracks can use any request context.
 capabilities and the choice of which library to observe.
 [ADR-0018](../adr/0018-playback-session-identity.md) describes how a queue
 retains its source across browsing changes and matches it after restart.
+[ADR-0019](../adr/0019-remote-library-reconnection.md) defines when a remote
+view resumes and why interrupted requests are never replayed.
 The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
 A separate default engine owns the configured library and local playback.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)

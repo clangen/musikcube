@@ -13,6 +13,7 @@
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
+#include <musikcore/library/query/SetTrackRatingQuery.h>
 #include <musikcore/library/query/DeletePlaylistQuery.h>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
@@ -121,9 +122,12 @@ namespace {
                     if (request.at("name") == "authenticate") {
                         reply["options"]["authenticated"] = true;
                         if (!uuid.empty()) {
-                            reply["options"]["environment"]["library_uuid"] = local
+                            const auto database = local
                                 ? std::static_pointer_cast<musik::core::library::LocalLibraryService>(local)->Uuid()
                                 : uuid;
+                            reply["options"]["environment"]["library_uuid"] = this->useTestUuid
+                                ? "12345678-1234-4123-8123-123456789abc"
+                                : database;
                         }
                         if (playbackScript) {
                             reply["options"]["environment"]["api_version"] = 23;
@@ -161,6 +165,9 @@ namespace {
                            adapter/serialization boundary rather than SQL differences. */
                         const auto raw = request.at("options").at("raw_query_data").get<std::string>();
                         const auto query = nlohmann::json::parse(raw);
+                        if (query.at("name") == musik::core::library::query::SetTrackRatingQuery::kQueryName) {
+                            ++this->ratingRequests;
+                        }
                         const auto command = musik::core::library::QueryRegistry::CreateLocalQueryFor(
                             raw, local);
                         if (!command || !local->EnqueueAndWait(command) ||
@@ -170,8 +177,9 @@ namespace {
                             return;
                         }
                         reply["options"]["raw_query_data"] = command->SerializeResult();
-                        if (query.at("name") == SearchTrackListQuery::kQueryName &&
-                            query.at("options").at("filter") == kHeldSearch)
+                        if (this->holdNextReply.exchange(false) ||
+                            (query.at("name") == SearchTrackListQuery::kQueryName &&
+                                query.at("options").at("filter") == kHeldSearch))
                         {
                             this->HoldReply(connection, reply);
                             return;
@@ -327,6 +335,12 @@ namespace {
             /* Expose the dynamically allocated listener port for isolated client settings. */
             unsigned short Port() const { return this->port; }
 
+            void UseTestUuid(bool enabled) { this->useTestUuid = enabled; }
+
+            unsigned RatingRequests() const { return this->ratingRequests; }
+
+            void HoldNextReply() { this->holdNextReply = true; }
+
             bool WaitForArtworkRequest() {
                 std::unique_lock lock(this->heldMutex);
                 return this->heldChanged.wait_for(lock, std::chrono::seconds(5), [this] { return this->httpHeld; });
@@ -406,6 +420,9 @@ namespace {
             bool heldProjection = false;
             bool httpHeld = false;
             bool released = false;
+            std::atomic<bool> useTestUuid { false };
+            std::atomic<unsigned> ratingRequests { 0 };
+            std::atomic<bool> holdNextReply { false };
             std::atomic<int64_t> heldMetadataId { 0 };
     };
 
@@ -518,8 +535,8 @@ namespace {
         return released && read && first == MC_OK && second == MC_ERROR_QUEUE_FULL;
     }
 
-    /* Hold real socket replies across selection/reconnect/teardown so old generations cannot edit the
-       current queue or complete requests twice. */
+    /* hold real socket replies across selection, reconnect and teardown.
+    unfinished requests settle once and retained results remain usable. */
     bool checkRemoteAbi() {
         using namespace musik::core;
         using namespace musik::core::api;
@@ -702,7 +719,7 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* Reconnecting creates a new connectionVersion even when the endpoint stays the same. */
+        /* the interrupted read failed, but the same database can still serve the queue and reference. */
         const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
         remote->Connect();
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK) {
@@ -710,12 +727,13 @@ namespace {
         }
         std::optional<Library> reconnected;
         if (!wait([&] { return bool(reconnected = context.GetLibrary()); }) ||
-            playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND)
+            queueSize() != queued + 1 || queueId(0) != reference.Id() ||
+            playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_OK)
         {
             return failure(__LINE__);
         }
         reference.Read(context, { MC_TRACK_FIELD_TITLE }, receive);
-        if (!dispatch(6) || status != MC_ERROR_IO) {
+        if (!server.ReleaseHeld(false) || !dispatch(6) || status != MC_OK || page.Track(0).Title() != "Origin") {
             return failure(__LINE__);
         }
 
@@ -737,12 +755,12 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* The new connectionVersion returns the same ID. Only its new reference can edit the queue. */
+        /* old and new references can edit the same queue. */
         const auto current = tracks.Ref(0);
         if (current.Id() != reference.Id() ||
             playback.UseTrack(current, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
-            playback.UseTrack(reference, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND ||
-            queueSize() != 1 || queueId(0) != current.Id())
+            playback.UseTrack(reference, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
+            queueSize() != 2 || queueId(0) != current.Id() || queueId(1) != current.Id())
         {
             return failure(__LINE__);
         }
@@ -793,19 +811,24 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* Album menu replies and previously loaded albums cannot edit the queue after reconnect. */
+        /* only the unfinished album request fails on disconnect. */
+        reconnected->SelectSources({ 12 });
         reconnected->OpenCategory(context, MC_TRACK_FIELD_ALBUM, 1, MC_TRACK_SEARCH_ALBUM, receiveSelection);
         if (!server.WaitForHeldReply()) {
             return failure(__LINE__);
         }
         const auto connectionVersion = remote->WebSocketClient().ConnectionVersion();
+        /* reselect the configured remote before the host processes its disconnect.
+        the old connected notification must not overwrite the saved filters. */
+        if (context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK) {
+            return failure(__LINE__);
+        }
         remote->Disconnect();
-        if (!wait([&] { return !context.GetLibrary(); }) ||
-            context.GetLibraryStatus().state == MC_LIBRARY_CONNECTED)
+        if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK ||
+            context.GetLibraryStatus().state == MC_LIBRARY_CONNECTED || context.GetLibrary())
         {
             return failure(__LINE__);
         }
-        remote->Connect();
         if (!wait([&] {
             const auto connected = remote->WebSocketClient().ConnectionVersion();
             return connected != musik::core::StateVersion{} && connected != connectionVersion && (reconnected = context.GetLibrary());
@@ -813,10 +836,16 @@ namespace {
         {
             return failure(__LINE__);
         }
+        const auto restoredScope = reconnected->GetScope();
+        if (!restoredScope.Get()->sources || restoredScope.Get()->sources->count != 1 ||
+            restoredScope.Get()->sources->ids[0] != 12)
+        {
+            return failure(__LINE__);
+        }
+        reconnected->ClearScope();
         const auto preservedSize = queueSize();
-        if (playback.Play(album, 0) != MC_ERROR_NOT_FOUND ||
-            playback.InsertResult(album, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND ||
-            queueSize() != preservedSize)
+        if (preservedSize != 2 || playback.InsertResult(album, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
+            queueSize() != preservedSize + album.Size())
         {
             return failure(__LINE__);
         }
@@ -2348,24 +2377,20 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* A retained result must stay bound to the connection that produced it. */
-        const auto staleExpected = calls + 1;
+        /* the same result can read and write again once its database is back. */
+        const auto readExpected = calls + 1;
         remoteTracks.Read(context, { 0, 1, { MC_TRACK_FIELD_TITLE } }, receivePage(remotePage));
-        if (!host.Await([&] { return context.Dispatch() == MC_OK && calls == staleExpected; }) ||
-            status != MC_ERROR_IO || remotePage)
-        {
+        if (!dispatch(readExpected) || !remotePage || remotePage.Size() != 1) {
             return failure(__LINE__);
         }
 
-        const auto staleWriteExpected = calls + 1;
+        const auto writeExpected = calls + 1;
         remoteTracks.Ref(0).SetRating(context, 0,
             [&](mc_result result, std::string_view) {
                 status = result;
                 ++calls;
             });
-        if (!host.Await([&] { return context.Dispatch() == MC_OK && calls == staleWriteExpected; }) ||
-            status != MC_ERROR_IO)
-        {
+        if (!dispatch(writeExpected)) {
             return failure(__LINE__);
         }
 
@@ -3239,6 +3264,27 @@ namespace {
             return failure(__LINE__);
         }
 
+        const int64_t id = 42;
+        /* a second list from this view can display the title even after
+        the list that loaded it has been released. */
+        bool loaded = false;
+        const auto read = previous.MakeTrackList(&id, 1).Ref(0).Read(b, { MC_TRACK_FIELD_TITLE },
+            [&](mc_result result, TrackPage page, std::string_view) {
+                loaded = result == MC_OK && page.Size() == 1 && page.Track(0).Title() == "Held remote search A";
+            });
+        if (b.Wait(read) != MC_OK || !loaded) {
+            return failure(__LINE__);
+        }
+        const auto originalTracks = previous.MakeTrackList(&id, 1);
+        const auto origin = originalTracks.Ref(0).Origin();
+        if (!previous.SameLibrary(origin) || !originalTracks.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) {
+            return failure(__LINE__);
+        }
+        auto alias = b.GetLibrary();
+        if (!alias) {
+            return failure(__LINE__);
+        }
+        previous.SelectSources({ 7 });
         /* the first server is still working when the other two tabs close. */
         TrackSearch search;
         search.filter.trackFilter = kHeldSearch;
@@ -3246,32 +3292,70 @@ namespace {
             ++calls;
             delivered = result == MC_OK && tracks.Size() == 2;
         });
+        /* the server commits this write but the connection drops before the reply.
+        the client must report uncertainty exactly once, even after reconnect. */
+        const auto beforeWrite = secondServer.RatingRequests();
+        secondServer.HoldNextReply();
+        std::vector<mc_result> written;
+        originalTracks.Ref(0).SetRating(b, 5, [&](mc_result result, std::string_view) {
+            written.push_back(result);
+        });
         if (!firstServer.WaitForHeldReply() || local.Close() != MC_OK ||
-            second.Disconnect() != MC_OK || !connect(b, second))
+            !secondServer.WaitForHeldReply() || !persisted(*right, 5) ||
+            second.Disconnect() != MC_OK || !connect(b, second) || !secondServer.ReleaseHeld(false) ||
+            written != std::vector<mc_result>{ MC_ERROR_OUTCOME_UNKNOWN })
         {
             return failure(__LINE__);
         }
 
-        if (b.GetLibraryStatus().state != MC_LIBRARY_DISCONNECTED) {
-            return failure(__LINE__);
-        }
-        b.SetLibrary(second.OpenLibrary());
-        const auto status = previous.GetStatus();
         const auto current = b.GetLibrary();
-        if (!current || previous.SameLibrary(*current) || status.state != MC_LIBRARY_DISCONNECTED ||
-            status.capabilities != (MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE) ||
-            current->GetStatus().uuid != status.uuid || current->GetStatus().state != MC_LIBRARY_CONNECTED ||
-            !current->SameLibrary(second.OpenLibrary()) ||
-            b.GetLibraryStatus().endpoint.empty() || b.GetLibraryStatus().endpoint != current->GetStatus().endpoint)
+        const auto fresh = second.OpenLibrary();
+        const auto filter = alias->GetScope();
+        const auto cached = originalTracks.CachedTrack(0, { MC_TRACK_FIELD_TITLE });
+        if (!cached || cached->Title() != "Held remote search A" ||
+            !previous.MakeTrackList(&id, 1).CachedTrack(0, { MC_TRACK_FIELD_TITLE }))
         {
             return failure(__LINE__);
         }
-        mc_result stale = MC_OK;
-        const auto old = previous.OpenTrackSearch(b, {}, [&](mc_result result, TrackList, std::string_view) {
-            stale = result;
-        });
-        if (b.Wait(old) != MC_OK || stale != MC_ERROR_IO || calls || b.Close() != MC_OK ||
-            !firstServer.ReleaseHeld(false) || a.Wait(pending) != MC_OK || calls != 1 || !delivered)
+        if (!origin.SameLibrary(previous) || origin.GetStatus().state != MC_LIBRARY_CONNECTED ||
+            !current || !previous.SameLibrary(*current) || !previous.SameLibrary(fresh) ||
+            previous.GetStatus().state != MC_LIBRARY_CONNECTED || b.GetLibraryStatus().endpoint.empty() ||
+            !filter.Get()->sources || filter.Get()->sources->count != 1 || filter.Get()->sources->ids[0] != 7 ||
+            !current->GetScope().Get()->sources || fresh.GetScope().Get()->sources ||
+            !rate(b, previous, 3) || !persisted(*right, 3) || secondServer.RatingRequests() != beforeWrite + 2)
+        {
+            return failure(__LINE__);
+        }
+
+        const auto rateRetained = [&](uint32_t rating) {
+            mc_result status = MC_ERROR_BUSY;
+            const auto write = originalTracks.Ref(0).SetRating(b, rating, [&](mc_result result, std::string_view) {
+                status = result;
+            });
+            return b.Wait(write) == MC_OK ? status : MC_ERROR_BUSY;
+        };
+        if (rateRetained(2) != MC_OK || !persisted(*right, 2)) {
+            return failure(__LINE__);
+        }
+        b.SetLibrary(origin);
+        const auto selectedOrigin = b.GetLibrary();
+        if (!selectedOrigin || !selectedOrigin->SameLibrary(previous) || b.GetLibraryStatus().state != MC_LIBRARY_CONNECTED) {
+            return failure(__LINE__);
+        }
+
+        /* even a later return to the original UUID cannot revive a replaced view. */
+        for (const bool replace : { true, false }) {
+            secondServer.UseTestUuid(replace);
+            if (second.Disconnect() != MC_OK || !connect(b, second) ||
+                previous.GetStatus().state != MC_LIBRARY_DISCONNECTED ||
+                b.GetLibraryStatus().state != MC_LIBRARY_DISCONNECTED ||
+                previous.SameLibrary(second.OpenLibrary()) || rateRetained(4) != MC_ERROR_IO || !persisted(*right, 2))
+            {
+                return failure(__LINE__);
+            }
+        }
+        if (calls || b.Close() != MC_OK || written.size() != 1 || !firstServer.ReleaseHeld(false) ||
+            a.Wait(pending) != MC_OK || calls != 1 || !delivered)
         {
             return failure(__LINE__);
         }
@@ -3319,6 +3403,8 @@ namespace {
             return failure(__LINE__);
         }
         auto firstLibrary = first.OpenLibrary();
+        const int64_t firstId = 1;
+        auto firstOrigin = firstLibrary.MakeTrackList(&firstId, 1).Ref(0).Origin();
         auto secondLibrary = second.OpenLibrary();
         context.SetLibrary(firstLibrary);
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK) {
@@ -3375,30 +3461,39 @@ namespace {
             return failure(__LINE__);
         }
 
-        /* reconnecting an explicit session creates a new library connectionVersion. */
-        context.SetLibrary(firstLibrary);
-        if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_ERROR_STALE_SNAPSHOT ||
-            !observed(0.75, MC_PLAYBACK_PLAYING))
-        {
+        /* a retained track still selects its original library after reconnect. */
+        context.SetLibrary(firstOrigin);
+        if (!context.GetLibrary()->SameLibrary(firstLibrary) || !observed(0.75, MC_PLAYBACK_PLAYING)) {
             return failure(__LINE__);
         }
         context.SetLibrary(secondLibrary);
-        auto renewed = first.OpenLibrary();
         auto local = Library::OpenLocal(".", LibraryAccess::ReadOnly);
         if (context.ConfigurePlaybackDestination(local) != MC_ERROR_INVALID_ARGUMENT ||
             mc_context_configure_playback_destination(context.Get(), MC_PLAYBACK_DESTINATION_LOCAL, secondLibrary.Get()) != MC_ERROR_INVALID_ARGUMENT ||
-            context.ConfigurePlaybackDestination(firstLibrary) != MC_ERROR_STALE_SNAPSHOT ||
             !observed(0.75, MC_PLAYBACK_PLAYING))
         {
             return failure(__LINE__);
         }
-        if (context.ConfigurePlaybackDestination(renewed) != MC_OK ||
+        if (context.ConfigurePlaybackDestination(firstOrigin) != MC_OK ||
             !wait([&] { return observed(0.25, MC_PLAYBACK_PLAYING); }))
         {
             return failure(__LINE__);
         }
-        return context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) == MC_OK &&
-            wait([&] { return observed(0.75, MC_PLAYBACK_PLAYING); });
+        if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+            !wait([&] { return observed(0.75, MC_PLAYBACK_PLAYING); }))
+        {
+            return failure(__LINE__);
+        }
+
+        /* the controller follows the session, but old track IDs must never reach a new database. */
+        secondServer.UseTestUuid(true);
+        if (second.Disconnect() != MC_OK || !connect(second) ||
+            !wait([&] { return observed(0.75, MC_PLAYBACK_PLAYING); }) ||
+            playback.ReplaceQueue(tracks) != MC_ERROR_STALE_SNAPSHOT)
+        {
+            return failure(__LINE__);
+        }
+        return true;
     }
 
     bool checkPlaybackModeTransport() {
@@ -3718,31 +3813,31 @@ namespace {
             return failure(__LINE__);
         }
 
-        const auto readOrigin = [&] {
+        const auto readOrigin = [&](bool held) {
             completed.reset();
             origin.Read(context, { MC_TRACK_FIELD_TITLE },
                 [&](mc_result result, TrackPage found, std::string_view) {
                     completed = result;
                     page = std::move(found);
                 });
-            return wait([&] { return completed.has_value(); });
+            return (!held || server.ReleaseHeld(false)) && wait([&] { return completed.has_value(); });
         };
-        if (!readOrigin() || completed != MC_OK || page.Size() != 1 || page.Track(0).Title() != "Origin") {
+        if (!readOrigin(false) || completed != MC_OK || page.Size() != 1 || page.Track(0).Title() != "Origin") {
             return failure(__LINE__);
         }
 
-        /* A new connection to the same address must still invalidate old references. */
+        /* reconnecting to the same database preserves references. */
         if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK || context.ReconnectRemoteLibrary() != MC_OK) {
             return failure(__LINE__);
         }
         if (!wait(remoteReady)) {
             return failure(__LINE__);
         }
-        if (!readOrigin() || completed != MC_ERROR_IO) {
+        if (!readOrigin(true) || completed != MC_OK || page.Size() != 1 || page.Track(0).Title() != "Origin") {
             std::fprintf(stderr, "Retained remote read completed with %d\n", completed.value_or(MC_ERROR_BUSY));
             return failure(__LINE__);
         }
-        if (playback.UseTrack(origin, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND) {
+        if (playback.UseTrack(origin, MC_PLAYBACK_TRACK_APPEND) != MC_OK || playback.ClearQueue() != MC_OK) {
             return failure(__LINE__);
         }
 
@@ -3950,11 +4045,45 @@ namespace {
         {
             return failure(__LINE__);
         }
-        if (context.GetLibrary() ||
-            mc_context_set_library(context.Get(), explicitLibrary.Get()) != MC_ERROR_NOT_FOUND ||
-            playback.UseTrack(tracks.Ref(0), MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND ||
+        if (context.GetLibrary() || playback.Queue()->Size() != 1 ||
+            mc_context_set_library(context.Get(), explicitLibrary.Get()) != MC_ERROR_NOT_FOUND)
+        {
+            return failure(__LINE__);
+        }
+        completed.reset();
+        session.Connect(context, [&](mc_result result, mc_remote_state, std::string_view) { completed = result; });
+        if (!wait([&] { return completed.has_value() && context.GetLibrary().has_value(); }) || completed != MC_OK) {
+            return failure(__LINE__);
+        }
+        const auto restored = context.GetLibrary()->GetScope();
+        if (!restored.Get()->sources || restored.Get()->sources->count != 1 ||
+            restored.Get()->sources->ids[0] != 0 || explicitLibrary.GetScope().Get()->sources ||
+            playback.Queue()->Size() != 1 ||
+            playback.UseTrack(tracks.Ref(0), MC_PLAYBACK_TRACK_APPEND) != MC_OK || playback.Queue()->Size() != 2 ||
             context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
             context.GetLibraryStatus().kind != MC_LIBRARY_LOCAL)
+        {
+            return failure(__LINE__);
+        }
+        /* a different database cannot inherit the old queue, even while
+        the app is browsing the local library. */
+        explicitServer.UseTestUuid(true);
+        if (session.Disconnect() != MC_OK) {
+            return failure(__LINE__);
+        }
+        /* let the replacement go offline before the playback host handles
+        either notification. the old IDs must still disappear. */
+        mc_context_options requestOptions = MC_CONTEXT_OPTIONS_DEFAULT;
+        requestOptions.services = MC_SERVICE_NONE;
+        Context requests(requestOptions);
+        completed.reset();
+        const auto login = session.Connect(requests, [&](mc_result result, mc_remote_state, std::string_view) {
+            completed = result;
+        });
+        if (requests.Wait(login) != MC_OK || completed != MC_OK || session.Disconnect() != MC_OK ||
+            context.Dispatch() != MC_OK || playback.Queue()->Size() != 0 ||
+            explicitLibrary.GetStatus().state != MC_LIBRARY_DISCONNECTED ||
+            playback.UseTrack(tracks.Ref(0), MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND)
         {
             return failure(__LINE__);
         }

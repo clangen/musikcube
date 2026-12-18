@@ -976,8 +976,13 @@ void LocalPlaybackService::InvalidateDisconnectedLibrary() {
     if (!staleTrack && this->playQueue.TrackLibraryAvailable()) {
         return;
     }
-    /* Reconnecting does not make a prior connection's queue IDs valid. */
-    this->playQueue.Clear();
+    /* a replacement database can already be offline by the time this runs.
+    only a change of identity invalidates the queued IDs. */
+    if (const auto source = this->playQueue.TrackLibrary(); source && source->IsRetired()) {
+        this->playQueue.Clear();
+    }
+    this->playQueue.CancelTrackLookup();
+    this->playQueue.CancelNextEntry();
     /* a disconnect interrupts a restore without cancelling it like an explicit Stop. */
     this->transport->Stop();
     /* A terminal stream event can be filtered once its library is disconnected. */

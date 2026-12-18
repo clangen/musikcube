@@ -14,7 +14,7 @@ namespace musik { namespace core { namespace library {
     class RemoteLibraryService;
 
     /* handles and results retain the library and source selection they were opened with.
-    a remote view captures the connection version so reconnecting cannot retarget old results. */
+    a remote library stays valid until its session authenticates a different database. */
     class Library final : public std::enable_shared_from_this<Library> {
     public:
         using Shared = std::shared_ptr<const Library>;
@@ -27,7 +27,7 @@ namespace musik { namespace core { namespace library {
         {}
 
         explicit Library(const std::shared_ptr<LocalLibraryService>& local);
-        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion, std::string uuid);
+        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion libraryVersion, std::string uuid);
         Library(const Library&) = delete;
         Library& operator=(const Library&) = delete;
 
@@ -54,11 +54,12 @@ namespace musik { namespace core { namespace library {
             }
             return flags;
         }
-        StateVersion ConnectionVersion() const { return this->connectionVersion; }
+        StateVersion ConnectionVersion() const;
         bool SameLibrary(const Library& other) const {
             return this == &other || (this->service && this->service == other.service &&
-                this->connectionVersion == other.connectionVersion);
+                this->libraryVersion == other.libraryVersion);
         }
+        bool IsRetired() const;
         bool Matches(const LibraryService* selected) const;
         bool Enqueue(LibraryService::QueryPtr query, LibraryService::Callback callback = {}) const;
         TrackMetadataCache& MetadataCache() const { return this->metadata; }
@@ -72,7 +73,7 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<const query::SqliteTrackReader> reader;
         const std::shared_ptr<runtime::Dispatcher> dispatcher;
         const bool hasIndexer = false;
-        const StateVersion connectionVersion = {};
+        const StateVersion libraryVersion = {};
         const std::shared_ptr<LibraryScopeState> scope = std::make_shared<LibraryScopeState>();
     };
 } } }

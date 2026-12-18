@@ -178,8 +178,8 @@ MC_API mc_result MC_CALL mc_library_open_local(
 
 /**
  * Read this view's status inline without changing the context selection. A read-only
- * view is connected before its first query verifies file access. A retained view of a
- * previous connection stays disconnected after the server reconnects.
+ * view is connected before its first query verifies file access. A remote view
+ * reconnects with its session while the authenticated database stays the same.
  * @lifetime_callback{Status and its strings}
  * @thread_any
  */
@@ -188,7 +188,9 @@ MC_API mc_result MC_CALL mc_library_read_status(
 
 /**
  * Return true when both views accept IDs from the same library. Filters may differ.
- * Aliases, views sharing a writer and views of the same remote connection match.
+ * Aliases and views sharing a writer match. Remote views match within a session
+ * until it switches databases. Older views never match new ones after a switch,
+ * even if the session returns to the original database.
  * Independent read-only opens have separate identities. Null handles never match.
  * @thread_any
  */
@@ -289,7 +291,7 @@ typedef void (MC_CALL *mc_remote_state_fn)(void* user_data, const mc_remote_sess
 MC_API mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_remote_session **out_session);
 
 /**
- * Disconnect and release the session. Open a new library handle after reconnecting.
+ * Disconnect and release the session. Its library handles stay disconnected.
  * @thread_any
  */
 MC_API void MC_CALL mc_remote_session_destroy(mc_remote_session **session);
@@ -320,13 +322,17 @@ MC_API mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc
     mc_remote_connect_fn completion, void *user_data, mc_request_id *out_request);
 
 /**
- * Disconnect and invalidate previously opened library handles for future requests.
+ * Disconnect the session. Retained browsing views keep their filters while offline.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_remote_session_disconnect(mc_remote_session *session);
 
 /**
- * Open the currently connected library. Use the same library APIs as for a local library.
+ * Open an independent browsing view. When this session reconnects to the same
+ * database, keep using the view, its filters, track lists and track references.
+ * Connecting to a different database permanently disconnects this view.
+ * Open a new view for that database. The SDK never replays interrupted requests.
+ * If a write returns MC_ERROR_OUTCOME_UNKNOWN, check its effect before retrying.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */
@@ -932,6 +938,7 @@ MC_API int64_t MC_CALL mc_track_ref_get_id(const mc_track_ref *track);
 
 /**
  * Return an owned handle to the track's originating library in an empty output slot.
+ * The handle remains usable when the session reconnects to the same database.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */

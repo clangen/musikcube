@@ -274,7 +274,7 @@ MC_API mc_result MC_CALL mc_playback_set_volume(mc_playback* playback, double vo
  * Replace the queue with the ordered tracks and start playback at the zero-based index.
  *
  * @retval MC_ERROR_NOT_FOUND The index is out of range or the tracks are for display only.
- * @retval MC_ERROR_STALE_SNAPSHOT The tracks belong to a different remote library or connection.
+ * @retval MC_ERROR_STALE_SNAPSHOT The tracks belong to a different remote session or database.
  * @retval MC_ERROR_REQUEST_TOO_LARGE The remote command would send more than 100,000 track IDs.
  *
  * @thread_any

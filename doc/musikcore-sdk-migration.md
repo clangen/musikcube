@@ -9,6 +9,10 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
+- Keep browsing handles, filters and playlist IDs when the session reconnects
+  to the same database. Reuse existing track lists and track references. An explicit
+  session that connects to a different database requires opening a new view.
+  These changes use the existing C functions and layouts.
 - Rebuild all clients and plugins for the new `mc_library_status.uuid`
   and `mc_plugin_library_service.library_uuid` fields. Server protocol 23
   requires a lowercase version 4 `library_uuid` in the authentication
@@ -21,7 +25,7 @@ the slot it expects to hold `with_playback_async()`.
   from another source. Appending across libraries returns
   `MC_ERROR_LIBRARY_MISMATCH` (Rust `LibraryMismatch`, .NET `Status.LibraryMismatch`).
   Use `mc_library_is_same()` for live ID compatibility. A matching UUID
-  alone does not validate live handles across a reconnect.
+  alone does not establish compatibility between independent sessions.
 - The playback session restores when its source UUID becomes available.
   Select an explicit library after reopening or authenticating it.
   Explicit local restore completes asynchronously. Listen for queue changes

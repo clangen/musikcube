@@ -116,6 +116,7 @@ namespace musik { namespace core { namespace net {
         struct ConnectionInfo {
             State state;
             StateVersion connectionVersion;
+            StateVersion libraryVersion;
             int64_t apiVersion;
             std::string libraryUuid;
         };
@@ -127,7 +128,7 @@ namespace musik { namespace core { namespace net {
         mc_result SendRequest(std::string name, std::string id, StateVersion connectionVersion, size_t bytes,
             std::function<nlohmann::json()> buildOptions);
 
-        StateVersion ConnectionVersion() const;
+        StateVersion ConnectionVersion(StateVersion libraryVersion = {}) const;
         using QueryCompletion = std::function<void(QueryError)>;
         mc_result EnqueueQuery(Query query, StateVersion connectionVersion, QueryCompletion completion);
         void DiscardQuery(const Query& query);
@@ -176,6 +177,7 @@ namespace musik { namespace core { namespace net {
         ConnectionError connectionError { ConnectionError::None };
         std::string serverVersion;
         std::string libraryUuid;
+        StateVersion libraryVersion;
         State state { State::Disconnected };
         Listener& listener;
         const bool reconnect;

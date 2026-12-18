@@ -53,11 +53,9 @@ mc_result PlaybackQueue::Snapshot(mc_play_queue& queue, const std::optional<api:
     std::lock_guard lock(this->mutex);
     queue.lifetime = this->session;
     queue.queueVersion = this->queueVersion;
-    if (!this->TrackLibraryAvailable()) {
-        return MC_OK;
-    }
 
-    /* every nonempty queue already owns its source, including after restore. */
+    /* keep the queue visible during an outage. playback and edits check
+    that the source is available before using these IDs. */
     if (!this->cachedTrackList) {
         this->cachedTrackList = std::make_shared<TrackListData>(this->trackIds, this->trackLibrary);
     }

@@ -15,10 +15,12 @@ Read a view's status with `mc_library_read_status()`. Keep
 `mc_context_read_library_status()` for the selection, including a configured
 server that has no connected view. A named set of capability bits describes
 what a view supports. Connection state describes availability. A disconnected
-remote view keeps its capabilities. Its IDs stay bound to that connection.
+remote view keeps its capabilities. Its results and IDs remain usable
+after reconnecting to the same database, as described in
+[ADR-0019](0019-remote-library-reconnection.md).
 
 Use `mc_library_is_same()` to check whether two views share IDs. Aliases,
-views sharing a local writer and views of the same remote connection match.
+views sharing a local writer and views sharing a session and database match.
 Independent lazy readers have distinct identities. Filters do not affect
 identity. Rust keeps a reference to the originating library with scoped IDs.
 

@@ -13,7 +13,8 @@ owned the queues and connections that executed the query.
 
 An opaque `mc_library` retains a concrete `Library`. A view identifies the
 library and owns its source selection. Results retain their originating view.
-A managed remote view records its connection generation when opened.
+A remote view follows its database across reconnects. Each submission captures
+one connection as described in [ADR-0019](0019-remote-library-reconnection.md).
 
 The native view and scope state live under `library/`. The C handles, scope
 notifications, and request completion adapters live under `api-impl/sdk/`. Host-side

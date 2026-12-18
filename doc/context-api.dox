@@ -44,8 +44,10 @@
  * may run the configured engine with plugins, indexing and local playback.
  *
  * For each server, keep its mc_remote_session alive and open its library with
- * mc_remote_session_open_library() after connecting. Reopen the library after
- * reconnecting. Writes to a remote library run on its server.
+ * mc_remote_session_open_library() after connecting. A reconnect to the same
+ * database preserves each view's filters, playlist IDs, track references and
+ * track lists. Open a new view if the database changes. The session never
+ * replays interrupted requests.
  *
  * @section request_lifetime Request lifetime
  *

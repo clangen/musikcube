@@ -63,18 +63,18 @@ also keep one configured engine for plugins, indexing and local playback.
 - [x] `musikcore.integration.api.isolated_remote_contexts` verifies different
   ratings for the same track ID on two servers. It holds a server reply
   across closing another local context and reconnecting a second server.
-  Only the reconnected session's previous handle becomes stale.
+  Retained results work again after reconnecting to the same database.
 - [x] [ADR-0017](../adr/0017-library-status-and-observers.md) covers status and
   playlist subscriptions. Check aliases, read-only rejection and background
   delivery to 80 listeners in `musikcore.integration.api.isolated_contexts`.
   Check indexer capabilities in `musikcore.integration.api.managed_runtime`
-  and stale connection status in `musikcore.integration.api.isolated_remote_contexts`.
+  and status after database replacement in `musikcore.integration.api.isolated_remote_contexts`.
   `musikcore.abi.dispatch` checks selection changes and listener replacement.
 - [x] [ADR-0018](../adr/0018-playback-session-identity.md) separates browsing
   from playback. `musikcore.integration.api.isolated_contexts` covers source
   retention, cross-library rejection and deferred session restore after reopen.
   `musikcore.integration.api.isolated_remote_contexts` checks UUID stability
-  across reconnect and distinct connection identities. Verify authentication in
+  across reconnect and rejection of a replacement database. Verify authentication in
   `musikcore.integration.api.remote_versions` and
   `musikcore.integration.api.managed_runtime`. Check duplicate queue entries
   and resume position across early shutdown in
@@ -83,6 +83,15 @@ also keep one configured engine for plugins, indexing and local playback.
   append, stop and shutdown during metadata lookup, buffering and writer release.
   The egui loopback check selects remote rows while browsing the local
   database and verifies the original connection survives multi-row Play.
+- [x] [ADR-0019](../adr/0019-remote-library-reconnection.md) preserves filters
+  when the database stays the same and retires views after a UUID change.
+  `musikcore.integration.api.isolated_remote_contexts` checks aliases,
+  retained track edits, cache reuse and database replacement.
+  `musikcore.integration.api.managed_remote` and
+  `musikcore.abi.remote_query_transport` cover preserved queues, filters
+  and results. An interrupted write reports `MC_ERROR_OUTCOME_UNKNOWN` when the
+  server commits before the connection drops and its reply is lost.
+  Rust `runtime_contracts` and .NET `CheckRemote` exercise reconnects.
 - [ ] Verify the installed C, C++, Rust and .NET callers on all release
   platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
   `writable_views_share_edits_across_contexts` case and the .NET

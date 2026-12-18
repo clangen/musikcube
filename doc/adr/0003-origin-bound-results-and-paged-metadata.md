@@ -11,10 +11,9 @@ at a time. Migrating through a C API must not turn scrolling into one query or
 string allocation per field. At the same time, a result must remain meaningful
 when its library selection changes or tracks are edited or removed.
 
-Track IDs alone are insufficient identity: another library, or a new remote
-connection, can return the same number. Reinterpreting retained IDs against the
-currently selected backend could repaint the wrong track or edit the wrong
-playback queue.
+Two libraries can assign the same number to different tracks. Resolving
+retained IDs against the currently selected backend could display the wrong
+track or edit the wrong playback queue.
 
 ## Decision and rationale
 
@@ -36,14 +35,15 @@ already loaded values immediately, without retaining the old window or adding
 pending-result coordination to each frontend. Cached lookup is explicitly
 separate from asynchronous page reads: values may be stale or evicted, and page
 reads always fetch current metadata. Merge projections by field name so a narrow
-read does not discard other loaded fields. Independent library views, including
-new remote connection identities, do not share these cached values.
+read does not discard other loaded fields. Independent library views have separate caches. A view keeps its cache
+across reconnects to the same database.
 
 Dispatch library operations as typed queries through the selected backend.
 The public operation should have the same semantics locally and remotely;
 ad-hoc SQL in the public boundary would create a second local implementation
-that remote libraries could not execute. Keep connection-generation identity
-with remote results and reject stale operations rather than retargeting them.
+that remote libraries could not execute. Keep remote results with their
+original session and library. Reject operations after a change of database,
+as described in [ADR-0019](0019-remote-library-reconnection.md).
 
 Use the existing typed batch query for optional lossless metadata projection.
 Projected remote requests require a projected response so that NULL and empty
@@ -67,7 +67,7 @@ when a concrete consumer needs additional behavior.
 - Retain a second result window and coordinate its installation after metadata
   arrives: adds frontend state for a metadata reuse problem shared by consumers.
 - Resolve IDs through the current selection: stale results can silently refer
-  to another library or connection generation.
+  to another database.
 
 ## Consequences and implementation
 
@@ -90,9 +90,10 @@ still copy data; the goal is to avoid redundant per-access metadata copies.
 
 A restored queue retains its originating view once the library becomes available,
 so replacing snapshots or appending from another matching view preserves its
-metadata cache. Remote restoration waits to bind until a connection is available;
-subsequent reconnects do not retarget that retained identity. Queue editors are
-private; callers use origin- and revision-validated operations.
+metadata cache. Remote restoration waits for the database to become available.
+Reconnecting to the same database preserves the queue as described in
+[ADR-0019](0019-remote-library-reconnection.md). Queue editors are private.
+Queue operations validate the source library and queue revision.
 
 Playback edits validate origin and captured queue revision before mutating the
 live queue. The [LLD](../design/musikcore-c-abi-lld.md#library-result-and-playback-semantics)

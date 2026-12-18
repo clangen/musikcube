@@ -194,15 +194,20 @@ namespace musik { namespace core { namespace ffi {
         }
 
         void ProcessMessage(runtime::IMessage&) override {
-            if (this->explicitLibrary && !this->explicitInvalid &&
-                !this->explicitLibrary->Matches(this->active.get()))
-            {
-                /* A reconnect cannot rebind the selected handle to the new connection. */
-                this->explicitInvalid = true;
-                auto status = CaptureLibraryStatus(this->active, true);
-                status.state = MC_LIBRARY_DISCONNECTED;
-                publish_library_selection(*this->context, nullptr, std::move(status), false);
+            if (!this->explicitLibrary) {
+                return;
             }
+            auto status = CaptureLibraryStatus(this->active, true);
+            const auto connected = this->explicitLibrary->Matches(this->active.get());
+            if (!connected && status.state == MC_LIBRARY_CONNECTED) {
+                /* a different database on this session needs an explicit selection. */
+                status.state = MC_LIBRARY_DISCONNECTED;
+            }
+            if (connected && this->playback) {
+                this->playback->RestoreSession(this->explicitLibrary);
+            }
+            publish_library_selection(*this->context, connected ? this->explicitLibrary : nullptr,
+                std::move(status), false);
         }
 
         mc_result CreatePlayer(mc_player** out) override {
@@ -412,7 +417,7 @@ namespace musik { namespace core { namespace ffi {
                 return MC_ERROR_UNSUPPORTED;
             }
             auto selected = library->Service();
-            if (this->explicitLibrary == library && !this->explicitInvalid) {
+            if (this->explicitLibrary == library) {
                 return library->Matches(selected.get()) ? MC_OK : MC_ERROR_NOT_FOUND;
             }
 
@@ -429,7 +434,6 @@ namespace musik { namespace core { namespace ffi {
                 this->playback->RestoreSession(library);
             }
             this->explicitLibrary = library;
-            this->explicitInvalid = false;
             this->explicitStateChanged = std::move(observer);
             return publish_library_selection(*this->context, library, CaptureLibraryStatus(this->active, true), true);
         }
@@ -450,7 +454,21 @@ namespace musik { namespace core { namespace ffi {
 
         void PublishSelection(bool selectionChanged) {
             auto status = CaptureLibraryStatus(this->active, this->active->IsConfigured());
-            auto identity = status.state == MC_LIBRARY_CONNECTED ? CreateLibrary(this->active) : nullptr;
+            library::Library::Shared identity;
+            if (status.state == MC_LIBRARY_CONNECTED) {
+                /* the socket can close before the host handles its connected event.
+                keep the last authenticated view until a new login replaces it. */
+                identity = CreateLibrary(this->active);
+                if (!identity) {
+                    status.state = MC_LIBRARY_DISCONNECTED;
+                }
+                else if (this->active == this->remote) {
+                    if (!this->configuredRemoteView || !this->configuredRemoteView->SameLibrary(*identity)) {
+                        this->configuredRemoteView = identity;
+                    }
+                    identity = this->configuredRemoteView;
+                }
+            }
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }
 
@@ -480,7 +498,7 @@ namespace musik { namespace core { namespace ffi {
         std::shared_ptr<library::RemoteLibraryService> remote;
         LibraryService::Shared active;
         std::shared_ptr<const musik::core::library::Library> explicitLibrary;
-        bool explicitInvalid = false;
+        library::Library::Shared configuredRemoteView;
         std::shared_ptr<CoreNotifications> notifications;
         mc_context* context = nullptr;
         std::unique_ptr<audio::LocalPlaybackService> playback;

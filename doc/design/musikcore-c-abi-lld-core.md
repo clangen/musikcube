@@ -698,10 +698,10 @@ remains deferred. This does not begin the new plugin C SDK. See
   and cancellation before opening. Windows runs the same contract against GME
   and OpenMPT. Windows CDDA device cancellation is tracked in API-URI-007.
 - [x] Allow a managed context to select a library from an explicit remote
-  session through `mc_context_set_library`. The playback queue follows the
-  selected origin. A lost connection invalidates that generation without
-  retargeting retained results. `musikcore.integration.api.managed_remote`
-  verifies selection, queue admission, and disconnect invalidation.
+  session through `mc_context_set_library`. The local queue retains its source
+  across tab changes. `musikcore.integration.api.managed_remote` verifies
+  offline queue visibility, reuse after reconnecting to the same database
+  and removal when the server switches databases.
 - [x] **API-FACETS** List contextual genre, artist, and album values with a
   track search and typed category constraints.
   `musikcore.integration.api.backend_parity` checks search and constraints

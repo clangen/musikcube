@@ -671,7 +671,7 @@ The provider phases remain blocked until the migrated core API reaches
 release-candidate quality.
 
 - [x] **REMOTE-SESSION** Add explicit session configuration, asynchronous
-  connect, state access, disconnect, and generation-bound library opening.
+  connect, state access, disconnect and reusable results for the same database.
   `musikcore.integration.api.backend_parity` uses the public session for
   loopback queries and checks retained results across reconnect.
   `mc_remote_session_set_callback` observes an explicit session independently of
@@ -688,8 +688,8 @@ release-candidate quality.
 - [x] Supply Track Search with the same public library interface for either
   backend. The app binds its selected backend at the API boundary.
   `musikcore.abi.remote_query_transport` verifies that search results can
-  replace the playback queue and that switching libraries invalidates old
-  playback references.
+  replace the playback queue and that switching tabs preserves the queue
+  and its track references.
 - [x] Put library selection on the public context. App views submit reads
   through that context. `musikcore.abi.library_switch` verifies that
   changing and clearing the selection preserve previously opened identities.
@@ -704,7 +704,7 @@ release-candidate quality.
 - [x] Query category rows through the context and insert category or directory
   results through public playback. `musikcore.integration.api.backend_parity`
   covers category queries. `musikcore.abi.remote_query_transport` covers
-  ordered insertion and stale origin rejection.
+  ordered insertion and reuse of retained results after reconnecting.
 - [x] Route cube indexer events and single-track and album actions through
   public operations. Remove the private backend resolver.
   `musikcube.ui.browse` verifies album insertion and category discovery
@@ -712,9 +712,9 @@ release-candidate quality.
 - [x] Pass one public library handle to Browse, Directory, Track Search and
   Now Playing track lists. Browse playlist writes and track rating use the
   public API. `musikcore.integration.api.backend_parity` covers rating
-  writes in both directions and rejects writes from a stale connection.
+  writes in both directions and reuse of a track reference after reconnecting.
   `musikcore.abi.remote_query_transport` checks hot swap origin validation.
-  Album-divider Play and Add use a generation-bound category result.
+  Album-divider Play and Add use the original library’s category result.
   `musikcube.ui.browse` exercises album queue insertion, and
   `musikcore.abi.remote_query_transport` holds an album reply across a reconnect.
 - [x] Bound pending typed queries per remote connection. The default is 64.

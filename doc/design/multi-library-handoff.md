@@ -46,11 +46,10 @@ can also use several contexts for separate callback loops.
    library per queue. Keep the playback destination independent. Define
    persistence and restore behavior for nondefault libraries before shipping.
    Suggest an independent API/ABI review at this checkpoint.
-4. **Remote reconnection.** Use the authenticated database UUID to preserve
-   an open view and its filters on reconnect to the
-   same library. A different UUID invalidates the old view. Never retarget
-   old track references, results or in-flight writes across a connection
-   change. Keep the remote session responsible for connectivity.
+4. **Remote reconnection.** Keep the view, filters, track references, results
+   and local playback queue when the same session authenticates the same
+   database UUID. Retire the view if the UUID changes. Never replay an
+   interrupted request.
 5. **Release verification.** Exercise installed C and C++ SDKs, bindings and
    native apps on macOS, Linux and Windows. Update the migration notes and
    Doxygen reference. The experimental ABI stays at 0.3 during development.
@@ -132,12 +131,12 @@ and `2a63a01` in the bindings.
 - Playlist listeners can follow selection or observe an explicit writer.
   Both modes deliver on the caller's dispatcher. Scope changes still notify
   the affected view synchronously. Indexer events belong to the host context.
-- Aliases share IDs even across independent filters. Reconnecting still
-  gives the session a new identity. Rust IDs keep their library alive.
+- Independent views of the same library can share IDs across filters.
+  Rust IDs keep their library alive. Phase 4 defines how reconnects affect IDs.
 
 ## Phase 3 handoff
 
-The matching bindings revision is `62fe2f1`. Publish it before running remote CI.
+Phase 3 is `074fed3d7` in musikcube and `62fe2f1` in the bindings.
 
 [ADR-0018](../adr/0018-playback-session-identity.md) records the queue and
 restart contract. Persistent UUIDs moved ahead of session restore. Schema
@@ -153,9 +152,29 @@ connection. Closing the app during metadata lookup or buffering preserves
 the saved row and position. Explicit Stop cancels the restore.
 Do not use the persistent UUID as a replacement for live ID checks.
 
-**Next step** is preserving browsing filters when a session reconnects to
-the same library. Keep existing results and in-flight work bound to the old
-connection. Review the public API and ABI before proceeding.
+## Phase 4 handoff
+
+[ADR-0019](../adr/0019-remote-library-reconnection.md) records the reconnect
+contract. Keep the original browsing view and its aliases when the same
+session authenticates the same database. A changed UUID retires those views
+permanently, even if the original UUID returns. An explicit session needs a
+new view. A configured server gets a fresh view automatically.
+
+Results, track references and the local queue retain the same `Library`.
+The session advances its library version only on a successful change of
+database UUID. The transport checks the socket version for individual
+requests. A disconnect before a write reply can yield
+`MC_ERROR_OUTCOME_UNKNOWN`. Refresh before retrying. No public ABI change
+or extra lifetime management is needed.
+
+The C++ and Ratatui apps still rebuild their browsing screens on remote
+notifications. Preserving the cursor and visible rows in those apps is
+separate UI work. Reuse state only if the retained and current views still
+identify the same library.
+
+**Next step** is release verification across the installed SDKs, bindings and
+native apps. CI pins the phase 4 bindings at `ba2b43e`. Publish the
+bindings before running remote CI.
 
 ## Reproducing the checks
 
@@ -165,7 +184,7 @@ suite. See [testing](testing-design.md) for prerequisites and configuration.
 ```sh
 cmake --build build/tests-release --target musikcube_tests --parallel
 ctest --test-dir build/tests-release --output-on-failure \
-    -R 'abi\.(arguments|dispatch)$|isolated_.*contexts|managed_runtime|remote_audio$|remote_versions|backend_parity|playback_commands|independent_library_workers|database_failure|installed_sdk'
+    -R 'abi\.(arguments|dispatch|shared_c|remote_query_transport)$|managed_remote|controller_selection|isolated_.*contexts|managed_runtime|remote_audio$|remote_versions|backend_parity|playback_commands|independent_library_workers|database_failure|installed_sdk'
 ctest --test-dir build/tests-release --output-on-failure
 python3 doc/generate-api.py
 ```
@@ -187,13 +206,20 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
   four `MC_LIBRARY_CAPABILITY_*` values. Existing documentation and compiler
   warnings remain.
 - The phase 2 macOS checks include delivery to 80 playlist listeners while
-  the UI is idle, stale remote handles after reconnect, the Ratatui daemon
+  the UI is idle, remote result handling across reconnects, the Ratatui daemon
   and 37 egui scenarios.
 - Phase 3 checks include UUID creation and persistence across migration and
   reopen, authentication rejection, deferred restore, missing local tracks,
   duplicate remote rows, closing during lookup and buffering, and switching
   browsing views while the headless output continues receiving remote audio.
   The Android debug build and 11 unit tests passed.
+- Phase 4 tests exercise same-database reconnects, a changed UUID followed
+  by the original UUID, retained track edits and a lost acknowledgement after the
+  server committed a rating. Server request counts check for duplicate writes.
+  The tests also cover reselecting a remote before dispatching its disconnect
+  and a replacement going offline before the playback host runs.
+  The Rust and .NET tests use real loopback
+  sessions and the installed SDK.
 - The Carbon app built. The full Carbon test passed earlier in phase 3.
   On the locked desktop both the earlier and revised builds failed to get
   window focus. A separate run of the library and playback subset passed.
@@ -213,6 +239,11 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
 - The Linux x86-64 glibc 2.28 and Windows x86-64 GNU cross-compilers each
   compiled 13 representative C++ translation units in phase 1 and eight in
   phase 2. The phase 3 check includes the audio queue, session and UUID code.
+  Phase 4 cross-compiled 15 C++ files for each target, including
+  remote requests, playback and managed selection. The extra Windows
+  controller check used a temporary copy of `win32cpp/Image.hpp` with
+  the installed Boost.GIL header and its variadic `any_image` syntax.
+  Verify the unmodified application with its supported Boost version.
   The Linux Rust workspace passed `cargo check`. The .NET integration
   project built for both targets. WinUI C# compiled against the Windows
   App SDK with generated control declarations in place of the XAML compiler.

@@ -57,13 +57,13 @@ namespace musik { namespace core { namespace api {
 
         mc_remote_state State() const noexcept { return mc_remote_session_state(this->session.get()); }
         /**
-         * Disconnect the session. Existing library handles can no longer submit requests.
+         * Disconnect the session. Existing views keep their filters while offline.
          * @thread_any
          */
         mc_result Disconnect() { return mc_remote_session_disconnect(this->session.get()); }
 
         /**
-         * Open the connected remote library. Reopen it after reconnecting.
+         * Open a view that keeps its filters when this session reconnects to the same database.
          * @thread_any
          */
         Library OpenLibrary() const {

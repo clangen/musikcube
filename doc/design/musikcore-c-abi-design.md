@@ -580,13 +580,15 @@ Queries return immutable result pages rather than requiring many calls through
 live track objects. A query specifies the desired metadata fields and paging
 parameters:
 
-A library handle identifies a local database or one remote connection
-generation. Hosts configure a remote session with endpoint settings and
-receive the connect completion through context dispatch. The session opens
-the same library handle used by local callers. Disconnect and reconnect
-invalidate the old generation. Requests, results, and track references retain
-their origin after the caller releases its library handle. The public C example
-`src/examples/core-remote.c` connects and runs an ordered track search.
+A library handle identifies a local database or the authenticated database
+of a remote session. Hosts configure the session with endpoint settings
+and receive the connect completion through context dispatch. The session
+opens the same type of handle used by local callers. On reconnect to the
+same database, existing handles, filters, track lists and references remain
+usable. A different UUID permanently retires them. The transport never
+replays interrupted requests. See [ADR-0019](../adr/0019-remote-library-reconnection.md).
+The public C example `src/examples/core-remote.c` connects and runs an
+ordered track search.
 
 The context retains its active library. A query can use that selection or an
 explicit library handle. Both capture the library identity at submission.

@@ -13,27 +13,41 @@ namespace musik { namespace core { namespace library {
     , hasIndexer(local->Indexer() != nullptr)
     {}
 
-    Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion, std::string uuid)
+    Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion libraryVersion, std::string uuid)
     : uuid(std::move(uuid))
     , kind(LibraryService::Type::Remote)
     , service(remote)
-    , connectionVersion(connectionVersion) {}
+    , libraryVersion(libraryVersion) {}
+
+    StateVersion Library::ConnectionVersion() const {
+        if (this->kind == LibraryService::Type::Local) {
+            return {};
+        }
+        return std::static_pointer_cast<RemoteLibraryService>(this->service)
+            ->WebSocketClient().ConnectionVersion(this->libraryVersion);
+    }
 
     bool Library::Enqueue(LibraryService::QueryPtr query, LibraryService::Callback callback) const {
         if (this->kind == LibraryService::Type::Remote) {
             return std::static_pointer_cast<RemoteLibraryService>(this->service)->EnqueueForConnection(
-                this->connectionVersion, std::move(query), std::move(callback));
+                this->ConnectionVersion(), std::move(query), std::move(callback));
         }
         return this->service && this->service->Enqueue(std::move(query), std::move(callback));
+    }
+
+    bool Library::IsRetired() const {
+        if (this->kind == LibraryService::Type::Local) {
+            return false;
+        }
+        const auto& client = std::static_pointer_cast<RemoteLibraryService>(this->service)->WebSocketClient();
+        return client.GetConnectionInfo().libraryVersion != this->libraryVersion;
     }
 
     bool Library::Matches(const LibraryService* selected) const {
         if (!selected || selected != this->service.get()) {
             return false;
         }
-        return this->kind == LibraryService::Type::Local ||
-            std::static_pointer_cast<RemoteLibraryService>(this->service)->WebSocketClient().ConnectionVersion() ==
-            this->connectionVersion;
+        return this->kind == LibraryService::Type::Local || this->ConnectionVersion() != StateVersion{};
     }
 
 } } }

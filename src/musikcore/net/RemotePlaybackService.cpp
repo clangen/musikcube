@@ -225,14 +225,16 @@ namespace musik { namespace core { namespace net {
         if (!tracks.library) {
             return MC_ERROR_NOT_FOUND;
         }
-        if (!tracks.library->Matches(this->service.lock().get())) {
+        /* check and send against one socket. a zero version would allow
+        the command to run on whichever database is connected next. */
+        const auto connection = tracks.library->ConnectionVersion();
+        if (connection == StateVersion{} || tracks.library->Service() != this->service.lock()) {
             return MC_ERROR_STALE_SNAPSHOT;
         }
         if (tracks.ids.size() > maxCommandIds) {
             return MC_ERROR_REQUEST_TOO_LARGE;
         }
-        return this->Send(name, std::move(options),
-            tracks.library->ConnectionVersion(), {}, tracks.ids);
+        return this->Send(name, std::move(options), connection, {}, tracks.ids);
     }
 
     mc_result RemotePlaybackService::Play(const TrackListData& tracks, size_t index) {

@@ -14,7 +14,7 @@ musik::core::library::Library::Shared musik::core::ffi::CreateLibrary(
     if (const auto remote = std::dynamic_pointer_cast<library::RemoteLibraryService>(selected)) {
         const auto info = remote->WebSocketClient().GetConnectionInfo();
         if (info.state == net::WebSocketClient::State::Connected) {
-            return std::make_shared<library::Library>(remote, info.connectionVersion, info.libraryUuid);
+            return std::make_shared<library::Library>(remote, info.libraryVersion, info.libraryUuid);
         }
     }
     return {};
