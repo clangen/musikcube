@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <musikcore/library/LibraryUuid.h>
 #include "pch.hpp"
 
 #include <musikcore/net/WebSocketClient.h>
@@ -145,6 +146,15 @@ void WebSocketClient::CreateSocket() {
                 }
                 this->connection = connection;
                 const auto& environment = responseJson[wire::field::options][wire::field::environment];
+                const auto uuid = environment.find(wire::field::library_uuid);
+                if (uuid == environment.end() || !uuid->is_string() ||
+                    !musik::core::library::IsLibraryUuid(uuid->get_ref<const std::string&>()))
+                {
+                    lock.unlock();
+                    this->SetDisconnected(ConnectionError::IncompatibleVersion);
+                    return;
+                }
+                this->libraryUuid = uuid->get<std::string>();
                 this->apiVersion = environment.contains(wire::field::api_version) &&
                     environment[wire::field::api_version].is_number_integer()
                     ? environment[wire::field::api_version].get<int64_t>()
@@ -308,6 +318,7 @@ void WebSocketClient::Connect(const std::string& host, unsigned short port, cons
                 }
                 this->CreateSocket();
                 this->serverVersion.clear();
+                this->libraryUuid.clear();
                 this->state = State::Connecting;
                 this->connectionError = ConnectionError::None;
             }
@@ -406,6 +417,7 @@ WebSocketClient::ConnectionInfo WebSocketClient::GetConnectionInfo() const {
         .state = this->state,
         .connectionVersion = this->socket ? this->socket->version : StateVersion{},
         .apiVersion = this->apiVersion,
+        .libraryUuid = this->libraryUuid,
     };
 }
 

@@ -52,13 +52,15 @@ namespace websocket_json {
     }
 
     json playingTrackToJson(const mc_track_page* page, int64_t serverId) {
-        auto metadata = trackToJson(page, 0, true);
+        auto metadata = trackToJson(page, 0, serverId > 0, true);
         /* older clients use a fixed set of display keys. preserve any extra
         fields the SDK supplies, such as disc number and duration. */
         for (size_t i = 0; i < mc_track_page_get_field_count(page); ++i) {
             const auto field = mc_track_page_get_field_name(page, i);
             const std::string name(field.data, field.length);
-            if (name != MC_TRACK_FIELD_TRACK && !metadata.contains(name)) {
+            if (name != MC_TRACK_FIELD_TRACK && !metadata.contains(name) &&
+                (serverId > 0 || wire::IsDisplayField(name)))
+            {
                 const auto value = mc_track_page_get_string(page, 0, i);
                 if (value.data) {
                     metadata[name] = std::string(value.data, value.length);
@@ -167,7 +169,7 @@ namespace websocket_json {
         return result;
     }
 
-    json trackToJson(const mc_track_page* page, size_t row, bool matchFields) {
+    json trackToJson(const mc_track_page* page, size_t row, bool serverIds, bool matchFields) {
         std::array<size_t, sizeof(TrackFields) / sizeof(TrackFields[0])> indexes {};
         for (size_t i = 0; i < indexes.size(); ++i) {
             indexes[i] = matchFields ? SIZE_MAX : i;
@@ -182,19 +184,19 @@ namespace websocket_json {
             }
         }
         return {
-            { wire::field::id, mc_track_page_get_id(page, row) },
-            { wire::field::external_id, fieldText(page, row, indexes[ExternalId]) },
+            { wire::field::id, serverIds ? mc_track_page_get_id(page, row) : 0 },
+            { wire::field::external_id, serverIds ? fieldText(page, row, indexes[ExternalId]) : "" },
             { wire::field::title, fieldText(page, row, indexes[Title]) },
             { wire::field::track_num, fieldInteger(page, row, indexes[TrackNumber]) },
             { wire::field::album, fieldText(page, row, indexes[Album]) },
-            { wire::field::album_id, fieldInteger(page, row, indexes[AlbumId]) },
+            { wire::field::album_id, serverIds ? fieldInteger(page, row, indexes[AlbumId]) : 0 },
             { wire::field::album_artist, fieldText(page, row, indexes[AlbumArtist]) },
-            { wire::field::album_artist_id, fieldInteger(page, row, indexes[AlbumArtistId]) },
+            { wire::field::album_artist_id, serverIds ? fieldInteger(page, row, indexes[AlbumArtistId]) : 0 },
             { wire::field::artist, fieldText(page, row, indexes[Artist]) },
-            { wire::field::artist_id, fieldInteger(page, row, indexes[ArtistId]) },
+            { wire::field::artist_id, serverIds ? fieldInteger(page, row, indexes[ArtistId]) : 0 },
             { wire::field::genre, fieldText(page, row, indexes[Genre]) },
-            { wire::field::genre_id, fieldInteger(page, row, indexes[GenreId]) },
-            { wire::field::thumbnail_id, fieldInteger(page, row, indexes[ThumbnailId]) },
+            { wire::field::genre_id, serverIds ? fieldInteger(page, row, indexes[GenreId]) : 0 },
+            { wire::field::thumbnail_id, serverIds ? fieldInteger(page, row, indexes[ThumbnailId]) : 0 },
         };
     }
 }

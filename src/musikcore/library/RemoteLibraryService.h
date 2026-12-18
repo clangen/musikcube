@@ -34,6 +34,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <musikcore/detail/state-version.hpp>
 #include <musikcore/config.h>
 #include <musikcore/db/Connection.h>
@@ -100,6 +102,7 @@ namespace musik { namespace core { namespace library {
 
             /* LibraryService */
             bool Enqueue(QueryPtr query, Callback = Callback()) override;
+            bool EnqueueForConnection(StateVersion connection, QueryPtr query, Callback callback, size_t timeoutMs = 0);
             bool EnqueueAndWait(QueryPtr query, size_t timeoutMs = kWaitIndefinite, Callback = Callback()) override;
             musik::core::Indexer *Indexer() override;
             int Id() override;
@@ -136,7 +139,11 @@ namespace musik { namespace core { namespace library {
             void OnClientMessage(const nlohmann::json& message) override;
             void NotifyPlayback(const nlohmann::json* message = nullptr);
 
+            ConnectionOptions MediaOptions() const;
+
             const OptionsProvider options;
+            mutable std::mutex optionsMutex;
+            std::optional<ConnectionOptions> connectionOptions;
 
             std::mutex playbackMutex;
             std::vector<std::weak_ptr<net::RemotePlaybackService>> playbackObservers;

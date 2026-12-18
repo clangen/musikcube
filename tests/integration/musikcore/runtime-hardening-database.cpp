@@ -8,6 +8,8 @@
 #include <sqlite3.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
+#include <musikcore/support/SettingKeys.h>
+#include <musikcore/support/Settings.h>
 
 #include <chrono>
 #include <filesystem>
@@ -72,7 +74,7 @@ namespace runtime_tests {
                 return false;
             }
         }
-        return TEST_CHECK(readMigrationValue("SELECT version FROM version") == 14) &&
+        return TEST_CHECK(readMigrationValue("SELECT version FROM version") == 15) &&
             TEST_CHECK(readMigrationValue("SELECT track_gain=-6 AND track_peak IS NULL FROM replay_gain WHERE track_id=575757") == 1) &&
             TEST_CHECK(readMigrationValue("SELECT count(*) FROM pending_migration_scan") == 1);
     }
@@ -439,9 +441,9 @@ namespace runtime_tests {
             const auto opened = sqlite3_open(filename.string().c_str(), &raw);
             const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
             if (!TEST_CHECK(opened == SQLITE_OK && sqlite3_exec(database.get(),
-                "UPDATE version SET version=9; DROP TABLE last_session_play_queue;"
+                "UPDATE version SET version=9; DROP TABLE library_identity;"
                 "DROP TABLE pending_migration_scan;"
-                "CREATE TABLE last_session_play_queue(id INTEGER PRIMARY KEY, unexpected INTEGER);",
+                "CREATE TABLE library_identity(id INTEGER PRIMARY KEY, unexpected INTEGER);",
                 nullptr, nullptr, nullptr) == SQLITE_OK))
             {
                 return false;
@@ -470,8 +472,7 @@ namespace runtime_tests {
                 return false;
             }
             if (!TEST_CHECK(sqlite3_exec(database.get(),
-                "DROP TABLE last_session_play_queue;"
-                "CREATE TABLE last_session_play_queue(id INTEGER PRIMARY KEY, track_id INTEGER);",
+                "DROP TABLE library_identity;",
                 nullptr, nullptr, nullptr) == SQLITE_OK))
             {
                 return false;
@@ -484,15 +485,19 @@ namespace runtime_tests {
             }
         }
 
-        /* Restore a queue whose previous entry has been removed from the library. */
+        /* the source UUID matches but the track was deleted while the app was closed. */
         {
-            sqlite3* raw = nullptr;
-            const auto opened = sqlite3_open(filename.string().c_str(), &raw);
-            const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
-            if (!TEST_CHECK(opened == SQLITE_OK && sqlite3_exec(database.get(),
-                "INSERT INTO last_session_play_queue(track_id) VALUES (9999);",
-                nullptr, nullptr, nullptr) == SQLITE_OK))
-            {
+            auto localOnly = options;
+            localOnly.services = MC_SERVICE_LIBRARY;
+            api::Context source(localOnly);
+            std::ofstream session(std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "playback-session.json");
+            session << nlohmann::json {
+                { "uuid", source.GetLibraryStatus().uuid },
+                { "tracks", { 9999 } },
+                { "index", 0 },
+                { "position", 1.0 },
+            };
+            if (!TEST_CHECK(session.good())) {
                 return false;
             }
         }

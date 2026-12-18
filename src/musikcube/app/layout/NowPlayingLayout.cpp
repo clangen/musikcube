@@ -215,8 +215,14 @@ void NowPlayingLayout::OnPlaylistSelected(const api::Library& library, int64_t p
         this->playlistRequest = library.OpenPlaylist(this->musikcore, playlistId,
             this->playlistWork.Begin([this](mc_result status, api::TrackList tracks, std::string_view) {
                 this->playlistRequest = 0;
-                if (status == MC_OK && this->apiPlayback.ReplaceQueue(tracks) == MC_OK) {
+                if (status == MC_OK) {
+                    status = this->apiPlayback.ReplaceQueue(tracks);
+                }
+                if (status == MC_OK) {
                     this->RequeryTrackList();
+                }
+                else if (status != MC_ERROR_CANCELLED) {
+                    PlayQueueOverlays::ShowQueueError(status);
                 }
             }));
     }

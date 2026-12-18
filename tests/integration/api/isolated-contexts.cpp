@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <future>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -274,6 +275,70 @@ namespace {
         require(b.Close() == MC_OK, "second context failed to close");
     }
 
+    void playbackAcrossTabs(const char* second) {
+        auto config = options();
+        config.services = MC_SERVICE_PLAYBACK;
+        config.flags = MC_CONTEXT_START_LOCAL;
+        std::string savedUuid;
+        {
+            Context context(config);
+            auto playback = context.GetPlayback();
+            const auto local = context.GetLibrary();
+            require(playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK, "could not queue local track");
+            const auto before = playback.Queue();
+            context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
+            savedUuid = context.GetLibraryStatus().uuid;
+            require(savedUuid.size() == 36 && savedUuid != local->GetStatus().uuid, "missing or duplicate UUID");
+            const auto after = playback.Queue();
+            require(before && after && after->SameEntries(*before) && after->Size() == 1,
+                "switching tabs discarded the queue");
+            require(after->Tracks().Ref(0).Origin().SameLibrary(*local), "queue adopted the browsing library");
+            require(playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_ERROR_LIBRARY_MISMATCH &&
+                playback.Queue()->SameEntries(*before), "mixed two libraries in one queue");
+            require(playback.ClearQueue() == MC_OK &&
+                playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK &&
+                context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK, "could not hand the queue to the second tab");
+            require(playback.Queue()->Size() == 1, "closing a tab discarded its queue");
+        }
+        /* a UI sharing the profile can overwrite its entire session after the daemon exits. */
+        const auto uiSession = fs::u8path(ReadPath(MC_PATH_DATA)) / "session.json";
+        std::ofstream(uiSession) << R"({"layout":1})";
+        {
+            Context context(config);
+            auto playback = context.GetPlayback();
+            require(playback.Queue()->Size() == 0, "restored the queue into a different library");
+            const auto empty = context.GetLibrary()->MakeTrackList(nullptr, 0);
+            require(playback.InsertResult(empty, MC_PLAYBACK_TRACK_APPEND) == MC_OK, "empty append failed");
+        }
+        {
+            Context context(config);
+            const auto configured = context.GetLibrary();
+            const auto reopened = Library::OpenLocal(second, LibraryAccess::ReadWrite);
+            require(reopened.GetStatus().uuid == savedUuid, "database UUID changed on reopen");
+            context.SetLibrary(reopened);
+            auto playback = context.GetPlayback();
+            while (playback.Queue()->Size() == 0) {
+                require(context.WaitAndDispatch() == MC_OK, "restore dispatch failed");
+            }
+            const auto restored = playback.Queue();
+            require(restored && restored->Size() == 1 && restored->Tracks().Ref(0).Origin().SameLibrary(reopened),
+                "the matching library did not recover its queue");
+            require(playback.ClearQueue() == MC_OK, "could not clear restored queue");
+
+            /* metadata for the configured library cannot arrive until the next dispatch. */
+            const auto original = configured->MakeTrackList(&trackId, 1);
+            require(playback.Play(original, 0) == MC_OK, "could not start the configured library");
+            const auto other = reopened.MakeTrackList(&trackId, 1);
+            const auto starting = playback.Queue();
+            require(playback.ReplaceQueue(other) == MC_ERROR_LIBRARY_MISMATCH &&
+                playback.HotSwapQueue(other, 0) == MC_ERROR_LIBRARY_MISMATCH &&
+                playback.Queue()->SameEntries(*starting), "cross-library replacement interrupted startup");
+            require(playback.Control(MC_PLAYBACK_STOP) == MC_OK && playback.ReplaceQueue(other) == MC_OK,
+                "stopped queue did not accept a replacement");
+            require(playback.ClearQueue() == MC_OK, "could not clear replacement");
+        }
+    }
+
     void configuredEngine(const char* first, const char* second) {
         bool found = false;
         bool saved = false;
@@ -314,11 +379,21 @@ int main(int argc, char** argv) {
         rejectDatabase(root / "missing-version",
             "INSERT INTO tracks(id, rating) VALUES(1, 5); DELETE FROM version;",
             "SELECT 1 FROM tracks WHERE rating=5 AND NOT EXISTS (SELECT 1 FROM version)");
+        /* the fixture copies one seed. migrate the second copy as an independent v14 library. */
+        sqlite3* copy = nullptr;
+        require(sqlite3_open(utf8(fs::u8path(argv[2]) / "musik.db").c_str(), &copy) == SQLITE_OK,
+            "could not open copied library");
+        const auto prepared = sqlite3_exec(copy,
+            "DROP TABLE IF EXISTS library_identity; UPDATE version SET version=14;"
+            "CREATE TABLE IF NOT EXISTS last_session_play_queue(id INTEGER PRIMARY KEY, track_id INTEGER);"
+            "INSERT INTO last_session_play_queue(track_id) VALUES(1);", nullptr, nullptr, nullptr);
+        require(sqlite3_close(copy) == SQLITE_OK && prepared == SQLITE_OK, "could not prepare v14 library");
         concurrentOpen(root, argv[1]);
         exercise(argv[1], argv[2]);
         verify(argv[1], 2, "left");
         verify(argv[2], 3, "right");
         configuredEngine(argv[1], argv[2]);
+        playbackAcrossTabs(argv[2]);
         sharedWriter(root);
         rejectDatabase(root / "future",
             "PRAGMA journal_mode=WAL; CREATE TABLE version(version INTEGER); INSERT INTO version VALUES(999);"

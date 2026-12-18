@@ -447,7 +447,7 @@ class WebSocketService constructor(private val context: Context) {
         private const val AUTO_DISCONNECT_DELAY_MILLIS = 10000L
         private const val WEBSOCKET_FLAG_POLICY_VIOLATION = 1008
         internal const val MINIMUM_PLAYBACK_API_VERSION = 22
-        private const val SUPPORTED_API_VERSION = 22
+        private const val SUPPORTED_API_VERSION = 23
 
         private const val MESSAGE_BASE = 0xcafedead.toInt()
         private const val MESSAGE_RECEIVED = MESSAGE_BASE + 1

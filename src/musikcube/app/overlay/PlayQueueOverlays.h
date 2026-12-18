@@ -36,12 +36,24 @@
 
 #include <app/window/TrackListView.h>
 #include <app/util/AsyncCallbackScope.h>
+#include <app/util/Messages.h>
 
 namespace musik { namespace cube {
+    class CategoryJump final : public core::runtime::Message {
+    public:
+        CategoryJump(core::api::Library origin, int64_t category, int64_t id)
+        : Message(nullptr, message::JumpToCategory, category, id)
+        , origin(std::move(origin)) {}
+
+        const core::api::Library origin;
+    };
+
     class PlayQueueOverlays {
         public:
             using AddToPlaylistCallback = TrackListView::AddToPlaylist;
             using PlaylistPickedCallback = std::function<void(const musik::core::api::PlaylistEntry&)>;
+
+            static void ShowQueueError(mc_result status);
 
             static void ShowAddTrackOverlay(
                 musik::core::runtime::IMessageQueue& messageQueue,

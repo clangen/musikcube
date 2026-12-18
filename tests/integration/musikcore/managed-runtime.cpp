@@ -631,7 +631,8 @@ namespace {
                                 finish(false);
                                 return;
                             }
-                            if (response.at("options").at("environment").at("api_version") != 22) {
+                            const auto& environment = response.at("options").at("environment");
+                            if (environment.at("api_version") != 23 || environment.at("library_uuid").template get<std::string>().size() != 36) {
                                 finish(false);
                                 return;
                             }
@@ -710,7 +711,8 @@ namespace {
                             const auto& rows = response.at("options").at("data");
                             bool found = false;
                             for (const auto& row : rows) {
-                                found |= row.value("id", (int64_t) 0) == expectedId &&
+                                found |= row.at("id") == 0 && row.at("thumbnail_id") == 0 &&
+                                    row.at("album_id") == 0 && row.at("external_id") == "" &&
                                     row.value("title", std::string()).find("Morning Light") != std::string::npos;
                             }
                             if (!found || rows.size() != 1000) {
@@ -723,7 +725,7 @@ namespace {
                         }
                         else if (id == "queue-next") {
                             const auto& rows = response.at("options").at("data");
-                            if (rows.size() != 1 || rows[0].value("id", (int64_t) 0) != expectedId) {
+                            if (rows.size() != 1 || rows[0].at("id") != 0) {
                                 finish(false);
                                 return;
                             }
@@ -1191,7 +1193,8 @@ namespace {
             explicit play can replace it with tracks from the remote result. */
             const auto queue = playback.Queue();
             if (!queue || queue->Size() != 1 || queue->Tracks().Id(0) != remoteTrack.Id(0) ||
-                playback.InsertResult(remoteTrack, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND)
+                playback.InsertResult(remoteTrack, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_LIBRARY_MISMATCH ||
+                !playback.Queue()->SameEntries(*queue))
             {
                 std::fputs("returning to streaming mixed tracks from two libraries\n", stderr);
                 return false;
@@ -1223,6 +1226,14 @@ namespace {
         }
 
         if (format.empty()) {
+            const auto streaming = playback.Queue();
+            if (!streaming || context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
+                !waitForAudiblePlayback(context, host, playback, output) ||
+                !playback.Queue()->SameEntries(*streaming) || context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK)
+            {
+                std::fputs("Switching browsing views interrupted remote audio\n", stderr);
+                return false;
+            }
             if (!checkSelfRemoteQueue(context, host, playback, remoteTrack)) {
                 return false;
             }

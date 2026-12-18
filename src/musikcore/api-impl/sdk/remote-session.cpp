@@ -84,6 +84,11 @@ struct mc_remote_session {
                     const auto required = std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." +
                         std::to_string(MUSIKCUBE_VERSION_MINOR) + ".x";
                     const auto version = this->library->WebSocketClient().LastServerVersion();
+                    if (version.empty()) {
+                        this->Complete(MC_ERROR_UNSUPPORTED, reported,
+                            "Incompatible server. Authentication requires a valid library UUID.");
+                        return MC_OK;
+                    }
                     this->Complete(MC_ERROR_UNSUPPORTED, reported,
                         "Incompatible server version '" + version + "'. This client requires musikcube server " +
                         required + ". Update the server or use a matching client.");

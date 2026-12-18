@@ -116,7 +116,10 @@ namespace musik { namespace core { namespace net {
             return MC_ERROR_NOT_FOUND;
         }
         track.id = this->track.at(wire::field::id).get<int64_t>();
-        track.library = std::make_shared<library::Library>(library, this->connectionVersion);
+        track.library = ffi::CreateLibrary(library);
+        if (!track.library || track.library->ConnectionVersion() != this->connectionVersion) {
+            return MC_ERROR_STALE_SNAPSHOT;
+        }
         return MC_OK;
     }
 
@@ -319,8 +322,12 @@ namespace musik { namespace core { namespace net {
                     this->status = MC_ERROR_IO;
                     return false;
                 }
-                this->queue.tracks = std::make_shared<TrackListData>(std::move(this->pending.ids),
-                    std::make_shared<library::Library>(library, this->connectionVersion));
+                auto source = ffi::CreateLibrary(library);
+                if (!source || source->ConnectionVersion() != this->connectionVersion) {
+                    this->status = MC_ERROR_STALE_SNAPSHOT;
+                    return false;
+                }
+                this->queue.tracks = std::make_shared<TrackListData>(std::move(this->pending.ids), std::move(source));
             }
             else {
                 /* foreign rows have positions and display metadata, but no usable library IDs. */

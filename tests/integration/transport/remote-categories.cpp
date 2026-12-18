@@ -360,7 +360,8 @@ namespace {
                 const Json request = Json::parse(message->get_payload());
                 Json reply { { "id", request.at("id") }, { "name", request.at("name") }, { "type", "response" } };
                 if (request.at("name") == "authenticate") {
-                        reply["options"]["authenticated"] = true;
+                    reply["options"]["authenticated"] = true;
+                    reply["options"]["environment"]["library_uuid"] = "14186f52-4f6a-4851-85cd-4e27aa147ca8";
                     reply["options"]["environment"]["app_version"] =
                         std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." + std::to_string(MUSIKCUBE_VERSION_MINOR) + ".0";
                 }

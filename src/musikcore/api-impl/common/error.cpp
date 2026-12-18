@@ -30,6 +30,8 @@ namespace {
                 return "The output buffer is too small";
             case MC_ERROR_REQUEST_TOO_LARGE:
                 return "The request exceeds the size limit";
+            case MC_ERROR_LIBRARY_MISMATCH:
+                return "The tracks belong to a different library than the play queue";
             case MC_ERROR_QUEUE_FULL:
                 return "The context request queue is full";
             case MC_ERROR_STALE_SNAPSHOT:

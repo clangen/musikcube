@@ -41,8 +41,6 @@
 #include <musikcore/support/Common.h>
 #include <musikcore/library/Indexer.h>
 #include <musikcore/library/IQuery.h>
-#include <musikcore/library/LibraryServices.h>
-#include <musikcore/library/QueryRegistry.h>
 #include <musikcore/message.hpp>
 #include <musikcore/common/NarrowCast.h>
 #include <musikcore/debug.h>
@@ -127,9 +125,12 @@ bool RemoteLibraryService::Enqueue(QueryPtr query, Callback callback) {
 }
 
 bool RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callback callback) {
-    if (QueryRegistry::IsLocalOnlyQuery(query->Name())) {
-        return DefaultLocalService()->EnqueueAndWait(std::move(query), timeoutMs, std::move(callback));
-    }
+    return this->EnqueueForConnection(this->wsc.ConnectionVersion(), std::move(query), std::move(callback), timeoutMs);
+}
+
+bool RemoteLibraryService::EnqueueForConnection(
+    StateVersion connection, QueryPtr query, Callback callback, size_t timeoutMs)
+{
     const auto command = std::dynamic_pointer_cast<ISerializableQuery>(query);
     if (!command || this->exit) {
         return false;
@@ -151,7 +152,7 @@ bool RemoteLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Call
         }
     };
 
-    if (this->wsc.EnqueueQuery(command, this->wsc.ConnectionVersion(), completion) != MC_OK) {
+    if (this->wsc.EnqueueQuery(command, connection, completion) != MC_OK) {
         command->Invalidate();
         completion(Client::QueryError::Disconnected);
     }
@@ -250,7 +251,19 @@ void RemoteLibraryService::NotifyPlayback(const nlohmann::json* message) {
     }
 }
 
-/* RemoteLibraryService::RemoteResourceLocator */
+RemoteLibraryService::ConnectionOptions RemoteLibraryService::MediaOptions() const {
+    /* a settings edit must never redirect an authenticated library's track
+    and artwork IDs. encoding preferences can change between tracks. */
+    auto current = this->options();
+    std::lock_guard lock(this->optionsMutex);
+    if (!this->connectionOptions) {
+        return current;
+    }
+    auto config = *this->connectionOptions;
+    config.transcoderBitrate = current.transcoderBitrate;
+    config.transcoderFormat = std::move(current.transcoderFormat);
+    return config;
+}
 
 std::string RemoteLibraryService::GetTrackUri(int64_t trackId, const std::string& originalUri) {
     std::string type = ".mp3";
@@ -262,7 +275,7 @@ std::string RemoteLibraryService::GetTrackUri(int64_t trackId, const std::string
         }
     }
 
-    const auto config = this->options();
+    const auto config = this->MediaOptions();
     const std::string scheme = config.httpTls ? "https://" : "http://";
     std::string uri = scheme + config.host + ":" + std::to_string(config.httpPort) +
         "/audio/id/" + std::to_string(trackId);
@@ -304,7 +317,7 @@ bool RemoteLibraryService::ReadThumbnail(int64_t id, std::vector<uint8_t>& bytes
         explicit operator bool() const { return this->good; }
     };
     using Client = musik::core::sdk::HttpClient<Sink>;
-    const auto config = this->options();
+    const auto config = this->MediaOptions();
     const auto host = config.host.find(':') == std::string::npos ? config.host : "[" + config.host + "]";
     const auto uri = (config.httpTls ? "https://" : "http://") + host + ":" +
         std::to_string(config.httpPort) + "/thumbnail/" + std::to_string(id);
@@ -348,6 +361,13 @@ void RemoteLibraryService::Connect() {
     }
 
     const auto config = this->options();
+    {
+        std::lock_guard lock(this->optionsMutex);
+        if (this->connectionOptions && this->wsc.ConnectionState() == State::Connected) {
+            return;
+        }
+        this->connectionOptions = config;
+    }
     this->wsc.Connect(config.host, config.websocketPort, config.password,
         config.websocketTls, config.latencyTimeoutMs, config.ignoreVersionMismatch);
 }

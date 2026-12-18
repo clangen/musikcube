@@ -300,6 +300,8 @@ library contexts. Each owns its selection, dispatch, cancellation and shutdown.
 Explicit local libraries and their tracks can use any request context.
 [ADR-0017](../adr/0017-library-status-and-observers.md) defines view identity,
 capabilities and the choice of which library to observe.
+[ADR-0018](../adr/0018-playback-session-identity.md) describes how a queue
+retains its source across browsing changes and matches it after restart.
 The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
 A separate default engine owns the configured library and local playback.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)

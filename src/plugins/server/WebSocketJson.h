@@ -42,5 +42,6 @@ namespace websocket_json {
     nlohmann::json pageToJson(const mc_track_page* page, bool serverIds);
 
     std::string fieldText(const mc_track_page* page, size_t row, size_t field);
-    nlohmann::json trackToJson(const mc_track_page* page, size_t row, bool matchFields = false);
+    nlohmann::json trackToJson(
+        const mc_track_page* page, size_t row, bool serverIds = true, bool matchFields = false);
 }

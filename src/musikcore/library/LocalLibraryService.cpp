@@ -34,6 +34,7 @@
 
 #include "pch.hpp"
 #include <sqlite3.h>
+#include "LibraryUuid.h"
 #include "musikcore/common/Filesystem.h"
 
 #include <musikcore/library/LocalLibraryService.h>
@@ -68,7 +69,7 @@ using namespace musik::core::library;
 using namespace musik::core::runtime;
 using namespace std::chrono;
 
-#define DATABASE_VERSION 14
+#define DATABASE_VERSION 15
 #define MESSAGE_QUERY_COMPLETED 5000
 
 class LocalResourceLocator: public LibraryService::IResourceLocator {
@@ -175,7 +176,7 @@ LocalLibraryService::Shared LocalLibraryService::Start(bool enableIndexer) {
         if (!this->messageQueue) {
             sqlite3_busy_timeout(this->db.NativeHandle(), 0);
         }
-        LocalLibraryService::CreateDatabase(this->db);
+        this->uuid = LocalLibraryService::CreateDatabase(this->db);
         if (!this->messageQueue) {
             sqlite3_busy_timeout(this->db.NativeHandle(), 10000);
         }
@@ -739,11 +740,9 @@ static void createSchema(db::Connection& db) {
             "meta_values.id = track_meta.meta_value_id AND "
             "meta_values.meta_key_id == meta_keys.id ");
 
-    /* session play queue table */
-    executeSchema(db,
-        "CREATE TABLE IF NOT EXISTS last_session_play_queue ( "
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            "track_id INTEGER)");
+    if (lastVersion < 15) {
+        executeSchema(db, "DROP TABLE IF EXISTS last_session_play_queue");
+    }
 
     /* upgrade playlist tracks table */
     if (lastVersion == 1) {
@@ -836,15 +835,45 @@ static void createSchema(db::Connection& db) {
         executeSchema(db, "ALTER TABLE replay_gain_nullable RENAME TO replay_gain");
     }
 
-    /* verify persisted queue and views before advancing the schema version. */
-    executeSchema(db, "SELECT track_id FROM last_session_play_queue ORDER BY id LIMIT 0");
     executeSchema(db, "SELECT * FROM tracks_view LIMIT 0");
     executeSchema(db, "SELECT * FROM extended_metadata LIMIT 0");
     requireSchema(LocalLibraryService::CreateIndexes(db));
     setVersion(db, DATABASE_VERSION);
 }
 
-void LocalLibraryService::CreateDatabase(db::Connection& db) {
+static std::string databaseUuid(db::Connection& db) {
+    executeSchema(db, "CREATE TABLE IF NOT EXISTS library_identity ("
+        "id INTEGER PRIMARY KEY CHECK(id=1), uuid TEXT NOT NULL)");
+    db::Statement read("SELECT uuid FROM library_identity", db);
+    const auto result = read.Step();
+    requireSchema(result == db::Row || result == db::Done);
+    if (result == db::Row) {
+        std::string uuid(read.ColumnTextView(0));
+        requireSchema(IsLibraryUuid(uuid) && read.Step() == db::Done);
+        return uuid;
+    }
+
+    /* generate an RFC 9562 version 4 UUID once, inside the schema transaction. */
+    unsigned char bytes[16];
+    sqlite3_randomness(sizeof(bytes), bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    constexpr char hex[] = "0123456789abcdef";
+    std::string uuid;
+    for (size_t i = 0; i < sizeof(bytes); ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) {
+            uuid += '-';
+        }
+        uuid += hex[bytes[i] >> 4];
+        uuid += hex[bytes[i] & 15];
+    }
+    db::Statement insert("INSERT INTO library_identity (id, uuid) VALUES (1, ?)", db);
+    insert.BindText(0, uuid);
+    requireSchema(insert.Step() == db::Done);
+    return uuid;
+}
+
+std::string LocalLibraryService::CreateDatabase(db::Connection& db) {
     /* check the schema before changing persistent settings such as WAL mode. */
     schemaVersion(db);
     requireSchema(sqlite3_exec(db.NativeHandle(),
@@ -855,8 +884,10 @@ void LocalLibraryService::CreateDatabase(db::Connection& db) {
         throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy), "Library database is busy");
     }
     requireSchema(begin == SQLITE_OK);
+    std::string uuid;
     try {
         createSchema(db);
+        uuid = databaseUuid(db);
         executeSchema(db, "COMMIT");
     }
     catch (...) {
@@ -864,6 +895,7 @@ void LocalLibraryService::CreateDatabase(db::Connection& db) {
         throw;
     }
     sqlite3_exec(db.NativeHandle(), "PRAGMA optimize", nullptr, nullptr, nullptr);
+    return uuid;
 }
 
 static bool executeAll(db::Connection& db, std::initializer_list<const char*> statements) {

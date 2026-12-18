@@ -214,6 +214,7 @@ namespace musik {
                         Durations durations;
                 };
 
+                std::optional<int64_t> PlayingId() const;
                 void RefreshPlayingTrack();
 
                 void ScrollToPlaying();

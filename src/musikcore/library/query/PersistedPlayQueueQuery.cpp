@@ -35,65 +35,34 @@
 #include "pch.hpp"
 #include "PersistedPlayQueueQuery.h"
 #include <musikcore/db/Statement.h>
-#include <musikcore/db/ScopedTransaction.h>
+#include <unordered_set>
 
 using namespace musik::core;
-using namespace musik::core::db;
 using namespace musik::core::library::query;
 
-const std::string PersistedPlayQueueQuery::kQueryName = "PersistedPlayQueueQuery";
-
-PersistedPlayQueueQuery::PersistedPlayQueueQuery(
-    Type type, std::vector<int64_t> tracks, int savedIndex) noexcept
-: tracks(std::move(tracks))
-, type(type)
-, savedIndex(savedIndex)
-{
-
-}
-
-bool PersistedPlayQueueQuery::OnRun(musik::core::db::Connection &db) {
-    if (this->type == Type::Save) {
-        ScopedTransaction transaction(db);
-
-        {
-            Statement deleteTracks("DELETE FROM last_session_play_queue", db);
-            deleteTracks.Step();
-        }
-
-        {
-            Statement insert("INSERT INTO last_session_play_queue (track_id) VALUES (?)", db);
-            for (const auto id : this->tracks) {
-                insert.Reset();
-                insert.BindInt64(0, id);
-                insert.Step();
+bool PersistedPlayQueueQuery::OnRun(db::Connection& db) {
+    /* one read snapshot for the whole queue, including repeated occurrences. */
+    db::Statement visible("SELECT id FROM tracks WHERE visible = 1 AND id IN (SELECT value FROM json_each(?))", db);
+    visible.BindText(0, nlohmann::json(this->tracks).dump());
+    std::unordered_set<int64_t> available;
+    int result;
+    while ((result = visible.Step()) == db::Row) {
+        available.insert(visible.ColumnInt64(0));
+    }
+    if (result != db::Done) {
+        return false;
+    }
+    size_t kept = 0;
+    const auto saved = this->index;
+    this->index = SIZE_MAX;
+    for (size_t i = 0; i < this->tracks.size(); ++i) {
+        if (available.contains(this->tracks[i])) {
+            if (i == saved) {
+                this->index = kept;
             }
+            this->tracks[kept++] = this->tracks[i];
         }
     }
-    else if (this->type == Type::Restore) {
-        /* read the full queue before changing playback. */
-        this->tracks.clear();
-        Statement query(
-            "SELECT tracks.id FROM last_session_play_queue AS queue "
-            "LEFT JOIN tracks ON tracks.id = queue.track_id AND tracks.visible = 1 "
-            "ORDER BY queue.id ASC", db);
-        size_t originalIndex = 0;
-        int step;
-        while ((step = query.Step()) == db::Row) {
-            if (!query.IsNull(0)) {
-                /* Keep the saved position tied to the same row when entries are missing. */
-                if (this->savedIndex >= 0 && originalIndex == static_cast<size_t>(this->savedIndex)) {
-                    this->restoredIndex = static_cast<int>(this->tracks.size());
-                }
-                this->tracks.push_back(query.ColumnInt64(0));
-            }
-            ++originalIndex;
-        }
-        if (step != db::Done) {
-            return false;
-        }
-
-    }
-
+    this->tracks.resize(kept);
     return true;
 }

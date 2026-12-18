@@ -5,7 +5,7 @@
 
 /* wire vocabulary shared by the native client and the server plugin. */
 namespace musik { namespace core { namespace net { namespace server_websocket {
-    inline constexpr unsigned ApiVersion = 22;
+    inline constexpr unsigned ApiVersion = 23;
     inline constexpr unsigned MinimumPlaybackApiVersion = 22;
     inline constexpr unsigned ClientSdkVersion = 24;
     inline constexpr std::size_t MaxPageSize = 1000;
@@ -83,6 +83,7 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char anchor_id[] = "anchor_id";
         inline constexpr char anchor_index[] = "anchor_index";
         inline constexpr char api_version[] = "api_version";
+        inline constexpr char library_uuid[] = "library_uuid";
         inline constexpr char app_version[] = "app_version";
         inline constexpr char artist[] = "artist";
         inline constexpr char artist_id[] = "artist_id";

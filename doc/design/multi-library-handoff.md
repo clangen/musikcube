@@ -46,12 +46,11 @@ can also use several contexts for separate callback loops.
    library per queue. Keep the playback destination independent. Define
    persistence and restore behavior for nondefault libraries before shipping.
    Suggest an independent API/ABI review at this checkpoint.
-4. **Remote reconnection.** Persist a UUID per database and send it during
-   authentication. Preserve an open view and its filters on reconnect to the
+4. **Remote reconnection.** Use the authenticated database UUID to preserve
+   an open view and its filters on reconnect to the
    same library. A different UUID invalidates the old view. Never retarget
    old track references, results or in-flight writes across a connection
-   change. Decide how to handle older servers without UUIDs and database
-   clones. Keep the remote session responsible for connectivity.
+   change. Keep the remote session responsible for connectivity.
 5. **Release verification.** Exercise installed C and C++ SDKs, bindings and
    native apps on macOS, Linux and Windows. Update the migration notes and
    Doxygen reference. The experimental ABI stays at 0.3 during development.
@@ -123,8 +122,8 @@ read-only views directly to queries or select them on a request-only context.
 
 [ADR-0017](../adr/0017-library-status-and-observers.md) records identity and
 observer semantics. See the [migration guide](../musikcore-sdk-migration.md)
-for the changed ABI and binding calls. The CI pin targets bindings revision
-`2a63a01`. Publish that revision before running remote CI.
+for the changed ABI and binding calls. Phase 2 is `d8cecca3d` in musikcube
+and `2a63a01` in the bindings.
 
 - A view reports supported operations separately from connectivity. A lazy
   reader supports reads. Remote views also support edits. Writable local
@@ -136,8 +135,27 @@ for the changed ABI and binding calls. The CI pin targets bindings revision
 - Aliases share IDs even across independent filters. Reconnecting still
   gives the session a new identity. Rust IDs keep their library alive.
 
-**Next step** is phase 3. Changing the selection can still interrupt
-playback. Separate the queue's source from the selected browsing view.
+## Phase 3 handoff
+
+The matching bindings revision is `62fe2f1`. Publish it before running remote CI.
+
+[ADR-0018](../adr/0018-playback-session-identity.md) records the queue and
+restart contract. Persistent UUIDs moved ahead of session restore. Schema
+15 creates the UUID on writable open. Protocol 23 requires it during
+authentication. There is no fallback for older servers or saved queues.
+
+The local playback service owns its source and observes disconnections.
+Browsing changes leave the queue alone. Playback owns a private
+`playback-session.json` containing the UUID, IDs, row and time. The dispatcher
+applies verified explicit local rows on a later dispatch pass. The app must
+reopen and select explicit sources. A pending restore never initiates a
+connection. Closing the app during metadata lookup or buffering preserves
+the saved row and position. Explicit Stop cancels the restore.
+Do not use the persistent UUID as a replacement for live ID checks.
+
+**Next step** is preserving browsing filters when a session reconnects to
+the same library. Keep existing results and in-flight work bound to the old
+connection. Review the public API and ABI before proceeding.
 
 ## Reproducing the checks
 
@@ -147,7 +165,7 @@ suite. See [testing](testing-design.md) for prerequisites and configuration.
 ```sh
 cmake --build build/tests-release --target musikcube_tests --parallel
 ctest --test-dir build/tests-release --output-on-failure \
-    -R 'abi\.(arguments|dispatch)$|isolated_contexts|isolated_remote_contexts|managed_runtime|independent_library_workers|database_failure|installed_sdk'
+    -R 'abi\.(arguments|dispatch)$|isolated_.*contexts|managed_runtime|remote_audio$|remote_versions|backend_parity|playback_commands|independent_library_workers|database_failure|installed_sdk'
 ctest --test-dir build/tests-release --output-on-failure
 python3 doc/generate-api.py
 ```
@@ -164,13 +182,27 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
 - All 302 macOS Release CTest cases passed, including the installed C and
   C++ SDK consumers and the worker isolation regression. The Rust workspace
   passed 72 tests with one manual rendering benchmark ignored. The .NET
-  integration program and Carbon's `carbon.library` test passed. The C and
+  integration program passed. The C and
   C++ Doxygen tables contain both access modes. The C reference lists all
   four `MC_LIBRARY_CAPABILITY_*` values. Existing documentation and compiler
   warnings remain.
 - The phase 2 macOS checks include delivery to 80 playlist listeners while
   the UI is idle, stale remote handles after reconnect, the Ratatui daemon
   and 37 egui scenarios.
+- Phase 3 checks include UUID creation and persistence across migration and
+  reopen, authentication rejection, deferred restore, missing local tracks,
+  duplicate remote rows, closing during lookup and buffering, and switching
+  browsing views while the headless output continues receiving remote audio.
+  The Android debug build and 11 unit tests passed.
+- The Carbon app built. The full Carbon test passed earlier in phase 3.
+  On the locked desktop both the earlier and revised builds failed to get
+  window focus. A separate run of the library and playback subset passed.
+  Repeat the full `carbon.library` test on an unlocked desktop.
+- In three macOS runs with 100,000 occurrences of one track in an explicit
+  library, selection returned in 0.07–0.09 ms and restore finished in
+  10–14 ms. This exercises repeated IDs. It does not measure 100,000 unique
+  tracks. Clearing a stopped queue released all five database descriptors
+  held for its explicit source.
 - A separate macOS smoke test used one request-only context, 40 copies of
   the indexed test library and one writable view per copy. Select each view,
   submit one rating per library for track 1, clear the selection and drop
@@ -180,8 +212,11 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
   run. Include the cost of one thread per active library in desktop testing.
 - The Linux x86-64 glibc 2.28 and Windows x86-64 GNU cross-compilers each
   compiled 13 representative C++ translation units in phase 1 and eight in
-  phase 2. The Linux Rust workspace passed `cargo check`. The .NET integration
-  project built for both targets.
-  Native Linux and Windows execution remains open. The Windows Rust build
-  requires the matching Windows SDK including `musikcore.dll`.
+  phase 2. The phase 3 check includes the audio queue, session and UUID code.
+  The Linux Rust workspace passed `cargo check`. The .NET integration
+  project built for both targets. WinUI C# compiled against the Windows
+  App SDK with generated control declarations in place of the XAML compiler.
+  Native Linux and Windows execution and a full WinUI build remain open.
+  The Windows Rust build requires the matching Windows SDK including
+  `musikcore.dll`.
 - Do not push or merge without authorization.

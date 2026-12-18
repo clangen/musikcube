@@ -109,6 +109,7 @@ PlaybackEvents::~PlaybackEvents() {
 }
 
 void PlaybackEvents::Close() {
+    std::lock_guard lock(this->mutex);
     if (this->active.exchange(false)) {
         this->queue.Unregister(this);
     }
@@ -129,7 +130,11 @@ std::shared_ptr<LiveObserver> PlaybackEvents::Subscribe(mc_playback_changed_fn c
 }
 
 void PlaybackEvents::Post(std::function<void()> deliver) {
-    this->queue.Post(std::make_shared<PlaybackNotification>(this, std::move(deliver)));
+    /* a library worker can finish after the playback owner has closed its queue. */
+    std::lock_guard lock(this->mutex);
+    if (this->active.load()) {
+        this->queue.Post(std::make_shared<PlaybackNotification>(this, std::move(deliver)));
+    }
 }
 
 static void notifyObserver(PlaybackEvents& events, const std::weak_ptr<LiveObserver>& weak, mc_playback_event_type event,

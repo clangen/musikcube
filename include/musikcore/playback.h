@@ -302,6 +302,7 @@ MC_CHECK_ENUM(mc_playback_track_action);
  * mc_result result = mc_playback_use_track(playback, track, MC_PLAYBACK_TRACK_PLAY_NEXT);
  * @endcode
  *
+ * @retval MC_ERROR_LIBRARY_MISMATCH Inserting would mix libraries in one queue.
  * @retval MC_ERROR_NOT_FOUND The track's local library is unavailable.
  * @retval MC_ERROR_STALE_SNAPSHOT The track belongs to a different remote library.
  * @retval MC_ERROR_UNSUPPORTED The action is unknown.
@@ -392,7 +393,9 @@ MC_API size_t MC_CALL mc_play_queue_get_current_index(const mc_play_queue *queue
 MC_API size_t MC_CALL mc_play_queue_get_retained_index(const mc_play_queue *queue);
 
 /**
- * Load an ordered result from the selected library without starting playback.
+ * Load an ordered result without starting playback. A stopped queue can adopt a new
+ * library. While starting, buffering, prepared, playing or paused, tracks from
+ * another library return MC_ERROR_LIBRARY_MISMATCH.
  *
  * @thread_any
  */
@@ -401,6 +404,7 @@ MC_API mc_result MC_CALL mc_playback_replace_queue(mc_playback *playback, const 
 /**
  * Replace the queue while retaining active playback. Index must identify an entry in the ordered
  * result. An index outside that result returns MC_ERROR_NOT_FOUND before sending a remote command.
+ * The same library restrictions apply as for mc_playback_replace_queue().
  *
  * @thread_any
  */
@@ -409,6 +413,8 @@ MC_API mc_result MC_CALL mc_playback_hot_swap_queue(mc_playback* playback, const
 /**
  * Insert the tracks in result order, keeping duplicates. Pass @ref MC_PLAYBACK_TRACK_PLAY_NEXT,
  * @ref MC_PLAYBACK_TRACK_APPEND, or @ref MC_PLAYBACK_TRACK_PREPEND as the action.
+ * An empty result has no effect. An empty, stopped queue adopts the source library. A different source returns
+ * MC_ERROR_LIBRARY_MISMATCH without changing a populated queue.
  * To replace the queue and start playback, call mc_playback_play_result().
  *
  * @thread_any

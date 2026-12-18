@@ -545,8 +545,8 @@ Remote batch queries support a lossless projection that preserves NULL and
 empty values. Projected requests require a projected response.
 
 Playback accepts calls from application and plugin workers. The dispatcher executes live operations and returns the result to the caller. Queue snapshots capture immutable
-revisions; edits, shuffle, and library changes invalidate stale positional
-actions before mutation. Stopped playback has no current row even before the
+revisions. Edits, shuffle and queue source changes invalidate stale positional
+actions before mutation. Selecting another browsing view keeps snapshots valid. Stopped playback has no current row even before the
 deferred engine notification, while its retained row remains available for
 selection and Play Next. Queue-change notifications must run outside engine
 signal locks and support safe replacement/unsubscription.

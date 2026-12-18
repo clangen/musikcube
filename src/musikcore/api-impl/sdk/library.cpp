@@ -197,6 +197,7 @@ namespace {
             .endpoint = status.endpoint.c_str(),
             .server_version = status.serverVersion.c_str(),
             .capabilities = view ? view->Capabilities() : 0u,
+            .uuid = view ? view->Uuid().c_str() : "",
         };
         read(data, &snapshot);
     }
@@ -230,7 +231,7 @@ mc_result MC_CALL mc_library_read_status(const mc_library* library, mc_library_s
 
     using namespace musik::core;
     return ffi::exception_barrier(nullptr, [&] {
-        const auto& view = library->instance;
+        const auto view = library->instance;
         const auto status = viewStatus(view);
         readStatus(status, view, read, data);
         return MC_OK;

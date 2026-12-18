@@ -133,6 +133,15 @@ static void showPlaylistMessage(const std::string& text) {
     App::Overlays().Push(dialog);
 }
 
+void PlayQueueOverlays::ShowQueueError(mc_result status) {
+    if (status == MC_ERROR_LIBRARY_MISMATCH) {
+        showPlaylistMessage(_TSTR("playqueue_library_mismatch"));
+    }
+    else if (status != MC_OK) {
+        showPlaylistMessage(api::Error(status).what());
+    }
+}
+
 static void readCategoryId(api::Context& musikcore, const api::TrackRef& track,
     AsyncCallbackScope::Token token, const char* field, std::function<void(int64_t)> resolved)
 {
@@ -168,9 +177,11 @@ static void handleJumpTo(api::Context& musikcore, const api::TrackRef& track,
     constexpr int64_t categories[] = {
         cube::message::category::Album, cube::message::category::Artist, cube::message::category::Genre
     };
-    readCategoryId(musikcore, track, token, fields[index], [&messageQueue, category = categories[index]](int64_t id) {
-        messageQueue.Broadcast(runtime::Message::Create(nullptr, cube::message::JumpToCategory, category, id));
-    });
+    auto origin = std::make_shared<api::Library>(track.Origin());
+    readCategoryId(musikcore, track, token, fields[index],
+        [&messageQueue, origin, category = categories[index]](int64_t id) {
+            messageQueue.Broadcast(std::make_shared<CategoryJump>(std::move(*origin), category, id));
+        });
 }
 
 static void showPlaylistPicker(const std::string& title, bool allowCreate,
@@ -264,7 +275,7 @@ void PlayQueueOverlays::ShowAddTrackOverlay(
                             MC_PLAYBACK_TRACK_PREPEND, MC_PLAYBACK_TRACK_APPEND,
                             MC_PLAYBACK_TRACK_PLAY_NEXT, MC_PLAYBACK_TRACK_PLAY_NOW
                         };
-                        musikcore.GetPlayback().UseTrack(*track, actions[index - Prepend]);
+                        ShowQueueError(musikcore.GetPlayback().UseTrack(*track, actions[index - Prepend]));
                     }
                     else if (index == AddToPlaylist) {
                         const auto id = track->Id();
@@ -366,10 +377,10 @@ void PlayQueueOverlays::ShowAddCategoryOverlay(
                             };
                             const auto action = index - 1;
                             if (action < std::size(actions)) {
-                                handle.InsertResult(result, actions[action]);
+                                ShowQueueError(handle.InsertResult(result, actions[action]));
                             }
                             else if (result.Size()) {
-                                handle.HotSwapQueue(result, 0);
+                                ShowQueueError(handle.HotSwapQueue(result, 0));
                             }
                         });
                 }
@@ -439,13 +450,13 @@ void PlayQueueOverlays::ShowAlbumDividerOverlay(
                                     /* Playback validates the result's origin again before editing the queue. */
                                     auto playback = musikcore.GetPlayback();
                                     if (index == PlayAlbum) {
-                                        playback.Play(result, 0);
+                                        ShowQueueError(playback.Play(result, 0));
                                     }
                                     else {
                                         constexpr mc_playback_track_action actions[] = {
                                             MC_PLAYBACK_TRACK_PREPEND, MC_PLAYBACK_TRACK_APPEND, MC_PLAYBACK_TRACK_PLAY_NEXT
                                         };
-                                        playback.InsertResult(result, actions[index - FirstQueueInsert]);
+                                        ShowQueueError(playback.InsertResult(result, actions[index - FirstQueueInsert]));
                                     }
                                 });
                         });

@@ -9,6 +9,25 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
+- Rebuild all clients and plugins for the new `mc_library_status.uuid`
+  and `mc_plugin_library_service.library_uuid` fields. Server protocol 23
+  requires a lowercase version 4 `library_uuid` in the authentication
+  environment. Upgrade the server before connecting a new client.
+- Writable opens upgrade the database to schema 15. Back up the database
+  before upgrading. Existing music and playlists are retained. The old
+  saved queue has no source UUID and is discarded. Previous builds that
+  reject newer schemas cannot open the upgraded file.
+- A browsing change leaves playback running. Use play now to start tracks
+  from another source. Appending across libraries returns
+  `MC_ERROR_LIBRARY_MISMATCH` (Rust `LibraryMismatch`, .NET `Status.LibraryMismatch`).
+  Use `mc_library_is_same()` for live ID compatibility. A matching UUID
+  alone does not validate live handles across a reconnect.
+- The playback session restores when its source UUID becomes available.
+  Select an explicit library after reopening or authenticating it.
+  Explicit local restore completes asynchronously. Listen for queue changes
+  before selecting the library. Stop or clear cancels pending restore.
+  Keep the remote session alive while streaming from that server.
+
 - Rebuild local library callers and the runtime together. The experimental
   three-argument C function `mc_library_open_local(directory, access, &library)`
   replaces the separate factories. Earlier experimental runtimes also used

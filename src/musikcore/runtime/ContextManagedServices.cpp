@@ -162,7 +162,7 @@ namespace musik { namespace core { namespace ffi {
                 });
             }
             if (services & MC_SERVICE_PLAYBACK) {
-                this->playback = std::make_unique<audio::LocalPlaybackService>(*this->queue, this->active);
+                this->playback = std::make_unique<audio::LocalPlaybackService>(*this->queue, this->local);
             }
             if (this->indexer) {
                 this->indexStarted = this->indexer->Started.Subscribe([this] { this->OnIndexStarted(); });
@@ -176,8 +176,8 @@ namespace musik { namespace core { namespace ffi {
                 this->PublishSelection(true);
             }
 
-            if (this->playback && !this->playback->Initialize()) {
-                throw std::system_error(std::make_error_code(std::errc::io_error), "Could not restore playback context");
+            if (this->playback) {
+                this->playback->Initialize();
             }
             this->playbackDestination = std::make_shared<audio::PlaybackDestination>(this->queue, this->playback.get());
             if (this->indexer) {
@@ -199,9 +199,6 @@ namespace musik { namespace core { namespace ffi {
             {
                 /* A reconnect cannot rebind the selected handle to the new connection. */
                 this->explicitInvalid = true;
-                if (this->playback) {
-                    this->playback->InvalidateDisconnectedLibrary();
-                }
                 auto status = CaptureLibraryStatus(this->active, true);
                 status.state = MC_LIBRARY_DISCONNECTED;
                 publish_library_selection(*this->context, nullptr, std::move(status), false);
@@ -241,11 +238,7 @@ namespace musik { namespace core { namespace ffi {
 
         mc_result ConfigurePlaybackDestination(mc_playback_destination destination, const library::Library::Shared& library) override {
             if (destination == MC_PLAYBACK_DESTINATION_LOCAL) {
-                const auto status = this->playbackDestination->SelectLocal();
-                if (status == MC_OK) {
-                    this->playback->UseLibraryForNewTracks(this->active);
-                }
-                return status;
+                return this->playbackDestination->SelectLocal();
             }
             /* an explicit remote remains the requested server after disconnect.
             its old connection version must never redirect a command to the default server. */
@@ -260,9 +253,6 @@ namespace musik { namespace core { namespace ffi {
                 return MC_ERROR_STALE_SNAPSHOT;
             }
             const auto status = this->playbackDestination->SelectRemote(server);
-            if (status == MC_OK && this->playback) {
-                this->playback->UseLibraryForNewTracks(this->local);
-            }
             if (status == MC_OK && !attached &&
                 server->WebSocketClient().ConnectionState() == net::WebSocketClient::State::Disconnected)
             {
@@ -400,7 +390,7 @@ namespace musik { namespace core { namespace ffi {
             this->explicitStateChanged.Reset();
             this->explicitLibrary.reset();
             if (changed) {
-                this->SwitchLibrary(selected);
+                this->active = selected;
                 this->PublishSelection(true);
             }
 
@@ -434,7 +424,10 @@ namespace musik { namespace core { namespace ffi {
             if (!library->Matches(selected.get())) {
                 return MC_ERROR_NOT_FOUND;
             }
-            this->SwitchLibrary(std::move(selected));
+            this->active = std::move(selected);
+            if (this->playback) {
+                this->playback->RestoreSession(library);
+            }
             this->explicitLibrary = library;
             this->explicitInvalid = false;
             this->explicitStateChanged = std::move(observer);
@@ -444,14 +437,6 @@ namespace musik { namespace core { namespace ffi {
     private:
         static constexpr int ExplicitLibraryChanged = 1;
         std::shared_ptr<audio::PlaybackDestination> playbackDestination;
-
-        void SwitchLibrary(LibraryService::Shared selected) {
-            if (this->playback && this->playbackDestination->Service() == this->playback.get()) {
-                this->playback->InvalidateDisconnectedLibrary();
-                this->playback->SelectLibrary(selected);
-            }
-            this->active = std::move(selected);
-        }
 
         void StartLogging(bool observe) {
             std::vector<std::unique_ptr<debug::IBackend>> backends;
@@ -469,11 +454,11 @@ namespace musik { namespace core { namespace ffi {
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }
 
-        void OnRemoteStateChanged(LibraryService::ConnectionState) {
+        void OnRemoteStateChanged(LibraryService::ConnectionState state) {
+            if (this->playback && state == LibraryService::ConnectionState::Connected) {
+                this->playback->RestoreSession(CreateLibrary(this->remote));
+            }
             if (!this->explicitLibrary && this->active == this->remote) {
-                if (this->playback) {
-                    this->playback->InvalidateDisconnectedLibrary();
-                }
                 this->PublishSelection(false);
             }
         }

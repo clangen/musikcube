@@ -70,6 +70,19 @@ also keep one configured engine for plugins, indexing and local playback.
   Check indexer capabilities in `musikcore.integration.api.managed_runtime`
   and stale connection status in `musikcore.integration.api.isolated_remote_contexts`.
   `musikcore.abi.dispatch` checks selection changes and listener replacement.
+- [x] [ADR-0018](../adr/0018-playback-session-identity.md) separates browsing
+  from playback. `musikcore.integration.api.isolated_contexts` covers source
+  retention, cross-library rejection and deferred session restore after reopen.
+  `musikcore.integration.api.isolated_remote_contexts` checks UUID stability
+  across reconnect and distinct connection identities. Verify authentication in
+  `musikcore.integration.api.remote_versions` and
+  `musikcore.integration.api.managed_runtime`. Check duplicate queue entries
+  and resume position across early shutdown in
+  `musikcore.integration.api.backend_parity`.
+  `musikcore.integration.api.production.playback_commands` checks immediate
+  append, stop and shutdown during metadata lookup, buffering and writer release.
+  The egui loopback check selects remote rows while browsing the local
+  database and verifies the original connection survives multi-row Play.
 - [ ] Verify the installed C, C++, Rust and .NET callers on all release
   platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
   `writable_views_share_edits_across_contexts` case and the .NET

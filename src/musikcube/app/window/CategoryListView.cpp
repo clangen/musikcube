@@ -152,6 +152,7 @@ void CategoryListView::ReadCategoryPage(std::shared_ptr<std::vector<api::Categor
                 categories->end(), std::make_move_iterator(page.begin()), std::make_move_iterator(page.end()));
             if (complete) {
                 this->ApplyCategories(std::move(*categories));
+                this->RefreshPlayingCategory();
             }
             else {
                 try {
@@ -231,10 +232,13 @@ void CategoryListView::RefreshPlayingCategory() {
     this->playingCategoryName.clear();
     this->OnAdapterChanged();
 
-    /* Read the category from the playing track's library, even if selection changes. */
+    /* category IDs are local to the library being browsed. */
     try {
         const auto track = this->playback.CurrentTrack();
-        if (!track || !this->IsVisible() || !this->IsParentVisible()) {
+        const auto library = this->musikcore.GetLibrary();
+        if (!track || !library || !track->Origin().SameLibrary(*library) ||
+            !this->IsVisible() || !this->IsParentVisible())
+        {
             return;
         }
 

@@ -57,6 +57,7 @@ static json getEnvironment(Context& context) {
     return {
         { serverprefs::AudioEnabled, context.settings.Boolean(serverprefs::AudioEnabled.c_str()) },
         { serverprefs::AudioPort, context.settings.Integer(serverprefs::AudioPort.c_str()) },
+        { wire::field::library_uuid, context.library->library_uuid },
         { wire::field::sdk_version, wire::ClientSdkVersion },
         { wire::field::app_version, MUSIKCUBE_VERSION },
         { wire::field::api_version, wire::ApiVersion }

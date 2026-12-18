@@ -318,6 +318,9 @@ void RemoteLibrarySettingsLayout::SaveSettings() {
     /* Replacing an unchanged connection would invalidate queued track origins. */
     const bool changed = host != prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME, "127.0.0.1") ||
         wssPort != prefs.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, MC_REMOTE_DEFAULT_WEBSOCKET_PORT) ||
+        httpPort != prefs.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_PORT, MC_REMOTE_DEFAULT_HTTP_PORT) ||
+        useTls != prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_TLS) ||
+        allowUntrustedHttp != prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_TLS_ALLOW_UNTRUSTED_CERTIFICATE) ||
         password != prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD) ||
         useTls != prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_TLS);
 

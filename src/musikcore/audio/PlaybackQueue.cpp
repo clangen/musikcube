@@ -1,10 +1,10 @@
 #include "PlaybackQueue.h"
-#include <musikcore/api-impl/common/error.h>
-#include <musikcore/api-impl/sdk/library-handles.h>
+#include <musikcore/api-impl/sdk/playback-events.h>
 #include <musikcore/api-impl/sdk/play-queue.h>
 #include <musikcore/message.hpp>
 #include <musikcore/debug.h>
 #include <musikcore/library/Indexer.h>
+#include <musikcore/library/TrackListData.h>
 #include <musikcore/library/query/TrackMetadataQuery.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/support/Settings.h>
@@ -19,12 +19,9 @@ using namespace musik::core::runtime;
 using namespace musik::core::prefs;
 using namespace musik::core::library::query;
 
-PlaybackQueue::PlaybackQueue(
-    LibraryService::Shared library, std::weak_ptr<const void> session, runtime::IMessageQueue& messages)
-: selectedLibrary(std::move(library))
-, session(std::move(session))
+PlaybackQueue::PlaybackQueue(std::weak_ptr<PlaybackEvents> session, runtime::IMessageQueue& messages)
+: session(std::move(session))
 , messageQueue(messages) {
-    ObserveIndexer(this->selectedLibrary->Indexer());
     this->messageQueue.Register(this);
 }
 
@@ -38,11 +35,13 @@ void PlaybackQueue::Shutdown() {
     this->messageQueue.Unregister(this);
 }
 
-/* A pending playback command refers to the index order before this edit. */
-void PlaybackQueue::AdvanceQueueVersion() {
+void PlaybackQueue::AdvanceQueueVersion(size_t firstChanged) {
     this->queueVersion.Advance();
     this->cachedTrackList.reset();
-    CancelTrackLookup();
+    /* appending after `Play()` leaves the requested occurrence in place. */
+    if (this->pendingStart >= firstChanged) {
+        this->CancelTrackLookup();
+    }
 }
 
 StateVersion PlaybackQueue::QueueVersion() const {
@@ -58,11 +57,9 @@ mc_result PlaybackQueue::Snapshot(mc_play_queue& queue, const std::optional<api:
         return MC_OK;
     }
 
-    /* position changes reuse the same ordered tracks. an initially disconnected
-    queue can acquire a library later, even when its order has not changed. */
-    const auto library = this->TrackLibrary();
-    if (!this->cachedTrackList || this->cachedTrackList->library != library) {
-        this->cachedTrackList = std::make_shared<TrackListData>(this->trackIds, library);
+    /* every nonempty queue already owns its source, including after restore. */
+    if (!this->cachedTrackList) {
+        this->cachedTrackList = std::make_shared<TrackListData>(this->trackIds, this->trackLibrary);
     }
     queue.tracks = this->cachedTrackList;
     const auto index = this->currentIndex;
@@ -82,7 +79,7 @@ mc_result PlaybackQueue::Replace(const TrackListData& result, const std::optiona
     }
 
     std::lock_guard lock(this->mutex);
-    if (!result.library->Matches(this->selectedLibrary.get())) {
+    if (!result.library->Matches(result.library->Service().get())) {
         return MC_ERROR_NOT_FOUND;
     }
 
@@ -107,7 +104,7 @@ mc_result PlaybackQueue::HotSwap(
     }
 
     std::lock_guard lock(this->mutex);
-    if (index >= result.ids.size() || !result.library->Matches(this->selectedLibrary.get())) {
+    if (index >= result.ids.size() || !result.library->Matches(result.library->Service().get())) {
         return MC_ERROR_NOT_FOUND;
     }
 
@@ -150,7 +147,7 @@ mc_result PlaybackQueue::Remove(const mc_play_queue& snapshot, size_t index) {
 
 bool PlaybackQueue::TrackLibraryAvailable() const {
     std::lock_guard lock(this->mutex);
-    return !this->trackLibrary || this->trackLibrary->Matches(this->selectedLibrary.get());
+    return !this->trackLibrary || this->trackLibrary->Matches(this->trackLibrary->Service().get());
 }
 
 bool PlaybackQueue::IsCurrent(const mc_play_queue& queue) const {
@@ -164,11 +161,15 @@ mc_result PlaybackQueue::Insert(
         return MC_ERROR_UNSUPPORTED;
     }
     auto editor = this->Edit();
-    if (!trackLibrary->Matches(this->selectedLibrary.get()) || !this->TrackLibraryAvailable()) {
+    if (!trackLibrary->Matches(trackLibrary->Service().get()) || !this->TrackLibraryAvailable()) {
         return MC_ERROR_NOT_FOUND;
     }
     if (ids.empty()) {
         return MC_OK;
+    }
+
+    if (this->trackLibrary && !this->trackLibrary->SameLibrary(*trackLibrary)) {
+        return MC_ERROR_LIBRARY_MISMATCH;
     }
 
     size_t first = this->trackIds.size();
@@ -180,7 +181,7 @@ mc_result PlaybackQueue::Insert(
     }
     editor.Insert(ids, first);
     if (!this->trackLibrary) {
-        this->trackLibrary = trackLibrary;
+        this->SetOrigin(trackLibrary);
     }
     return MC_OK;
 }
@@ -196,7 +197,7 @@ void PlaybackQueue::Install(std::span<const int64_t> ids, library::Library::Shar
     const bool wasShuffled = !this->originalIndices.empty();
     this->originalIndices.clear();
     this->currentIndex = this->nextIndex = NoPosition;
-    this->trackLibrary = std::move(trackLibrary);
+    this->SetOrigin(ids.empty() ? nullptr : std::move(trackLibrary));
     AdvanceQueueVersion();
     if (wasShuffled) {
         this->changed.Publish(Change::ShuffleChanged);
@@ -256,8 +257,11 @@ PlaybackQueue::Editor::Editor(PlaybackQueue& queue)
 }
 
 PlaybackQueue::Editor::~Editor() {
-    if (this->edited) {
-        this->queue.AdvanceQueueVersion();
+    if (this->firstChanged != NoPosition) {
+        if (this->queue.trackIds.empty()) {
+            this->queue.SetOrigin(nullptr);
+        }
+        this->queue.AdvanceQueueVersion(this->firstChanged);
         if (this->initialIndex != this->queue.currentIndex || this->nextTrackInvalidated) {
             this->queue.nextIndex = NoPosition;
             this->queue.changed.Publish(Change::NextEntryChanged);
@@ -290,7 +294,7 @@ void PlaybackQueue::Editor::Insert(std::span<const int64_t> ids, size_t index) {
     else if (index == this->queue.currentIndex + 1) {
         this->nextTrackInvalidated = true;
     }
-    this->edited = true;
+    this->firstChanged = std::min(this->firstChanged, index);
 }
 
 bool PlaybackQueue::Editor::Move(size_t from, size_t to) {
@@ -315,7 +319,7 @@ bool PlaybackQueue::Editor::Move(size_t from, size_t to) {
             ++this->queue.currentIndex;
         }
         this->nextTrackInvalidated = true;
-        this->edited = true;
+        this->firstChanged = std::min({ this->firstChanged, from, to });
         return true;
     }
     return false;
@@ -333,7 +337,7 @@ bool PlaybackQueue::Editor::Delete(size_t index) {
             }
         }
         this->queue.trackIds.erase(this->queue.trackIds.begin() + index);
-        this->edited = true;
+        this->firstChanged = std::min(this->firstChanged, index);
         if (this->queue.trackIds.empty()) {
             this->queue.currentIndex = NoPosition;
         }
@@ -359,10 +363,9 @@ void PlaybackQueue::Editor::Clear() {
     this->queue.ClearMetadata();
     this->queue.trackIds.clear();
     this->queue.originalIndices.clear();
-    this->queue.trackLibrary.reset();
     this->queue.currentIndex = NoPosition;
     this->nextTrackInvalidated = true;
-    this->edited = true;
+    this->firstChanged = 0;
 }
 
 size_t PlaybackQueue::CurrentIndex() const {
@@ -421,7 +424,7 @@ std::optional<PlaybackQueue::PlayingEntry> PlaybackQueue::ConfirmStream(
     const auto current = this->currentIndex;
     const auto next = this->nextIndex;
     const auto expected = this->queueVersion;
-    const auto library = this->selectedLibrary;
+    const auto library = this->trackLibrary ? this->trackLibrary->Service() : nullptr;
     lock.unlock();
 
     /* Stream events carry a URI. Match the prepared successor before falling back to the
@@ -450,7 +453,7 @@ std::optional<PlaybackQueue::PlayingEntry> PlaybackQueue::ConfirmStream(
 bool PlaybackQueue::StartAt(size_t index, StateVersion expectedQueueVersion, const std::function<bool(LibraryService&)>& start) {
     std::lock_guard lock(this->mutex);
     /* Queries run unlocked. Serialize the transport start and its index commit with queue edits. */
-    if (!TrackIdAt(index, expectedQueueVersion) || !start(*this->selectedLibrary)) {
+    if (!TrackIdAt(index, expectedQueueVersion) || !start(*this->trackLibrary->Service())) {
         return false;
     }
     this->currentIndex = index;
@@ -458,50 +461,31 @@ bool PlaybackQueue::StartAt(size_t index, StateVersion expectedQueueVersion, con
     return true;
 }
 
-std::optional<StateVersion> PlaybackQueue::RestoreEntries(std::span<const int64_t> ids, StateVersion expectedQueueVersion) {
+std::optional<StateVersion> PlaybackQueue::RestoreEntries(
+    std::span<const int64_t> ids, const library::Library::Shared& source)
+{
     std::lock_guard lock(this->mutex);
-    if (this->queueVersion != expectedQueueVersion) {
+    if (!source || !source->Matches(source->Service().get())) {
         return {};
     }
-    Install(ids, CaptureLibrary());
+    Install(ids, source);
     ClearMetadata();
     this->changed.Publish(Change::EntriesChanged);
     return this->queueVersion;
 }
 
-library::Library::Shared PlaybackQueue::CaptureLibrary() const {
-    library::Library::Shared trackLibrary;
-    ffi::exception_barrier(nullptr, [&] {
-        trackLibrary = ffi::CreateLibrary(this->selectedLibrary);
-        return MC_OK;
-    });
-    return trackLibrary;
-}
-
-LibraryService::Shared PlaybackQueue::SelectedLibrary() const {
+library::Library::Shared PlaybackQueue::TrackLibrary() const {
     std::lock_guard lock(this->mutex);
-    return this->selectedLibrary;
-}
-
-library::Library::Shared PlaybackQueue::TrackLibrary() {
-    std::lock_guard lock(this->mutex);
-    /* remote startup can restore IDs before connecting. bind them once, then keep
-    that connection identity so a later reconnect cannot retarget the queue. */
-    if (!this->trackLibrary && !this->trackIds.empty()) {
-        this->trackLibrary = CaptureLibrary();
-    }
     return this->trackLibrary;
 }
 
-void PlaybackQueue::SelectLibrary(LibraryService::Shared library) {
-    ObserveIndexer(nullptr);
-    {
-        std::lock_guard lock(this->mutex);
-        Install({}, {});
-        this->selectedLibrary = library;
-        ClearMetadata();
+void PlaybackQueue::SetOrigin(library::Library::Shared source) {
+    if (this->trackLibrary && source && this->trackLibrary->SameLibrary(*source)) {
+        return;
     }
-    ObserveIndexer(library->Indexer());
+    this->ObserveIndexer(source ? source->Service()->Indexer() : nullptr);
+    this->ClearMetadata();
+    this->trackLibrary = std::move(source);
 }
 
 bool PlaybackQueue::IsPreparedIndex(size_t index) const {
@@ -511,7 +495,7 @@ bool PlaybackQueue::IsPreparedIndex(size_t index) const {
 
 std::optional<int64_t> PlaybackQueue::TrackIdAt(size_t index, std::optional<StateVersion> expectedQueueVersion) const {
     if ((expectedQueueVersion && *expectedQueueVersion != this->queueVersion) || index >= this->trackIds.size() || !TrackLibraryAvailable() ||
-        this->selectedLibrary->GetConnectionState() != LibraryService::ConnectionState::Connected)
+        this->trackLibrary->Service()->GetConnectionState() != LibraryService::ConnectionState::Connected)
     {
         return {};
     }
@@ -532,7 +516,7 @@ mc_result PlaybackQueue::ReplaceForPlayback(
         return MC_ERROR_UNSUPPORTED;
     }
     std::lock_guard lock(this->mutex);
-    if (!library->Matches(this->selectedLibrary.get())) {
+    if (!library->Matches(library->Service().get())) {
         return MC_ERROR_NOT_FOUND;
     }
     Install(ids, library);
@@ -550,9 +534,10 @@ void PlaybackQueue::ObserveIndexer(Indexer* indexer) {
     this->indexFinished.Reset();
     this->indexCancelled.Reset();
     if (indexer) {
-        /* A cancelled scan may already have committed new metadata. */
+        /* switching sources disconnects these callbacks under the queue lock.
+        a worker must never wait for that lock while disconnect waits for it. */
         auto invalidate = [this](int) {
-            ClearMetadata();
+            this->metadataInvalidated = true;
         };
         this->indexFinished = indexer->Finished.Subscribe(invalidate);
         this->indexCancelled = indexer->Cancelled.Subscribe(invalidate);
@@ -573,6 +558,7 @@ void PlaybackQueue::ClearMetadata() {
     std::lock_guard lock(this->mutex);
     /* a scan finishing must not discard a user's pending Play. that read may
     finish with its captured metadata; edits and Stop cancel playback intent. */
+    this->metadataInvalidated = false;
     this->recentTracks.clear();
 }
 
@@ -587,25 +573,31 @@ void PlaybackQueue::RememberTrack(const api::Track& track) {
 void PlaybackQueue::CancelTrackLookup() {
     std::lock_guard lock(this->mutex);
     this->pendingMetadata.reset();
+    this->pendingStart = NoPosition;
     this->messageQueue.Remove(this, MetadataTimeout);
+}
+
+bool PlaybackQueue::HasPendingStart() const {
+    std::lock_guard lock(this->mutex);
+    return this->pendingStart != NoPosition;
 }
 
 void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::Track>& playing, TrackReady ready,
     std::function<void()> onMiss, std::optional<StateVersion> expectedQueueVersion) {
     const auto requestVersion = expectedQueueVersion ? *expectedQueueVersion : this->QueueVersion();
     CancelTrackLookup();
-    TrackLibrary();
     if (auto track = FindTrack(index, playing, requestVersion)) {
-        ready(*track);
+        ready(*track, requestVersion);
         return;
     }
     std::unique_lock lock(this->mutex);
-    const auto library = this->selectedLibrary;
+    const auto library = this->trackLibrary;
     const auto id = TrackIdAt(index, requestVersion);
     if (!id) {
         return;
     }
     this->messageQueue.Post(Message::Create(this, MetadataTimeout), timeoutMs());
+    this->pendingStart = onMiss ? index : NoPosition;
     this->pendingMetadata = std::make_shared<TrackReady>(std::move(ready));
     std::weak_ptr<TrackReady> pending = this->pendingMetadata;
     lock.unlock();
@@ -613,32 +605,36 @@ void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::Track>& 
         onMiss();
     }
     auto query = std::make_shared<TrackMetadataQuery>(*id);
-    if (!library->Enqueue(query,
-            [this, id = *id, pending](LibraryService::QueryPtr completed) {
-                const auto resume = pending.lock();
-                if (!resume) {
-                    return;
-                }
-                std::unique_lock lock(this->mutex);
-                if (this->pendingMetadata != resume) {
-                    return;
-                }
-                this->pendingMetadata.reset();
-                this->messageQueue.Remove(this, MetadataTimeout);
-                if (!TrackLibraryAvailable()) {
-                    return;
-                }
-                const auto query = std::static_pointer_cast<TrackMetadataQuery>(completed);
-                const auto track = query->GetStatus() == db::IQuery::Finished ? query->Result() : std::nullopt;
-                if (track && track->Id() == id) {
-                    RememberTrack(*track);
-                    lock.unlock();
-                    (*resume)(*track);
-                }
-                else {
-                    musik::debug::warning("PlaybackQueue", "could not load playback metadata");
-                }
-            }))
+    /* only the owner may claim the callback. stop, edits and shutdown can
+    still cancel a result that has already arrived on a library worker. */
+    auto deliver = [this, id = *id, pending, query] {
+        const auto resume = pending.lock();
+        if (!resume) {
+            return;
+        }
+        std::unique_lock lock(this->mutex);
+        if (this->pendingMetadata != resume) {
+            return;
+        }
+        this->CancelTrackLookup();
+        if (!this->TrackLibraryAvailable()) {
+            return;
+        }
+        const auto track = query->GetStatus() == db::IQuery::Finished ? query->Result() : std::nullopt;
+        if (!track || track->Id() != id) {
+            musik::debug::warning("PlaybackQueue", "could not load playback metadata");
+            return;
+        }
+        this->RememberTrack(*track);
+        const auto version = this->queueVersion;
+        lock.unlock();
+        (*resume)(*track, version);
+    };
+    if (!library->Enqueue(query, [session = this->session, deliver = std::move(deliver)](auto) mutable {
+            if (auto events = session.lock()) {
+                events->Post(std::move(deliver));
+            }
+        }))
     {
         CancelTrackLookup();
         musik::debug::warning("PlaybackQueue", "could not submit playback metadata request");
@@ -651,6 +647,9 @@ std::optional<api::Track> PlaybackQueue::FindTrack(
     const auto id = TrackIdAt(index, expectedQueueVersion);
     if (!id) {
         return {};
+    }
+    if (this->metadataInvalidated.exchange(false)) {
+        this->recentTracks.clear();
     }
     for (const auto& track : this->recentTracks) {
         if (track.Id() == *id) {

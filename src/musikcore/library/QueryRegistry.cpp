@@ -48,7 +48,6 @@
 #include <musikcore/library/query/DirectoryTrackListQuery.h>
 #include <musikcore/library/query/LyricsQuery.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
-#include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
@@ -126,10 +125,4 @@ namespace musik { namespace core { namespace library { namespace QueryRegistry {
         return std::shared_ptr<ISerializableQuery>();
     }
 
-    bool IsLocalOnlyQuery(const std::string& queryName) {
-        static const std::set<std::string> sLocalOnlyQuerys = {
-            PersistedPlayQueueQuery::kQueryName };
-
-        return sLocalOnlyQuerys.find(queryName) != sLocalOnlyQuerys.end();
-    }
 } } } }

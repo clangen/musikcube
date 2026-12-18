@@ -5,6 +5,7 @@
 #include <musikcore/library.hpp>
 #include <musikcore/subscriptions.hpp>
 #include <musikcore/audio/PlaybackTypes.h>
+#include <atomic>
 #include <optional>
 #include <deque>
 #include <musikcore/message.hpp>
@@ -16,6 +17,8 @@
 struct TrackListData;
 
 namespace musik { namespace core { namespace audio {
+    class PlaybackEvents;
+
     /* keeps the upcoming tracks in order and remembers which index is playing, even when the same
     track appears twice. use the queue to edit entries or choose the next index after a shuffle or repeat.
     the playback service listens for changes and handles the audio. */
@@ -41,19 +44,19 @@ namespace musik { namespace core { namespace audio {
 
         enum class Change { EntriesChanged, NextEntryChanged, PrepareNextTrack, ShuffleChanged };
 
-        PlaybackQueue(
-            LibraryService::Shared library, std::weak_ptr<const void> session, runtime::IMessageQueue& messages);
+        PlaybackQueue(std::weak_ptr<PlaybackEvents> session, runtime::IMessageQueue& messages);
         ~PlaybackQueue() override;
         void Shutdown();
 
         /* `FindTrack()` only returns already loaded metadata. `ResolveTrack()` reads missing
         local or remote metadata asynchronously and calls ready while the index is still valid. */
-        using TrackReady = std::function<void(const api::Track&)>;
+        using TrackReady = std::function<void(const api::Track&, StateVersion)>;
         std::optional<api::Track> FindTrack(
             size_t index, const std::optional<api::Track>& playing, std::optional<StateVersion> expectedQueueVersion = {});
         void ResolveTrack(size_t index, const std::optional<api::Track>& playing, TrackReady ready,
             std::function<void()> onMiss = {}, std::optional<StateVersion> expectedQueueVersion = {});
         void CancelTrackLookup();
+        bool HasPendingStart() const;
 
         struct PlayingEntry {
             size_t index;
@@ -65,9 +68,7 @@ namespace musik { namespace core { namespace audio {
             return changed.Subscribe(std::move(callback));
         }
 
-        LibraryService::Shared SelectedLibrary() const;
-        void SelectLibrary(LibraryService::Shared library);
-        library::Library::Shared TrackLibrary();
+        library::Library::Shared TrackLibrary() const;
         bool TrackLibraryAvailable() const;
         StateVersion QueueVersion() const;
         bool IsPreparedIndex(size_t index) const;
@@ -80,7 +81,7 @@ namespace musik { namespace core { namespace audio {
         size_t NextIndex(RepeatMode repeat) const;
         size_t PreviousIndex(RepeatMode repeat) const;
         bool StartAt(size_t index, StateVersion expectedQueueVersion, const std::function<bool(LibraryService&)>& start);
-        std::optional<StateVersion> RestoreEntries(std::span<const int64_t> ids, StateVersion expectedQueueVersion);
+        std::optional<StateVersion> RestoreEntries(std::span<const int64_t> ids, const library::Library::Shared& source);
 
     private:
         /* use one editor for a group of changes, such as clearing the queue and adding the tracks
@@ -102,26 +103,25 @@ namespace musik { namespace core { namespace audio {
             std::unique_lock<std::recursive_mutex> lock;
             const size_t initialIndex;
             bool nextTrackInvalidated = false;
-            bool edited = false;
+            size_t firstChanged = NoPosition;
         };
 
         Editor Edit() { return Editor(*this); }
 
         /* Called with the queue locked so the caller can also capture the matching library. */
         std::optional<int64_t> TrackIdAt(size_t index, std::optional<StateVersion> expectedQueueVersion) const;
-        void AdvanceQueueVersion();
+        void AdvanceQueueVersion(size_t firstChanged = 0);
+        void SetOrigin(library::Library::Shared source);
         void ObserveIndexer(Indexer* indexer);
         void ProcessMessage(runtime::IMessage& message) override;
         void ClearMetadata();
         void RememberTrack(const api::Track& track);
         static constexpr int MetadataTimeout = 1;
 
-        library::Library::Shared CaptureLibrary() const;
         void Install(std::span<const int64_t> ids, library::Library::Shared trackLibrary);
         bool IsCurrent(const mc_play_queue& snapshot) const;
 
-        LibraryService::Shared selectedLibrary;
-        const std::weak_ptr<const void> session;
+        const std::weak_ptr<PlaybackEvents> session;
         api::Subscriptions<Change> changed;
         mutable std::recursive_mutex mutex;
         std::vector<int64_t> trackIds;
@@ -139,7 +139,9 @@ namespace musik { namespace core { namespace audio {
 
         runtime::IMessageQueue& messageQueue;
         std::deque<api::Track> recentTracks;
+        std::atomic<bool> metadataInvalidated { false };
         std::shared_ptr<TrackReady> pendingMetadata;
+        size_t pendingStart = NoPosition;
         api::Subscriptions<int>::Connection indexFinished;
         api::Subscriptions<int>::Connection indexCancelled;
     };

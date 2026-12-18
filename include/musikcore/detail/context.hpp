@@ -27,6 +27,9 @@ namespace musik { namespace core { namespace api {
         std::string endpoint;
         std::string serverVersion;
         mc_library_capabilities capabilities = 0;
+        /** Persistent database UUID, empty when unavailable. Use Library::SameLibrary()
+         * to check whether two live libraries can exchange IDs. */
+        std::string uuid;
     };
 
     class Library;
@@ -107,6 +110,7 @@ namespace musik { namespace core { namespace api {
                 status.endpoint = value->endpoint;
                 status.serverVersion = value->server_version;
                 status.capabilities = value->capabilities;
+                status.uuid = value->uuid;
             }, &status);
             if (result != MC_OK) {
                 throw Error(result);

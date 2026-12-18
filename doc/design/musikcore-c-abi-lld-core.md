@@ -486,8 +486,8 @@ service. Plugins use the C provider ABI and are built with the same release.
   `transport.crossfade_control_failure_pcm` verify that device failures reach
   the caller without falsely changing playback state.
   `musikcore.abi.indexed_query` exercises the bound service with a fake
-  transport, including play now, play next, append, prepend, and rejection
-  after switching libraries. Live playback subscriptions deliver one event
+  transport, including play now, play next, append, prepend and adoption of
+  the incoming queue source. Live playback subscriptions deliver one event
   kind per callback on the owner thread with optional filters and coalescing
   of repeated kinds. `musikcore.integration.api.production.playback_commands`
   covers independent subscribers, filter ownership, cross-thread replacement

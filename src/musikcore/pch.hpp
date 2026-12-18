@@ -89,7 +89,6 @@
 #include <musikcore/library/query/GetPlaylistQuery.h>
 #include <musikcore/library/query/LyricsQuery.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
-#include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>

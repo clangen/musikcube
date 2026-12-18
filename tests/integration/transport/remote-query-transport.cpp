@@ -1,3 +1,4 @@
+#include <musikcore/api-impl/sdk/library-handles.h>
 #include "../../support/PluginTestDispatcher.h"
 #include "../../support/DispatchWorker.h"
 #include "TestTransport.h"
@@ -12,7 +13,6 @@
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
-#include <musikcore/library/query/PersistedPlayQueueQuery.h>
 #include <musikcore/library/query/DeletePlaylistQuery.h>
 #include <musikcore/library/LibraryServices.h>
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
@@ -77,7 +77,8 @@ namespace {
             /* Bind a dynamic loopback port and select real typed-query forwarding or controlled mock replies. */
             explicit Server(bool library = false, musik::core::LibraryService::Shared local = {},
                 std::string version = {}, bool closeAfterAuthentication = false, bool holdFirstProjection = false,
-                PlaybackScript playbackScript = {}, std::function<bool()> accept = {})
+                PlaybackScript playbackScript = {}, std::function<bool()> accept = {},
+                std::string uuid = "ae92681e-a95f-4884-a02b-877cbf62d357")
             {
                 this->socket.clear_access_channels(websocketpp::log::alevel::all);
                 this->socket.init_asio(&this->io);
@@ -113,14 +114,19 @@ namespace {
                     this->closed = true;
                     this->heldChanged.notify_all();
                 });
-                this->socket.set_message_handler([this, library, local, version = std::move(version),
+                this->socket.set_message_handler([this, library, local, version = std::move(version), uuid = std::move(uuid),
                     closeAfterAuthentication, holdFirstProjection, playbackScript = std::move(playbackScript)](auto connection, auto message) {
                     const nlohmann::json request = nlohmann::json::parse(message->get_payload());
                     auto reply = nlohmann::json { { "id", request.at("id") }, { "name", request.at("name") }, { "type", "response" } };
                     if (request.at("name") == "authenticate") {
                         reply["options"]["authenticated"] = true;
+                        if (!uuid.empty()) {
+                            reply["options"]["environment"]["library_uuid"] = local
+                                ? std::static_pointer_cast<musik::core::library::LocalLibraryService>(local)->Uuid()
+                                : uuid;
+                        }
                         if (playbackScript) {
-                            reply["options"]["environment"]["api_version"] = 22;
+                            reply["options"]["environment"]["api_version"] = 23;
                         }
                         reply["options"]["environment"]["app_version"] = version.empty()
                             ? std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." +
@@ -672,16 +678,9 @@ namespace {
         {
             return failure(__LINE__);
         }
-        if (playback.UseTrack(reference, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND) {
-            return failure(__LINE__);
-        }
-        if (playback.HotSwapQueue(tracks, 0) != MC_ERROR_NOT_FOUND) {
-            return failure(__LINE__);
-        }
-        if (playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND) {
-            return failure(__LINE__);
-        }
-        if (queueSize() != 0) {
+        if (!playback.Queue()->SameEntries(*queue) || playback.UseTrack(reference, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
+            queueSize() != queued + 1)
+        {
             return failure(__LINE__);
         }
         if (context.GetLibraryStatus().kind != MC_LIBRARY_LOCAL || !context.GetLibrary()) {
@@ -1895,19 +1894,22 @@ namespace {
         /* playback and library completions share the runtime queue in the
         app. wait on that same queue for both instead of pumping a second one. */
         auto& playbackMessages = host.Queue();
-        /* A remote selection still restores the saved queue from the local library, before dispatch. */
+        /* wait for authenticated identity before exposing remote IDs. */
         const std::vector<int64_t> savedIds { ids.front(), ids.front() };
-        auto save = std::shared_ptr<library::query::PersistedPlayQueueQuery>(
-            library::query::PersistedPlayQueueQuery::Save(savedIds));
-        appRemote->EnqueueAndWait(save);
-        const auto sessionPrefs = musik::core::Settings::ForComponent(prefs::components::Session);
-        sessionPrefs->SetInt(prefs::keys::LastPlayQueueIndex, 1);
-        sessionPrefs->SetDouble(prefs::keys::LastPlayQueueTime, 12.5);
+        const auto sessionFile = sdk::fs::pathFromUtf8(GetDataDirectory()) / "playback-session.json";
+        const nlohmann::json savedSession {
+            { "uuid", remote->GetStatus().uuid },
+            { "tracks", savedIds },
+            { "index", 1 },
+            { "position", 12.5 },
+        };
+        std::ofstream(sessionFile) << savedSession;
         settings->SetBool(prefs::keys::ResumePlaybackOnStartup, false);
         settings->SetBool(prefs::keys::SaveSessionOnExit, true);
         audio::LocalPlaybackService service(playbackMessages, appRemote, transport);
+        service.Initialize();
         if (appRemote->GetConnectionState() != LibraryService::ConnectionState::Disconnected ||
-            !service.Initialize() || service.Queue().Ids() != savedIds || transport->starts != 0) {
+            service.Queue().Count() != 0 || transport->starts != 0) {
             return failure(__LINE__);
         }
         const auto stoppedTransport = std::make_shared<TestTransport>();
@@ -1919,13 +1921,46 @@ namespace {
         editedRestore.Initialize();
         auto editedPlayback = OpenFixturePlayback(*context.Get(), editedRestore);
         const auto editedQueue = editedPlayback.Queue();
-        if (!editedQueue || editedPlayback.Remove(*editedQueue, 0) != MC_OK) return failure(__LINE__);
+        if (!editedQueue || editedPlayback.ClearQueue() != MC_OK) return failure(__LINE__);
 
         appRemote->Connect();
         std::shared_ptr<const Library> playbackLibrary;
         if (!host.Await([&] { return bool(playbackLibrary = OpenFixtureLibrary(LibraryService::Type::Remote)); })) {
             return failure(__LINE__);
         }
+        /* changing application settings must not redirect existing queue IDs. */
+        const auto originalUri = appRemote->GetTrackUri(ids.front(), "track.mp3");
+        const auto port = settings->GetInt(prefs::keys::RemoteLibraryHttpPort, 7906);
+        settings->SetInt(prefs::keys::RemoteLibraryHttpPort, port == 7906 ? 7907 : 7906);
+        const auto afterEdit = appRemote->GetTrackUri(ids.front(), "track.mp3");
+        settings->SetInt(prefs::keys::RemoteLibraryHttpPort, port);
+        if (originalUri != afterEdit) {
+            return failure(__LINE__);
+        }
+
+        const auto connected = ffi::CreateLibrary(appRemote);
+        /* closing during metadata lookup or buffering must preserve the resume point. */
+        for (bool buffer : { false, true }) {
+            {
+                auto earlyOutput = std::make_shared<TestTransport>();
+                earlyOutput->Stop();
+                earlyOutput->holdStartup = true;
+                audio::LocalPlaybackService early(playbackMessages, appRemote, earlyOutput);
+                early.Initialize();
+                if (early.Queue().Ids() != savedIds || earlyOutput->starts) {
+                    return failure(__LINE__);
+                }
+                if (buffer && !host.Await([&] { return earlyOutput->starts == 1; })) {
+                    return failure(__LINE__);
+                }
+            }
+            if (nlohmann::json::parse(std::ifstream(sessionFile)) != savedSession) {
+                return failure(__LINE__);
+            }
+        }
+        service.RestoreSession(connected);
+        stoppedRestore.RestoreSession(connected);
+        editedRestore.RestoreSession(connected);
         TrackList queueTracks;
         const auto queueExpected = calls + 1;
         playbackLibrary->OpenPlaylist(context, playlist, receiveResult(queueTracks));
@@ -1935,7 +1970,7 @@ namespace {
         if (!host.Await([&] {
             host.Dispatch();
             return transport->starts == 1;
-        }) || service.Queue().CurrentIndex() != 1 || transport->position != 12.5 ||
+        }) || service.Queue().Ids() != savedIds || service.Queue().CurrentIndex() != 1 || transport->position != 12.5 ||
             transport->lastStartMode != audio::ITransport::StartMode::Wait) {
             std::fprintf(stderr, "Remote restore: starts=%d index=%d position=%g mode=%d state=%d\n",
                 int(transport->starts), int(service.Queue().CurrentIndex()), transport->position,
@@ -2006,17 +2041,19 @@ namespace {
             return failure(__LINE__);
         }
         TrackList startup(startupRaw);
-        const auto setTrack = [](audio::LocalPlaybackService& playback, int64_t id) {
-            playback.Queue().RestoreEntries(std::span(&id, 1), playback.Queue().QueueVersion());
+        const auto setTrack = [](audio::LocalPlaybackService& playback, LibraryService::Shared source, int64_t id) {
+            playback.Queue().RestoreEntries(std::span(&id, 1), ffi::CreateLibrary(source));
         };
         /* local playback reads metadata through the service and caches the snapshot. */
         {
             auto localTransport = std::make_shared<TestTransport>();
             auto& localMessages = library::DefaultLocalService()->GetMessageQueue();
             audio::LocalPlaybackService localPlayback(localMessages, library::DefaultLocalService(), localTransport);
-            setTrack(localPlayback, startupIds[0]);
+            setTrack(localPlayback, library::DefaultLocalService(), startupIds[0]);
             std::optional<api::Track> first;
-            localPlayback.Queue().ResolveTrack(0, {}, [&](const api::Track& track) { first = track; });
+            localPlayback.Queue().ResolveTrack(0, {}, [&](const api::Track& track, musik::core::StateVersion) {
+                first = track;
+            });
             if (!host.Await([&] { return first.has_value(); })) return failure(__LINE__);
             const auto second = localPlayback.GetTrack(0);
             if (!first || !second || first->Id() != startupIds[0] || !first->SameSnapshot(*second) || !first->Title().data()) {
@@ -2024,7 +2061,7 @@ namespace {
             }
 
             /* Hold a cold SQLite lookup while another thread replaces the queue. */
-            setTrack(localPlayback, startupIds[1]);
+            setTrack(localPlayback, library::DefaultLocalService(), startupIds[1]);
             struct Gate {
                 std::promise<void> entered;
                 std::promise<void> release;
@@ -2045,10 +2082,12 @@ namespace {
             auto observed = library::DefaultLocalService()->QueryCompleted.Subscribe([&](db::IQuery* query) {
                 metadataCompleted |= query->Name() == library::query::TrackMetadataQuery::kQueryName;
             });
-            localPlayback.Queue().ResolveTrack(0, {}, [&](const api::Track& track) { stale = track; });
+            localPlayback.Queue().ResolveTrack(0, {}, [&](const api::Track& track, musik::core::StateVersion) {
+                stale = track;
+            });
             const auto deadline = std::chrono::seconds(2);
             const bool entered = gate.entered.get_future().wait_for(deadline) == std::future_status::ready;
-            auto editQueue = std::async(std::launch::async, [&] { setTrack(localPlayback, startupIds[0]); });
+            auto editQueue = std::async(std::launch::async, [&] { setTrack(localPlayback, library::DefaultLocalService(), startupIds[0]); });
             const bool edited = editQueue.wait_for(deadline) == std::future_status::ready;
             gate.release.set_value();
             editQueue.get();
@@ -2227,7 +2266,7 @@ namespace {
 
         /* restoring a position must seek the new stream after its metadata arrives. */
         server.HoldMetadata(startupIds[1]);
-        setTrack(service, startupIds[1]);
+        setTrack(service, appRemote, startupIds[1]);
         const auto beforePrepare = transport->starts;
         const auto beforePosition = transport->position;
         service.Prepare(0, 17.5);
@@ -2247,7 +2286,7 @@ namespace {
         {
             runtime::MessageQueue destroyedMessages;
             audio::LocalPlaybackService destroyed(destroyedMessages, appRemote, destroyedTransport);
-            setTrack(destroyed, startupIds[1]);
+            setTrack(destroyed, appRemote, startupIds[1]);
             destroyed.Play(0);
             if (!server.WaitForHeldReply()) {
                 return failure(__LINE__);
@@ -2289,10 +2328,10 @@ namespace {
             return failure(__LINE__);
         }
         appRemote->Disconnect();
-        service.InvalidateDisconnectedLibrary();
-        host.Dispatch();
-        host.Dispatch();
-        if (trackChanges != 2 || playback.CurrentTrack() || service.GetPlaying()) {
+        if (!host.Await([&] {
+            host.Dispatch();
+            return trackChanges == 2;
+        }) || playback.CurrentTrack() || service.GetPlaying()) {
             return failure(__LINE__);
         }
         trackListener.UnregisterListener();
@@ -2444,6 +2483,20 @@ namespace {
             const bool dispatched = paused && context.Cancel(request) == MC_OK && context.Dispatch() == MC_OK;
             resume.set_value();
             if (!dispatched || !cancelled || !wait([&] { return observed == MC_REMOTE_CONNECTED; }) || calls != 1) {
+                return failure(__LINE__);
+            }
+        }
+        for (const auto* uuid : { "", "invalid-uuid" }) {
+            Server server(false, {}, {}, false, false, {}, {}, uuid);
+            auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+            options.host = "127.0.0.1";
+            options.websocket_port = server.Port();
+            RemoteSession session(options);
+            std::optional<mc_result> status;
+            session.Connect(context, [&](mc_result result, mc_remote_state, std::string_view) { status = result; });
+            if (!wait([&] { return status.has_value(); }) || status != MC_ERROR_UNSUPPORTED ||
+                session.State() != MC_REMOTE_INCOMPATIBLE_VERSION)
+            {
                 return failure(__LINE__);
             }
         }
@@ -3161,6 +3214,11 @@ namespace {
         }
         auto retained = first.OpenLibrary();
         auto previous = second.OpenLibrary();
+        if (retained.GetStatus().uuid != left->Uuid() || previous.GetStatus().uuid != right->Uuid() ||
+            retained.GetStatus().uuid == previous.GetStatus().uuid)
+        {
+            return failure(__LINE__);
+        }
         a.SetLibrary(retained);
         b.SetLibrary(previous);
 
@@ -3202,7 +3260,8 @@ namespace {
         const auto current = b.GetLibrary();
         if (!current || previous.SameLibrary(*current) || status.state != MC_LIBRARY_DISCONNECTED ||
             status.capabilities != (MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE) ||
-            current->GetStatus().state != MC_LIBRARY_CONNECTED || !current->SameLibrary(second.OpenLibrary()) ||
+            current->GetStatus().uuid != status.uuid || current->GetStatus().state != MC_LIBRARY_CONNECTED ||
+            !current->SameLibrary(second.OpenLibrary()) ||
             b.GetLibraryStatus().endpoint.empty() || b.GetLibraryStatus().endpoint != current->GetStatus().endpoint)
         {
             return failure(__LINE__);
@@ -3648,8 +3707,8 @@ namespace {
         const auto remoteQueue = playback.Queue();
         if (!remoteQueue || remoteQueue->Size() != 1 || context.SelectLibrary(MC_LIBRARY_LOCAL) != MC_OK ||
             context.GetLibraryStatus().kind != MC_LIBRARY_LOCAL ||
-            playback.UseTrack(origin, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_NOT_FOUND ||
-            playback.Remove(*remoteQueue, 0) != MC_ERROR_STALE_SNAPSHOT)
+            !playback.Queue()->SameEntries(*remoteQueue) ||
+            playback.Remove(*remoteQueue, 0) != MC_OK)
         {
             return failure(__LINE__);
         }

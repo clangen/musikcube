@@ -117,6 +117,7 @@ PluginLibraryService::PluginLibraryService(mc_context& context, musik::core::Lib
     .read_library_thumbnail = ReadLibraryThumbnail,
     .get_track_id = GetTrackId,
     .get_track_ids = GetTrackIds,
+    .library_uuid = this->instance->Uuid().c_str(),
 } {}
 
 PluginLibraryService::~PluginLibraryService() {

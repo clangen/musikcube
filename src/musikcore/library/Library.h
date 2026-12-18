@@ -27,10 +27,11 @@ namespace musik { namespace core { namespace library {
         {}
 
         explicit Library(const std::shared_ptr<LocalLibraryService>& local);
-        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion);
+        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion, std::string uuid);
         Library(const Library&) = delete;
         Library& operator=(const Library&) = delete;
 
+        const std::string& Uuid() const { return this->uuid; }
         const std::string& Locator() const { return this->locator; }
         LibraryService::Type Kind() const { return this->kind; }
         const std::shared_ptr<LibraryScopeState>& GetScopeState() const { return this->scope; }
@@ -59,10 +60,12 @@ namespace musik { namespace core { namespace library {
                 this->connectionVersion == other.connectionVersion);
         }
         bool Matches(const LibraryService* selected) const;
+        bool Enqueue(LibraryService::QueryPtr query, LibraryService::Callback callback = {}) const;
         TrackMetadataCache& MetadataCache() const { return this->metadata; }
 
     private:
         mutable TrackMetadataCache metadata;
+        const std::string uuid;
         const std::string locator;
         const LibraryService::Type kind;
         const std::shared_ptr<LibraryService> service;

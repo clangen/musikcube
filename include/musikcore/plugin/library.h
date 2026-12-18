@@ -161,11 +161,15 @@ typedef struct mc_plugin_library_service {
     succeeds with zero IDs. a foreign selection returns MC_ERROR_NOT_FOUND and no IDs. */
     mc_result (MC_CALL* get_track_ids)(void* context, const mc_track_list* tracks,
         const int64_t** ids, size_t* count);
+
+    /** NUL-terminated UUID of the local database. The host owns this string
+     * for the lifetime of the library service. */
+    const char* library_uuid;
 } mc_plugin_library_service;
 
 #define MC_PLUGIN_LIBRARY_SERVICE_DEFAULT                                                                              \
     { sizeof(mc_plugin_library_service), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
-        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
+        NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 
 #ifdef __cplusplus
 }

@@ -45,7 +45,6 @@ namespace musik { namespace core { namespace library {
         std::shared_ptr<musik::core::db::ISerializableQuery> CreateLocalQueryFor(
             const std::string& data, musik::core::LibraryService::Shared library);
 
-        bool IsLocalOnlyQuery(const std::string& queryName);
     }
 
 } } }

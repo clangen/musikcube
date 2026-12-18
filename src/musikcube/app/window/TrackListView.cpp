@@ -101,9 +101,6 @@ TrackListView::TrackListView(
     this->queueListener = this->apiPlayback.RegisterQueueListener([this](const mc_play_queue_event&) {
         this->RefreshPlayingTrack();
     });
-    if (const auto playing = this->apiPlayback.CurrentTrack()) {
-        this->playingId = playing->Id();
-    }
 }
 
 TrackListView::~TrackListView() {
@@ -209,6 +206,7 @@ void TrackListView::InstallTrackList(api::TrackList result, QueryKey key) {
             this->HandlePageStatus(status);
         }, api::TrackListWindow::Options { kTrackPageCapacity, 1 });
 
+    this->playingId = this->PlayingId();
     this->ApplyQueryResult(std::move(headers), std::move(durations), std::move(key), hadTracks);
 
     /* the final viewport is known now. submit its async read in this dispatch. */
@@ -512,10 +510,14 @@ bool TrackListView::KeyPress(const std::string& key) {
         if (!headers.HeaderAt(this->GetSelectedIndex())) {
             /* A queue-backed view already displays the playback queue. */
             const auto row = this->IsFocused() ? this->GetSelectedTrackIndex() : 0;
-            const bool swapped = this->activateQueueRow
-                ? this->GetSelectedTrackIndex() != ListWindow::NO_SELECTION
-                : this->resultWindow && this->apiPlayback.HotSwapQueue(this->resultWindow->Result(), row) == MC_OK;
-            if (swapped) {
+            if (this->activateQueueRow ? this->GetSelectedTrackIndex() != ListWindow::NO_SELECTION : bool(this->resultWindow)) {
+                const auto result = this->activateQueueRow
+                    ? MC_OK
+                    : this->apiPlayback.HotSwapQueue(this->resultWindow->Result(), row);
+                if (result != MC_OK) {
+                    PlayQueueOverlays::ShowQueueError(result);
+                    return true;
+                }
                 ToastOverlay::Show(_TSTR("tracklist_hot_swap_success_toast"), 2000);
             }
         }
@@ -565,20 +567,31 @@ bool TrackListView::KeyPress(const std::string& key) {
     return handled;
 }
 
-void TrackListView::RefreshPlayingTrack() {
+std::optional<int64_t> TrackListView::PlayingId() const {
+    if (!this->resultWindow || !this->resultWindow->Result().Size()) {
+        return {};
+    }
     try {
         const auto track = this->apiPlayback.CurrentTrack();
-        const auto id = track ? std::optional<int64_t>(track->Id()) : std::nullopt;
-        if (id == this->playingId) {
-            return;
+        if (track && track->Origin().SameLibrary(this->resultWindow->Result().Ref(0).Origin())) {
+            return track->Id();
         }
-        this->playingId = id;
     }
     catch (const api::Error& error) {
-        musik::core::api::WriteLog(MC_LOG_ERROR, "TrackListView", error.what());
+        /* a server can provide display rows without a usable library. */
+        if (error.Result() != MC_ERROR_NOT_FOUND) {
+            api::WriteLog(MC_LOG_ERROR, "TrackListView", error.what());
+        }
+    }
+    return {};
+}
+
+void TrackListView::RefreshPlayingTrack() {
+    const auto id = this->PlayingId();
+    if (id == this->playingId) {
         return;
     }
-
+    this->playingId = id;
     this->OnAdapterChanged();
 
     if (now() - lastChanged >= AUTO_SCROLL_COOLDOWN) {

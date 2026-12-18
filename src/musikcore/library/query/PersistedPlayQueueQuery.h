@@ -39,39 +39,22 @@
 
 namespace musik { namespace core { namespace library { namespace query {
 
-    class PersistedPlayQueueQuery : public musik::core::library::query::QueryBase {
-        public:
-            static const std::string kQueryName;
+    /* preserve duplicate rows and the exact resume occurrence when tracks disappear. */
+    class PersistedPlayQueueQuery final : public QueryBase {
+    public:
+        PersistedPlayQueueQuery(std::vector<int64_t> ids, size_t index)
+        : tracks(std::move(ids)), index(index)
+        {}
 
-            static PersistedPlayQueueQuery* Save(std::vector<int64_t> tracks) {
-                return new PersistedPlayQueueQuery(Type::Save, std::move(tracks), -1);
-            }
+        const std::vector<int64_t>& Tracks() const { return this->tracks; }
+        size_t RestoredIndex() const { return this->index; }
+        std::string Name() override { return "PersistedPlayQueueQuery"; }
 
-            static PersistedPlayQueueQuery* Restore(int savedIndex) {
-                return new PersistedPlayQueueQuery(Type::Restore, {}, savedIndex);
-            }
+    protected:
+        bool OnRun(db::Connection& db) override;
 
-            const std::vector<int64_t>& Tracks() const noexcept { return tracks; }
-
-            DELETE_CLASS_DEFAULTS(PersistedPlayQueueQuery)
-
-            int RestoredIndex() const noexcept { return this->restoredIndex; }
-
-            /* IQuery */
-            std::string Name() override { return kQueryName; }
-
-        protected:
-            /* QueryBase */
-            bool OnRun(musik::core::db::Connection &db) override;
-
-        private:
-            enum class Type { Save, Restore };
-
-            PersistedPlayQueueQuery(Type type, std::vector<int64_t> tracks, int savedIndex) noexcept;
-            std::vector<int64_t> tracks;
-            Type type;
-            int savedIndex;
-            int restoredIndex = -1;
+    private:
+        std::vector<int64_t> tracks;
+        size_t index;
     };
-
 } } } }

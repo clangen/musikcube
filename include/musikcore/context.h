@@ -106,6 +106,10 @@ typedef struct mc_library_status {
     /** Supported operations on the view. Zero when the context has no open view.
      * Check state separately for connectivity. Ignore unknown bits. */
     mc_library_capabilities capabilities;
+    /** Persistent UUID of the database, valid during the callback. Empty for a lazy
+     * read-only view or an unavailable selection. Copies of a database share its UUID.
+     * Use mc_library_is_same() to check whether live handles can exchange IDs. */
+    const char* uuid;
 } mc_library_status;
 
 /** Inspect the status and its strings before this callback returns. */
@@ -268,13 +272,18 @@ MC_API mc_result MC_CALL mc_context_create(
 MC_API mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services);
 
 /**
- * Select a caller-owned library for later submissions. A managed context also switches the
- * library used by its local playback service when local playback is selected. It accepts a
+ * Select a caller-owned library for later submissions. Browsing another library
+ * keeps the current play queue and audio. A managed context accepts a
  * runtime library, a writable local library or a connected remote library and rejects null.
  * Use mc_context_select_library() to return to a configured library. Pass a read-only
  * library directly to queries on a managed context. Contexts without MC_SERVICE_LIBRARY
  * also accept read-only selections and allow null to clear the selection. Explicit
  * requests and retained handles keep their original library.
+ *
+ * Selecting the source of a saved session can restore an empty queue and resume
+ * audio if enabled. Explicit local libraries verify saved tracks asynchronously.
+ * Subscribe with mc_play_queue_register_listener() to observe the restored queue.
+ * Stop or clear the queue to cancel a pending restore.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* library);

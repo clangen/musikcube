@@ -198,7 +198,7 @@ void MC_CALL WebSocketServer::QueueResponseCompleted(mc_result status, mc_track_
                 const auto count = mc_track_page_get_count(reply->page.get());
                 for (size_t i = 0; i < count; ++i) {
                     rows.push_back(reply->idsOnly
-                        ? json(fieldText(reply->page.get(), i, ExternalId)) : trackToJson(reply->page.get(), i));
+                        ? json(fieldText(reply->page.get(), i, ExternalId)) : trackToJson(reply->page.get(), i, reply->serverIds));
                 }
                 owner.RespondWithOptions(reply->connection, reply->request, {
                     { wire::field::data, rows },
@@ -535,8 +535,11 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
             const int64_t* ids = nullptr;
             size_t size = 0;
             const auto& library = *this->context.library;
-            const bool serverIds = projected &&
-                library.get_track_ids(library.context, tracks.Get(), &ids, &size) == MC_OK;
+            const bool serverIds = library.get_track_ids(library.context, tracks.Get(), &ids, &size) == MC_OK;
+            if (idsOnly && !serverIds) {
+                this->RespondWithFailure(connection, request, MC_ERROR_LIBRARY_MISMATCH);
+                return;
+            }
             this->ReadQueueMetadata(connection, request, tracks.Get(), range, idsOnly, serverIds, queueVersion);
             return;
         }
@@ -680,14 +683,15 @@ void WebSocketServer::RespondWithPlayTracksByCategory(connection_hdl connection,
 
 void WebSocketServer::RespondWithCurrentTime(connection_hdl connection, json& request) {
     auto output = std::make_shared<json>();
-    this->DispatchPlayback([output](mc_playback* playback) {
+    this->DispatchPlayback([this, output](mc_playback* playback) {
         auto playbackState = mc_playback_state MC_PLAYBACK_STATE_DEFAULT;
         const auto status = mc_playback_get_state(playback, &playbackState);
         mc_track_ref* rawTrack = nullptr;
         int64_t id = -1;
         if (status == MC_OK && mc_playback_get_current_track(playback, &rawTrack) == MC_OK) {
             musik::core::api::TrackRef track(rawTrack);
-            id = track.Id();
+            const auto& library = *this->context.library;
+            id = library.get_track_id(library.context, track.Get());
         }
         *output = {
             { wire::field::playing_current_time, playbackState.position },

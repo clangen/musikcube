@@ -122,6 +122,12 @@ namespace {
         }
 
         mc_result Start() {
+            const auto* library = this->context.library;
+            if (!library || library->struct_size < sizeof(mc_plugin_library_service) ||
+                !library->library_uuid || !*library->library_uuid)
+            {
+                return MC_ERROR_UNSUPPORTED;
+            }
             this->context.stopping.store(false);
             if (this->context.settings.Boolean(serverprefs::AudioEnabled.c_str(), true) && !this->httpServer.Start()) {
                 return MC_ERROR_IO;

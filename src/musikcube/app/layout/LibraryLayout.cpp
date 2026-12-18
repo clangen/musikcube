@@ -42,6 +42,7 @@
 #include <cursespp/App.h>
 #include <cursespp/Colors.h>
 #include <cursespp/Screen.h>
+#include <cursespp/ToastOverlay.h>
 
 #include <musikcore/message.hpp>
 
@@ -393,6 +394,12 @@ bool LibraryLayout::SetFocus(cursespp::IWindowPtr window) {
 void LibraryLayout::ProcessMessage(musik::core::runtime::IMessage& message) {
     switch (message.Type()) {
         case message::JumpToCategory: {
+            const auto library = this->musikcore.GetLibrary();
+            const auto& jump = static_cast<const CategoryJump&>(message);
+            if (!library || !jump.origin.SameLibrary(*library)) {
+                ToastOverlay::Show(_TSTR("playqueue_switch_library"), 2000);
+                break;
+            }
             static std::map<int, const char*> JUMP_TYPE_TO_COLUMN = {
                 { cube::message::category::Album, MC_TRACK_FIELD_ALBUM },
                 { cube::message::category::Artist, MC_TRACK_FIELD_ARTIST },

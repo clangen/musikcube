@@ -60,8 +60,6 @@ namespace musik { namespace core { namespace prefs {
     const std::string keys::ReplayGainMode = "ReplayGainMode";
     const std::string keys::PreampDecibels = "PreampDecibels";
     const std::string keys::SaveSessionOnExit = MC_SETTING_KEY_SAVE_SESSION_ON_EXIT;
-    const std::string keys::LastPlayQueueIndex = "LastPlayQueueIndex";
-    const std::string keys::LastPlayQueueTime = "LastPlayQueueTime";
     const std::string keys::LastFmToken = "LastFmToken";
     const std::string keys::LastFmSessionId = "LastFmSessionId";
     const std::string keys::LastFmUsername = "LastFmUsername";

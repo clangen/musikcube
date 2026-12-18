@@ -117,6 +117,7 @@ namespace musik { namespace core { namespace net {
             State state;
             StateVersion connectionVersion;
             int64_t apiVersion;
+            std::string libraryUuid;
         };
 
         ConnectionInfo GetConnectionInfo() const;
@@ -174,6 +175,7 @@ namespace musik { namespace core { namespace net {
         std::string uri, password;
         ConnectionError connectionError { ConnectionError::None };
         std::string serverVersion;
+        std::string libraryUuid;
         State state { State::Disconnected };
         Listener& listener;
         const bool reconnect;

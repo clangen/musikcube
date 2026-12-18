@@ -7,7 +7,7 @@ runs:
       uses: actions/checkout@v5
       with:
         repository: clangen/musikcore-bindings
-        ref: 2a63a01da04b324e220e65ee18c6a663879bf652
+        ref: 62fe2f11276fce27f6bddd144d0db8a16880305c
         path: build/bindings
         submodules: ${{ runner.os == 'Windows' && 'recursive' || 'false' }}
         persist-credentials: false

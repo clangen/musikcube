@@ -50,6 +50,9 @@
 #include <musikcore/message-queue.hpp>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/audio/PlaybackGainSettings.h>
+#include <musikcore/common/Filesystem.h>
+#include <musikcore/support/Common.h>
+#include <fstream>
 #include <cstdlib>
 #include <thread>
 #include <utility>
@@ -119,7 +122,8 @@ static inline void saveSettings(LocalPlaybackService& playback, Settings& prefs)
 LocalPlaybackService::LocalPlaybackService(
     IMessageQueue& messageQueue, LibraryService::Shared library, std::shared_ptr<ITransport> transport)
 : apiEvents(std::make_shared<PlaybackEvents>(messageQueue))
-, playQueue(library, this->apiEvents, messageQueue)
+, playQueue(this->apiEvents, messageQueue)
+, configuredLibrary(library)
 , playbackPrefs(Settings::ForComponent(components::Playback))
 , appPrefs(Settings::ForComponent(components::Settings))
 , transport(std::move(transport))
@@ -217,69 +221,172 @@ void LocalPlaybackService::BindTransportEvents() {
     };
 }
 
-bool LocalPlaybackService::Initialize() {
-    this->restoreOnConnect.Reset();
+static std::filesystem::path sessionPath() {
+    return sdk::fs::pathFromUtf8(GetDataDirectory()) / "playback-session.json";
+}
+
+void LocalPlaybackService::Initialize() {
     this->messageQueue.Remove(this, MESSAGE_LOAD_PLAYBACK_CONTEXT);
     loadSettings(*this->transport, *this, *this->playbackPrefs);
     if (!this->appPrefs->GetBool(keys::SaveSessionOnExit, true)) {
-        return true;
+        return;
     }
 
-    /* The saved queue lives in the local database even when the selected library is remote. */
-    const auto prefs = Settings::ForComponent(components::Session);
-    const auto query = std::shared_ptr<PersistedPlayQueueQuery>(
-        PersistedPlayQueueQuery::Restore(prefs->GetInt(keys::LastPlayQueueIndex, -1)));
-    const auto queueVersion = this->playQueue.QueueVersion();
-    this->playQueue.SelectedLibrary()->EnqueueAndWait(query);
-    if (query->GetStatus() != db::IQuery::Finished) {
-        return false;
+    std::ifstream input(sessionPath(), std::ios::binary);
+    if (!input) {
+        return;
     }
-
-    const auto restored = this->playQueue.RestoreEntries(query->Tracks(), queueVersion);
-    const int index = query->RestoredIndex();
-    if (restored && index >= 0) {
-        const auto position = prefs->GetDouble(keys::LastPlayQueueTime, 0.0);
-        const auto mode = this->appPrefs->GetBool(keys::ResumePlaybackOnStartup, false)
-            ? ITransport::StartMode::Immediate : ITransport::StartMode::Wait;
-        auto resume = [this, index, position, mode, queueVersion = *restored] {
-            if (this->playQueue.QueueVersion() == queueVersion) {
-                PlayAt(
-                    index, mode, position,
-                    [this] {
-                        this->QueueEdited.Publish();
-                    },
-                    queueVersion);
-            }
+    const auto session = nlohmann::json::parse(input, nullptr, false);
+    if (!session.is_object()) {
+        return;
+    }
+    try {
+        SavedSession saved {
+            .uuid = session.at("uuid").get<std::string>(),
+            .tracks = {},
+            .index = PlaybackQueue::NoPosition,
+            .position = session.at("position").get<double>(),
+            .verifying = {},
         };
-        const auto library = this->playQueue.SelectedLibrary();
-        if (library->GetConnectionState() == LibraryService::ConnectionState::Connected) {
-            resume();
+        const auto& tracks = session.at("tracks");
+        if (!tracks.is_array() || !std::isfinite(saved.position) || saved.position < 0.0) {
+            return;
         }
-        else {
-            /* Remote state changes are delivered on the owner dispatcher. An edit invalidates
-            the captured queueVersion, and a later Stop, Play or source switch cancels the listener. */
-            this->restoreOnConnect = library->ConnectionStateChanged.Subscribe([this, resume](auto state) {
-                if (state == LibraryService::ConnectionState::Connected) {
-                    this->restoreOnConnect.Reset();
-                    resume();
-                }
-            });
+        saved.tracks.reserve(tracks.size());
+        for (const auto& id : tracks) {
+            if (!id.is_number_integer() || id.get<int64_t>() <= 0) {
+                return;
+            }
+            saved.tracks.push_back(id.get<int64_t>());
         }
+        const auto& index = session.at("index");
+        if (index.is_number_integer() && index.get<int64_t>() >= 0 && index.get<uint64_t>() < saved.tracks.size()) {
+            saved.index = index.get<size_t>();
+        }
+        this->pendingRestore = std::move(saved);
     }
-    return true;
+    catch (const nlohmann::json::exception&) {
+        return;
+    }
+    this->RestoreSession(ffi::CreateLibrary(this->configuredLibrary.lock()));
+}
+
+void LocalPlaybackService::ObserveSource(const LibraryService::Shared& source) {
+    this->sourceChanged.Reset();
+    if (source->GetType() == LibraryService::Type::Remote) {
+        /* an explicit session can disconnect after the user leaves its tab. */
+        this->sourceChanged = source->ConnectionStateChanged.Subscribe([this](auto) {
+            this->messageQueue.Post(Message::Create(this, MESSAGE_SOURCE_CHANGED));
+        });
+    }
+}
+
+void LocalPlaybackService::RestoreSession(const library::Library::Shared& source) {
+    if (!this->pendingRestore || this->pendingRestore->verifying || this->playQueue.Count() ||
+        !source || source->Uuid().empty() ||
+        source->Uuid() != this->pendingRestore->uuid ||
+        source->Service()->GetConnectionState() != LibraryService::ConnectionState::Connected)
+    {
+        return;
+    }
+    auto& saved = *this->pendingRestore;
+    if (source->Kind() == LibraryService::Type::Remote) {
+        this->InstallSession(source, saved.tracks, saved.index);
+        return;
+    }
+
+    /* keep tab selection responsive even when an explicit writer is busy.
+    only the configured database must be ready before startup returns. */
+    auto query = std::make_shared<PersistedPlayQueueQuery>(saved.tracks, saved.index);
+    saved.verifying = source;
+    auto verified = [this, query] {
+        if (!this->pendingRestore) {
+            return;
+        }
+        auto library = std::move(this->pendingRestore->verifying);
+        if (query->GetStatus() != db::IQuery::Finished) {
+            musik::debug::warning("LocalPlaybackService", "Could not verify the saved queue");
+            return;
+        }
+        this->InstallSession(library, query->Tracks(), query->RestoredIndex());
+    };
+    if (source->Service() == this->configuredLibrary.lock()) {
+        source->Service()->EnqueueAndWait(query);
+        verified();
+    }
+    else if (!source->Service()->Enqueue(query, [events = this->Events(), verified](auto) {
+        if (auto owner = events.lock()) {
+            owner->Post(verified);
+        }
+    })) {
+        saved.verifying.reset();
+        musik::debug::warning("LocalPlaybackService", "Could not submit saved queue verification");
+    }
+}
+
+void LocalPlaybackService::InstallSession(
+    const library::Library::Shared& source, std::span<const int64_t> ids, size_t index)
+{
+    this->ObserveSource(source->Service());
+    const auto restored = this->playQueue.RestoreEntries(ids, source);
+    if (!restored) {
+        return;
+    }
+    if (index >= ids.size()) {
+        this->pendingRestore.reset();
+        return;
+    }
+
+    /* `Start()` can return while still buffering. keep the saved row and
+    position until the transport reports that playback is ready. */
+    const auto position = this->pendingRestore->position;
+    const auto mode = this->appPrefs->GetBool(keys::ResumePlaybackOnStartup, false)
+        ? ITransport::StartMode::Immediate
+        : ITransport::StartMode::Wait;
+    this->PlayAt(index, mode, position, [this] {
+        this->QueueEdited.Publish();
+    }, *restored);
 }
 
 void LocalPlaybackService::SavePlaybackContext() {
-    if (!this->appPrefs->GetBool(keys::SaveSessionOnExit, true)) {
+    /* the last state notification may still be waiting on the dispatcher. */
+    const auto index = this->playQueue.CurrentIndex();
+    const bool active = index != PlaybackQueue::NoPosition && this->GetPlaybackState() != PlaybackState::Stopped;
+    if ((this->pendingRestore && !active) || !this->appPrefs->GetBool(keys::SaveSessionOnExit, true)) {
         return;
     }
-    const auto prefs = Settings::ForComponent(components::Session);
-    const bool active = GetPlaybackState() != PlaybackState::Stopped;
-    prefs->SetInt(keys::LastPlayQueueIndex, active ? static_cast<int>(this->playQueue.CurrentIndex()) : -1);
-    /* A stream of unknown duration has no position we can restore. */
-    prefs->SetDouble(keys::LastPlayQueueTime, active && GetDuration() > 0.0 ? GetPosition() : 0.0);
-    const auto query = std::shared_ptr<PersistedPlayQueueQuery>(PersistedPlayQueueQuery::Save(this->playQueue.Ids()));
-    this->playQueue.SelectedLibrary()->EnqueueAndWait(query);
+
+    /* the daemon and its UI both save settings. only playback owns this file. */
+    const auto path = sessionPath();
+    std::error_code error;
+    const auto source = this->playQueue.TrackLibrary();
+    if (!source || source->Uuid().empty() || !this->playQueue.Count()) {
+        std::filesystem::remove(path, error);
+        if (error) {
+            musik::debug::warning("LocalPlaybackService", "Could not clear the saved queue");
+        }
+        return;
+    }
+
+    const double position = active && this->GetDuration() > 0.0 ? this->GetPosition() : 0.0;
+    const nlohmann::json session {
+        { "uuid", source->Uuid() },
+        { "tracks", this->playQueue.Ids() },
+        { "index", active ? static_cast<int64_t>(index) : -1 },
+        { "position", position },
+    };
+    auto temporary = path;
+    temporary += ".tmp";
+    std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+    output << session;
+    output.close();
+    if (output) {
+        std::filesystem::rename(temporary, path, error);
+    }
+    if (!output || error) {
+        musik::debug::warning("LocalPlaybackService", "Could not save playback session");
+        std::filesystem::remove(temporary, error);
+    }
 }
 
 void LocalPlaybackService::Shutdown() {
@@ -287,7 +394,7 @@ void LocalPlaybackService::Shutdown() {
         return;
     }
 
-    this->restoreOnConnect.Reset();
+    this->sourceChanged.Reset();
     this->queueChanges.Reset();
     this->outputReload.Reset();
     this->stopped = true;
@@ -321,14 +428,14 @@ void LocalPlaybackService::FadeOutOnShutdown() {
 }
 
 void LocalPlaybackService::Stop() {
-    this->restoreOnConnect.Reset();
+    this->pendingRestore.reset();
     this->playQueue.CancelTrackLookup();
     this->playQueue.CancelNextEntry();
     this->transport->Stop();
 }
 
 void LocalPlaybackService::PrepareTrack(size_t index) {
-    this->playQueue.ResolveTrack(index, GetPlaying(), [this, index](const api::Track& track) {
+    this->playQueue.ResolveTrack(index, GetPlaying(), [this, index](const api::Track& track, StateVersion) {
         if (!this->playQueue.IsPreparedIndex(index)) {
             return;
         }
@@ -345,14 +452,7 @@ void LocalPlaybackService::CancelPendingSeek() {
     this->seekPosition = -1.0;
 }
 
-void LocalPlaybackService::SelectLibrary(LibraryService::Shared library) {
-    this->pendingTrackLibrary.reset();
-    auto previous = this->playQueue.SelectedLibrary();
-    if (previous == library) {
-        return;
-    }
-
-    /* Stop old stream work before resetting the queue's track identifiers. */
+void LocalPlaybackService::ResetPlaybackSource() {
     this->Stop();
     for (const auto type : { MESSAGE_STREAM_EVENT, MESSAGE_PREPARE_NEXT_TRACK, MESSAGE_NEXT_TRACK_EDITED,
              MESSAGE_MARK_TRACK_PLAYED, MESSAGE_MARK_TRACK_PLAYING })
@@ -369,7 +469,6 @@ void LocalPlaybackService::SelectLibrary(LibraryService::Shared library) {
         this->playingTrack.reset();
     }
 
-    this->playQueue.SelectLibrary(std::move(library));
     if (hadPlayingTrack) {
         this->apiEvents->Notify(MC_PLAYBACK_CHANGED_TRACK);
     }
@@ -408,9 +507,10 @@ void LocalPlaybackService::SetTimeChangeMode(TimeChangeMode mode) noexcept {
 void LocalPlaybackService::ProcessMessage(IMessage& message) {
     const int type = message.Type();
     if (type == MESSAGE_LOAD_PLAYBACK_CONTEXT) {
-        if (!Initialize()) {
-            musik::debug::warning("LocalPlaybackService", "Could not restore the saved playback queue");
-        }
+        this->Initialize();
+    }
+    else if (type == MESSAGE_SOURCE_CHANGED) {
+        this->InvalidateDisconnectedLibrary();
     }
     else if (type == MESSAGE_MARK_TRACK_PLAYED) {
         if (this->playingTrack) {
@@ -459,6 +559,9 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
     }
     else if (type == MESSAGE_PLAYBACK_EVENT) {
         const PlaybackState eventType = static_cast<PlaybackState>(message.UserData1());
+        if (eventType != PlaybackState::Stopped && this->playQueue.CurrentIndex() != PlaybackQueue::NoPosition) {
+            this->pendingRestore.reset();
+        }
 
         if (eventType == PlaybackState::Stopped) {
             this->OnTrackChanged(PlaybackQueue::NoPosition, std::nullopt);
@@ -596,10 +699,14 @@ void LocalPlaybackService::OnTrackChanged(size_t pos, std::optional<api::Track> 
 }
 
 void LocalPlaybackService::MarkTrackAsPlayed(int64_t trackId) {
-    if (!this->playQueue.TrackLibraryAvailable()) {
-        return;
+    library::Library::Shared source;
+    {
+        std::lock_guard lock(this->playingTrackMutex);
+        source = this->playingTrackLibrary;
     }
-    this->playQueue.SelectedLibrary()->Enqueue(std::make_shared<MarkTrackPlayedQuery>(trackId));
+    if (source) {
+        source->Enqueue(std::make_shared<MarkTrackPlayedQuery>(trackId));
+    }
 }
 
 bool LocalPlaybackService::Next() {
@@ -651,12 +758,11 @@ PlaybackState LocalPlaybackService::GetPlaybackState() {
 
 void LocalPlaybackService::PlayAt(size_t index, ITransport::StartMode mode, double position, std::function<void()> started,
     std::optional<StateVersion> expectedQueueVersion) {
-    this->restoreOnConnect.Reset();
     const auto queueVersion = expectedQueueVersion ? *expectedQueueVersion : this->playQueue.QueueVersion();
     this->playQueue.ResolveTrack(
         index, GetPlaying(),
-        [this, index, queueVersion, mode, position, started = std::move(started)](const api::Track& track) {
-            if (!this->playQueue.StartAt(index, queueVersion,
+        [this, index, mode, position, started = std::move(started)](const api::Track& track, StateVersion version) {
+            if (!this->playQueue.StartAt(index, version,
                     [&](LibraryService& library) {
                         const auto uri =
                             library.GetResourceLocator().GetTrackUri(track.Id(), std::string(track.Filename()));
@@ -690,10 +796,12 @@ void LocalPlaybackService::PlayAt(size_t index, ITransport::StartMode mode, doub
 }
 
 void LocalPlaybackService::Play(size_t index, std::optional<StateVersion> expectedQueueVersion) {
+    this->pendingRestore.reset();
     this->PlayAt(index, ITransport::StartMode::Immediate, 0, {}, expectedQueueVersion);
 }
 
 void LocalPlaybackService::Prepare(size_t index, double position) {
+    this->pendingRestore.reset();
     this->PlayAt(index, ITransport::StartMode::Wait, position);
 }
 
@@ -807,7 +915,10 @@ std::string LocalPlaybackService::UriAtIndex(size_t index) {
 }
 
 std::string LocalPlaybackService::UriForTrack(const api::Track& track) {
-    return this->playQueue.SelectedLibrary()->GetResourceLocator().GetTrackUri(track.Id(), std::string(track.Filename()));
+    const auto origin = this->playQueue.TrackLibrary();
+    return origin
+        ? origin->Service()->GetResourceLocator().GetTrackUri(track.Id(), std::string(track.Filename()))
+        : std::string{};
 }
 
 ITransport::Gain LocalPlaybackService::GainForTrack(const api::Track& track) {
@@ -838,31 +949,37 @@ ITransport::Gain LocalPlaybackService::GainForTrack(const api::Track& track) {
 
 mc_result LocalPlaybackService::PlayOrderedIds(
     const library::Library::Shared& trackLibrary, std::span<const int64_t> ids, size_t index) {
+    const auto prepared = this->PrepareTrackLibrary(trackLibrary, TrackOperation::Play);
+    if (prepared != MC_OK) {
+        return prepared;
+    }
     StateVersion queueVersion;
     const auto status = this->playQueue.ReplaceForPlayback(ids, trackLibrary, queueVersion);
     if (status != MC_OK) {
         return status;
     }
+    this->pendingRestore.reset();
     if (index < ids.size()) {
-        PlayAt(index, ITransport::StartMode::Immediate, 0, {}, queueVersion);
+        this->PlayAt(index, ITransport::StartMode::Immediate, 0, {}, queueVersion);
     }
     this->messageQueue.Post(Message::Create(this, MESSAGE_NOTIFY_RESET));
     return MC_OK;
 }
 
 void LocalPlaybackService::InvalidateDisconnectedLibrary() {
-    const auto library = this->playQueue.SelectedLibrary();
     bool staleTrack;
     {
         std::lock_guard lock(this->playingTrackMutex);
-        staleTrack = this->playingTrackLibrary && !this->playingTrackLibrary->Matches(library.get());
+        staleTrack = this->playingTrackLibrary &&
+            !this->playingTrackLibrary->Matches(this->playingTrackLibrary->Service().get());
     }
     if (!staleTrack && this->playQueue.TrackLibraryAvailable()) {
         return;
     }
     /* Reconnecting does not make a prior connection's queue IDs valid. */
     this->playQueue.Clear();
-    Stop();
+    /* a disconnect interrupts a restore without cancelling it like an explicit Stop. */
+    this->transport->Stop();
     /* A terminal stream event can be filtered once its library is disconnected. */
     this->OnTrackChanged(PlaybackQueue::NoPosition, {});
 }
@@ -875,9 +992,10 @@ std::optional<api::Track> LocalPlaybackService::GetActiveTrack(library::Library:
         return {};
     }
 
-    const auto library = this->playQueue.SelectedLibrary();
     std::lock_guard lock(this->playingTrackMutex);
-    if (!this->playingTrack || !this->playingTrackLibrary || !this->playingTrackLibrary->Matches(library.get())) {
+    if (!this->playingTrack || !this->playingTrackLibrary ||
+        !this->playingTrackLibrary->Matches(this->playingTrackLibrary->Service().get()))
+    {
         return {};
     }
     if (trackLibrary) {
@@ -935,7 +1053,10 @@ mc_result LocalPlaybackService::Control(mc_playback_command command) {
             this->ToggleRepeatMode();
             break;
         case MC_PLAYBACK_TOGGLE_SHUFFLE:
-            this->Queue().ToggleShuffle();
+            if (this->Queue().Count()) {
+                this->pendingRestore.reset();
+                this->Queue().ToggleShuffle();
+            }
             break;
         case MC_PLAYBACK_PAUSE:
             return this->Pause();
@@ -1053,62 +1174,79 @@ mc_result LocalPlaybackService::GetQueueSnapshot(mc_play_queue& queue) {
     return this->Queue().Snapshot(queue, playing);
 }
 
-/* changing the destination only changes where new tracks will come from.
-the current queue and the audio it owns keep their original library. */
-void LocalPlaybackService::UseLibraryForNewTracks(const LibraryService::Shared& library) {
-    this->pendingTrackLibrary = library == this->playQueue.SelectedLibrary() ? nullptr : library;
-}
-
-mc_result LocalPlaybackService::PrepareTrackLibrary(const TrackListData& tracks, TrackOperation operation) {
-    if (!this->pendingTrackLibrary) {
-        return MC_OK;
+mc_result LocalPlaybackService::PrepareTrackLibrary(
+    const library::Library::Shared& library, TrackOperation operation)
+{
+    if (!library || !library->Service()) {
+        return MC_ERROR_UNSUPPORTED;
     }
-    if (!tracks.library || !tracks.library->Matches(this->pendingTrackLibrary.get())) {
+    const auto& source = library->Service();
+    if (!library->Matches(source.get())) {
         return MC_ERROR_NOT_FOUND;
     }
-
-    /* play explicitly replaces the current track. other edits must preserve
-    playing audio, and an insert cannot mix IDs from two libraries. */
-    if (operation != TrackOperation::Play &&
-        (this->GetPlaybackState() != PlaybackState::Stopped ||
-            (operation == TrackOperation::Insert && this->playQueue.Count())))
-    {
-        return MC_ERROR_NOT_FOUND;
+    auto current = this->playQueue.TrackLibrary();
+    if (!current) {
+        std::lock_guard lock(this->playingTrackMutex);
+        current = this->playingTrackLibrary;
     }
-    this->SelectLibrary(this->pendingTrackLibrary);
+    if (!current || !current->SameLibrary(*library)) {
+        const auto stream = this->GetStreamState();
+        const bool active = this->playQueue.HasPendingStart() || stream == StreamState::Buffering ||
+            stream == StreamState::Buffered || this->GetPlaybackState() != PlaybackState::Stopped;
+        if (operation != TrackOperation::Play &&
+            (active || (operation == TrackOperation::Insert && this->playQueue.Count())))
+        {
+            return MC_ERROR_LIBRARY_MISMATCH;
+        }
+        if (current) {
+            this->ResetPlaybackSource();
+        }
+        this->ObserveSource(source);
+    }
     return MC_OK;
 }
 
 mc_result LocalPlaybackService::Play(const TrackListData& tracks, size_t index) {
-    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Play);
-    if (status != MC_OK) {
-        return status;
-    }
     return this->PlayOrderedIds(tracks.library, tracks.ids, index);
 }
 
 mc_result LocalPlaybackService::Insert(const TrackListData& tracks, mc_playback_track_action placement) {
-    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Insert);
+    if (tracks.ids.empty()) {
+        return this->Queue().Insert(tracks.library, tracks.ids, placement);
+    }
+    const auto status = this->PrepareTrackLibrary(tracks.library, TrackOperation::Insert);
     if (status != MC_OK) {
         return status;
     }
-    return this->Queue().Insert(tracks.library, tracks.ids, placement);
+    const auto inserted = this->Queue().Insert(tracks.library, tracks.ids, placement);
+    if (inserted == MC_OK) {
+        this->pendingRestore.reset();
+    }
+    return inserted;
 }
 
 mc_result LocalPlaybackService::ReplaceQueue(const TrackListData& tracks) {
-    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Replace);
+    const auto status = this->PrepareTrackLibrary(tracks.library, TrackOperation::Replace);
     if (status != MC_OK) {
         return status;
     }
-    return this->Queue().Replace(tracks, this->GetPlaying());
+    const auto replaced = this->Queue().Replace(tracks, this->GetPlaying());
+    if (replaced == MC_OK) {
+        this->pendingRestore.reset();
+    }
+    return replaced;
 }
 
 mc_result LocalPlaybackService::HotSwapQueue(const TrackListData& tracks, size_t index) {
-    const auto status = this->PrepareTrackLibrary(tracks, TrackOperation::Replace);
+    const auto status = this->PrepareTrackLibrary(tracks.library, TrackOperation::Replace);
     if (status != MC_OK) {
         return status;
     }
-    return this->Queue().HotSwap(tracks, index, this->GetPlaying());
+    const auto replaced = this->Queue().HotSwap(tracks, index, this->GetPlaying());
+    if (replaced == MC_OK) {
+        this->pendingRestore.reset();
+    }
+    return replaced;
 }
 
 mc_result LocalPlaybackService::PlayQueueEntry(const mc_play_queue& queue, size_t index) {
@@ -1120,14 +1258,23 @@ mc_result LocalPlaybackService::PlayQueueEntry(const mc_play_queue& queue, size_
 }
 
 mc_result LocalPlaybackService::MoveQueueEntry(const mc_play_queue& queue, size_t from, size_t to) {
-    return this->Queue().Move(queue, from, to);
+    const auto status = this->Queue().Move(queue, from, to);
+    if (status == MC_OK) {
+        this->pendingRestore.reset();
+    }
+    return status;
 }
 
 mc_result LocalPlaybackService::RemoveQueueEntry(const mc_play_queue& queue, size_t index) {
-    return this->Queue().Remove(queue, index);
+    const auto status = this->Queue().Remove(queue, index);
+    if (status == MC_OK) {
+        this->pendingRestore.reset();
+    }
+    return status;
 }
 
 mc_result LocalPlaybackService::ClearQueue() {
+    this->pendingRestore.reset();
     this->Queue().Clear();
     return MC_OK;
 }

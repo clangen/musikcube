@@ -72,6 +72,7 @@ namespace musik { namespace core { namespace audio {
             MESSAGE_MARK_TRACK_PLAYED = 1012,
             MESSAGE_NEXT_TRACK_EDITED = 1013,
             MESSAGE_MARK_TRACK_PLAYING = 1014,
+            MESSAGE_SOURCE_CHANGED,
         };
 
         class StreamMessage;
@@ -108,7 +109,7 @@ namespace musik { namespace core { namespace audio {
         ~LocalPlaybackService() override;
 
         /* Restore settings and the saved queue before publishing playback to callers. */
-        bool Initialize();
+        void Initialize();
 
         /* IMessageTarget */
         void ProcessMessage(musik::core::runtime::IMessage& message) override;
@@ -142,18 +143,26 @@ namespace musik { namespace core { namespace audio {
 
         void Prepare(size_t index, double position = 0.0f);
         std::optional<api::Track> GetPlaying();
-        void SelectLibrary(musik::core::LibraryService::Shared library);
-        void UseLibraryForNewTracks(const LibraryService::Shared& library);
-        void InvalidateDisconnectedLibrary();
+        void RestoreSession(const library::Library::Shared& source);
         std::weak_ptr<PlaybackEvents> Events() const { return apiEvents; }
 
         musik::core::audio::StreamState GetStreamState() { return this->transport->GetStreamState(); }
 
     private:
-        void CancelPendingSeek();
         enum class TrackOperation { Play, Insert, Replace };
 
-        mc_result PrepareTrackLibrary(const TrackListData& tracks, TrackOperation operation);
+        struct SavedSession {
+            std::string uuid;
+            std::vector<int64_t> tracks;
+            size_t index;
+            double position;
+            library::Library::Shared verifying;
+        };
+
+        void CancelPendingSeek();
+        void InvalidateDisconnectedLibrary();
+
+        mc_result PrepareTrackLibrary(const library::Library::Shared& library, TrackOperation operation);
         bool SelectConfiguredTransport();
         void BindTransportEvents();
 
@@ -163,6 +172,9 @@ namespace musik { namespace core { namespace audio {
         void OnVolumeChanged();
         void OnTimeChanged(double time);
 
+        void ObserveSource(const LibraryService::Shared& source);
+        void ResetPlaybackSource();
+        void InstallSession(const library::Library::Shared& source, std::span<const int64_t> ids, size_t index);
         void SavePlaybackContext();
         void FadeOutOnShutdown();
         void PrepareNextTrack();
@@ -180,8 +192,7 @@ namespace musik { namespace core { namespace audio {
         ITransport::Connections transportConnections;
         lastfm::PlaybackReports lastFm;
 
-        /* One-shot listener while the saved queue waits for its remote library. */
-        api::Subscriptions<LibraryService::ConnectionState>::Connection restoreOnConnect;
+        api::Subscriptions<LibraryService::ConnectionState>::Connection sourceChanged;
         api::Subscriptions<PlaybackQueue::Change>::Connection queueChanges;
         api::Subscriptions<>::Connection outputReload;
 
@@ -189,7 +200,8 @@ namespace musik { namespace core { namespace audio {
         std::mutex playingTrackMutex;
         std::shared_ptr<PlaybackEvents> apiEvents;
         PlaybackQueue playQueue;
-        LibraryService::Shared pendingTrackLibrary;
+        std::weak_ptr<LibraryService> configuredLibrary;
+        std::optional<SavedSession> pendingRestore;
         library::Library::Shared playingTrackLibrary;
 
         std::shared_ptr<musik::core::Settings> playbackPrefs;

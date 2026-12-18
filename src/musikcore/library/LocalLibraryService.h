@@ -98,7 +98,8 @@ namespace musik { namespace core { namespace library {
             std::string GetLibraryDirectory();
             std::string GetDatabaseFilename();
             const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
-            static void CreateDatabase(db::Connection &db);
+            const std::string& Uuid() const { return this->uuid; }
+            static std::string CreateDatabase(db::Connection& db);
 
             /* indexes */
             static bool CreateIndexes(db::Connection &db);
@@ -116,6 +117,7 @@ namespace musik { namespace core { namespace library {
             runtime::Dispatcher dispatcher{"library"};
 
             std::unique_ptr<Writer> writer;
+            std::string uuid;
             std::string filename;
             int id;
             std::string name;
