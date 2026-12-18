@@ -501,6 +501,16 @@ namespace {
     /* the live queue can contain tracks whose metadata comes from this same
     server. its network worker must stay available to answer that nested read. */
     bool checkSelfRemoteQueue(Context& context, Host& host, Playback& playback, const TrackList& tracks) {
+        /* reloading a paused gapless track leaves its replacement prepared.
+        this makes a missing reload visible even if the device setting changed. */
+        if (playback.Control(MC_PLAYBACK_PAUSE) != MC_OK ||
+            !waitFor(context, host, [&] {
+                const auto state = playback.State();
+                return state && state->transport_state == MC_PLAYBACK_PAUSED;
+            }))
+        {
+            return false;
+        }
         const auto expectedId = tracks.Id(0);
         for (size_t i = 0; i < 1000; ++i) {
             if (playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
@@ -538,6 +548,10 @@ namespace {
         std::atomic<bool> finished { false };
         std::atomic<bool> succeeded { false };
         const auto equalizer = ReadEqualizer(context);
+        EqualizerGains gains {};
+        gains.front() = equalizer && equalizer->bands[0].gain == 3.0 ? -3.0 : 3.0;
+        bool equalizerChanged = false;
+        auto listener = RegisterEqualizerListener(context, [&](const mc_equalizer_event&) { equalizerChanged = true; });
         std::thread probe([&] {
             using Client = websocketpp::client<websocketpp::config::asio_client>;
             using json = nlohmann::json;
@@ -662,22 +676,47 @@ namespace {
                         }
                         else if (id == "outputs") {
                             const auto& outputs = response.at("options");
+                            const auto& devices = outputs.at("all").at(0).at("devices");
                             if (outputs.at("selected").at("driver_name") != "Null Output" ||
-                                outputs.at("all").at(0).at("devices").empty())
+                                outputs.at("selected").at("device_id") != "" ||
+                                !std::ranges::any_of(devices, [](const json& device) {
+                                    return device.at("device_id") == "null";
+                                }))
                             {
                                 finish(false);
                                 return;
                             }
-                            if (equalizer) {
-                                send(connection, "get_equalizer_settings", "equalizer", json::object());
+                            send(connection, "set_default_output_driver", "set-output", {
+                                { "driver_name", "Null Output" }, { "device_id", "null" },
+                            });
+                        }
+                        else if (id == "set-output") {
+                            if (!response.at("options").value("success", false)) {
+                                finish(false);
                                 return;
                             }
-                            send(connection, "get_playback_overview", "first-overview", json::object());
+                            if (equalizer) {
+                                send(connection, "set_equalizer_settings", "set-equalizer", {
+                                    { "enabled", !equalizer->enabled }, { "bands", gains },
+                                });
+                            }
+                            else {
+                                send(connection, "get_playback_overview", "first-overview", json::object());
+                            }
+                        }
+                        else if (id == "set-equalizer") {
+                            if (!response.at("options").value("success", false)) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "get_equalizer_settings", "equalizer", json::object());
                         }
                         else if (id == "equalizer") {
                             const auto& settings = response.at("options");
-                            if (!equalizer || settings.at("enabled") != equalizer->enabled ||
-                                settings.at("bands").size() != MC_EQUALIZER_BAND_COUNT)
+                            const auto& bands = settings.at("bands");
+                            if (!equalizer || settings.at("enabled") != !equalizer->enabled ||
+                                bands.size() != MC_EQUALIZER_BAND_COUNT ||
+                                bands.at(std::to_string(equalizer->bands[0].frequency)) != gains.front())
                             {
                                 finish(false);
                                 return;
@@ -1103,6 +1142,22 @@ namespace {
         if (!completed || !succeeded.load()) {
             std::fputs("Self-remote queue, category, or invalid-query check failed\n", stderr);
             return false;
+        }
+        if (ReadOutputConfiguration(context).selectedDevice.id != "null" ||
+            !waitFor(context, host, [&] {
+                const auto state = playback.State();
+                return state && state->transport_state == MC_PLAYBACK_PREPARED && (!equalizer || equalizerChanged);
+            }))
+        {
+            std::fputs("Server controls did not reload the paused output or deliver the EQ update\n", stderr);
+            return false;
+        }
+        if (equalizer) {
+            const auto updated = ReadEqualizer(context);
+            if (!updated || updated->enabled == equalizer->enabled || updated->bands[0].gain != gains.front()) {
+                std::fputs("Server EQ changes did not reach the engine\n", stderr);
+                return false;
+            }
         }
         /* the controller can display the server's third-library queue through the
         same paged SDK read as a local queue, without acquiring actionable IDs. */

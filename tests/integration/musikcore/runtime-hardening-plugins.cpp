@@ -12,6 +12,7 @@
 #include <musikcore/support/Settings.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -218,7 +219,31 @@ namespace runtime_tests {
                 .channel_layout = 0,
             },
         };
+        if (!TEST_CHECK(mc_visualizer_set_spectrum_enabled(context.Get(), true) == MC_OK)) {
+            return false;
+        }
         musik::core::audio::vis::DeliverAudio(pcm);
+
+        /* the meter must read a published frame even when the host loop is idle. */
+        std::array<float, MC_VISUALIZER_SPECTRUM_BINS> bins {};
+        uint32_t rate = 0;
+        const auto readSpectrum = [&](const mc_context* owner) {
+            return mc_visualizer_read_spectrum(owner, bins.data(), bins.size(), &rate);
+        };
+        auto tabOptions = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        tabOptions.services = MC_SERVICE_NONE;
+        api::Context tab(tabOptions);
+        if (!TEST_CHECK(readSpectrum(nullptr) == MC_ERROR_INVALID_ARGUMENT) ||
+            !TEST_CHECK(readSpectrum(tab.Get()) == MC_ERROR_UNSUPPORTED && rate == 0))
+        {
+            return false;
+        }
+        mc_result frame = MC_ERROR_INTERNAL;
+        std::thread meter([&] { frame = readSpectrum(context.Get()); });
+        meter.join();
+        if (!TEST_CHECK(frame == MC_OK && rate == pcm.format.sample_rate)) {
+            return false;
+        }
         const auto plugins = api::ListPlugins(context);
         const auto plugin = std::find_if(plugins.begin(), plugins.end(), [](const auto& item) {
             return item.name == "RuntimeVisualizer";
@@ -229,6 +254,7 @@ namespace runtime_tests {
         if (!TEST_CHECK(musik::core::audio::vis::HasAudioConsumers()) ||
             !TEST_CHECK(context.Shutdown() == MC_OK) ||
             !TEST_CHECK([&] { std::ifstream in(marker); std::string events; in >> events; return events == "PSHR"; }()) ||
+            !TEST_CHECK(readSpectrum(context.Get()) == MC_ERROR_BUSY) ||
             !TEST_CHECK(mc_visualizer_hide(context.Get()) == MC_ERROR_BUSY) ||
             !TEST_CHECK(mc_visualizer_is_visible(context.Get(), &visible) == MC_ERROR_BUSY) ||
             !TEST_CHECK(context.Close() == MC_OK))

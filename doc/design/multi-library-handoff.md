@@ -176,7 +176,7 @@ Phase 4 is `3ca7ecf61` in musikcube and `ba2b43e` in the bindings.
 
 ## Phase 5 ownership review
 
-CI pins the matching bindings at `da202fe`. Publish that commit before running remote CI.
+CI pins the matching bindings at `2ba286d`. Publish that commit before running remote CI.
 
 Any nonzero service mask reserves the one configured engine until
 `mc_context_destroy()`, even after `mc_context_shutdown()`. A plugins-only

@@ -96,9 +96,14 @@ also keep one configured engine for plugins, indexing and local playback.
   context for live plugin operations. `musikcore.integration.api.managed_runtime`
   checks rejection on a request-only context and delivery on the owner.
   `musikcore.integration.api.remote_audio` exercises output and equalizer
-  access through the playback service. `musikcore.integration.server.playback_service`
-  checks rejection of an incomplete service before network startup. Rust `runtime_contracts` and the .NET
-  integration program check that tab contexts cannot control the engine.
+  changes through the playback service, including device enumeration,
+  reloading paused playback and equalizer notifications.
+  `musikcore.integration.server.playback_service` checks rejection of an incomplete
+  service before network startup. `musikcore.integration.runtime.visualizer_session`
+  reads a published spectrum frame while the dispatcher is idle. Rust
+  `runtime_contracts` and the .NET integration program check that tab contexts
+  cannot control the engine. The .NET test also disposes a context while
+  enumerating plugin settings and checks that the write is rejected.
 - [ ] Verify the installed C, C++, Rust and .NET callers on all release
   platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
   `writable_views_share_edits_across_contexts` case and the .NET

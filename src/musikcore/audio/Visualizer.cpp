@@ -37,6 +37,7 @@
 
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
+#include <musikcore/api-impl/sdk/context-internal.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/visualizer.h>
 #include <musikcore/log.h>
@@ -215,31 +216,37 @@ mc_result MC_CALL mc_visualizer_set_spectrum_enabled(const mc_context* context, 
 mc_result MC_CALL mc_visualizer_read_spectrum(
     const mc_context* context, float* bins, size_t capacity, uint32_t* sampleRate)
 {
-    if (!bins || capacity < spectrum.size() || !sampleRate) {
+    if (!context || !bins || capacity < spectrum.size() || !sampleRate) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call(context, [&]() -> mc_result {
-        const auto version = spectrumVersion.load(std::memory_order_acquire);
-        if (!spectrumCaptureEnabled() || version == enabledVersion) {
-            return MC_ERROR_NOT_FOUND;
-        }
-        if (version & 1) {
-            return MC_ERROR_BUSY;
-        }
+    if (!(context->services & MC_SERVICE_PLUGINS)) {
+        return MC_ERROR_UNSUPPORTED;
+    }
+    if (context->mainDispatcher->IsStopping()) {
+        return MC_ERROR_BUSY;
+    }
 
-        std::array<float, MC_VISUALIZER_SPECTRUM_BINS> snapshot;
-        const auto rate = spectrumSampleRate.load(std::memory_order_relaxed);
-        for (size_t i = 0; i < spectrum.size(); ++i) {
-            snapshot[i] = spectrum[i].load(std::memory_order_relaxed);
-        }
-        std::atomic_thread_fence(std::memory_order_acquire);
-        if (spectrumVersion.load(std::memory_order_relaxed) != version) {
-            return MC_ERROR_BUSY;
-        }
-        std::copy(snapshot.begin(), snapshot.end(), bins);
-        *sampleRate = rate;
-        return MC_OK;
-    });
+    /* a worker can copy the published frame while the host loop is idle. */
+    const auto version = spectrumVersion.load(std::memory_order_acquire);
+    if (!spectrumCaptureEnabled() || version == enabledVersion) {
+        return MC_ERROR_NOT_FOUND;
+    }
+    if (version & 1) {
+        return MC_ERROR_BUSY;
+    }
+
+    std::array<float, MC_VISUALIZER_SPECTRUM_BINS> snapshot;
+    const auto rate = spectrumSampleRate.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < spectrum.size(); ++i) {
+        snapshot[i] = spectrum[i].load(std::memory_order_relaxed);
+    }
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (spectrumVersion.load(std::memory_order_relaxed) != version) {
+        return MC_ERROR_BUSY;
+    }
+    std::copy(snapshot.begin(), snapshot.end(), bins);
+    *sampleRate = rate;
+    return MC_OK;
 }
 
 void vis::Shutdown() {
