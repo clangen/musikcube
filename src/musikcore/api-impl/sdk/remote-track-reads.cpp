@@ -51,8 +51,11 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             const auto output = std::make_shared<std::unique_ptr<mc_track_page>>(std::make_unique<mc_track_page>());
             (*output)->names = std::move(fields);
             (*output)->total = total;
-            auto read = [view = requestContext.library](std::stop_token) {
-                return view->Matches(view->Service().get()) ? MC_OK : MC_ERROR_IO;
+            /* an empty page needs no server request. the context still
+            delivers its callback on the next dispatch. */
+            auto start = [view = requestContext.library](auto finish, std::stop_token) {
+                finish(view->Matches(view->Service().get()) ? MC_OK : MC_ERROR_IO);
+                return MC_OK;
             };
 
             auto completion = [callback, output, data](mc_result status) {
@@ -60,7 +63,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                 callback(status, status == MC_OK ? output->release() : nullptr, error.Get(), data);
             };
 
-            return requestContext.Read(requestContext.context->libraryReadDispatcher, read, completion, request);
+            return requestContext.Read(start, completion, request);
         }
 
         const auto command = std::make_shared<query::TrackMetadataBatchQuery>(

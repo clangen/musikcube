@@ -37,7 +37,7 @@ void operator delete[](void* memory) noexcept {
 
 int main() {
     using namespace musik::core;
-    const auto library = std::make_shared<library::Library>("unused", LibraryService::Type::Local);
+    const auto library = std::make_shared<library::Library>("unused");
     std::vector<int64_t> trackIds;
     library::query::ProjectedTrackPage page;
     page.names = { MC_TRACK_FIELD_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_ALBUM,

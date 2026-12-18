@@ -77,6 +77,9 @@ int main(int argc, char** argv) {
     if (mode == "read_isolation") {
         return checkReadIsolation() ? 0 : 1;
     }
+    if (mode == "independent_library_workers") {
+        return checkIndependentLibraryWorkers() ? 0 : 1;
+    }
     if (mode == "locked_read_shutdown") {
         return checkLockedReadShutdown() ? 0 : 1;
     }

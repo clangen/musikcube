@@ -22,8 +22,8 @@ namespace musik { namespace core { namespace runtime {
      *
      * Call Read or Write on the dispatcher that should run the completion.
      * Pass the worker that should run the work as the first argument. For example,
-     * `mainDispatcher.Write(catalogDispatcher, save, completion, &id)` runs
-     * save on the catalog thread and completion on the main dispatcher's thread.
+     * `mainDispatcher.Write(libraryDispatcher, save, completion, &id)` runs
+     * save on the library thread and completion on the main dispatcher's thread.
      * A plugin thread can make that same call and the completion still runs
      * on the main dispatcher's thread.
      */

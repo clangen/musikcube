@@ -1,56 +1,53 @@
-# ADR-0016. Independent library contexts
+# ADR-0016. Independent local libraries and request contexts
 
 Status: accepted
 
 ## Context
 
-A desktop client may edit several libraries at once. Each tab needs a stable
-selection and a way to stop its tasks without affecting other tabs. The
-configured engine also owns shared settings, plugin discovery and audio output.
+A desktop client may edit several libraries at once and display several
+filtered views of one database. A slow query in one tab should leave other
+tabs usable. The configured engine also owns settings, plugins and audio.
 
 ## Decision
 
-A process can host one configured engine and multiple contexts created with
-`MC_SERVICE_NONE`. Open a local writer with `mc_library_open_local_writable()`
-or use an explicit remote session. Opening a library and selecting it are separate
-operations. Each context dispatches its own completions and owns its shutdown.
-Disjoint request ID ranges let wait and cancel reject another tab’s request
-without retaining a history of completed requests.
+Open local libraries independently of a context. The caller chooses read-only
+or read-write access. A read-only open defers file access to the first read.
+A writable open may create or migrate the database synchronously. Both calls
+are safe on a worker thread.
 
-A local writer belongs to its context until shutdown. Reserve one writable
-database per context and one writer per database in this process. Reopening
-that database in its context returns another handle to the same writer.
-Use the existing local service for migration and ordered queries. A managed handle
-or track submitted through another context fails before the request starts.
+Each open creates a separate browsing view. Handles obtained from the selected
+view share its filters as defined in [ADR-0011](0011-library-scope-query-lifetime.md).
+Explicit writable views of the same database share one service and worker.
+The configured engine retains exclusive ownership of its configured writer.
+A process may run one such engine and multiple request-only contexts.
 
-Reject writable opens of files with multiple hard links. SQLite can use
-different journals for the same database reached through different names.
-Reserve the database after SQLite opens or creates the file and before
-changing persistent settings. Bind the reader and writer to the same resolved
-file. Initialize empty databases and check for a recognizable library schema
-and supported version before migration. Rejection preserves the schema and
-data. SQLite may checkpoint an existing journal on close. Deliver playlist
-notifications only when the writer is the selected library.
+The caller chooses a context for each submission. It owns the request ID,
+cancellation and callback delivery. Disjoint ID ranges prevent accidental
+cancellation or waiting across contexts. Explicit handles, selected views,
+results and accepted work retain their library. Releasing a context cannot
+invalidate another context's work. The dispatcher releases completed work
+after the worker has stopped using it, so the final release can join the worker.
+
+Resolve file aliases at open and bind reader and writer to the same file.
+Reject writable opens on multiply linked files because SQLite can use separate
+journals for the same database. Check the schema and version before changing
+persistent settings. Rejection preserves schema and data. SQLite may
+checkpoint a journal on close.
 
 ## Alternatives
 
-Putting a database directory in context options would couple a general
-dispatcher to local storage and change which services start. Making every
-open writable would prevent an inspector from reading a live library and
-could migrate a database just to display its contents. Explicit read-only
-opens preserve that use case. A single access-mode parameter would require
-a context only for writes and give the same call two different threading
-and lifetime contracts.
+A writer per context made opening a second library require another event loop
+and tied the database lifetime to that loop. A directory in context options
+also coupled application startup to storage. Sharing one worker across
+libraries allowed a blocked read to delay every tab. A separate factory for
+each access mode made sense while only writers required a context. Both modes
+now have the same calling convention, so one named choice is sufficient.
 
 ## Consequences
 
-Moving, deleting, replacing or hard-linking an open database is unsupported.
-Close it first. Redirecting a directory symlink does not change an open
-handle. Each new writer compares its file against the other live writers
-once. Ordinary reads and writes incur no extra filesystem checks.
-
-Tabs can share a UI thread and keep separate queues of requests. An application
-must dispatch each live context. Releasing a library handle leaves its writer
-available to retained results until shutdown. Only the configured engine can
-start local playback, plugins and indexing. Explicit server sessions retain
-their own connectivity and reconnect rules.
+One dispatcher can serve many views. A blocking callback still delays other
+callbacks on that dispatcher. An application can use multiple contexts when
+it needs independent delivery. Releasing a tab's handle does not close a
+database while a result or selection retains it. Keep open databases in
+place. Moving, deleting, replacing or hard-linking one while open is
+unsupported. Ordinary queries do not recheck filesystem identity.

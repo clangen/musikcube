@@ -52,7 +52,7 @@
 
 #include <future>
 #include <mutex>
-#include <list>
+#include <map>
 #include <initializer_list>
 #include <limits>
 #include <filesystem>
@@ -91,19 +91,28 @@ class LocalLibraryService::QueryCompletedMessage: public Message {
         Callback callback;
 };
 
-/* reserve only files SQLite has already created. compare resolved files
-once at open so aliases cannot admit a second writer. */
+/* the registry never owns a service. its reservation lasts through SQLite
+close, so opening another view cannot race closing the previous writer. */
 class LocalLibraryService::Writer {
 public:
-    explicit Writer(const fs::path& file) {
+    static Shared Acquire(Shared candidate) {
+        const auto file = sdk::fs::pathFromUtf8(candidate->filename);
         std::lock_guard lock(mutex);
-        for (const auto& open : files) {
-            if (fs::equivalent(open, file)) {
+        for (const auto& [path, service] : files) {
+            if (fs::equivalent(path, file)) {
+                if (!candidate->messageQueue) {
+                    if (auto existing = service.lock()) {
+                        return existing;
+                    }
+                }
                 throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy),
                     "Library already open for writing");
             }
         }
-        this->entry = files.insert(files.end(), file);
+        /* configured services have an explicit shutdown owner. */
+        auto owner = candidate->messageQueue ? std::weak_ptr<LocalLibraryService>() : std::weak_ptr(candidate);
+        candidate->writer.reset(new Writer(file, owner));
+        return candidate;
     }
 
     ~Writer() {
@@ -114,28 +123,38 @@ public:
     Writer(const Writer&) = delete;
     Writer& operator=(const Writer&) = delete;
 
+    std::once_flag opened;
+
 private:
+    Writer(const fs::path& file, std::weak_ptr<LocalLibraryService> service)
+    : entry(files.emplace(file, std::move(service)).first)
+    {}
+
     inline static std::mutex mutex;
-    inline static std::list<fs::path> files;
-    std::list<fs::path>::iterator entry;
+    inline static std::map<fs::path, std::weak_ptr<LocalLibraryService>> files;
+    decltype(files)::iterator entry;
 };
 
-LibraryService::Shared LocalLibraryService::Create(
-    std::string name, int id, MessageQueue* messageQueue, Scope scope, bool enableIndexer, const char* directory)
-{
-    return LibraryService::Shared(new LocalLibraryService(
-        std::move(name), id, messageQueue, scope, enableIndexer, directory));
+LocalLibraryService::Shared LocalLibraryService::Open(const char* directory) {
+    auto candidate = Shared(new LocalLibraryService(directory, 0, nullptr, Scope::Shared));
+    return Writer::Acquire(std::move(candidate))->Start(false);
 }
 
-LocalLibraryService::LocalLibraryService(
-    std::string name, int id, MessageQueue* messageQueue, Scope scope, bool enableIndexer, const char* directory)
-: LibraryService(messageQueue, scope)
+LocalLibraryService::Shared LocalLibraryService::OpenConfigured(
+    int id, MessageQueue& queue, Scope scope, bool enableIndexer)
+{
+    auto candidate = Shared(new LocalLibraryService("default-local-library", id, &queue, scope));
+    return Writer::Acquire(std::move(candidate))->Start(enableIndexer);
+}
+
+LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* queue, Scope scope)
+: LibraryService(queue, scope)
 , id(id)
 , name(std::move(name))
 {
-    const auto path = directory
-        ? fs::absolute(musik::core::sdk::fs::pathFromUtf8(directory))
-        : musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory()) / std::to_string(id);
+    const auto path = queue
+        ? sdk::fs::pathFromUtf8(musik::core::GetDataDirectory()) / std::to_string(id)
+        : fs::absolute(sdk::fs::pathFromUtf8(this->name));
     fs::create_directories(path);
     const auto file = fs::weakly_canonical(path / "musik.db");
     /* hard links give the same database separate SQLite journals. */
@@ -147,29 +166,40 @@ LocalLibraryService::LocalLibraryService(
         throw fs::filesystem_error("Could not open writable library database", file,
             std::make_error_code(std::errc::io_error));
     }
-    this->writer = std::make_unique<Writer>(file);
-    LocalLibraryService::CreateDatabase(this->db);
+}
 
-    this->reader = query::SqliteTrackReader::OpenForWriter(this->db.NativeHandle());
-    musik::debug::info(TAG, "opened catalog " + this->name);
+LocalLibraryService::Shared LocalLibraryService::Start(bool enableIndexer) {
+    /* only concurrent opens of this database wait for its migration. */
+    std::call_once(this->writer->opened, [&] {
+        /* never wait for an external writer during an explicit open. */
+        if (!this->messageQueue) {
+            sqlite3_busy_timeout(this->db.NativeHandle(), 0);
+        }
+        LocalLibraryService::CreateDatabase(this->db);
+        if (!this->messageQueue) {
+            sqlite3_busy_timeout(this->db.NativeHandle(), 10000);
+        }
+        this->reader = query::SqliteTrackReader::OpenForWriter(this->db.NativeHandle());
+        musik::debug::info(TAG, "opened library " + this->name);
 
-    /* querying an existing catalog must not start scanners or load providers. */
-    if (enableIndexer) {
-        this->indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
-        this->sources = indexer->GetSources();
-    }
+        if (enableIndexer) {
+            this->indexer = std::make_unique<core::Indexer>(this->GetLibraryDirectory(), this->GetDatabaseFilename());
+            this->sources = this->indexer->GetSources();
+        }
 
-    this->catalogDispatcher.StartWorker();
-    if (this->messageQueue) {
-        this->messageQueue->Register(this);
-    }
+        this->dispatcher.StartWorker();
+        if (this->messageQueue) {
+            this->messageQueue->Register(this);
+        }
+    });
+    return this->shared_from_this();
 }
 
 LocalLibraryService::~LocalLibraryService() {
-    this->Close();
-    if (this->messageQueue) {
+    if (this->messageQueue && this->dispatcher.IsBound()) {
         this->messageQueue->Unregister(this);
     }
+    this->Close();
 }
 
 int LocalLibraryService::Id() {
@@ -183,7 +213,7 @@ const std::string& LocalLibraryService::Name() {
 void LocalLibraryService::Close() {
     if (this->writer) {
         this->indexer.reset();
-        musik::contract::Assert(this->catalogDispatcher.Shutdown() == MC_OK, "library worker failed to stop");
+        musik::contract::Assert(this->dispatcher.Shutdown() == MC_OK, "library worker failed to stop");
         this->reader.reset();
         /* retained handles may still hold a reader when the writer closes. */
         this->db.Checkpoint();
@@ -216,7 +246,7 @@ bool LocalLibraryService::IsConfigured() {
         return !paths.empty();
     }
 
-    /* saved scan roots still describe the catalog when no scanner is running. */
+    /* saved scan roots still describe the library when no scanner is running. */
     auto query = std::make_shared<query::ConfiguredPathsQuery>();
     this->EnqueueAndWait(query);
     return query->GetResult();
@@ -261,15 +291,15 @@ bool LocalLibraryService::EnqueueAndWait(QueryPtr query, size_t timeoutMs, Callb
     };
 
     if (timeoutMs == kWaitIndefinite) {
-        return this->catalogDispatcher.Call(run) == MC_OK;
+        return this->dispatcher.Call(run) == MC_OK;
     }
     if (timeoutMs == 0) {
-        return this->catalogDispatcher.Post(std::move(run)) == MC_OK;
+        return this->dispatcher.Post(std::move(run)) == MC_OK;
     }
 
     auto task = std::make_shared<std::packaged_task<mc_result()>>(std::move(run));
     auto result = task->get_future();
-    if (this->catalogDispatcher.Post([task] { (*task)(); }) != MC_OK) {
+    if (this->dispatcher.Post([task] { (*task)(); }) != MC_OK) {
         return false;
     }
     result.wait_for(milliseconds(timeoutMs));
@@ -459,7 +489,7 @@ static int schemaVersion(db::Connection& db) {
         requireSchema(step == db::Row);
     }
 
-    /* older catalogs predate the version table. a version number alone
+    /* older libraries predate the version table. a version number alone
     cannot identify a musikcube database. */
     if (!hasColumn(db, "tracks", "id") || !hasColumn(db, "tracks", "filename") ||
         !hasColumn(db, "tracks", "filetime") || !hasColumn(db, "playlist_tracks", "playlist_id"))
@@ -467,20 +497,25 @@ static int schemaVersion(db::Connection& db) {
         throw std::system_error(std::make_error_code(std::errc::not_supported), "Unrecognized library schema");
     }
 
-    if (hasColumn(db, "version", "version")) {
-        db::Statement statement("SELECT version FROM version", db);
-        const auto step = statement.Step();
-        requireSchema(step == db::Row || step == db::Done);
-        if (step == db::Row) {
-            const auto version = statement.ColumnInt64(0);
-            if (version > DATABASE_VERSION) {
-                throw std::system_error(std::make_error_code(std::errc::not_supported), "Library schema is newer than supported");
-            }
-            requireSchema(version >= 1 && statement.Step() == db::Done);
+    if (!hasColumn(db, "version", "version")) {
+        /* a current library without its version metadata must never run
+        the destructive v1 migration. */
+        if (!hasColumn(db, "tracks", "rating")) {
+            return 1;
+        }
+        throw std::system_error(std::make_error_code(std::errc::not_supported), "Missing library version");
+    }
+
+    db::Statement statement("SELECT version, typeof(version) = 'integer' FROM version", db);
+    const auto step = statement.Step();
+    requireSchema(step == db::Row || step == db::Done);
+    if (step == db::Row && statement.ColumnInt64(1)) {
+        const auto version = statement.ColumnInt64(0);
+        if (version >= 1 && version <= DATABASE_VERSION && statement.Step() == db::Done) {
             return static_cast<int>(version);
         }
     }
-    return 1;
+    throw std::system_error(std::make_error_code(std::errc::not_supported), "Invalid or unsupported library version");
 }
 
 static void createSchema(db::Connection& db) {
@@ -488,7 +523,7 @@ static void createSchema(db::Connection& db) {
     const auto lastVersion = schemaVersion(db);
 
     /* the marker commits with destructive migrations and survives hosts that
-    open catalogs without indexing services. schema creation itself needs no scan. */
+    open libraries without indexing services. schema creation itself needs no scan. */
     executeSchema(db, "CREATE TABLE IF NOT EXISTS pending_migration_scan (id INTEGER PRIMARY KEY CHECK(id=1))");
 
     /* tracks */
@@ -652,7 +687,7 @@ static void createSchema(db::Connection& db) {
     /* version */
     executeSchema(db, "CREATE TABLE IF NOT EXISTS version (version INTEGER default 1)");
 
-    /* older catalogs can already contain some migration columns. */
+    /* older libraries can already contain some migration columns. */
     if (!hasColumn(db, "tracks", "source_id")) {
         executeSchema(db, "ALTER TABLE tracks ADD COLUMN source_id INTEGER DEFAULT 0");
         executeSchema(db, "UPDATE tracks SET source_id=0 WHERE source_id is null");
@@ -815,7 +850,11 @@ void LocalLibraryService::CreateDatabase(db::Connection& db) {
     requireSchema(sqlite3_exec(db.NativeHandle(),
         "PRAGMA page_size=4096; PRAGMA auto_vacuum=0; PRAGMA journal_mode=WAL;",
         nullptr, nullptr, nullptr) == SQLITE_OK);
-    executeSchema(db, "BEGIN IMMEDIATE");
+    const auto begin = sqlite3_exec(db.NativeHandle(), "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+    if (begin == SQLITE_BUSY || begin == SQLITE_LOCKED) {
+        throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy), "Library database is busy");
+    }
+    requireSchema(begin == SQLITE_OK);
     try {
         createSchema(db);
         executeSchema(db, "COMMIT");
@@ -868,7 +907,7 @@ bool LocalLibraryService::CreateIndexes(db::Connection &db) {
             "CREATE INDEX IF NOT EXISTS tracks_external_id_index ON tracks (external_id)",
             "CREATE INDEX IF NOT EXISTS tracks_filename_index ON tracks (filename)",
             "CREATE INDEX IF NOT EXISTS tracks_album_index ON tracks (album_id)",
-            /* Cover genre-to-artist browsing, including source-scoped catalogs. */
+            /* Cover genre-to-artist browsing, including source-scoped libraries. */
             "CREATE INDEX IF NOT EXISTS tracks_genre_browse_index ON tracks (visual_genre_id, visible, source_id, visual_artist_id)",
             "CREATE INDEX IF NOT EXISTS tracks_dirty_index ON tracks (id, filename, filesize, filetime)",
             "CREATE INDEX IF NOT EXISTS tracks_external_id_filetime_index ON tracks (external_id, filetime)",

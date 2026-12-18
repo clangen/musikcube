@@ -20,6 +20,7 @@ namespace runtime_tests {
     bool checkStartup();
     bool checkWriteTransactions();
     bool checkReadIsolation();
+    bool checkIndependentLibraryWorkers();
     bool checkLockedReadShutdown();
     bool checkDatabaseFailure();
     bool checkOwner();

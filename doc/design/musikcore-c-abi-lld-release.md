@@ -45,19 +45,19 @@
 ### Isolated read/write contexts
 
 [ADR-0016](../adr/0016-library-context-ownership.md) defines resource ownership.
-Each writable library tab uses an `MC_SERVICE_NONE` context. Applications may
+See the [multi-library handoff](multi-library-handoff.md) for the agreed phases.
+One context can dispatch requests for multiple libraries. Applications may
 also keep one configured engine for plugins, indexing and local playback.
 
-- [x] Open a writable directory through `mc_library_open_local_writable()`. Use the
-  existing local service for migrations and ordered edits. Reserve one writer
-  per context and database. Keep inspection available through
-  `mc_library_open_local_read_only()`.
-- [x] `musikcore.integration.api.isolated_contexts` exercises two indexed
-  directories with overlapping IDs, independent ratings, saved playlists,
-  selection-scoped notifications, concurrent startup, foreign handles and
-  a concurrent reader. It rejects hard links, unrecognized databases and newer
-  schemas, and reopens after handle release and shutdown. On Unix it also
-  redirects a symlink after opening a writer.
+- [x] `mc_library_open_local()` takes a named access mode. Validate arguments
+  before opening the database in `musikcore.abi.arguments`.
+- [x] `musikcore.integration.api.isolated_contexts` exercises independent
+  filters, shared writers, overlapping IDs, persisted edits, cross-context
+  reads, selection-scoped events and configured-engine coexistence. Cover
+  busy databases, hard links, unrecognized, malformed and newer schemas.
+- [x] `musikcore.integration.runtime.independent_library_workers` holds one
+  library's worker while another completes a query on the same dispatcher.
+  Release the original handles before delivery in both access modes.
 - [x] `musikcore.abi.dispatch` checks that waiting for or cancelling another
   context’s request fails without affecting either request.
 - [x] `musikcore.integration.api.isolated_remote_contexts` verifies different
@@ -66,7 +66,7 @@ also keep one configured engine for plugins, indexing and local playback.
   Only the reconnected session's previous handle becomes stale.
 - [ ] Verify the installed C, C++, Rust and .NET callers on all release
   platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
-  `writable_libraries_are_bound_to_independent_contexts` case and the .NET
+  `writable_views_share_edits_across_contexts` case and the .NET
   integration program.
 - [ ] Review process-wide settings, logging, plugin and playback entry points
   before freezing the C and plugin contracts. Verify reverse teardown and
@@ -96,7 +96,7 @@ also keep one configured engine for plugins, indexing and local playback.
   on native Linux, macOS, and Windows. `musikcore.integration.api.installed_sdk`
   relocates the prefix,
   builds both query examples independently, and runs them against indexed media.
-  A public-only C consumer switches from a remote catalog with a withheld reply
+  A public-only C consumer switches from a remote library with a withheld reply
   to the local fixture. It checks retained track origin, dispatcher thread
   ownership, self-unsubscription, rejected callback shutdown and destruction,
   and cancellation during owner-thread shutdown.
@@ -255,7 +255,7 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
 
 Cube no longer has library or playback attachment bindings. Playback tests
 inspect public queue snapshots. The native fault-injection fixture opens
-catalogs through a probe compiled only in test builds. Standalone builds omit
+libraries through a probe compiled only in test builds. Standalone builds omit
 the probe.
 
 #### Final gate

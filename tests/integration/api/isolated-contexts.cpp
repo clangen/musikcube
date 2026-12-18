@@ -31,7 +31,7 @@ namespace {
         bool found = false;
         bool listed = false;
         Context context(options());
-        context.SetLibrary(Library::OpenLocalWritable(context, directory));
+        context.SetLibrary(Library::OpenLocal(directory, LibraryAccess::ReadWrite));
         auto read = track(context).Read(
             context, { MC_TRACK_FIELD_RATING }, [&](mc_result result, TrackPage page, std::string_view) {
                 found = result == MC_OK && page.Track(0).Rating() == rating;
@@ -53,7 +53,7 @@ namespace {
     }
 
     void rejectDatabase(const fs::path& directory, const char* schema, const char* verify) {
-        fs::create_directory(directory);
+        fs::create_directories(directory);
         const auto filename = utf8(directory / "musik.db");
         sqlite3* database = nullptr;
         require(sqlite3_open(filename.c_str(), &database) == SQLITE_OK, "could not create test database");
@@ -64,7 +64,7 @@ namespace {
 
         Context context(options());
         mc_library* handle = nullptr;
-        const auto status = mc_library_open_local_writable(context.Get(), utf8(directory).c_str(), &handle);
+        const auto status = mc_library_open_local(utf8(directory).c_str(), MC_LIBRARY_READ_WRITE, &handle);
         require(status == MC_ERROR_UNSUPPORTED && !handle, "unrecognized or newer database accepted");
         require(sqlite3_open(filename.c_str(), &database) == SQLITE_OK, "could not inspect rejected database");
         bool preserved = false;
@@ -73,17 +73,35 @@ namespace {
             return 0;
         }, &preserved, nullptr);
         require(sqlite3_close(database) == SQLITE_OK && checked == SQLITE_OK && preserved, "rejected database changed");
-        context.SetLibrary(Library::OpenLocalWritable(context, utf8(directory / "retry")));
+        context.SetLibrary(Library::OpenLocal(utf8(directory / "retry"), LibraryAccess::ReadWrite));
     }
 
-    void reopenWriter(const fs::path& root) {
+    void sharedWriter(const fs::path& root) {
         Context context(options());
         const auto path = root / "reopen";
-        Library::OpenLocalWritable(context, utf8(path));
+        auto original = Library::OpenLocal(utf8(path), LibraryAccess::ReadWrite);
         require(!context.GetLibrary(), "opening unexpectedly selected the writer");
-        auto reopened = Library::OpenLocalWritable(context, utf8(path / "."));
-        context.SetLibrary(reopened);
-        require(context.GetLibrary().has_value(), "lost access after releasing the first handle");
+        context.SetLibrary(original);
+        auto other = std::async(std::launch::async, [&] {
+            return Library::OpenLocal(utf8(path / "."), LibraryAccess::ReadWrite);
+        }).get();
+        original.SelectSources({});
+        require(context.GetLibrary()->GetScope().Get()->sources && !other.GetScope().Get()->sources,
+            "aliases must share filters and independent opens must not");
+        auto alias = context.GetLibrary();
+        alias->ClearScope();
+        require(!original.GetScope().Get()->sources, "alias did not clear the selected view's filter");
+
+        int changes = 0;
+        bool written = false;
+        require(context.Dispatch() == MC_OK, "could not bind the dispatcher");
+        auto listener = context.RegisterPlaylistListener([&](const mc_playlist_event&) {
+            ++changes;
+        });
+        const auto save = other.SavePlaylistByIds(context, 0, "shared", {}, [&](mc_result result, int64_t, std::string_view) {
+            written = result == MC_OK;
+        });
+        require(context.Wait(save) == MC_OK && written && changes == 1, "shared writer did not notify the selected view");
     }
 
     void concurrentOpen(const fs::path& root, const char* first) {
@@ -99,7 +117,7 @@ namespace {
                 ready.get_future().wait();
                 start.set_value();
             }
-            context.SetLibrary(Library::OpenLocalWritable(context, path));
+            context.SetLibrary(Library::OpenLocal(path, LibraryAccess::ReadWrite));
         };
         auto existing = std::async(std::launch::async, open, first, true);
         auto fresh = std::async(std::launch::async, open, utf8(root / "fresh"), false);
@@ -111,8 +129,9 @@ namespace {
         int events = 0;
         bool saved = false;
         Context context(options());
-        const auto writer = Library::OpenLocalWritable(context, first);
-        context.SetLibrary(Library::OpenLocalReadOnly(second));
+        const auto writer = Library::OpenLocal(first, LibraryAccess::ReadWrite);
+        context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadOnly));
+        require(context.Dispatch() == MC_OK, "could not bind listener context");
         auto listener = context.RegisterPlaylistListener([&](const mc_playlist_event&) {
             ++events;
         });
@@ -129,7 +148,7 @@ namespace {
         const auto alias = root / "alias";
         fs::create_directory_symlink(fs::u8path(first), alias);
         Context context(options());
-        context.SetLibrary(Library::OpenLocalWritable(context, utf8(alias)));
+        context.SetLibrary(Library::OpenLocal(utf8(alias), LibraryAccess::ReadWrite));
         auto original = track(context);
         fs::remove(alias);
         fs::create_directory_symlink(fs::u8path(second), alias);
@@ -139,11 +158,13 @@ namespace {
                 readOriginal = result == MC_OK && page.Track(0).Rating() == 2;
             });
         require(context.Wait(request) == MC_OK && readOriginal, "reader followed a changed symlink");
-        Context other(options());
-        mc_library* duplicate = nullptr;
-        require(mc_library_open_local_writable(other.Get(), first, &duplicate) == MC_ERROR_BUSY && !duplicate,
-            "changed symlink released the original writer");
-        other.SetLibrary(Library::OpenLocalWritable(other, second));
+        auto reopened = Library::OpenLocal(first, LibraryAccess::ReadWrite);
+        bool shared = false;
+        const auto read = reopened.MakeTrackList(&trackId, 1).Ref(0).Read(
+            context, { MC_TRACK_FIELD_RATING }, [&](mc_result result, TrackPage page, std::string_view) {
+                shared = result == MC_OK && page.Track(0).Rating() == 2;
+            });
+        require(context.Wait(read) == MC_OK && shared, "could not reopen original path");
     }
 #endif
 
@@ -156,25 +177,22 @@ namespace {
         Context a(options());
         Context b(options());
         mc_library* invalid = nullptr;
-        require(mc_library_open_local_writable(a.Get(), "", &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
+        require(mc_library_open_local("", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
             "empty directory accepted");
-        require(mc_library_open_local_writable(a.Get(), "\xFF", &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
+        require(mc_library_open_local("\xFF", MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_INVALID_ARGUMENT && !invalid,
             "malformed UTF-8 directory accepted");
         const auto linked = fs::u8path(second).parent_path() / "linked";
         fs::create_directory(linked);
         fs::create_hard_link(fs::u8path(first) / "musik.db", linked / "musik.db");
-        require(mc_library_open_local_writable(b.Get(), utf8(linked).c_str(), &invalid) == MC_ERROR_UNSUPPORTED && !invalid,
+        require(mc_library_open_local(utf8(linked).c_str(), MC_LIBRARY_READ_WRITE, &invalid) == MC_ERROR_UNSUPPORTED && !invalid,
             "writable hard link accepted");
         fs::remove(linked / "musik.db");
-        auto leftLibrary = Library::OpenLocalWritable(a, first);
+        auto leftLibrary = Library::OpenLocal(first, LibraryAccess::ReadWrite);
         require(!a.GetLibrary(), "opening a writer unexpectedly selected it");
         a.SetLibrary(leftLibrary);
-        require(mc_library_open_local_writable(a.Get(), second, &invalid) == MC_ERROR_BUSY && !invalid,
-            "second writer in one context admitted");
-        const auto alias = std::string(first) + "/.";
-        require(mc_library_open_local_writable(b.Get(), alias.c_str(), &invalid) == MC_ERROR_BUSY && !invalid,
-            "duplicate writer admitted");
-        b.SetLibrary(Library::OpenLocalWritable(b, second));
+        auto rightLibrary = Library::OpenLocal(second, LibraryAccess::ReadWrite);
+        b.SetLibrary(rightLibrary);
+        require(a.Dispatch() == MC_OK && b.Dispatch() == MC_OK, "could not bind dispatchers");
         auto leftListener = a.RegisterPlaylistListener([&](const mc_playlist_event&) {
             ++leftEvents;
         });
@@ -185,32 +203,21 @@ namespace {
         mc_request_id rejected = 1;
         const auto ignore = [](mc_result, const mc_error*, void*) {
         };
-        const auto foreign = mc_track_set_rating_async(b.Get(), original.Get(), 5, ignore, nullptr, &rejected);
-        require(foreign == MC_ERROR_INVALID_ARGUMENT && !rejected, "foreign track accepted");
-        const auto discard = [](mc_result, mc_track_page* page, const mc_error*, void*) {
-            mc_track_page_destroy(&page);
-        };
-        const auto wrongRead =
-            mc_track_ref_read_async(b.Get(), original.Get(), nullptr, 0, discard, nullptr, &rejected);
-        require(wrongRead == MC_ERROR_INVALID_ARGUMENT && !rejected, "foreign track read accepted");
-        require(mc_context_set_library(b.Get(), a.GetLibrary()->Get()) == MC_ERROR_INVALID_ARGUMENT,
-            "foreign library selected");
-
+        /* either context can submit work for an explicit track. */
         auto rated = [&](mc_result result, std::string_view) {
             ratings += result == MC_OK;
         };
-        /* a retained handle still belongs to its original context even
-        when the user is inspecting a different library. */
-        a.SetLibrary(Library::OpenLocalReadOnly(second));
+        a.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadOnly));
         auto left = original.SetRating(a, 2, rated);
-        auto right = track(b).SetRating(b, 4, rated);
-        require(a.Wait(left) == MC_OK && b.Wait(right) == MC_OK && ratings == 2, "rating writes failed");
+        auto right = track(b).SetRating(a, 4, rated);
+        require(a.Wait(left) == MC_OK && a.Wait(right) == MC_OK && ratings == 2,
+            "one dispatcher could not edit both libraries");
 
         a.SetLibrary(leftLibrary);
 
         /* a separate reader can inspect the live database without acquiring a writer. */
         Context reader(options());
-        auto inspect = Library::OpenLocalReadOnly(first);
+        auto inspect = Library::OpenLocal(first, LibraryAccess::ReadOnly);
         auto readOnly = inspect.MakeTrackList(&trackId, 1).Ref(0);
         const auto read =
             readOnly.Read(reader, { MC_TRACK_FIELD_RATING }, [&](mc_result result, TrackPage page, std::string_view) {
@@ -230,27 +237,46 @@ namespace {
         require(a.Close() == MC_OK, "first context failed to close");
         require(b.Wait(right) == MC_OK && playlists == 2, "closing first context lost the second write");
         require(b.Dispatch() == MC_OK && rightEvents == 1 && leftEvents == 1, "wrong playlist notification count");
-        require(mc_context_set_library(b.Get(), leftLibrary.Get()) == MC_ERROR_INVALID_ARGUMENT,
-            "closed library transferred to a new owner");
-        verify(first, 2, "left");
+        b.SetLibrary(leftLibrary);
+        found = false;
+        const auto retained = original.Read(b, { MC_TRACK_FIELD_RATING },
+            [&](mc_result result, TrackPage page, std::string_view) {
+                found = result == MC_OK && page.Track(0).Rating() == 2;
+            });
+        require(b.Wait(retained) == MC_OK && found, "closing a dispatcher invalidated a retained track");
+        b.SetLibrary(rightLibrary);
         require(b.Wait(track(b).SetRating(b, 3, rated)) == MC_OK && ratings == 3, "surviving writer failed");
         require(b.Close() == MC_OK, "second context failed to close");
-        verify(second, 3, "right");
+    }
+
+    void configuredEngine(const char* first, const char* second) {
+        bool found = false;
+        bool saved = false;
+        auto rated = [&](mc_result result, std::string_view) {
+            saved = result == MC_OK;
+        };
 
         /* the default engine can outlive an independent writer and vice versa. */
         auto defaults = options();
         defaults.services = MC_SERVICE_LIBRARY;
         defaults.flags = MC_CONTEXT_START_LOCAL;
         Context engine(defaults);
+        mc_library* conflict = nullptr;
+        require(mc_library_open_local(first, MC_LIBRARY_READ_WRITE, &conflict) == MC_ERROR_BUSY && !conflict,
+            "configured database admitted another writer");
+        Context reader(options());
         Context tab(options());
-        tab.SetLibrary(Library::OpenLocalWritable(tab, second));
-        require(mc_library_open_local_writable(engine.Get(), second, &invalid) == MC_ERROR_UNSUPPORTED && !invalid,
-            "a configured engine admitted another writer");
+        tab.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
+        const auto explicitRead = track(tab).Read(engine, { MC_TRACK_FIELD_RATING },
+            [&](mc_result result, TrackPage page, std::string_view) {
+                found = result == MC_OK && page.Track(0).Rating() == 3;
+            });
+        require(engine.Wait(explicitRead) == MC_OK && found, "configured dispatcher rejected an explicit view");
         require(reader.Close() == MC_OK, "reader failed to close");
         mc_context* duplicate = nullptr;
         require(mc_context_create(&defaults, &duplicate, nullptr) == MC_ERROR_BUSY && !duplicate,
             "reader released the default engine reservation");
-        require(engine.Close() == MC_OK && tab.Wait(track(tab).SetRating(tab, 4, rated)) == MC_OK && ratings == 4,
+        require(engine.Close() == MC_OK && tab.Wait(track(tab).SetRating(tab, 4, rated)) == MC_OK && saved,
             "default engine shutdown interrupted another writer");
     }
 }
@@ -259,9 +285,16 @@ int main(int argc, char** argv) {
     try {
         require(argc == 3, "expected two fixture directories");
         const auto root = fs::u8path(argv[2]).parent_path();
+        Library::OpenLocal(utf8(root / "missing-version"), LibraryAccess::ReadWrite);
+        rejectDatabase(root / "missing-version",
+            "INSERT INTO tracks(id, rating) VALUES(1, 5); DELETE FROM version;",
+            "SELECT 1 FROM tracks WHERE rating=5 AND NOT EXISTS (SELECT 1 FROM version)");
         concurrentOpen(root, argv[1]);
         exercise(argv[1], argv[2]);
-        reopenWriter(root);
+        verify(argv[1], 2, "left");
+        verify(argv[2], 3, "right");
+        configuredEngine(argv[1], argv[2]);
+        sharedWriter(root);
         rejectDatabase(root / "future",
             "PRAGMA journal_mode=WAL; CREATE TABLE version(version INTEGER); INSERT INTO version VALUES(999);"
             "CREATE TABLE tracks(id INTEGER, filename TEXT, filetime INTEGER);"

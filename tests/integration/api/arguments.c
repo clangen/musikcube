@@ -128,11 +128,12 @@ int main(void) {
     CHECK(mc_context_shutdown(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(NULL, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(context, 0) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_library_open_local_read_only(NULL, &library) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_library_open_local_read_only("", &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local_read_only("music/\xff", &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local_read_only("\xed\xa0\x80", &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    CHECK(mc_library_open_local_read_only("m\xc3\xbasica", &library) == MC_OK);
+    CHECK(mc_library_open_local(".", (mc_library_access) 99, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local(NULL, MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_open_local("", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local("music/\xff", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local("\xed\xa0\x80", MC_LIBRARY_READ_ONLY, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local("m\xc3\xbasica", MC_LIBRARY_READ_ONLY, &library) == MC_OK);
     /* Construct identities without opening a database: malformed admission
        should be rejected independently of filesystem/backend availability. */
     CHECK(mc_library_make_track_list(library, ids, 3, &tracks) == MC_OK);

@@ -23,10 +23,6 @@ namespace musik::core::ffi {
         LibraryRequestContext(mc_context* context, library::Library::Shared library, std::stop_token plugin = {})
         : context(context), library(std::move(library)), plugin(plugin) {}
 
-        /* Managed local reads use the catalog dispatcher. Standalone reads use
-           the context's library-read dispatcher. */
-        runtime::Dispatcher& ReadWorker() const;
-
         LibraryRequestContext WithSourceFilter() const;
 
         bool IsCurrent() const;
@@ -83,6 +79,8 @@ namespace musik { namespace core { namespace ffi {
 
     /* read the selected library's current connection and configuration status. */
     LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library);
+
+    mc_result OpenWritableLibrary(const char* directory, mc_library** out);
 
     /* open a consumer handle for a native library; also used by transport fixtures. */
 #if defined(__GNUC__)

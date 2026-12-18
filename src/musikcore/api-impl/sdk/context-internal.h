@@ -36,7 +36,6 @@ struct mc_context {
     mutable std::mutex mutex;
     /* Runs on the thread the host binds to this context. */
     std::shared_ptr<musik::core::runtime::Dispatcher> mainDispatcher = std::make_shared<musik::core::runtime::Dispatcher>("main");
-    musik::core::runtime::Dispatcher libraryReadDispatcher{"library-read"};
     musik::core::runtime::Dispatcher blockingIoDispatcher{"blocking-io"};
 
     std::list<std::weak_ptr<musik::core::ffi::ContextNotification>> notifications;
@@ -57,6 +56,7 @@ struct mc_context {
     } indexer;
 
     struct PlaylistState {
+        musik::core::api::Subscriptions<int, int64_t>::Connection changes;
         std::atomic<bool> deliverBatch { false };
         musik::core::api::Subscriptions<const mc_playlist_event*> subscribers;
         std::vector<std::pair<decltype(subscribers)::Delivery, mc_playlist_event>> events;
@@ -69,7 +69,7 @@ struct mc_context {
 
     std::unique_ptr<musik::core::ffi::ContextRuntime> runtime;
 
-    /* an explicit library or remote controller needs the context's queue
+    /* a remote controller needs the context's queue
     without starting the application engine. call on the dispatcher. */
     mc_result EnsureRuntime() {
         if (!this->runtime) {

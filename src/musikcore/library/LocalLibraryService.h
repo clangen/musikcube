@@ -34,6 +34,8 @@
 
 #pragma once
 
+#include <musikcore/common/Contract.h>
+
 #include <musikcore/config.h>
 #include <musikcore/db/Connection.h>
 
@@ -48,7 +50,7 @@ namespace musik { namespace core { namespace library {
 
     namespace query { class SqliteTrackReader; }
 
-    /* owns a local catalog, its query worker and optional indexer. */
+    /* owns a local library, its query worker and optional indexer. */
     class LocalLibraryService :
         public LibraryService,
         public musik::core::runtime::IMessageTarget,
@@ -59,8 +61,10 @@ namespace musik { namespace core { namespace library {
             using LocalQueryPtr = std::shared_ptr<LocalQuery>;
             using MessageQueue = musik::core::runtime::IMessageQueue;
 
-            static LibraryService::Shared Create(std::string name, int id, MessageQueue* messageQueue, Scope scope,
-                bool enableIndexer = true, const char* directory = nullptr);
+            using Shared = std::shared_ptr<LocalLibraryService>;
+
+            static Shared Open(const char* directory);
+            static Shared OpenConfigured(int id, MessageQueue& queue, Scope scope, bool enableIndexer);
 
             LocalLibraryService(const LocalLibraryService&) = delete;
             virtual ~LocalLibraryService();
@@ -72,11 +76,14 @@ namespace musik { namespace core { namespace library {
             std::vector<std::pair<int32_t, std::string>> Sources() const override { return this->sources; }
             int Id() override;
             const std::string& Name() override;
-            MessageQueue& GetMessageQueue() { return *messageQueue; }
+            MessageQueue& GetMessageQueue() {
+                musik::contract::Assert(this->messageQueue, "only a configured library has a host queue");
+                return *this->messageQueue;
+            }
             IResourceLocator& GetResourceLocator() override;
             bool IsConfigured() override;
 
-            /* call after provider bindings and catalog ownership are ready. */
+            /* call after provider bindings and library ownership are ready. */
             void ResumePendingMigrationScan();
             ConnectionState GetConnectionState() const override { return ConnectionState::Connected; }
             Type GetType() const override { return Type::Local; }
@@ -86,7 +93,7 @@ namespace musik { namespace core { namespace library {
             void ProcessMessage(musik::core::runtime::IMessage &message) override;
 
             /* implementation specific */
-            runtime::Dispatcher& CatalogDispatcher() { return this->catalogDispatcher; }
+            runtime::Dispatcher& Dispatcher() { return this->dispatcher; }
             db::Connection& GetConnection() { return this->db; }
             std::string GetLibraryDirectory();
             std::string GetDatabaseFilename();
@@ -102,10 +109,11 @@ namespace musik { namespace core { namespace library {
 
             class Writer;
 
-            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, Scope scope,
-                bool enableIndexer, const char* directory);
+            LocalLibraryService(std::string name, int id, MessageQueue* queue, Scope scope);
 
-            runtime::Dispatcher catalogDispatcher{"catalog"};
+            Shared Start(bool enableIndexer);
+
+            runtime::Dispatcher dispatcher{"library"};
 
             std::unique_ptr<Writer> writer;
             std::string filename;

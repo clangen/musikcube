@@ -185,8 +185,6 @@ mc_result MC_CALL mc_context_shutdown(mc_context* context) {
     }
     return exception_barrier(nullptr, [&] {
         auto stop = [&] {
-            const auto reads = context->libraryReadDispatcher.Shutdown();
-            musik::contract::Assert(reads == MC_OK, "library read dispatcher failed to stop");
             const auto io = context->blockingIoDispatcher.Shutdown();
             musik::contract::Assert(io == MC_OK, "blocking I/O dispatcher failed to stop");
             for (const auto& weak : context->notifications) {

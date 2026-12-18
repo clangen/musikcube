@@ -72,7 +72,7 @@ namespace {
 
         auto completion = recordCompletion(state);
 
-        return state.context->mainDispatcher->Read(state.context->libraryReadDispatcher, read, completion, &request);
+        return state.context->mainDispatcher->Read(state.context->blockingIoDispatcher, read, completion, &request);
     }
 
     auto saveFinish(Dispatcher::Completion& finish) {
@@ -492,7 +492,7 @@ static bool check_shutdown_cancellable_worker(State& state) {
 
     auto completion = recordCompletion(state);
 
-    if (state.context->mainDispatcher->Read(state.context->libraryReadDispatcher, read, completion, &request) != MC_OK) return false;
+    if (state.context->mainDispatcher->Read(state.context->blockingIoDispatcher, read, completion, &request) != MC_OK) return false;
     const bool started = wait_for_work(state);
     const auto shutdown = mc_context_shutdown(state.context);
     return started && shutdown == MC_OK && exited.load() && state.completions == 1 && state.result == MC_ERROR_CANCELLED;
@@ -519,7 +519,7 @@ static bool check_stop_hook(State& state, bool shutdown) {
 
     auto completion = recordCompletion(state);
 
-    if (state.context->mainDispatcher->Read(state.context->libraryReadDispatcher, read, completion, &request) != MC_OK) return false;
+    if (state.context->mainDispatcher->Read(state.context->blockingIoDispatcher, read, completion, &request) != MC_OK) return false;
     if (!wait_for_work(state)) {
         std::lock_guard guard(state.mutex);
         stopped = true;
@@ -544,7 +544,7 @@ static bool check_mutation_cancellation(State& state) {
     auto completion = recordCompletion(state);
 
     auto& mainDispatcher = *state.context->mainDispatcher;
-    if (mainDispatcher.Write(state.context->libraryReadDispatcher, write, completion, &request) != MC_OK) return false;
+    if (mainDispatcher.Write(state.context->blockingIoDispatcher, write, completion, &request) != MC_OK) return false;
 
     const bool running = wait_for_work(state);
     const auto cancellation = mc_request_cancel(state.context, request);
@@ -839,7 +839,8 @@ static bool check_cancelled_queue(State& state) {
         std::lock_guard guard(state.mutex);
         wakeups = state.wakeups;
     }
-    if (mainDispatcher.Write(state.context->libraryReadDispatcher, write, completion, &request) != MC_OK ||
+    Dispatcher library("library");
+    if (mainDispatcher.Write(library, write, completion, &request) != MC_OK ||
         !wait_for_wakeups(state, wakeups + 1) || mc_context_dispatch(state.context) != MC_OK) return false;
     {
         std::lock_guard guard(state.mutex);

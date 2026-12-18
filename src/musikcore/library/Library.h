@@ -1,7 +1,9 @@
 #pragma once
 
 #include <musikcore/detail/state-version.hpp>
+#include <musikcore/common/Contract.h>
 #include "LibraryService.h"
+#include <musikcore/runtime/Dispatcher.h>
 #include "LibraryScopeState.h"
 #include "TrackMetadataCache.h"
 #include "query/SqliteTrackReader.h"
@@ -16,11 +18,13 @@ namespace musik { namespace core { namespace library {
     public:
         using Shared = std::shared_ptr<const Library>;
 
-        Library(std::string locator, LibraryService::Type kind)
-        : locator(std::move(locator))
-        , kind(kind)
-        , reader(kind == LibraryService::Type::Local ? std::make_shared<query::SqliteTrackReader>(this->locator + "/musik.db")
-                                                     : nullptr) {}
+        explicit Library(std::string directory)
+        : locator(std::move(directory))
+        , kind(LibraryService::Type::Local)
+        , reader(std::make_shared<query::SqliteTrackReader>(this->locator + "/musik.db"))
+        , dispatcher(std::make_shared<runtime::Dispatcher>("library"))
+        {}
+
         explicit Library(const std::shared_ptr<LocalLibraryService>& local);
         Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion);
         Library(const Library&) = delete;
@@ -31,6 +35,10 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<LibraryScopeState>& GetScopeState() const { return this->scope; }
         const std::shared_ptr<LibraryService>& Service() const { return this->service; }
         const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
+        runtime::Dispatcher& Dispatcher() const {
+            musik::contract::Assert(this->dispatcher != nullptr, "only local libraries run database queries on a dispatcher");
+            return *this->dispatcher;
+        }
         StateVersion ConnectionVersion() const { return this->connectionVersion; }
         bool SameLibrary(const Library& other) const {
             return this == &other || (this->service && this->service == other.service &&
@@ -45,6 +53,7 @@ namespace musik { namespace core { namespace library {
         const LibraryService::Type kind;
         const std::shared_ptr<LibraryService> service;
         const std::shared_ptr<const query::SqliteTrackReader> reader;
+        const std::shared_ptr<runtime::Dispatcher> dispatcher;
         const StateVersion connectionVersion = {};
         const std::shared_ptr<LibraryScopeState> scope = std::make_shared<LibraryScopeState>();
     };

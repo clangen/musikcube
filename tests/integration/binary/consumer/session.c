@@ -108,7 +108,6 @@ int main(int argc, char** argv) {
     host state = { .owner = test_host_thread_token(), .event = test_host_event_create() };
     reply connection = { .host = &state }, remote = { .host = &state }, local = { .host = &state };
     reply remote_row = { .host = &state }, local_row = { .host = &state }, pending = { .host = &state };
-    mc_context* writer = NULL;
     mc_library* writable = NULL;
     mc_library* local_library = NULL;
     mc_library* remote_library = NULL;
@@ -124,10 +123,9 @@ int main(int argc, char** argv) {
     CHECK(mc_context_dispatch(state.context) == MC_OK);
     CHECK(test_host_run_worker(wrong_thread, &state) && state.rejected_off_thread);
 
-    CHECK(mc_context_create(&options, &writer, NULL) == MC_OK);
-    CHECK(mc_library_open_local_writable(writer, argv[1], &writable) == MC_OK);
-    CHECK(mc_context_set_library(state.context, writable) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_library_open_local_read_only(argv[1], &local_library) == MC_OK);
+    CHECK(mc_library_open_local(argv[1], MC_LIBRARY_READ_WRITE, &writable) == MC_OK);
+    CHECK(mc_context_set_library(state.context, writable) == MC_OK);
+    CHECK(mc_library_open_local(argv[1], MC_LIBRARY_READ_ONLY, &local_library) == MC_OK);
 
     mc_remote_options remote_options = MC_REMOTE_OPTIONS_DEFAULT;
     remote_options.host = "127.0.0.1";
@@ -138,7 +136,7 @@ int main(int argc, char** argv) {
     CHECK(mc_remote_session_open_library(session, &remote_library) == MC_OK);
     CHECK(mc_context_set_library(state.context, remote_library) == MC_OK);
 
-    /* The fixture withholds this reply until the client selects the local catalog. */
+    /* The fixture withholds this reply until the client selects the local library. */
     CHECK(mc_library_register_listener(state.context, library_changed, &state, &state.listener) == MC_OK);
     mc_track_search query = MC_TRACK_SEARCH_DEFAULT;
     query.filter.track_filter = "Held remote search";
@@ -149,7 +147,6 @@ int main(int argc, char** argv) {
     query.filter.track_filter = "Morning Light";
     CHECK(mc_library_open_track_search_async(state.context, NULL, &query, search_done, &local, &request) == MC_OK);
     mc_library_destroy(&writable);
-    CHECK(mc_context_destroy(&writer) == MC_OK);
     CHECK(puts("release") >= 0 && fflush(stdout) == 0);
 
     CHECK(wait_reply(&state, &remote) && wait_reply(&state, &local));
@@ -191,7 +188,6 @@ int main(int argc, char** argv) {
 cleanup:
     mc_unregister_listener(&state.listener);
     mc_library_destroy(&writable);
-    mc_context_destroy(&writer);
     mc_context_destroy(&state.context);
     mc_remote_session_destroy(&session);
     mc_library_destroy(&local_library);

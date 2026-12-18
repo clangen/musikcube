@@ -20,6 +20,18 @@ musik::core::library::Library::Shared musik::core::ffi::CreateLibrary(
     return {};
 }
 
+mc_result musik::core::ffi::OpenWritableLibrary(const char* directory, mc_library** out) {
+    try {
+        return OpenLibraryHandle(library::LocalLibraryService::Open(directory), out);
+    }
+    catch (const std::system_error& error) {
+        if (error.code() == std::errc::not_supported) {
+            return MC_ERROR_UNSUPPORTED;
+        }
+        return error.code() == std::errc::device_or_resource_busy ? MC_ERROR_BUSY : MC_ERROR_IO;
+    }
+}
+
 mc_result musik::core::ffi::OpenLibraryHandle(const LibraryService::Shared& library, mc_library** out) {
     return exception_barrier(nullptr, [&]() -> mc_result {
         if (!library || !out || *out) {
@@ -77,13 +89,4 @@ musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(const Lib
     }
 
     return status;
-}
-
-
-musik::core::runtime::Dispatcher& musik::core::ffi::LibraryRequestContext::ReadWorker() const {
-    if (this->library->Service()) {
-        return static_cast<library::LocalLibraryService&>(*this->library->Service()).CatalogDispatcher();
-    }
-
-    return this->context->libraryReadDispatcher;
 }

@@ -134,7 +134,7 @@ include/musikcore/plugin.hpp
 The public headers live under `include/musikcore/`. The implementation of the
 application SDK lives in `src/musikcore/api-impl/sdk/`. The host loads plugins and
 implements their services in `src/musikcore/api-impl/plugin/`. Both call the native
-subsystems for catalog, playback, and indexing behavior.
+subsystems for library, playback, and indexing behavior.
 
 ## Shared ABI foundation
 
@@ -362,7 +362,7 @@ services the host needs; prerequisite expansion is automatic and acyclic:
 | Requested service          | Automatic prerequisites | What starts                                                  |
 | -------------------------- | ----------------------- | ------------------------------------------------------------ |
 | `MC_SERVICE_NONE`          | None                    | Request processing, cancellation, wakeups, and dispatch only |
-| `MC_SERVICE_LIBRARY`       | None                    | Configured local/remote catalogs and their query work        |
+| `MC_SERVICE_LIBRARY`       | None                    | Configured local/remote libraries and their query work        |
 | `MC_SERVICE_PLUGINS`       | None                    | Provider discovery, settings, and a provider session      |
 | `MC_SERVICE_INDEXER`       | Library, Plugins        | Local scanner and its providers                              |
 | `MC_SERVICE_PLAYBACK`      | Library, Plugins        | Player and its providers; no scanner                         |
@@ -375,11 +375,11 @@ or running-state query. Services cannot be added or removed during a context's
 lifetime; destroy and create a context to choose a different set. Playback and
 scan commands operate normally within the selected services.
 
-For example, `options.services = MC_SERVICE_PLAYBACK;` starts playback, catalogs,
+For example, `options.services = MC_SERVICE_PLAYBACK;` starts playback, libraries,
 and providers, but indexing calls return `MC_ERROR_UNSUPPORTED`. A library-only
-context opens the writable configured catalog without initiating provider
+context opens the writable configured library without initiating provider
 discovery or constructing an indexer. Its configured status still reflects saved scan roots.
-If an upgrade requires reindexing, the catalog records that requirement durably;
+If an upgrade requires reindexing, the library records that requirement durably;
 a later context with Indexer enabled resumes the scan automatically. This does
 not enable Indexer implicitly in a library-only or playback-only context.
 Plugins alone initialize discovery and the generic provider environment (paths,
@@ -388,31 +388,33 @@ and playback remotes require Playback. They do not implicitly start
 missing host services. Service selection controls context-owned startup; it does
 not unload individual plugins during an active session. Provider modules retire
 only after their session has quiesced. Explicit caller-owned remote sessions
-remain independent of the configured catalog service.
+remain independent of the configured library service.
 
-`MC_CONTEXT_START_LOCAL` starts with the local catalog without changing the
+`MC_CONTEXT_START_LOCAL` starts with the local library without changing the
 saved selection or connecting the configured remote. Selecting Remote or
 explicitly reconnecting authorizes that connection. Without the flag, normal
 configured-remote startup remains unchanged.
 
 Explicit sessions offer `mc_remote_session_register_listener()` for current-state
-notifications even when another catalog is selected. Delivery uses the context
+notifications even when another library is selected. Delivery uses the context
 dispatcher thread. The initial snapshot and later states may coalesce to the
 latest state. Unregistering the listener, destroying the session or shutting
 down the context discards queued delivery. The session may safely outlive
 its observing context.
 
-`MC_SERVICE_NONE` lets callers open one independent writer using
-`mc_library_open_local_writable()`. Reopening the same database in that context
-returns another handle to its writer. Select its handle, a standalone read-only library
-or a connected remote library with `mc_context_set_library()`. With
-`MC_SERVICE_LIBRARY`, use `mc_context_select_library()` for a configured library.
-`mc_context_set_library()` accepts a handle from the runtime or a connected
-remote session. It rejects a standalone local handle. Without Library, managed
-catalog selection and reconnect return `MC_ERROR_UNSUPPORTED`. Without Playback,
+`mc_library_open_local()` creates a view independently of a context. Use
+`MC_LIBRARY_READ_ONLY` for inspection or `MC_LIBRARY_READ_WRITE` to allow
+creation and migration. Repeated writable opens share one writer and worker.
+Pass the view to requests on any context. Each open has independent filters.
+Use `mc_context_set_library()` to select a view for implicit requests.
+With `MC_SERVICE_LIBRARY`, use `mc_context_select_library()` for a configured
+library. The managed runtime also accepts writable views and connected
+servers. It rejects standalone read-only views as a managed selection.
+Without `MC_SERVICE_LIBRARY`, configured library selection and reconnect
+return `MC_ERROR_UNSUPPORTED`. Without Playback,
 opening a local playback handle does likewise. Logging requires at least one service.
 `MC_CONTEXT_START_LOCAL` requires Library after expansion, selects the local
-catalog initially, and leaves the saved catalog selection unchanged.
+library initially, and leaves the saved library selection unchanged.
 
 The default macro and a zero-filled full options struct intentionally differ:
 the macro selects all services; an explicit zero `services` field selects none.
@@ -421,12 +423,12 @@ The experimental `MC_CONTEXT_MANAGED_RUNTIME` flag is removed; rebuild consumers
 against these headers. The experimental ABI version remains unchanged.
 
 Creation with services binds the calling thread as dispatcher. With no services,
-the first dispatch, writable open or shutdown binds the thread. Engine creation is transactional:
+the first dispatch or shutdown binds the thread. A library open does not bind it. Engine creation is transactional:
 a failure publishes no context and rolls back started services. Shutdown stops
 producers, settles accepted requests, and invalidates playback handles. Service
 selection never authorizes concurrent lifecycle calls: dispatch/shutdown/destruction
 still run on the dispatcher thread. Multiple request-only contexts can coexist
-with one default engine. A second default engine or conflicting writable
+with one default engine. A second default engine or a conflict with its reserved
 database returns `MC_ERROR_BUSY`. See [ADR-0016](../adr/0016-library-context-ownership.md)
 and the [release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts).
 The ABI-only test library supports `MC_SERVICE_NONE`; engine requests there return
@@ -436,13 +438,13 @@ Startup restores local playback settings and the saved queue before exposing
 the context, so a later dispatch cannot overwrite newly submitted commands.
 Remote restoration is asynchronous because its transport requires host dispatch.
 Provider caches retire after their users stop, including when visualizers acquired
-providers without catalog Playback. Concurrent factory use retains a synchronized
+providers without library Playback. Concurrent factory use retains a synchronized
 cache snapshot. Shutdown drains callbacks and joins workers before provider
 cleanup and native unload; a failed provider cleanup cannot be treated as a
 recoverable status permitting unload. Recoverable runtime errors may be reported
 only when ownership and quiescence remain valid.
 
-Migration-required indexing is catalog state, not a process-local startup flag.
+Migration-required indexing is library state, not a process-local startup flag.
 Schema upgrades record the requirement transactionally even without Indexer.
 A later indexing session resumes after service bindings and subscriptions are
 ready. Completion retires the marker with its scan transaction, so failed writes,
@@ -453,14 +455,14 @@ Working C and header-only C++ examples:
 - [`core-engine.c`](../../src/examples/core-engine.c) and
   [`core-engine.cpp`](../../src/examples/core-engine.cpp): context-owned startup and shutdown.
 - [`core-query.c`](../../src/examples/core-query.c) and
-  [`core-query.cpp`](../../src/examples/core-query.cpp): no engine, explicitly opened catalog.
+  [`core-query.cpp`](../../src/examples/core-query.cpp): no engine, explicitly opened library.
 - [`core-remote.c`](../../src/examples/core-remote.c): no engine, caller-owned remote session.
 
 ### Explicit URI players
 
 `mc_player_create(context, &player)` constructs an owned player with a separate
 transport/output. It requires Plugins and never enables Library, Indexer, or the
-catalog Playback service. A Plugins-only context therefore supports playback
+library Playback service. A Plugins-only context therefore supports playback
 without creating a database. `mc_player_play_uri` copies a filesystem path or
 provider URI and accepts an asynchronous open; sample state or observe changes
 through context dispatch. State includes buffering, playing, paused, finished,
@@ -470,7 +472,7 @@ transport semantics.
 
 Local `file://` URIs support an empty or `localhost` authority and percent-encoded
 paths. Provider schemes such as HTTP/HTTPS require the corresponding plugin.
-Internal credential-bearing `musikcore:` catalog URIs are rejected: catalog
+Internal credential-bearing `musikcore:` library URIs are rejected: library
 playback retains its origin/session checks. URI players carry no library track
 identity, play queue, metadata indexing, or scrobbling behavior.
 
@@ -586,11 +588,11 @@ invalidate the old generation. Requests, results, and track references retain
 their origin after the caller releases its library handle. The public C example
 `src/examples/core-remote.c` connects and runs an ordered track search.
 
-The context retains its active catalog. A query can use that selection or an
+The context retains its active library. A query can use that selection or an
 explicit library handle. Both capture the library identity at submission.
 Reading the selection returns an owned handle. Switching or clearing the
 selection leaves previously accepted requests and results bound to their
-original catalog.
+original library.
 
 Applications may call library playback from any ordinary thread. Live operations
 execute on the context dispatcher. Workers wait for the result.
@@ -622,7 +624,7 @@ Each row also carries its stored replay gain independently of the requested text
 `mc_track_page_get_replay_gain()` copies four independently optional tags. Each tag has a numeric value and a presence flag, so +1.0 dB gain and unity peak survive indexing and lookup. The call returns
 `MC_ERROR_NOT_FOUND` for an untagged or missing row. The header-only
 `Track::ReplayGain()` returns an optional value. Older remote servers can
-omit replay gain from projected rows. Catalogs and remote servers predating explicit presence used 1.0 for absence. Historical unity values require reindexing to recover the original tags.
+omit replay gain from projected rows. Libraries and remote servers predating explicit presence used 1.0 for absence. Historical unity values require reindexing to recover the original tags.
 
 ```c
 typedef struct mc_track_query {
@@ -825,7 +827,7 @@ immutable snapshot owned by the setting result.
 Applications use opaque `mc_media_stream`, `mc_media_decoder`, `mc_media_encoder`,
 and `mc_media_pcm` handles. They are context-owned session children with public C
 operations and header-only C++ owners; plugin service tables and plugin PCM types
-remain separate. They require Plugins, not Library or catalog Playback. See
+remain separate. They require Plugins, not Library or library Playback. See
 [ADR-0006](../adr/0006-explicit-uri-player-resources.md) for the ownership rationale.
 
 Stream creation selects a provider without blocking I/O on the context owner.
@@ -1116,7 +1118,7 @@ second model of a track, playlist, or playback state.
 | `IVisualizer`, `IPcmVisualizer`, `ISpectrumVisualizer`                                                         | Visualizer factory/object and bounded PCM/spectrum views                                  | Keep show/hide/visible/name plus frame delivery; no transient audio pointer retained.                                                                   |
 | `IPlaybackRemote`                                                                                              | Playback remote factory and instance                                                      | Keep track/state/time/volume/mode/queue notifications and typed host commands; stop and join workers owned by the remote.                               |
 | `ISettings`, `ISchema`, `Configure`/`Reload`                                                                | Plugin-scoped setting table and data-driven configuration capability                   | Keep typed values/defaults/ranges/choices/persistence; activation/restart effects are explicit.                                                         |
-| `IMetadataProxy`, `ITrack`, `ITrackList`, editor/map/value interfaces                                          | Existing C identities/results/pages and typed catalog/playback host calls                 | Preserve useful operations without recreating the C++ object graph. Identify missing typed operations before server conversion.                         |
+| `IMetadataProxy`, `ITrack`, `ITrackList`, editor/map/value interfaces                                          | Existing C identities/results/pages and typed library/playback host calls                 | Preserve useful operations without recreating the C++ object graph. Identify missing typed operations before server conversion.                         |
 | `IEnvironment`, `IDebug`, `SetEnvironment`/`SetDebug`/`SetSettings`/`SetMetadataProxy`/`SetIndexerNotifier` | Bootstrap diagnostics and scoped, typed instance services                                 | No global setter protocol. Factories register first; runtime services are supplied when an instance is created.                                         |
 | `String`, `DataBuffer`, `Filesystem`, `HttpClient`, constants/version helpers                                  | Implementation helpers or shared C primitives, according to actual callers                | Header-only C++ helpers are not binary interfaces to transliterate. Audit their engine dependencies before removing the old SDK directory.              |
 
@@ -1495,7 +1497,7 @@ alive for the indexer session and resets its cancellation state before each scan
 Paths and writers are valid only for their calls; writes are serialized on the
 scan worker. Writer operations cannot address another source or arbitrary SQL.
 Owned metadata records are released before the scan scope ends. The core derives a stable numeric ID from the plugin ID and source key. A
-catalog migration updates historical built-in source IDs and playlist references
+library migration updates historical built-in source IDs and playlist references
 using their virtual URI prefixes.
 
 Begin/end bracket the whole operation, including validation of existing tracks.
@@ -1509,7 +1511,7 @@ indexer callback signature, so existing indexer plugins must rebuild. A
 source-scoped host operation requests a later rescan without exposing a C++
 object across the boundary.
 
-Source discovery combines loaded provider descriptions and catalog references
+Source discovery combines loaded provider descriptions and library references
 without a sources table. Loaded sources appear even when empty. Referenced IDs
 remain selectable when their provider is absent, with `Source N` fallback labels;
 unreferenced absent sources and historical display names are not persisted.
@@ -1530,7 +1532,7 @@ begins a fresh batch. Built-in sources checkpoint between completed files using
 an elapsed interval or record bound. One slow file can exceed the interval.
 Validation releases each reader before provider filesystem checks, passes stored
 modification time to avoid another lookup, and checkpoints writes between entries.
-Catalog connections use private SQLite caches, letting the busy handler wait on
+Library connections use private SQLite caches, letting the busy handler wait on
 competing writers rather than shared-cache table locks. Do not introduce an
 application lock spanning plugin or network reads.
 
@@ -1750,7 +1752,7 @@ their existing component settings and register their decoder, stream,
 indexer source, and settings together from one plugin each.
 
 The remaining design calls for media encoder factories, setting writes and
-saves, richer schema types and apply/restart semantics, and system, catalog,
+saves, richer schema types and apply/restart semantics, and system, library,
 playback and indexer services. Add these tables with their first concrete users.
 A system service should supply file modification times and other paths when
 needed. System time shared with output timing must use the host's monotonic clock.
@@ -1765,7 +1767,7 @@ The proposed asynchronous services below use a call-scoped completion error:
 typedef void (MC_CALL *mc_plugin_completion_fn)(mc_result status, const mc_error *error, void *user_data);
 ```
 
-Catalog and playback services reuse the application API's C value types and
+Library and playback services reuse the application API's C value types and
 operation semantics. The opaque scope replaces an application-owned context;
 plugins cannot dispatch or destroy the application's context. Synchronous reads
 are owner-thread operations unless explicitly documented otherwise. Async
@@ -1773,12 +1775,15 @@ submissions copy inputs and are available to workers, with owner-thread terminal
 callbacks. Returned views/owned results keep the existing public API lifetimes.
 
 ```c
-typedef uint32_t mc_plugin_library_kind;
-enum { MC_PLUGIN_LIBRARY_LOCAL = 1, MC_PLUGIN_LIBRARY_SELECTED = 2 };
+typedef enum mc_plugin_library_kind MC_ENUM_BASE {
+    MC_PLUGIN_LIBRARY_LOCAL = 1, /**< The configured local library. */
+    MC_PLUGIN_LIBRARY_SELECTED /**< The library currently selected by the host. */
+} mc_plugin_library_kind;
+MC_CHECK_ENUM(mc_plugin_library_kind);
 typedef void (MC_CALL *mc_plugin_json_fn)(mc_result, mc_string_view json,
     const mc_error *, void *);
 
-struct mc_catalog_host_api {
+struct mc_library_host_api {
     uint32_t struct_size;
     void *context;
 

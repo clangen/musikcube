@@ -1,8 +1,12 @@
-/* the ABI test runtime opens standalone catalogs. operations that require a
-managed library return the same unsupported result as a standalone catalog in production. */
+/* the ABI test runtime opens standalone libraries. operations that require a
+managed library return the same unsupported result as a standalone library in production. */
 #include <musikcore/api-impl/sdk/library-operations.h>
 #include <musikcore/api-impl/sdk/library-track-reads.h>
 #include <musikcore/api-impl/sdk/managed-query-submit.h>
+
+mc_result musik::core::ffi::OpenWritableLibrary(const char*, mc_library**) {
+    return MC_ERROR_UNSUPPORTED;
+}
 
 namespace musik { namespace core { namespace library {
     bool Library::Matches(const LibraryService*) const {
@@ -103,8 +107,3 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         return MC_ERROR_UNSUPPORTED;
     }
 } } } }
-
-
-musik::core::runtime::Dispatcher& musik::core::ffi::LibraryRequestContext::ReadWorker() const {
-    return this->context->libraryReadDispatcher;
-}

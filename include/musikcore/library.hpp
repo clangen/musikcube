@@ -31,6 +31,12 @@ namespace musik { namespace core { namespace api {
         mc_library_scope_snapshot* value;
     };
 
+    /** Choose how to open a local database. */
+    enum class LibraryAccess : uint32_t {
+        ReadOnly = MC_LIBRARY_READ_ONLY, /**< Inspect an existing library. */
+        ReadWrite = MC_LIBRARY_READ_WRITE, /**< Allow creation, migration and edits. */
+    };
+
     /**
      * Owns a local or remote library handle. Moving transfers ownership. Accepted requests and
      * track references keep their library alive after this handle is released.
@@ -38,30 +44,15 @@ namespace musik { namespace core { namespace api {
     class Library {
     public:
         /**
-         * Inspect an existing library without creating or migrating its database.
-         * The first read opens musik.db in the supplied directory.
+         * Open an independent view for use with any context. Read-only views
+         * open on first read. Read-write opens may create or migrate the database
+         * synchronously and share a writer with other views of the same file.
          * @thread_any
          */
-        static Library OpenLocalReadOnly(std::string_view directory) {
+        static Library OpenLocal(std::string_view directory, LibraryAccess access) {
             const auto path = detail::checkedString(directory);
             mc_library* handle = nullptr;
-            const auto result = mc_library_open_local_read_only(path.c_str(), &handle);
-            if (result != MC_OK) {
-                throw Error(result);
-            }
-            return Library(handle);
-        }
-
-        /**
-         * Open or create a writable local library in a context with MC_SERVICE_NONE.
-         * Use SetLibrary() to select it. The context keeps the writer until shutdown.
-         * Reopening the same database returns another handle to that writer.
-         * @thread_dispatcher
-         */
-        static Library OpenLocalWritable(Context& context, std::string_view directory) {
-            const auto path = detail::checkedString(directory);
-            mc_library* handle = nullptr;
-            const auto result = mc_library_open_local_writable(context.Get(), path.c_str(), &handle);
+            const auto result = mc_library_open_local(path.c_str(), static_cast<mc_library_access>(access), &handle);
             if (result != MC_OK) {
                 throw Error(result);
             }

@@ -19,7 +19,7 @@ namespace {
         }
     }
 
-    void createCatalog(const std::filesystem::path& directory, const char* seed) {
+    void createLibrary(const std::filesystem::path& directory, const char* seed) {
         std::filesystem::create_directories(directory);
         sqlite3* database = nullptr;
         require(sqlite3_open((directory / "musik.db").string().c_str(), &database) == SQLITE_OK, "open fixture");
@@ -31,7 +31,7 @@ namespace {
                     "CREATE TABLE tracks(id INTEGER PRIMARY KEY,title TEXT,visible INTEGER,source_id INTEGER,"
                     "album_id INTEGER,visual_artist_id INTEGER,visual_genre_id INTEGER);",
                     nullptr, nullptr, nullptr) == SQLITE_OK,
-            "create catalog schema");
+            "create library schema");
         require(sqlite3_exec(database, seed, nullptr, nullptr, nullptr) == SQLITE_OK, "seed fixture tracks");
         sqlite3_close(database);
     }
@@ -258,11 +258,11 @@ int main(int argc, char** argv) {
     require(argc == 2, "expected fixture directory");
     const auto directory =
         std::filesystem::path(argv[1]) / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    createCatalog(directory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Files',1,0),(2,'Provider',1,7)");
+    createLibrary(directory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Files',1,0),(2,'Provider',1,7)");
     const auto locator = directory.string();
     mc_library* library = nullptr;
     mc_library* independent = nullptr;
-    require(mc_library_open_local_read_only(locator.c_str(), &library) == MC_OK && mc_library_open_local_read_only(locator.c_str(), &independent) == MC_OK,
+    require(mc_library_open_local(locator.c_str(), MC_LIBRARY_READ_ONLY, &library) == MC_OK && mc_library_open_local(locator.c_str(), MC_LIBRARY_READ_ONLY, &independent) == MC_OK,
         "create instances");
     mc_context* context = nullptr;
     musik::core::runtime::MessageQueue host;
@@ -377,21 +377,21 @@ int main(int argc, char** argv) {
     checkObserverLifetime(library);
     checkInvalidationBeforeRefresh(host, context, library);
     const auto otherDirectory = directory / "other";
-    createCatalog(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other catalog',1,0)");
+    createLibrary(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other library',1,0)");
     const auto otherLocator = otherDirectory.string();
     mc_library* other = nullptr;
-    require(mc_library_open_local_read_only(otherLocator.c_str(), &other) == MC_OK, "create separate catalog");
+    require(mc_library_open_local(otherLocator.c_str(), MC_LIBRARY_READ_ONLY, &other) == MC_OK, "create separate library");
     Reply otherReply;
     require(mc_library_query_tracks_async(
                 context, other, &query,
                 [](mc_result status, mc_track_page* page, const mc_error*, void* data) {
                     const auto title = mc_track_page_get_string(page, 0, 0);
-                    require(status == MC_OK && std::string(title.data, title.length) == "Other catalog",
-                        "overlapping IDs stay in their originating catalog");
+                    require(status == MC_OK && std::string(title.data, title.length) == "Other library",
+                        "overlapping IDs stay in their originating library");
                     completed(status, page, nullptr, data);
                 },
                 &otherReply, &request) == MC_OK,
-        "query separate catalog");
+        "query separate library");
     wait(host, context, otherReply);
     mc_library_destroy(&other);
     mc_library_scope_destroy(&captured);

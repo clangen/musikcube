@@ -53,7 +53,7 @@ static void MC_CALL completed(mc_result result, mc_track_page *page, const mc_er
     state->page = page;
 }
 
-/* Create a deterministic catalog containing literal wildcard text, hidden rows, and custom multivalue tags. */
+/* Create a deterministic library containing literal wildcard text, hidden rows, and custom multivalue tags. */
 static int prepare_fixture(const char *root) {
     char path[4096];
     int length = snprintf(path, sizeof(path), "%s/musik.db", root);
@@ -124,7 +124,7 @@ static int hide_fixture_track(const char *root) {
 /* Create a public local identity for the supplied isolated database directory. */
 static mc_library *open_local_library(const char *directory) {
     mc_library *library = NULL;
-    mc_library_open_local_read_only(directory, &library);
+    mc_library_open_local(directory, MC_LIBRARY_READ_ONLY, &library);
     return library;
 }
 

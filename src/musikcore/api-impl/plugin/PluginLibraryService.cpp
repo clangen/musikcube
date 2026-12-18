@@ -387,7 +387,7 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
             const auto stop = self.cancelled.get_token();
             if (!library->Service() || !library->Reader()) return MC_ERROR_UNSUPPORTED;
             auto local = std::static_pointer_cast<musik::core::library::LocalLibraryService>(library->Service());
-            const auto status = local->CatalogDispatcher().Call([&] {
+            const auto status = local->Dispatcher().Call([&] {
                 return library->Reader()->Run(query, *output, stop) ? MC_OK : MC_ERROR_IO;
             }, stop);
             if (status != MC_OK) {

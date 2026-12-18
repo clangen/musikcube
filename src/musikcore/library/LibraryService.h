@@ -49,7 +49,7 @@ namespace musik { namespace core {
 
     static size_t kWaitIndefinite = std::numeric_limits<size_t>::max();
 
-    /* owns the local catalog or remote connection and schedules its typed queries. */
+    /* owns the local library or remote connection and schedules its typed queries. */
     class LibraryService {
     public:
         using Shared = std::shared_ptr<LibraryService>;
@@ -69,6 +69,7 @@ namespace musik { namespace core {
 
         api::Subscriptions<musik::core::db::IQuery*> QueryCompleted;
         api::Subscriptions<ConnectionState> ConnectionStateChanged;
+        api::Subscriptions<int, int64_t> LibraryChanged;
 
         virtual ~LibraryService() {}
 
@@ -88,6 +89,9 @@ namespace musik { namespace core {
         void Broadcast(runtime::IMessagePtr event) {
             if (this->messageQueue) {
                 this->messageQueue->Broadcast(std::move(event));
+            }
+            else {
+                this->LibraryChanged.Publish(event->Type(), event->UserData1());
             }
         }
 

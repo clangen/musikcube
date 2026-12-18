@@ -1341,8 +1341,8 @@ namespace {
         Context context(TestHostOptions(host.Queue()));
         /* a standalone library in a running engine must never submit work to the active backend. */
         {
-            const auto library = Library::OpenLocalReadOnly(musik::core::sdk::fs::pathToUtf8(
-                musik::core::sdk::fs::pathFromUtf8(database).parent_path()));
+            const auto library = Library::OpenLocal(musik::core::sdk::fs::pathToUtf8(
+                musik::core::sdk::fs::pathFromUtf8(database).parent_path()), LibraryAccess::ReadOnly);
             const int64_t trackId = 1;
             mc_request_id read = 1;
             mc_request_id write = 1;
@@ -3120,8 +3120,7 @@ namespace {
         /* use the same ids on two independent servers so a misrouted edit
         succeeds on the wrong server and is caught by the persisted ratings. */
         const auto serve = [](const std::string& directory) {
-            auto service = library::OpenLocalLibrary(directory.c_str(), std::make_shared<runtime::MessageQueue>());
-            auto local = std::static_pointer_cast<library::LocalLibraryService>(service);
+            auto local = library::LocalLibraryService::Open(directory.c_str());
             if (local->GetConnection().Execute(
                 "INSERT INTO tracks(id,title) VALUES(42,'Held remote search A'),(17,'Held remote search B')") != db::Okay)
             {
@@ -3156,7 +3155,7 @@ namespace {
         Context b(options);
         const auto directory = GetDataDirectory() + "/independent";
         Context local(options);
-        local.SetLibrary(Library::OpenLocalWritable(local, directory));
+        local.SetLibrary(Library::OpenLocal(directory, LibraryAccess::ReadWrite));
         if (!connect(a, first) || !connect(b, second)) {
             return failure(__LINE__);
         }
@@ -3314,7 +3313,7 @@ namespace {
         }
         context.SetLibrary(secondLibrary);
         auto renewed = first.OpenLibrary();
-        auto local = Library::OpenLocalReadOnly(".");
+        auto local = Library::OpenLocal(".", LibraryAccess::ReadOnly);
         if (context.ConfigurePlaybackDestination(local) != MC_ERROR_INVALID_ARGUMENT ||
             mc_context_configure_playback_destination(context.Get(), MC_PLAYBACK_DESTINATION_LOCAL, secondLibrary.Get()) != MC_ERROR_INVALID_ARGUMENT ||
             context.ConfigurePlaybackDestination(firstLibrary) != MC_ERROR_STALE_SNAPSHOT ||

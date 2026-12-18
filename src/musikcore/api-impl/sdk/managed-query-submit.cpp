@@ -32,7 +32,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                 if (!requestContext.IsCurrent()) {
                     return MC_ERROR_CANCELLED;
                 }
-                /* the request already runs on the catalog worker. executing here also
+                /* the request already runs on the library worker. executing here also
                 preserves the normal library notification after a playlist edit. */
                 std::optional<db::ScopedQueryCancellation> interrupt;
                 if (effect == RequestEffect::Read) {
@@ -45,8 +45,8 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             };
 
             return effect == RequestEffect::Read
-                ? requestContext.Read(local->CatalogDispatcher(), run, completion, request)
-                : requestContext.context->mainDispatcher->Write(local->CatalogDispatcher(), run, completion, request, requestContext.plugin);
+                ? requestContext.Read(local->Dispatcher(), run, completion, request)
+                : requestContext.context->mainDispatcher->Write(local->Dispatcher(), run, completion, request, requestContext.plugin);
         }
         else {
             const auto remote = std::static_pointer_cast<RemoteLibraryService>(backend);

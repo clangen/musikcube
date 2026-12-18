@@ -24,12 +24,12 @@ namespace musik { namespace core { namespace ffi { namespace detail {
 
         auto completion = [=](mc_result status) {
             if (status == MC_ERROR_BUSY && requestContext.library->Service()) {
-                /* a retained catalog stops admitting work after the service closes. */
+                /* a retained library stops admitting work after the service closes. */
                 status = MC_ERROR_IO;
             }
             callback(status, status == MC_OK ? output->release() : nullptr);
         };
 
-        return requestContext.Read(requestContext.ReadWorker(), read, completion, request);
+        return requestContext.Read(requestContext.library->Dispatcher(), read, completion, request);
     }
 } } } }

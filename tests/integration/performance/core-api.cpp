@@ -29,7 +29,7 @@ namespace {
             values[values.size() / 2], values[(values.size() * 95 + 99) / 100 - 1], values.size());
     }
 
-    /* Build a synthetic 10,000-track catalog with fixed-width titles for reproducible API measurements. */
+    /* Build a synthetic 10,000-track library with fixed-width titles for reproducible API measurements. */
     void prepare(const char* root) {
         sqlite3* database = nullptr;
         const auto path = std::string(root) + "/musik.db";
@@ -66,7 +66,7 @@ namespace {
     };
 }
 
-/* Measure API latency, wrapper allocation/copy overhead, and bounded cache growth in an isolated catalog. */
+/* Measure API latency, wrapper allocation/copy overhead, and bounded cache growth in an isolated library. */
 int main(int argc, char** argv) {
     if (argc != 2) return 1;
     try {
@@ -103,7 +103,7 @@ int main(int argc, char** argv) {
         api::TrackPage page;
         mc_result completed = MC_ERROR_INTERNAL;
         api::Context context(options);
-        auto library = api::Library::OpenLocalReadOnly(argv[1]);
+        auto library = api::Library::OpenLocal(argv[1], api::LibraryAccess::ReadOnly);
         /* Count latency through terminal callback delivery, not merely worker
            admission; a fast submission with stalled dispatch is not success. */
         const auto drain = [&] {
@@ -203,7 +203,7 @@ int main(int argc, char** argv) {
             static_cast<long long>(after.bytes) - before.bytes);
 #endif
         std::puts("");
-        /* Walk the entire catalog with a three-page cache. Measuring after
+        /* Walk the entire library with a three-page cache. Measuring after
            warmup distinguishes bounded reuse from growth on each new viewport. */
         {
             api::TrackListWindow window(context, std::move(result), {MC_TRACK_FIELD_TITLE},

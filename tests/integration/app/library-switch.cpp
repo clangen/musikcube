@@ -11,7 +11,7 @@ extern "C" void query_test_release_wakeup();
 namespace {
     using namespace musik::core::api;
 
-    /* Create an isolated catalog with a known title and the same track ID as the other catalog. */
+    /* Create an isolated library with a known title and the same track ID as the other library. */
     bool seed(const std::string& directory, const char* title) {
         sqlite3* raw = nullptr;
         const auto status = sqlite3_open((directory + "/musik.db").c_str(), &raw);
@@ -40,7 +40,7 @@ namespace {
             sqlite3_step(insert.get()) == SQLITE_DONE;
     }
 
-    /* Use matching IDs in two catalogs to expose stale rendering or accidental retargeting that distinct
+    /* Use matching IDs in two libraries to expose stale rendering or accidental retargeting that distinct
        IDs would hide. */
     bool checkSwitch(const char* origin, const char* destination) {
         constexpr auto originTitle = "Origin";
@@ -66,7 +66,7 @@ namespace {
         if (context.GetLibrary()) {
             return false;
         }
-        context.SetLibrary(Library::OpenLocalReadOnly(origin));
+        context.SetLibrary(Library::OpenLocal(origin, LibraryAccess::ReadOnly));
         const auto pinned = context.GetLibrary();
         if (!pinned) {
             return false;
@@ -110,7 +110,7 @@ namespace {
             return false;
         }
         /* The old search used the selected library. No caller-side invalidation is needed. */
-        context.SetLibrary(Library::OpenLocalReadOnly(destination));
+        context.SetLibrary(Library::OpenLocal(destination, LibraryAccess::ReadOnly));
         if (context.Dispatch() != MC_OK || switchedLibrary != 1 || rendered != 0 || visible) {
             return false;
         }
@@ -166,7 +166,7 @@ namespace {
         if (context.GetLibrary()) {
             return false;
         }
-        context.SetLibrary(Library::OpenLocalReadOnly(destination));
+        context.SetLibrary(Library::OpenLocal(destination, LibraryAccess::ReadOnly));
         search(destinationTitle);
         if (!query_test_wait_for_wakeup(++wakes)) {
             return false;
@@ -176,7 +176,7 @@ namespace {
     }
 }
 
-/* Run the two-catalog switch scenario using independently supplied fixture directories. */
+/* Run the two-library switch scenario using independently supplied fixture directories. */
 int main(int argc, char** argv) {
     try {
         if (argc == 3 && checkSwitch(argv[1], argv[2])) {

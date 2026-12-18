@@ -14,18 +14,21 @@
  *
  * @section library_tabs Browsing several libraries
  *
- * Create a context with MC_SERVICE_NONE for each writable library tab. Open
- * the directory with mc_library_open_local_writable() and select the returned handle
- * with mc_context_set_library(). Open a separate context for another directory.
- * Dispatch each context on its owner thread. They can share the same UI thread.
- * Closing a tab stops its writer and leaves requests on other tabs alone.
+ * Open a local library with mc_library_open_local(). Use MC_LIBRARY_READ_ONLY
+ * for inspection or MC_LIBRARY_READ_WRITE for edits. Opening is synchronous.
+ * A worker can open a database and pass the handle to the UI thread.
  *
- * Use mc_library_open_local_read_only() to inspect an existing database,
- * including one that already has a writer. This skips creation and migration.
+ * Pass the same context to requests for different libraries to deliver their
+ * callbacks on one dispatcher. Keep callbacks short so other tabs can update.
+ * Use mc_context_set_library() to select the default view for requests and
+ * playlist events. Explicit library requests keep their own target.
  *
- * One context can run the application's configured services, including
- * indexing and local playback. Use mc_context_get_library() to retain its
- * selection. Keep tracks from each writer with the context that opened it.
+ * Each open has independent browsing filters. mc_context_get_library() retains
+ * the selected view, including its filters. When a tab closes, release its
+ * handle. Other handles, selections, results and requests can keep it alive.
+ *
+ * Use MC_SERVICE_NONE for a dispatcher without configured services. One context
+ * may run the configured engine with plugins, indexing and local playback.
  *
  * For each server, keep its mc_remote_session alive and open its library with
  * mc_remote_session_open_library() after connecting. Reopen the library after

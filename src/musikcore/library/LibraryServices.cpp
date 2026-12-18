@@ -103,9 +103,9 @@ namespace {
         if (localService && remoteService) {
             return;
         }
-        musik::contract::Assert(messageQueue, "initialize library services before opening a catalog");
-        auto local = std::static_pointer_cast<library::LocalLibraryService>(library::LocalLibraryService::Create(
-            "default-local-library", identifierFor("default-local-library", 0), messageQueue, scope, enableIndexer));
+        musik::contract::Assert(messageQueue, "initialize library services before opening a library");
+        auto local = library::LocalLibraryService::OpenConfigured(
+            identifierFor("default-local-library", 0), *messageQueue, scope, enableIndexer);
         auto remote = std::make_shared<library::RemoteLibraryService>("default-remote-library",
             identifierFor("default-remote-library", local->Id()), messageQueue, scope, remoteOptionsFromSettings, true);
         localService = retainQueue(std::move(local), ownedQueue);
@@ -132,13 +132,6 @@ void musik::core::library::Initialize(
     ::connectRemote = connectRemote;
     ownedQueue = std::move(queue);
     messageQueue = ownedQueue.get();
-}
-
-LibraryService::Shared musik::core::library::OpenLocalLibrary(
-    const char* directory, const std::shared_ptr<runtime::IMessageQueue>& queue)
-{
-    auto writer = LocalLibraryService::Create(directory, 0, queue.get(), LibraryService::Scope::Context, false, directory);
-    return retainQueue(std::move(writer), queue);
 }
 
 void musik::core::library::Shutdown() {

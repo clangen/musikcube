@@ -70,7 +70,7 @@ namespace runtime_tests {
 #endif
         };
 
-        /* hold the scan worker before filesystem/provider work, without depending on catalog size. */
+        /* hold the scan worker before filesystem/provider work, without depending on library size. */
         class ScanGate {
             public:
                 /* stop only the armed scan at its worker boundary and announce every start. */
@@ -165,7 +165,7 @@ namespace runtime_tests {
             return false;
         }
         /* source discovery can be constructed after shutdown. it must retain
-        descriptions for loaded providers even when they had no catalog rows. */
+        descriptions for loaded providers even when they had no library rows. */
         auto library = musik::core::library::DefaultLocalService();
         const auto sources = library->Sources();
         if (!TEST_CHECK(!sources.empty())) {
@@ -234,7 +234,7 @@ namespace runtime_tests {
         }
         const auto trackCount = [&] {
             int64_t count = -1;
-            local->CatalogDispatcher().Call([&] {
+            local->Dispatcher().Call([&] {
                 db::Statement query("SELECT count(*) FROM tracks WHERE source_id=0", local->GetConnection());
                 count = query.Step() == db::Row ? query.ColumnInt64(0) : -1;
                 return MC_OK;
@@ -315,7 +315,7 @@ namespace runtime_tests {
         /* Reject a late statement after SQLite has inserted the track. The
         indexer must roll the whole file back and report that the scan ended. */
         finishEvent.Reset();
-        if (local->CatalogDispatcher().Call([&] {
+        if (local->Dispatcher().Call([&] {
             return local->GetConnection().Execute(
                 "CREATE TRIGGER reject_track BEFORE UPDATE OF album_id ON tracks "
                 "WHEN NEW.filename LIKE '%rejected.scanfixture' BEGIN SELECT RAISE(ABORT,'test failure'); END") ==

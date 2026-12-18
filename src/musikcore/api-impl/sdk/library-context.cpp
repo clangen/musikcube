@@ -7,11 +7,32 @@ std::shared_ptr<const musik::core::library::Library> musik::core::ffi::context_l
 }
 
 namespace {
+    auto observePlaylists(mc_context& context, const musik::core::library::Library::Shared& library) {
+        decltype(context.playlists.changes) changes;
+        if (library && library->Kind() == musik::core::LibraryService::Type::Local && library->Service()) {
+            /* explicit writers have no host queue. forward their changes to each
+            selecting dispatcher. shutdown closes its tasks before freeing context. */
+            auto dispatcher = std::weak_ptr(context.mainDispatcher);
+            auto source = std::weak_ptr(library->Service());
+            changes = library->Service()->LibraryChanged.Subscribe([dispatcher, source, &context](int type, int64_t id) {
+                if (auto owner = dispatcher.lock()) {
+                    owner->Post([source, &context, type, id] {
+                        if (auto service = source.lock()) {
+                            musik::core::ffi::publish_playlist_message(context, service.get(), type, id);
+                        }
+                    });
+                }
+            });
+        }
+        return changes;
+    }
+
     mc_result update_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         musik::core::ffi::LibraryStatus status, bool managed, bool selectionChanged)
     {
         std::stop_source previousSelection(std::nostopstate);
         bool wake = false;
+        decltype(context.playlists.changes) changes;
         {
             std::lock_guard<std::mutex> lock(context.mutex);
             if (context.mainDispatcher->IsStopping()) {
@@ -25,6 +46,11 @@ namespace {
             }
 
             if (context.library.view != library) {
+                const auto& current = context.library.view;
+                if (!current || !library || current->Service() != library->Service()) {
+                    changes = observePlaylists(context, library);
+                    std::swap(context.playlists.changes, changes);
+                }
                 previousSelection = std::exchange(context.library.selectionChangedStop, std::stop_source{});
             }
             /* Release the previous identity after dropping the context lock. */

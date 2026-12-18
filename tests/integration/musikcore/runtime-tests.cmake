@@ -42,7 +42,7 @@ if(TARGET server)
     "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage --plugin "$<TARGET_FILE:musikcore_byte_decoder>" ${server_encoder_fixture} server_transcode)
   set_tests_properties(musikcore.integration.server.transcode_body PROPERTIES LABELS "integration;server;audio;contract" TIMEOUT 30)
 endif()
-foreach(case IN ITEMS services plugin_directory registry startup owner write_transactions read_isolation locked_read_shutdown database_failure)
+foreach(case IN ITEMS services plugin_directory registry startup owner write_transactions read_isolation independent_library_workers locked_read_shutdown database_failure)
   add_test(NAME musikcore.integration.runtime.${case} COMMAND ${isolated_test_command}
     "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage ${case})
   set_tests_properties(musikcore.integration.runtime.${case} PROPERTIES

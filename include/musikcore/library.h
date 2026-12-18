@@ -82,8 +82,9 @@ typedef struct mc_library_scope_change {
 } mc_library_scope_change;
 
 /**
- * Replace the browsing filters for this library. Other handles to the same library see the
- * change. Pending reads are cancelled unless their completion has already started delivery.
+ * Replace the browsing filters for this view. Aliases from mc_context_get_library() share
+ * the change. Independently opened views keep their own filters. Pending reads for this
+ * view are cancelled unless their completion has already started delivery.
  * Track lists already returned keep their contents. Scope observers run on the thread that
  * changed the scope and receive an event only when the filters change.
  * @thread_any
@@ -147,44 +148,33 @@ typedef void (MC_CALL *mc_library_sources_completion_fn)(mc_result status,
 MC_API mc_result MC_CALL mc_library_list_sources_async(mc_context* context, const mc_library* library,
     mc_library_sources_completion_fn completion, void* user_data, mc_request_id* out_request);
 
+/** Choose whether a local library can create or modify its database. */
+typedef enum mc_library_access MC_ENUM_BASE {
+    MC_LIBRARY_READ_ONLY, /**< Inspect an existing database without migrating it. */
+    MC_LIBRARY_READ_WRITE /**< Open or create the database and migrate older libraries. */
+} mc_library_access;
+MC_CHECK_ENUM(mc_library_access);
+
 /**
- * Create a read-only library handle for an existing local catalog. Pass a nonempty UTF-8
- * directory and an empty output slot. The core copies the directory and opens `musik.db`
- * on the first read. Success here does not guarantee that the database is readable.
+ * Open a view of musik.db in a nonempty UTF-8 directory. Pass an empty output slot.
+ * The caller owns directory and may release it on return. Opening does not select
+ * the library. Use mc_context_set_library() for a default selection.
  *
- * Use `mc_library_open_local_writable()` to make edits,
- * `mc_context_get_library()` for the managed library or
- * `mc_remote_session_open_library()` for a connected server.
+ * Read-only views open the file on first read. Read-write opens are synchronous
+ * and may perform disk I/O and migrations. A newer or unrecognized schema or a
+ * file with multiple hard links returns MC_ERROR_UNSUPPORTED. Rejection preserves
+ * the data and schema. SQLite may checkpoint its journal on close. A conflict
+ * with the configured engine or a busy database returns MC_ERROR_BUSY.
+ *
+ * Each open has independent browsing filters. Read-write views of the same file
+ * share one writer. Views, results and pending operations can keep the library
+ * alive independently of any context. Use any context to submit requests.
+ * Keep the database in place while open.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_library_open_local_read_only(const char* directory, mc_library** out_library);
-
-/**
- * Open or create musik.db in a nonempty UTF-8 directory. The context must have
- * been created with MC_SERVICE_NONE. Call on its dispatcher thread. The first
- * call binds an unbound dispatcher. Opening can migrate an older database.
- * A newer or unrecognized schema returns MC_ERROR_UNSUPPORTED. The stored
- * data and schema are preserved. SQLite may checkpoint its journal on close.
- * A database file with multiple hard links also returns MC_ERROR_UNSUPPORTED.
- *
- * Pass an empty output slot. Use the returned library and its tracks with this
- * context only. Passing them to another context returns MC_ERROR_INVALID_ARGUMENT.
- * Opening leaves the current selection unchanged. Use mc_context_set_library()
- * to select the library for requests and playlist events.
- *
- * The context owns the writer until shutdown, even if you release the handle.
- * Opening the same database again in this context returns a new handle to
- * that writer. Opening a different database here or opening this database
- * for writing in another context in this process returns MC_ERROR_BUSY.
- * Use a separate context for each writable library. Keep the database in
- * place while open. Changing a directory symlink does not redirect the handle.
- * The caller owns directory and may release it on return.
- * @owner_caller{Library handle, release with mc_library_destroy()}
- * @thread_dispatcher
- */
-MC_API mc_result MC_CALL mc_library_open_local_writable(
-    mc_context* context, const char* directory, mc_library** out_library);
+MC_API mc_result MC_CALL mc_library_open_local(
+    const char* directory, mc_library_access access, mc_library** out_library);
 
 /**
  * Release the handle. Accepted requests and derived identities retain their library.

@@ -23,7 +23,7 @@
 
 ## Formatting
 
-- Use “library” for the music library in identifiers, comments, UI text, and documentation.
+- Always call the music library a “library”. Never call it a “catalog” in identifiers, filenames, comments, diagnostics, UI text, tests, examples or documentation. This includes local and remote libraries, their databases and their views.
 - Always brace control-flow bodies, including single-statement branches and loops.
 - Attach opening braces to single-line function, method, and constructor signatures; put them on a new line for multiline signatures. Keep constructor initializer lists between the signature and brace. Use a new-line brace for multiline class inheritance lists and control-flow conditions; otherwise attach it.
 - Space braced initializers as `MatchType matchType { MatchType::Substring };` and C-style casts as `(int64_t) 0`.
@@ -37,7 +37,8 @@
 - Use the root `.clang-format` incrementally on selected C/C++ files and review the diff. Manually preserve conditional brace placement, declaration order, standalone `break;`, ternary indentation, and spaced namespace closings.
 - Write non-Doxygen comment prose in lowercase with normal punctuation; preserve symbol names verbatim. Refer to functions and methods by their exact names with a `()` suffix, wrapped in backticks (for example, `Stop()`). Use `/* comment */` where supported, aligning wrapped text with the opening `/*` without extra indentation. Use `//` only when necessary, and native syntax where block comments are unavailable.
 - Use Doxygen `/** ... */` comments for the public SDK and plugin reference. Capitalize sentences, proper nouns, and acronyms, including in parameter and return-value descriptions. Preserve the spelling of identifiers. When documenting ownership, name who owns the data and how long the caller may use it. Write for someone calling the function or implementing the callback. Say what they can do, when it happens, and what they own. Use everyday words. Describe internal details only when callers need them to use the API correctly.
-- Use named enums for public C API parameters and fields that accept a single choice. Keep enum storage ABI-compatible with MC_ENUM_BASE and MC_CHECK_ENUM. Use integer masks for combinable flags. Document each public enumerator beside its declaration and verify it appears in the generated Doxygen enumerator table.
+- Always name every enum, including enums that group flag bits or constants. Give the enum itself a name so Doxygen can group its enumerators. A typedef alone does not satisfy this rule.
+- Use enum types for public C API parameters and fields that accept a single choice. Keep enum storage ABI-compatible with MC_ENUM_BASE and MC_CHECK_ENUM. Use integer masks for combinable flags. Document each public enumerator beside its declaration and verify it appears in the generated Doxygen enumerator table.
 - In SDK documentation, use “playback service” for local or remote library playback. The service manages a play queue and provides playback controls. Use “player” for an individual player, such as the standalone URI player (`mc_player` or `Player`).
 - Use the ownership and lifetime labels defined in `doc/ownership.dox` when documenting handles or pointers with those rules. Name the affected value in the label and give the cleanup function or owner where applicable. Keep specific rules for subscriptions and asynchronous calls next to the relevant API.
 - Use `@thread_any` or `@thread_dispatcher` on documented public functions that follow those calling rules. Define threading labels once in `doc/threading.dox`. Document callback delivery separately when callers need to know where it runs.

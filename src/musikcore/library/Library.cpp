@@ -7,7 +7,9 @@ namespace musik { namespace core { namespace library {
     : locator(local->GetLibraryDirectory())
     , kind(LibraryService::Type::Local)
     , service(local)
-    , reader(local->Reader()) {}
+    , reader(local->Reader())
+    , dispatcher(local, &local->Dispatcher())
+    {}
 
     Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion)
     : kind(LibraryService::Type::Remote)

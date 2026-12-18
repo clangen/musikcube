@@ -9,21 +9,22 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
-- Rebuild local library callers. The old two-argument `mc_library_open_local()`
-  is now `mc_library_open_local_read_only(directory, &library)`. Use
-  `mc_library_open_local_writable(context, directory, &library)` to open or create
-  a writable database in an `MC_SERVICE_NONE` context. The experimental ABI
-  version is unchanged, so replace the runtime and callers together.
-- The C++ factories are `Library::OpenLocalWritable(context, directory)` and
-  `Library::OpenLocalReadOnly(directory)`. Call `context.SetLibrary(library)`
-  to select a handle for later requests. For a server, use
-  `mc_remote_session_open_library()` on a connected session.
-- For inspection, use Rust's `Library::local_read_only` or .NET's
-  `OpenLocalLibraryReadOnly`. Use `Library::local_writable` or
-  `OpenLocalLibraryWritable` when the application can create or migrate
-  the database. Reopening the same database in the same context returns
-  another handle to its writer. Writable opens reject newer or unrecognized
-  schemas and database files with multiple hard links.
+- Rebuild local library callers and the runtime together. The experimental
+  three-argument C function `mc_library_open_local(directory, access, &library)`
+  replaces the separate factories. Earlier experimental runtimes also used
+  this name for a two-argument function. Mixing those binaries is unsafe,
+  even though the application ABI version remains 0.3.
+- Use `MC_LIBRARY_READ_ONLY` for lazy inspection or `MC_LIBRARY_READ_WRITE`
+  for synchronous creation, migration and editing. Open on a worker thread
+  if disk access could stall the UI. Each open has independent filters.
+  Repeated writable opens share one writer. The configured engine reserves
+  its own database. Retrieve that library from its context.
+- Use `Library::OpenLocal(path, LibraryAccess::ReadWrite)` in C++,
+  `Library::open_local(path, LibraryAccess::ReadWrite)` in Rust or
+  `Library.OpenLocal(path, LibraryAccess.ReadWrite)` in .NET. Each offers
+  `ReadOnly` as well. Pass the context when submitting work. Selecting a
+  library is optional. Keep callback state alive until completion, even if
+  you close the tab first.
 - Keep request IDs with the context that issued them. Treat them as opaque
   64-bit values. Waiting for or cancelling a request from another context
   now returns `MC_ERROR_NOT_FOUND` through the C API.

@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    status = mc_library_open_local_read_only(argv[1], &library);
+    status = mc_library_open_local(argv[1], MC_LIBRARY_READ_ONLY, &library);
     if (status != MC_OK) {
         goto cleanup;
     }

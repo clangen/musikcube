@@ -42,7 +42,6 @@ namespace musik { namespace core { namespace ffi {
         }
         virtual mc_result ConfigurePlaybackDestination(mc_playback_destination,
             const std::shared_ptr<const musik::core::library::Library>&) { return MC_ERROR_UNSUPPORTED; }
-        virtual mc_result OpenWritableLibrary(const char* directory, mc_library** out) = 0;
         virtual mc_result OpenPlayback(mc_playback** out) = 0;
         virtual mc_result SelectLibrary(mc_library_kind kind) = 0;
         virtual mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>&) {
@@ -86,6 +85,7 @@ namespace musik { namespace core { namespace ffi {
     mc_result set_context_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         LibraryStatus status);
     void publish_indexer_event(mc_context& context, mc_indexer_event_type event, int updates);
+    void publish_playlist_message(mc_context& context, const LibraryService* source, int type, int64_t playlistId);
     void publish_playlist_event(mc_context& context, const LibraryService* source,
         mc_playlist_event_type event, int64_t playlistId);
     void publish_equalizer_event(mc_context& context);

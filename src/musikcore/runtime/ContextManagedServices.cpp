@@ -7,7 +7,6 @@
 #include <musikcore/api-impl/sdk/media-session.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/common/Contract.h>
-#include <musikcore/common/Filesystem.h>
 
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
@@ -92,7 +91,6 @@ namespace musik { namespace core { namespace ffi {
         CoreNotifications& operator=(CoreNotifications&&) = delete;
 
         void ProcessMessage(runtime::IMessage& input) override {
-            mc_playlist_event_type event;
             switch (input.Type()) {
                 case message::LogRecord:
                     if (this->log) {
@@ -102,24 +100,10 @@ namespace musik { namespace core { namespace ffi {
                 case message::EqualizerUpdated:
                     publish_equalizer_event(this->context);
                     return;
-                case message::PlaylistModified:
-                    event = MC_PLAYLIST_CONTENTS_CHANGED;
-                    break;
-                case message::PlaylistCreated:
-                    event = MC_PLAYLIST_CREATED;
-                    break;
-                case message::PlaylistRenamed:
-                    event = MC_PLAYLIST_RENAMED;
-                    break;
-                case message::PlaylistDeleted:
-                    event = MC_PLAYLIST_DELETED;
-                    break;
                 default:
-                    return;
+                    publish_playlist_message(this->context, this->local.get(), input.Type(), input.UserData1());
+                    break;
             }
-
-            /* this queue has one local writer, even while another library is selected. */
-            publish_playlist_event(this->context, this->local.get(), event, input.UserData1());
         }
 
     private:
@@ -251,32 +235,6 @@ namespace musik { namespace core { namespace ffi {
                     musik::core::plugin::Media(), musik::core::plugin::AudioScratch());
             }
             return this->mediaSession->CreateStream(uri, flags, output, error);
-        }
-
-        mc_result OpenWritableLibrary(const char* directory, mc_library** out) override {
-            try {
-                if (this->local) {
-                    const auto local = std::static_pointer_cast<library::LocalLibraryService>(this->local);
-                    const auto file = sdk::fs::pathFromUtf8(directory) / "musik.db";
-                    std::error_code error;
-                    if (!std::filesystem::equivalent(file, sdk::fs::pathFromUtf8(local->GetDatabaseFilename()), error)) {
-                        return MC_ERROR_BUSY;
-                    }
-                    return OpenLibraryHandle(this->local, out);
-                }
-                auto writer = library::OpenLocalLibrary(directory, this->queue);
-                const auto status = OpenLibraryHandle(writer, out);
-                if (status == MC_OK) {
-                    this->local = std::move(writer);
-                }
-                return status;
-            }
-            catch (const std::system_error& error) {
-                if (error.code() == std::errc::not_supported) {
-                    return MC_ERROR_UNSUPPORTED;
-                }
-                return error.code() == std::errc::device_or_resource_busy ? MC_ERROR_BUSY : MC_ERROR_IO;
-            }
         }
 
         mc_result OpenPlayback(mc_playback** out) override {
@@ -427,9 +385,6 @@ namespace musik { namespace core { namespace ffi {
             if (this->librariesInitialized) {
                 musik::core::library::Shutdown();
                 this->librariesInitialized = false;
-            }
-            else if (this->local) {
-                this->local->Close();
             }
 
             if (this->ownsLogging) {

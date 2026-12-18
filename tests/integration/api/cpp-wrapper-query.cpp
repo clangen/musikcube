@@ -13,6 +13,7 @@
 namespace wrapper_tests {
     using musik::core::api::Context;
     using musik::core::api::Library;
+    using musik::core::api::LibraryAccess;
     using musik::core::api::TrackPage;
 
     static_assert(!std::is_copy_constructible_v<Context> && !std::is_copy_assignable_v<Context>);
@@ -28,8 +29,8 @@ namespace wrapper_tests {
         return OpenFixtureLibrary();
 #else
         const std::string storage = std::string(directory) + "-outside-view";
-        return std::make_shared<const Library>(Library::OpenLocalReadOnly(
-            std::string_view(storage).substr(0, std::string_view(directory).size())));
+        return std::make_shared<const Library>(Library::OpenLocal(
+            std::string_view(storage).substr(0, std::string_view(directory).size()), LibraryAccess::ReadOnly));
 #endif
     }
 
@@ -40,7 +41,7 @@ namespace wrapper_tests {
         using musik::core::api::TrackQuery;
 
         try {
-            Library::OpenLocalReadOnly(std::string_view("a\0b", 3));
+            Library::OpenLocal(std::string_view("a\0b", 3), LibraryAccess::ReadOnly);
             return false;
         }
         catch (const Error& error) {
@@ -259,7 +260,7 @@ namespace wrapper_tests {
             !reordered.CachedTrack(2, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(3, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(0, { "unread-field" })) return false;
-        auto otherLibrary = Library::OpenLocalReadOnly(directory);
+        auto otherLibrary = Library::OpenLocal(directory, LibraryAccess::ReadOnly);
         auto isolated = otherLibrary.MakeTrackList(reorderedIds, 3);
         if (isolated.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) return false;
         mc_track_page* invalid = nullptr;

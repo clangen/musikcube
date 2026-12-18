@@ -62,11 +62,11 @@ static int check_owned_outputs(void) {
     int passed = 0;
     /* Creation must never replace a live owner, since doing so would lose its
        only release path even if the returned status reports an argument error. */
-    if (mc_library_open_local_read_only(".", &library) != MC_OK) {
+    if (mc_library_open_local(".", MC_LIBRARY_READ_ONLY, &library) != MC_OK) {
         goto cleanup;
     }
     mc_library* original_library = library;
-    if (mc_library_open_local_read_only(".", &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) {
+    if (mc_library_open_local(".", MC_LIBRARY_READ_ONLY, &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) {
         goto cleanup;
     }
     if (mc_library_make_track_list(library, invalid, 1, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks) goto cleanup;

@@ -4,7 +4,7 @@
 #include "RemoteLibraryService.h"
 
 namespace musik { namespace core { namespace library {
-    /* process-owned default catalogs. initialize before opening either service;
+    /* process-owned default libraries. initialize before opening either service;
     shutdown closes workers before releasing the process's ownership. retained
     library handles keep their closed service and message queue alive. */
     void Initialize(runtime::IMessageQueue& queue);
@@ -14,8 +14,6 @@ namespace musik { namespace core { namespace library {
         bool enableIndexer, bool connectRemote);
 
     void Shutdown();
-
-    LibraryService::Shared OpenLocalLibrary(const char* directory, const std::shared_ptr<runtime::IMessageQueue>& queue);
 
     std::shared_ptr<LocalLibraryService> DefaultLocalService();
 

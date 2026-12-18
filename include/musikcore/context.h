@@ -235,7 +235,7 @@ typedef struct mc_context_options {
  * out_context is required. out_error is optional; initialize both supplied slots to null.
  * Occupied slots are rejected unchanged. Multiple MC_SERVICE_NONE contexts may coexist
  * with one context running the default services. A second default engine returns MC_ERROR_BUSY.
- * For independent writable libraries, see mc_library_open_local_writable().
+ * Use mc_library_open_local() to open independent libraries without a context.
  * @owner_caller{Context, release with mc_context_destroy()}
  * @owner_caller{Optional error, release with mc_error_destroy()}
  * @thread_any
@@ -254,10 +254,11 @@ MC_API mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_s
 /**
  * Select a caller-owned library for later submissions. A managed context also switches the
  * library used by its local playback service when local playback is selected. It accepts a
- * library from the runtime or an explicitly connected remote session and rejects null. Selecting
- * a host-configured library again uses mc_context_select_library. Other contexts accept null to
- * clear the selection. Previously accepted requests and retained handles keep their original
- * library.
+ * runtime library, a writable local library or a connected remote library and rejects null.
+ * Use mc_context_select_library() to return to a configured library. Pass a read-only
+ * library directly to queries on a managed context. Contexts without MC_SERVICE_LIBRARY
+ * also accept read-only selections and allow null to clear the selection. Explicit
+ * requests and retained handles keep their original library.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* library);

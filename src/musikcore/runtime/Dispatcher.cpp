@@ -25,7 +25,7 @@ namespace musik { namespace core { namespace runtime {
        runs. A worker takes queued work when it is free. An external operation
        starts immediately. Once ready, a late reply cannot replace the result. */
     struct Dispatcher::Request {
-        enum State { queued, running, ready };
+        enum State { queued, running, cancelling, ready };
         Request(std::shared_ptr<DispatchQueue> worker, bool write, Completion completion, std::stop_token owner)
         : worker(worker)
         , write(write)
@@ -33,9 +33,10 @@ namespace musik { namespace core { namespace runtime {
         , owner(owner)
         , state(worker ? queued : running) {}
 
-        /* Queued work can be removed even if its catalog is already shutting down. */
+        /* Queued work can be removed even if its library is already shutting down. */
         std::shared_ptr<DispatchQueue> worker;
         bool write;
+        Work work;
         Completion completion;
         std::stop_token owner;
         State state;
@@ -264,7 +265,10 @@ namespace musik { namespace core { namespace runtime {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         /* `Finish()` wakes the accepting dispatcher so the host delivers the result. */
-        auto run = [dispatcher = shared_from_this(), request, work = std::move(work)] {
+        /* work can retain its own library worker. release it on the accepting
+        dispatcher after the worker returns, including on cancellation. */
+        request->work = std::move(work);
+        auto run = [dispatcher = shared_from_this(), request] {
             {
                 std::lock_guard lock(dispatcher->mutex);
                 if (request->state != Request::queued) {
@@ -273,7 +277,7 @@ namespace musik { namespace core { namespace runtime {
                 request->state = Request::running;
             }
             auto result = invokeSafely([&] {
-                return work(request->stop.get_token());
+                return request->work(request->stop.get_token());
             });
             dispatcher->Finish(request, result);
         };
@@ -372,8 +376,8 @@ namespace musik { namespace core { namespace runtime {
             if (request->state == Request::ready) {
                 return;
             }
+            request->result = request->state == Request::cancelling ? MC_ERROR_CANCELLED : result;
             request->state = Request::ready;
-            request->result = result;
             this->changed.notify_all();
         }
         this->queue->Wake();
@@ -381,20 +385,28 @@ namespace musik { namespace core { namespace runtime {
 
     mc_result Dispatcher::Cancel(mc_request_id id) {
         std::shared_ptr<Request> request;
+        Work discarded;
         {
             std::lock_guard lock(this->mutex);
             auto it = std::find_if(this->requests.begin(), this->requests.end(), [id](const auto& r) {
                 return r->id == id;
             });
-            if (it == this->requests.end() || (*it)->state == Request::ready) {
+            if (it == this->requests.end() || (*it)->state == Request::ready || (*it)->state == Request::cancelling) {
                 return MC_ERROR_NOT_FOUND;
             }
             request = *it;
             if (request->write && request->state == Request::running) {
                 return MC_ERROR_IN_FLIGHT;
             }
+            /* queued work can release its inputs as soon as cancellation
+            wins. run destructors after dropping the dispatcher lock. */
+            if (request->state == Request::queued) {
+                discarded.swap(request->work);
+            }
             request->result = MC_ERROR_CANCELLED;
-            request->state = Request::ready;
+            request->state = request->worker && request->state == Request::running
+                ? Request::cancelling
+                : Request::ready;
         }
         if (request->worker) {
             request->worker->RemoveJob(request->stop);
@@ -408,6 +420,7 @@ namespace musik { namespace core { namespace runtime {
         while (!ready.empty()) {
             auto request = std::move(ready.front());
             ready.pop_front();
+            auto work = std::move(request->work);
             auto completion = std::move(request->completion);
             invokeSafely([&] {
                 completion(request->result);
@@ -426,7 +439,13 @@ namespace musik { namespace core { namespace runtime {
                     continue;
                 }
                 stopped.splice(stopped.end(), this->requests, current);
-                if (r.state == Request::ready || (r.write && r.worker && r.state == Request::running)) {
+                if (r.state == Request::ready || r.state == Request::cancelling) {
+                    continue;
+                }
+                if (r.worker && r.state == Request::running) {
+                    if (!r.write) {
+                        r.state = Request::cancelling;
+                    }
                     continue;
                 }
                 r.result = r.write && r.state == Request::running ? MC_ERROR_OUTCOME_UNKNOWN : MC_ERROR_CANCELLED;
@@ -453,7 +472,7 @@ namespace musik { namespace core { namespace runtime {
             std::unique_lock lock(this->mutex);
             this->changed.wait(lock, [&] {
                 return std::none_of(stopped.begin(), stopped.end(), [](const auto& r) {
-                    return r->state == Request::running;
+                    return r->state == Request::running || r->state == Request::cancelling;
                 });
             });
         }

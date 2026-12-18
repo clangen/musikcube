@@ -3,6 +3,8 @@
 #include "../../support/check.h"
 #include "../../support/host-wakeup.h"
 #include <musikcore/library/LibraryServices.h>
+#include <musikcore/api-impl/sdk/library-handles.h>
+#include <future>
 #include <sqlite3.h>
 #include <musikcore/db/Connection.h>
 #include <musikcore/db/Statement.h>
@@ -15,7 +17,7 @@
 namespace runtime_tests {
     using namespace musik::core;
 
-    /* use the same isolated catalog in separate processes so process-local
+    /* use the same isolated library in separate processes so process-local
     migration flags cannot accidentally make a restart test pass. */
     static std::string migrationFilename() {
         const auto encoded = (std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "1" / "musik.db").u8string();
@@ -258,7 +260,7 @@ namespace runtime_tests {
         const auto rootText = path.parent_path().u8string();
         const std::string root(reinterpret_cast<const char*>(rootText.data()), rootText.size());
         mc_library* raw = nullptr;
-        if (!TEST_CHECK(mc_library_open_local_read_only(root.c_str(), &raw) == MC_OK)) {
+        if (!TEST_CHECK(mc_library_open_local(root.c_str(), MC_LIBRARY_READ_ONLY, &raw) == MC_OK)) {
             return false;
         }
         api::Library library(raw);
@@ -292,6 +294,53 @@ namespace runtime_tests {
             read("uncommitted");
     }
 
+    bool checkIndependentLibraryWorkers() {
+        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_NONE;
+        api::Context context(options);
+        const auto first = api::ReadPath(MC_PATH_DATA) + "/first";
+        const auto second = api::ReadPath(MC_PATH_DATA) + "/second";
+        api::Library::OpenLocal(first, api::LibraryAccess::ReadWrite);
+        api::Library::OpenLocal(second, api::LibraryAccess::ReadWrite);
+
+        for (const auto access : { api::LibraryAccess::ReadOnly, api::LibraryAccess::ReadWrite }) {
+            std::promise<void> entered;
+            std::promise<void> release;
+            bool firstDone = false;
+            bool secondDone = false;
+            mc_request_id held = 0;
+            {
+                auto library = api::Library::OpenLocal(first, access);
+                /* hold the first library before its query starts. ctest bounds
+                the process if the second library queues behind the first. */
+                auto& worker = library.Get()->instance->Dispatcher();
+                if (!TEST_CHECK(worker.Post([&] {
+                        entered.set_value();
+                        release.get_future().wait();
+                    }) == MC_OK))
+                {
+                    return false;
+                }
+                held = library.QueryTracks(context, {}, [&](mc_result status, api::TrackPage, std::string_view) {
+                    firstDone = status == MC_OK;
+                });
+                entered.get_future().wait();
+            }
+
+            /* both requests outlive the handles that started them. */
+            const auto ready = api::Library::OpenLocal(second, access).QueryTracks(
+                context, {}, [&](mc_result status, api::TrackPage, std::string_view) {
+                    secondDone = status == MC_OK;
+                });
+            const bool independent = context.Wait(ready) == MC_OK && secondDone && !firstDone;
+            release.set_value();
+            if (!TEST_CHECK(independent && context.Wait(held) == MC_OK && firstDone)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool checkLockedReadShutdown() {
         using namespace std::chrono;
         const auto directory = api::ReadPath(MC_PATH_DATA);
@@ -314,7 +363,7 @@ namespace runtime_tests {
         options.services = MC_SERVICE_NONE;
         std::optional<mc_result> status;
         api::Context context(options);
-        auto library = api::Library::OpenLocalReadOnly(directory);
+        auto library = api::Library::OpenLocal(directory, api::LibraryAccess::ReadOnly);
         library.QueryTracks(context, {}, [&](mc_result result, api::TrackPage, std::string_view) {
             status = result;
         });
@@ -329,12 +378,31 @@ namespace runtime_tests {
     /* failed opens and corrupt schemas must not publish a partial engine or
     strand the single-context slot; retry after repairing the same directory. */
     bool checkDatabaseFailure() {
+        /* both connections must use the same SQLite runtime so the test
+        exercises contention even on systems with process-wide file locks. */
+        const auto locked = api::ReadPath(MC_PATH_DATA) + "/locked";
+        api::Library::OpenLocal(locked, api::LibraryAccess::ReadWrite);
+        {
+            db::Connection blocker;
+            if (!TEST_CHECK(blocker.Open(locked + "/musik.db") == db::Okay) ||
+                !TEST_CHECK(blocker.Execute("BEGIN IMMEDIATE") == db::Okay))
+            {
+                return false;
+            }
+            mc_library* writer = nullptr;
+            const auto status = mc_library_open_local(locked.c_str(), MC_LIBRARY_READ_WRITE, &writer);
+            if (!TEST_CHECK(status == MC_ERROR_BUSY && !writer)) {
+                return false;
+            }
+        }
+        api::Library::OpenLocal(locked, api::LibraryAccess::ReadWrite);
+
         const auto filename = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "1" / "musik.db";
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_ALL;
         std::filesystem::create_directories(filename);
         mc_context* context = nullptr;
-        /* each catalog-owning subset must roll back independently, including
+        /* each library-owning subset must roll back independently, including
         library-only startup where no plugin session exists to clean up. */
         for (auto services : { MC_SERVICE_LIBRARY, MC_SERVICE_INDEXER, MC_SERVICE_PLAYBACK, MC_SERVICE_ALL }) {
             options.services = services;
@@ -359,7 +427,7 @@ namespace runtime_tests {
         }
         std::filesystem::remove(filename);
 
-        /* a failed migration must preserve the original catalog and version. */
+        /* a failed migration must preserve the original library and version. */
         {
             mc_context_options seed = MC_CONTEXT_OPTIONS_DEFAULT;
             seed.services = MC_SERVICE_LIBRARY;
@@ -416,7 +484,7 @@ namespace runtime_tests {
             }
         }
 
-        /* Restore a queue whose previous entry has been removed from the catalog. */
+        /* Restore a queue whose previous entry has been removed from the library. */
         {
             sqlite3* raw = nullptr;
             const auto opened = sqlite3_open(filename.string().c_str(), &raw);

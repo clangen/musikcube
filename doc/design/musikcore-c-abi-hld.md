@@ -141,7 +141,7 @@ host must invoke providers directly, including in audio paths.
 The public headers live under `include/musikcore/`. The implementation of the
 application SDK lives in `src/musikcore/api-impl/sdk/`. The host loads plugins and
 implements their services in `src/musikcore/api-impl/plugin/`. Both call the native
-subsystems for catalog, playback, and indexing behavior.
+subsystems for library, playback, and indexing behavior.
 
 ### Ownership never depends on a shared allocator
 
@@ -281,14 +281,14 @@ library selection expose the backend distinction.
 
 The header-only C++ `api::Library` owns an opaque C `mc_library` handle.
 The handle, its results, and individual track references share a concrete
-`Library`. It records their catalog origin and source selection. A managed
+`Library`. It records their library origin and source selection. A managed
 remote view also captures the connection generation when opened.
 
 C entry points validate inputs. Each operation constructs its typed query and
 converts its result in one place. Managed operations submit to the existing
 `LocalLibraryService` or `RemoteLibraryService`. The local backend orders reads
 with writes. Remote requests use the captured connection generation.
-Standalone catalog reads run against SQLite without starting an engine.
+Standalone library reads run against SQLite without starting an engine.
 Plugin services keep their own ABI and can use the captured view to validate
 the origin of a result.
 
@@ -297,7 +297,8 @@ responsibilities of the view and the query submission code.
 
 [ADR-0016](../adr/0016-library-context-ownership.md) describes independent
 library contexts. Each owns its selection, dispatch, cancellation and shutdown.
-Writable local handles and derived tracks stay with their original context.
+Explicit local libraries and their tracks can use any request context.
+The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
 A separate default engine owns the configured library and local playback.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
 tracks verification before 1.0.
@@ -308,7 +309,7 @@ its position. The client retains remote result IDs and uses the existing
 typed batch query for metadata. A disconnect leaves materialized pages
 readable and ends reads tied to the old connection. Every accepted request settles
 once on the dispatcher, including when a reply races with cancellation or
-disconnect. Catalog operations target the library handle, and playback
+disconnect. Queries target the library handle, and playback
 uses the originating library to resolve media for the client.
 
 Prove local and remote Track Search parity before widening the migration to
@@ -356,12 +357,12 @@ The default context starts the complete engine. Callers can select a fixed set
 of Library, Plugins, Indexer, and Playback services at creation; prerequisite
 expansion starts Library and Plugins for either Indexer or Playback. Playback
 does not require indexing. An explicit empty set retains request processing
-for caller-owned catalogs/sessions. See [the lifecycle contract](musikcore-c-abi-design.md#context-and-runtime-lifecycle)
+for caller-owned libraries/sessions. See [the lifecycle contract](musikcore-c-abi-design.md#context-and-runtime-lifecycle)
 and [ADR-0005](../adr/0005-context-owned-production-runtime.md).
 
 Explicit URI player resources can be constructed within a Plugins-only context,
 without Library or Indexer. Their transport lifetime ends at explicit destruction
-or context shutdown; catalog playback remains a separate origin-bound contract.
+or context shutdown; library playback remains a separate origin-bound contract.
 See [ADR-0006](../adr/0006-explicit-uri-player-resources.md).
 
 ### Plugin loading and ownership
@@ -542,7 +543,7 @@ itself require another ADR.
 - [ADR-0003: separate origin-bound result membership from paged metadata](../adr/0003-origin-bound-results-and-paged-metadata.md)
 - [ADR-0004: test contracts at the public boundary](../adr/0004-test-the-public-boundary-first.md)
 - [ADR-0005: let the context own the runtime and its selected services](../adr/0005-context-owned-production-runtime.md)
-- [ADR-0006: own media resources independently of catalogs](../adr/0006-explicit-uri-player-resources.md)
+- [ADR-0006: own media resources independently of libraries](../adr/0006-explicit-uri-player-resources.md)
 - [ADR-0007: use a C plugin boundary with session-owned lifetime](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md)
 - [ADR-0014: skip disabled plugin filenames before loading](../adr/0014-disabled-plugin-discovery.md)
 - [ADR-0008: own playback workers within their sessions](../adr/0008-playback-threading-model.md)

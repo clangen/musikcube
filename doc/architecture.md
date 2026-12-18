@@ -1,17 +1,17 @@
 # Finding your way around musikcore
 
-The public contracts live in `include/musikcore/`. Inside `src/musikcore/`, `api-impl/sdk/` implements the application-facing handles, request completion, and callback registration. Its sibling `api-impl/plugin/` loads plugin modules and calls their registered capabilities. Catalog behavior lives in `library/`, playback behavior in `audio/`, and network transport in `net/`. The managed runtime owns the services and orders their startup and shutdown. [Runtime wiring](../src/musikcore/runtime/ContextManagedServices.cpp)
+The public contracts live in `include/musikcore/`. Inside `src/musikcore/`, `api-impl/sdk/` implements the application-facing handles, request completion, and callback registration. Its sibling `api-impl/plugin/` loads plugin modules and calls their registered capabilities. Library behavior lives in `library/`, playback behavior in `audio/`, and network transport in `net/`. The managed runtime owns the services and orders their startup and shutdown. [Runtime wiring](../src/musikcore/runtime/ContextManagedServices.cpp)
 
 ### Following a dispatch call
 
 The context owns one dispatcher. Both the application’s `mc_context_post_sync()` and the plugin’s `post_sync` reach `Dispatcher::Call()`. A call on the owner runs immediately. From another thread, the caller sleeps until the owner has run the function and returned its result. An explicit async post always joins the queue for a later turn. Ordinary service calls make this decision internally. [C bindings](../src/musikcore/api-impl/sdk/dispatch.cpp) · [Plugin bindings](../src/musikcore/api-impl/plugin/PluginRuntime.cpp) · [Dispatcher](../src/musikcore/runtime/Dispatcher.cpp)
 
-Database reads, catalog writes, and blocking network transfers can take longer than a UI turn. Their entry points submit a named operation and a completion. The worker does the operation, then wakes the context. The next host dispatch invokes the completion. A WebSocket operation already has a thread that receives its reply, so the socket finishes the request directly. [Catalog and socket requests](../src/musikcore/api-impl/sdk/managed-query-submit.cpp) · [Blocking network requests](../src/musikcore/api-impl/sdk/online.cpp)
+Database reads, library writes, and blocking network transfers can take longer than a UI turn. Their entry points submit a named operation and a completion. The worker does the operation, then wakes the context. The next host dispatch invokes the completion. A WebSocket operation already has a thread that receives its reply, so the socket finishes the request directly. [Library and socket requests](../src/musikcore/api-impl/sdk/managed-query-submit.cpp) · [Blocking network requests](../src/musikcore/api-impl/sdk/online.cpp)
 
 ### Reading a page from the local library
 
-1. The application calls `mc_library_query_tracks_async()`. The SDK validates the query and captures the selected library, requested fields, and current library scope. [SDK entry](../src/musikcore/api-impl/sdk/library.cpp) · [Track reads](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
-2. The read worker runs the SQLite track reader. The async request owns the result until delivery. [Read submission](../src/musikcore/api-impl/sdk/async-library-read.h) · [Local read](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
+1. The application calls `mc_library_query_tracks_async()`. The SDK validates the query and captures the explicit or selected library view, requested fields and current filters. [SDK entry](../src/musikcore/api-impl/sdk/library.cpp) · [Track reads](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
+2. The library’s dispatcher runs the SQLite track reader. Views sharing a writer use the same dispatcher. Independent libraries can make progress concurrently. The async request owns the result until delivery. [Read submission](../src/musikcore/api-impl/sdk/async-library-read.h) · [Local read](../src/musikcore/api-impl/sdk/library-track-reads.cpp)
 3. When the result is ready, the context signals the host. The host calls `mc_context_dispatch()` on its dispatcher thread, where the SDK settles the request and invokes its completion. [Dispatch implementation](../src/musikcore/api-impl/sdk/dispatch.cpp)
 
 ### Controlling playback on a remote server

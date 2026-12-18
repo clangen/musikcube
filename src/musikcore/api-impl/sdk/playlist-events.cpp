@@ -1,4 +1,28 @@
 #include "context-internal.h"
+#include <musikcore/support/Messages.h>
+
+void musik::core::ffi::publish_playlist_message(
+    mc_context& context, const LibraryService* source, int type, int64_t playlistId)
+{
+    mc_playlist_event_type event;
+    switch (type) {
+        case message::PlaylistModified:
+            event = MC_PLAYLIST_CONTENTS_CHANGED;
+            break;
+        case message::PlaylistCreated:
+            event = MC_PLAYLIST_CREATED;
+            break;
+        case message::PlaylistRenamed:
+            event = MC_PLAYLIST_RENAMED;
+            break;
+        case message::PlaylistDeleted:
+            event = MC_PLAYLIST_DELETED;
+            break;
+        default:
+            return;
+    }
+    publish_playlist_event(context, source, event, playlistId);
+}
 
 void musik::core::ffi::publish_playlist_event(mc_context& context, const LibraryService* source,
     mc_playlist_event_type event, int64_t playlistId)
