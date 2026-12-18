@@ -10,13 +10,12 @@ namespace {
     auto observePlaylists(mc_context& context, const musik::core::library::Library::Shared& library) {
         decltype(context.playlists.changes) changes;
         if (library && library->Kind() == musik::core::LibraryService::Type::Local && library->Service()) {
-            /* explicit writers have no host queue. forward their changes to each
-            selecting dispatcher. shutdown closes its tasks before freeing context. */
+            /* shutdown closes pending tasks before freeing the context. */
             auto dispatcher = std::weak_ptr(context.mainDispatcher);
             auto source = std::weak_ptr(library->Service());
             changes = library->Service()->LibraryChanged.Subscribe([dispatcher, source, &context](int type, int64_t id) {
                 if (auto owner = dispatcher.lock()) {
-                    owner->Post([source, &context, type, id] {
+                    owner->Notify([source, &context, type, id] {
                         if (auto service = source.lock()) {
                             musik::core::ffi::publish_playlist_message(context, service.get(), type, id);
                         }
@@ -120,30 +119,6 @@ mc_result MC_CALL mc_context_select_library(mc_context* context, mc_library_kind
 
     return context->CallOnContextThread([&](auto& runtime) {
         return runtime.SelectLibrary(kind);
-    });
-}
-
-mc_result MC_CALL mc_context_read_library_status(const mc_context* context, mc_library_status_fn read, void* userData) {
-    if (!context || !read) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-
-    return musik::core::ffi::exception_barrier(nullptr, [&] {
-        musik::core::ffi::LibraryStatus status;
-        {
-            std::lock_guard<std::mutex> lock(context->mutex);
-            status = context->library.status;
-        }
-        const mc_library_status snapshot {
-            .kind = status.kind,
-            .state = status.state,
-            .error = status.error,
-            .configured = status.configured,
-            .endpoint = status.endpoint.c_str(),
-            .server_version = status.serverVersion.c_str(),
-        };
-        read(userData, &snapshot);
-        return MC_OK;
     });
 }
 

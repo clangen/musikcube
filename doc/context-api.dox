@@ -20,8 +20,15 @@
  *
  * Pass the same context to requests for different libraries to deliver their
  * callbacks on one dispatcher. Keep callbacks short so other tabs can update.
- * Use mc_context_set_library() to select the default view for requests and
- * playlist events. Explicit library requests keep their own target.
+ * Use mc_context_set_library() to select the default view for requests.
+ * Explicit library requests keep their own target. Read a tab's capabilities
+ * with mc_library_read_status(). Check the connection state separately.
+ * Use mc_library_is_same() before sharing IDs across views.
+ *
+ * Pass a view to mc_playlist_register_listener() to receive its playlist
+ * changes while another tab is selected. Pass NULL to follow the selection.
+ * Explicit subscriptions require MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS.
+ * Release them with mc_unregister_listener() when the tab closes.
  *
  * Each open has independent browsing filters. mc_context_get_library() retains
  * the selected view, including its filters. When a tab closes, release its

@@ -46,6 +46,7 @@ mc_library_destroy
 mc_library_filter_categories_by_name_async
 mc_library_get_related_categories_async
 mc_library_get_scope
+mc_library_is_same
 mc_library_list_albums_async
 mc_library_list_category_fields_async
 mc_library_list_playlists_async
@@ -58,6 +59,7 @@ mc_library_open_local
 mc_library_open_playlist_async
 mc_library_open_track_search_async
 mc_library_query_tracks_async
+mc_library_read_status
 mc_library_read_thumbnail_async
 mc_library_register_listener
 mc_library_remove_playlist_rows_async

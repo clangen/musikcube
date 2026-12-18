@@ -5,6 +5,7 @@
 #include <future>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace musik::core::api;
 
@@ -89,6 +90,10 @@ namespace {
         require(context.GetLibrary()->GetScope().Get()->sources && !other.GetScope().Get()->sources,
             "aliases must share filters and independent opens must not");
         auto alias = context.GetLibrary();
+        require(alias->SameLibrary(original) && original.SameLibrary(other), "shared library identity lost");
+        require(original.GetStatus().capabilities ==
+            (MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE | MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS),
+            "explicit writer advertised the wrong capabilities");
         alias->ClearScope();
         require(!original.GetScope().Get()->sources, "alias did not clear the selected view's filter");
 
@@ -130,17 +135,37 @@ namespace {
         bool saved = false;
         Context context(options());
         const auto writer = Library::OpenLocal(first, LibraryAccess::ReadWrite);
-        context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadOnly));
         require(context.Dispatch() == MC_OK, "could not bind listener context");
+        /* keep the UI idle until every listener's event has been queued. */
+        Context editor(options());
+        constexpr int listenerCount = 80;
+        int background = 0;
+        std::vector<Listener> pinned;
+        for (int i = 0; i < listenerCount; ++i) {
+            pinned.push_back(writer.RegisterPlaylistListener(context, [&](const mc_playlist_event& change) {
+                if (change.type == MC_PLAYLIST_CREATED && change.payload.playlist_id > 0) {
+                    ++background;
+                }
+            }));
+        }
+        const auto reader = Library::OpenLocal(second, LibraryAccess::ReadOnly);
+        context.SetLibrary(reader);
+        require(!reader.SameLibrary(writer) && reader.GetStatus().capabilities == MC_LIBRARY_CAPABILITY_READ &&
+            context.GetLibraryStatus().capabilities == MC_LIBRARY_CAPABILITY_READ, "reader advertised edits");
+        mc_subscription* rejected = nullptr;
+        const auto ignore = [](void*, const mc_playlist_event*) {};
+        require(mc_playlist_register_listener(context.Get(), reader.Get(), ignore, nullptr, &rejected) ==
+            MC_ERROR_UNSUPPORTED && !rejected, "reader accepted a playlist subscription");
         auto listener = context.RegisterPlaylistListener([&](const mc_playlist_event&) {
             ++events;
         });
         auto request = writer.SavePlaylistByIds(
-            context, 0, "unselected", { trackId }, [&](mc_result status, int64_t, std::string_view) {
+            editor, 0, "unselected", { trackId }, [&](mc_result status, int64_t, std::string_view) {
                 saved = status == MC_OK;
             });
-        require(context.Wait(request) == MC_OK && saved && context.Dispatch() == MC_OK && !events,
+        require(editor.Wait(request) == MC_OK && saved && context.Dispatch() == MC_OK && !events,
             "unselected writer notified the selected library");
+        require(background == listenerCount, "background listener missed its writer's change");
     }
 
 #ifndef _WIN32

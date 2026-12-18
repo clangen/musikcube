@@ -86,7 +86,9 @@ int main(void) {
     CHECK(mc_context_select_library(context, MC_LIBRARY_NONE) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_context_read_library_status(context, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_library_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
-    CHECK(mc_playlist_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playlist_register_listener(NULL, NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_read_status(NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(!mc_library_is_same(NULL, NULL));
     CHECK(mc_equalizer_register_listener(NULL, NULL, NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_context_reconnect_remote_library(context) == MC_ERROR_UNSUPPORTED);
     mc_indexer_state indexer_state = MC_INDEXER_IDLE;

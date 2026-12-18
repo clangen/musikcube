@@ -71,6 +71,28 @@ namespace musik { namespace core { namespace api {
         /** Wrapper-owned handle. Do not destroy it; valid until this wrapper releases it. */
         const mc_library* Get() const noexcept { return library.get(); }
 
+        /** Read this view's connection and supported operations. @thread_any */
+        LibraryStatus GetStatus() const {
+            return detail::readLibraryStatus(this->Get(), mc_library_read_status);
+        }
+
+        /** Check whether the views share library IDs, regardless of filters. @thread_any */
+        bool SameLibrary(const Library& other) const noexcept {
+            return mc_library_is_same(this->Get(), other.Get());
+        }
+
+        /** Watch this library even when another view is selected. Keep the listener alive. @thread_any */
+        [[nodiscard]] Listener RegisterPlaylistListener(
+            Context& context, std::function<void(const mc_playlist_event&)> callback) const
+        {
+            if (!this->Get()) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+            return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
+                return mc_playlist_register_listener(context.Get(), this->Get(), invoke, data, out);
+            });
+        }
+
         /** Entries and labels are valid only during the completion callback. */
         mc_request_id ListSources(
             Context& context, mc_library_sources_completion_fn completion, void* userData = nullptr) const {

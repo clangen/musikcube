@@ -298,6 +298,8 @@ responsibilities of the view and the query submission code.
 [ADR-0016](../adr/0016-library-context-ownership.md) describes independent
 library contexts. Each owns its selection, dispatch, cancellation and shutdown.
 Explicit local libraries and their tracks can use any request context.
+[ADR-0017](../adr/0017-library-status-and-observers.md) defines view identity,
+capabilities and the choice of which library to observe.
 The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
 A separate default engine owns the configured library and local playback.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)

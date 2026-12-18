@@ -594,7 +594,7 @@ static bool check_playlist_dispatch(State& state) {
     std::vector<Event> events;
     auto& context = *state.context;
     mc_subscription* subscription = nullptr;
-    if (mc_playlist_register_listener(&context, [](void* data, const mc_playlist_event* notification) {
+    if (mc_playlist_register_listener(&context, nullptr, [](void* data, const mc_playlist_event* notification) {
         static_cast<std::vector<Event>*>(data)->emplace_back(notification->type, notification->payload.playlist_id);
     }, &events, &subscription) != MC_OK)
     {
@@ -640,7 +640,7 @@ static bool check_playlist_completion_order(State& state) {
     bool changed = false;
     auto observed = [](void* data, const mc_playlist_event*) { *static_cast<bool*>(data) = true; };
     mc_subscription* subscription = nullptr;
-    if (mc_playlist_register_listener(state.context, observed, &changed, &subscription) != MC_OK) return false;
+    if (mc_playlist_register_listener(state.context, nullptr, observed, &changed, &subscription) != MC_OK) return false;
 
     struct PlaylistMessage : IMessageTarget {
         explicit PlaylistMessage(mc_context& context) : context(context) {}
@@ -728,11 +728,11 @@ static bool check_playlist_callback_replacement(State& state) {
         auto& listener = *static_cast<Listener*>(data);
         listener.original.push_back(notification->payload.playlist_id);
         mc_unregister_listener(&listener.subscription);
-        mc_playlist_register_listener(listener.context, [](void* data, const mc_playlist_event* notification) {
+        mc_playlist_register_listener(listener.context, nullptr, [](void* data, const mc_playlist_event* notification) {
             static_cast<Listener*>(data)->replacement.push_back(notification->payload.playlist_id);
         }, data, &listener.subscription);
     };
-    if (mc_playlist_register_listener(state.context, replace, &listener, &listener.subscription) != MC_OK) {
+    if (mc_playlist_register_listener(state.context, nullptr, replace, &listener, &listener.subscription) != MC_OK) {
         return false;
     }
     publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 1);
@@ -757,7 +757,7 @@ static bool check_posts(State& state) {
     bool workerRejected = false;
     std::thread workerBeforeBind([&] {
         mc_subscription* subscription = nullptr;
-        workerRejected = mc_playlist_register_listener(state.context, [](void*, const mc_playlist_event*) {}, nullptr, &subscription) == MC_ERROR_BUSY &&
+        workerRejected = mc_playlist_register_listener(state.context, nullptr, [](void*, const mc_playlist_event*) {}, nullptr, &subscription) == MC_ERROR_BUSY &&
             mc_context_configure_playback_destination(state.context, MC_PLAYBACK_DESTINATION_LOCAL, nullptr) == MC_ERROR_BUSY;
     });
     workerBeforeBind.join();

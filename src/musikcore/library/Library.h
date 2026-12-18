@@ -1,5 +1,6 @@
 #pragma once
 
+#include <musikcore/context.h>
 #include <musikcore/detail/state-version.hpp>
 #include <musikcore/common/Contract.h>
 #include "LibraryService.h"
@@ -39,6 +40,19 @@ namespace musik { namespace core { namespace library {
             musik::contract::Assert(this->dispatcher != nullptr, "only local libraries run database queries on a dispatcher");
             return *this->dispatcher;
         }
+        mc_library_capabilities Capabilities() const {
+            if (!this->service) {
+                return MC_LIBRARY_CAPABILITY_READ;
+            }
+            mc_library_capabilities flags = MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE;
+            if (this->kind == LibraryService::Type::Local) {
+                flags |= MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS;
+                if (this->hasIndexer) {
+                    flags |= MC_LIBRARY_CAPABILITY_INDEX;
+                }
+            }
+            return flags;
+        }
         StateVersion ConnectionVersion() const { return this->connectionVersion; }
         bool SameLibrary(const Library& other) const {
             return this == &other || (this->service && this->service == other.service &&
@@ -54,6 +68,7 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<LibraryService> service;
         const std::shared_ptr<const query::SqliteTrackReader> reader;
         const std::shared_ptr<runtime::Dispatcher> dispatcher;
+        const bool hasIndexer = false;
         const StateVersion connectionVersion = {};
         const std::shared_ptr<LibraryScopeState> scope = std::make_shared<LibraryScopeState>();
     };

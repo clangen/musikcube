@@ -82,8 +82,8 @@ namespace musik { namespace core { namespace ffi {
     /* Borrows the context for the lifetime of its runtime broadcasts. Neither copyable nor movable. */
     class CoreNotifications final : public runtime::IMessageTarget {
     public:
-        CoreNotifications(mc_context& context, const LibraryService::Shared& local, mc_log_fn log, void* logData)
-        : context(context), local(local), log(log), logData(logData) {}
+        CoreNotifications(mc_context& context, mc_log_fn log, void* logData)
+        : context(context), log(log), logData(logData) {}
         CoreNotifications(const CoreNotifications&) = delete;
         CoreNotifications(CoreNotifications&&) = delete;
 
@@ -101,14 +101,12 @@ namespace musik { namespace core { namespace ffi {
                     publish_equalizer_event(this->context);
                     return;
                 default:
-                    publish_playlist_message(this->context, this->local.get(), input.Type(), input.UserData1());
                     break;
             }
         }
 
     private:
         mc_context& context;
-        const LibraryService::Shared& local;
         const mc_log_fn log;
         void* const logData;
     };
@@ -131,7 +129,7 @@ namespace musik { namespace core { namespace ffi {
             this->context = &context;
             this->queue = context.mainDispatcher->Queue();
             this->queue->Register(this);
-            this->notifications = std::make_shared<CoreNotifications>(context, this->local, log, logData);
+            this->notifications = std::make_shared<CoreNotifications>(context, log, logData);
             this->queue->RegisterForBroadcasts(this->notifications);
             if (flags & MC_CONTEXT_ENABLE_LOGGING) {
                 this->StartLogging(log != nullptr);
@@ -204,7 +202,7 @@ namespace musik { namespace core { namespace ffi {
                 if (this->playback) {
                     this->playback->InvalidateDisconnectedLibrary();
                 }
-                auto status = CaptureLibraryStatus(this->active);
+                auto status = CaptureLibraryStatus(this->active, true);
                 status.state = MC_LIBRARY_DISCONNECTED;
                 publish_library_selection(*this->context, nullptr, std::move(status), false);
             }
@@ -440,7 +438,7 @@ namespace musik { namespace core { namespace ffi {
             this->explicitLibrary = library;
             this->explicitInvalid = false;
             this->explicitStateChanged = std::move(observer);
-            return publish_library_selection(*this->context, library, CaptureLibraryStatus(this->active), true);
+            return publish_library_selection(*this->context, library, CaptureLibraryStatus(this->active, true), true);
         }
 
     private:
@@ -466,7 +464,7 @@ namespace musik { namespace core { namespace ffi {
         }
 
         void PublishSelection(bool selectionChanged) {
-            auto status = CaptureLibraryStatus(this->active);
+            auto status = CaptureLibraryStatus(this->active, this->active->IsConfigured());
             auto identity = status.state == MC_LIBRARY_CONNECTED ? CreateLibrary(this->active) : nullptr;
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }

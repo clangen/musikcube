@@ -64,6 +64,12 @@ also keep one configured engine for plugins, indexing and local playback.
   ratings for the same track ID on two servers. It holds a server reply
   across closing another local context and reconnecting a second server.
   Only the reconnected session's previous handle becomes stale.
+- [x] [ADR-0017](../adr/0017-library-status-and-observers.md) covers status and
+  playlist subscriptions. Check aliases, read-only rejection and background
+  delivery to 80 listeners in `musikcore.integration.api.isolated_contexts`.
+  Check indexer capabilities in `musikcore.integration.api.managed_runtime`
+  and stale connection status in `musikcore.integration.api.isolated_remote_contexts`.
+  `musikcore.abi.dispatch` checks selection changes and listener replacement.
 - [ ] Verify the installed C, C++, Rust and .NET callers on all release
   platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
   `writable_views_share_edits_across_contexts` case and the .NET

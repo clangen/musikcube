@@ -163,6 +163,84 @@ void MC_CALL mc_library_destroy(mc_library** library) {
     *library = nullptr;
 }
 
+namespace {
+    musik::core::ffi::LibraryStatus viewStatus(const musik::core::library::Library::Shared& view) {
+        using namespace musik::core;
+        ffi::LibraryStatus status;
+        status.configured = true;
+        if (view->Kind() == LibraryService::Type::Local) {
+            status.kind = MC_LIBRARY_LOCAL;
+            status.state = view->Dispatcher().IsStopping() ? MC_LIBRARY_DISCONNECTED : MC_LIBRARY_CONNECTED;
+        }
+        else {
+            status.kind = MC_LIBRARY_REMOTE;
+            const auto& service = view->Service();
+            if (view->Matches(service.get())) {
+                auto connected = ffi::CaptureLibraryStatus(service, true);
+                /* the session can reconnect while copying its endpoint. */
+                if (view->Matches(service.get())) {
+                    status = std::move(connected);
+                }
+            }
+        }
+        return status;
+    }
+
+    void readStatus(const musik::core::ffi::LibraryStatus& status,
+        const musik::core::library::Library::Shared& view, mc_library_status_fn read, void* data)
+    {
+        const mc_library_status snapshot {
+            .kind = status.kind,
+            .state = status.state,
+            .error = status.error,
+            .configured = status.configured,
+            .endpoint = status.endpoint.c_str(),
+            .server_version = status.serverVersion.c_str(),
+            .capabilities = view ? view->Capabilities() : 0u,
+        };
+        read(data, &snapshot);
+    }
+}
+
+mc_result MC_CALL mc_context_read_library_status(const mc_context* context, mc_library_status_fn read, void* userData) {
+    if (!context || !read) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return musik::core::ffi::exception_barrier(nullptr, [&] {
+        musik::core::ffi::LibraryStatus status;
+        musik::core::library::Library::Shared view;
+        {
+            std::lock_guard lock(context->mutex);
+            view = context->library.view;
+            status = context->library.status;
+        }
+        /* request-only contexts have no observer for remote connection changes. */
+        if (view && !(context->services & MC_SERVICE_LIBRARY)) {
+            status = viewStatus(view);
+        }
+        readStatus(status, view, read, userData);
+        return MC_OK;
+    });
+}
+
+mc_result MC_CALL mc_library_read_status(const mc_library* library, mc_library_status_fn read, void* data) {
+    if (!library || !read) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+
+    using namespace musik::core;
+    return ffi::exception_barrier(nullptr, [&] {
+        const auto& view = library->instance;
+        const auto status = viewStatus(view);
+        readStatus(status, view, read, data);
+        return MC_OK;
+    });
+}
+
+bool MC_CALL mc_library_is_same(const mc_library* first, const mc_library* second) {
+    return first && second && first->instance->SameLibrary(*second->instance);
+}
+
 mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* library) {
     if (!context || (library && !musik::core::ffi::ContextRuntime::Accepts(*context->mainDispatcher, *library->instance))) {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -173,11 +251,6 @@ mc_result MC_CALL mc_context_set_library(mc_context* context, const mc_library* 
         if (library) {
             status.kind = library->instance->Kind() == musik::core::LibraryService::Type::Local
                 ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE;
-            status.configured = true;
-            if (status.kind == MC_LIBRARY_LOCAL || library->instance->Matches(library->instance->Service().get()))
-            {
-                status.state = MC_LIBRARY_CONNECTED;
-            }
         }
         return musik::core::ffi::set_context_library(
             *context, library ? library->instance : nullptr, std::move(status));

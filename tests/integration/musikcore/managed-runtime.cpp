@@ -1517,7 +1517,9 @@ namespace {
             return false;
         }
         if (!host.WaitSince(beforeStartup, std::chrono::steady_clock::now() + 5s) ||
-            context.GetLibraryStatus().kind != MC_LIBRARY_LOCAL)
+            context.GetLibraryStatus().kind != MC_LIBRARY_LOCAL ||
+            bool(context.GetLibraryStatus().capabilities & MC_LIBRARY_CAPABILITY_INDEX) !=
+                bool(context.Services() & MC_SERVICE_INDEXER))
         {
             std::fputs("Managed startup did not publish the local library and a wakeup\n", stderr);
             return false;

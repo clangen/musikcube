@@ -76,20 +76,36 @@ typedef enum mc_library_connection_error MC_ENUM_BASE {
 } mc_library_connection_error;
 MC_CHECK_ENUM(mc_library_connection_error);
 
-/** Describes the selected library and its current connection. */
+/** Operations a library supports. Combine the bits from mc_library_capability. */
+typedef uint32_t mc_library_capabilities;
+
+/** Capabilities of a library view, independent of its current connection. */
+typedef enum mc_library_capability MC_ENUM_BASE {
+    MC_LIBRARY_CAPABILITY_READ = 1u << 0, /**< Read tracks and metadata. */
+    MC_LIBRARY_CAPABILITY_WRITE = 1u << 1, /**< Submit edits to ratings and playlists. */
+    MC_LIBRARY_CAPABILITY_INDEX = 1u << 2, /**< Manage local scans through the owning context. */
+    MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS = 1u << 3 /**< Observe playlist edits made through this library. */
+} mc_library_capability;
+MC_CHECK_ENUM(mc_library_capability);
+
+/** Describes a library view or the selection on a context. */
 typedef struct mc_library_status {
-    /** Kind of the selected library, including while disconnected. */
+    /** Library kind, including while disconnected. */
     mc_library_kind kind;
-    /** Current connectivity of the selected library. */
+    /** Current connectivity of this library. */
     mc_library_connection_state state;
     /** Last remote connection error. */
     mc_library_connection_error error;
-    /** Whether the selected library is configured. */
+    /** True for an open handle or an explicitly selected library. For a host-configured
+     * selection, indicates whether the host has local scan paths or remote settings. */
     bool configured;
     /** NUL-terminated UTF-8 remote endpoint, valid during the callback. Always non-null. Empty for a local library. */
     const char *endpoint;
     /** NUL-terminated UTF-8 server version, valid during the callback. Always non-null. Empty when unavailable. */
     const char *server_version;
+    /** Supported operations on the view. Zero when the context has no open view.
+     * Check state separately for connectivity. Ignore unknown bits. */
+    mc_library_capabilities capabilities;
 } mc_library_status;
 
 /** Inspect the status and its strings before this callback returns. */
@@ -285,7 +301,8 @@ MC_API mc_result MC_CALL mc_context_select_library(mc_context* context, mc_libra
 MC_API mc_result MC_CALL mc_context_reconnect_remote_library(mc_context* context);
 
 /**
- * Read a snapshot inline. The status and its strings are valid through the call.
+ * Read the current selection, including a configured server before it connects.
+ * Use mc_library_read_status() for a specific library. The callback runs inline.
  * @lifetime_callback{Status and its strings}
  * @thread_any
  */

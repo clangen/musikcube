@@ -3194,7 +3194,19 @@ namespace {
             return failure(__LINE__);
         }
 
+        if (b.GetLibraryStatus().state != MC_LIBRARY_DISCONNECTED) {
+            return failure(__LINE__);
+        }
         b.SetLibrary(second.OpenLibrary());
+        const auto status = previous.GetStatus();
+        const auto current = b.GetLibrary();
+        if (!current || previous.SameLibrary(*current) || status.state != MC_LIBRARY_DISCONNECTED ||
+            status.capabilities != (MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE) ||
+            current->GetStatus().state != MC_LIBRARY_CONNECTED || !current->SameLibrary(second.OpenLibrary()) ||
+            b.GetLibraryStatus().endpoint.empty() || b.GetLibraryStatus().endpoint != current->GetStatus().endpoint)
+        {
+            return failure(__LINE__);
+        }
         mc_result stale = MC_OK;
         const auto old = previous.OpenTrackSearch(b, {}, [&](mc_result result, TrackList, std::string_view) {
             stale = result;

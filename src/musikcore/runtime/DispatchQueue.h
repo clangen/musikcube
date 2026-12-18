@@ -9,10 +9,12 @@ namespace musik { namespace core { namespace runtime {
     /* worker callbacks retain their request. a plugin drains its callbacks
     before destroying the owner they borrow. */
     struct DispatchTask {
+        enum class Kind { Post, Command, Notification };
+
         std::function<void()> callback;
         const DispatchOwner* owner = nullptr;
         std::stop_token job;
-        bool command = false;
+        Kind kind = Kind::Post;
 
         void Run() noexcept {
             try {
@@ -58,14 +60,14 @@ namespace musik { namespace core { namespace runtime {
         void Close() { this->messages.Close(); }
 
         mc_result PostTask(DispatchTask task) {
-            if (!task.callback || (task.command && !task.owner)) {
+            if (!task.callback || (task.kind == DispatchTask::Kind::Command && !task.owner)) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             Item item(std::move(task));
             const auto& post = std::get<DispatchTask>(item);
             auto access = this->messages.Schedule().Lock();
             if (this->tasksClosed || access.Closed()) {
-                return post.command ? MC_ERROR_CANCELLED : MC_ERROR_BUSY;
+                return post.kind == DispatchTask::Kind::Command ? MC_ERROR_CANCELLED : MC_ERROR_BUSY;
             }
             if (post.owner && !post.owner->open) {
                 return MC_ERROR_CANCELLED;
@@ -73,20 +75,20 @@ namespace musik { namespace core { namespace runtime {
 
             /* commands count until they start. ordinary posts regain capacity
             as soon as the host takes a batch. */
-            if (post.command) {
+            if (post.kind == DispatchTask::Kind::Command) {
                 const auto matches = [&](const Item& queued) {
                     auto* other = std::get_if<DispatchTask>(&queued);
-                    return other && other->command && other->owner == post.owner;
+                    return other && other->kind == DispatchTask::Kind::Command && other->owner == post.owner;
                 };
                 if (access.CountOutstanding(matches) >= post.owner->commandLimit) {
                     return MC_ERROR_QUEUE_FULL;
                 }
             }
-            else {
+            else if (post.kind == DispatchTask::Kind::Post) {
                 constexpr auto postLimit = 64;
                 const auto ordinary = [](const Item& queued) {
                     auto* other = std::get_if<DispatchTask>(&queued);
-                    return other && !other->command;
+                    return other && other->kind == DispatchTask::Kind::Post;
                 };
                 if (access.CountPending(ordinary) >= postLimit) {
                     return MC_ERROR_QUEUE_FULL;
@@ -119,7 +121,7 @@ namespace musik { namespace core { namespace runtime {
 
         void DrainTasks() {
             this->Drain([](const DispatchTask& task) {
-                return !task.command;
+                return task.kind != DispatchTask::Kind::Command;
             });
         }
 

@@ -9,6 +9,7 @@ namespace musik { namespace core { namespace library {
     , service(local)
     , reader(local->Reader())
     , dispatcher(local, &local->Dispatcher())
+    , hasIndexer(local->Indexer() != nullptr)
     {}
 
     Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion)

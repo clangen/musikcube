@@ -78,7 +78,7 @@ namespace musik { namespace core { namespace ffi {
     library::Library::Shared CreateLibrary(const std::shared_ptr<LibraryService>& library);
 
     /* read the selected library's current connection and configuration status. */
-    LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library);
+    LibraryStatus CaptureLibraryStatus(const std::shared_ptr<LibraryService>& library, bool configured);
 
     mc_result OpenWritableLibrary(const char* directory, mc_library** out);
 

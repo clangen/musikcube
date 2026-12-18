@@ -21,7 +21,7 @@ can also use several contexts for separate callback loops.
 
 ## Agreed sequence
 
-1. **Library ownership** is the current implementation scope. Open a local
+1. **Library ownership.** Open a local
    library synchronously from any thread with a named read-only or read-write
    mode. Pass the context when submitting work. Each independent library runs
    database work independently. Repeated writable opens share the database
@@ -79,10 +79,9 @@ can also use several contexts for separate callback loops.
 ## Phase 1 handoff
 
 The phase 1 commits are `f5efb5182` in musikcube and `d5f4bcb` in the bindings.
-The subsequent terminology sweep spans both checkouts. Keep the Ratatui
+The terminology sweep is `a78160707` and `4bb6104`, respectively. Keep the Ratatui
 daemon test and `tests/ui/support/library.js` together. Rebuild .NET callers
-using `LibraryEntry` for playlist entries. Update the CI pin when the matching
-bindings cleanup is committed. Keep the maintainer’s staging intact.
+using `LibraryEntry` for playlist entries. Keep the maintainer’s staging intact.
 
 The public entry point is in [library.h](../../include/musikcore/library.h).
 An app can open on a background thread, store the result in its tab and pass it
@@ -120,9 +119,25 @@ read-only views directly to queries or select them on a request-only context.
   calls. Some older experimental builds exported a two-argument function
   under the same C name. Use a clean rebuild of all consumers.
 
-**Next step** is phase 2. Playlist notifications still follow the selected
-view. Selecting another library can still change playback. The tab switching
-goal depends on phase 3. Keep those behavior changes separate from phase 1.
+## Phase 2 handoff
+
+[ADR-0017](../adr/0017-library-status-and-observers.md) records identity and
+observer semantics. See the [migration guide](../musikcore-sdk-migration.md)
+for the changed ABI and binding calls. The CI pin targets bindings revision
+`2a63a01`. Publish that revision before running remote CI.
+
+- A view reports supported operations separately from connectivity. A lazy
+  reader supports reads. Remote views also support edits. Writable local
+  views add playlist events. Only a configured engine with an indexer
+  advertises indexing.
+- Playlist listeners can follow selection or observe an explicit writer.
+  Both modes deliver on the caller's dispatcher. Scope changes still notify
+  the affected view synchronously. Indexer events belong to the host context.
+- Aliases share IDs even across independent filters. Reconnecting still
+  gives the session a new identity. Rust IDs keep their library alive.
+
+**Next step** is phase 3. Changing the selection can still interrupt
+playback. Separate the queue's source from the selected browsing view.
 
 ## Reproducing the checks
 
@@ -132,7 +147,7 @@ suite. See [testing](testing-design.md) for prerequisites and configuration.
 ```sh
 cmake --build build/tests-release --target musikcube_tests --parallel
 ctest --test-dir build/tests-release --output-on-failure \
-    -R 'abi\.(arguments|dispatch)$|isolated_contexts|independent_library_workers|database_failure|installed_sdk'
+    -R 'abi\.(arguments|dispatch)$|isolated_contexts|isolated_remote_contexts|managed_runtime|independent_library_workers|database_failure|installed_sdk'
 ctest --test-dir build/tests-release --output-on-failure
 python3 doc/generate-api.py
 ```
@@ -150,8 +165,12 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
   C++ SDK consumers and the worker isolation regression. The Rust workspace
   passed 72 tests with one manual rendering benchmark ignored. The .NET
   integration program and Carbon's `carbon.library` test passed. The C and
-  C++ Doxygen tables contain both access modes. Existing documentation and
-  compiler warnings remain.
+  C++ Doxygen tables contain both access modes. The C reference lists all
+  four `MC_LIBRARY_CAPABILITY_*` values. Existing documentation and compiler
+  warnings remain.
+- The phase 2 macOS checks include delivery to 80 playlist listeners while
+  the UI is idle, stale remote handles after reconnect, the Ratatui daemon
+  and 37 egui scenarios.
 - A separate macOS smoke test used one request-only context, 40 copies of
   the indexed test library and one writable view per copy. Select each view,
   submit one rating per library for track 1, clear the selection and drop
@@ -160,9 +179,9 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
   returned to baseline after delivery. Treat these as observations from one
   run. Include the cost of one thread per active library in desktop testing.
 - The Linux x86-64 glibc 2.28 and Windows x86-64 GNU cross-compilers each
-  compiled 13 representative C++ translation units. The Linux Rust workspace
-  passed `cargo check`. The .NET integration project built for both targets.
+  compiled 13 representative C++ translation units in phase 1 and eight in
+  phase 2. The Linux Rust workspace passed `cargo check`. The .NET integration
+  project built for both targets.
   Native Linux and Windows execution remains open. The Windows Rust build
   requires the matching Windows SDK including `musikcore.dll`.
-- CI pins the matching local bindings commit. Publish that commit before
-  running remote CI. Do not push or merge without authorization.
+- Do not push or merge without authorization.

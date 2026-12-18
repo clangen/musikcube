@@ -62,6 +62,10 @@ namespace musik { namespace core { namespace runtime {
 
         mc_result Post(std::function<void()> task);
 
+        /* notifications report changes that already happened. unlike ordinary
+        posts, they cannot be rejected for the caller to retry. */
+        void Notify(std::function<void()> callback);
+
         /** Run on the dispatcher's thread and return the result. The calling thread
          * blocks until it has finished. An unbound dispatcher returns MC_ERROR_BUSY. */
         template<class F> mc_result Call(F&& task, std::stop_token stop = {}) noexcept {

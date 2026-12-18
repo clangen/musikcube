@@ -103,7 +103,7 @@ namespace musik { namespace core { namespace runtime {
         return this->dispatcher.queue->PostTask({
             .callback = std::move(command),
             .owner = this,
-            .command = true,
+            .kind = DispatchTask::Kind::Command,
         });
     }
 
@@ -156,6 +156,13 @@ namespace musik { namespace core { namespace runtime {
     mc_result Dispatcher::Post(std::function<void()> task) {
         return this->queue->PostTask({
             .callback = std::move(task),
+        });
+    }
+
+    void Dispatcher::Notify(std::function<void()> callback) {
+        this->queue->PostTask({
+            .callback = std::move(callback),
+            .kind = DispatchTask::Kind::Notification,
         });
     }
 

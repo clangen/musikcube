@@ -25,6 +25,21 @@ the slot it expects to hold `with_playback_async()`.
   `ReadOnly` as well. Pass the context when submitting work. Selecting a
   library is optional. Keep callback state alive until completion, even if
   you close the tab first.
+- Rebuild users of `mc_library_status` for the new `capabilities` field.
+  `mc_library_read_status()` reads one view. Test the bits
+  `MC_LIBRARY_CAPABILITY_READ`, `MC_LIBRARY_CAPABILITY_WRITE`,
+  `MC_LIBRARY_CAPABILITY_INDEX` and `MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS`
+  independently of connection state. Use `mc_context_read_library_status()`
+  for the selection, including when no handle is available.
+- Change C playlist registrations to
+  `mc_playlist_register_listener(context, library, callback, data, &subscription)`.
+  Pass `NULL` for the library to follow the selection. For a specific view use
+  `library.RegisterPlaylistListener(context, callback)` in C++,
+  `library.playlist_events(&context)` in Rust or
+  `context.RegisterPlaylistListener(callback, library)` in .NET.
+- Use `mc_library_is_same()` before passing IDs between views. Rust scoped
+  IDs now accept aliases and retain their library until dropped. This can
+  keep a writer open after you release the original library handle.
 - Keep request IDs with the context that issued them. Treat them as opaque
   64-bit values. Waiting for or cancelling a request from another context
   now returns `MC_ERROR_NOT_FOUND` through the C API.

@@ -4,6 +4,13 @@ managed library return the same unsupported result as a standalone library in pr
 #include <musikcore/api-impl/sdk/library-track-reads.h>
 #include <musikcore/api-impl/sdk/managed-query-submit.h>
 
+musik::core::ffi::LibraryStatus musik::core::ffi::CaptureLibraryStatus(
+    const LibraryService::Shared&, bool)
+{
+    musik::contract::Assert(false, "the ABI test runtime has no remote services");
+    return {};
+}
+
 mc_result musik::core::ffi::OpenWritableLibrary(const char*, mc_library**) {
     return MC_ERROR_UNSUPPORTED;
 }

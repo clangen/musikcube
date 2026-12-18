@@ -87,11 +87,9 @@ namespace musik { namespace core {
         }
 
         void Broadcast(runtime::IMessagePtr event) {
+            this->LibraryChanged.Publish(event->Type(), event->UserData1());
             if (this->messageQueue) {
                 this->messageQueue->Broadcast(std::move(event));
-            }
-            else {
-                this->LibraryChanged.Publish(event->Type(), event->UserData1());
             }
         }
 

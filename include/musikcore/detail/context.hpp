@@ -26,6 +26,7 @@ namespace musik { namespace core { namespace api {
         bool configured = false;
         std::string endpoint;
         std::string serverVersion;
+        mc_library_capabilities capabilities = 0;
     };
 
     class Library;
@@ -94,6 +95,25 @@ namespace musik { namespace core { namespace api {
     };
 
     namespace detail {
+        template<class Handle, class Read>
+        LibraryStatus readLibraryStatus(Handle handle, Read read) {
+            LibraryStatus status;
+            const auto result = read(handle, [](void* data, const mc_library_status* value) {
+                auto& status = *static_cast<LibraryStatus*>(data);
+                status.kind = value->kind;
+                status.state = value->state;
+                status.error = value->error;
+                status.configured = value->configured;
+                status.endpoint = value->endpoint;
+                status.serverVersion = value->server_version;
+                status.capabilities = value->capabilities;
+            }, &status);
+            if (result != MC_OK) {
+                throw Error(result);
+            }
+            return status;
+        }
+
         inline std::string checkedString(std::string_view value) {
             if (hasEmbeddedNull(value)) {
                 throw Error(MC_ERROR_INVALID_ARGUMENT);
@@ -279,10 +299,10 @@ namespace musik { namespace core { namespace api {
          */
         std::optional<Library> GetLibrary() const;
 
-        /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */
+        /** Follow playlist changes on the selected library. Keep the listener alive. @thread_any */
         [[nodiscard]] Listener RegisterPlaylistListener(std::function<void(const mc_playlist_event&)> callback) {
             return detail::registerListener(std::move(callback), [&](auto invoke, void* data, mc_subscription** out) {
-                return mc_playlist_register_listener(Get(), invoke, data, out);
+                return mc_playlist_register_listener(Get(), nullptr, invoke, data, out);
             });
         }
 
@@ -368,21 +388,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         LibraryStatus GetLibraryStatus() const {
-            LibraryStatus status;
-            const auto result = mc_context_read_library_status(this->context,
-                [](void* data, const mc_library_status* value) {
-                    auto& status = *static_cast<LibraryStatus*>(data);
-                    status.kind = value->kind;
-                    status.state = value->state;
-                    status.error = value->error;
-                    status.configured = value->configured;
-                    status.endpoint = value->endpoint;
-                    status.serverVersion = value->server_version;
-                }, &status);
-            if (result != MC_OK) {
-                throw Error(result);
-            }
-            return status;
+            return detail::readLibraryStatus(this->context, mc_context_read_library_status);
         }
 
         /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */

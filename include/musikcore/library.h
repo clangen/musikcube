@@ -177,6 +177,24 @@ MC_API mc_result MC_CALL mc_library_open_local(
     const char* directory, mc_library_access access, mc_library** out_library);
 
 /**
+ * Read this view's status inline without changing the context selection. A read-only
+ * view is connected before its first query verifies file access. A retained view of a
+ * previous connection stays disconnected after the server reconnects.
+ * @lifetime_callback{Status and its strings}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_library_read_status(
+    const mc_library* library, mc_library_status_fn read, void* user_data);
+
+/**
+ * Return true when both views accept IDs from the same library. Filters may differ.
+ * Aliases, views sharing a writer and views of the same remote connection match.
+ * Independent read-only opens have separate identities. Null handles never match.
+ * @thread_any
+ */
+MC_API bool MC_CALL mc_library_is_same(const mc_library* first, const mc_library* second);
+
+/**
  * Release the handle. Accepted requests and derived identities retain their library.
  * @thread_any
  */
@@ -573,13 +591,17 @@ typedef struct mc_playlist_event {
 typedef void (MC_CALL *mc_playlist_changed_fn)(void* user_data, const mc_playlist_event* event);
 
 /**
- * Watch for playlists being created, renamed, edited, or deleted.
+ * Watch for playlists being created, renamed, edited, or deleted. Pass a library
+ * to keep receiving its events across selection changes. The subscription retains
+ * the library until unregistered. A library without MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS
+ * returns MC_ERROR_UNSUPPORTED. Pass NULL to follow the context selection instead.
  * The context dispatcher calls each listener independently. Pass the address of a null handle.
  * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_playlist_register_listener(
-    mc_context* context, mc_playlist_changed_fn callback, void* user_data, mc_subscription** out_subscription);
+    mc_context* context, const mc_library* library, mc_playlist_changed_fn callback,
+    void* user_data, mc_subscription** out_subscription);
 
 /** One named category value, valid during a category callback. */
 typedef struct mc_category_entry {
