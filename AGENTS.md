@@ -47,6 +47,7 @@
 
 ## Implementation
 
+- Avoid `friend` declarations for classes and functions unless absolutely necessary. Keep operations with the type that owns the state. Document why any exception needs private access.
 - Keep each class's stored state to the minimum its behavior requires. Keep temporary values local and give each fact one authoritative owner. Derive values from that owner when practical. Retain a second representation only for a concrete need, such as a consistent snapshot or a measured performance constraint.
 - Treat new nested bookkeeping types, especially those collected in containers and guarded by locks, as a warning sign during refactors. Trace the underlying need and prefer a simpler design that addresses it at its source; add the machinery only when its benefits justify the complexity.
 - Explicit repository rules take precedence over legacy style. Follow surrounding conventions for unspecified details, reuse helpers, and introduce abstractions when they simplify real callers.

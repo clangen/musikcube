@@ -19,7 +19,7 @@
   `musikcore.abi.arguments`, `musikcore.integration.plugins.settings`,
   `musikcore.integration.api.managed_runtime`, `musikcore.integration.api.media`
   and `musikcore.integration.api.production.browse_reads`.
-- [ ] Publish the matching `musikcore-bindings` commit pinned in
+- [ ] Publish the matching `musikcore-bindings` commit and pin its SHA in
   `.github/actions/test-bindings/action.yml` before running the Linux and
   Windows workflows. Verify the installed SDK against both client builds
   and the Rust and .NET runtime tests on native x64 runners. Run Ratatui's
@@ -44,38 +44,33 @@
 
 ### Isolated read/write contexts
 
-**Open 1.0 requirement.** An application must be able to open different
-writable local and remote libraries in separate contexts at the same time.
-For example, editing a playlist in one tab must leave the other tab's
-selection, requests, queue and playback untouched.
+[ADR-0016](../adr/0016-library-context-ownership.md) defines resource ownership.
+Each writable library tab uses an `MC_SERVICE_NONE` context. Applications may
+also keep one configured engine for plugins, indexing and local playback.
 
-Today `mc_context_create()` reserves a process-wide slot. `LibraryServices.cpp`
-owns a single pair of default services and a message queue. A standalone local
-handle only has a SQLite reader. An explicit remote session owns a service
-that sends typed queries and writes to its server. Removing the context check
-alone would let one context shut down services still in use by another.
-
-- [ ] Give each context an explicit choice of writable library directory or
-  server connection. Use the local service for writes, migrations and ordered
-  reads. Preserve a way to inspect an existing database without changing it.
-  Define what happens when two contexts request the same writable database.
-- [ ] Scope dispatch, cancellation, subscriptions, library selection, indexer
-  state and shutdown to their owner. Define how settings, plugins and output
-  devices are shared or reserved. A library-only context must work without
-  acquiring audio hardware. Review APIs without a context parameter before
-  freezing the C and plugin contracts.
-- [ ] Add `musikcore.integration.api.isolated_contexts` with two real local
-  directories containing overlapping track IDs. Edit ratings and playlists
-  concurrently, reopen both databases and verify each persisted change.
-  Reject a handle from the wrong context before starting a write.
-- [ ] Test one local and two independent server connections. Hold a reply on
-  one server, then switch tabs and close another context. Verify the surviving
-  request completes once on its own dispatcher. Disconnect and reconnect one
-  server and verify that only its old handles become stale. Repeat teardown
-  in reverse order and cover failed startup while another context is live.
-- [ ] Exercise the installed C, C++, Rust and .NET clients. Replace tests
-  expecting a blanket second-context rejection with isolation and resource
-  conflict tests when the implementation lands.
+- [x] Open a writable directory through `mc_library_open_local_writable()`. Use the
+  existing local service for migrations and ordered edits. Reserve one writer
+  per context and database. Keep inspection available through
+  `mc_library_open_local_read_only()`.
+- [x] `musikcore.integration.api.isolated_contexts` exercises two indexed
+  directories with overlapping IDs, independent ratings, saved playlists,
+  selection-scoped notifications, concurrent startup, foreign handles and
+  a concurrent reader. It rejects hard links, unrecognized databases and newer
+  schemas, and reopens after handle release and shutdown. On Unix it also
+  redirects a symlink after opening a writer.
+- [x] `musikcore.abi.dispatch` checks that waiting for or cancelling another
+  context’s request fails without affecting either request.
+- [x] `musikcore.integration.api.isolated_remote_contexts` verifies different
+  ratings for the same track ID on two servers. It holds a server reply
+  across closing another local context and reconnecting a second server.
+  Only the reconnected session's previous handle becomes stale.
+- [ ] Verify the installed C, C++, Rust and .NET callers on all release
+  platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
+  `writable_libraries_are_bound_to_independent_contexts` case and the .NET
+  integration program.
+- [ ] Review process-wide settings, logging, plugin and playback entry points
+  before freezing the C and plugin contracts. Verify reverse teardown and
+  failed startup alongside the configured engine on all platforms.
 
 ### Phase 9: system, packaging, and compatibility
 

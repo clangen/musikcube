@@ -46,6 +46,8 @@
 
 namespace musik { namespace core { namespace library {
 
+    namespace query { class SqliteTrackReader; }
+
     /* owns a local catalog, its query worker and optional indexer. */
     class LocalLibraryService :
         public LibraryService,
@@ -57,7 +59,8 @@ namespace musik { namespace core { namespace library {
             using LocalQueryPtr = std::shared_ptr<LocalQuery>;
             using MessageQueue = musik::core::runtime::IMessageQueue;
 
-            static LibraryService::Shared Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer = true);
+            static LibraryService::Shared Create(std::string name, int id, MessageQueue* messageQueue, Scope scope,
+                bool enableIndexer = true, const char* directory = nullptr);
 
             LocalLibraryService(const LocalLibraryService&) = delete;
             virtual ~LocalLibraryService();
@@ -87,6 +90,7 @@ namespace musik { namespace core { namespace library {
             db::Connection& GetConnection() { return this->db; }
             std::string GetLibraryDirectory();
             std::string GetDatabaseFilename();
+            const std::shared_ptr<const query::SqliteTrackReader>& Reader() const { return this->reader; }
             static void CreateDatabase(db::Connection &db);
 
             /* indexes */
@@ -96,17 +100,22 @@ namespace musik { namespace core { namespace library {
         private:
             class QueryCompletedMessage;
 
-            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer);
+            class Writer;
+
+            LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, Scope scope,
+                bool enableIndexer, const char* directory);
 
             runtime::Dispatcher catalogDispatcher{"catalog"};
 
-            std::string identifier;
+            std::unique_ptr<Writer> writer;
+            std::string filename;
             int id;
             std::string name;
 
             std::vector<std::pair<int32_t, std::string>> sources;
             std::unique_ptr<core::Indexer> indexer;
             core::db::Connection db;
+            std::shared_ptr<const query::SqliteTrackReader> reader;
     };
 
 } } }

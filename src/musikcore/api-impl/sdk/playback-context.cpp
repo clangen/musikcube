@@ -24,7 +24,8 @@ mc_result MC_CALL mc_context_configure_playback_destination(
     using musik::core::LibraryService;
     if (!context || (destination != MC_PLAYBACK_DESTINATION_LOCAL && destination != MC_PLAYBACK_DESTINATION_REMOTE) ||
         (server_library && (destination != MC_PLAYBACK_DESTINATION_REMOTE ||
-            server_library->instance->Kind() != LibraryService::Type::Remote || !server_library->instance->Service())))
+            server_library->instance->Kind() != LibraryService::Type::Remote || !server_library->instance->Service() ||
+            !musik::core::ffi::ContextRuntime::Accepts(*context->mainDispatcher, *server_library->instance))))
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -34,12 +35,9 @@ mc_result MC_CALL mc_context_configure_playback_destination(
             if (destination == MC_PLAYBACK_DESTINATION_LOCAL || !library || library->Kind() != LibraryService::Type::Remote) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            auto controller = musik::core::ffi::make_context_runtime();
-            if (!controller) {
-                return MC_ERROR_UNSUPPORTED;
+            if (const auto status = context->EnsureRuntime(); status != MC_OK) {
+                return status;
             }
-            controller->Start(*context, {}, MC_SERVICE_NONE, 0, nullptr, nullptr);
-            context->runtime = std::move(controller);
         }
         return context->runtime->ConfigurePlaybackDestination(destination, library);
     });

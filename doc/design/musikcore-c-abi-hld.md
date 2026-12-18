@@ -295,12 +295,12 @@ the origin of a result.
 [ADR-0012](../adr/0012-library-view-and-query-execution.md) records the
 responsibilities of the view and the query submission code.
 
-Before 1.0, one process must be able to keep multiple independent contexts
-open against different writable catalogs. Each context must own its selection,
-request dispatch, cancellation and shutdown. A tab change must not retarget
-pending work or reset another tab's playback. The
-[release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
-tracks the remaining design decisions and acceptance tests.
+[ADR-0016](../adr/0016-library-context-ownership.md) describes independent
+library contexts. Each owns its selection, dispatch, cancellation and shutdown.
+Writable local handles and derived tracks stay with their original context.
+A separate default engine owns the configured library and local playback.
+The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
+tracks verification before 1.0.
 
 Search results and track identities stay bound to their originating library.
 The result retains a stable order for page reads. A deleted track keeps

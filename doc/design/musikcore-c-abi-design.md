@@ -402,7 +402,9 @@ latest state. Unregistering the listener, destroying the session or shutting
 down the context discards queued delivery. The session may safely outlive
 its observing context.
 
-`MC_SERVICE_NONE` allows callers to attach a standalone read-only local library
+`MC_SERVICE_NONE` lets callers open one independent writer using
+`mc_library_open_local_writable()`. Reopening the same database in that context
+returns another handle to its writer. Select its handle, a standalone read-only library
 or a connected remote library with `mc_context_set_library()`. With
 `MC_SERVICE_LIBRARY`, use `mc_context_select_library()` for a configured library.
 `mc_context_set_library()` accepts a handle from the runtime or a connected
@@ -419,14 +421,14 @@ The experimental `MC_CONTEXT_MANAGED_RUNTIME` flag is removed; rebuild consumers
 against these headers. The experimental ABI version remains unchanged.
 
 Creation with services binds the calling thread as dispatcher. With no services,
-the first dispatch or shutdown binds the thread. Engine creation is transactional:
+the first dispatch, writable open or shutdown binds the thread. Engine creation is transactional:
 a failure publishes no context and rolls back started services. Shutdown stops
 producers, settles accepted requests, and invalidates playback handles. Service
 selection never authorizes concurrent lifecycle calls: dispatch/shutdown/destruction
-still run on the dispatcher thread. The experimental implementation permits
-one context per process. A second create returns `MC_ERROR_BUSY` until successful
-destruction releases the first. [Isolated read/write contexts](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
-are required before the 1.0 freeze.
+still run on the dispatcher thread. Multiple request-only contexts can coexist
+with one default engine. A second default engine or conflicting writable
+database returns `MC_ERROR_BUSY`. See [ADR-0016](../adr/0016-library-context-ownership.md)
+and the [release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts).
 The ABI-only test library supports `MC_SERVICE_NONE`; engine requests there return
 `MC_ERROR_UNSUPPORTED` rather than silently degrading.
 

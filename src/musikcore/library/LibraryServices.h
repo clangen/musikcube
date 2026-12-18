@@ -10,9 +10,12 @@ namespace musik { namespace core { namespace library {
     void Initialize(runtime::IMessageQueue& queue);
 
     void Initialize(
-        std::shared_ptr<runtime::IMessageQueue> queue, bool enableIndexer = true, bool connectRemote = true);
+        std::shared_ptr<runtime::IMessageQueue> queue, LibraryService::Scope scope,
+        bool enableIndexer, bool connectRemote);
 
     void Shutdown();
+
+    LibraryService::Shared OpenLocalLibrary(const char* directory, const std::shared_ptr<runtime::IMessageQueue>& queue);
 
     std::shared_ptr<LocalLibraryService> DefaultLocalService();
 

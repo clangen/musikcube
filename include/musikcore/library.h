@@ -152,12 +152,39 @@ MC_API mc_result MC_CALL mc_library_list_sources_async(mc_context* context, cons
  * directory and an empty output slot. The core copies the directory and opens `musik.db`
  * on the first read. Success here does not guarantee that the database is readable.
  *
- * Use `mc_context_get_library()` for the managed library or
+ * Use `mc_library_open_local_writable()` to make edits,
+ * `mc_context_get_library()` for the managed library or
  * `mc_remote_session_open_library()` for a connected server.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_library_open_local(const char* directory, mc_library** out_library);
+MC_API mc_result MC_CALL mc_library_open_local_read_only(const char* directory, mc_library** out_library);
+
+/**
+ * Open or create musik.db in a nonempty UTF-8 directory. The context must have
+ * been created with MC_SERVICE_NONE. Call on its dispatcher thread. The first
+ * call binds an unbound dispatcher. Opening can migrate an older database.
+ * A newer or unrecognized schema returns MC_ERROR_UNSUPPORTED. The stored
+ * data and schema are preserved. SQLite may checkpoint its journal on close.
+ * A database file with multiple hard links also returns MC_ERROR_UNSUPPORTED.
+ *
+ * Pass an empty output slot. Use the returned library and its tracks with this
+ * context only. Passing them to another context returns MC_ERROR_INVALID_ARGUMENT.
+ * Opening leaves the current selection unchanged. Use mc_context_set_library()
+ * to select the library for requests and playlist events.
+ *
+ * The context owns the writer until shutdown, even if you release the handle.
+ * Opening the same database again in this context returns a new handle to
+ * that writer. Opening a different database here or opening this database
+ * for writing in another context in this process returns MC_ERROR_BUSY.
+ * Use a separate context for each writable library. Keep the database in
+ * place while open. Changing a directory symlink does not redirect the handle.
+ * The caller owns directory and may release it on return.
+ * @owner_caller{Library handle, release with mc_library_destroy()}
+ * @thread_dispatcher
+ */
+MC_API mc_result MC_CALL mc_library_open_local_writable(
+    mc_context* context, const char* directory, mc_library** out_library);
 
 /**
  * Release the handle. Accepted requests and derived identities retain their library.

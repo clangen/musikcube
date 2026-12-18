@@ -48,7 +48,17 @@ endif()
 
 # Each selected case gets its own catalog and process so an earlier assertion
 # cannot hide a later contract or leak settings into another test.
-if(DEFINED INSTALLED_SDK_SOURCE)
+if(DEFINED ISOLATED_CONTEXTS)
+  set(second "${config_directory}/second")
+  # committed tracks can still be in the write-ahead log after indexing.
+  file(COPY "${directory}/" DESTINATION "${second}")
+  execute_process(COMMAND "${NODE}" "${ISOLATED_RUNNER}"
+    "${BUILD_DIR}/tests/bin/isolated" "${ISOLATED_CONTEXTS}" --stage
+    --config-root "${config_directory}" "${directory}" "${second}" RESULT_VARIABLE status)
+  if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "Isolated context test failed (${status}) in ${config_directory}")
+  endif()
+elseif(DEFINED INSTALLED_SDK_SOURCE)
   execute_process(COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${BUILD_DIR}" "-DSOURCE=${INSTALLED_SDK_SOURCE}"
     "-DCATALOG=${directory}" "-DMEDIA_DIRECTORY=${media_directory}" "-DINSTALLED_TEST_PLUGIN=${INSTALLED_TEST_PLUGIN}"
     "-DTEST_CONFIG=${TEST_CONFIG}"

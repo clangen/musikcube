@@ -59,6 +59,16 @@ function(add_indexed_seed fixture seconds output)
 endfunction()
 
 add_indexed_seed(indexed_catalog 1 indexed_seed)
+add_executable(musikcore_isolated_contexts_test "${CMAKE_CURRENT_LIST_DIR}/isolated-contexts.cpp")
+target_compile_features(musikcore_isolated_contexts_test PRIVATE cxx_std_17)
+target_link_libraries(musikcore_isolated_contexts_test PRIVATE musikcore musikcore_abi0_sqlite Threads::Threads)
+add_dependencies(musikcube_integration_tests musikcore_isolated_contexts_test)
+add_test(NAME musikcore.integration.api.isolated_contexts COMMAND "${CMAKE_COMMAND}"
+  ${indexed_fixture_arguments} "${indexed_seed}"
+  "-DISOLATED_CONTEXTS=$<TARGET_FILE:musikcore_isolated_contexts_test>" -P "${indexed_script}")
+set_tests_properties(musikcore.integration.api.isolated_contexts PROPERTIES
+  LABELS "integration;musikcore;api;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 30)
+
 add_test(NAME musikcore.abi.indexed_query COMMAND "${CMAKE_COMMAND}"
   ${indexed_arguments} "${indexed_seed}" -P "${indexed_script}")
 set_tests_properties(musikcore.abi.indexed_query PROPERTIES

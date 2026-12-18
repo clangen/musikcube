@@ -9,9 +9,24 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
-- Open a local directory with `mc_library_open_local(directory, &library)`.
-  This replaces `mc_library_create()` and `mc_library_options`. For a server
-  library, use `mc_remote_session_open_library()` on a connected session.
+- Rebuild local library callers. The old two-argument `mc_library_open_local()`
+  is now `mc_library_open_local_read_only(directory, &library)`. Use
+  `mc_library_open_local_writable(context, directory, &library)` to open or create
+  a writable database in an `MC_SERVICE_NONE` context. The experimental ABI
+  version is unchanged, so replace the runtime and callers together.
+- The C++ factories are `Library::OpenLocalWritable(context, directory)` and
+  `Library::OpenLocalReadOnly(directory)`. Call `context.SetLibrary(library)`
+  to select a handle for later requests. For a server, use
+  `mc_remote_session_open_library()` on a connected session.
+- For inspection, use Rust's `Library::local_read_only` or .NET's
+  `OpenLocalLibraryReadOnly`. Use `Library::local_writable` or
+  `OpenLocalLibraryWritable` when the application can create or migrate
+  the database. Reopening the same database in the same context returns
+  another handle to its writer. Writable opens reject newer or unrecognized
+  schemas and database files with multiple hard links.
+- Keep request IDs with the context that issued them. Treat them as opaque
+  64-bit values. Waiting for or cancelling a request from another context
+  now returns `MC_ERROR_NOT_FOUND` through the C API.
 - Call `mc_playback_control(playback, MC_PLAYBACK_NEXT)` for a command.
   Use `mc_playback_seek(playback, seconds)` for a nonnegative position and
   `mc_playback_set_volume(playback, fraction)` for a value from zero to one.

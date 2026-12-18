@@ -258,7 +258,7 @@ namespace runtime_tests {
         const auto rootText = path.parent_path().u8string();
         const std::string root(reinterpret_cast<const char*>(rootText.data()), rootText.size());
         mc_library* raw = nullptr;
-        if (!TEST_CHECK(mc_library_open_local(root.c_str(), &raw) == MC_OK)) {
+        if (!TEST_CHECK(mc_library_open_local_read_only(root.c_str(), &raw) == MC_OK)) {
             return false;
         }
         api::Library library(raw);
@@ -314,7 +314,7 @@ namespace runtime_tests {
         options.services = MC_SERVICE_NONE;
         std::optional<mc_result> status;
         api::Context context(options);
-        api::Library library(directory);
+        auto library = api::Library::OpenLocalReadOnly(directory);
         library.QueryTracks(context, {}, [&](mc_result result, api::TrackPage, std::string_view) {
             status = result;
         });
@@ -361,11 +361,18 @@ namespace runtime_tests {
 
         /* a failed migration must preserve the original catalog and version. */
         {
+            mc_context_options seed = MC_CONTEXT_OPTIONS_DEFAULT;
+            seed.services = MC_SERVICE_LIBRARY;
+            seed.flags = MC_CONTEXT_START_LOCAL;
+            api::Context original(seed);
+        }
+        {
             sqlite3* raw = nullptr;
             const auto opened = sqlite3_open(filename.string().c_str(), &raw);
             const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
             if (!TEST_CHECK(opened == SQLITE_OK && sqlite3_exec(database.get(),
-                "CREATE TABLE version(version INTEGER); INSERT INTO version VALUES(9);"
+                "UPDATE version SET version=9; DROP TABLE last_session_play_queue;"
+                "DROP TABLE pending_migration_scan;"
                 "CREATE TABLE last_session_play_queue(id INTEGER PRIMARY KEY, unexpected INTEGER);",
                 nullptr, nullptr, nullptr) == SQLITE_OK))
             {
@@ -384,7 +391,7 @@ namespace runtime_tests {
             const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> database(raw, sqlite3_close);
             int original = 0;
             if (!TEST_CHECK(opened == SQLITE_OK && sqlite3_exec(database.get(),
-                "SELECT version FROM version WHERE version=9 AND NOT EXISTS "
+                "SELECT version FROM version WHERE version=9 AND EXISTS "
                 "(SELECT 1 FROM sqlite_master WHERE name='tracks') AND NOT EXISTS "
                 "(SELECT 1 FROM sqlite_master WHERE name='pending_migration_scan');",
                 [](void* data, int, char**, char**) {

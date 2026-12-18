@@ -14,6 +14,7 @@ namespace musik { namespace core { namespace library { namespace query {
     class SqliteTrackReader final {
     public:
         explicit SqliteTrackReader(std::string path);
+        static std::shared_ptr<const SqliteTrackReader> OpenForWriter(sqlite3* writer);
         bool Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> library, std::stop_token canceled) const;
         bool Run(const TrackPageQuery& query, ProjectedTrackPage& page, std::stop_token canceled) const;
 

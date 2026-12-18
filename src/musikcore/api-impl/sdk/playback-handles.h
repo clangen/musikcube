@@ -20,6 +20,7 @@ namespace musik { namespace core { namespace audio {
     struct QueueObserver;
 }}}
 
+namespace musik::core::library { class Library; }
 namespace musik::core::runtime { class Dispatcher; }
 
 /* gives one SDK caller access to a shared playback session. each handle keeps its own callbacks,
@@ -38,7 +39,8 @@ struct mc_playback final {
     mc_playback(const mc_playback&) = delete;
     mc_playback& operator=(const mc_playback&) = delete;
 
-    template<class Operation> mc_result WithService(Operation&& operation) const;
+    template<class Operation>
+    mc_result WithService(Operation&& operation, const musik::core::library::Library* origin = nullptr) const;
 
     musik::core::StateVersion DestinationVersion() const;
 

@@ -179,8 +179,9 @@ Plugin discovery, service registries, settings, and path configuration retain
 process-level constraints; this is not isolated multi-engine hosting. The
 reduced `musikcore_abi0` target does not instantiate the production runtime.
 
-Current ABI0 permits one context. A second create returns `MC_ERROR_BUSY`;
-only successful destruction releases the slot.
+Multiple request-only contexts may coexist. A second default engine returns
+`MC_ERROR_BUSY` until the first is destroyed. The reduced ABI-only build
+rejects writable opens with `MC_ERROR_UNSUPPORTED`.
 
 Context lifecycle states:
 

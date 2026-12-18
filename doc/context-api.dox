@@ -1,7 +1,7 @@
 /** @defgroup c_context Context, requests, and dispatch
  * @see @ref example_query_c
  * @ingroup c_api
- * Create one context for the application. Start with MC_CONTEXT_OPTIONS_DEFAULT and
+ * Start with MC_CONTEXT_OPTIONS_DEFAULT and
  * choose the services the application needs. With services enabled, create the context
  * on the thread that runs the event loop. A GUI can use the wakeup hook to signal
  * that loop and call mc_context_dispatch() to run ready callbacks. A command-line
@@ -14,14 +14,19 @@
  *
  * @section library_tabs Browsing several libraries
  *
- * The experimental runtime accepts one context per process. Keep a library
- * handle for each tab and pass it to mc_library_query_tracks_async(). Selecting
- * a different tab can then leave the playing track and queue alone. Switching
- * the library used by local playback stops the track and clears the queue.
+ * Create a context with MC_SERVICE_NONE for each writable library tab. Open
+ * the directory with mc_library_open_local_writable() and select the returned handle
+ * with mc_context_set_library(). Open a separate context for another directory.
+ * Dispatch each context on its owner thread. They can share the same UI thread.
+ * Closing a tab stops its writer and leaves requests on other tabs alone.
  *
- * mc_library_open_local() gives you read-only access to an existing local
- * catalog. To edit the configured local library, select it with
- * mc_context_select_library() and retain its handle with mc_context_get_library().
+ * Use mc_library_open_local_read_only() to inspect an existing database,
+ * including one that already has a writer. This skips creation and migration.
+ *
+ * One context can run the application's configured services, including
+ * indexing and local playback. Use mc_context_get_library() to retain its
+ * selection. Keep tracks from each writer with the context that opened it.
+ *
  * For each server, keep its mc_remote_session alive and open its library with
  * mc_remote_session_open_library() after connecting. Reopen the library after
  * reconnecting. Writes to a remote library run on its server.

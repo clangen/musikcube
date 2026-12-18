@@ -609,18 +609,18 @@ static bool check_playlist_dispatch(State& state) {
 
     constexpr int64_t playlist = 7;
     const bool remote = select(MC_LIBRARY_REMOTE);
-    publish_playlist_event(context, MC_PLAYLIST_CREATED, playlist);
+    publish_playlist_event(context, nullptr, MC_PLAYLIST_CREATED, playlist);
     const bool remoteSuppressed = mc_context_dispatch(&context) == MC_OK && events.empty();
 
     const bool local = select(MC_LIBRARY_LOCAL);
-    publish_playlist_event(context, MC_PLAYLIST_RENAMED, playlist);
-    publish_playlist_event(context, MC_PLAYLIST_CONTENTS_CHANGED, playlist);
+    publish_playlist_event(context, nullptr, MC_PLAYLIST_RENAMED, playlist);
+    publish_playlist_event(context, nullptr, MC_PLAYLIST_CONTENTS_CHANGED, playlist);
     const bool ordered = events.empty() && mc_context_dispatch(&context) == MC_OK &&
         events == std::vector<Event> {
             { MC_PLAYLIST_RENAMED, playlist }, { MC_PLAYLIST_CONTENTS_CHANGED, playlist }
         };
 
-    publish_playlist_event(context, MC_PLAYLIST_DELETED, playlist);
+    publish_playlist_event(context, nullptr, MC_PLAYLIST_DELETED, playlist);
     const bool switched = select(MC_LIBRARY_REMOTE);
     const bool staleSuppressed = mc_context_dispatch(&context) == MC_OK && events.size() == 2;
 
@@ -644,7 +644,7 @@ static bool check_playlist_completion_order(State& state) {
 
     struct PlaylistMessage : IMessageTarget {
         explicit PlaylistMessage(mc_context& context) : context(context) {}
-        void ProcessMessage(IMessage&) override { publish_playlist_event(context, MC_PLAYLIST_CONTENTS_CHANGED, 3); }
+        void ProcessMessage(IMessage&) override { publish_playlist_event(context, nullptr, MC_PLAYLIST_CONTENTS_CHANGED, 3); }
         mc_context& context;
     } publisher(*state.context);
     auto& mainDispatcher = *state.context->mainDispatcher;
@@ -735,10 +735,10 @@ static bool check_playlist_callback_replacement(State& state) {
     if (mc_playlist_register_listener(state.context, replace, &listener, &listener.subscription) != MC_OK) {
         return false;
     }
-    publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 1);
-    publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 2);
+    publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 1);
+    publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 2);
     const auto first = mc_context_dispatch(state.context);
-    publish_playlist_event(*state.context, MC_PLAYLIST_CREATED, 3);
+    publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 3);
     const auto second = mc_context_dispatch(state.context);
     mc_unregister_listener(&listener.subscription);
     return
@@ -865,6 +865,28 @@ static bool check_blocking_dispatch() {
         !TEST_CHECK(externalRead(state, request, finish) == MC_OK))
     {
         return false;
+    }
+
+    /* two tabs can both be waiting on their first operation. a foreign id
+    must never cancel or deliver the other tab's callback. */
+    {
+        State sibling;
+        musik::core::api::Context tab(options);
+        sibling.context = tab.Get();
+        mc_request_id other = 0;
+        Dispatcher::Completion complete;
+        if (!TEST_CHECK(externalRead(sibling, other, complete) == MC_OK) ||
+            !TEST_CHECK(context.Cancel(other) == MC_ERROR_NOT_FOUND))
+        {
+            return false;
+        }
+        complete(MC_OK);
+        if (!TEST_CHECK(tab.Wait(request) == MC_ERROR_NOT_FOUND && !sibling.completions) ||
+            !TEST_CHECK(tab.Wait(other) == MC_OK && sibling.completions == 1) ||
+            !TEST_CHECK(context.Wait(other) == MC_ERROR_NOT_FOUND))
+        {
+            return false;
+        }
     }
 
     /* a completion can arrive before the first wait, without a wakeup hook or queued message. */

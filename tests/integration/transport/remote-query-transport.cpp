@@ -1341,7 +1341,7 @@ namespace {
         Context context(TestHostOptions(host.Queue()));
         /* a standalone library in a running engine must never submit work to the active backend. */
         {
-            const Library library(musik::core::sdk::fs::pathToUtf8(
+            const auto library = Library::OpenLocalReadOnly(musik::core::sdk::fs::pathToUtf8(
                 musik::core::sdk::fs::pathFromUtf8(database).parent_path()));
             const int64_t trackId = 1;
             mc_request_id read = 1;
@@ -3113,6 +3113,105 @@ namespace {
         return allowReconnect && mutes == 1 && removals == 1 ? 0 : 1;
     }
 
+    bool checkIsolatedContexts() {
+        using namespace musik::core;
+        using namespace musik::core::api;
+
+        /* use the same ids on two independent servers so a misrouted edit
+        succeeds on the wrong server and is caught by the persisted ratings. */
+        const auto serve = [](const std::string& directory) {
+            auto service = library::OpenLocalLibrary(directory.c_str(), std::make_shared<runtime::MessageQueue>());
+            auto local = std::static_pointer_cast<library::LocalLibraryService>(service);
+            if (local->GetConnection().Execute(
+                "INSERT INTO tracks(id,title) VALUES(42,'Held remote search A'),(17,'Held remote search B')") != db::Okay)
+            {
+                throw std::runtime_error("could not seed server library");
+            }
+            return local;
+        };
+        const auto left = serve(GetDataDirectory() + "/first-server");
+        const auto right = serve(GetDataDirectory() + "/second-server");
+        Server firstServer(true, left);
+        Server secondServer(true, right);
+        mc_remote_options endpoint = MC_REMOTE_OPTIONS_DEFAULT;
+        endpoint.host = "127.0.0.1";
+        endpoint.websocket_port = firstServer.Port();
+        RemoteSession first(endpoint);
+        endpoint.websocket_port = secondServer.Port();
+        RemoteSession second(endpoint);
+
+        const auto connect = [](Context& context, RemoteSession& session) {
+            bool connected = false;
+            const auto id = session.Connect(context, [&](mc_result result, mc_remote_state state, std::string_view) {
+                connected = result == MC_OK && state == MC_REMOTE_CONNECTED;
+            });
+            return context.Wait(id) == MC_OK && connected;
+        };
+
+        unsigned calls = 0;
+        bool delivered = false;
+        mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_NONE;
+        Context a(options);
+        Context b(options);
+        const auto directory = GetDataDirectory() + "/independent";
+        Context local(options);
+        local.SetLibrary(Library::OpenLocalWritable(local, directory));
+        if (!connect(a, first) || !connect(b, second)) {
+            return failure(__LINE__);
+        }
+        auto retained = first.OpenLibrary();
+        auto previous = second.OpenLibrary();
+        a.SetLibrary(retained);
+        b.SetLibrary(previous);
+
+        const auto rate = [](Context& owner, const Library& library, uint32_t rating) {
+            constexpr int64_t track = 42;
+            bool saved = false;
+            const auto request = library.MakeTrackList(&track, 1).Ref(0).SetRating(owner, rating,
+                [&](mc_result result, std::string_view) {
+                    saved = result == MC_OK;
+                });
+            return owner.Wait(request) == MC_OK && saved;
+        };
+        const auto persisted = [](library::LocalLibraryService& service, int expected) {
+            db::Statement rating("SELECT rating FROM tracks WHERE id=42", service.GetConnection());
+            return rating.Step() == db::Row && rating.ColumnInt32(0) == expected;
+        };
+        if (!rate(a, retained, 2) || !rate(b, previous, 4) || !persisted(*left, 2) || !persisted(*right, 4)) {
+            return failure(__LINE__);
+        }
+
+        /* the first server is still working when the other two tabs close. */
+        TrackSearch search;
+        search.filter.trackFilter = kHeldSearch;
+        const auto pending = a.OpenTrackSearch(search, [&](mc_result result, TrackList tracks, std::string_view) {
+            ++calls;
+            delivered = result == MC_OK && tracks.Size() == 2;
+        });
+        if (!firstServer.WaitForHeldReply() || local.Close() != MC_OK ||
+            second.Disconnect() != MC_OK || !connect(b, second))
+        {
+            return failure(__LINE__);
+        }
+
+        b.SetLibrary(second.OpenLibrary());
+        mc_result stale = MC_OK;
+        const auto old = previous.OpenTrackSearch(b, {}, [&](mc_result result, TrackList, std::string_view) {
+            stale = result;
+        });
+        if (b.Wait(old) != MC_OK || stale != MC_ERROR_IO || calls || b.Close() != MC_OK ||
+            !firstServer.ReleaseHeld(false) || a.Wait(pending) != MC_OK || calls != 1 || !delivered)
+        {
+            return failure(__LINE__);
+        }
+        bool available = false;
+        const auto next = retained.OpenTrackSearch(a, {}, [&](mc_result result, TrackList tracks, std::string_view) {
+            available = result == MC_OK && tracks.Size() == 2;
+        });
+        return a.Wait(next) == MC_OK && available && calls == 1;
+    }
+
     /* browsing a second caller-owned session leaves playback on the first server
     until the application explicitly selects remote playback again. */
     bool checkControllerSelection() {
@@ -3215,7 +3314,7 @@ namespace {
         }
         context.SetLibrary(secondLibrary);
         auto renewed = first.OpenLibrary();
-        Library local(".");
+        auto local = Library::OpenLocalReadOnly(".");
         if (context.ConfigurePlaybackDestination(local) != MC_ERROR_INVALID_ARGUMENT ||
             mc_context_configure_playback_destination(context.Get(), MC_PLAYBACK_DESTINATION_LOCAL, secondLibrary.Get()) != MC_ERROR_INVALID_ARGUMENT ||
             context.ConfigurePlaybackDestination(firstLibrary) != MC_ERROR_STALE_SNAPSHOT ||
@@ -3834,6 +3933,9 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::strcmp(argv[1], "--playback-mode") == 0) {
             return checkPlaybackModeTransport() ? 0 : 1;
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--isolated-contexts") == 0) {
+            return checkIsolatedContexts() ? 0 : 1;
         }
         if (argc > 1 && std::strcmp(argv[1], "--controller-selection") == 0) {
             return checkControllerSelection() ? 0 : 1;

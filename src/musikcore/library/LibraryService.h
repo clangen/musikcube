@@ -56,6 +56,8 @@ namespace musik { namespace core {
         using QueryPtr = std::shared_ptr<musik::core::db::IQuery>;
         using Callback = std::function<void(QueryPtr)>;
 
+        enum class Scope { Shared, Context };
+
         enum class Type : int { Local = 1, Remote = 2 };
 
         enum class ConnectionState : int { Disconnected = 0, Connected = 1, Connecting = 2, AuthenticationFailure = 3 };
@@ -78,6 +80,11 @@ namespace musik { namespace core {
         virtual std::vector<std::pair<int32_t, std::string>> Sources() const { return {}; }
         virtual int Id() = 0;
         virtual const std::string& Name() = 0;
+
+        bool AcceptsQueue(const runtime::IMessageQueue& queue) const {
+            return this->scope == Scope::Shared || this->messageQueue == &queue;
+        }
+
         void Broadcast(runtime::IMessagePtr event) {
             if (this->messageQueue) {
                 this->messageQueue->Broadcast(std::move(event));
@@ -91,9 +98,14 @@ namespace musik { namespace core {
         virtual void Close() = 0;
 
     protected:
-        explicit LibraryService(runtime::IMessageQueue* messageQueue) : messageQueue(messageQueue) {}
+        LibraryService(runtime::IMessageQueue* messageQueue, Scope scope)
+        : messageQueue(messageQueue), scope(scope)
+        {}
 
         runtime::IMessageQueue* const messageQueue;
+
+    private:
+        const Scope scope;
     };
 
 

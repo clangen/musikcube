@@ -5,6 +5,7 @@
 #include "playback-handles.h"
 #include "play-queue.h"
 #include "library-handles.h"
+#include "request.h"
 
 #include "../common/error.h"
 #include <cmath>
@@ -16,12 +17,15 @@ musik::core::StateVersion mc_playback::DestinationVersion() const {
 }
 
 template<class Operation>
-mc_result mc_playback::WithService(Operation&& operation) const {
+mc_result mc_playback::WithService(Operation&& operation, const musik::core::library::Library* origin) const {
 #ifdef MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK
     return MC_ERROR_UNSUPPORTED;
 #else
     const auto version = DestinationVersion();
     return RunOnDispatcherSync([&]() -> mc_result {
+        if (origin && !musik::core::ffi::ContextRuntime::Accepts(*this->mainDispatcher.lock(), *origin)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         if (DestinationVersion() != version) return MC_ERROR_STALE_SNAPSHOT;
         const auto selection = this->destination.lock();
         const auto target = selection ? selection->Service() : this->localService;
@@ -260,7 +264,9 @@ static mc_result useTrackList(mc_playback* playback, const mc_track_list* result
         if (!result->data->library) {
             return MC_ERROR_NOT_FOUND;
         }
-        return playback->WithService([&](auto& target) { return operation(target, *result->data); });
+        return playback->WithService([&](auto& target) {
+            return operation(target, *result->data);
+        }, result->data->library.get());
     });
 }
 
@@ -332,7 +338,7 @@ mc_result MC_CALL mc_playback_use_track(
         return playback->WithService([&](auto& target) -> mc_result {
             const TrackListData tracks({ track->id }, track->library);
             return action == MC_PLAYBACK_TRACK_PLAY_NOW ? target.Play(tracks, 0) : target.Insert(tracks, action);
-        });
+        }, track->library.get());
     });
 }
 

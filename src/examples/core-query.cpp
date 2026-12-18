@@ -19,7 +19,7 @@ int main(int argc, char** argv) {
         mc_result result = MC_ERROR_INTERNAL;
 
         api::Context context(options);
-        api::Library library(argv[1]);
+        auto library = api::Library::OpenLocalReadOnly(argv[1]);
 
         if (argc == 3) {
             const std::string_view selection(argv[2]);

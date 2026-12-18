@@ -7,6 +7,7 @@
 #include <musikcore/api-impl/sdk/media-session.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/common/Contract.h>
+#include <musikcore/common/Filesystem.h>
 
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
@@ -82,8 +83,8 @@ namespace musik { namespace core { namespace ffi {
     /* Borrows the context for the lifetime of its runtime broadcasts. Neither copyable nor movable. */
     class CoreNotifications final : public runtime::IMessageTarget {
     public:
-        CoreNotifications(mc_context& context, mc_log_fn log, void* logData)
-            : context(context), log(log), logData(logData) {}
+        CoreNotifications(mc_context& context, const LibraryService::Shared& local, mc_log_fn log, void* logData)
+        : context(context), local(local), log(log), logData(logData) {}
         CoreNotifications(const CoreNotifications&) = delete;
         CoreNotifications(CoreNotifications&&) = delete;
 
@@ -117,11 +118,13 @@ namespace musik { namespace core { namespace ffi {
                     return;
             }
 
-            publish_playlist_event(this->context, event, input.UserData1());
+            /* this queue has one local writer, even while another library is selected. */
+            publish_playlist_event(this->context, this->local.get(), event, input.UserData1());
         }
 
     private:
         mc_context& context;
+        const LibraryService::Shared& local;
         const mc_log_fn log;
         void* const logData;
     };
@@ -144,7 +147,7 @@ namespace musik { namespace core { namespace ffi {
             this->context = &context;
             this->queue = context.mainDispatcher->Queue();
             this->queue->Register(this);
-            this->notifications = std::make_shared<CoreNotifications>(context, log, logData);
+            this->notifications = std::make_shared<CoreNotifications>(context, this->local, log, logData);
             this->queue->RegisterForBroadcasts(this->notifications);
             if (flags & MC_CONTEXT_ENABLE_LOGGING) {
                 this->StartLogging(log != nullptr);
@@ -161,7 +164,7 @@ namespace musik { namespace core { namespace ffi {
                 this->librariesInitialized = true;
                 /* suppress implicit network startup before the factory constructs its
                 remote, rather than selecting local after Connect already ran. */
-                musik::core::library::Initialize(this->queue,
+                musik::core::library::Initialize(this->queue, LibraryService::Scope::Context,
                     (services & MC_SERVICE_INDEXER) != 0, !(flags & MC_CONTEXT_START_LOCAL));
                 this->local = musik::core::library::DefaultLocalService();
                 this->remote = std::static_pointer_cast<library::RemoteLibraryService>(musik::core::library::DefaultRemoteService());
@@ -248,6 +251,32 @@ namespace musik { namespace core { namespace ffi {
                     musik::core::plugin::Media(), musik::core::plugin::AudioScratch());
             }
             return this->mediaSession->CreateStream(uri, flags, output, error);
+        }
+
+        mc_result OpenWritableLibrary(const char* directory, mc_library** out) override {
+            try {
+                if (this->local) {
+                    const auto local = std::static_pointer_cast<library::LocalLibraryService>(this->local);
+                    const auto file = sdk::fs::pathFromUtf8(directory) / "musik.db";
+                    std::error_code error;
+                    if (!std::filesystem::equivalent(file, sdk::fs::pathFromUtf8(local->GetDatabaseFilename()), error)) {
+                        return MC_ERROR_BUSY;
+                    }
+                    return OpenLibraryHandle(this->local, out);
+                }
+                auto writer = library::OpenLocalLibrary(directory, this->queue);
+                const auto status = OpenLibraryHandle(writer, out);
+                if (status == MC_OK) {
+                    this->local = std::move(writer);
+                }
+                return status;
+            }
+            catch (const std::system_error& error) {
+                if (error.code() == std::errc::not_supported) {
+                    return MC_ERROR_UNSUPPORTED;
+                }
+                return error.code() == std::errc::device_or_resource_busy ? MC_ERROR_BUSY : MC_ERROR_IO;
+            }
         }
 
         mc_result OpenPlayback(mc_playback** out) override {
@@ -339,7 +368,9 @@ namespace musik { namespace core { namespace ffi {
         }
 
         void Stop() override {
-            musik::core::plugin::ValidateShutdown();
+            if (this->pluginsInitialized) {
+                musik::core::plugin::ValidateShutdown();
+            }
             if (this->stopping) {
                 return;
             }
@@ -349,8 +380,10 @@ namespace musik { namespace core { namespace ffi {
                 this->mediaSession->Shutdown();
                 this->mediaSession.reset();
             }
-            musik::core::plugin::UnbindPluginPlaybackRemotes();
-            this->playbackRemotes.reset();
+            if (this->playbackRemotes) {
+                musik::core::plugin::UnbindPluginPlaybackRemotes();
+                this->playbackRemotes.reset();
+            }
             for (auto& weak : this->players) {
                 if (const auto player = weak.lock()) {
                     player->Shutdown();
@@ -395,6 +428,9 @@ namespace musik { namespace core { namespace ffi {
                 musik::core::library::Shutdown();
                 this->librariesInitialized = false;
             }
+            else if (this->local) {
+                this->local->Close();
+            }
 
             if (this->ownsLogging) {
                 musik::debug::Shutdown();
@@ -403,7 +439,7 @@ namespace musik { namespace core { namespace ffi {
         }
 
         mc_result SelectLibrary(mc_library_kind kind) override {
-            if (!this->local) {
+            if (!this->librariesInitialized) {
                 return MC_ERROR_UNSUPPORTED;
             }
             const LibraryService::Shared selected = kind == MC_LIBRARY_LOCAL ? this->local : this->remote;

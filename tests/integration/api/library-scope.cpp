@@ -262,7 +262,7 @@ int main(int argc, char** argv) {
     const auto locator = directory.string();
     mc_library* library = nullptr;
     mc_library* independent = nullptr;
-    require(mc_library_open_local(locator.c_str(), &library) == MC_OK && mc_library_open_local(locator.c_str(), &independent) == MC_OK,
+    require(mc_library_open_local_read_only(locator.c_str(), &library) == MC_OK && mc_library_open_local_read_only(locator.c_str(), &independent) == MC_OK,
         "create instances");
     mc_context* context = nullptr;
     musik::core::runtime::MessageQueue host;
@@ -380,7 +380,7 @@ int main(int argc, char** argv) {
     createCatalog(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other catalog',1,0)");
     const auto otherLocator = otherDirectory.string();
     mc_library* other = nullptr;
-    require(mc_library_open_local(otherLocator.c_str(), &other) == MC_OK, "create separate catalog");
+    require(mc_library_open_local_read_only(otherLocator.c_str(), &other) == MC_OK, "create separate catalog");
     Reply otherReply;
     require(mc_library_query_tracks_async(
                 context, other, &query,

@@ -17,6 +17,11 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         if (!backend) {
             return MC_ERROR_UNSUPPORTED;
         }
+        if (effect == RequestEffect::Mutation &&
+            !ContextRuntime::Accepts(*requestContext.context->mainDispatcher, *requestContext.library))
+        {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         if (requestContext.sourceFilter) {
             command->SetScope(requestContext.sourceFilter->Sources());
         }

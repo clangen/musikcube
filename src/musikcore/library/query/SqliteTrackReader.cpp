@@ -4,11 +4,30 @@
 #include <musikcore/db/SqliteExtensions.h>
 #include <sqlite3.h>
 #include <mutex>
+#include <system_error>
 
 namespace musik { namespace core { namespace library { namespace query {
     SqliteTrackReader::SqliteTrackReader(std::string path)
     : path(std::move(path))
     , database(nullptr, sqlite3_close) {}
+
+    /* bind both connections before publishing the writer. later reads must
+    never follow a symlink that now points at another library. */
+    std::shared_ptr<const SqliteTrackReader> SqliteTrackReader::OpenForWriter(sqlite3* writer) {
+        auto reader = std::make_shared<SqliteTrackReader>(sqlite3_db_filename(writer, "main"));
+        if (!reader->Open({})) {
+            throw std::system_error(std::make_error_code(std::errc::io_error), "Could not open library reader");
+        }
+
+        /* on Unix SQLite can detect a rename during open. the Windows VFS
+        prevents renames while open and does not implement this file control. */
+        int moved = 0;
+        const auto status = sqlite3_file_control(writer, "main", SQLITE_FCNTL_HAS_MOVED, &moved);
+        if (moved || (status != SQLITE_OK && status != SQLITE_NOTFOUND)) {
+            throw std::system_error(std::make_error_code(std::errc::io_error), "Library changed during open");
+        }
+        return reader;
+    }
 
     bool SqliteTrackReader::Run(const TrackSearchQuery& query, std::shared_ptr<const TrackListData>& rows, std::shared_ptr<const Library> library,
         std::stop_token canceled) const

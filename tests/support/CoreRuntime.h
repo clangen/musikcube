@@ -20,7 +20,8 @@ public:
         try {
             this->mainDispatcher->Bind();
             musik::core::plugin::Initialize({}, this->mainDispatcher);
-            musik::core::library::Initialize(this->mainDispatcher->Queue(), true, connectRemote);
+            musik::core::library::Initialize(this->mainDispatcher->Queue(),
+                musik::core::LibraryService::Scope::Shared, true, connectRemote);
         }
         catch (...) {
             this->Stop();

@@ -6,6 +6,11 @@
 
 namespace musik { namespace core { namespace runtime {
     namespace {
+        /* each dispatcher gets a disjoint range so a request from another
+        context cannot match a pending or already delivered request here. */
+        constexpr unsigned requestSequenceBits = 40;
+        constexpr mc_request_id requestSequenceMask = (mc_request_id { 1 } << requestSequenceBits) - 1;
+
         template<typename F> mc_result invokeSafely(F&& task) noexcept {
             try {
                 return task();
@@ -322,11 +327,19 @@ namespace musik { namespace core { namespace runtime {
         if (request->owner.stop_requested()) {
             return MC_ERROR_CANCELLED;
         }
-        if (this->requests.size() >= 64 || this->nextId == 0) {
+        if (this->requests.size() >= 64 || (this->lastId & requestSequenceMask) == requestSequenceMask) {
             return MC_ERROR_QUEUE_FULL;
         }
+        if (!this->lastId) {
+            static std::atomic<mc_request_id> nextOwner { 1 };
+            const auto owner = nextOwner.fetch_add(1, std::memory_order_relaxed);
+            if (owner > (UINT64_MAX >> requestSequenceBits)) {
+                return MC_ERROR_QUEUE_FULL;
+            }
+            this->lastId = owner << requestSequenceBits;
+        }
         this->requests.push_back(request);
-        request->id = *id = this->nextId++;
+        request->id = *id = ++this->lastId;
         return MC_OK;
     }
 
@@ -506,7 +519,7 @@ namespace musik { namespace core { namespace runtime {
         if (until) {
             /* a rejected request ID must not bind a service-free context to this thread. */
             std::lock_guard lock(this->mutex);
-            if (this->nextId && until >= this->nextId) {
+            if (until > this->lastId || until <= (this->lastId & ~requestSequenceMask)) {
                 return MC_ERROR_NOT_FOUND;
             }
         }

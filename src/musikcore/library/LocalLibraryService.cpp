@@ -38,8 +38,10 @@
 
 #include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/config.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/library/query/ConfiguredPathsQuery.h>
+#include <musikcore/library/query/SqliteTrackReader.h>
 #include <musikcore/library/query/MigrationScanQuery.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/support/Settings.h>
@@ -49,6 +51,8 @@
 #include <musikcore/debug.h>
 
 #include <future>
+#include <mutex>
+#include <list>
 #include <initializer_list>
 #include <limits>
 #include <filesystem>
@@ -87,24 +91,66 @@ class LocalLibraryService::QueryCompletedMessage: public Message {
         Callback callback;
 };
 
-LibraryService::Shared LocalLibraryService::Create(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer) {
-    LibraryService::Shared lib(new LocalLibraryService(name, id, messageQueue, enableIndexer));
-    return lib;
+/* reserve only files SQLite has already created. compare resolved files
+once at open so aliases cannot admit a second writer. */
+class LocalLibraryService::Writer {
+public:
+    explicit Writer(const fs::path& file) {
+        std::lock_guard lock(mutex);
+        for (const auto& open : files) {
+            if (fs::equivalent(open, file)) {
+                throw std::system_error(std::make_error_code(std::errc::device_or_resource_busy),
+                    "Library already open for writing");
+            }
+        }
+        this->entry = files.insert(files.end(), file);
+    }
+
+    ~Writer() {
+        std::lock_guard lock(mutex);
+        files.erase(this->entry);
+    }
+
+    Writer(const Writer&) = delete;
+    Writer& operator=(const Writer&) = delete;
+
+private:
+    inline static std::mutex mutex;
+    inline static std::list<fs::path> files;
+    std::list<fs::path>::iterator entry;
+};
+
+LibraryService::Shared LocalLibraryService::Create(
+    std::string name, int id, MessageQueue* messageQueue, Scope scope, bool enableIndexer, const char* directory)
+{
+    return LibraryService::Shared(new LocalLibraryService(
+        std::move(name), id, messageQueue, scope, enableIndexer, directory));
 }
 
-LocalLibraryService::LocalLibraryService(std::string name, int id, MessageQueue* messageQueue, bool enableIndexer)
-: LibraryService(messageQueue)
+LocalLibraryService::LocalLibraryService(
+    std::string name, int id, MessageQueue* messageQueue, Scope scope, bool enableIndexer, const char* directory)
+: LibraryService(messageQueue, scope)
 , id(id)
-, name(name)
-, indexer(nullptr) {
-    this->identifier = std::to_string(id);
-
-    const auto filename = this->GetDatabaseFilename();
-    if (this->db.Open(filename) != SQLITE_OK || sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0) {
-        throw fs::filesystem_error("Could not open writable library database", musik::core::sdk::fs::pathFromUtf8(filename),
+, name(std::move(name))
+{
+    const auto path = directory
+        ? fs::absolute(musik::core::sdk::fs::pathFromUtf8(directory))
+        : musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory()) / std::to_string(id);
+    fs::create_directories(path);
+    const auto file = fs::weakly_canonical(path / "musik.db");
+    /* hard links give the same database separate SQLite journals. */
+    if (fs::is_regular_file(file) && fs::hard_link_count(file) > 1) {
+        throw std::system_error(std::make_error_code(std::errc::not_supported), "Library database has hard links");
+    }
+    this->filename = pathToUtf8(file);
+    if (this->db.Open(this->filename) != db::Okay || sqlite3_db_readonly(this->db.NativeHandle(), "main") != 0) {
+        throw fs::filesystem_error("Could not open writable library database", file,
             std::make_error_code(std::errc::io_error));
     }
+    this->writer = std::make_unique<Writer>(file);
     LocalLibraryService::CreateDatabase(this->db);
+
+    this->reader = query::SqliteTrackReader::OpenForWriter(this->db.NativeHandle());
     musik::debug::info(TAG, "opened catalog " + this->name);
 
     /* querying an existing catalog must not start scanners or load providers. */
@@ -135,8 +181,15 @@ const std::string& LocalLibraryService::Name() {
 }
 
 void LocalLibraryService::Close() {
-    this->indexer.reset();
-    this->catalogDispatcher.Shutdown();
+    if (this->writer) {
+        this->indexer.reset();
+        musik::contract::Assert(this->catalogDispatcher.Shutdown() == MC_OK, "library worker failed to stop");
+        this->reader.reset();
+        /* retained handles may still hold a reader when the writer closes. */
+        this->db.Checkpoint();
+        musik::contract::Assert(this->db.Close() == db::Okay, "writable library database failed to close");
+        this->writer.reset();
+    }
 }
 
 void LocalLibraryService::ResumePendingMigrationScan() {
@@ -170,24 +223,11 @@ bool LocalLibraryService::IsConfigured() {
 }
 
 std::string LocalLibraryService::GetLibraryDirectory() {
-    std::string directory(musik::core::GetDataDirectory());
-
-    if (!this->identifier.empty()) {
-        directory.append(this->identifier + "/" );
-    }
-
-    fs::path dir(musik::core::sdk::fs::pathFromUtf8(directory));
-    if(!fs::exists(dir)){
-        fs::create_directories(dir);
-    }
-
-    directory = pathToUtf8(dir);
-
-    return directory;
+    return pathToUtf8(musik::core::sdk::fs::pathFromUtf8(this->filename).parent_path() / "");
 }
 
 std::string LocalLibraryService::GetDatabaseFilename() {
-    return this->GetLibraryDirectory() + "musik.db";
+    return this->filename;
 }
 
 bool LocalLibraryService::Enqueue(QueryPtr query, Callback callback) {
@@ -409,8 +449,43 @@ static void setVersion(db::Connection& db, int version) {
     requireSchema(stmt.Step() == db::Done);
 }
 
+static int schemaVersion(db::Connection& db) {
+    {
+        db::Statement existing("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 1", db);
+        const auto step = existing.Step();
+        if (step == db::Done) {
+            return DATABASE_VERSION;
+        }
+        requireSchema(step == db::Row);
+    }
+
+    /* older catalogs predate the version table. a version number alone
+    cannot identify a musikcube database. */
+    if (!hasColumn(db, "tracks", "id") || !hasColumn(db, "tracks", "filename") ||
+        !hasColumn(db, "tracks", "filetime") || !hasColumn(db, "playlist_tracks", "playlist_id"))
+    {
+        throw std::system_error(std::make_error_code(std::errc::not_supported), "Unrecognized library schema");
+    }
+
+    if (hasColumn(db, "version", "version")) {
+        db::Statement statement("SELECT version FROM version", db);
+        const auto step = statement.Step();
+        requireSchema(step == db::Row || step == db::Done);
+        if (step == db::Row) {
+            const auto version = statement.ColumnInt64(0);
+            if (version > DATABASE_VERSION) {
+                throw std::system_error(std::make_error_code(std::errc::not_supported), "Library schema is newer than supported");
+            }
+            requireSchema(version >= 1 && statement.Step() == db::Done);
+            return static_cast<int>(version);
+        }
+    }
+    return 1;
+}
+
 static void createSchema(db::Connection& db) {
-    const bool existing = hasColumn(db, "tracks", "id");
+    /* check again under the write transaction before changing any tables. */
+    const auto lastVersion = schemaVersion(db);
 
     /* the marker commits with destructive migrations and survives hosts that
     open catalogs without indexing services. schema creation itself needs no scan. */
@@ -577,16 +652,6 @@ static void createSchema(db::Connection& db) {
     /* version */
     executeSchema(db, "CREATE TABLE IF NOT EXISTS version (version INTEGER default 1)");
 
-    int lastVersion = existing ? 1 : DATABASE_VERSION;
-    {
-        db::Statement statement("SELECT version FROM version", db);
-        const auto step = statement.Step();
-        requireSchema(step == db::Row || step == db::Done);
-        if (step == db::Row) {
-            lastVersion = statement.ColumnInt32(0);
-        }
-    }
-
     /* older catalogs can already contain some migration columns. */
     if (!hasColumn(db, "tracks", "source_id")) {
         executeSchema(db, "ALTER TABLE tracks ADD COLUMN source_id INTEGER DEFAULT 0");
@@ -745,6 +810,11 @@ static void createSchema(db::Connection& db) {
 }
 
 void LocalLibraryService::CreateDatabase(db::Connection& db) {
+    /* check the schema before changing persistent settings such as WAL mode. */
+    schemaVersion(db);
+    requireSchema(sqlite3_exec(db.NativeHandle(),
+        "PRAGMA page_size=4096; PRAGMA auto_vacuum=0; PRAGMA journal_mode=WAL;",
+        nullptr, nullptr, nullptr) == SQLITE_OK);
     executeSchema(db, "BEGIN IMMEDIATE");
     try {
         createSchema(db);
@@ -754,6 +824,7 @@ void LocalLibraryService::CreateDatabase(db::Connection& db) {
         db.Execute("ROLLBACK");
         throw;
     }
+    sqlite3_exec(db.NativeHandle(), "PRAGMA optimize", nullptr, nullptr, nullptr);
 }
 
 static bool executeAll(db::Connection& db, std::initializer_list<const char*> statements) {

@@ -21,7 +21,7 @@ such, and application media API work continues in the plugin LLD.
   library name. `musikcore.abi.shared_c` and `musikcore.abi.exports` verify it.
 - [x] **DEC-003** Decide whether initial multiple-context creation returns
   `MC_ERROR_BUSY` or supports isolated contexts.
-  ABI0 returns `MC_ERROR_BUSY` while one context is active.
+  [ADR-0016](../adr/0016-library-context-ownership.md) reserves only the default engine and individual writers.
 - [x] **DEC-004** Use one host-selected dispatcher per context.
   Request completions use callbacks. Unsolicited-notification polling is not
   in the current scope and is not implemented by the current headers.
@@ -197,7 +197,7 @@ recorded before the experimental shared façade is introduced.
   Owned polled notifications are tracked separately by API-015.
 - [x] **API-009** Implement cancellation and exactly-once terminal completion.
 - [x] **API-010** Implement wakeup coalescing and dispatcher-thread shutdown draining.
-- [x] **API-011** Reject unsupported second contexts according to DEC-003.
+- [x] **API-011** Reject conflicting engine and writer requests according to DEC-003.
 - [x] **API-012** Cover current C version, context, errors, callback delivery,
   cancellation, and teardown contracts in `shared_c`, `arguments`, and `dispatch`.
   Polling and its tests are deferred under API-014/API-015.

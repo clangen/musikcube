@@ -28,7 +28,8 @@ namespace wrapper_tests {
         return OpenFixtureLibrary();
 #else
         const std::string storage = std::string(directory) + "-outside-view";
-        return std::make_shared<const Library>(std::string_view(storage).substr(0, std::string_view(directory).size()));
+        return std::make_shared<const Library>(Library::OpenLocalReadOnly(
+            std::string_view(storage).substr(0, std::string_view(directory).size())));
 #endif
     }
 
@@ -39,7 +40,7 @@ namespace wrapper_tests {
         using musik::core::api::TrackQuery;
 
         try {
-            Library invalid(std::string_view("a\0b", 3));
+            Library::OpenLocalReadOnly(std::string_view("a\0b", 3));
             return false;
         }
         catch (const Error& error) {
@@ -66,11 +67,13 @@ namespace wrapper_tests {
                 ~ReleaseWakeup() { query_test_release_wakeup(); }
             } release;
 
-            try {
-                Context second;
-                return false;
-            } catch (const Error &error) {
-                if (error.Result() != MC_ERROR_BUSY) return false;
+            {
+                mc_context_options independent = MC_CONTEXT_OPTIONS_DEFAULT;
+                independent.services = MC_SERVICE_NONE;
+                Context second(independent);
+                if (second.Dispatch() != MC_OK) {
+                    return false;
+                }
             }
 
             TrackQuery invalid;
@@ -256,7 +259,7 @@ namespace wrapper_tests {
             !reordered.CachedTrack(2, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(3, { MC_TRACK_FIELD_TITLE }) ||
             reordered.CachedTrack(0, { "unread-field" })) return false;
-        auto otherLibrary = Library(directory);
+        auto otherLibrary = Library::OpenLocalReadOnly(directory);
         auto isolated = otherLibrary.MakeTrackList(reorderedIds, 3);
         if (isolated.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) return false;
         mc_track_page* invalid = nullptr;

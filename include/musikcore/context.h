@@ -233,8 +233,9 @@ typedef struct mc_context_options {
 /**
  * Null options use defaults. Callers own directory storage and may release it on return.
  * out_context is required. out_error is optional; initialize both supplied slots to null.
- * Occupied slots are rejected unchanged. A second context returns MC_ERROR_BUSY. A successful
- * context is owned by the caller until destroy succeeds.
+ * Occupied slots are rejected unchanged. Multiple MC_SERVICE_NONE contexts may coexist
+ * with one context running the default services. A second default engine returns MC_ERROR_BUSY.
+ * For independent writable libraries, see mc_library_open_local_writable().
  * @owner_caller{Context, release with mc_context_destroy()}
  * @owner_caller{Optional error, release with mc_error_destroy()}
  * @thread_any
@@ -368,7 +369,7 @@ MC_API mc_result MC_CALL mc_context_post_sync(mc_context* context, mc_dispatch_f
  * Read the operation result in the callback. An already delivered request returns immediately.
  *
  * Pass the ID from a successful submission on this context. Zero returns MC_ERROR_INVALID_ARGUMENT.
- * An ID never issued here returns MC_ERROR_NOT_FOUND. Different contexts can issue the same ID.
+ * An ID never issued here, including one from another context, returns MC_ERROR_NOT_FOUND.
  * The same thread and reentrancy rules apply as for mc_context_wait_and_dispatch().
  * A failed wait does not cancel the request. Keep callback data alive through delivery.
  * @thread_dispatcher
@@ -377,7 +378,8 @@ MC_API mc_result MC_CALL mc_request_wait(mc_context* context, mc_request_id requ
 
 /**
  * Selects cancellation if no terminal result exists. A mutation already submitted to its backend
- * returns MC_ERROR_IN_FLIGHT and still completes.
+ * returns MC_ERROR_IN_FLIGHT and still completes. A request from another context
+ * returns MC_ERROR_NOT_FOUND and remains unaffected.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_request_cancel(mc_context *context, mc_request_id request);

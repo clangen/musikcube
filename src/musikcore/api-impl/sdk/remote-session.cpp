@@ -40,7 +40,7 @@ namespace {
 
 struct mc_remote_session {
     mc_remote_session(RemoteLibraryService::ConnectionOptions options, uint64_t maxPendingQueries)
-    : library(std::make_shared<RemoteLibraryService>("Remote", 0, nullptr,
+    : library(std::make_shared<RemoteLibraryService>("Remote", 0, nullptr, RemoteLibraryService::Scope::Shared,
         [options = std::move(options)] { return options; }, false, maxPendingQueries)) {
         this->stateChanged = this->library->ConnectionStateChanged.Subscribe([this](State state) { this->OnState(state); });
     }

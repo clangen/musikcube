@@ -62,11 +62,11 @@ static int check_owned_outputs(void) {
     int passed = 0;
     /* Creation must never replace a live owner, since doing so would lose its
        only release path even if the returned status reports an argument error. */
-    if (mc_library_open_local(".", &library) != MC_OK) {
+    if (mc_library_open_local_read_only(".", &library) != MC_OK) {
         goto cleanup;
     }
     mc_library* original_library = library;
-    if (mc_library_open_local(".", &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) {
+    if (mc_library_open_local_read_only(".", &library) != MC_ERROR_INVALID_ARGUMENT || library != original_library) {
         goto cleanup;
     }
     if (mc_library_make_track_list(library, invalid, 1, &tracks) != MC_ERROR_INVALID_ARGUMENT || tracks) goto cleanup;
@@ -93,7 +93,7 @@ static mc_result MC_CALL count_post(void* data) {
     return MC_ERROR_NOT_FOUND;
 }
 
-/* Verify version negotiation, sized-option defaults, singleton admission, and repeatable teardown. */
+/* verify version negotiation, sized-option defaults, independent dispatch and repeatable teardown. */
 static int check_context_lifecycle(void) {
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_NONE;
@@ -126,7 +126,7 @@ static int check_context_lifecycle(void) {
     const mc_context_options defaults = MC_CONTEXT_OPTIONS_DEFAULT;
     options = defaults;
     /* Both a different major and a future minor are unsupported contracts.
-       Failed negotiation must leave the singleton available for a later call. */
+       failed negotiation must leave the default engine available for a later call. */
     options.requested_abi_version = MC_ABI_VERSION_ENCODE(1, 0);
     if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) goto cleanup;
     options.requested_abi_version = MC_ABI_VERSION_ENCODE(0, MC_ABI_VERSION_MINOR(MC_ABI_VERSION) + 1);
@@ -147,11 +147,12 @@ static int check_context_lifecycle(void) {
     {
         goto cleanup;
     }
-    /* A second context cannot silently share process-global services. The
-       original remains valid and releasing it makes admission possible again. */
-    if (mc_context_create(NULL, &second, &error) != MC_ERROR_BUSY ||
-        second || mc_error_get_code(error) != MC_ERROR_BUSY) goto cleanup;
-    mc_error_destroy(&error);
+    /* independent dispatchers can coexist without a managed engine. */
+    if (mc_context_create(&options, &second, &error) != MC_OK || !second || error ||
+        mc_context_destroy(&second) != MC_OK || mc_context_dispatch(context) != MC_OK)
+    {
+        goto cleanup;
+    }
     mc_context_destroy(&context);
     if (context) goto cleanup;
 
@@ -165,7 +166,7 @@ static int check_context_lifecycle(void) {
     mc_context_destroy(&context);
     mc_context_destroy(&context);
     mc_context_destroy(NULL);
-    /* Repeated cycles catch a singleton flag or request state left behind by
+    /* repeated cycles catch request state left behind by
        otherwise successful shutdown/destroy calls. */
     passed = !context;
     for (unsigned cycle = 0; passed && cycle < 100; ++cycle) {

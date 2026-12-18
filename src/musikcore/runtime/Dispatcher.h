@@ -124,7 +124,7 @@ namespace musik { namespace core { namespace runtime {
         bool active = false;
         bool handlingWorkerCall = false; /* Only read or written by the owner. */
         std::stop_source workerCalls;
-        mc_request_id nextId = 1;
+        mc_request_id lastId = 0;
         Requests requests;
         Requests batch;
         /* Shutdown must be able to cancel every request even under allocation failure. */

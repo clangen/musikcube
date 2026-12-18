@@ -7,7 +7,7 @@ namespace musik { namespace core { namespace library {
     : locator(local->GetLibraryDirectory())
     , kind(LibraryService::Type::Local)
     , service(local)
-    , reader(std::make_shared<query::SqliteTrackReader>(local->GetDatabaseFilename())) {}
+    , reader(local->Reader()) {}
 
     Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion connectionVersion)
     : kind(LibraryService::Type::Remote)

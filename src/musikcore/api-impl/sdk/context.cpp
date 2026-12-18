@@ -5,8 +5,17 @@
 #include <algorithm>
 
 namespace {
-    std::atomic<bool> context_active{ false };
+    std::atomic<bool> defaultEngineActive { false };
 }
+
+namespace musik { namespace core { namespace ffi {
+    bool ContextRuntime::Accepts(const runtime::Dispatcher& dispatcher, const library::Library& library) {
+        /* the selection can change while an earlier handle is still valid.
+        managed services retain their original queue through shutdown. */
+        const auto& service = library.Service();
+        return !service || service->AcceptsQueue(*dispatcher.Queue());
+    }
+} } }
 
 mc_result MC_CALL mc_context_get_services(const mc_context* context, mc_services* out_services) {
     if (!context || !out_services) {
@@ -69,11 +78,6 @@ mc_result MC_CALL mc_context_create(
         const auto plugins = read_option(options, &mc_context_options::plugin_directory,
             offsetof(mc_context_options, plugin_directory));
 
-        /* Avoid allocating a context when the process slot is already occupied. */
-        if (context_active.load()) {
-            return fail(MC_ERROR_BUSY, "A context is already active", out_error);
-        }
-
         /* Normalize limits once, including options from older callers. */
         const auto default_limit = read_option(options, &mc_context_options::track_query_default_limit,
             offsetof(mc_context_options, track_query_default_limit));
@@ -85,18 +89,16 @@ mc_result MC_CALL mc_context_create(
         const auto default_rows = static_cast<size_t>(default_limit > 0 ? default_limit : MC_TRACK_QUERY_DEFAULT_LIMIT);
         const auto field_cap = static_cast<size_t>(max_fields > 0 ? max_fields : MC_TRACK_QUERY_MAX_FIELDS);
 
-        /* Claim the process slot after allocations succeed. */
         std::unique_ptr<mc_context> context(new mc_context{
             std::string(plugins ? plugins : ""),
             read_option(options, &mc_context_options::wakeup, offsetof(mc_context_options, wakeup)),
             read_option(options, &mc_context_options::wakeup_user_data, offsetof(mc_context_options, wakeup_user_data)),
             { std::min(default_rows, row_cap), row_cap, field_cap }, services
         });
-        if (context_active.exchange(true)) {
-            return fail(MC_ERROR_BUSY, "A context is already active", out_error);
-        }
-
         if (services != MC_SERVICE_NONE) {
+            if (defaultEngineActive.exchange(true)) {
+                return fail(MC_ERROR_BUSY, "The default engine is already active", out_error);
+            }
             auto rollback = [&] {
                 auto* failed = context.release();
                 const auto status = mc_context_destroy(&failed);
@@ -105,7 +107,7 @@ mc_result MC_CALL mc_context_create(
             try {
                 context->runtime = musik::core::ffi::make_context_runtime();
                 if (!context->runtime) {
-                    context_active.store(false);
+                    defaultEngineActive.store(false);
                     return fail(MC_ERROR_UNSUPPORTED, "This build has no managed runtime", out_error);
                 }
                 context->mainDispatcher->Bind();
@@ -116,7 +118,11 @@ mc_result MC_CALL mc_context_create(
             }
             catch (const std::system_error& error) {
                 rollback();
-                return fail(MC_ERROR_IO, error.what(), out_error);
+                if (error.code() == std::errc::not_supported) {
+                    return fail(MC_ERROR_UNSUPPORTED, error.what(), out_error);
+                }
+                const auto status = error.code() == std::errc::device_or_resource_busy ? MC_ERROR_BUSY : MC_ERROR_IO;
+                return fail(status, error.what(), out_error);
             }
             catch (const std::invalid_argument& error) {
                 rollback();
@@ -135,13 +141,20 @@ mc_result MC_CALL mc_context_create(
 
 mc_result MC_CALL mc_context_destroy(mc_context **context) {
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        if (!context || !*context) return MC_OK;
+        if (!context || !*context) {
+            return MC_OK;
+        }
         const auto status = mc_context_shutdown(*context);
-        if (status != MC_OK) return status;
+        if (status != MC_OK) {
+            return status;
+        }
 
+        const auto services = (*context)->services;
         delete *context;
         *context = nullptr;
-        context_active.store(false);
+        if (services != MC_SERVICE_NONE) {
+            defaultEngineActive.store(false);
+        }
         return MC_OK;
     });
 }

@@ -69,6 +69,20 @@ struct mc_context {
 
     std::unique_ptr<musik::core::ffi::ContextRuntime> runtime;
 
+    /* an explicit library or remote controller needs the context's queue
+    without starting the application engine. call on the dispatcher. */
+    mc_result EnsureRuntime() {
+        if (!this->runtime) {
+            auto controller = musik::core::ffi::make_context_runtime();
+            if (!controller) {
+                return MC_ERROR_UNSUPPORTED;
+            }
+            controller->Start(*this, {}, MC_SERVICE_NONE, 0, nullptr, nullptr);
+            this->runtime = std::move(controller);
+        }
+        return MC_OK;
+    }
+
     /* Pass the runtime to the operation on the context thread and return its result.
        A context without a bound dispatcher or runtime returns MC_ERROR_UNSUPPORTED. */
     template<class Operation>

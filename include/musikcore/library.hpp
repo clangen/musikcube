@@ -37,15 +37,35 @@ namespace musik { namespace core { namespace api {
      */
     class Library {
     public:
-        /** Create a read-only local handle. The first read opens `musik.db` in the supplied directory. */
-        explicit Library(std::string_view directory) {
+        /**
+         * Inspect an existing library without creating or migrating its database.
+         * The first read opens musik.db in the supplied directory.
+         * @thread_any
+         */
+        static Library OpenLocalReadOnly(std::string_view directory) {
             const auto path = detail::checkedString(directory);
             mc_library* handle = nullptr;
-            const auto result = mc_library_open_local(path.c_str(), &handle);
+            const auto result = mc_library_open_local_read_only(path.c_str(), &handle);
             if (result != MC_OK) {
                 throw Error(result);
             }
-            library.reset(handle);
+            return Library(handle);
+        }
+
+        /**
+         * Open or create a writable local library in a context with MC_SERVICE_NONE.
+         * Use SetLibrary() to select it. The context keeps the writer until shutdown.
+         * Reopening the same database returns another handle to that writer.
+         * @thread_dispatcher
+         */
+        static Library OpenLocalWritable(Context& context, std::string_view directory) {
+            const auto path = detail::checkedString(directory);
+            mc_library* handle = nullptr;
+            const auto result = mc_library_open_local_writable(context.Get(), path.c_str(), &handle);
+            if (result != MC_OK) {
+                throw Error(result);
+            }
+            return Library(handle);
         }
 
         /** Takes ownership of a handle created by the C API. */
