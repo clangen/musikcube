@@ -1,4 +1,4 @@
-# exercise URI resources through the actual shared C boundary without catalogs.
+# exercise URI resources through the actual shared C boundary without libraries.
 # reuse the C registry host to exercise the production HTTP source directly.
 # decoder prebuffering otherwise hides the point at which a byte read blocks.
 if(TARGET httpdatastream)

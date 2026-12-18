@@ -126,7 +126,7 @@ namespace {
             }
         });
         wait(context, event, [&] { return status != MC_ERROR_BUSY; });
-        require(status == MC_OK, "query catalog");
+        require(status == MC_OK, "query library");
         if ((artist || titles) && !ids.empty()) {
             status = MC_ERROR_BUSY;
             TrackRange range;
@@ -213,7 +213,7 @@ int main(int argc, char** argv) {
         }
         Indexer indexer(context);
         auto library = context.GetLibrary();
-        require(library.has_value(), "get source catalog");
+        require(library.has_value(), "get source library");
         std::optional<std::vector<SourceEntry>> sources;
         library->ListSources(context, [&](mc_result result, std::vector<SourceEntry> entries, std::string_view) {
             require(result == MC_OK, "list source labels");
@@ -273,7 +273,7 @@ int main(int argc, char** argv) {
             sqlite3* raw = nullptr;
             sqlite3_stmt* statement = nullptr;
             require(sqlite3_open_v2(database.c_str(), &raw, SQLITE_OPEN_READONLY | SQLITE_OPEN_PRIVATECACHE, nullptr) ==
-                SQLITE_OK, "open catalog for indexing checks");
+                SQLITE_OK, "open library for indexing checks");
             require(sqlite3_prepare_v2(raw,
                 "SELECT count(*) FROM tracks t JOIN directories d ON d.id=t.directory_id WHERE t.source_id<>0",
                 -1, &statement, nullptr) == SQLITE_OK && sqlite3_step(statement) == SQLITE_ROW &&
@@ -304,7 +304,7 @@ int main(int argc, char** argv) {
             sqlite3* raw = nullptr;
             sqlite3_stmt* statement = nullptr;
             require(sqlite3_open_v2(database.c_str(), &raw, SQLITE_OPEN_READONLY | SQLITE_OPEN_PRIVATECACHE, nullptr) ==
-                SQLITE_OK, "open catalog to verify playlist identity");
+                SQLITE_OK, "open library to verify playlist identity");
             require(sqlite3_prepare_v2(raw,
                 "SELECT count(*) FROM playlist_tracks p JOIN tracks t "
                 "ON p.track_external_id=t.external_id AND p.source_id=t.source_id", -1, &statement, nullptr) == SQLITE_OK &&
@@ -336,7 +336,7 @@ int main(int argc, char** argv) {
             const std::string interruptedPath(encodedInterrupted.begin(), encodedInterrupted.end());
             const auto modified = musik::core::sdk::fs::getLastModifiedTime(interruptedPath);
             require(sqlite3_open_v2(database.c_str(), &raw, SQLITE_OPEN_READWRITE | SQLITE_OPEN_PRIVATECACHE, nullptr) ==
-                SQLITE_OK, "open catalog for interrupted scan fixture");
+                SQLITE_OK, "open library for interrupted scan fixture");
             require(sqlite3_prepare_v2(raw,
                 "UPDATE tracks SET filetime=? WHERE source_id<>0 AND filename LIKE ? AND track=1",
                 -1, &statement, nullptr) == SQLITE_OK, "prepare interrupted scan fixture");
@@ -374,9 +374,9 @@ int main(int argc, char** argv) {
         }
         require(context.Close() == MC_OK, "shut down");
         if (!run) {
-            /* model an older catalog whose source ID came from a different hash. */
+            /* model an older library whose source ID came from a different hash. */
             sqlite3* raw = nullptr;
-            require(sqlite3_open(database.c_str(), &raw) == SQLITE_OK, "open catalog for migration fixture");
+            require(sqlite3_open(database.c_str(), &raw) == SQLITE_OK, "open library for migration fixture");
             require(sqlite3_exec(raw,
                 "DROP INDEX artist_name_index; DROP INDEX genre_name_index; DROP INDEX directory_name_index; "
                 "DROP INDEX metavalues_key_content_index; DROP INDEX tracks_album_index; "

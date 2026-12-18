@@ -1,4 +1,4 @@
-/* Launch a native C/C++ test with private configuration and catalog directories.
+/* Launch a native C/C++ test with private configuration and library directories.
    Production fixtures can also stage their executable and required plugins.
    The native executable performs the assertions; failed runs retain their files. */
 const { spawnSync } = require('child_process');
@@ -56,7 +56,7 @@ if (args[0] === '--config-root') {
   config = resolve(args.shift());
 }
 
-/* Expand named catalog arguments into private directories, allowing switch
+/* Expand named library arguments into private directories, allowing switch
    tests to reuse the same command on every supported platform. */
 const fixtures = ['origin', 'destination'].map(name => {
   const directory = join(root, name);

@@ -423,7 +423,7 @@ service. Plugins use the C provider ABI and are built with the same release.
 
 ### Phase 7: expand and migrate the public API
 
-- [x] **LOCAL-STARTUP** `MC_CONTEXT_START_LOCAL` selects the local catalog and
+- [x] **LOCAL-STARTUP** `MC_CONTEXT_START_LOCAL` selects the local library and
   defers the default remote connection until selection or explicit reconnect.
   Saved remote startup without this flag preserves its normal behavior.
   `musikcore.integration.runtime.local_startup` verifies no initial connection
@@ -464,7 +464,7 @@ service. Plugins use the C provider ABI and are built with the same release.
 - [x] **PUB-004** Add playback commands and ordered state events.
   Local and remote startup and next-track preparation fetch metadata asynchronously;
   metadata getters only return retained values, including duration fallback.
-  `musikcore.integration.api.production.playback_commands` gates the local catalog
+  `musikcore.integration.api.production.playback_commands` gates the local library
   worker to prove snapshot reads return without waiting, and checks cache continuity
   after queue restoration, reorder, and append from another matching view.
   Gated Finished/Cancelled scan events must also preserve a pending Play: clear
@@ -516,7 +516,7 @@ service. Plugins use the C provider ABI and are built with the same release.
   Atomic batch edits are deferred beyond parity.
 - [x] **PUB-006** Add local indexer paths, scan commands, state, progress, and
   terminal events. `musikcore.abi.remote_query_transport` verifies local path
-  editing and scan notifications while a remote catalog is selected.
+  editing and scan notifications while a remote library is selected.
   `mc_indexer_cancel` cooperatively cancels the active scan and discards scans
   queued before the call, preserving processed updates and allowing later scans.
   `MC_INDEXER_CANCELLED` is a distinct terminal event after the scanner settles
@@ -602,7 +602,7 @@ The open **PUB-008** media-consumer API work is tracked in the
   The executable uses the full production runtime. See [ADR-0001](../adr/0001-c-abi-and-core-first-refactor.md).
   `musikcore.integration.api.managed_runtime` starts production services
   through public headers, exercises blocking-host wakeups and delayed playback
-  work, then destroys and restarts the runtime with a retained catalog handle.
+  work, then destroys and restarts the runtime with a retained library handle.
   Cube now starts those services through the same public context option.
   `musikcore.integration.api.managed_remote` covers local/remote switching
   and same-endpoint reconnection through that startup path.
@@ -619,20 +619,20 @@ The open **PUB-008** media-consumer API work is tracked in the
   fields, explicit none, all combinations, invalid masks, thread ownership, and
   restart in `musikcore.integration.runtime.services` and `musikcore.abi.arguments`.
   `musikcore.integration.runtime.plugin_directory` guards failed-discovery rollback.
-- [x] **API-SERVICES-002** Decouple catalog construction from indexing and playback
+- [x] **API-SERVICES-002** Decouple library construction from indexing and playback
   from scanner subscriptions. Request only Indexer in the media seeder; exercise
   real provider playback without Indexer in
   `musikcore.integration.api.playback_without_indexer`. Both that test and
-  `musikcore.integration.api.managed_runtime` reopen the indexed catalog with
+  `musikcore.integration.api.managed_runtime` reopen the indexed library with
   only Library, checking configured status and queries without a new scanner or
   provider session. Preserve rollback and shutdown regressions in the existing
   runtime and plugin suites.
 - [x] **API-SERVICES-003** Update Cube/daemon startup, comments, lifecycle contract,
-  and C/C++ examples for both context-owned engine and caller-owned catalog modes.
+  and C/C++ examples for both context-owned engine and caller-owned library modes.
   Compile/run both against the relocated shared SDK in
   `musikcore.integration.api.installed_sdk`; retain daemon lifecycle and TUI tests.
 
-- [x] **API-SERVICES-004** Persist migration-required scanning with the catalog
+- [x] **API-SERVICES-004** Persist migration-required scanning with the library
   transaction; resume it after service bindings/subscriptions are ready. Keep the
   marker through failed metadata writes, commits, and completion writes.
   `musikcore.integration.runtime.migration_scan` runs library-only migration,
@@ -666,7 +666,7 @@ restoration. Logs are under `build/services-*.log`.
 #### Explicit URI playback
 
 Maintainer-approved core API slice: provide manually constructed URI players
-without catalogs/indexing, using native macOS validation while platform parity
+without libraries/indexing, using native macOS validation while platform parity
 remains deferred. This does not begin the new plugin C SDK. See
 [ADR-0006](../adr/0006-explicit-uri-player-resources.md).
 
@@ -674,7 +674,7 @@ remains deferred. This does not begin the new plugin C SDK. See
   dispatch callback contract, plus a strictly header-only movable C++ wrapper.
   Validate absence/malformed inputs in `musikcore.abi.arguments` and headers/
   exports/inventory through the existing ABI boundary checks.
-- [x] **API-URI-002** Supply a generic provider environment without a catalog and
+- [x] **API-URI-002** Supply a generic provider environment without a library and
   scope worker completion to individual transports. Stop URI resources before
   retiring the context's provider session; retained handles remain safely inert.
 - [x] **API-URI-003** Harden opening/publication and cancellation. Require
@@ -697,7 +697,7 @@ remains deferred. This does not begin the new plugin C SDK. See
   and OpenMPT providers also cover unopened release, successful nested opening,
   and cancellation before opening. Windows runs the same contract against GME
   and OpenMPT. Windows CDDA device cancellation is tracked in API-URI-007.
-- [x] Allow a managed context to select a catalog from an explicit remote
+- [x] Allow a managed context to select a library from an explicit remote
   session through `mc_context_set_library`. The playback queue follows the
   selected origin. A lost connection invalidates that generation without
   retargeting retained results. `musikcore.integration.api.managed_remote`
@@ -705,7 +705,7 @@ remains deferred. This does not begin the new plugin C SDK. See
 - [x] **API-FACETS** List contextual genre, artist, and album values with a
   track search and typed category constraints.
   `musikcore.integration.api.backend_parity` checks search and constraints
-  against the local catalog and the loopback query server.
+  against the local library and the loopback query server.
 - [x] **API-URI-007** Implement Windows CDDA device cancellation. The C stream
   uses overlapped device requests and `CancelIoEx`, and the physical-drive test
   covers pre-open and concurrent read interruption. The maintainer accepts the
@@ -728,7 +728,7 @@ replacing its public API. The process-owned plugin registry remains unchanged;
 session factories and visualizers retire after workers stop. This does not
 claim module-unload support or per-context configuration-root isolation.
 
-- [x] **RTH-001** Keep distinct persisted catalog IDs and stable lookup by name.
+- [x] **RTH-001** Keep distinct persisted library IDs and stable lookup by name.
   `musikcore.integration.runtime.registry` guards both contracts.
 - [x] **RTH-002** Restore local saved playback state before publishing the engine.
   `musikcore.integration.runtime.startup` checks that first dispatch cannot
@@ -756,7 +756,7 @@ claim module-unload support or per-context configuration-root isolation.
 - [x] **RTH-007** Reject failed database opens and corrupt schemas transactionally.
   `musikcore.integration.runtime.database_failure` checks `MC_ERROR_IO`, an empty
   context output, rollback of partial schema changes, and successful retry
-  after repairing the catalog.
+  after repairing the library.
 
 The managed, plugin-reload, captured-PCM, remote-HTTP-audio, and transport TUI
 checks run natively on macOS and Linux using platform-correct staged filenames.
@@ -778,7 +778,7 @@ Windows behavior. Recorded Linux results apply only to their stated revision.
   repository's `rust/` workspace. Its named integration cases include
   `runtime_contracts`, `shutdown_delivers_once_and_releases_capture_even_without_dispatch`,
   and `shutdown_completion_can_drop_event_views`. These exercise isolated
-  catalogs, async submission, retained callbacks, owner-thread dispatch, and
+  libraries, async submission, retained callbacks, owner-thread dispatch, and
   shutdown. Use Rust as the foreign-runtime acceptance vehicle rather than
   introducing another language or making core CTest depend on a sibling checkout.
 - [x] **CORE-RC-002** Review installed headers/examples for service selection,
@@ -836,7 +836,7 @@ boundaries; this checklist records compatibility changes and their validation.
 - [x] **LIBLAY-001** Share origin and scope through the concrete `Library`. Keep query
   construction and result conversion in the corresponding operation. Remove `LibraryInstance`, `PlaybackOrigin`,
   `AsyncTrackReader` and `LibraryQueries`; preserve scope, retained results,
-  copied query inputs, connection generations and cancellation. Local catalog,
+  copied query inputs, connection generations and cancellation. Local library,
   remote transport and standalone read-only behavior retain their existing
   operation sets. `api.library_scope`, `api.backend_parity`, `api.managed_remote`,
   production query/search and selected-backend checks verify normal entry points.

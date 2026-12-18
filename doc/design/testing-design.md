@@ -891,7 +891,7 @@ and C11 consumers stay C11. Framework selection is described above.
 
 Keep broad native and UI workflows independently selectable with fresh state;
 a combined UI flow supplements individual search, queue, playlist, and browse
-checks. Large-catalog and repeated timing comparisons run explicitly. Fix focus
+checks. Large-library and repeated timing comparisons run explicitly. Fix focus
 ordering rather than adding input sleeps when a rendered view is not ready.
 The terminal driver tests parsing, cursor/erase/scroll, styling, resize, CJK width,
 and combining marks; emoji/ZWJ presentation is not a universal width guarantee.
@@ -944,7 +944,7 @@ path from the current untested codebase to reliable cross-platform releases.
 
 The full `musikcube_tests` target builds the app and required fixture plugins on
 Unix. CTest registers separate search, queue, playlists, browse, settings,
-and locale scenarios with small isolated catalogs. The capture fixture also
+and locale scenarios with small isolated libraries. The capture fixture also
 enables separate transport scenarios for gapless and crossfade.
 Windows requires a native PTY backend before these app scenarios can be enabled;
 registration on macOS does not establish Windows/Linux acceptance.
@@ -972,7 +972,7 @@ shows how much the metric moves under the same workload.
 
 Run `node tests/scripts/benchmark-indexer.js <build-dir> --baseline <file>`
 to compare incremental indexing against a saved baseline. It creates batches
-of 5,000 WAV files with distinct comments, uses an isolated catalog and the
+of 5,000 WAV files with distinct comments, uses an isolated library and the
 production indexer, and records each scan under `<build-dir>/indexer-benchmark`.
 Each v2 timing includes process startup, the full scan of the fixture directories,
 and shutdown after scan completion. Capture a fresh v2 baseline before comparing runs.
@@ -989,7 +989,7 @@ node tests/ui/scenarios/standalone.js --build-dir build/test --bin-dir build/tes
 node --test tests/ui/driver/*.test.js
 ```
 
-Each scenario launches a fresh app and catalog. `track-search.js` defaults to
+Each scenario launches a fresh app and library. `track-search.js` defaults to
 search and paging measurements. `standalone.js` runs the combined acceptance
 workflow. Queue, playlist, and transport scenarios use Search to select a fixture
 track and skip the search benchmark. Focus transitions use

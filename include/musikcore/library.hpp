@@ -174,8 +174,8 @@ namespace musik { namespace core { namespace api {
         }
 
         /**
-         * Open a browse category, such as an album or artist, using its library library ID. Use the
-         * same ordered-result flow as search and playlists.
+         * Open a category, such as an album or artist, using its ID in this library. Use the same
+         * ordered-result flow as searches and playlists.
          * @thread_any
          */
         mc_request_id OpenCategory(

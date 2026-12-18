@@ -60,7 +60,7 @@ try {
   if (values.help) {
     console.log('Usage: node tests/scripts/run-baseline.js [--build-dir <dir>] [--config <name>] [--production-build-dir <configured dir>] [--timing-only] [--record <json>] [--compare <json>]');
   } else {
-    /* Verify the public boundary first, then measure a fresh synthetic catalog. */
+    /* Verify the public boundary first, then measure a fresh synthetic library. */
     const build = resolve(values['build-dir']);
     run([join(__dirname, 'run-tests.js'), '--build-dir', build, '--config', values.config, '--abi-only']);
 
@@ -88,7 +88,7 @@ try {
         '--target', 'musikcube_tests', '--parallel', '6'], { cwd: source, stdio: 'inherit' });
       if (rebuilt.error || rebuilt.status !== 0) throw new Error('Could not build production baseline fixtures');
 
-      /* Resolve the production runtime and seed its private two-track catalog. */
+      /* Resolve the production runtime and seed its private two-track library. */
       const configuredRuntime = /^MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY:PATH=(.+)$/m.exec(cache)?.[1];
       const runtime = process.platform === 'win32' ? join(configuredRuntime || join(source, 'bin64'), values.config)
         : configuredRuntime || join(source, 'bin');
@@ -99,7 +99,7 @@ try {
       const database = seeded.trimEnd().split(/\r?\n/).pop();
       const config = resolve(dirname(database), '../..');
 
-      /* Reuse the seeded catalog for both backends and 10,000-entry playlists. */
+      /* Reuse the seeded library for both backends and 10,000-entry playlists. */
       output += run([join(__dirname, 'run-isolated-test.js'), join(production, 'tests/bin/baseline'),
         join(runtime, `musikcore_remote_query_transport_test${extension}`), '--stage',
         '--config-root', config, '--parity', database], env, true);

@@ -1,5 +1,5 @@
 # native hardware coverage also drives the public URI player through the
-# existing decoder. the isolated runner protects user catalogs/settings.
+# existing decoder. the isolated runner protects user libraries/settings.
 if(APPLE AND TARGET coreaudioout AND TARGET ffmpegdecoder)
   set(player_source "${PROJECT_SOURCE_DIR}/src/musikcore/audio/Player.cpp")
   add_executable(musikcore_coreaudio_output_test "${CMAKE_CURRENT_LIST_DIR}/coreaudio-output.cpp"

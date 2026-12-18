@@ -33,7 +33,7 @@ namespace musik { namespace core { namespace audio { namespace vis {
 } } } }
 
 using musik::core::audio::Output;
-/* fixed test storage exercises the host boundary without decoder or catalog
+/* fixed test storage exercises the host boundary without decoder or library
 services. metadata may be changed deliberately to test malformed views. */
 struct Buffer {
     std::array<float, 32> samples {};

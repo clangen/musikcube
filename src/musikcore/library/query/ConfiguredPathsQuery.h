@@ -5,7 +5,7 @@
 
 namespace musik { namespace core { namespace library { namespace query {
 
-    /* reads catalog configuration without constructing an indexer. use for a
+    /* reads library configuration without constructing an indexer. use for a
     library-only runtime; QueryBase owns synchronization and is not copyable. */
     class ConfiguredPathsQuery final : public QueryBase {
         public:

@@ -40,12 +40,12 @@ namespace {
 
 int main() {
     db::Connection database;
-    require(database.Open(":memory:") == db::Okay, "open catalog");
+    require(database.Open(":memory:") == db::Okay, "open library");
     musik::core::library::LocalLibraryService::CreateDatabase(database);
     execute(database, "INSERT INTO playlists (id,name,user_id) VALUES (41,'Existing',3)");
     checkOwnership(database);
 
-    /* reproduce a version-11 catalog while retaining its current track schema. */
+    /* reproduce a version-11 library while retaining its current track schema. */
     execute(database, "DROP TRIGGER playlist_source_insert");
     execute(database, "DROP TRIGGER playlist_source_update");
     execute(database, "DROP TABLE playlists");
@@ -96,14 +96,14 @@ int main() {
     require(count.Step() == db::Row && count.ColumnInt32(0) == 1, "failed mixed insert must preserve original entries");
     namespace query = musik::core::library::query;
     query::SourceListQuery sources;
-    require(sources.Run(database), "list catalog sources");
+    require(sources.Run(database), "list library sources");
     const auto rows = sources.GetResult();
     require(std::any_of(rows.begin(), rows.end(), [](const auto& row) {
         return row.id == 0 && row.label == "Music files";
     }), "discover ordinary files");
     require(std::any_of(rows.begin(), rows.end(), [](const auto& row) {
         return row.id == 7 && row.label == "Source 7";
-    }), "discover unavailable sources from catalog references");
+    }), "discover unavailable sources from library references");
     auto remote = query::SourceListQuery::DeserializeQuery(nlohmann::json::parse(sources.SerializeQuery()));
     remote->DeserializeResult(sources.SerializeResult());
     require(remote->GetResult().size() == rows.size(), "source wire round trip");

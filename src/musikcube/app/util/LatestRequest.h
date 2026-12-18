@@ -8,7 +8,7 @@
 namespace musik { namespace cube {
     /* Run one replaceable read on the dispatcher thread. Use for views where
        only the latest selection matters, such as opening an album in Browse
-       or refreshing a track search after the filter changes. Store the catalog
+       or refreshing a track search after the filter changes. Store the library
        in Query when a retry must use the same origin as the first submission.
        Cancellation cannot retract a reply already queued on the dispatcher,
        so the scope also discards completions for superseded queries.

@@ -1,4 +1,4 @@
-/* Compare Windows Release builds with the same seeded local catalog and null output. */
+/* Compare Windows Release builds with the same seeded local library and null output. */
 const fs = require('node:fs');
 const { dirname, join, relative, resolve } = require('node:path');
 const { performance } = require('node:perf_hooks');
@@ -6,7 +6,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { Terminal } = require('../ui/support/terminal');
 const { sampleVariants, printMetrics } = require('../ui/support/benchmark');
 const { withRuntime } = require('../ui/support/artifacts');
-const { FIRST_TRACK, FILTER, FILTERED_FIRST } = require('../ui/support/catalog');
+const { FIRST_TRACK, FILTER, FILTERED_FIRST } = require('../ui/support/library');
 const { stageTestRuntime } = require('./test-runtime');
 
 async function main() {
@@ -16,7 +16,7 @@ async function main() {
     throw new Error('Usage: node benchmark-windows.js <ConPTY host> <seeded musik.db> <baseline bin> <current bin> <output dir> [runs]');
   }
   const windowsHost = resolve(host);
-  const catalog = resolve(database);
+  const library = resolve(database);
   const variants = [
     { name: 'baseline', path: resolve(baseline) },
     { name: 'current', path: resolve(current) },
@@ -36,10 +36,10 @@ async function main() {
 
       /* Copy the committed database, keeping its absolute references to the same generated media. */
       const profile = join(fixture, 'profile');
-      const catalogRoot = dirname(dirname(dirname(catalog)));
-      const target = join(profile, relative(catalogRoot, catalog));
+      const libraryRoot = dirname(dirname(dirname(library)));
+      const target = join(profile, relative(libraryRoot, library));
       fs.mkdirSync(dirname(target), { recursive: true });
-      fs.copyFileSync(catalog, target);
+      fs.copyFileSync(library, target);
       fs.writeFileSync(join(profile, 'musikcube', 'settings.json'), JSON.stringify({
         FirstRunSettingsDisplayed: true, SyncOnStartup: false, AutoUpdateCheck: false,
       }));
@@ -114,7 +114,7 @@ async function main() {
   printMetrics(results, [
     ['Startup', 'startupMs', 'ms'], ['Open search view', 'searchViewMs', 'ms'],
     ['Open track search', 'searchMs', 'ms'], ['View to first track', 'searchRowsMs', 'ms'],
-    ['Filter catalog', 'filterMs', 'ms'], ['Search CPU', 'searchCpuMs', 'ms'],
+    ['Filter library', 'filterMs', 'ms'], ['Search CPU', 'searchCpuMs', 'ms'],
     ['Idle CPU', 'idleCpuMs', 'ms/s'], ['Playback CPU', 'playbackCpuMs', 'ms/s'],
     ['Startup private memory', 'startupPrivateBytes', 'MiB', 1 / 1048576],
     ['Search private memory', 'searchPrivateBytes', 'MiB', 1 / 1048576],

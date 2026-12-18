@@ -80,8 +80,8 @@ namespace {
             }
     };
 
-    /* prove the minimal service path never bootstraps a catalog as a side effect. */
-    bool noCatalog() {
+    /* prove the minimal service path never bootstraps a library as a side effect. */
+    bool noLibrary() {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(
                  std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)))) {
             if (entry.path().filename() == "musik.db") {
@@ -342,7 +342,7 @@ namespace {
         }
         if (!TEST_CHECK(mc_player_create(context.Get(), &players.first) == MC_OK) ||
             !TEST_CHECK(context.Services() == MC_SERVICE_PLUGINS && !context.GetLibrary()) ||
-            !TEST_CHECK(noCatalog())) {
+            !TEST_CHECK(noLibrary())) {
             return false;
         }
         observer.slot = &players.first;
@@ -552,7 +552,7 @@ namespace {
         const auto calls = observer.calls;
         if (!TEST_CHECK(context.Shutdown() == MC_OK) || !TEST_CHECK(context.Dispatch() == MC_OK) ||
             !TEST_CHECK(observer.calls == calls) || !TEST_CHECK(mc_player_stop(players.first) == MC_ERROR_NOT_FOUND) ||
-            !TEST_CHECK(noCatalog()) || !TEST_CHECK(context.Close() == MC_OK) ||
+            !TEST_CHECK(noLibrary()) || !TEST_CHECK(context.Close() == MC_OK) ||
             !TEST_CHECK(mc_player_destroy(&players.first) == MC_OK)) {
             return false;
         }
@@ -560,7 +560,7 @@ namespace {
     }
 }
 
-/* argv comes from an isolated fixture with no catalog, user media, or devices. */
+/* argv comes from an isolated fixture with no library, user media, or devices. */
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv) {
     if (argc < 2) {

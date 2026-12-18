@@ -1,7 +1,7 @@
 /* Check that Cube applies a locale resource's overlay width. */
 const fs = require('node:fs');
 const { join } = require('node:path');
-const { DOWN } = require('../support/catalog');
+const { DOWN } = require('../support/library');
 
 const SORT_OVERLAY_WIDTH = 60;
 

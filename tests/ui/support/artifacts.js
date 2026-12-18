@@ -1,5 +1,5 @@
 /* Own a scenario's temporary runtime. Successful checks clean up; failed
-   checks keep the catalog, settings, logs and captures for later diagnosis. */
+   checks keep the library, settings, logs and captures for later diagnosis. */
 
 const { rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');

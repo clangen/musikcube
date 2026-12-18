@@ -56,7 +56,7 @@ src/musikcore/
             PluginLibraryService.h/.cpp
             PluginMediaService.h/.cpp
     library/
-        Library.h/.cpp      catalog identity and source selection
+        Library.h/.cpp      library identity and source selection
         LibraryScopeState.h
         query/                  native reads and mutations
 
@@ -173,7 +173,7 @@ The production context owns the managed runtime, request registry, dispatch
 queue, selected library, playback service, and explicit URI-player children.
 Creation selects a fixed service mask; prerequisites expand automatically and
 the default enables all services. Library and plugin services are independent;
-indexing and catalog playback each add both. URI players require plugins only.
+indexing and library playback each add both. URI players require plugins only.
 
 Plugin discovery, service registries, settings, and path configuration retain
 process-level constraints; this is not isolated multi-engine hosting. The
@@ -596,7 +596,7 @@ proposal to reconcile.
   subsystem labels. Provide `--suite`, `--list`, and bounded `--jobs` selection;
   level-specific build targets avoid building the app for unit-only runs.
 - [x] **TINF-003** Report C++ wrapper checks as independently selectable public
-  and production cases with fresh catalogs/processes. Cases initialize their own
+  and production cases with fresh libraries/processes. Cases initialize their own
   wakeup synchronization instead of relying on another case running first.
   Share C11/C++ expression/file/line diagnostics through `tests/support/check.h`.
 - [x] **TINF-004** Add Node driver tests for split UTF-8/escape parsing, cursor,
@@ -609,7 +609,7 @@ proposal to reconcile.
   fails on the previous ordering and passes after the fix.
 - [x] **TINF-006** Preserve failed UI runtimes, configuration, indexer logs,
   raw terminal output, visible text and SVG; clean successful runs. Separate
-  correctness smoke tests from explicitly selected catalog/timing benchmarks.
+  correctness smoke tests from explicitly selected library/timing benchmarks.
 
 Windows runs the shared smoke scenarios through the native ConPTY driver with
 an isolated runtime and profile. Emoji/ZWJ and terminal-specific glyph
@@ -700,7 +700,7 @@ release-candidate quality.
   `musikcore.abi.remote_query_transport` verifies selection and notification
   across local/remote switches and reconnects.
 - [x] Retire the core `MasterLibrary` adapter. Playback uses the concrete
-  selected catalog, and plugin metadata and indexing use the local catalog.
+  selected library, and plugin metadata and indexing use the local library.
 - [x] Query category rows through the context and insert category or directory
   results through public playback. `musikcore.integration.api.backend_parity`
   covers category queries. `musikcore.abi.remote_query_transport` covers
@@ -723,7 +723,7 @@ release-candidate quality.
   `musikcore.integration.api.managed_remote` exercises a custom session limit.
 
 - [x] Include the playing track's loaded genre in its metadata page without a
-  catalog query. The existing field positions are preserved.
+  library query. The existing field positions are preserved.
   `musikcore.integration.api.production.playback_commands` covers this projection.
 
 - [x] Expose the selected visualizer's current visibility through the C API.

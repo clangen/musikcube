@@ -5,14 +5,14 @@ Status: accepted
 ## Context
 
 Playlist moves exposed a maintenance problem. Adding one query required a virtual
-method on the consumer library, a default implementation for standalone catalogs,
+method on the consumer library, a default implementation for standalone libraries,
 and a method on a templated adapter. The native local and remote backends already
 owned the queues and connections that executed the query.
 
 ## Decision
 
 An opaque `mc_library` retains a concrete `Library`. A view identifies the
-catalog and owns its source selection. Results retain their originating view.
+library and owns its source selection. Results retain their originating view.
 A managed remote view records its connection generation when opened.
 
 The native view and scope state live under `library/`. The C handles, scope
@@ -21,7 +21,7 @@ plugin services live under `api-impl/plugin/` and can use the same native view.
 
 Each library operation constructs its typed query and converts the result.
 Managed submission queues it locally or sends it on the captured remote
-connection. Standalone catalogs execute their supported reads against SQLite.
+connection. Standalone libraries execute their supported reads against SQLite.
 For example, all three paths use the same category paging query and conversion.
 
 Application and plugin boundaries share filter validation and native search

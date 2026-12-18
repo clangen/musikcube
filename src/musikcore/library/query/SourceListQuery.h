@@ -9,7 +9,7 @@
 
 namespace musik { namespace core { namespace library { namespace query {
 
-    /* catalog discovery remains independent of the active browsing scope. */
+    /* library discovery remains independent of the active browsing scope. */
     class SourceListQuery final : public QueryBase {
     public:
         struct Entry {
@@ -50,7 +50,7 @@ namespace musik { namespace core { namespace library { namespace query {
                 const auto id = row.at("id").get<int64_t>();
                 const auto label = row.at("label").get<std::string>();
                 if (id < 0 || id > INT32_MAX || label.empty()) {
-                    throw std::invalid_argument("invalid catalog source");
+                    throw std::invalid_argument("invalid library source");
                 }
                 rows.push_back({ static_cast<int32_t>(id), label });
             }

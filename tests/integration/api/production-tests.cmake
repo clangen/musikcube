@@ -58,7 +58,7 @@ function(add_indexed_seed fixture seconds output)
   set(${output} "-DREAD_SEED=${seed}" PARENT_SCOPE)
 endfunction()
 
-add_indexed_seed(indexed_catalog 1 indexed_seed)
+add_indexed_seed(indexed_library 1 indexed_seed)
 add_executable(musikcore_isolated_contexts_test "${CMAKE_CURRENT_LIST_DIR}/isolated-contexts.cpp")
 target_compile_features(musikcore_isolated_contexts_test PRIVATE cxx_std_17)
 target_link_libraries(musikcore_isolated_contexts_test PRIVATE musikcore musikcore_abi0_sqlite Threads::Threads)
@@ -67,12 +67,12 @@ add_test(NAME musikcore.integration.api.isolated_contexts COMMAND "${CMAKE_COMMA
   ${indexed_fixture_arguments} "${indexed_seed}"
   "-DISOLATED_CONTEXTS=$<TARGET_FILE:musikcore_isolated_contexts_test>" -P "${indexed_script}")
 set_tests_properties(musikcore.integration.api.isolated_contexts PROPERTIES
-  LABELS "integration;musikcore;api;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 30)
+  LABELS "integration;musikcore;api;contract" FIXTURES_REQUIRED indexed_library TIMEOUT 30)
 
 add_test(NAME musikcore.abi.indexed_query COMMAND "${CMAKE_COMMAND}"
   ${indexed_arguments} "${indexed_seed}" -P "${indexed_script}")
 set_tests_properties(musikcore.abi.indexed_query PROPERTIES
-  LABELS "integration;musikcore;api;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)
+  LABELS "integration;musikcore;api;contract" FIXTURES_REQUIRED indexed_library TIMEOUT 90)
 
 if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME AND
     CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR)
@@ -85,7 +85,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME AND
     ${indexed_arguments} "${indexed_seed}" "-DINSTALLED_SDK_SOURCE=${PROJECT_SOURCE_DIR}" "-DTEST_CONFIG=$<CONFIG>"
     ${installed_plugin_args} -P "${indexed_script}")
   set_tests_properties(musikcore.integration.api.installed_sdk PROPERTIES
-    LABELS "integration;musikcore;api;packaging;contract" FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)
+    LABELS "integration;musikcore;api;packaging;contract" FIXTURES_REQUIRED indexed_library TIMEOUT 90)
 endif()
 
 # Preserve the public-only consumer and production adapter as separate
@@ -106,7 +106,7 @@ foreach(mode IN ITEMS cpp production)
       "-DWRAPPER_CASE=${case}" "-DWRAPPER_PRODUCTION=${production}" -P "${indexed_script}")
     set_tests_properties("${name}" PROPERTIES
       LABELS "integration;musikcore;api;contract"
-      FIXTURES_REQUIRED indexed_catalog TIMEOUT 90)
+      FIXTURES_REQUIRED indexed_library TIMEOUT 90)
   endforeach()
 endforeach()
 add_test(NAME musikcore.integration.api.backend_parity COMMAND "${CMAKE_COMMAND}"

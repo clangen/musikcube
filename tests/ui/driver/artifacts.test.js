@@ -16,7 +16,7 @@ function createRuntime() {
   return mkdtempSync(join(parent, 'run-'));
 }
 
-/* Passing scenarios must not accumulate catalogs or staged app copies. */
+/* Passing scenarios must not accumulate libraries or staged app copies. */
 test('successful runtime cleanup happens after scenario completion', async () => {
   const runtime = createRuntime();
   const result = await withRuntime(runtime, async () => {

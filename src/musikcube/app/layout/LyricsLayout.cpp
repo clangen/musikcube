@@ -67,7 +67,7 @@ LyricsLayout::LyricsLayout(api::Context& musikcore)
     this->AddWindow(this->infoText);
 
     this->playbackListener = this->playback.RegisterListener([this](const mc_playback_event&) {
-        /* A playback notification supersedes the old track, even across equal catalog IDs. */
+        /* A playback notification supersedes the old track, even across matching track IDs across libraries. */
         this->refreshLyrics = true;
         if (this->IsVisible()) {
             this->LoadLyricsForCurrentTrack();
@@ -159,7 +159,7 @@ void LyricsLayout::LoadLyricsForCurrentTrack() {
             return;
         }
 
-        /* The engine already has the display tags. Only lyrics need a catalog read. */
+        /* The engine already has the display tags. Only lyrics need a library read. */
         const auto metadata = this->playback.CurrentTrackMetadata();
         this->trackTitle = metadata ? metadata->Title() : std::string_view {};
         this->trackArtist = metadata ? metadata->Artist() : std::string_view {};

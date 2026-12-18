@@ -33,10 +33,10 @@ local implementations use several typed queries; remote operations serialize
 those queries to the server. `MC_TRACK_FIELD_SOURCE_ID` exposes a track's
 source ID, but there is no public source-listing operation.
 
-Source ID zero identifies ordinary file-indexed tracks; indexer providers use
-catalog IDs derived from their plugin ID and stable source key. Source IDs
-belong to a catalog, not to all libraries globally. The indexer's scan-source
-sentinels do not define the public filtering contract.
+Source ID zero identifies ordinary file-indexed tracks. Indexer providers use
+source IDs derived from their plugin ID and stable source key. Each source ID
+belongs to one library. The indexer's scan-source sentinels do not define the
+public filtering contract.
 
 ## Contract and decisions
 
@@ -46,7 +46,7 @@ Accepted lifecycle and playlist decisions are recorded in
 Attach an optional, mutable scope to the library instance exposed by the existing
 `mc_library` handle. Handles referring to the same instance share its scope;
 independently created instances do not share scope merely because they address
-the same catalog. Provide
+the same library. Provide
 explicit operations to set, replace and clear that scope while the application
 is running; an unscoped library keeps its current behavior. Existing query
 entry points continue to receive `mc_library`. Do not introduce a separate
@@ -85,9 +85,9 @@ so a concurrent submission cannot escape invalidation. Callers need not manage
 public scope revisions; an internal generation may enforce this contract.
 
 Each `mc_library` retains a concrete `Library` that owns its source selection
-and catalog origin. Track references and results share the originating view. Operations using the context's
+and library origin. Track references and results share the originating view. Operations using the context's
 selected library observe that instance's scope. Different library instances and
-catalogs must not share scope state accidentally.
+libraries must not share scope state accidentally.
 
 A successful scope change must publish a library scope-changed event so
 multiple API consumers can requery without polling. Delivery must occur
@@ -116,7 +116,7 @@ predicates. Source selections normally mean any of the selected sources;
 other query conditions narrow that result. Apply restrictions before grouping,
 counts, album-boundary calculations, sorting, offset and limit. A category or
 album shared by several sources must reflect only matching tracks without
-splitting its catalog identity or double-counting it.
+splitting its library identity or double-counting it.
 
 Define semantics explicitly for each operation, especially:
 
@@ -129,8 +129,8 @@ Define semantics explicitly for each operation, especially:
   Replacement and append preserve ownership. Scope updates invalidate discovery
   requests but not playlist-content reads.
 - Direct track references, caller-supplied IDs and artwork: whether each is
-  scope-limited or explicitly catalog-wide, including missing/out-of-scope IDs.
-- Metadata mutations: whether they are catalog-wide, rejected on
+  scope-limited or explicitly library-wide, including missing/out-of-scope IDs.
+- Metadata mutations: whether they are library-wide, rejected on
   scoped libraries, or have another explicit contract. Filtering must not silently
   change or delete entries outside the user's intended operation.
 - Result and track-reference lifetimes, equality/identity, cancellation, backend
@@ -151,22 +151,22 @@ The operation classifications below apply to both local and remote backends.
 | Category and directory track results | filtered | `LibraryQueries::OpenSelection()` |
 | Category values | filtered before grouping | `FilterCategoriesByName()` / `GetRelatedCategories()` |
 | Albums | filtered before grouping | `LibraryQueries::ListAlbums()` |
-| Metadata field discovery | catalog-wide schema | `LibraryQueries::ListCategoryFields()` |
-| Direct page query | title browsing filtered; explicit ID projection catalog-wide | `TrackPageQuery` / `AsyncTrackReader::ReadPage()` |
+| Metadata field discovery | library-wide schema | `LibraryQueries::ListCategoryFields()` |
+| Direct page query | title browsing filtered; explicit ID projection library-wide | `TrackPageQuery` / `AsyncTrackReader::ReadPage()` |
 | Playlist listing | global plus selected source owners | `LibraryQueries::ListPlaylists()` |
 | Playlist contents and writes | contents unfiltered; source-owned writes enforce matching sources | `LibraryQueries` playlist operations |
-| Existing result pages and derived references | retain original membership/snapshot; playlist pages remain catalog-wide | `mc_track_list_read_async()`, `mc_track_list_get_ref()` |
-| Caller-supplied result IDs | catalog-wide explicit selection | `mc_library_make_track_list()` |
-| Track metadata reads and rating writes | catalog-wide explicit identity operations | `mc_track_ref_read_async()`, `mc_track_set_rating_async()` |
-| Artwork by cover ID | catalog-wide explicit identity | `LibraryQueries::ReadThumbnail()` |
+| Existing result pages and derived references | retain original membership/snapshot; playlist pages remain library-wide | `mc_track_list_read_async()`, `mc_track_list_get_ref()` |
+| Caller-supplied result IDs | library-wide explicit selection | `mc_library_make_track_list()` |
+| Track metadata reads and rating writes | library-wide explicit identity operations | `mc_track_ref_read_async()`, `mc_track_set_rating_async()` |
+| Artwork by cover ID | library-wide explicit identity | `LibraryQueries::ReadThumbnail()` |
 
-The public API must let the UX enumerate sources with catalog-stable IDs and
-human-readable labels. Discovery is catalog-wide regardless of the attached
+The public API must let the UX enumerate sources with IDs that remain stable within a library and
+human-readable labels. Discovery is library-wide regardless of the attached
 scope, so deselected sources remain available to turn back on. It must use the
 same library/context selection and asynchronous completion conventions as other
 library lists, with callback-borrowed entries and explicit error/cancellation
 semantics. The C++ wrapper must expose the same operation. Carry discovery
-through a typed local query and the server query registry for remote catalogs.
+through a typed local query and the server query registry for remote libraries.
 
 Source zero represents ordinary files; its current display name is "Music files".
 As agreed during
@@ -185,7 +185,7 @@ snapshots, notifications, source discovery and explicit playlist ownership.
 Local and remote executors share query construction/result adapters; execution
 and transport stay in separate files. Typed queries carry copied scope values
 and apply bound source predicates before grouping and pagination. Explicit IDs,
-existing results, artwork, playlist contents and writes remain catalog-wide.
+existing results, artwork, playlist contents and writes remain library-wide.
 
 Schema version 12 adds nullable playlist ownership and membership triggers;
 existing playlists migrate as global. Typed mutations validate entire batches,
@@ -210,7 +210,7 @@ Named acceptance tests:
 - `musikcore.integration.api.remote_audio`: actual server browsing under an empty
   session scope, typed queries, restoration and rejection of malformed scope objects.
 - `musikcore.integration.runtime.indexer_provider_cancel`: source discovery after
-  indexer shutdown retains descriptions of loaded providers with no catalog rows.
+  indexer shutdown retains descriptions of loaded providers with no library rows.
 
 Native macOS validation also includes `musikcore.abi.header`,
 `musikcore.abi.shared_c`, `musikcore.abi.exports`, and the C++ query/search
@@ -225,7 +225,7 @@ shutdown fail when their respective fixes are temporarily removed.
 
 The final acceptance additions cover:
 
-- malformed creation options rejected before backend admission; separate catalogs
+- malformed creation options rejected before backend admission; separate libraries
   with overlapping IDs; retained result pages and references after scope changes;
 - concurrent submission/replacement, subscription registration during delivery,
   reentrant observer removal while another callback runs, and context shutdown;
@@ -236,7 +236,7 @@ The final acceptance additions cover:
   and absence of mutation notifications after rejected writes;
 - playlist contents surviving scope changes while discovery is cancelled;
 - actual server clients with independent selections, unchanged/rejected updates,
-  correctly addressed broadcast notifications, reconnect reset, catalog-wide
+  correctly addressed broadcast notifications, reconnect reset, library-wide
   source discovery, and legacy playlist pagination under empty scope;
 - independently installed C/C++ examples querying empty and source-zero scopes.
 
@@ -258,7 +258,7 @@ with the standard message ID/type and the committed scope in `options`. Other
 connections receive neither that selection nor its scope event. A typed request
 with an explicit scope owns that snapshot; otherwise the handler copies the
 current session selection before query submission. Legacy browsing uses that
-same selection. Explicit IDs and playlist contents remain catalog-wide.
+same selection. Explicit IDs and playlist contents remain library-wide.
 
 Server handlers serialize query admission and session updates on the I/O thread.
 The synchronous typed-query response is admitted before a subsequent session
@@ -285,7 +285,7 @@ SCOPE-012 identifier is intentionally not reused.
 ## Implementation checklist
 
 - [x] **SCOPE-001** Inventory the public library operations and their typed
-  local/remote query paths. Classify each as scope-filtered, catalog-wide, or
+  local/remote query paths. Classify each as scope-filtered, library-wide, or
   unsupported on scoped libraries; resolve the operation semantics above before
   changing public declarations. Record the decision and alternatives in an
   individual numbered ADR, linked from the HLD and this adendum.
@@ -296,10 +296,10 @@ SCOPE-012 identifier is intentionally not reused.
   through the existing sized-struct rules. Use nullable typed-filter pointers; default absent fields to null and
   reject oversized unknown scope/filter layouts instead of silently widening
   results. Keep ABI versions experimental.
-- [x] **SCOPE-003** Provide a usable catalog-scoped source-discovery operation
+- [x] **SCOPE-003** Provide a usable library-scoped source-discovery operation
   or identify an existing public operation that supplies stable IDs and human
   labels. Specify ordinary file tracks, disabled or absent providers, sources
-  with no tracks, and remote catalogs. Do not infer IDs from display labels.
+  with no tracks, and remote libraries. Do not infer IDs from display labels.
 - [x] **SCOPE-004** Implement runtime source-selection changes and propagate
   immutable scope snapshots through library identities, async submissions,
   results and track references. Update the existing library handle; do not
@@ -317,7 +317,7 @@ SCOPE-012 identifier is intentionally not reused.
   query types into the generic database wrapper.
 - [x] **SCOPE-006** Implement the decided playlist, direct-ID, artwork and
   mutation behavior. Preserve playlist order and duplicates, missing-row
-  behavior, track identity and explicit catalog-wide operations as specified.
+  behavior, track identity and explicit library-wide operations as specified.
 - [x] **SCOPE-007** Carry scopes through remote typed queries and the existing
   server query registry. Validate inputs on the boundary that owns them;
   unsupported/malformed filters must fail explicitly, never silently broaden a
@@ -334,7 +334,7 @@ SCOPE-012 identifier is intentionally not reused.
   against a newer library and a larger unknown scope/filter struct against the
   current library, including truncated present filter fields. Assert
   rejection occurs before backend/provider work and scoped requests cannot
-  escape their catalog.
+  escape their library.
 - [x] **SCOPE-010** Add local and real remote parity tests with multiple sources,
   shared artists/albums, duplicate playlist entries, hidden or missing tracks,
   distinct library handles, scope updates, grouped counts, ordering and page
@@ -368,13 +368,13 @@ SCOPE-012 identifier is intentionally not reused.
   Define matching C++ convenience operations and remote wire fields. Existing
   creation callers continue to create global playlists.
 - [x] **SCOPE-016** Enforce same-source membership for source-owned playlists at
-  the API mutation boundary and in catalog constraints. Reject whole invalid
+  the API mutation boundary and in library constraints. Reject whole invalid
   create/append/replace batches without changes or success events. Test local
   and real remote behavior, missing tracks, source zero, duplicates and mixed
   sources; global playlists continue to accept mixed sources.
 - [x] **SCOPE-017** Add WebSocket get/set/clear library-scope operations and
   committed scope-change notifications. Scope state is client-session-local,
-  not shared mutable state on the server catalog. Validate the same sized/typed
+  not shared mutable state on the server library. Validate the same sized/typed
   filter contract and reject unsupported filters. Define ordering with typed
   query snapshots and pending invalidation, disconnect/reconnect reset behavior,
   and tests proving one client's selection cannot affect another. Retain scope

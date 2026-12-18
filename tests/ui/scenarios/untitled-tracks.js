@@ -1,7 +1,7 @@
 const {
   QUEUE_TITLE, DOWN, UP, HOME, END,
   focusFirstSearchTrack, openFirstAlbumActions,
-} = require('../support/catalog');
+} = require('../support/library');
 
 async function checkTitles(terminal) {
   await terminal.resize(30, 140);

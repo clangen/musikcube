@@ -10,7 +10,7 @@
 
 namespace musik { namespace core { namespace audio {
 
-    /* owns the track workers for one URI player or catalog transport. a
+    /* owns the track workers for one URI player or library transport. a
     replaced track can still be opening a stream or returning buffers.
     Close joins those workers before their listener is destroyed. */
     class PlaybackWorkers {

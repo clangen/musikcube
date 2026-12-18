@@ -2,7 +2,7 @@
 const {
   QUEUE_TITLE, END, UP, DOWN, HOME, FIRST_TRACK, SECOND_TRACK,
   focusFirstSearchTrack, expectSelectedSearchTrack,
-} = require('../support/catalog');
+} = require('../support/library');
 
 const { checkReorderContinuity } = require('../support/reorder');
 

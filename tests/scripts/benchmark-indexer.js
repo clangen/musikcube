@@ -145,9 +145,9 @@ for (let batch = 0; batch < batches; ++batch) {
     timeout: 300000 });
   const seconds = (performance.now() - started) / 1000;
   const database = join(profile, 'musikcube', '1', 'musik.db');
-  if (!existsSync(database)) throw new Error(`Missing indexed catalog: ${database}`);
+  if (!existsSync(database)) throw new Error(`Missing indexed library: ${database}`);
   const condition = values.workload === 'metadata' ? 'source_id=0' : 'source_id<>0';
-  /* a clean shutdown can remove WAL sidecars. SQLite may need to create them to read the catalog. */
+  /* a clean shutdown can remove WAL sidecars. SQLite may need to create them to read the library. */
   const count = Number(run('sqlite3', [database, `SELECT count(*) FROM tracks WHERE ${condition}`]).trim());
   if (count !== expected) throw new Error(`Expected ${expected} tracks; found ${count}`);
   const previous = baseline?.samples.find(sample => sample.tracks === count);

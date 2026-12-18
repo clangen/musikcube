@@ -1,6 +1,6 @@
 /* Observe every PTY update during an edit, including the frame before its
 metadata reply. Settled-screen checks alone cannot detect disappearing rows. */
-const { END } = require('./catalog');
+const { END } = require('./library');
 
 async function checkReorderContinuity(terminal, firstTrack, secondTrack, label) {
   terminal.send(END);

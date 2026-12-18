@@ -7,7 +7,7 @@ Status: accepted
 A public C host must be able to start the same runtime as musikcube without
 constructing private queues, attaching mutable services, or reproducing internal
 startup and shutdown order. Lightweight consumers should not need an indexer or
-catalog playback merely to use providers.
+library playback merely to use providers.
 
 ## Decision and rationale
 
@@ -15,7 +15,7 @@ The context owns its configured engine services and their message queue.
 Default creation starts the full engine. Callers may instead select an immutable
 set of Library, Plugins, Indexer, and Playback services at creation. Prerequisites
 expand automatically; Playback does not require Indexer. An empty set retains
-request processing for caller-owned catalogs and remote sessions.
+request processing for caller-owned libraries and remote sessions.
 
 The host controls dispatch on one owner thread. App and plugin threads can call
 ordinary service operations directly. Controls that need the owner use the

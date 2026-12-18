@@ -62,7 +62,7 @@ static void waitFor(Output::Writer& writer, Sink& sink, unsigned count) {
 }
 
 /* write explicit little-endian WAV header fields; no user-owned media or
-catalog is involved in the decoder-to-hardware integration case. */
+library is involved in the decoder-to-hardware integration case. */
 static void littleEndian(std::ostream& output, uint32_t value, unsigned bytes) {
     for (unsigned i = 0; i < bytes; ++i) {
         output.put(static_cast<char>((value >> (i * 8)) & 255));

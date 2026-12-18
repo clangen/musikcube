@@ -106,7 +106,7 @@ namespace {
             return false;
         }
 
-        /* filtering must happen before offset, not after taking a catalog page. */
+        /* filtering must happen before offset, not after taking a library page. */
         query.limit = 1;
         query.offset = 1;
         if (!query.Run(database, rows) || rows->ids != std::vector<int64_t> { thirdTrack }) {
@@ -220,7 +220,7 @@ namespace {
         {
             return false;
         }
-        /* a read-only pre-v14 catalog still uses unity as its absent tag. */
+        /* a read-only pre-v14 library still uses unity as its absent tag. */
         const auto& gain = page.rows[0].replayGain;
         if (!gain || !gain->track_gain.present || gain->track_gain.value != -3.25f ||
             gain->track_peak.present || gain->album_gain.present || gain->album_peak.present ||
@@ -244,7 +244,7 @@ namespace {
     }
 }
 
-/* Initialize an in-memory SQLite catalog and exercise the typed query implementation directly. */
+/* Initialize an in-memory SQLite library and exercise the typed query implementation directly. */
 int main() {
     sqlite3* raw = nullptr;
     const auto opened = sqlite3_open(":memory:", &raw);

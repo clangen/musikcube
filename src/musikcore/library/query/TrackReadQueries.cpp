@@ -343,7 +343,7 @@ namespace musik { namespace core { namespace library { namespace query {
             }
         }
         const auto gainColumn = firstCoreColumn + static_cast<int>(columns.size());
-        /* a path-only read can open an unmigrated catalog. SQLite evaluates this uncorrelated
+        /* a path-only read can open an unmigrated library. SQLite evaluates this uncorrelated
         schema lookup once per statement and only when a row contains a unity value. */
         sql += ", rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak,"
             "CASE WHEN 1.0 IN (rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak) "

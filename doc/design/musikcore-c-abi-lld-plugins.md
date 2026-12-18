@@ -206,7 +206,7 @@ error becomes observable, even if it already returned all outstanding buffers.
 Ordinary backend operations are serialized. Stop can interrupt a blocked write
 or drain independently. Failed prepare and partially created instances are
 stopped before reuse or destruction. Service teardown detaches plugin hosts
-while playback/catalogs exist, then releases outputs before DLL unload. Reentry
+while playback/libraries exist, then releases outputs before DLL unload. Reentry
 is checked before service mutation. Cleanup failures that prevent quiescence are
 fatal.
 

@@ -105,7 +105,7 @@ int main() {
     options.flags = MC_CONTEXT_START_LOCAL;
     {
         /* local creation and repeated local selection must leave the saved
-        endpoint untouched, even when the persisted preferred catalog is remote. */
+        endpoint untouched, even when the persisted preferred library is remote. */
         api::Context context(options);
         auto remote = std::static_pointer_cast<library::RemoteLibraryService>(
             musik::core::library::DefaultRemoteService());
@@ -133,7 +133,7 @@ int main() {
             return 1;
         }
 
-        /* opting into the remote catalog starts its deferred connection. */
+        /* opting into the remote library starts its deferred connection. */
         if (!TEST_CHECK(context.SelectLibrary(MC_LIBRARY_REMOTE) == MC_OK) ||
             !TEST_CHECK(probe.WaitFor(1)) || !TEST_CHECK(!remoteUntouched()) ||
             !TEST_CHECK(context.Close() == MC_OK)) {
@@ -142,7 +142,7 @@ int main() {
     }
     {
         /* reconnect is also an explicit network action while the selected
-        catalog remains local; it must not require a remote-selection detour. */
+        library remains local; it must not require a remote-selection detour. */
         api::Context context(options);
         if (!TEST_CHECK(remoteUntouched()) ||
             !TEST_CHECK(context.ReconnectRemoteLibrary() == MC_OK) ||

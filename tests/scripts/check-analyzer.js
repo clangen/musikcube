@@ -8,7 +8,7 @@ const { stageTestRuntime } = require('./test-runtime');
 
 const [seeder, plugin, failingPlugin, checkMetadata] = process.argv.slice(2);
 
-/* the configuration directory contains the private catalog at a platform-specific path. */
+/* the configuration directory contains the private library at a platform-specific path. */
 function findDatabase(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);

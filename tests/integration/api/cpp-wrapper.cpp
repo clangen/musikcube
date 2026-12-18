@@ -15,7 +15,7 @@ using namespace wrapper_tests;
    legacy flow when no case is specified. Every invocation owns fresh services. */
 int main(int argc, char** argv) {
     if (argc != 2 && ((argc != 4 && argc != 5) || std::strcmp(argv[2], "--case") != 0)) {
-        std::fputs("Expected catalog directory [--case name [media directory]]\n", stderr);
+        std::fputs("Expected library directory [--case name [media directory]]\n", stderr);
         return 1;
     }
 

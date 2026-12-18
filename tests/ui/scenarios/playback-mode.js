@@ -4,7 +4,7 @@ const { createInterface } = require('node:readline');
 const {
   QUEUE_TITLE, FIRST_TRACK, DOWN, UP, HOME, END,
   focusFirstSearchTrack,
-} = require('../support/catalog');
+} = require('../support/library');
 const { appendToQueue } = require('./queue');
 
 /* the fixture publishes its bound loopback port before the TUI starts.

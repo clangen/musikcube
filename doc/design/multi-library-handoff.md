@@ -78,8 +78,11 @@ can also use several contexts for separate callback loops.
 
 ## Phase 1 handoff
 
-Both branches contain the implementation. Keep the maintainer’s staging intact. Use “library” consistently as specified in both AGENTS.md files. A
-repository-wide terminology cleanup is separate.
+The phase 1 commits are `f5efb5182` in musikcube and `d5f4bcb` in the bindings.
+The subsequent terminology sweep spans both checkouts. Keep the Ratatui
+daemon test and `tests/ui/support/library.js` together. Rebuild .NET callers
+using `LibraryEntry` for playlist entries. Update the CI pin when the matching
+bindings cleanup is committed. Keep the maintainer’s staging intact.
 
 The public entry point is in [library.h](../../include/musikcore/library.h).
 An app can open on a background thread, store the result in its tab and pass it

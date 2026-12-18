@@ -1,5 +1,5 @@
 /* Verify that visible lyrics follow playback and clear on stop. */
-const { focusFirstSearchTrack, FIRST_TRACK, SECOND_TRACK } = require('../support/catalog');
+const { focusFirstSearchTrack, FIRST_TRACK, SECOND_TRACK } = require('../support/library');
 
 async function checkLyrics(terminal) {
   await focusFirstSearchTrack(terminal);

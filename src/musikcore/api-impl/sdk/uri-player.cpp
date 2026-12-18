@@ -11,7 +11,7 @@
 namespace musik { namespace core { namespace ffi {
     namespace {
         /* file URIs require decoding before the regular-file fallback. provider
-        URIs keep their spelling; catalog credential URIs belong to track APIs. */
+        URIs keep their spelling; library URIs containing credentials belong to track APIs. */
         mc_result normalizeUri(const char* path, std::string& uri) {
             uri.assign(path);
             const auto colon = uri.find(':');

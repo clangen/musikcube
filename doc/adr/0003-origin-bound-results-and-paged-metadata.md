@@ -67,7 +67,7 @@ when a concrete consumer needs additional behavior.
 - Retain a second result window and coordinate its installation after metadata
   arrives: adds frontend state for a metadata reuse problem shared by consumers.
 - Resolve IDs through the current selection: stale results can silently refer
-  to another catalog or connection generation.
+  to another library or connection generation.
 
 ## Consequences and implementation
 

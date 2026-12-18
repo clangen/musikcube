@@ -17,7 +17,7 @@ const seederName = isWindows ? 'musikcube_seed_library.exe' : 'musikcube_seed_li
 const {
   QUEUE_TITLE, SEARCH_INPUT, FIRST_TRACK, SECOND_TRACK, FILTERED_LAST, DISTANT_TRACK, DOWN,
   focusFirstSearchTrack,
-} = require('./catalog');
+} = require('./library');
 const { checkSearch, checkSortOrder } = require('../scenarios/track-search');
 const { stageLocale, checkLocale } = require('../scenarios/locale');
 const { checkLyrics } = require('../scenarios/lyrics');

@@ -1,5 +1,5 @@
 /* Save, extend, reload, rename, and delete a playlist. */
-const { QUEUE_TITLE, focusFirstSearchTrack, FIRST_TRACK, DOWN, END, HOME } = require('../support/catalog');
+const { QUEUE_TITLE, focusFirstSearchTrack, FIRST_TRACK, DOWN, END, HOME } = require('../support/library');
 
 const { checkReorderContinuity } = require('../support/reorder');
 

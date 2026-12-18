@@ -90,12 +90,12 @@ int main(int argc, char** argv) {
     if (mode == "database" || mode == "ignore") {
         /* reject the second track after the first has been checkpointed. */
         sqlite3* raw = nullptr;
-        require(sqlite3_open(database.c_str(), &raw) == SQLITE_OK, "open fixture catalog");
+        require(sqlite3_open(database.c_str(), &raw) == SQLITE_OK, "open fixture library");
         require(sqlite3_exec(raw,
             "CREATE TRIGGER reject_pending BEFORE INSERT ON tracks WHEN NEW.filename='pending' "
             "BEGIN SELECT RAISE(FAIL, 'injected failure'); END", nullptr, nullptr, nullptr) == SQLITE_OK,
             "install failing write");
-        require(sqlite3_close(raw) == SQLITE_OK, "close fixture catalog");
+        require(sqlite3_close(raw) == SQLITE_OK, "close fixture library");
     }
     const auto media = dataPath / "media";
     Indexer indexer(context);
@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
     sqlite3* raw = nullptr;
     sqlite3_stmt* statement = nullptr;
     require(sqlite3_open_v2(database.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK,
-        "open catalog for replay gain");
+        "open library for replay gain");
     require(sqlite3_prepare_v2(raw,
         "SELECT r.track_gain FROM replay_gain r JOIN tracks t ON t.id=r.track_id WHERE t.filename='committed' AND r.track_peak IS NULL",
         -1, &statement, nullptr) == SQLITE_OK && sqlite3_step(statement) == SQLITE_ROW &&

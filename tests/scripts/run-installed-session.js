@@ -1,9 +1,9 @@
-/* Coordinate a withheld remote reply with the installed consumer's catalog switch. */
+/* Coordinate a withheld remote reply with the installed consumer's library switch. */
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
 
-const [serverPath, clientPath, catalog] = process.argv.slice(2);
+const [serverPath, clientPath, library] = process.argv.slice(2);
 
 async function run() {
   const children = new Set();
@@ -33,7 +33,7 @@ async function run() {
     ]);
     if (!/^\d+$/.test(port)) throw new Error('Invalid loopback port: ' + port);
 
-    const client = start(clientPath, [catalog, port]);
+    const client = start(clientPath, [library, port]);
     client.child.stdin.end();
     const clientLines = createInterface({ input: client.child.stdout });
     server.child.stdin.on('error', error => console.error(error.message));

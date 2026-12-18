@@ -148,7 +148,7 @@ Indexer::Indexer(const std::string& libraryPath, const std::string& dbFilename)
 
     db::Connection connection;
     if (connection.Open(this->dbFilename.c_str()) != db::Okay) {
-        throw std::runtime_error("could not open indexer catalog");
+        throw std::runtime_error("could not open the library for indexing");
     }
     std::set<int> sourceIds;
     for (const auto& source : this->sources) {
@@ -698,7 +698,7 @@ void Indexer::RunScans() {
         this->Started.Publish();
 
         if (this->dbConnection.Open(this->dbFilename.c_str(), 0) != db::Okay) {
-            musik::debug::warning(TAG, "could not open catalog for indexing");
+            musik::debug::warning(TAG, "could not open library for indexing");
             this->dbConnection.Close();
             this->CompleteScan();
             continue;
@@ -729,7 +729,7 @@ void Indexer::RunScans() {
                     }
                 }
                 else {
-                    musik::debug::warning(TAG, "catalog writes failed during indexing");
+                    musik::debug::warning(TAG, "library writes failed during indexing");
                 }
             }
             this->FinishBatch();

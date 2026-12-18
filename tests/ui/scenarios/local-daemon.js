@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createConnection, createServer } = require('node:net');
 const { promisify } = require('node:util');
-const { DOWN, UP } = require('../support/catalog');
+const { DOWN, UP } = require('../support/library');
 
 async function daemonPorts() {
   const servers = [createServer(), createServer()];

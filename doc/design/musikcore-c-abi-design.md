@@ -438,7 +438,7 @@ Startup restores local playback settings and the saved queue before exposing
 the context, so a later dispatch cannot overwrite newly submitted commands.
 Remote restoration is asynchronous because its transport requires host dispatch.
 Provider caches retire after their users stop, including when visualizers acquired
-providers without library Playback. Concurrent factory use retains a synchronized
+providers without the Playback service. Concurrent factory use retains a synchronized
 cache snapshot. Shutdown drains callbacks and joins workers before provider
 cleanup and native unload; a failed provider cleanup cannot be treated as a
 recoverable status permitting unload. Recoverable runtime errors may be reported
@@ -461,8 +461,8 @@ Working C and header-only C++ examples:
 ### Explicit URI players
 
 `mc_player_create(context, &player)` constructs an owned player with a separate
-transport/output. It requires Plugins and never enables Library, Indexer, or the
-library Playback service. A Plugins-only context therefore supports playback
+transport/output. It requires Plugins and never enables the Library, Indexer,
+or Playback services. A Plugins-only context therefore supports playback
 without creating a database. `mc_player_play_uri` copies a filesystem path or
 provider URI and accepts an asynchronous open; sample state or observe changes
 through context dispatch. State includes buffering, playing, paused, finished,
@@ -827,7 +827,7 @@ immutable snapshot owned by the setting result.
 Applications use opaque `mc_media_stream`, `mc_media_decoder`, `mc_media_encoder`,
 and `mc_media_pcm` handles. They are context-owned session children with public C
 operations and header-only C++ owners; plugin service tables and plugin PCM types
-remain separate. They require Plugins, not Library or library Playback. See
+remain separate. Only the Plugins service is required. See
 [ADR-0006](../adr/0006-explicit-uri-player-resources.md) for the ownership rationale.
 
 Stream creation selects a provider without blocking I/O on the context owner.

@@ -1,4 +1,4 @@
-/* run migration and recovery in distinct processes against one isolated catalog.
+/* run migration and recovery in distinct processes against one isolated library.
 a process-local flag would pass same-process restart tests and fail this contract. */
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');

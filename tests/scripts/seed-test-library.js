@@ -1,5 +1,5 @@
 /* Generate deterministic WAV files and run the production C++ indexer over them.
-   Integration tests and TUI scenarios share these isolated catalogs so they can
+   Integration tests and TUI scenarios share these isolated libraries so they can
    exercise real indexed metadata without depending on a user's music collection. */
 
 const { spawnSync } = require('child_process');
@@ -109,7 +109,7 @@ function wave({ title, artist, album, genre, track, lyrics, artwork }, seconds, 
   ]));
 }
 
-/* Write either the small named contract fixture or a larger deterministic artist/album catalog. */
+/* Write either the small named contract fixture or a larger deterministic artist/album library. */
 function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwork, titleFallbacks) {
   if (count === 2) {
     writeFileSync(join(media, '01-morning.wav'), wave({

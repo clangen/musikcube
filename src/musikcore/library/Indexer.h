@@ -67,7 +67,7 @@ namespace musik { namespace core {
         class TagReader;
     }
 
-    /* owns the local catalog's indexing worker and provider sources. callers
+    /* owns the local library's indexing worker and provider sources. callers
     schedule work here and observe progress through its notifications; remote
     libraries have no indexer. */
     class Indexer final {

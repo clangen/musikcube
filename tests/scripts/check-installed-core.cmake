@@ -59,15 +59,15 @@ if(APPLE)
 endif()
 
 foreach(language IN ITEMS c cpp)
-  run("${consumer_bin}/query_${language}${exe}" "${CATALOG}")
+  run("${consumer_bin}/query_${language}${exe}" "${LIBRARY_DIRECTORY}")
   if(NOT last_output MATCHES "Morning Light")
-    message(FATAL_ERROR "Installed ${language} consumer did not read the fixture catalog at ${root}\n${last_output}")
+    message(FATAL_ERROR "Installed ${language} consumer did not read the fixture library at ${root}\n${last_output}")
   endif()
-  run("${consumer_bin}/query_${language}${exe}" "${CATALOG}" "none")
+  run("${consumer_bin}/query_${language}${exe}" "${LIBRARY_DIRECTORY}" "none")
   if(NOT last_output STREQUAL "")
     message(FATAL_ERROR "Installed ${language} consumer ignored empty scope at ${root}\n${last_output}")
   endif()
-  run("${consumer_bin}/query_${language}${exe}" "${CATALOG}" "0")
+  run("${consumer_bin}/query_${language}${exe}" "${LIBRARY_DIRECTORY}" "0")
   if(NOT last_output MATCHES "Morning Light")
     message(FATAL_ERROR "Installed ${language} consumer lost source zero at ${root}\n${last_output}")
   endif()
@@ -76,7 +76,7 @@ endforeach()
 file(MAKE_DIRECTORY "${root}/config")
 run("${CMAKE_COMMAND}" -E env "HOME=${root}/config" "XDG_CONFIG_HOME=${root}/config" "APPDATA=${root}/config"
   "${NODE}" "${CMAKE_CURRENT_LIST_DIR}/run-installed-session.js"
-  "${REMOTE_TEST}" "${consumer_bin}/session${exe}" "${CATALOG}")
+  "${REMOTE_TEST}" "${consumer_bin}/session${exe}" "${LIBRARY_DIRECTORY}")
 
 # use an empty isolated directory even in builds without an output provider.
 set(plugins "${runtime}/managed-test-plugins")
@@ -95,7 +95,7 @@ if(INSTALLED_TEST_PLUGIN)
 endif()
 
 # share the indexed fixture, but isolate settings and load only null output.
-get_filename_component(config_directory "${CATALOG}/../.." ABSOLUTE)
+get_filename_component(config_directory "${LIBRARY_DIRECTORY}/../.." ABSOLUTE)
 if(NOT DEFINED MEDIA_DIRECTORY)
   set(MEDIA_DIRECTORY "${config_directory}/media")
 endif()
@@ -103,7 +103,7 @@ foreach(language IN ITEMS c cpp)
   run("${CMAKE_COMMAND}" -E env "HOME=${config_directory}" "XDG_CONFIG_HOME=${config_directory}" "APPDATA=${config_directory}"
     "${consumer_bin}/engine_${language}${exe}" "${plugins}")
   if(NOT last_output MATCHES "Morning Light" OR NOT last_output MATCHES "Library tracks: [1-9]")
-    message(FATAL_ERROR "Installed engine ${language} did not read the configured catalog at ${root}\n${last_output}")
+    message(FATAL_ERROR "Installed engine ${language} did not read the configured library at ${root}\n${last_output}")
   endif()
 endforeach()
 

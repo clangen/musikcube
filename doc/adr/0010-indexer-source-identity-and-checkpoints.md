@@ -12,7 +12,7 @@ progress if cancellation requires a scan-wide rollback.
 ## Decision and rationale
 
 Identify a source by its plugin ID and stable source key, and derive a
-deterministic numeric catalog identity. Display names are independent metadata;
+stable numeric source ID within the library. Display names are independent metadata;
 renaming a source does not change its saved identity. Reject active identity
 collisions rather than silently merging sources.
 

@@ -6,7 +6,7 @@ const { parseArgs } = require('node:util');
 const { Terminal } = require('../support/terminal');
 const { withRuntime } = require('../support/artifacts');
 const { stageTestRuntime } = require('../../scripts/test-runtime');
-const { SEARCH_INPUT, FIRST_TRACK } = require('../support/catalog');
+const { SEARCH_INPUT, FIRST_TRACK } = require('../support/library');
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {

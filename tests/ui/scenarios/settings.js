@@ -1,5 +1,5 @@
 /* Exercise playback and plugin settings independently of library navigation. */
-const { DOWN, RIGHT, HOME, END } = require('../support/catalog');
+const { DOWN, RIGHT, HOME, END } = require('../support/library');
 
 async function checkSettings(terminal, { staged, hasServer }) {
   if (staged.some(name => /^(?:lib)?supereqdsp\./.test(name))) {

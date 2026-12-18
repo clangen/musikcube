@@ -115,7 +115,7 @@ namespace runtime_tests {
     }
 
     /* Inspect the private registry because its numeric identity is outside the public API.
-    A repeated name must keep its origin, while different catalogs need
+    A repeated name must keep its origin, while different libraries need
     distinct persisted IDs even when the settings file starts empty. */
     bool checkRegistry() {
         int localId = 0, remoteId = 0;

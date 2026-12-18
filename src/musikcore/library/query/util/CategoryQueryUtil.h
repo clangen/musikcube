@@ -283,7 +283,7 @@ namespace musik { namespace core { namespace library { namespace query {
             PredicateList& regular,
             PredicateList& extended);
 
-        /* include the display genre for older catalogs and the individual indexed genres. */
+        /* include the display genre for older libraries and the individual indexed genres. */
         inline std::string GenreIdsForTrack(const std::string& alias) {
             return "SELECT " + alias + ".visual_genre_id UNION ALL SELECT genre_id FROM track_genres WHERE track_id=" +
                 alias + ".id";

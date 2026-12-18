@@ -103,15 +103,15 @@ cmake --build --preset windows-release --target musikcube_ui_tests
 ctest --test-dir build/windows-x64 -C Release -R windows_console --output-on-failure
 ```
 
-The scenario runs `musikcube-cmd.exe` in a Windows pseudoconsole with a temporary profile and generated catalog. It checks that loaded tracks stay visible through repeated height changes and that the normal keyboard shortcut exits cleanly. On failure it retains the text screen, SVG, terminal transcript, and app logs under the build directory.
+The scenario runs `musikcube-cmd.exe` in a Windows pseudoconsole with a temporary profile and generated library. It checks that loaded tracks stay visible through repeated height changes and that the normal keyboard shortcut exits cleanly. On failure it retains the text screen, SVG, terminal transcript, and app logs under the build directory.
 
-To compare two Windows Release builds, generate a local catalog once and pass its database to the benchmark. The benchmark copies the database for each run and uses null audio output so the comparison can run without an audio device.
+To compare two Windows Release builds, generate a local library once and pass its database to the benchmark. The benchmark copies the database for each run and uses null audio output so the comparison can run without an audio device.
 
 ```powershell
 $build = 'build/windows-x64'
 $baselineBin = 'C:\path\to\baseline\bin'
-$catalog = node tests/scripts/seed-test-library.js --tracks 10000 --stereo --indexer bin64/Release/musikcube_seed_library.exe $build | Select-Object -Last 1
-node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_conpty_host.exe" $catalog $baselineBin bin64/Release "$build/performance/comparison"
+$library = node tests/scripts/seed-test-library.js --tracks 10000 --stereo --indexer bin64/Release/musikcube_seed_library.exe $build | Select-Object -Last 1
+node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_conpty_host.exe" $library $baselineBin bin64/Release "$build/performance/comparison"
 ```
 
 The benchmark reports startup, search and filter latency, idle and playback CPU, and process memory. It writes raw samples to `results.json` in the specified output directory.

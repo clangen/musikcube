@@ -1,5 +1,5 @@
 /* stage only the real decoder, accelerated capture output, and optional HTTP provider.
-no catalog/indexer is involved. drive a dynamic loopback server for normal and
+no library/indexer is involved. drive a dynamic loopback server for normal and
 interrupted opens while the native client checks public API lifetime contracts. */
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');

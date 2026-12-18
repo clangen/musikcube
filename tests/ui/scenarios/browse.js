@@ -2,7 +2,7 @@
 const {
   QUEUE_TITLE, SEARCH_INPUT, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, DOWN, UP, END, HOME,
   focusFirstSearchTrack, openFirstAlbumActions,
-} = require('../support/catalog');
+} = require('../support/library');
 
 async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
   if (!afterPlaylists) {

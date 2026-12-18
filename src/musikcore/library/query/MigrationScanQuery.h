@@ -5,7 +5,7 @@
 
 namespace musik { namespace core { namespace library { namespace query {
 
-    /* keeps migration follow-up work with its catalog, including when no
+    /* keeps migration follow-up work with its library, including when no
     scanner is running. use Require inside the schema transaction and Complete
     inside the final scan transaction. QueryBase makes this noncopyable. */
     class MigrationScanQuery final : public QueryBase {

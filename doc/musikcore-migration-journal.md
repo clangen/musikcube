@@ -63,17 +63,17 @@ Core selection and playback now capture backend identity directly. They no longe
 
 ## Managed runtime
 
-The production C API can start the configured catalog, playback engine, and plugins through context creation. The context owns the runtime queue and wakes a blocking host for both immediate and delayed work. Shutdown stops producers before releasing the queue, and retained catalogs keep their closed backend storage valid.
+The production C API can start the configured library, playback engine, and plugins through context creation. The context owns the runtime queue and wakes a blocking host for both immediate and delayed work. Shutdown stops producers before releasing the queue, and retained libraries keep their closed backend storage valid.
 
-The public-only integration test started playback through Null output, delivered a delayed reload on the owner thread, and restarted the runtime while retaining a catalog handle. It passed five consecutive runs. Cube startup still uses the legacy entry point pending the equalizer notification cutover.
+The public-only integration test started playback through Null output, delivered a delayed reload on the owner thread, and restarted the runtime while retaining a library handle. It passed five consecutive runs. Cube startup still uses the legacy entry point pending the equalizer notification cutover.
 
 Cube now also uses the managed context for startup and core shutdown. The equalizer overlay subscribes to context dispatch, allowing the core and UI queues to run separately. All 46 Linux Release tests passed. The managed runtime, Browse, and playlist cases each passed six consecutive focused runs.
 
 The managed loopback test exposed a no-op when reconnecting to an unchanged address. Reconnect now replaces that connection. The test proves playback rejects a reference after switching libraries, reads still use the retained origin while its connection remains open, and reconnect invalidates the old generation. All 47 Linux Release tests passed.
 
-## Direct catalog selection
+## Direct library selection
 
-The managed context selects concrete local or remote catalogs. Playback switches its queue and caches to the selected catalog, invalidates old queue snapshots, and clears delayed work tied to the previous catalog. Plugin metadata and indexing use the local catalog. `MasterLibrary` remains in older integration fixtures.
+The managed context selects concrete local or remote libraries. Playback switches its queue and caches to the selected library, invalidates old queue snapshots, and clears delayed work tied to the previous library. Plugin metadata and indexing use the local library. `MasterLibrary` remains in older integration fixtures.
 
 All 47 Linux Release tests passed. The managed loopback, runtime, and Browse cases each passed four additional runs, including the new stale queue snapshot checks.
 
@@ -135,11 +135,11 @@ The frontend boundary test checks source includes and the real executable's dyna
 
 ## Installed application SDK
 
-The Unix install now includes public C and C++ headers and a relocatable CMake target named `musikcore::musikcore`. Install rules use the configured runtime directory so an out-of-tree build packages its own binaries. All 49 Linux Release tests passed. The installed-SDK test relocates its prefix, builds external C and C++ consumers, and runs both against an indexed catalog. The standalone scan also passed for the full installed library and plugin set at glibc 2.28.
+The Unix install now includes public C and C++ headers and a relocatable CMake target named `musikcore::musikcore`. Install rules use the configured runtime directory so an out-of-tree build packages its own binaries. All 49 Linux Release tests passed. The installed-SDK test relocates its prefix, builds external C and C++ consumers, and runs both against an indexed library. The standalone scan also passed for the full installed library and plugin set at glibc 2.28.
 
 ## Fixture seeder
 
-The seeder starts the public managed context, waits on public indexer callbacks, and verifies the catalog through a public typed search. It no longer starts private services or builds a query directly. All 49 Linux Release tests passed. The ABI-only Debug build also passed all 26 ASan/UBSan tests after making the fault-injection fixture use matching allocation and destruction.
+The seeder starts the public managed context, waits on public indexer callbacks, and verifies the library through a public typed search. It no longer starts private services or builds a query directly. All 49 Linux Release tests passed. The ABI-only Debug build also passed all 26 ASan/UBSan tests after making the fault-injection fixture use matching allocation and destruction.
 
 ## Linux search benchmark
 
@@ -147,7 +147,7 @@ A 20-run benchmark used the installed Linux Release app and 30,000 tracks. Media
 
 ## Loopback audio
 
-The Linux loopback test starts the real server, selects the remote catalog, and plays an indexed WAV through the HTTP stream and Null output. It checks that playback position advances. It also verifies that the log records the remote stream without its credential-bearing URI payload. All 50 Linux Release tests passed.
+The Linux loopback test starts the real server, selects the remote library, and plays an indexed WAV through the HTTP stream and Null output. It checks that playback position advances. It also verifies that the log records the remote stream without its credential-bearing URI payload. All 50 Linux Release tests passed.
 
 ## Bridge cleanup
 
@@ -161,23 +161,23 @@ A clean Zig Release build with tests disabled passed the public import audit and
 
 Shutdown now invalidates playback handles, saves the playback session before stopping the engine, and joins context-owned online requests and playback reports. Indexer access is dispatcher-thread only. Plugin teardown uses the session's initialized set, including providers disabled while running. The loopback contract checks that disabling the live server and shutting down closes its listener before context destruction.
 
-The installed C consumer now starts a managed context with an explicit plugin directory and discovers the packaged Null output from outside the relocated prefix. The directory is selected before the process first discovers plugins. The native catalog fixture is linked into tests directly.
+The installed C consumer now starts a managed context with an explicit plugin directory and discovers the packaged Null output from outside the relocated prefix. The directory is selected before the process first discovers plugins. The native library fixture is linked into tests directly.
 
 Remote track pages fetch immediately. Unloaded rows stay blank for 50 ms before rendering skeletons. Loaded rows can render as soon as metadata arrives.
 
 ## Async contract audit fixes
 
-Category field results prepare borrowed views before dispatch. Online requests clear the caller's ID on rejection. Playlist mutations require an explicit catalog, and Cube retains the selected catalog through its playlist dialogs. Once mutation work starts, cancellation reports that it is in flight. Shutdown waits for local writes and reports an unknown outcome for remote writes that have no terminal reply.
+Category field results prepare borrowed views before dispatch. Online requests clear the caller's ID on rejection. Playlist mutations require an explicit library, and Cube retains the selected library through its playlist dialogs. Once mutation work starts, cancellation reports that it is in flight. Shutdown waits for local writes and reports an unknown outcome for remote writes that have no terminal reply.
 
 Context destruction now returns its status and keeps the handle intact when shutdown fails. Request queue saturation and stale playback snapshots have distinct statuses.
 
-Now Playing compares queue revisions and reads an origin-bound track result from the queue snapshot. The result shares the snapshot's ordered IDs, including duplicates. Cube no longer compares ID arrays or resolves queue rows against the currently selected catalog.
+Now Playing compares queue revisions and reads an origin-bound track result from the queue snapshot. The result shares the snapshot's ordered IDs, including duplicates. Cube no longer compares ID arrays or resolves queue rows against the currently selected library.
 
 ## Transport metadata rendering
 
 Transport shows only playback state while the async track read is pending. A successful read restores the localized metadata format, with fallbacks for empty fields. The format test covers pending fields, separators, and dollar-prefixed metadata. The queue TUI test monitors startup for incomplete metadata output. All 51 Linux Release tests passed.
 
-Transport and the window title now consume the playback engine's loaded track metadata through the public API. That restores mainline's data flow and removes the catalog reads after each track notification. A track change also respects the buffering display debounce. The indexed playback test covers in-memory tags, missing fields, and snapshot lifetime. The remote audio test verifies that the engine retains metadata during streamed playback. All 51 Linux Release tests passed.
+Transport and the window title now consume the playback engine's loaded track metadata through the public API. That restores mainline's data flow and removes the library reads after each track notification. A track change also respects the buffering display debounce. The indexed playback test covers in-memory tags, missing fields, and snapshot lifetime. The remote audio test verifies that the engine retains metadata during streamed playback. All 51 Linux Release tests passed.
 
 ## Transport transitions and PCM coverage
 
@@ -187,11 +187,11 @@ The headless transport scenarios for both playback modes hold output for 900 ms 
 
 ## Track result and request review
 
-Browse and Directories submit typed category and path selections. A shared app request helper carries the selected catalog across retries, cancels replaced requests, and ignores stale replies. The request test delivers the older reply last and covers submission rejection, completion retry, and teardown. TrackListView retains selection and viewport presentation.
+Browse and Directories submit typed category and path selections. A shared app request helper carries the selected library across retries, cancels replaced requests, and ignores stale replies. The request test delivers the older reply last and covers submission rejection, completion retry, and teardown. TrackListView retains selection and viewport presentation.
 
 Search now uses the same request lifecycle. Typing invalidates the previous completion immediately, and the input debounce starts the replacement query. Browse and Directories use one TrackListView::Show entry point with typed sources. Now Playing keeps the existing origin-bound queue snapshot and revision comparison.
 
-Lyrics uses playback's loaded title and artist and requests only embedded lyrics from the catalog. Playback separates track changes from stream progress and clears canceled startup tracks. Local and remote projection parity includes embedded lyrics. Older servers that omit projections may return no embedded lyrics and use the online fallback.
+Lyrics uses playback's loaded title and artist and requests only embedded lyrics from the library. Playback separates track changes from stream progress and clears canceled startup tracks. Local and remote projection parity includes embedded lyrics. Older servers that omit projections may return no embedded lyrics and use the online fallback.
 
 The application now tracks input polling requests per window, so releasing one request leaves other visible page loads responsive. The skeptical review caught the polling registry's destruction order, duplicate startup notifications, and remote lyrics support. Regression coverage includes stale selection replies, startup cancellation, remote lyrics projection, and headless lyrics changes through playback and stop.
 
@@ -203,7 +203,7 @@ The major release accepts the older-server embedded lyrics limitation.
 
 `musikcubed` now runs a managed public context. libev wakes the owner loop for
 dispatch and handles termination and rescan signals. The daemon selects the
-local catalog on startup without changing the catalog saved by the app.
+local library on startup without changing the library saved by the app.
 
 The Unix linkers enforce the checked-in core C ABI list and each plugin's
 declared entry points. Both shipped executables export no symbols. Tests that

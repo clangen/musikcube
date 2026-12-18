@@ -167,7 +167,7 @@ void MPRISRemote::RefreshArtwork() noexcept {
             serial = this->generation.load();
         }
 
-        /* read on the worker so a remote catalog cannot block playback events. */
+        /* read on the worker so a remote library cannot block playback events. */
         std::string nextPath;
         std::string nextUri;
         TemporaryArtwork temporary;

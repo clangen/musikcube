@@ -52,8 +52,8 @@ typedef void (MC_CALL* mc_library_text_fn)(void* user_data, mc_string_view text)
 /* lets a plugin read the local library using specific operations. calls may
 block on the database and invoke their callbacks before returning. query scope
 is borrowed during the call; null includes all sources. source scope filters
-browse results. explicit IDs, saved playlist membership, and the category field
-catalog retain their identity or catalog semantics for every valid scope. */
+browse results. changing scope leaves explicit IDs, saved playlist membership
+and the list of category fields unchanged. */
 typedef struct mc_plugin_library_service {
     /* available bytes. initialize with MC_PLUGIN_LIBRARY_SERVICE_DEFAULT. */
     uint32_t struct_size;

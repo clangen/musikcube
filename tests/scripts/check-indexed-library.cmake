@@ -38,7 +38,7 @@ if(DEFINED READ_SEED)
   # still point to the original fixture's read-only WAV files.
   file(RELATIVE_PATH relative_database "${config_directory}" "${database}")
   string(RANDOM LENGTH 16 suffix)
-  set(case_directory "${BUILD_DIR}/tests/bin/library-fixtures/catalog-${suffix}")
+  set(case_directory "${BUILD_DIR}/tests/bin/library-fixtures/library-${suffix}")
   file(MAKE_DIRECTORY "${case_directory}")
   file(COPY "${config_directory}/musikcube" DESTINATION "${case_directory}")
   set(config_directory "${case_directory}")
@@ -46,7 +46,7 @@ if(DEFINED READ_SEED)
   get_filename_component(directory "${database}" DIRECTORY)
 endif()
 
-# Each selected case gets its own catalog and process so an earlier assertion
+# Each selected case gets its own library and process so an earlier assertion
 # cannot hide a later contract or leak settings into another test.
 if(DEFINED ISOLATED_CONTEXTS)
   set(second "${config_directory}/second")
@@ -60,7 +60,7 @@ if(DEFINED ISOLATED_CONTEXTS)
   endif()
 elseif(DEFINED INSTALLED_SDK_SOURCE)
   execute_process(COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${BUILD_DIR}" "-DSOURCE=${INSTALLED_SDK_SOURCE}"
-    "-DCATALOG=${directory}" "-DMEDIA_DIRECTORY=${media_directory}" "-DINSTALLED_TEST_PLUGIN=${INSTALLED_TEST_PLUGIN}"
+    "-DLIBRARY_DIRECTORY=${directory}" "-DMEDIA_DIRECTORY=${media_directory}" "-DINSTALLED_TEST_PLUGIN=${INSTALLED_TEST_PLUGIN}"
     "-DTEST_CONFIG=${TEST_CONFIG}"
     "-DNODE=${NODE}" "-DREMOTE_TEST=${REMOTE_TEST}" "-DCONSUMER_SANITIZERS=${CONSUMER_SANITIZERS}"
     -P "${CMAKE_CURRENT_LIST_DIR}/check-installed-core.cmake"

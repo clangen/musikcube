@@ -1,5 +1,5 @@
 /* stop an indexer during a blocked stream open and during analyzer finish.
-each run owns its catalog and synchronizes with the exact blocked callback. */
+each run owns its library and synchronizes with the exact blocked callback. */
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
 const { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFile, writeFileSync } = require('node:fs');

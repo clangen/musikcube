@@ -12,7 +12,7 @@ hiding saved entries or allowing invalid source-owned edits.
 ## Decision and rationale
 
 Scope belongs to a library instance. Aliases share its selection; independently
-created instances remain independent, including those addressing the same catalog.
+created instances remain independent, including those addressing the same library.
 Filtered queries capture immutable intent at submission. An effective scope change
 invalidates pending work through normal cancellation rather than delivering stale
 success or retargeting it. Equivalent selections do not invalidate work.

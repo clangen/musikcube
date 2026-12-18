@@ -67,7 +67,7 @@ namespace {
         return MC_OK;
     }
 
-    /* each record has enough metadata to be visible through the real catalog. */
+    /* each record has enough metadata to be visible through the real library. */
     mc_result save(const mc_indexer_writer& writer, const char* id, bool addArtwork = false) {
         mc_indexer_track_metadata* record = nullptr;
         auto result = writer.create_record(writer.context, &record);
@@ -121,7 +121,7 @@ namespace {
         mc_indexer_scan_decision* decision, mc_error**)
     {
         auto& source = *static_cast<Source*>(instance);
-        /* A worker created by the source cannot use its scan's catalog connection. */
+        /* A worker created by the source cannot use its scan's library connection. */
         mc_indexer_track_metadata* record = nullptr;
         if (writer->create_record(writer->context, &record) != MC_OK) {
             return MC_ERROR_PLUGIN;
