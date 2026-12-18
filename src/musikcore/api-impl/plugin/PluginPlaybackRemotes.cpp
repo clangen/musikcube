@@ -44,6 +44,7 @@ namespace musik { namespace core { namespace plugin {
             this->playbackService.context = this;
             this->playbackService.read_state = ReadState;
             this->playbackService.control_async = ControlAsync;
+            this->playbackService.set_volume_async = SetVolumeAsync;
             this->playbackService.with_playback_async = WithPlaybackAsync;
             this->indexerService.context = this;
             this->indexerService.schedule_async = ScheduleIndexerAsync;
@@ -163,18 +164,38 @@ namespace musik { namespace core { namespace plugin {
             });
         }
 
-        static mc_result MC_CALL ControlAsync(void* context, mc_playback_command command, double value,
-            mc_playback_remote_completion_fn completion, void* userData)
-        {
-            if (!context || !completion || mc_playback::ValidateCommand(command, value) != MC_OK) {
+        template<class Action>
+        static mc_result PostControl(void* context, Action action, mc_playback_remote_completion_fn completion, void* data) {
+            if (!context || !completion) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             auto& self = *static_cast<Remote*>(context);
-            auto control = [&self, command, value, completion, userData](bool stopped) {
-                const auto status = stopped ? MC_ERROR_CANCELLED : mc_playback_control(self.playback, command, value);
-                completion(userData, status);
+            auto control = [&self, action, completion, data](bool stopped) {
+                completion(data, stopped ? MC_ERROR_CANCELLED : action(self.playback));
             };
             return ffi::exception_barrier(nullptr, [&] { return self.dispatch.PostCommand(control); });
+        }
+
+        static mc_result MC_CALL ControlAsync(
+            void* context, mc_playback_command command, mc_playback_remote_completion_fn completion, void* data)
+        {
+            if (!mc_playback::ValidCommand(command)) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            return PostControl(context, [command](mc_playback* playback) {
+                return mc_playback_control(playback, command);
+            }, completion, data);
+        }
+
+        static mc_result MC_CALL SetVolumeAsync(
+            void* context, double volume, mc_playback_remote_completion_fn completion, void* data)
+        {
+            if (!mc_playback::ValidVolume(volume)) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            return PostControl(context, [volume](mc_playback* playback) {
+                return mc_playback_set_volume(playback, volume);
+            }, completion, data);
         }
 
         static mc_result MC_CALL WithPlaybackAsync(void* context, mc_playback_remote_access_fn completion, void* userData) {
@@ -218,7 +239,7 @@ namespace musik { namespace core { namespace plugin {
                 mc_track_ref* identity = nullptr;
                 if (mc_playback_get_current_track(self.playback, &identity) == MC_OK) {
                     track = api::TrackRef(identity);
-                    event.track = track.Get();
+                    event.payload.track = track.Get();
                 }
             }
             self.factory.InvokeCallback("playback remote notification threw", [&](const auto& api) {

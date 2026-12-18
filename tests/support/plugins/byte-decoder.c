@@ -105,7 +105,11 @@ static mc_result MC_CALL decode(
         return status;
     }
     const mc_plugin_audio_scratch_service* scratch = decoder->scratch;
-    const mc_audio_format format = { sizeof(mc_audio_format), decoder->rate, 1, 0 };
+    const mc_audio_format format = {
+        .sample_rate = decoder->rate,
+        .channels = 1,
+        .channel_layout = 0,
+    };
     status = scratch->set_format(scratch->context, buffer, &format);
     if (status != MC_OK) {
         return status;

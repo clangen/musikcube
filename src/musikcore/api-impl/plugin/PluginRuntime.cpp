@@ -41,7 +41,8 @@
 #include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
 #include <string_view>
 #include "../common/error.h"
-#include "../common/primitives.h"
+#include <cstring>
+#include <utf8.h>
 #include <musikcore/api-impl/sdk/settings-shape.h>
 #include <cmath>
 #include <filesystem>
@@ -223,7 +224,7 @@ namespace musik { namespace core { namespace plugin {
     }
 
     static mc_result MC_CALL readInteger(void* context, const mc_integer_setting* setting, int32_t* value) {
-        if (!setting || !value || !ffi::valid_text(setting->key, false) ||
+        if (!setting || !value || !ffi::valid_setting_key(setting->key) ||
             setting->default_value < setting->minimum || setting->default_value > setting->maximum)
         {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -237,7 +238,7 @@ namespace musik { namespace core { namespace plugin {
     }
 
     static mc_result MC_CALL readBoolean(void* context, const char* key, bool fallback, bool* value) {
-        if (!value || !ffi::valid_text(key, false)) {
+        if (!value || !ffi::valid_setting_key(key)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {
@@ -247,7 +248,7 @@ namespace musik { namespace core { namespace plugin {
     }
 
     static mc_result MC_CALL readNumber(void* context, const char* key, double fallback, double* value) {
-        if (!value || !std::isfinite(fallback) || !ffi::valid_text(key, false)) {
+        if (!value || !std::isfinite(fallback) || !ffi::valid_setting_key(key)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {
@@ -259,7 +260,9 @@ namespace musik { namespace core { namespace plugin {
 
     static mc_result MC_CALL readText(
         void* context, const char* key, const char* fallback, mc_setting_text_fn read, void* userData) {
-        if (!read || !ffi::valid_text(key, false) || !ffi::valid_text(fallback)) {
+        if (!read || !ffi::valid_setting_key(key) ||
+            (fallback && !utf8::is_valid(fallback, fallback + std::strlen(fallback))))
+        {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return ffi::exception_barrier(nullptr, [&] {

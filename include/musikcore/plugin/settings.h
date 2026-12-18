@@ -97,7 +97,9 @@ typedef struct mc_configuration_api {
 /* receives a setting value during a synchronous read. copy it to retain it. */
 typedef void (MC_CALL* mc_setting_text_fn)(void* user_data, mc_string_view value);
 
-/* access the setting store scoped to the factory's plugin. callbacks are
+/* access the setting store scoped to the factory's plugin. keys must be
+nonempty UTF-8. reads reject malformed keys and text fallbacks before
+storing defaults or calling the supplied callback. callbacks are
 thread-safe and valid through instance destruction; keep them off real-time
 callbacks because writes perform disk I/O. a stream can snapshot its settings
 at creation so later edits only affect new requests. */
@@ -118,7 +120,8 @@ typedef struct mc_plugin_settings_service {
     /* read a finite number, using the finite fallback if it is absent or invalid. */
     mc_result(MC_CALL* read_number)(void* context, const char* key, double fallback, double* value);
 
-    /* read text with a fallback; the callback's view is valid only during the call. */
+    /* read text with a UTF-8 fallback. null means empty. the callback's view
+    is valid only during the call. */
     mc_result(MC_CALL* read_text)(void* context, const char* key, const char* fallback,
         mc_setting_text_fn read, void* user_data);
 

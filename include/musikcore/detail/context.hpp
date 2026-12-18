@@ -2,6 +2,7 @@
 #define MUSIKCORE_DETAIL_CONTEXT_HPP
 
 #include <musikcore/context.h>
+#include <musikcore/detail/string.hpp>
 #include <musikcore/library/query.hpp>
 
 #include <cstdio>
@@ -93,6 +94,13 @@ namespace musik { namespace core { namespace api {
     };
 
     namespace detail {
+        inline std::string checkedString(std::string_view value) {
+            if (hasEmbeddedNull(value)) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+            return std::string(value);
+        }
+
         template<class Event>
         struct ListenerCallback : std::enable_shared_from_this<ListenerCallback<Event>> {
             explicit ListenerCallback(std::function<void(const Event&)> callback) : callback(std::move(callback)) {}

@@ -65,7 +65,7 @@ namespace musik { namespace core { namespace plugin {
                 });
             },
             .set_replay_gain = [](void* context, const mc_replay_gain_values* gain) -> mc_result {
-                if (!gain || gain->struct_size < sizeof(*gain)) {
+                if (!gain) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
                 return ffi::exception_barrier(nullptr, [&] {

@@ -82,7 +82,7 @@ namespace musik { namespace core { namespace audio {
         mc_result CurrentTrack(mc_track_ref& track) override;
         mc_result CurrentMetadata(mc_track_page& page) override;
         mc_result GetQueueSnapshot(mc_play_queue& queue) override;
-        mc_result Control(mc_playback_command command, double value) override;
+        mc_result Control(mc_playback_command command) override;
         mc_result Play(const TrackListData& tracks, size_t index) override;
         mc_result Insert(const TrackListData& tracks, mc_playback_track_action placement) override;
         mc_result ReplaceQueue(const TrackListData& tracks) override;
@@ -124,14 +124,14 @@ namespace musik { namespace core { namespace audio {
         void ToggleRepeatMode();
         musik::core::audio::PlaybackState GetPlaybackState();
         double GetVolume();
-        void SetVolume(double vol);
+        mc_result SetVolume(double vol) override;
         mc_result Pause();
         mc_result Resume();
         mc_result PauseOrResume();
         bool IsMuted();
         void ToggleMute();
         double GetPosition();
-        void SetPosition(double seconds);
+        mc_result SetPosition(double seconds) override;
         double GetDuration();
         std::optional<api::Track> GetTrack(size_t index);
         musik::core::audio::TimeChangeMode GetTimeChangeMode() noexcept;

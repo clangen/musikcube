@@ -1,4 +1,5 @@
 #include <musikcore/abi.h>
+#include <musikcore/plugin/audio.h>
 #include <musikcore/library.h>
 
 #include <type_traits>
@@ -19,17 +20,16 @@ constexpr mc_playlist_create_options default_playlist = MC_PLAYLIST_CREATE_OPTIO
 static_assert(
     default_scope.struct_size == sizeof(mc_library_scope) && !default_scope.sources, "unrestricted scope default");
 static_assert(
-    default_sources.struct_size == sizeof(mc_library_source_filter) && !default_sources.ids && !default_sources.count,
+    !default_sources.ids && !default_sources.count,
     "empty source filter default");
-static_assert(default_playlist.struct_size == sizeof(mc_playlist_create_options) &&
-        default_playlist.ownership == MC_PLAYLIST_GLOBAL && !default_playlist.source_id,
+static_assert(default_playlist.ownership == MC_PLAYLIST_GLOBAL && !default_playlist.source_id,
     "global playlist default");
 constexpr mc_replay_gain_values default_gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-static_assert(default_gain.struct_size == sizeof(mc_replay_gain_values) && !default_gain.track_gain.present &&
+static_assert(!default_gain.track_gain.present &&
     !default_gain.track_peak.present && !default_gain.album_gain.present && !default_gain.album_peak.present,
     "shared replay gain defaults");
 constexpr mc_audio_buffer_view default_audio_buffer = MC_AUDIO_BUFFER_VIEW_DEFAULT;
-static_assert(default_audio_buffer.format.struct_size == sizeof(mc_audio_format), "nested format size");
+static_assert(!default_audio_buffer.format.sample_rate, "unset sample rate");
 
 /* Verify counted string/byte copies, required capacities, preserved short buffers, and invalid lengths. */
 extern "C" mc_result MC_CALL check_string_view(mc_string_view view) {

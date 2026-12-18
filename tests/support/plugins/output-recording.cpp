@@ -200,14 +200,14 @@ namespace {
                 if (result != MC_OK || !enabled) {
                     return MC_ERROR_INVALID_ARGUMENT;
                 }
-                format = { sizeof(format), 44100, 2, 0 };
+                format = { 44100, 2, 0 };
                 return MC_OK;
             }
             const bool usb = id.length && std::string_view(id.data, id.length) == "usb";
             if (usb && !usbConnected()) {
                 return MC_ERROR_NOT_FOUND;
             }
-            format = { sizeof(format), usb ? 44100u : 48000u, 2, 0 };
+            format = { usb ? 44100u : 48000u, 2, 0 };
             return MC_OK;
         }
 

@@ -440,7 +440,7 @@ bool TransportWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
                 this->apiPlayback.Control(MC_PLAYBACK_TOGGLE_MUTE);
             }
             else {
-                this->apiPlayback.Control(MC_PLAYBACK_SET_VOLUME, this->volumePos.Percent(event.x));
+                this->apiPlayback.SetVolume(this->volumePos.Percent(event.x));
             }
             return true;
         }
@@ -448,7 +448,7 @@ bool TransportWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
             const auto playbackState = this->apiPlayback.State();
             if (playbackState && playbackState->transport_state != MC_PLAYBACK_STOPPED && playbackState->duration > 0) {
                 const double percent = this->timeBarPos.Percent(event.x);
-                this->apiPlayback.Control(MC_PLAYBACK_SET_POSITION, playbackState->duration * percent);
+                this->apiPlayback.Seek(playbackState->duration * percent);
             }
             return true;
         }

@@ -31,7 +31,7 @@ namespace {
 }
 
 mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state) {
-    if (!state || state->struct_size < sizeof(*state)) {
+    if (!state) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
@@ -42,7 +42,6 @@ mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state) {
         }
 
         mc_equalizer_state snapshot = MC_EQUALIZER_STATE_DEFAULT;
-        snapshot.struct_size = state->struct_size;
         snapshot.enabled = prefs->GetBool("enabled", false);
         for (size_t i = 0; i < MC_EQUALIZER_BAND_COUNT; ++i) {
             snapshot.bands[i] = {

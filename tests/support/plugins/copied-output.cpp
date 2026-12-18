@@ -127,7 +127,6 @@ namespace {
         double GetVolume() const { return this->volume; }
         mc_result GetDefaultFormat(mc_string_view, mc_audio_format& format) {
             format = {
-                .struct_size = sizeof(format),
                 .sample_rate = Rate,
                 .channels = Channels,
                 .channel_layout = 0,

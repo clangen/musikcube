@@ -21,15 +21,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out bindings
-        uses: actions/checkout@v5
-        with:
-          repository: clangen/musikcore-bindings
-          ref: main
-          path: build/bindings
-          submodules: recursive
-          persist-credentials: false
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -52,6 +43,12 @@ jobs:
           cmake --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Get-Command sqlite3 -ErrorAction SilentlyContinue)) {
+            choco install sqlite --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          sqlite3 --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $clang = Join-Path $env:ProgramFiles 'LLVM/bin'
           if (!(Test-Path (Join-Path $clang 'libclang.dll'))) {
@@ -105,6 +102,9 @@ jobs:
       - name: Run musikcube tests with CTest
         run: ctest --verbose --preset windows-tests-ninja --no-tests=error
 
+      - name: Check bindings against the Windows SDK
+        uses: ./.github/actions/test-bindings
+
       - name: Enable WTL tests
         working-directory: build/bindings
         run: cmake -S cpp/wtl -B cpp/wtl/build -A x64 "-DMUSIKCORE_SDK=$env:GITHUB_WORKSPACE/build/sdk" "-DWTL_ROOT=$env:GITHUB_WORKSPACE/build/bindings/cpp/wtl/build-deps/wtl" -DMUSIKCUBE_WTL_TESTS=ON
@@ -116,6 +116,11 @@ jobs:
       - name: Run WTL tests
         working-directory: build/bindings
         run: ctest --verbose --test-dir cpp/wtl/build -C Release --output-on-failure
+
+      - name: Exercise Ratatui in a Windows pseudoconsole
+        run: >-
+          node build/bindings/rust/ratatui/tests/ui/windows-smoke.cjs
+          . build/tests-windows-ninja build/sdk build/bindings/bin/musikcube-ratatui.exe
 
       - name: Package the applications
         run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/bindings/bin build/windows-archives

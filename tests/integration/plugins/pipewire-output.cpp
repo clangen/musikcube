@@ -74,7 +74,11 @@ int main(int argc, char** argv) {
     callbacks.completed = completed;
     callbacks.ready = ready;
     mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-    options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
+    options.format = {
+        .sample_rate = 48000,
+        .channels = 2,
+        .channel_layout = 0,
+    };
     const char* device = std::getenv("MUSIKCUBE_TEST_PIPEWIRE_DEVICE");
     if (device) {
         options.device_id = device;
@@ -84,7 +88,11 @@ int main(int argc, char** argv) {
     float samples[8192] {};
     mc_output_buffer block = MC_OUTPUT_BUFFER_DEFAULT;
     block.token = 7;
-    block.pcm = { sizeof(mc_pcm_view), samples, 4096, options.format };
+    block.pcm = {
+        .data = samples,
+        .frame_count = 4096,
+        .format = options.format,
+    };
     require(api->queue_audio_buffer(instance, &block) == MC_OK, "write PCM");
     pollfd notification { .fd = results.event, .events = POLLIN, .revents = 0 };
     require(poll(&notification, 1, 5000) == 1, "PCM returned before deadline");

@@ -40,7 +40,13 @@ namespace {
                     events.back().second.payload.selection_changed |= selectionChanged;
                 }
                 else {
-                    mc_library_event event { sizeof(mc_library_event), MC_LIBRARY_CHANGED, { selectionChanged } };
+                    mc_library_event event {
+                        .struct_size = sizeof(mc_library_event),
+                        .type = MC_LIBRARY_CHANGED,
+                        .payload = {
+                            .selection_changed = selectionChanged,
+                        },
+                    };
                     events.emplace_back(std::move(listeners), event);
                 }
                 wake = true;

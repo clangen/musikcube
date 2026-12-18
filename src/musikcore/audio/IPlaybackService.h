@@ -20,7 +20,9 @@ namespace musik { namespace core { namespace audio {
         virtual mc_result CurrentTrack(mc_track_ref& track) = 0;
         virtual mc_result CurrentMetadata(mc_track_page& page) = 0;
         virtual mc_result GetQueueSnapshot(mc_play_queue& queue) = 0;
-        virtual mc_result Control(mc_playback_command command, double value) = 0;
+        virtual mc_result Control(mc_playback_command command) = 0;
+        virtual mc_result SetVolume(double volume) = 0;
+        virtual mc_result SetPosition(double seconds) = 0;
         virtual mc_result Play(const TrackListData& tracks, size_t index) = 0;
         virtual mc_result Insert(const TrackListData& tracks, mc_playback_track_action placement) = 0;
         virtual mc_result ReplaceQueue(const TrackListData& tracks) = 0;

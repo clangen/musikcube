@@ -16,7 +16,7 @@ Database reads, catalog writes, and blocking network transfers can take longer t
 
 ### Controlling playback on a remote server
 
-1. The application calls `mc_playback_control()` from the application thread. The dispatcher runs the control on its owner. The SDK validates the command and routes it to the service selected by `PlaybackDestination`. [Playback entry](../src/musikcore/api-impl/sdk/playback.cpp) · [Destination selection](../src/musikcore/audio/PlaybackDestination.cpp)
+1. The application calls `mc_playback_control()`, `mc_playback_seek()` or `mc_playback_set_volume()`. The dispatcher runs the control on its owner. The SDK validates the command and routes it to the service selected by `PlaybackDestination`. [Playback entry](../src/musikcore/api-impl/sdk/playback.cpp) · [Destination selection](../src/musikcore/audio/PlaybackDestination.cpp)
 2. With a remote destination, `RemotePlaybackService::Control()` translates the command into a WebSocket request. Server state changes arrive separately. The destination posts those changes to the owner thread and checks that the same selection is still active before forwarding them. [Remote transport](../src/musikcore/net/RemotePlaybackService.cpp)
 3. The SDK event code applies each listener's filter and checks its callback registration before delivery. The destination owns the decision about which server is current. The SDK owns the decision about which listener can receive the event. [Playback event delivery](../src/musikcore/api-impl/sdk/playback-events.cpp)
 

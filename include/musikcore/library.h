@@ -45,8 +45,6 @@ enum {
 
 /** Restrict browsing to any of the selected library sources. */
 typedef struct mc_library_source_filter {
-    /** Supplied bytes; all fields must be present. */
-    uint32_t struct_size;
     /** Nonnegative library IDs, copied on update; zero identifies Files. */
     const int32_t* ids;
     /**
@@ -56,7 +54,7 @@ typedef struct mc_library_source_filter {
     size_t count;
 } mc_library_source_filter;
 
-#define MC_LIBRARY_SOURCE_FILTER_DEFAULT { sizeof(mc_library_source_filter), NULL, 0 }
+#define MC_LIBRARY_SOURCE_FILTER_DEFAULT { NULL, 0 }
 
 /** Replacement browsing selection; every non-NULL filter is applied. */
 typedef struct mc_library_scope {
@@ -149,25 +147,17 @@ typedef void (MC_CALL *mc_library_sources_completion_fn)(mc_result status,
 MC_API mc_result MC_CALL mc_library_list_sources_async(mc_context* context, const mc_library* library,
     mc_library_sources_completion_fn completion, void* user_data, mc_request_id* out_request);
 
-/** Choose a local library directory or remote endpoint. */
-typedef struct mc_library_options {
-    /** Size of this struct in bytes. */
-    uint32_t struct_size;
-    /** A value from mc_library_kind. */
-    mc_library_kind kind;
-    /** Required nonempty NUL-terminated UTF-8 local database directory or remote endpoint. Copied at creation. */
-    const char *locator;
-} mc_library_options;
-
-#define MC_LIBRARY_OPTIONS_DEFAULT { sizeof(mc_library_options), MC_LIBRARY_LOCAL, NULL }
-
 /**
- * Create a library instance. The output slot must be empty. Creating a remote handle by endpoint
- * does not open a connection. Remote reads require a core-bound session.
+ * Create a read-only library handle for an existing local catalog. Pass a nonempty UTF-8
+ * directory and an empty output slot. The core copies the directory and opens `musik.db`
+ * on the first read. Success here does not guarantee that the database is readable.
+ *
+ * Use `mc_context_get_library()` for the managed library or
+ * `mc_remote_session_open_library()` for a connected server.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_library_create(const mc_library_options *options, mc_library **out_library);
+MC_API mc_result MC_CALL mc_library_open_local(const char* directory, mc_library** out_library);
 
 /**
  * Release the handle. Accepted requests and derived identities retain their library.
@@ -234,6 +224,7 @@ MC_CHECK_ENUM(mc_remote_session_event_type);
 /** Data for mc_remote_session_event. Check the event type before reading a field. */
 typedef union mc_remote_session_event_payload {
     mc_remote_state state; /**< Current connection state. */
+    uint64_t reserved; /**< Reserves storage and alignment for future event types. Do not read. */
 } mc_remote_session_event_payload;
 
 /**
@@ -246,6 +237,10 @@ typedef struct mc_remote_session_event {
     mc_remote_session_event_type type; /**< Which change occurred. */
     mc_remote_session_event_payload payload; /**< Data for this event type. */
 } mc_remote_session_event;
+
+/** Initial values for mc_remote_session_event. */
+#define MC_REMOTE_SESSION_EVENT_DEFAULT \
+    { sizeof(mc_remote_session_event), MC_REMOTE_SESSION_STATE_CHANGED, { MC_REMOTE_DISCONNECTED } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_remote_state_fn)(void* user_data, const mc_remote_session_event* event);
@@ -379,8 +374,6 @@ typedef struct mc_track_search {
 
 /** Choose the rows and metadata fields to read from a track list. */
 typedef struct mc_track_range {
-    /** Size of this struct in bytes. */
-    uint32_t struct_size;
     /** First track position in the stable result. */
     size_t offset;
     /** Maximum tracks to read. Zero uses the context default. */
@@ -391,7 +384,7 @@ typedef struct mc_track_range {
     size_t field_count;
 } mc_track_range;
 
-#define MC_TRACK_RANGE_DEFAULT { sizeof(mc_track_range), 0, 0, NULL, 0 }
+#define MC_TRACK_RANGE_DEFAULT { 0, 0, NULL, 0 }
 
 /** Success transfers the result handle. Errors are valid only during the callback. */
 typedef void (MC_CALL *mc_track_search_completion_fn)(
@@ -508,8 +501,6 @@ MC_CHECK_ENUM(mc_playlist_ownership);
 
 /** Explicit ownership for creating a playlist; existing entries are never filtered. */
 typedef struct mc_playlist_create_options {
-    /** Supplied bytes; trailing absent fields use zero defaults. */
-    uint32_t struct_size;
     /** Nonempty UTF-8 name, copied on submission. */
     const char* name;
     /** MC_PLAYLIST_GLOBAL by default, or MC_PLAYLIST_SOURCE. */
@@ -518,7 +509,7 @@ typedef struct mc_playlist_create_options {
     int32_t source_id;
 } mc_playlist_create_options;
 
-#define MC_PLAYLIST_CREATE_OPTIONS_DEFAULT { sizeof(mc_playlist_create_options), NULL, MC_PLAYLIST_GLOBAL, 0 }
+#define MC_PLAYLIST_CREATE_OPTIONS_DEFAULT { NULL, MC_PLAYLIST_GLOBAL, 0 }
 
 /** One saved playlist and its owning source, if any. */
 typedef struct mc_playlist_entry {
@@ -556,6 +547,10 @@ typedef struct mc_playlist_event {
     mc_playlist_event_type type; /**< Which change occurred. */
     mc_playlist_event_payload payload; /**< Data for this event type. */
 } mc_playlist_event;
+
+/** Initial values for mc_playlist_event. */
+#define MC_PLAYLIST_EVENT_DEFAULT \
+    { sizeof(mc_playlist_event), MC_PLAYLIST_CONTENTS_CHANGED, { 0 } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_playlist_changed_fn)(void* user_data, const mc_playlist_event* event);

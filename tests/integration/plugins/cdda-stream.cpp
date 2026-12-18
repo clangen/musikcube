@@ -207,7 +207,10 @@ int main(int argc, char** argv) {
     streamApi.get_info = StreamInfo;
     streamApi.read = StreamRead;
     streamApi.seek = StreamSeek;
-    mc_stream input { sizeof(mc_stream), &stream, &streamApi };
+    mc_stream input {
+        .instance = &stream,
+        .api = &streamApi,
+    };
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
     CddaPcmDecoder decoder(services);
     Require(stream.Seek(0) == MC_OK && decoder.Open(input) == MC_OK, "attach CD PCM decoder");

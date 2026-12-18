@@ -26,7 +26,7 @@ namespace musik { namespace core { namespace ffi {
 
         PluginDispatch(runtime::Dispatcher& mainDispatcher, PluginCallState& calls, size_t commandLimit = 0);
 
-        const mc_dispatch& Table() const { return this->table; }
+        const mc_plugin_dispatch_service& Table() const { return this->table; }
         void Open() { this->owner.Open(); }
         bool RequestStop() { return this->owner.RequestStop(); }
         std::stop_token StopToken() const { return this->owner.StopToken(); }
@@ -42,7 +42,7 @@ namespace musik { namespace core { namespace ffi {
         static mc_result MC_CALL CallInstance(const mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*);
 
         PluginCallState& calls;
-        mc_dispatch table = MC_DISPATCH_DEFAULT;
+        mc_plugin_dispatch_service table = MC_PLUGIN_DISPATCH_SERVICE_DEFAULT;
         runtime::DispatchOwner owner;
     };
 

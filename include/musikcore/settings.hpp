@@ -180,7 +180,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         void SetBool(const std::string& key, bool value) {
-            this->Write({ Setting(key.c_str(), value) });
+            this->Write({ Setting(checkedKey(key), value) });
         }
 
         /**
@@ -188,7 +188,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         void SetInt(const std::string& key, int32_t value) {
-            this->Write({ Setting(key.c_str(), value) });
+            this->Write({ Setting(checkedKey(key), value) });
         }
 
         /**
@@ -196,7 +196,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         void SetDouble(const std::string& key, double value) {
-            this->Write({ Setting(key.c_str(), value) });
+            this->Write({ Setting(checkedKey(key), value) });
         }
 
         /**
@@ -204,7 +204,7 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         void SetString(const std::string& key, std::string_view value) {
-            this->Write({ Setting(key.c_str(), value) });
+            this->Write({ Setting(checkedKey(key), value) });
         }
 
         /**
@@ -249,6 +249,13 @@ namespace musik { namespace core { namespace api {
         }
 
     private:
+        static const char* checkedKey(const std::string& key) {
+            if (detail::hasEmbeddedNull(key)) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT);
+            }
+            return key.c_str();
+        }
+
         void Write(const mc_setting_entry* entries, size_t count) {
             const auto status = mc_settings_store_write(this->store.get(), entries, count);
             if (status != MC_OK) {
@@ -257,7 +264,7 @@ namespace musik { namespace core { namespace api {
         }
 
         void Read(const std::string& key, const mc_setting_value& fallback, mc_setting_read_fn read, void* data) const {
-            const auto status = mc_settings_store_read(this->store.get(), key.c_str(), &fallback, read, data);
+            const auto status = mc_settings_store_read(this->store.get(), checkedKey(key), &fallback, read, data);
             if (status != MC_OK) {
                 throw Error(status);
             }

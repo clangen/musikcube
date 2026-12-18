@@ -38,9 +38,6 @@ MC_CHECK_ENUM(mc_read_state);
 
 /* describes the opened resource so a decoder can choose its input strategy. */
 typedef struct mc_stream_info {
-    /* available bytes. initialize with MC_STREAM_INFO_DEFAULT. */
-    uint32_t struct_size;
-
     /* bitmask of MC_STREAM_READABLE and related capabilities. zero by default. */
     uint32_t flags;
 
@@ -57,7 +54,7 @@ typedef struct mc_stream_info {
     mc_string_view extension;
 } mc_stream_info;
 
-#define MC_STREAM_INFO_DEFAULT { sizeof(mc_stream_info), 0, 0, { NULL, 0 }, { NULL, 0 }, { NULL, 0 } }
+#define MC_STREAM_INFO_DEFAULT { 0, 0, { NULL, 0 }, { NULL, 0 }, { NULL, 0 } }
 
 /* one byte stream. ordinary operations run serially on a worker. interrupt
 is the only operation that may race them. optional error slots receive host-owned diagnostics. */
@@ -102,9 +99,6 @@ typedef struct mc_stream_vtable {
 /* pairs a byte source with its operations. decoders use a host-owned stream
 from open through destruction; they must leave close and destroy to its owner. */
 typedef struct mc_stream {
-    /* available bytes. initialize with MC_STREAM_DEFAULT. */
-    uint32_t struct_size;
-
     /* opaque provider state. a default handle has no instance. */
     void* instance;
 
@@ -112,7 +106,7 @@ typedef struct mc_stream {
     const mc_stream_vtable* api;
 } mc_stream;
 
-#define MC_STREAM_DEFAULT { sizeof(mc_stream), NULL, NULL }
+#define MC_STREAM_DEFAULT { NULL, NULL }
 
 /* selects a URI provider without opening the connection. separate creation
 allows the host to publish the instance for cancellation before a blocking open. */

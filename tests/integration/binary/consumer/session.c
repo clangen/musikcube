@@ -42,7 +42,8 @@ static void MC_CALL connected(mc_result status, mc_remote_state state, const mc_
 }
 
 static void MC_CALL library_changed(void* data, const mc_library_event* event) {
-    const bool selection_changed = event->payload.selection_changed;
+    const bool selection_changed = event->struct_size >= sizeof(*event) &&
+        event->type == MC_LIBRARY_CHANGED && event->payload.selection_changed;
     host* state = data;
     mc_context* original = state->context;
 
@@ -121,9 +122,7 @@ int main(int argc, char** argv) {
     CHECK(mc_context_dispatch(state.context) == MC_OK);
     CHECK(test_host_run_worker(wrong_thread, &state) && state.rejected_off_thread);
 
-    mc_library_options local_options = MC_LIBRARY_OPTIONS_DEFAULT;
-    local_options.locator = argv[1];
-    CHECK(mc_library_create(&local_options, &local_library) == MC_OK);
+    CHECK(mc_library_open_local(argv[1], &local_library) == MC_OK);
 
     mc_remote_options remote_options = MC_REMOTE_OPTIONS_DEFAULT;
     remote_options.host = "127.0.0.1";

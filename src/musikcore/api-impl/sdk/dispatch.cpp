@@ -52,7 +52,7 @@ namespace {
                 listeners(&event);
             }
             if (equalizer) {
-                const mc_equalizer_event event { sizeof(mc_equalizer_event), MC_EQUALIZER_CHANGED, {} };
+                const mc_equalizer_event event = MC_EQUALIZER_EVENT_DEFAULT;
                 equalizer(&event);
             }
         }

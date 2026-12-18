@@ -20,7 +20,11 @@ static void require(bool condition, const char* message) {
 local view cannot alter the host's format, capacity, or populated frame count. */
 static void checkWriteAndRead() {
     const auto& host = audio_scratch_buffers::Host();
-    const mc_audio_format format { sizeof(mc_audio_format), 48000, 2, 0 };
+    const mc_audio_format format {
+        .sample_rate = 48000,
+        .channels = 2,
+        .channel_layout = 0,
+    };
     mc_audio_scratch_buffer* buffer = nullptr;
     require(host.create(host.context, &format, 4, &buffer, nullptr) == MC_OK, "host creates opaque storage");
     mc_audio_buffer_view writable = MC_AUDIO_BUFFER_VIEW_DEFAULT;
@@ -64,7 +68,11 @@ static void checkWriteAndRead() {
 access until end_write, then allow a fresh write after abandonment or bad counts. */
 static void checkExclusiveAccessAndFailure() {
     const auto& host = audio_scratch_buffers::Host();
-    mc_audio_format format { sizeof(mc_audio_format), 44100, 1, 0 };
+    mc_audio_format format {
+        .sample_rate = 44100,
+        .channels = 1,
+        .channel_layout = 0,
+    };
     mc_audio_scratch_buffer* buffer = nullptr;
     require(host.create(host.context, &format, 2, &buffer, nullptr) == MC_OK, "create exclusive-access buffer");
     mc_audio_buffer_view first = MC_AUDIO_BUFFER_VIEW_DEFAULT;
@@ -95,7 +103,11 @@ static void checkExclusiveAccessAndFailure() {
 the same samples and pointer, and overflow cannot disturb published audio. */
 static void checkReservePreservesStorage() {
     const auto& host = audio_scratch_buffers::Host();
-    const mc_audio_format format { sizeof(mc_audio_format), 48000, 2, 0 };
+    const mc_audio_format format {
+        .sample_rate = 48000,
+        .channels = 2,
+        .channel_layout = 0,
+    };
     mc_audio_scratch_buffer* buffer = nullptr;
     require(host.create(host.context, &format, 4, &buffer, nullptr) == MC_OK, "create scratch capacity");
 
@@ -126,7 +138,11 @@ static void checkReservePreservesStorage() {
 storage, and failure must not transfer ownership or expose a stale view. */
 static void checkInvalidInputs() {
     const auto& host = audio_scratch_buffers::Host();
-    mc_audio_format format { sizeof(mc_audio_format), 48000, 2, 0 };
+    mc_audio_format format {
+        .sample_rate = 48000,
+        .channels = 2,
+        .channel_layout = 0,
+    };
     mc_audio_scratch_buffer* buffer = nullptr;
     require(host.create(host.context, &format, std::numeric_limits<size_t>::max(), &buffer, nullptr) ==
                 MC_ERROR_INVALID_ARGUMENT &&
@@ -138,30 +154,6 @@ static void checkInvalidInputs() {
     mc_audio_buffer_view view = MC_AUDIO_BUFFER_VIEW_DEFAULT;
     require(host.begin_write(host.context, nullptr, &view) == MC_ERROR_INVALID_ARGUMENT && !view.data,
         "null buffer grants no writable storage");
-    view.struct_size = 0;
-    require(host.begin_write(host.context, nullptr, &view) == MC_ERROR_INVALID_ARGUMENT,
-        "truncated output view is rejected");
-}
-
-/* callers may supply a larger future format prefix. returned nested formats
-must advertise only bytes the host actually stored, never the caller's tail. */
-static void checkFormatPrefix() {
-    struct ExtendedFormat {
-        mc_audio_format format;
-        uint32_t extension[4];
-    } extended { { sizeof(ExtendedFormat), 48000, 2, 0 }, {} };
-    const auto& host = audio_scratch_buffers::Host();
-    mc_audio_scratch_buffer* buffer = nullptr;
-    require(host.create(host.context, &extended.format, 1, &buffer, nullptr) == MC_OK, "accept known format prefix");
-    mc_pcm_view view = MC_PCM_VIEW_DEFAULT;
-    require(audio_scratch_buffers::Read(buffer, &view) == MC_OK && view.format.struct_size == sizeof(mc_audio_format),
-        "returned format advertises host-owned bytes only");
-    extended.format.sample_rate = 96000;
-    require(host.set_format(host.context, buffer, &extended.format) == MC_OK, "replace format from extended input");
-    require(audio_scratch_buffers::Read(buffer, &view) == MC_OK && view.format.struct_size == sizeof(mc_audio_format) &&
-            view.format.sample_rate == 96000,
-        "format reset also returns an honest prefix");
-    host.destroy(host.context, &buffer);
 }
 
 /* independent buffers require no plugin library or audio device. */
@@ -170,5 +162,4 @@ int main() {
     checkExclusiveAccessAndFailure();
     checkReservePreservesStorage();
     checkInvalidInputs();
-    checkFormatPrefix();
 }

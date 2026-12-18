@@ -72,14 +72,12 @@ mc_result MC_CALL mc_playback_set_replay_gain(mc_replay_gain_mode mode) {
 #endif
 
 mc_result MC_CALL mc_playback_get_status(const mc_playback* playback, mc_playback_status* status) {
-    if (!playback || !status || status->struct_size < sizeof(*status)) {
+    if (!playback || !status) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return musik::core::ffi::exception_barrier(nullptr, [&] {
         return playback->WithService([&](auto& target) -> mc_result {
-            const auto size = status->struct_size;
             *status = target.GetStatus();
-            status->struct_size = size;
             return MC_OK;
         });
     });
@@ -122,7 +120,7 @@ mc_result MC_CALL mc_playback_get_current_track_metadata(const mc_playback* play
 
 mc_result MC_CALL mc_playback_get_state(const mc_playback* playback, mc_playback_state* state) {
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        if (!playback || !state || state->struct_size < sizeof(*state)) {
+        if (!playback || !state) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
 
@@ -131,37 +129,47 @@ mc_result MC_CALL mc_playback_get_state(const mc_playback* playback, mc_playback
             return target.GetState(result);
         });
         if (status == MC_OK) {
-            result.struct_size = state->struct_size;
             *state = result;
         }
         return status;
     });
 }
 
-mc_result mc_playback::ValidateCommand(mc_playback_command command, double value) {
-    if (command < MC_PLAYBACK_TOGGLE_PAUSE || command > MC_PLAYBACK_RESUME) {
-        return MC_ERROR_UNSUPPORTED;
-    }
-    if ((command == MC_PLAYBACK_SET_POSITION || command == MC_PLAYBACK_SET_VOLUME) &&
-        (!std::isfinite(value) || value < 0 || (command == MC_PLAYBACK_SET_VOLUME && value > 1)))
-    {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return MC_OK;
+bool mc_playback::ValidCommand(mc_playback_command command) {
+    return command >= MC_PLAYBACK_TOGGLE_PAUSE && command <= MC_PLAYBACK_RESUME;
 }
 
-mc_result MC_CALL mc_playback_control(mc_playback* playback, mc_playback_command command, double value) {
-    return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-        if (!playback) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        const auto status = mc_playback::ValidateCommand(command, value);
-        if (status != MC_OK) {
-            return status;
-        }
-        return playback->WithService([&](auto& target) -> mc_result {
-            return target.Control(command, value);
-        });
+bool mc_playback::ValidVolume(double volume) {
+    return std::isfinite(volume) && volume >= 0 && volume <= 1;
+}
+
+mc_result MC_CALL mc_playback_control(mc_playback* playback, mc_playback_command command) {
+    if (!playback) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    if (!mc_playback::ValidCommand(command)) {
+        return MC_ERROR_UNSUPPORTED;
+    }
+    return musik::core::ffi::exception_barrier(nullptr, [&] {
+        return playback->WithService([&](auto& target) { return target.Control(command); });
+    });
+}
+
+mc_result MC_CALL mc_playback_seek(mc_playback* playback, double seconds) {
+    if (!playback || !std::isfinite(seconds) || seconds < 0) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return musik::core::ffi::exception_barrier(nullptr, [&] {
+        return playback->WithService([&](auto& target) { return target.SetPosition(seconds); });
+    });
+}
+
+mc_result MC_CALL mc_playback_set_volume(mc_playback* playback, double volume) {
+    if (!playback || !mc_playback::ValidVolume(volume)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return musik::core::ffi::exception_barrier(nullptr, [&] {
+        return playback->WithService([&](auto& target) { return target.SetVolume(volume); });
     });
 }
 

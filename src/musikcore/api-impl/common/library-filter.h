@@ -20,13 +20,10 @@ namespace musik { namespace core { namespace ffi {
         }
         const auto* filter = read_option(scope, &mc_library_scope::sources, offsetof(mc_library_scope, sources));
         if (filter) {
-            if (filter->struct_size < sizeof(*filter) || filter->count > MC_LIBRARY_SCOPE_MAX_SOURCES ||
+            if (filter->count > MC_LIBRARY_SCOPE_MAX_SOURCES ||
                 (filter->count && !filter->ids))
             {
                 return MC_ERROR_INVALID_ARGUMENT;
-            }
-            if (filter->struct_size > sizeof(*filter)) {
-                return MC_ERROR_UNSUPPORTED;
             }
             std::vector<int32_t> ids;
             for (size_t i = 0; i < filter->count; ++i) {

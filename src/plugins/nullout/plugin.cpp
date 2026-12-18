@@ -187,7 +187,7 @@ namespace {
             if (!knownDevice(device)) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
-            format = { sizeof(format), 48000, 2, 0 };
+            format = { 48000, 2, 0 };
             return MC_OK;
         }
 

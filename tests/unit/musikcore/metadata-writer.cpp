@@ -36,15 +36,14 @@ int main() {
     gain.track_gain = { -6.0f, true };
     gain.album_peak = { 0.8f, true };
     if (writer.set_replay_gain(writer.context, &gain) != MC_OK ||
-        store.gainWrites != 1 || store.gain.struct_size != sizeof(gain) ||
+        store.gainWrites != 1 ||
         !store.gain.track_gain.present || store.gain.track_gain.value != -6.0f ||
         !store.gain.album_peak.present || store.gain.album_peak.value != 0.8f)
     {
         std::fputs("metadata writer did not preserve replay gain values\n", stderr);
         return 1;
     }
-    gain.struct_size = 0;
-    if (writer.set_replay_gain(writer.context, &gain) != MC_ERROR_INVALID_ARGUMENT || store.gainWrites != 1) {
+    if (writer.set_replay_gain(writer.context, nullptr) != MC_ERROR_INVALID_ARGUMENT || store.gainWrites != 1) {
         std::fputs("metadata writer accepted an invalid replay gain value\n", stderr);
         return 1;
     }

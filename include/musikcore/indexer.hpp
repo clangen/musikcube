@@ -55,6 +55,9 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         mc_result AddPath(std::string_view path) {
+            if (detail::hasEmbeddedNull(path)) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
             return mc_indexer_add_path(this->context.Get(), std::string(path).c_str());
         }
 
@@ -63,6 +66,9 @@ namespace musik { namespace core { namespace api {
          * @thread_any
          */
         mc_result RemovePath(std::string_view path) {
+            if (detail::hasEmbeddedNull(path)) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
             return mc_indexer_remove_path(this->context.Get(), std::string(path).c_str());
         }
 

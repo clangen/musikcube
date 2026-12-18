@@ -56,7 +56,11 @@ namespace output_contract {
         std::vector<float> samples(options.format.channels, 0.0f);
         mc_output_buffer buffer = MC_OUTPUT_BUFFER_DEFAULT;
         buffer.token = 1;
-        buffer.pcm = { sizeof(mc_pcm_view), samples.data(), 1, options.format };
+        buffer.pcm = {
+            .data = samples.data(),
+            .frame_count = 1,
+            .format = options.format,
+        };
         Require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "accept PCM");
         Require(api.drain(instance, nullptr) == MC_OK, "drain accepted PCM");
         Require(completion.count.load(std::memory_order_acquire) == 1 && completion.token.load() == 1 &&

@@ -1,12 +1,66 @@
 #ifndef MUSIKCORE_PLUGIN_H
 #define MUSIKCORE_PLUGIN_H
 
-#include <musikcore/dispatch.h>
+#include <musikcore/abi.h>
 #include <musikcore/log.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Receives the bound plugin instance and the data supplied with this post. */
+typedef mc_result (MC_CALL *mc_plugin_dispatch_fn)(void* instance, void* user_data);
+
+/**
+ * Post work for one plugin instance. Copy the table by value. The host runs
+ * accepted callbacks before unloading the module.
+ * @ingroup c_plugin_types
+ */
+typedef struct mc_plugin_dispatch {
+    /** Module dispatch state, shared by instances from the same module. */
+    void* context;
+
+    /** Instance supplied when binding. Keep it alive if the callback uses it. */
+    void* instance;
+
+    /** Queue callback(instance, user_data) on the main thread. */
+    mc_result (MC_CALL* post_async)(const struct mc_plugin_dispatch*, mc_plugin_dispatch_fn callback, void* user_data);
+
+    /** Run callback(instance, user_data) on the main thread and return its result. */
+    mc_result (MC_CALL* post_sync)(const struct mc_plugin_dispatch*, mc_plugin_dispatch_fn callback, void* user_data);
+} mc_plugin_dispatch;
+
+/** Initial values for an unbound plugin dispatcher. */
+#define MC_PLUGIN_DISPATCH_DEFAULT { NULL, NULL, NULL, NULL }
+
+/**
+ * Post plugin work to the context dispatcher. The host owns this table.
+ * Use it for module callbacks or bind it to a plugin instance with for_instance.
+ * Keep callbacks and their data alive until they finish. Do not post from
+ * a real-time audio callback.
+ * @ingroup c_plugin_types
+ */
+typedef struct mc_plugin_dispatch_service {
+    /** Readable table bytes. */
+    uint32_t struct_size;
+
+    /** Host-owned state to pass to both functions. */
+    void* context;
+
+    /** Queue a callback from any thread. Accepted callbacks run once, including
+     * during shutdown. The callback result is ignored. */
+    mc_result (MC_CALL* post_async)(void* context, mc_dispatch_fn callback, void* user_data);
+
+    /** Run inline on the dispatcher or wait on a worker and return the callback
+     * result. Never wait while the dispatcher is waiting for this worker. */
+    mc_result (MC_CALL* post_sync)(void* context, mc_dispatch_fn callback, void* user_data);
+
+    /** Bind the module’s dispatcher to a plugin instance. The returned table needs no cleanup. */
+    mc_plugin_dispatch (MC_CALL* for_instance)(void* context, void* instance);
+} mc_plugin_dispatch_service;
+
+/** Initial values for the plugin dispatch service. */
+#define MC_PLUGIN_DISPATCH_SERVICE_DEFAULT { sizeof(mc_plugin_dispatch_service), NULL, NULL, NULL, NULL }
 
 /* provider and application ABI versions are separate contracts. neither is
 frozen during development. plugins must not link to private core interfaces. */
@@ -68,12 +122,12 @@ typedef struct mc_plugin_host {
     descriptor/duplicate ID. */
     mc_result (MC_CALL* register_plugin_capability)(void* host_context, const mc_plugin_capability* capability);
     /**
-     * dispatcher for module callbacks.
+     * Dispatcher for module callbacks.
      * The host runs accepted callbacks before unloading the module,
      * including callbacks posted during initialization. Use this table for module
      * callbacks. Instance code can bind the dispatcher supplied in its services.
      */
-    const mc_dispatch* dispatch;
+    const mc_plugin_dispatch_service* dispatch;
 } mc_plugin_host;
 
 #define MC_PLUGIN_HOST_DEFAULT { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL, NULL }
@@ -133,8 +187,8 @@ static inline mc_result mc_plugin_host_validate(
     }
     if (!host || host->struct_size < sizeof(*host) || host->abi_version != host_abi_version ||
         !host->log || !host->create_error || !host->destroy_error || !host->register_plugin_capability ||
-        !host->dispatch || host->dispatch->struct_size < sizeof(mc_dispatch) || !host->dispatch->post_async ||
-        !host->dispatch->post_sync || !host->dispatch->for_instance ||
+        !host->dispatch || host->dispatch->struct_size < sizeof(mc_plugin_dispatch_service) ||
+        !host->dispatch->post_async || !host->dispatch->post_sync || !host->dispatch->for_instance ||
         !out_plugin || out_plugin->struct_size < sizeof(*out_plugin))
     {
         return MC_ERROR_INVALID_ARGUMENT;

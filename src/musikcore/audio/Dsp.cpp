@@ -72,12 +72,10 @@ namespace musik { namespace core { namespace audio {
         }
         const auto frames = static_cast<size_t>(buffer.Samples() / channels);
         mc_audio_buffer_view view {
-            .struct_size = sizeof(mc_audio_buffer_view),
             .data = buffer.BufferPointer(),
             .frame_count = frames,
             .frame_capacity = frames,
             .format = {
-                .struct_size = sizeof(mc_audio_format),
                 .sample_rate = static_cast<uint32_t>(buffer.SampleRate()),
                 .channels = channels,
                 .channel_layout = 0,

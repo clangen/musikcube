@@ -36,12 +36,9 @@ int main(void) {
     int passed = 0;
     mc_context* context = NULL;
     mc_library* library = NULL;
-    mc_library* remote = NULL;
     mc_track_list* tracks = NULL;
-    mc_track_list* remote_tracks = NULL;
     mc_track_ref* track = NULL;
     mc_request_id request = 0;
-    mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
     mc_track_search search = MC_TRACK_SEARCH_DEFAULT;
     mc_track_range range = MC_TRACK_RANGE_DEFAULT;
@@ -122,7 +119,7 @@ int main(void) {
     mc_equalizer_state equalizer = MC_EQUALIZER_STATE_DEFAULT;
     CHECK(mc_equalizer_get_state(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_equalizer_get_state(&equalizer) == MC_ERROR_UNSUPPORTED);
-    CHECK(equalizer.struct_size == sizeof(equalizer) && !equalizer.enabled);
+    CHECK(!equalizer.enabled);
     double gains[MC_EQUALIZER_BAND_COUNT] = { 0 };
     CHECK(mc_equalizer_set_gains(gains, MC_EQUALIZER_BAND_COUNT) == MC_ERROR_UNSUPPORTED);
     gains[0] = 21;
@@ -131,21 +128,15 @@ int main(void) {
     CHECK(mc_context_shutdown(NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(NULL, 1) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_request_cancel(context, 0) == MC_ERROR_INVALID_ARGUMENT);
-    /* A library requires a nonempty locator. */
-    CHECK(mc_library_create(NULL, &library) == MC_ERROR_INVALID_ARGUMENT);
-    options.locator = NULL;
-    CHECK(mc_library_create(&options, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    options.locator = "";
-    CHECK(mc_library_create(&options, &library) == MC_ERROR_INVALID_ARGUMENT && !library);
-    options.locator = ".";
-    CHECK(mc_library_create(&options, &library) == MC_OK);
-    options.kind = MC_LIBRARY_REMOTE;
-    CHECK(mc_library_create(&options, &remote) == MC_OK);
+    CHECK(mc_library_open_local(NULL, &library) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_library_open_local("", &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local("music/\xff", &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local("\xed\xa0\x80", &library) == MC_ERROR_INVALID_ARGUMENT && !library);
+    CHECK(mc_library_open_local("m\xc3\xbasica", &library) == MC_OK);
     /* Construct identities without opening a database: malformed admission
        should be rejected independently of filesystem/backend availability. */
     CHECK(mc_library_make_track_list(library, ids, 3, &tracks) == MC_OK);
     CHECK(mc_track_list_get_ref(tracks, 0, &track) == MC_OK);
-    CHECK(mc_library_make_track_list(remote, ids, 3, &remote_tracks) == MC_OK);
 
     /* Each required input is checked independently. Rejection must reset an
        existing request value so callers cannot accidentally cancel older work. */
@@ -203,17 +194,11 @@ int main(void) {
     REJECT(mc_library_append_playlist_async(context, library, 1, ids, SIZE_MAX, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_rename_playlist_async(context, library, 1, NULL, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     REJECT(mc_library_delete_playlist_async(context, library, -1, write_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
-    /* A remote identity alone does not establish a readable session. Result
-       and reference reads must return UNSUPPORTED instead of dereferencing a
-       nonexistent backend, even when the requested fields use defaults. */
     REJECT(mc_track_list_read_async(context, tracks, NULL, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     range.fields = &invalid_field; range.field_count = 1;
     REJECT(mc_track_list_read_async(context, tracks, &range, page_done, NULL, &request), MC_ERROR_INVALID_ARGUMENT);
     range.fields = NULL; range.field_count = 0;
-    REJECT(mc_track_list_read_async(context, remote_tracks, &range, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);
     mc_track_ref_destroy(&track);
-    CHECK(mc_track_list_get_ref(remote_tracks, 0, &track) == MC_OK);
-    REJECT(mc_track_ref_read_async(context, track, NULL, 0, page_done, NULL, &request), MC_ERROR_UNSUPPORTED);
 
     /* Standalone consumers may have no playback session. Every command must
        reject null safely rather than assuming an app-created engine exists. */
@@ -222,7 +207,9 @@ int main(void) {
     CHECK(mc_playback_get_current_track_metadata(NULL, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_register_listener(NULL, NULL, NULL, NULL, 0, NULL) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_get_queue(NULL, &queue) == MC_ERROR_INVALID_ARGUMENT && !queue);
-    CHECK(mc_playback_control(NULL, MC_PLAYBACK_STOP, 0) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playback_control(NULL, MC_PLAYBACK_STOP) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playback_seek(NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
+    CHECK(mc_playback_set_volume(NULL, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_play_result(NULL, tracks, 0) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_use_track(NULL, track, MC_PLAYBACK_TRACK_APPEND) == MC_ERROR_INVALID_ARGUMENT);
     CHECK(mc_playback_replace_queue(NULL, tracks) == MC_ERROR_INVALID_ARGUMENT);
@@ -247,8 +234,6 @@ cleanup:
     mc_context_destroy(&context);
     mc_track_ref_destroy(&track);
     mc_track_list_destroy(&tracks);
-    mc_track_list_destroy(&remote_tracks);
     mc_library_destroy(&library);
-    mc_library_destroy(&remote);
     return passed ? 0 : 1;
 }

@@ -37,9 +37,6 @@ MC_CHECK_ENUM(mc_player_state);
 
 /** Playback state at the time of the read or callback. */
 typedef struct mc_player_snapshot {
-    /** Size in bytes. Initialize the struct with MC_PLAYER_SNAPSHOT_DEFAULT. */
-    uint32_t struct_size;
-
     /** Current playback state. Defaults to MC_PLAYER_STOPPED. */
     mc_player_state state;
 
@@ -54,7 +51,7 @@ typedef struct mc_player_snapshot {
 } mc_player_snapshot;
 
 /** Initial values for a playback snapshot. */
-#define MC_PLAYER_SNAPSHOT_DEFAULT { sizeof(mc_player_snapshot), MC_PLAYER_STOPPED, 0, -1, 1 }
+#define MC_PLAYER_SNAPSHOT_DEFAULT { MC_PLAYER_STOPPED, 0, -1, 1 }
 
 /** Identifies the notification sent to the listener. */
 typedef enum mc_player_event_type MC_ENUM_BASE {
@@ -77,6 +74,10 @@ typedef struct mc_player_event {
     mc_player_event_type type; /**< Which change occurred. */
     mc_player_event_payload payload; /**< Data for this event type. */
 } mc_player_event;
+
+/** Initial values for mc_player_event. */
+#define MC_PLAYER_EVENT_DEFAULT \
+    { sizeof(mc_player_event), MC_PLAYER_STATE_CHANGED, { MC_PLAYER_SNAPSHOT_DEFAULT } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_player_changed_fn)(void* user_data, const mc_player_event* event);

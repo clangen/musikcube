@@ -71,6 +71,9 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result SelectOutputDriver(std::string_view name) {
+        if (detail::hasEmbeddedNull(name)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_output_select_driver(std::string(name).c_str());
     }
 
@@ -79,6 +82,9 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result SelectOutputDevice(std::string_view driver, std::string_view id) {
+        if (detail::hasEmbeddedNull(driver) || detail::hasEmbeddedNull(id)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_output_select_device(std::string(driver).c_str(), std::string(id).c_str());
     }
 

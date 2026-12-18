@@ -67,7 +67,7 @@ struct mc_plugin_playback_service {
 
     /**
      * Queue a playback command from any thread after `start()` begins and
-     * before the remote stops. Use seconds for a seek and 0 to 1 for volume.
+     * before the remote stops. Use with_playback_async for an absolute seek.
      *
      * The context dispatcher calls `completion` once for each accepted command.
      * This function never calls it inline. If you submit from a worker, the
@@ -83,7 +83,15 @@ struct mc_plugin_playback_service {
      *
      * @thread_any
      */
-    mc_result (MC_CALL* control_async)(void* context, mc_playback_command command, double value,
+    mc_result (MC_CALL* control_async)(void* context, mc_playback_command command,
+        mc_playback_remote_completion_fn completion, void* user_data);
+
+    /**
+     * Set volume to a finite fraction from zero to one. The same admission, callback,
+     * and cancellation rules apply as for control_async.
+     * @thread_any
+     */
+    mc_result (MC_CALL* set_volume_async)(void* context, double volume,
         mc_playback_remote_completion_fn completion, void* user_data);
 
     /**
@@ -102,27 +110,29 @@ struct mc_plugin_playback_service {
 };
 
 /** Initial values for the playback service table. */
-#define MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT { sizeof(mc_plugin_playback_service), NULL, NULL, NULL, NULL }
+#define MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT { sizeof(mc_plugin_playback_service), NULL, NULL, NULL, NULL, NULL }
+
+/** Data for mc_plugin_playback_event. Check the event type before reading a field. */
+typedef union mc_plugin_playback_event_payload {
+    /** For MC_PLAYBACK_CHANGED_TRACK, the current track or NULL. Valid only during the callback. */
+    const mc_track_ref* track;
+} mc_plugin_playback_event_payload;
 
 /** One playback change reported to the remote. */
 typedef struct mc_plugin_playback_event {
-    /** Size in bytes. Initialize with MC_PLUGIN_PLAYBACK_EVENT_DEFAULT. */
-    uint32_t struct_size;
-
     /** Part of playback that changed. Defaults to MC_PLAYBACK_CHANGED_TRACK. */
     mc_playback_event_type event;
 
     /** Playback state when the host reports the change. */
     mc_playback_state playback;
 
-    /** Current track for a track change, otherwise NULL. Valid only during the callback. */
-    const mc_track_ref* track;
-
+    /** Data for this event type. */
+    mc_plugin_playback_event_payload payload;
 } mc_plugin_playback_event;
 
 /** Initial values for a playback event. */
 #define MC_PLUGIN_PLAYBACK_EVENT_DEFAULT \
-    { sizeof(mc_plugin_playback_event), MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_STATE_DEFAULT, NULL }
+    { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_STATE_DEFAULT, { NULL } }
 
 /**
  * Functions a remote implements to receive playback changes, for example to

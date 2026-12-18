@@ -55,11 +55,9 @@ namespace musik { namespace core { namespace plugin {
     bool Analyzer::Process(const audio::Buffer& buffer, mc_indexer_track_metadata& track) {
         const auto writer = CreateMetadataWriter(track);
         const mc_pcm_view pcm {
-            .struct_size = sizeof(mc_pcm_view),
             .data = buffer.BufferPointer(),
             .frame_count = static_cast<size_t>(buffer.Samples() / buffer.Channels()),
             .format = {
-                .struct_size = sizeof(mc_audio_format),
                 .sample_rate = static_cast<uint32_t>(buffer.SampleRate()),
                 .channels = static_cast<uint32_t>(buffer.Channels()),
                 .channel_layout = 0,

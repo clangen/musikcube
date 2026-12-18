@@ -16,9 +16,6 @@ typedef struct mc_output_vtable mc_output_vtable;
 musikcore calls api with instance to send PCM audio and control playback.
 copying this struct does not create another output or keep it alive. */
 typedef struct mc_output {
-    /* readable bytes; initialize with MC_OUTPUT_DEFAULT. */
-    uint32_t struct_size;
-
     /* opaque plugin-owned state, passed unchanged to api; default null. */
     void* instance;
 
@@ -27,7 +24,7 @@ typedef struct mc_output {
     const mc_output_vtable* api;
 } mc_output;
 
-#define MC_OUTPUT_DEFAULT { sizeof(mc_output), NULL, NULL }
+#define MC_OUTPUT_DEFAULT { NULL, NULL }
 
 /* call completed when musikcore can reuse a buffer. call ready when musikcore
 can retry a write. for example, copying a block into the last free device buffer can
@@ -84,9 +81,6 @@ typedef struct mc_output_options {
 /* an audio block musikcore asks an output plugin to play. token identifies that
 block when the plugin reports completion, so musikcore knows which buffer to reuse. */
 typedef struct mc_output_buffer {
-    /* readable bytes; initialize with MC_OUTPUT_BUFFER_DEFAULT. */
-    uint32_t struct_size;
-
     /* nonzero host token, unique until returned by completed; default zero. */
     uint64_t token;
 
@@ -95,7 +89,7 @@ typedef struct mc_output_buffer {
     mc_pcm_view pcm;
 } mc_output_buffer;
 
-#define MC_OUTPUT_BUFFER_DEFAULT { sizeof(mc_output_buffer), 0, MC_PCM_VIEW_DEFAULT }
+#define MC_OUTPUT_BUFFER_DEFAULT { 0, MC_PCM_VIEW_DEFAULT }
 
 typedef uint32_t mc_output_timing_flags;
 
@@ -111,9 +105,6 @@ enum {
 waiting. musikcore can use this to align playback position and visualizations
 with sound leaving the device; validity flags identify what the backend knows. */
 typedef struct mc_output_timing {
-    /* writable bytes supplied by caller; initialize with MC_OUTPUT_TIMING_DEFAULT. */
-    uint32_t struct_size;
-
     /* MC_OUTPUT_TIMING_* bits distinguish unknown values and estimates; default zero. */
     mc_output_timing_flags valid_flags;
 
@@ -139,7 +130,7 @@ typedef struct mc_output_timing {
     double device_latency_seconds;
 } mc_output_timing;
 
-#define MC_OUTPUT_TIMING_DEFAULT { sizeof(mc_output_timing), 0, 0, 0, 0, 0.0, 0.0 }
+#define MC_OUTPUT_TIMING_DEFAULT { 0, 0, 0, 0, 0.0, 0.0 }
 
 /* functions an output plugin implements to play PCM audio through its backend.
 musikcore uses them to prepare the device, send audio, and control playback.
@@ -148,7 +139,7 @@ drain, and get_timing may overlap any call. tables are immutable. Methods
 through get_default_format are required; flush is an optional extension.
 default method pointers are null.
 
-the host validates argument pointers, struct prefixes (including nested views),
+the host validates argument pointers, table and options prefixes,
 PCM counts/storage, formats, normalized volume, and required callbacks before
 calling. it queues only after successful prepare, stops before reprepare, and
 stops/joins all users before destroy. plugins may trust these preconditions;

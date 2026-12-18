@@ -159,7 +159,7 @@ namespace runtime_tests {
             return false;
         }
         auto playback = context.GetPlayback();
-        if (!TEST_CHECK(playback.Control(MC_PLAYBACK_SET_VOLUME, 0.375) == MC_OK) ||
+        if (!TEST_CHECK(playback.SetVolume(0.375) == MC_OK) ||
             !TEST_CHECK(context.Dispatch() == MC_OK))
         {
             return false;
@@ -184,7 +184,7 @@ namespace runtime_tests {
                 mc_context_get_playback(context.Get(), &acquired) == MC_OK && acquired &&
                 context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) == MC_OK &&
                 mc_play_queue_register_listener(acquired, [](void*, const mc_play_queue_event*) {}, nullptr, &listener) == MC_OK &&
-                mc_playback_control(acquired, MC_PLAYBACK_STOP, 0) == MC_OK &&
+                mc_playback_control(acquired, MC_PLAYBACK_STOP) == MC_OK &&
                 context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK && context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL;
             mc_unregister_listener(&listener);
             mc_playback_destroy(&acquired);

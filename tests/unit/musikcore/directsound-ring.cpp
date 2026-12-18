@@ -77,7 +77,11 @@ int main() {
     constexpr DWORD ringFrames = 256;
     FakeBuffer device(ringFrames);
     DirectSoundOutput::State state;
-    state.format = { sizeof(mc_audio_format), 1000, 1, 0 };
+    state.format = {
+        .sample_rate = 1000,
+        .channels = 1,
+        .channel_layout = 0,
+    };
     state.directSound.buffer.Attach(&device);
     state.directSound.ringFrames = ringFrames;
     state.directSound.frameBytes = sizeof(float);

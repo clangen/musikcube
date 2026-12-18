@@ -138,7 +138,6 @@ namespace musik { namespace core { namespace audio {
                     {
                         const auto count = std::min<uint64_t>(WindowFrames, end);
                         const mc_pcm_view pcm {
-                            .struct_size = sizeof(mc_pcm_view),
                             .data = pending.samples.data() + (end - count) * channels,
                             .frame_count = count,
                             .format = pending.format,

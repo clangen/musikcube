@@ -229,17 +229,11 @@ namespace {
                     request == 0 && callbacks == 0,
                 "reject malformed creation before backend admission");
         };
-        options.struct_size = 0;
-        reject();
-        options.struct_size = sizeof(options);
         options.ownership = static_cast<mc_playlist_ownership>(UINT32_MAX);
         reject();
         options.ownership = MC_PLAYLIST_SOURCE;
         options.source_id = -1;
         reject();
-        options.struct_size = offsetof(mc_playlist_create_options, source_id);
-        reject();
-        options.struct_size = sizeof(options);
         options.source_id = 0;
         options.name = nullptr;
         reject();
@@ -266,11 +260,9 @@ int main(int argc, char** argv) {
         std::filesystem::path(argv[1]) / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     createCatalog(directory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Files',1,0),(2,'Provider',1,7)");
     const auto locator = directory.string();
-    auto options = mc_library_options MC_LIBRARY_OPTIONS_DEFAULT;
-    options.locator = locator.c_str();
     mc_library* library = nullptr;
     mc_library* independent = nullptr;
-    require(mc_library_create(&options, &library) == MC_OK && mc_library_create(&options, &independent) == MC_OK,
+    require(mc_library_open_local(locator.c_str(), &library) == MC_OK && mc_library_open_local(locator.c_str(), &independent) == MC_OK,
         "create instances");
     mc_context* context = nullptr;
     musik::core::runtime::MessageQueue host;
@@ -311,12 +303,6 @@ int main(int argc, char** argv) {
     require(
         mc_library_set_scope(library, &scope) == MC_ERROR_UNSUPPORTED && first == 1, "unknown future filters rejected");
     scope.struct_size = sizeof(scope);
-    filter.struct_size = offsetof(mc_library_source_filter, count);
-    require(mc_library_set_scope(library, &scope) == MC_ERROR_INVALID_ARGUMENT, "present missing field rejected");
-    filter.struct_size = sizeof(filter) + 8;
-    require(mc_library_set_scope(library, &scope) == MC_ERROR_UNSUPPORTED && first == 1,
-        "unknown future filter layout rejected without event");
-    filter.struct_size = sizeof(filter);
     filter.count = MC_LIBRARY_SCOPE_MAX_SOURCES + 1;
     require(mc_library_set_scope(library, &scope) == MC_ERROR_INVALID_ARGUMENT, "selection bound before reading");
     filter.count = 1;
@@ -393,9 +379,8 @@ int main(int argc, char** argv) {
     const auto otherDirectory = directory / "other";
     createCatalog(otherDirectory, "INSERT INTO tracks(id,title,visible,source_id) VALUES(1,'Other catalog',1,0)");
     const auto otherLocator = otherDirectory.string();
-    options.locator = otherLocator.c_str();
     mc_library* other = nullptr;
-    require(mc_library_create(&options, &other) == MC_OK, "create separate catalog");
+    require(mc_library_open_local(otherLocator.c_str(), &other) == MC_OK, "create separate catalog");
     Reply otherReply;
     require(mc_library_query_tracks_async(
                 context, other, &query,

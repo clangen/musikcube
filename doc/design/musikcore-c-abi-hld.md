@@ -119,6 +119,9 @@ Only C declarations, opaque handles, fixed-layout value structures, and C
 function tables cross module boundaries. C++ exceptions, classes, references,
 STL objects, RTTI, and compiler-defined layouts remain private.
 
+[ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) defines which records
+carry a byte count and how listeners interpret tagged payloads.
+
 Language-specific APIs are wrappers over the C ABI. The initial official
 wrapper is C++ and is used by musikcube. Other bindings can be generated or
 implemented once the ABI has been validated.
@@ -270,7 +273,7 @@ keeps the app usable without compatibility exports or C-to-old-SDK adapters.
 
 #### Library routing and identity
 
-The app owns one context for request dispatch, cancellation, and
+The current app owns one context for request dispatch, cancellation, and
 shutdown. An explicit library handle selects the local or remote backend.
 Consumer operations pass typed queries through that handle and return the
 same owned results for either backend. Discovery, connection settings, and
@@ -291,6 +294,13 @@ the origin of a result.
 
 [ADR-0012](../adr/0012-library-view-and-query-execution.md) records the
 responsibilities of the view and the query submission code.
+
+Before 1.0, one process must be able to keep multiple independent contexts
+open against different writable catalogs. Each context must own its selection,
+request dispatch, cancellation and shutdown. A tab change must not retarget
+pending work or reset another tab's playback. The
+[release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
+tracks the remaining design decisions and acceptance tests.
 
 Search results and track identities stay bound to their originating library.
 The result retains a stable order for page reads. A deleted track keeps

@@ -728,8 +728,9 @@ void LocalPlaybackService::ToggleMute() {
     this->transport->SetMuted(!this->transport->IsMuted());
 }
 
-void LocalPlaybackService::SetVolume(double vol) {
+mc_result LocalPlaybackService::SetVolume(double vol) {
     this->transport->SetVolume(vol);
+    return MC_OK;
 }
 
 double LocalPlaybackService::GetPosition() {
@@ -740,7 +741,7 @@ double LocalPlaybackService::GetPosition() {
     return this->transport->Position();
 }
 
-void LocalPlaybackService::SetPosition(double seconds) {
+mc_result LocalPlaybackService::SetPosition(double seconds) {
     if (this->timeChangeMode == TimeChangeMode::Seek) {
         seconds = std::max(seconds, (double) 0.0);
         this->seekPosition = seconds;
@@ -751,6 +752,7 @@ void LocalPlaybackService::SetPosition(double seconds) {
     else { /* TimeChangeMode::Scrub */
         this->transport->SetPosition(seconds);
     }
+    return MC_OK;
 }
 
 double LocalPlaybackService::GetDuration() {
@@ -891,7 +893,7 @@ mc_playback_status LocalPlaybackService::GetStatus() const {
     return status;
 }
 
-mc_result LocalPlaybackService::Control(mc_playback_command command, double value) {
+mc_result LocalPlaybackService::Control(mc_playback_command command) {
     switch (command) {
         case MC_PLAYBACK_TOGGLE_PAUSE:
             return this->PauseOrResume();
@@ -934,12 +936,6 @@ mc_result LocalPlaybackService::Control(mc_playback_command command, double valu
             break;
         case MC_PLAYBACK_TOGGLE_SHUFFLE:
             this->Queue().ToggleShuffle();
-            break;
-        case MC_PLAYBACK_SET_POSITION:
-            this->SetPosition(value);
-            break;
-        case MC_PLAYBACK_SET_VOLUME:
-            this->SetVolume(value);
             break;
         case MC_PLAYBACK_PAUSE:
             return this->Pause();

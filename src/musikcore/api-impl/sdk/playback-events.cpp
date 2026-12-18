@@ -39,7 +39,7 @@ namespace musik::core::audio {
                     std::lock_guard lock(observer->mutex);
                     observer->pending = false;
                     if (observer->callback) {
-                        const mc_play_queue_event event { sizeof(mc_play_queue_event), MC_PLAY_QUEUE_CHANGED, {} };
+                        const mc_play_queue_event event = MC_PLAY_QUEUE_EVENT_DEFAULT;
                         ffi::exception_barrier(nullptr, [&] {
                             observer->callback(observer->data, &event);
                             return MC_OK;
@@ -73,7 +73,13 @@ namespace musik::core::audio {
                 if (!this->callback) {
                     break;
                 }
-                const mc_playback_event change { sizeof(mc_playback_event), event, {} };
+                const mc_playback_event change {
+                    .struct_size = sizeof(mc_playback_event),
+                    .type = event,
+                    .payload = {
+                        .reserved = 0,
+                    },
+                };
                 ffi::exception_barrier(nullptr, [&] {
                     this->callback(this->data, &change);
                     return MC_OK;

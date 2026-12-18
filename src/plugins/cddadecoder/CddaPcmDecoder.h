@@ -15,7 +15,11 @@ public:
     mc_result Seek(double seconds, double& actual);
     mc_result GetDuration(double& seconds) const;
     mc_result GetFormat(mc_audio_format& format) const {
-        format = { sizeof(mc_audio_format), Rate, static_cast<uint32_t>(Channels), 0 };
+        format = {
+            .sample_rate = Rate,
+            .channels = static_cast<uint32_t>(Channels),
+            .channel_layout = 0,
+        };
         return MC_OK;
     }
     mc_result SetPreferredSampleRate(uint32_t) { return MC_ERROR_UNSUPPORTED; }

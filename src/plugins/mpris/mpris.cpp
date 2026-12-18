@@ -61,7 +61,7 @@ void MPRISRemote::Wake() noexcept {
 void MPRISRemote::InitialState(void* context, const mc_playback_state* playbackState, const mc_track_ref* track) noexcept {
     mc_plugin_playback_event event = MC_PLUGIN_PLAYBACK_EVENT_DEFAULT;
     event.playback = *playbackState;
-    event.track = track;
+    event.payload.track = track;
     static_cast<MPRISRemote*>(context)->Changed(event);
 }
 
@@ -79,7 +79,7 @@ void MPRISRemote::Changed(const mc_plugin_playback_event& event) noexcept {
             switch (event.event) {
                 case MC_PLAYBACK_CHANGED_TRACK:
                     serial = ++this->generation;
-                    trackId = event.track ? mc_track_ref_get_id(event.track) : 0;
+                    trackId = event.payload.track ? mc_track_ref_get_id(event.payload.track) : 0;
                     this->currentTrackId = trackId;
                     this->metadata = {};
                     this->thumbnailId = 0;
@@ -131,7 +131,7 @@ void MPRISRemote::QueueChanged() noexcept {}
 
 mc_result MPRISRemote::Start() {
     if (!this->remote || !this->remote->read_state || !this->remote->control_async ||
-        !this->remote->with_playback_async)
+        !this->remote->set_volume_async || !this->remote->with_playback_async)
     {
         return MC_ERROR_INVALID_ARGUMENT;
     }

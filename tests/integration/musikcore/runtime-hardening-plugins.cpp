@@ -161,7 +161,15 @@ namespace runtime_tests {
         /* discard the stress-test hide events before checking final teardown. */
         std::ofstream(marker, std::ios::trunc).close();
         const float samples[1024] {};
-        const mc_pcm_view pcm { sizeof(mc_pcm_view), samples, 512, { sizeof(mc_audio_format), 44100, 2, 0 } };
+        const mc_pcm_view pcm {
+            .data = samples,
+            .frame_count = 512,
+            .format = {
+                .sample_rate = 44100,
+                .channels = 2,
+                .channel_layout = 0,
+            },
+        };
         musik::core::audio::vis::DeliverAudio(pcm);
         const auto plugins = api::ListPlugins();
         const auto plugin = std::find_if(plugins.begin(), plugins.end(), [](const auto& item) {

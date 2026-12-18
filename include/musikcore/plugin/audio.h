@@ -7,6 +7,23 @@
 extern "C" {
 #endif
 
+/** Writable interleaved float32 PCM view; does not own or extend storage lifetime. */
+typedef struct mc_audio_buffer_view {
+    /**
+     * Non-owning interleaved float32 samples, valid during write access. Null for the default empty
+     * view.
+     */
+    float *data;
+    /** Number of populated frames. */
+    size_t frame_count;
+    /** Number of frames the storage can hold. */
+    size_t frame_capacity;
+    /** Format of the interleaved PCM frames. */
+    mc_audio_format format;
+} mc_audio_buffer_view;
+
+#define MC_AUDIO_BUFFER_VIEW_DEFAULT { NULL, 0, 0, MC_AUDIO_FORMAT_DEFAULT }
+
 /* growable decoder scratch storage, allocated by musikcore. decoders reuse it
 through mc_plugin_audio_scratch_service; it is not a slice of the fixed playback pool. */
 typedef struct mc_audio_scratch_buffer mc_audio_scratch_buffer;
@@ -33,9 +50,6 @@ typedef struct mc_cancel_token {
 /* read-only audio passed to outputs, encoders, and visualizers without copying
 samples. the supplier keeps storage alive; copying this view does not retain it. */
 typedef struct mc_pcm_view {
-    /* readable bytes; initialize with MC_PCM_VIEW_DEFAULT. */
-    uint32_t struct_size;
-
     /* read-only interleaved native float32 samples. null only for an empty view.
     the supplier keeps frame_count * format.channels samples alive during use. */
     const float* data;
@@ -47,7 +61,7 @@ typedef struct mc_pcm_view {
     mc_audio_format format;
 } mc_pcm_view;
 
-#define MC_PCM_VIEW_DEFAULT { sizeof(mc_pcm_view), NULL, 0, MC_AUDIO_FORMAT_DEFAULT }
+#define MC_PCM_VIEW_DEFAULT { NULL, 0, MC_AUDIO_FORMAT_DEFAULT }
 
 /* describes an input before opening it, so a factory can choose an
 implementation without reading or consuming stream data. */

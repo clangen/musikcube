@@ -97,7 +97,7 @@ struct TestOutput {
 
     /* fill a reference, with no C ABI pointer or exception boilerplate. */
     mc_result GetDefaultFormat(mc_string_view, mc_audio_format& format) {
-        format = { sizeof(format), 48000, 2, 0 };
+        format = { 48000, 2, 0 };
         return MC_OK;
     }
 };
@@ -175,7 +175,7 @@ static void checkInstances() {
         ++*static_cast<unsigned*>(context);
     };
     mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-    options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
+    options.format = { 48000, 2, 0 };
 
     /* a failed device open may leave partial state. only the owning host decides
     when to stop it; exception containment must not hide lifecycle calls. */
@@ -200,7 +200,7 @@ static void checkInstances() {
     float samples[2] {};
     mc_output_buffer buffer = MC_OUTPUT_BUFFER_DEFAULT;
     buffer.token = 7;
-    buffer.pcm = { sizeof(mc_pcm_view), samples, 1, options.format };
+    buffer.pcm = { samples, 1, options.format };
     require(api.queue_audio_buffer(instance, &buffer) == MC_OK && completed == 1, "validated PCM uses generated glue");
     mc_output_timing timing = MC_OUTPUT_TIMING_DEFAULT;
     timing.valid_flags = MC_OUTPUT_TIMING_PLAYED;

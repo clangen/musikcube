@@ -126,7 +126,6 @@ namespace asio {
             return MC_ERROR_IO;
         }
         result = {
-            .struct_size = sizeof(result),
             .sample_rate = static_cast<uint32_t>(rate),
             .channels = static_cast<uint32_t>(std::min(outputs, 2L)),
             .channel_layout = 0,

@@ -465,7 +465,9 @@ namespace musik { namespace core { namespace ffi {
                 mc_error_destroy(&detail);
                 return fail(MC_ERROR_PLUGIN, "Plugin returned an error with success", error);
             }
-            if (this->api.struct_size != sizeof(mc_plugin_api) || !compatible(this->api.abi_version) ||
+            constexpr auto required = offsetof(mc_plugin_api, shutdown) + sizeof(mc_plugin_api::shutdown);
+            if (this->api.struct_size < required || this->api.struct_size > sizeof(mc_plugin_api) ||
+                !compatible(this->api.abi_version) ||
                 !validId(this->api.id) || !this->api.name || !*this->api.name || !validText(this->api.name) ||
                 !validText(this->api.version) || !validText(this->api.author) || !this->api.initialize ||
                 !this->api.shutdown)

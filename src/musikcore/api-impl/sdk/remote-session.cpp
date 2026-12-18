@@ -250,7 +250,11 @@ mc_result MC_CALL mc_remote_session_register_listener(mc_context* context, mc_re
         auto& listener = subscription->listener;
         const auto status = create_context_notification(context, [state = session->observedState, callback, data] {
             const mc_remote_session_event event {
-                sizeof(mc_remote_session_event), MC_REMOTE_SESSION_STATE_CHANGED, { state->load() }
+                .struct_size = sizeof(mc_remote_session_event),
+                .type = MC_REMOTE_SESSION_STATE_CHANGED,
+                .payload = {
+                    .state = state->load(),
+                },
             };
             callback(data, &event);
         }, listener);

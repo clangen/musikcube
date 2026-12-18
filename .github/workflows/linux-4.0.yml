@@ -41,8 +41,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential clang binutils nasm cmake ninja-build ccache pkg-config patchelf \
-            libexpat1-dev libsndio7.0 perl patch git wget ca-certificates tar gzip bzip2 xz-utils rpm
+            build-essential clang libclang-dev binutils nasm cmake ninja-build ccache pkg-config patchelf \
+            libexpat1-dev libsndio7.0 sqlite3 perl patch git wget ca-certificates tar gzip bzip2 xz-utils rpm
 
       - name: Compute vendor cache key
         id: vendor-key
@@ -71,6 +71,28 @@ jobs:
       - name: Build, test, and package musikcube on x64
         if: matrix.target == 'x64'
         run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
+
+      - name: Install the SDK from the tested build
+        if: matrix.target == 'x64'
+        run: |
+          cmake --install . --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcoreSDK
+          cmake --install . --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcorePlugins
+
+      - name: Set up .NET
+        if: matrix.target == 'x64'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check bindings against the Linux SDK
+        if: matrix.target == 'x64'
+        uses: ./.github/actions/test-bindings
+
+      - name: Exercise Ratatui with musikcubed
+        if: matrix.target == 'x64'
+        run: |
+          node build/bindings/rust/ratatui/tests/ui/unix-daemon.cjs \
+            . bin/musikcubed build/bindings/rust/build/cargo/debug/musikcube-ratatui
 
       - name: Cross-build and package musikcube on ARM
         if: matrix.target != 'x64'

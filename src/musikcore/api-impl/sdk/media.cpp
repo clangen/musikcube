@@ -41,7 +41,7 @@ namespace musik { namespace core { namespace ffi {
         }
 
         bool formatValid(const mc_audio_format& format) {
-            return format.struct_size >= sizeof(format) && format.sample_rate && format.channels;
+            return format.sample_rate && format.channels;
         }
 
         /* a root owns either a stream or a codec and its consumed stream. the
@@ -506,7 +506,7 @@ mc_result MC_CALL mc_media_stream_destroy(mc_media_stream** stream) {
 }
 
 mc_result MC_CALL mc_media_stream_get_info(const mc_media_stream* stream, mc_media_stream_info* info) {
-    if (!info || info->struct_size < sizeof(*info)) {
+    if (!info) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return operate(stream, nullptr, [&](Stream& resource) -> mc_result {
@@ -520,8 +520,13 @@ mc_result MC_CALL mc_media_stream_get_info(const mc_media_stream* stream, mc_med
         if (result != MC_OK) {
             return result;
         }
-        *info = { sizeof(*info), current.flags, current.length_bytes, resource.uri.c_str(), resource.mime.c_str(),
-            resource.extension.c_str() };
+        *info = {
+            .flags = current.flags,
+            .length_bytes = current.length_bytes,
+            .uri = resource.uri.c_str(),
+            .content_type = resource.mime.c_str(),
+            .extension = resource.extension.c_str(),
+        };
         return MC_OK;
     });
 }
@@ -715,10 +720,14 @@ mc_result MC_CALL mc_media_decoder_get_duration(const mc_media_decoder* decoder,
 }
 
 mc_result MC_CALL mc_media_pcm_get_view(const mc_media_pcm* pcm, mc_media_pcm_view* output) {
-    if (!pcm || !output || output->struct_size < sizeof(*output)) {
+    if (!pcm || !output) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    *output = { sizeof(*output), pcm->samples.data(), pcm->samples.size() / pcm->format.channels, pcm->format };
+    *output = {
+        .data = pcm->samples.data(),
+        .frame_count = pcm->samples.size() / pcm->format.channels,
+        .format = pcm->format,
+    };
     return MC_OK;
 }
 
@@ -773,7 +782,7 @@ mc_result MC_CALL mc_media_encoder_destroy(mc_media_encoder** encoder) {
 }
 
 mc_result MC_CALL mc_media_encoder_write(mc_media_encoder* encoder, const mc_media_pcm_view* pcm, mc_error** error) {
-    if (!pcm || pcm->struct_size < sizeof(*pcm) || !formatValid(pcm->format) || (pcm->frame_count && !pcm->data) ||
+    if (!pcm || !formatValid(pcm->format) || (pcm->frame_count && !pcm->data) ||
         pcm->frame_count > std::numeric_limits<size_t>::max() / sizeof(float) / pcm->format.channels)
     {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -788,7 +797,11 @@ mc_result MC_CALL mc_media_encoder_write(mc_media_encoder* encoder, const mc_med
         if (resource.result != MC_OK) {
             return resource.result;
         }
-        mc_pcm_view block { sizeof(block), pcm->data, pcm->frame_count, pcm->format };
+        mc_pcm_view block {
+            .data = pcm->data,
+            .frame_count = pcm->frame_count,
+            .format = pcm->format,
+        };
         mc_encoded_block encoded = MC_ENCODED_BLOCK_DEFAULT;
         resource.result = invoke([&] {
             return resource.native.api->encode(resource.native.instance, &block, &encoded);

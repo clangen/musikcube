@@ -53,7 +53,11 @@ namespace {
         float silence[2] {};
         mc_output_buffer buffer = MC_OUTPUT_BUFFER_DEFAULT;
         buffer.token = 1;
-        buffer.pcm = { sizeof(mc_pcm_view), silence, 1, format };
+        buffer.pcm = {
+            .data = silence,
+            .frame_count = 1,
+            .format = format,
+        };
         Require(api.queue_audio_buffer(instance, &buffer) == MC_OK, "queue PCM while paused");
         buffer.token = 2;
         Require(api.queue_audio_buffer(instance, &buffer) == MC_ERROR_QUEUE_FULL, "enforce queue capacity");

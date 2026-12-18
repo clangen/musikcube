@@ -26,11 +26,11 @@ struct MPRISRemote::PendingAction {
 
 void MPRISRemote::CommandDone(void*, mc_result) noexcept {}
 
-mc_result MPRISRemote::Send(mc_playback_command command, double value) {
+mc_result MPRISRemote::Send(mc_playback_command command) {
     if (this->stopping.load()) {
         return MC_ERROR_CANCELLED;
     }
-    return this->remote->control_async(this->remote->context, command, value, CommandDone, nullptr);
+    return this->remote->control_async(this->remote->context, command, CommandDone, nullptr);
 }
 
 mc_result MPRISRemote::ScheduleAction(Action action, double value, uint64_t serial) {
@@ -62,11 +62,11 @@ void MPRISRemote::ActionReady(void* user, mc_result status, mc_playback* playbac
         auto playbackState = *initial;
         switch (pending->action) {
             case Action::SeekRelative:
-                owned.Control(MC_PLAYBACK_SET_POSITION, std::max(0.0, playbackState.position + pending->value));
+                owned.Seek(std::max(0.0, playbackState.position + pending->value));
                 break;
             case Action::SeekAbsolute:
                 if (pending->generation == pending->remote->generation.load()) {
-                    owned.Control(MC_PLAYBACK_SET_POSITION, std::max(0.0, pending->value));
+                    owned.Seek(std::max(0.0, pending->value));
                 }
                 break;
             case Action::Repeat:
@@ -179,7 +179,9 @@ double MPRISRemote::MPRISGetVolume() {
 }
 
 mc_result MPRISRemote::MPRISSetVolume(double value) {
-    return this->Send(MC_PLAYBACK_SET_VOLUME, value);
+    return this->stopping.load()
+        ? MC_ERROR_CANCELLED
+        : this->remote->set_volume_async(this->remote->context, value, CommandDone, nullptr);
 }
 
 MPRISMetadataValues MPRISRemote::MPRISGetMetadata() {

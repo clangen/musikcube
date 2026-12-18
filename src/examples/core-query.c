@@ -66,8 +66,6 @@ int main(int argc, char** argv) {
     /* read the existing library without starting playback or indexing. */
     options.services = MC_SERVICE_NONE;
 
-    mc_library_options library_options = MC_LIBRARY_OPTIONS_DEFAULT;
-    library_options.locator = argv[1];
 
     mc_track_query query = MC_TRACK_QUERY_DEFAULT;
     mc_request_id request = 0;
@@ -78,7 +76,7 @@ int main(int argc, char** argv) {
         goto cleanup;
     }
 
-    status = mc_library_create(&library_options, &library);
+    status = mc_library_open_local(argv[1], &library);
     if (status != MC_OK) {
         goto cleanup;
     }

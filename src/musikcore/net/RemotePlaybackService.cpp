@@ -173,7 +173,15 @@ namespace musik { namespace core { namespace net {
             name, std::move(options), this->connectionVersion, nullptr, std::move(trackIds));
     }
 
-    mc_result RemotePlaybackService::Control(mc_playback_command command, double value) {
+    mc_result RemotePlaybackService::SetVolume(double volume) {
+        return this->Send(wire::request::set_volume, { { wire::field::volume, volume } }, {});
+    }
+
+    mc_result RemotePlaybackService::SetPosition(double seconds) {
+        return this->Send(wire::request::seek_to, { { wire::field::position, seconds } }, {});
+    }
+
+    mc_result RemotePlaybackService::Control(mc_playback_command command) {
         switch (command) {
             case MC_PLAYBACK_TOGGLE_PAUSE:
                 return this->Send(wire::request::pause_or_resume, Json::object(), {});
@@ -193,10 +201,6 @@ namespace musik { namespace core { namespace net {
                 return this->Send(wire::request::toggle_shuffle, Json::object(), {});
             case MC_PLAYBACK_TOGGLE_MUTE:
                 return this->Send(wire::request::toggle_mute, Json::object(), {});
-            case MC_PLAYBACK_SET_VOLUME:
-                return this->Send(wire::request::set_volume, { { wire::field::volume, value } }, {});
-            case MC_PLAYBACK_SET_POSITION:
-                return this->Send(wire::request::seek_to, { { wire::field::position, value } }, {});
             case MC_PLAYBACK_VOLUME_UP:
                 return this->Send(wire::request::set_volume, { { wire::field::relative, "up" } }, {});
             case MC_PLAYBACK_VOLUME_DOWN:

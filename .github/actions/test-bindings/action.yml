@@ -1,0 +1,42 @@
+name: Test musikcore bindings
+description: Build the matching clients and exercise the installed SDK and runtime plugins.
+runs:
+  using: composite
+  steps:
+    - name: Check out matching bindings
+      uses: actions/checkout@v5
+      with:
+        repository: clangen/musikcore-bindings
+        ref: 15a260cd26e582a5a107d129a06af0cfdfa1cc00
+        path: build/bindings
+        submodules: ${{ runner.os == 'Windows' && 'recursive' || 'false' }}
+        persist-credentials: false
+
+    - name: Build Linux egui and Ratatui clients
+      if: runner.os == 'Linux'
+      shell: bash
+      working-directory: build/bindings/rust
+      env:
+        MUSIKCORE_SDK: ${{ github.workspace }}/build/sdk
+      run: cargo build --locked --workspace
+
+    - name: Test Rust clients and bindings
+      shell: pwsh
+      working-directory: build/bindings/rust
+      env:
+        MUSIKCORE_SDK: ${{ github.workspace }}/build/sdk
+      run: |
+        if ($IsWindows) {
+          $env:PATH = "$env:MUSIKCORE_SDK/bin;$env:PATH"
+        } else {
+          $env:LD_LIBRARY_PATH = "$env:MUSIKCORE_SDK/share/musikcube"
+        }
+        cargo test --locked --workspace
+
+    - name: Run .NET integration tests
+      shell: pwsh
+      working-directory: build/bindings/dotnet
+      run: |
+        $runtime = if ($IsWindows) { 'bin' } else { 'share/musikcube' }
+        $profile = Join-Path $env:RUNNER_TEMP "musikcore-$([guid]::NewGuid())"
+        dotnet run -c Release --project tests -- "$env:GITHUB_WORKSPACE/build/sdk/$runtime" $profile

@@ -46,7 +46,6 @@ INPUT                  = doc/playback-api.dox \
                          include/musikcore/plugin/output.h \
                          include/musikcore/plugin/visualizer.h \
                          include/musikcore/abi.h \
-                         include/musikcore/dispatch.h \
                          include/musikcore/context.h \
                          include/musikcore/context.hpp \
                          include/musikcore/playback.h \

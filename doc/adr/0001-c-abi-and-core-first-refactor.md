@@ -37,7 +37,7 @@ C is the common calling interface supported by the intended native language
 bindings; it lets those bindings share one ownership, error, and async model.
 It does not require applications or the implementation to be written in C.
 
-Opaque handles, fixed-layout sized structures, explicit destroy functions,
+Opaque handles, fixed values, [extensible records](0015-abi-layout-and-event-payloads.md), explicit destroy functions,
 string views, status codes, and callbacks with user data make the contract
 expressible without C++ types or cross-module allocation. Platform calling
 conventions and exports remain deliberate and testable. C is not automatically

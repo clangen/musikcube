@@ -278,7 +278,6 @@ mc_result musik::core::io::CreateLocalFileSource(mc_stream& stream) {
         return MC_ERROR_INTERNAL;
     }
     stream = {
-        .struct_size = sizeof(mc_stream),
         .instance = file,
         .api = &methods,
     };

@@ -191,28 +191,25 @@ application version.
   fields at the end of extensible structures.
 - Patch releases do not change the ABI contract.
 
-The public library exports runtime version and feature queries:
+Check the runtime with `mc_abi_version()`. The version selects the contract.
+A size prefix describes the bytes available for an individual call. Follow
+[ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) when changing a layout.
 
-```c
-MC_API uint32_t mc_abi_version(void);
-MC_API mc_result mc_has_feature(
-    mc_context *context,
-    mc_feature feature,
-    uint8_t *out_supported);
-```
+- Freeze plain values, array elements, embedded records, views, snapshots and
+  instance handles for the major version. Use a new operation for a larger type.
+- Keep `uint32_t struct_size` on extensible input records passed by pointer,
+  negotiated tables and the eight application events with typed payloads.
+  Document each field and supply an `MC_*_DEFAULT` initializer for each sized type.
+- Preserve the required prefix. Read or write only whole fields that fit.
+  New optional fields need safe defaults. Keep new fields out of old tail
+  padding, including the trailing padding of `mc_context_options` and
+  `mc_track_query` on macOS arm64. Reject unknown library scope filters to
+  avoid returning a broader result than requested.
+- Add event-specific data under a new tag in the named payload union. Preserve
+  the union's size and alignment. Ignore unknown tags before reading a member.
 
-Every caller-initialized options structure and every cross-boundary function
-table begins with a `uint32_t struct_size`. Callers zero-initialize the
-structure and set `struct_size` to its size in bytes. Implementations read
-only fields that fit entirely within the supplied size. Newly added fields
-must have safe zero defaults.
-
-Document every public struct field where it is declared. Provide an
-`MC_*_DEFAULT` initializer for every public size-tagged struct, including
-the sizes of any nested size-tagged structs.
-
-Opaque library-owned objects do not expose layouts and therefore do not need a
-size field.
+See the [SDK migration guide](../musikcore-sdk-migration.md) for changes to
+library opening, playback commands, callbacks and plugin tables.
 
 ### Results and errors
 
@@ -398,18 +395,20 @@ saved selection or connecting the configured remote. Selecting Remote or
 explicitly reconnecting authorizes that connection. Without the flag, normal
 configured-remote startup remains unchanged.
 
-Explicit sessions offer `mc_remote_session_set_callback` for current-state
-notifications even when another catalog is selected. Registration/removal and
-delivery use the context dispatcher thread. The initial snapshot and later
-states may coalesce to the latest state. Removing/replacing the observer,
-destroying the session, or shutting down the context discards queued delivery;
-the session may safely outlive its observing context.
+Explicit sessions offer `mc_remote_session_register_listener()` for current-state
+notifications even when another catalog is selected. Delivery uses the context
+dispatcher thread. The initial snapshot and later states may coalesce to the
+latest state. Unregistering the listener, destroying the session or shutting
+down the context discards queued delivery. The session may safely outlive
+its observing context.
 
-`MC_SERVICE_NONE` allows callers to open an existing read-only `mc_library` or
-`mc_remote_session` and attach a library with `mc_context_set_library`. A context
-owning Library uses `mc_context_select_library` instead. Without Library, managed
-catalog selection and reconnect return `MC_ERROR_UNSUPPORTED`; without Playback,
-opening a playback handle does likewise. Logging requires at least one service.
+`MC_SERVICE_NONE` allows callers to attach a standalone read-only local library
+or a connected remote library with `mc_context_set_library()`. With
+`MC_SERVICE_LIBRARY`, use `mc_context_select_library()` for a configured library.
+`mc_context_set_library()` accepts a handle from the runtime or a connected
+remote session. It rejects a standalone local handle. Without Library, managed
+catalog selection and reconnect return `MC_ERROR_UNSUPPORTED`. Without Playback,
+opening a local playback handle does likewise. Logging requires at least one service.
 `MC_CONTEXT_START_LOCAL` requires Library after expansion, selects the local
 catalog initially, and leaves the saved catalog selection unchanged.
 
@@ -424,8 +423,10 @@ the first dispatch or shutdown binds the thread. Engine creation is transactiona
 a failure publishes no context and rolls back started services. Shutdown stops
 producers, settles accepted requests, and invalidates playback handles. Service
 selection never authorizes concurrent lifecycle calls: dispatch/shutdown/destruction
-still run on the dispatcher thread. Only one context may exist per process; a
-second create returns `MC_ERROR_BUSY` until successful destruction releases it.
+still run on the dispatcher thread. The experimental implementation permits
+one context per process. A second create returns `MC_ERROR_BUSY` until successful
+destruction releases the first. [Isolated read/write contexts](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
+are required before the 1.0 freeze.
 The ABI-only test library supports `MC_SERVICE_NONE`; engine requests there return
 `MC_ERROR_UNSUPPORTED` rather than silently degrading.
 
@@ -1133,79 +1134,17 @@ The lookup reports absence separately, preserving valid negative values.
 
 #### Shared object, factory, and call rules
 
-An owned instance has a typed table and opaque state. The caller does not cast
-or free the state. Copying this C struct copies bits, not ownership: move/reset
-it explicitly, or use a language wrapper. Destroy it once, after concurrent
-calls have finished. A default object has its size set and both pointers null.
-Each real header must define its own `MC_*_DEFAULT` initializer and document
-every field, including units and ownership. Zero/unset values are the default
-unless a family explicitly defines another default, such as initial volume 1.
-
-Each object has an explicit C declaration:
+An owned instance pairs opaque state with a typed operations table. The
+caller moves or resets the handle explicitly and destroys it once after
+concurrent calls finish. A copy of the pair shares the same state and carries
+no additional ownership. Both pointers start null. The table carries its size.
+For example, see [stream.h](../../include/musikcore/plugin/stream.h).
 
 ```c
-typedef struct mc_stream_vtable mc_stream_vtable;
 typedef struct mc_stream {
-    uint32_t struct_size;
     void *instance;
     const mc_stream_vtable *api;
 } mc_stream;
-
-typedef struct mc_decoder_vtable mc_decoder_vtable;
-typedef struct mc_decoder {
-    uint32_t struct_size;
-    void *instance;
-    const mc_decoder_vtable *api;
-} mc_decoder;
-
-typedef struct mc_blocking_encoder_vtable mc_blocking_encoder_vtable;
-typedef struct mc_blocking_encoder {
-    uint32_t struct_size;
-    void *instance;
-    const mc_blocking_encoder_vtable *api;
-} mc_blocking_encoder;
-
-typedef struct mc_streaming_encoder_vtable mc_streaming_encoder_vtable;
-typedef struct mc_streaming_encoder {
-    uint32_t struct_size;
-    void *instance;
-    const mc_streaming_encoder_vtable *api;
-} mc_streaming_encoder;
-
-typedef struct mc_dsp_vtable mc_dsp_vtable;
-typedef struct mc_dsp {
-    uint32_t struct_size;
-    void *instance;
-    const mc_dsp_vtable *api;
-} mc_dsp;
-
-/* tag reader and indexer source instances use their factory's vtable directly;
-see plugin/tag.h and plugin/indexer.h for their current declarations. */
-
-typedef struct mc_analyzer_vtable mc_analyzer_vtable;
-typedef struct mc_analyzer {
-    uint32_t struct_size;
-    void *instance;
-    const mc_analyzer_vtable *api;
-} mc_analyzer;
-
-typedef struct mc_visualizer_vtable mc_visualizer_vtable;
-typedef struct mc_visualizer {
-    uint32_t struct_size;
-    void *instance;
-    const mc_visualizer_vtable *api;
-} mc_visualizer;
-
-typedef struct mc_playback_remote_vtable mc_playback_remote_vtable;
-typedef struct mc_playback_remote {
-    uint32_t struct_size;
-    void *instance;
-    const mc_playback_remote_vtable *api;
-} mc_playback_remote;
-
-typedef struct mc_audio_scratch_buffer mc_audio_scratch_buffer;
-typedef struct mc_indexer_track_metadata mc_indexer_track_metadata;
-typedef struct mc_plugin_services mc_plugin_services;
 ```
 
 A factory advertises the instance vtable before creation. The core validates
@@ -1264,11 +1203,9 @@ flag; negative values are distinct from an absent timestamp.
 All PCM crossing these audio interfaces is interleaved native-endian float32.
 There is no sample-encoding selector or per-block encoding check. Writable
 views use `float*`; outputs convert to a device format internally if needed.
-The negotiated SDK contract requires host-provided call structs (including
-nested views/formats) to contain the known prefix. Plugins may trust those
-sizes; the host must not pass truncated storage. Dynamic values such as rates,
-channels, frame counts, and capacity still need validation. Public application
-C APIs retain their normal size/argument validation responsibilities.
+The negotiated ABI fixes the layouts of audio formats and buffer views.
+The host supplies complete records. Validate rates, channels, frame counts
+and capacity before using a buffer.
 
 #### Buffers, hints, and interruption
 
@@ -1599,7 +1536,6 @@ application lock spanning plugin or network reads.
 
 ```c
 typedef struct mc_spectrum_frame {
-    uint32_t struct_size;
     const float *levels;
     size_t bin_count;
     uint32_t sample_rate_hz;
@@ -1620,11 +1556,14 @@ struct mc_visualizer_vtable {
     mc_result (MC_CALL *write_spectrum)(void *, const mc_spectrum_frame *);
 };
 
+typedef union mc_plugin_playback_event_payload {
+    const mc_track_ref *track;     /* valid during a track change callback. */
+} mc_plugin_playback_event_payload;
+
 typedef struct mc_plugin_playback_event {
-    uint32_t struct_size;
     mc_playback_event_type event;
     mc_playback_state playback;
-    const mc_track_ref *track;     /* callback-only identity. */
+    mc_plugin_playback_event_payload payload;
 } mc_plugin_playback_event;
 
 struct mc_playback_remote_vtable {
@@ -2076,7 +2015,9 @@ struct mc_playback_host_api {
     void (MC_CALL *destroy_queue)(mc_play_queue **);
     mc_result (MC_CALL *queue_get_tracks)(const mc_play_queue *, mc_track_list **);
     size_t (MC_CALL *queue_get_current_row)(const mc_play_queue *);
-    mc_result (MC_CALL *control_async)(void *, mc_playback_command, double value,
+    mc_result (MC_CALL *control_async)(void *, mc_playback_command,
+        mc_plugin_completion_fn, void *user_data, mc_request_id *);
+    mc_result (MC_CALL *set_volume_async)(void *, double volume,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);
     mc_result (MC_CALL *use_track_async)(void *, const mc_track_ref *, mc_playback_track_action action,
         mc_plugin_completion_fn, void *user_data, mc_request_id *);
@@ -2198,7 +2139,7 @@ queue editing, playback startup, and sustained audio output.
 ## Compatibility and feature discovery
 
 The ABI major version is the primary compatibility boundary. Minor-version
-features are discovered through structure sizes and `mc_has_feature`.
+features depend on the runtime version and the available prefixes of negotiated tables.
 
 Unknown event types and appended enum values must be safely ignorable where the
 contract permits. Callers must not assume a closed enum unless documented.
@@ -2302,7 +2243,6 @@ and tests rather than forwarding function count.
 ## Open questions
 
 - Which non-C++ languages should be used to validate the first release?
-- Should multiple contexts be supported initially, or explicitly rejected?
 - Which event-loop integration is needed beyond blocking/nonblocking event
   retrieval?
 - Which metadata fields need typed numeric storage rather than UTF-8 values?

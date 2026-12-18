@@ -8,6 +8,26 @@
  * program can use mc_request_wait() for a specific request or
  * mc_context_wait_and_dispatch() for events. Neither wait needs a wakeup hook.
  *
+ * Calls from workers may wait for this loop. Keep dispatching on the owner thread.
+ * Use mc_context_post_async() or mc_context_post_sync() to run your own function
+ * there. Plugins receive their dispatch tables from the host.
+ *
+ * @section library_tabs Browsing several libraries
+ *
+ * The experimental runtime accepts one context per process. Keep a library
+ * handle for each tab and pass it to mc_library_query_tracks_async(). Selecting
+ * a different tab can then leave the playing track and queue alone. Switching
+ * the library used by local playback stops the track and clears the queue.
+ *
+ * mc_library_open_local() gives you read-only access to an existing local
+ * catalog. To edit the configured local library, select it with
+ * mc_context_select_library() and retain its handle with mc_context_get_library().
+ * For each server, keep its mc_remote_session alive and open its library with
+ * mc_remote_session_open_library() after connecting. Reopen the library after
+ * reconnecting. Writes to a remote library run on its server.
+ *
+ * @section request_lifetime Request lifetime
+ *
  * When a request is accepted, keep its callback data alive until completion, including
  * during shutdown. Use mc_request_cancel() to request cancellation. A rejected request
  * has ID zero and never calls its completion.
@@ -36,17 +56,17 @@
  * If the first callback needs to unregister itself, register on the dispatcher
  * thread so the handle is ready when the callback runs.
  *
- * The dispatcher passes a pointer to a read-only event. Check its type before
- * reading the payload. Ignore types you do not recognize. The struct_size field
- * gives the size of the entire event. Several payloads can fit in the same space,
- * so the size alone cannot tell you which fields are valid.
+ * Each listener receives a read-only event pointer. Check the type before
+ * reading the payload union. Ignore unknown types. For MC_LIBRARY_CHANGED,
+ * read `event->payload.selection_changed`. For MC_INDEXER_PROGRESS, read
+ * `event->payload.updates`. The struct_size field gives the byte count of the
+ * entire event. Several payloads can occupy the same space.
  *
- * When extending the SDK, give a new payload a new event type. Keep the existing
- * type values, field offsets and alignment stable. If a payload needs to grow
- * independently, give it its own size field.
+ * Playback, queue and equalizer events currently carry only a change kind.
+ * Read the updated state as needed. Leave the reserved payload untouched.
  *
  * The event is valid until the callback returns. Copy values you want to keep.
- * For example, a player listener can copy event->payload.snapshot. If a payload
+ * For example, a player listener can copy `event->payload.snapshot`. If a payload
  * contains a pointer, copy the data it points to as well.
  *
  * | What you want to observe | Registration | Event |

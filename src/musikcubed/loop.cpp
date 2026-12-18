@@ -137,7 +137,11 @@ private:
                 .text = "invalid playback command or argument\n",
             };
         }
-        const auto result = this->context->GetPlayback().Control(control->control, control->value);
+        auto playback = this->context->GetPlayback();
+        const auto* volume = std::get_if<command::Volume>(&*control);
+        const auto result = volume
+            ? playback.SetVolume(volume->fraction)
+            : playback.Control(std::get<mc_playback_command>(*control));
         if (result != MC_OK) {
             return {
                 .success = false,

@@ -31,7 +31,7 @@ namespace {
     void MC_CALL destroyError(void*, mc_error**) {}
 
     mc_result MC_CALL readState(void*, mc_playback_remote_state_fn, void*) { return MC_ERROR_CANCELLED; }
-    mc_result MC_CALL control(void*, mc_playback_command, double, mc_playback_remote_completion_fn, void*) {
+    mc_result MC_CALL control(void*, mc_playback_command, mc_playback_remote_completion_fn, void*) {
         return MC_ERROR_CANCELLED;
     }
     mc_result MC_CALL withPlayback(void*, mc_playback_remote_access_fn, void*) { return MC_ERROR_CANCELLED; }

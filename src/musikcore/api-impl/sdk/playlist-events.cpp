@@ -7,7 +7,13 @@ void musik::core::ffi::publish_playlist_event(mc_context& context, mc_playlist_e
         if (context.mainDispatcher->IsStopping() || !listeners || context.library.status.kind != MC_LIBRARY_LOCAL) {
             return;
         }
-        mc_playlist_event change { sizeof(mc_playlist_event), event, { playlistId } };
+        mc_playlist_event change {
+            .struct_size = sizeof(mc_playlist_event),
+            .type = event,
+            .payload = {
+                .playlist_id = playlistId,
+            },
+        };
         context.playlists.events.emplace_back(std::move(listeners), change);
     }
     context.mainDispatcher->Wake();

@@ -22,7 +22,7 @@ mc_result MC_CALL mc_settings_read(mc_settings_scope scope, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void*)
 {
     using namespace musik::core::ffi;
-    return valid_setting_scope(scope) && valid_text(key, false) && read &&
+    return valid_setting_scope(scope) && valid_setting_key(key) && read &&
         fallback && valid_setting_value(*fallback)
         ? MC_ERROR_UNSUPPORTED
         : MC_ERROR_INVALID_ARGUMENT;
@@ -189,7 +189,7 @@ mc_result MC_CALL mc_visualizer_read_spectrum(float* bins, size_t capacity, uint
 }
 
 mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state) {
-    return state && state->struct_size >= sizeof(*state) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+    return state ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
 mc_result MC_CALL mc_equalizer_set_enabled(bool) {

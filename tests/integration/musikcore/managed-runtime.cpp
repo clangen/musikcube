@@ -105,7 +105,8 @@ namespace {
 
         const char* missing = "missing";
         int32_t unchanged = 17;
-        const bool passed = LoadLocales(directory.string()) == MC_OK &&
+        const bool passed = LoadLocales(directory.string() + '\0' + "suffix") == MC_ERROR_INVALID_ARGUMENT &&
+            LoadLocales(directory.string()) == MC_OK &&
             SelectLocale("fixture") == MC_OK &&
             LocaleInteger("limit", 0) == -3 &&
             LocaleInteger("fallback", 0) == 12 &&
@@ -158,7 +159,34 @@ namespace {
             return false;
         }
 
+        /* an invalid key must not overwrite the setting before the NUL. */
+        try {
+            session.SetInt(std::string(length) + '\0' + "suffix", 99);
+            return false;
+        }
+        catch (const Error& error) {
+            if (error.Result() != MC_ERROR_INVALID_ARGUMENT || session.GetInt(length) != 42) {
+                return false;
+            }
+        }
+
+        /* reject the entire batch before invalid UTF-8 can reach JSON autosave. */
+        text[0] = '\xff';
+        values[1].value.data.integer = 99;
+        if (mc_settings_write(MC_SETTINGS_SESSION, values, std::size(values)) != MC_ERROR_INVALID_ARGUMENT ||
+            session.GetString(name) != "public" || session.GetInt(length) != 42)
+        {
+            return false;
+        }
+
         text[0] = 'X';
+        values[1].key = "\xff";
+        if (mc_settings_write(MC_SETTINGS_SESSION, values, std::size(values)) != MC_ERROR_INVALID_ARGUMENT ||
+            session.GetString(name) != "public")
+        {
+            return false;
+        }
+        values[1].key = length;
         values[1].value.type = static_cast<mc_setting_type>(UINT32_MAX);
         if (mc_settings_write(MC_SETTINGS_SESSION, values, std::size(values)) != MC_ERROR_INVALID_ARGUMENT ||
             session.GetString(name) != "public" || session.GetInt(length) != 42)
@@ -1120,7 +1148,7 @@ namespace {
             }
             const double original = playbackState.volume;
             const double target = original > 0.5 ? 0.25 : 0.75;
-            if (playback.Control(MC_PLAYBACK_SET_VOLUME, target) != MC_OK ||
+            if (playback.SetVolume(target) != MC_OK ||
                 !waitFor(context, host, [&] {
                     return mc_playback_get_state(playback.Get(), &playbackState) == MC_OK &&
                         std::abs(playbackState.volume - target) < 0.001;
@@ -1128,7 +1156,7 @@ namespace {
                 context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK ||
                 mc_playback_get_state(playback.Get(), &playbackState) != MC_OK ||
                 std::abs(playbackState.volume - target) >= 0.001 ||
-                playback.Control(MC_PLAYBACK_SET_VOLUME, original) != MC_OK)
+                playback.SetVolume(original) != MC_OK)
             {
                 std::fputs("Remote volume command did not reach the host engine\n", stderr);
                 return false;
@@ -1304,6 +1332,7 @@ namespace {
             return plugin.name == nullPlugin;
         });
         if (null == plugins.end() || !null->enabled ||
+            SetPluginEnabled(null->filename + '\0' + ".bak", false) != MC_ERROR_INVALID_ARGUMENT ||
             SetPluginEnabled(null->filename, false) != MC_OK)
         {
             std::fprintf(stderr, "C null plugin absent/disabled or toggle failed; plugins size=%zu\n", plugins.size());
@@ -1458,7 +1487,7 @@ namespace {
             const char* step = transport == MC_OUTPUT_CROSSFADE ? "switch to crossfade" : "switch to gapless";
             return awaitReload(step, selected == MC_OK ? mc_output_reload() : selected, state, true);
         };
-        if (playback.Control(MC_PLAYBACK_SET_VOLUME, 0.0) != MC_OK ||
+        if (playback.SetVolume(0.0) != MC_OK ||
             playback.Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK ||
             !switchPausedTransport(MC_OUTPUT_CROSSFADE, MC_PLAYBACK_PAUSED) ||
             !switchPausedTransport(MC_OUTPUT_GAPLESS, MC_PLAYBACK_PREPARED))

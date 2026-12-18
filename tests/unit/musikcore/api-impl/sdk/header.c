@@ -1,6 +1,11 @@
 #include <musikcore/abi.h>
+#include <musikcore/equalizer.h>
+#include <musikcore/indexer.h>
 #include <musikcore/library.h>
 #include <musikcore/media.h>
+#include <musikcore/playback.h>
+#include <musikcore/player.h>
+#include <musikcore/plugin/audio.h>
 #include <stdio.h>
 #include <float.h>
 #include <string.h>
@@ -15,13 +20,31 @@ _Static_assert(offsetof(mc_byte_view, data) == 0, "byte data offset");
 _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128,
     "PCM samples use binary32 float");
 _Static_assert(sizeof(mc_replay_gain_value) == 8 && offsetof(mc_replay_gain_value, present) == 4 &&
-    sizeof(mc_replay_gain_values) == 36 && offsetof(mc_replay_gain_values, track_gain) == 4 &&
-    offsetof(mc_replay_gain_values, album_peak) == 28, "shared replay gain layout");
-_Static_assert(sizeof(mc_audio_format) == 16, "audio format layout");
-_Static_assert(offsetof(mc_audio_format, channel_layout) == 12, "channel layout offset");
-_Static_assert(offsetof(mc_audio_buffer_view, struct_size) == 0, "buffer size offset");
+    sizeof(mc_replay_gain_values) == 32 && offsetof(mc_replay_gain_values, track_gain) == 0 &&
+    offsetof(mc_replay_gain_values, album_peak) == 24, "shared replay gain layout");
+_Static_assert(sizeof(mc_audio_format) == 12, "audio format layout");
+_Static_assert(offsetof(mc_audio_format, channel_layout) == 8, "channel layout offset");
+_Static_assert(offsetof(mc_audio_buffer_view, data) == 0, "buffer data offset");
 _Static_assert(offsetof(mc_audio_buffer_view, frame_capacity) ==
     offsetof(mc_audio_buffer_view, frame_count) + sizeof(size_t), "buffer frame layout");
+
+/* bindings read the event tag and active union member at fixed offsets. */
+#define CHECK_EVENT_LAYOUT(record, bytes)                                                                              \
+    _Static_assert(offsetof(record, struct_size) == 0 && offsetof(record, type) == 4 &&                                \
+            offsetof(record, payload) == 8 && sizeof(record) == 8 + (bytes),                                           \
+        #record " layout")
+CHECK_EVENT_LAYOUT(mc_library_event, 8);
+CHECK_EVENT_LAYOUT(mc_equalizer_event, 8);
+CHECK_EVENT_LAYOUT(mc_playback_event, 8);
+CHECK_EVENT_LAYOUT(mc_play_queue_event, 8);
+CHECK_EVENT_LAYOUT(mc_indexer_event, 8);
+CHECK_EVENT_LAYOUT(mc_playlist_event, 8);
+CHECK_EVENT_LAYOUT(mc_remote_session_event, 8);
+CHECK_EVENT_LAYOUT(mc_player_event, sizeof(mc_player_snapshot));
+#undef CHECK_EVENT_LAYOUT
+
+_Static_assert(offsetof(mc_media_encoder_options, bitrate_kbps) == 16, "embedded audio format layout");
+
 /* Encoding must agree across C consumers and the library before negotiation. */
 _Static_assert(MC_ABI_VERSION_ENCODE(1, 2) == UINT32_C(0x00010002), "version encoding");
 _Static_assert(MC_ABI_VERSION_MAJOR(UINT32_C(0xabcd1234)) == UINT16_C(0xabcd), "major version");
@@ -76,15 +99,43 @@ static int check_errors(void) {
 
 /* Verify C layouts/defaults/version encoding and invoke the cross-language primitive contract cases. */
 int main(void) {
+    const mc_playback_event playback = MC_PLAYBACK_EVENT_DEFAULT;
+    const mc_play_queue_event queue = MC_PLAY_QUEUE_EVENT_DEFAULT;
+    const mc_equalizer_event equalizer = MC_EQUALIZER_EVENT_DEFAULT;
+    if (playback.struct_size != sizeof(playback) || playback.type != MC_PLAYBACK_CHANGED_TRACK ||
+        queue.struct_size != sizeof(queue) || queue.type != MC_PLAY_QUEUE_CHANGED ||
+        equalizer.struct_size != sizeof(equalizer) || equalizer.type != MC_EQUALIZER_CHANGED)
+    {
+        fputs("playback event defaults failed\n", stderr);
+        return 1;
+    }
+
+    const mc_library_event event = MC_LIBRARY_EVENT_DEFAULT;
+    const mc_indexer_event indexer = MC_INDEXER_EVENT_DEFAULT;
+    const mc_playlist_event playlist_event = MC_PLAYLIST_EVENT_DEFAULT;
+    const mc_remote_session_event remote = MC_REMOTE_SESSION_EVENT_DEFAULT;
+    const mc_player_event player = MC_PLAYER_EVENT_DEFAULT;
+    if (event.struct_size != sizeof(event) || event.type != MC_LIBRARY_CHANGED || event.payload.selection_changed ||
+        indexer.struct_size != sizeof(indexer) || indexer.type != MC_INDEXER_STARTED || indexer.payload.updates ||
+        playlist_event.struct_size != sizeof(playlist_event) || playlist_event.type != MC_PLAYLIST_CONTENTS_CHANGED ||
+        playlist_event.payload.playlist_id || remote.struct_size != sizeof(remote) ||
+        remote.type != MC_REMOTE_SESSION_STATE_CHANGED || remote.payload.state != MC_REMOTE_DISCONNECTED ||
+        player.struct_size != sizeof(player) || player.type != MC_PLAYER_STATE_CHANGED ||
+        player.payload.snapshot.volume != 1 || player.payload.snapshot.duration != -1)
+    {
+        fputs("event defaults failed\n", stderr);
+        return 1;
+    }
+
     const mc_media_stream_info media_info = MC_MEDIA_STREAM_INFO_DEFAULT;
     const mc_media_pcm_view media_pcm = MC_MEDIA_PCM_VIEW_DEFAULT;
     const mc_media_encoder_options media_encoder = MC_MEDIA_ENCODER_OPTIONS_DEFAULT;
-    if (media_info.struct_size != sizeof(media_info) || media_info.flags || media_info.length_bytes ||
+    if (media_info.flags || media_info.length_bytes ||
         media_info.uri || media_info.content_type || media_info.extension ||
-        media_pcm.struct_size != sizeof(media_pcm) || media_pcm.data || media_pcm.frame_count ||
-        media_pcm.format.struct_size != sizeof(mc_audio_format) || media_pcm.format.channels ||
+        media_pcm.data || media_pcm.frame_count ||
+        media_pcm.format.channels ||
         media_encoder.struct_size != sizeof(media_encoder) || media_encoder.bitrate_kbps != MC_MEDIA_DEFAULT_BITRATE_KBPS ||
-        media_encoder.format.struct_size != sizeof(mc_audio_format) || media_encoder.format.sample_rate)
+        media_encoder.format.sample_rate)
     {
         fputs("media defaults failed\n", stderr);
         return 1;
@@ -94,8 +145,8 @@ int main(void) {
     const mc_library_scope scope = MC_LIBRARY_SCOPE_DEFAULT;
     const mc_library_source_filter sources = MC_LIBRARY_SOURCE_FILTER_DEFAULT;
     const mc_playlist_create_options playlist = MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
-    if (scope.struct_size != sizeof(scope) || scope.sources || sources.struct_size != sizeof(sources) || sources.ids ||
-        sources.count || playlist.struct_size != sizeof(playlist) || playlist.name ||
+    if (scope.struct_size != sizeof(scope) || scope.sources || sources.ids ||
+        sources.count || playlist.name ||
         playlist.ownership != MC_PLAYLIST_GLOBAL || playlist.source_id)
     {
         fputs("library scope and playlist defaults failed\n", stderr);
@@ -103,10 +154,9 @@ int main(void) {
     }
     const mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
     const mc_audio_buffer_view buffer = MC_AUDIO_BUFFER_VIEW_DEFAULT;
-    if (format.struct_size != sizeof(format) || format.sample_rate || format.channels ||
-        format.channel_layout || buffer.struct_size != sizeof(buffer) ||
-        buffer.data || buffer.frame_count || buffer.frame_capacity ||
-        buffer.format.struct_size != sizeof(buffer.format) || buffer.format.sample_rate ||
+    if (format.sample_rate || format.channels ||
+        format.channel_layout || buffer.data || buffer.frame_count || buffer.frame_capacity ||
+        buffer.format.sample_rate ||
         buffer.format.channels || buffer.format.channel_layout) {
         fputs("audio defaults failed\n", stderr);
         return 1;

@@ -407,6 +407,10 @@ mc_result CoreAudioOut::GetDefaultFormat(mc_string_view id, mc_audio_format& for
     {
         return MC_ERROR_IO;
     }
-    format = { sizeof(format), static_cast<uint32_t>(rate), 2, 0 };
+    format = {
+        .sample_rate = static_cast<uint32_t>(rate),
+        .channels = 2,
+        .channel_layout = 0,
+    };
     return MC_OK;
 }

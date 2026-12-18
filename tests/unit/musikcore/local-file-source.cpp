@@ -31,7 +31,7 @@ namespace {
     stream. a seek beyond 4 GiB checks offset width without allocating disk space. */
     void checkFile(const char* path) {
         Source owner;
-        auto& [size, file, api] = owner.stream;
+        auto& [file, api] = owner.stream;
         require(api->open(file, path, MC_STREAM_OPEN_CREATE | MC_STREAM_OPEN_READ |
             MC_STREAM_OPEN_WRITE | MC_STREAM_OPEN_TRUNCATE, nullptr) == MC_OK, "open");
 
@@ -72,7 +72,7 @@ namespace {
             MC_ERROR_CANCELLED, "cancel before open");
 
         Source opened;
-        auto& [size, file, api] = opened.stream;
+        auto& [file, api] = opened.stream;
         require(api->open(file, path, MC_STREAM_OPEN_READ, nullptr) == MC_OK, "open existing");
         api->interrupt(file);
         api->interrupt(file);

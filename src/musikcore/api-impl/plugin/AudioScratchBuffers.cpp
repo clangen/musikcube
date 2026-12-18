@@ -17,7 +17,7 @@ struct mc_audio_scratch_buffer {
 namespace musik { namespace core { namespace ffi { namespace audio_scratch_buffers {
     namespace {
         bool validFormat(const mc_audio_format* format) {
-            return format && format->struct_size >= sizeof(*format) && format->sample_rate && format->channels;
+            return format && format->sample_rate && format->channels;
         }
 
         /* check the complete byte calculation before allocating sample storage. */
@@ -37,7 +37,6 @@ namespace musik { namespace core { namespace ffi { namespace audio_scratch_buffe
                 }
                 std::unique_ptr<mc_audio_scratch_buffer> buffer(new mc_audio_scratch_buffer());
                 buffer->format = *format;
-                buffer->format.struct_size = sizeof(buffer->format);
                 buffer->samples.resize(frameCapacity * format->channels);
                 *output = buffer.release();
                 return MC_OK;
@@ -58,7 +57,6 @@ namespace musik { namespace core { namespace ffi { namespace audio_scratch_buffe
             }
             buffer->frames = 0;
             buffer->format = *format;
-            buffer->format.struct_size = sizeof(buffer->format);
             return MC_OK;
         }
 
@@ -79,7 +77,7 @@ namespace musik { namespace core { namespace ffi { namespace audio_scratch_buffe
         }
 
         mc_result MC_CALL beginWrite(void*, mc_audio_scratch_buffer* buffer, mc_audio_buffer_view* view) {
-            if (!view || view->struct_size < sizeof(*view)) {
+            if (!view) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             *view = MC_AUDIO_BUFFER_VIEW_DEFAULT;
@@ -142,7 +140,7 @@ namespace musik { namespace core { namespace ffi { namespace audio_scratch_buffe
     }
 
     mc_result Read(const mc_audio_scratch_buffer* buffer, mc_pcm_view* view) {
-        if (!view || view->struct_size < sizeof(*view)) {
+        if (!view) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         *view = MC_PCM_VIEW_DEFAULT;

@@ -17,6 +17,39 @@ static void require(bool value, const char* message) {
 int main() {
     auto settings = musik::core::plugin::SettingsService("settings writer test");
     auto other = musik::core::plugin::SettingsService("other settings test");
+
+    /* reads of missing keys store the fallback. reject malformed input before
+    it can reach a callback or prevent the next batch from being saved. */
+    constexpr auto invalidKey = "key\xff";
+    const mc_integer_setting integer {
+        .key = invalidKey,
+        .default_value = 1,
+        .minimum = 0,
+        .maximum = 2,
+    };
+    int32_t count = 0;
+    bool enabled = false;
+    double number = 0;
+    bool called = false;
+    const auto read = [](void* data, mc_string_view) {
+        *static_cast<bool*>(data) = true;
+    };
+    require(
+        settings.read_text(settings.context, "missing", "\xff", read, &called) == MC_ERROR_INVALID_ARGUMENT && !called,
+        "reject malformed text fallback before delivery");
+    require(
+        settings.read_text(settings.context, invalidKey, "ok", read, &called) == MC_ERROR_INVALID_ARGUMENT && !called,
+        "reject malformed text key before delivery");
+    require(settings.read_integer(settings.context, &integer, &count) == MC_ERROR_INVALID_ARGUMENT && count == 0,
+        "reject malformed integer key");
+    require(
+        settings.read_boolean(settings.context, invalidKey, true, &enabled) == MC_ERROR_INVALID_ARGUMENT && !enabled,
+        "reject malformed boolean key");
+    require(settings.read_number(settings.context, invalidKey, 1, &number) == MC_ERROR_INVALID_ARGUMENT && number == 0,
+        "reject malformed number key");
+    require(settings.read_text(settings.context, "empty", nullptr, read, &called) == MC_OK && called,
+        "accept an omitted text fallback");
+
     const mc_setting_entry entries[] {
         { .key = "locked", .value = { .type = MC_SETTING_BOOLEAN, .data = { .boolean = true, }, }, },
         { .key = "duration", .value = { .type = MC_SETTING_NUMBER, .data = { .number = 73.5, }, }, },
@@ -33,6 +66,7 @@ int main() {
         std::ifstream input(file);
         nlohmann::json saved;
         input >> saved;
+        require(!saved.contains("missing") && saved.at("empty") == "", "only valid defaults were persisted");
         require(saved["locked"] == true && saved["duration"] == 73.5 && saved["preset"] == "folder/last.milk",
             "batch persisted through real store");
     }

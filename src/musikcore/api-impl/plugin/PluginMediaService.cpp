@@ -105,7 +105,7 @@ namespace musik { namespace core { namespace plugin {
 
     mc_result MC_CALL PluginMediaService::CreateStream(void* context, const char* uri, mc_stream* output, mc_error** error) {
         return ffi::exception_barrier(error, [&]() -> mc_result {
-            if (!output || output->struct_size < sizeof(*output) || output->instance || !uri || !*uri) {
+            if (!output || output->instance || !uri || !*uri) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             auto& host = *static_cast<PluginMediaService*>(context);
@@ -124,8 +124,8 @@ namespace musik { namespace core { namespace plugin {
 
     mc_result MC_CALL PluginMediaService::CreateDecoder(void* context, const mc_stream* input, mc_decoder* output, mc_error** error) {
         return ffi::exception_barrier(error, [&]() -> mc_result {
-            if (!output || output->struct_size < sizeof(*output) || output->instance || !input ||
-                input->struct_size < sizeof(*input) || !input->instance || !input->api ||
+            if (!output || output->instance || !input ||
+                !input->instance || !input->api ||
                 input->api->struct_size < sizeof(mc_stream_vtable) || !input->api->get_info ||
                 !input->api->read || !input->api->seek || !input->api->tell)
             {
@@ -136,7 +136,7 @@ namespace musik { namespace core { namespace plugin {
             if (status != MC_OK) {
                 return status;
             }
-            if (info.struct_size < sizeof(info) || !validView(info.uri) || !validView(info.content_type) ||
+            if (!validView(info.uri) || !validView(info.content_type) ||
                 !validView(info.extension))
             {
                 return MC_ERROR_PLUGIN;
@@ -164,7 +164,7 @@ namespace musik { namespace core { namespace plugin {
     }
     mc_result MC_CALL PluginMediaService::CreateEncoder(void* context, const char* format, mc_encoder* output, mc_error** error) {
         return ffi::exception_barrier(error, [&]() -> mc_result {
-            if (!output || output->struct_size < sizeof(*output) || output->instance ||
+            if (!output || output->instance ||
                 !format || !*format)
             {
                 return MC_ERROR_INVALID_ARGUMENT;

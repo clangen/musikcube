@@ -218,7 +218,6 @@ bool Stream::OpenDecoder(std::string uri, Output* output) {
     /* scratch starts empty. the decoder supplies the track format when it
     publishes its first block. */
     const mc_audio_format initial {
-        .struct_size = sizeof(mc_audio_format),
         .sample_rate = 44100,
         .channels = 2,
         .channel_layout = 0,

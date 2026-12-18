@@ -4,6 +4,32 @@
 
 ## Release tasks
 
+- [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
+  experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)
+  covers the coordinated rebuild. Check the event offsets, initializers and
+  exports with `musikcore.abi.header` and `musikcore.abi.inventory`.
+  Exercise the new playback operations in
+  `musikcore.integration.api.production.playback_commands` and both SDKs in
+  `musikcore.integration.api.installed_sdk` and `musikcore.integration.plugins.installed`.
+- [x] Compile the installed output plugin in C++17 mode. Check with
+  `musikcore.integration.plugins.installed` and `musikcore.unit.plugins.output_adapter`.
+- [x] Reject malformed UTF-8 in local library paths, settings keys, text values
+  and plugin read defaults before storing them. Reject embedded NUL characters in
+  C++ paths, URIs and identifiers before conversion to C strings. Named checks are
+  `musikcore.abi.arguments`, `musikcore.integration.plugins.settings`,
+  `musikcore.integration.api.managed_runtime`, `musikcore.integration.api.media`
+  and `musikcore.integration.api.production.browse_reads`.
+- [ ] Publish the matching `musikcore-bindings` commit pinned in
+  `.github/actions/test-bindings/action.yml` before running the Linux and
+  Windows workflows. Verify the installed SDK against both client builds
+  and the Rust and .NET runtime tests on native x64 runners. Run Ratatui's
+  `unix-daemon.cjs` on Linux and `windows-smoke.cjs` on Windows.
+- [ ] Before freezing, verify these layouts and installed consumers on every
+  release target. Include Rust runtime tests, the .NET integration consumer,
+  Carbon on macOS and WTL on Windows. Record each platform's sizes, alignments,
+  offsets and minimum prefixes. Exercise archived binaries against the next
+  compatible SDK before claiming cross-version support.
+
 - [x] Harden C++ wrapper teardown and callback delivery. Failed final destruction
   of a context or URI player diagnoses and aborts. Explicit close remains
   retryable. Remote observers and track windows retain the registered callable
@@ -15,6 +41,41 @@
   and migrate direct callers to the scoped callback. The experimental version
   stays fixed. `musikcore.unit.subscriptions` checks nesting, exceptions,
   cross-library reentrancy, and draining.
+
+### Isolated read/write contexts
+
+**Open 1.0 requirement.** An application must be able to open different
+writable local and remote libraries in separate contexts at the same time.
+For example, editing a playlist in one tab must leave the other tab's
+selection, requests, queue and playback untouched.
+
+Today `mc_context_create()` reserves a process-wide slot. `LibraryServices.cpp`
+owns a single pair of default services and a message queue. A standalone local
+handle only has a SQLite reader. An explicit remote session owns a service
+that sends typed queries and writes to its server. Removing the context check
+alone would let one context shut down services still in use by another.
+
+- [ ] Give each context an explicit choice of writable library directory or
+  server connection. Use the local service for writes, migrations and ordered
+  reads. Preserve a way to inspect an existing database without changing it.
+  Define what happens when two contexts request the same writable database.
+- [ ] Scope dispatch, cancellation, subscriptions, library selection, indexer
+  state and shutdown to their owner. Define how settings, plugins and output
+  devices are shared or reserved. A library-only context must work without
+  acquiring audio hardware. Review APIs without a context parameter before
+  freezing the C and plugin contracts.
+- [ ] Add `musikcore.integration.api.isolated_contexts` with two real local
+  directories containing overlapping track IDs. Edit ratings and playlists
+  concurrently, reopen both databases and verify each persisted change.
+  Reject a handle from the wrong context before starting a write.
+- [ ] Test one local and two independent server connections. Hold a reply on
+  one server, then switch tabs and close another context. Verify the surviving
+  request completes once on its own dispatcher. Disconnect and reconnect one
+  server and verify that only its old handles become stale. Repeat teardown
+  in reverse order and cover failed startup while another context is live.
+- [ ] Exercise the installed C, C++, Rust and .NET clients. Replace tests
+  expecting a blanket second-context rejection with isolation and resource
+  conflict tests when the implementation lands.
 
 ### Phase 9: system, packaging, and compatibility
 
@@ -156,7 +217,8 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
   decision. Production uses `musikcore`; the reduced `musikcore_abi0` target
   remains available to ABI contract tests and the test-only TUI pilot. This
   entry does not claim the target or its fixtures have been removed.
-- [ ] **FIN-008** Assign ABI major version 1 and platform SONAME/install-name/DLL
+- [ ] **FIN-008** Complete [isolated read/write contexts](#isolated-readwrite-contexts).
+  Assign ABI major version 1 and platform SONAME/install-name/DLL
   versioning. Complete the [library query scope adendum](musikcore-c-abi-lld-library-scope.md)
   and its SCOPE-014 acceptance gate before application ABI v1 freeze. The scope
   feature gate is complete under the maintainer-approved 2026-11-25 macOS

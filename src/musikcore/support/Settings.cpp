@@ -405,7 +405,7 @@ void MC_CALL mc_settings_close(mc_settings_store** store) {
 mc_result MC_CALL mc_settings_store_read(mc_settings_store* store, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void* data)
 {
-    if (!store || !ffi::valid_text(key, false) || !read ||
+    if (!store || !ffi::valid_setting_key(key) || !read ||
         !fallback || !ffi::valid_setting_value(*fallback))
     {
         return MC_ERROR_INVALID_ARGUMENT;

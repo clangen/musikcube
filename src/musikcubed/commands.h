@@ -3,15 +3,17 @@
 #include <musikcore/playback.h>
 #include <charconv>
 #include <optional>
+#include <variant>
 #include <string_view>
 
 namespace command {
     inline constexpr std::string_view Status = "status";
 
-    struct PlaybackCommand {
-        mc_playback_command control;
-        double value {};
+    struct Volume {
+        double fraction;
     };
+
+    using PlaybackCommand = std::variant<mc_playback_command, Volume>;
 
     /* the CLI and the daemon accept the same names for SDK playback controls. */
     inline std::optional<PlaybackCommand> parsePlayback(std::string_view request) {
@@ -24,9 +26,8 @@ namespace command {
             if (parsed.ec != std::errc() || parsed.ptr != end || percent > 100) {
                 return std::nullopt;
             }
-            return PlaybackCommand {
-                .control = MC_PLAYBACK_SET_VOLUME,
-                .value = percent / 100.0,
+            return Volume {
+                .fraction = percent / 100.0,
             };
         }
 
@@ -45,9 +46,7 @@ namespace command {
         };
         for (const auto& command : commands) {
             if (command.name == request) {
-                return PlaybackCommand {
-                    .control = command.control,
-                };
+                return command.control;
             }
         }
         return std::nullopt;

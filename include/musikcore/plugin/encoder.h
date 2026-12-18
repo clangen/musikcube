@@ -12,15 +12,13 @@ extern "C" {
 
 /* one compressed block owned by the encoder until its next operation. */
 typedef struct mc_encoded_block {
-    /* available bytes. initialize with MC_ENCODED_BLOCK_DEFAULT. */
-    uint32_t struct_size;
     /* bytes produced, or null when more input is needed. */
     const char* data;
     /* length in bytes. zero when no bytes were produced. */
     size_t length;
 } mc_encoded_block;
 
-#define MC_ENCODED_BLOCK_DEFAULT { sizeof(mc_encoded_block), NULL, 0 }
+#define MC_ENCODED_BLOCK_DEFAULT { NULL, 0 }
 
 /* compresses PCM either into returned blocks or a host-owned writable stream. */
 typedef struct mc_encoder_vtable {
@@ -46,15 +44,13 @@ typedef struct mc_encoder_vtable {
 
 /* owns one encoder instance until destroy. */
 typedef struct mc_encoder {
-    /* available bytes. initialize with MC_ENCODER_DEFAULT. */
-    uint32_t struct_size;
     /* plugin-owned encoder state. null by default. */
     void* instance;
     /* plugin-owned operations, valid through destroy. null by default. */
     const mc_encoder_vtable* api;
 } mc_encoder;
 
-#define MC_ENCODER_DEFAULT { sizeof(mc_encoder), NULL, NULL }
+#define MC_ENCODER_DEFAULT { NULL, NULL }
 
 /* selects an encoder by extension or MIME type. factory calls may run concurrently. */
 typedef struct mc_encoder_factory {

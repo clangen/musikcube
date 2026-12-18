@@ -116,7 +116,7 @@ namespace musik { namespace core { namespace api {
         inline mc_request_id OpenCategory(
             Context& context, const mc_library* library, std::string_view category, int64_t id, mc_track_search_order order, TrackSearchCompletion completion) {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-                return mc_library_open_category_async(context.Get(), library, std::string(category).c_str(),
+                return mc_library_open_category_async(context.Get(), library, checkedString(category).c_str(),
                     id, order, detail::completeLibraryRequest<mc_track_list, TrackList, TrackSearchCompletion>, state,
                     request);
             });
@@ -125,7 +125,7 @@ namespace musik { namespace core { namespace api {
         inline mc_request_id OpenDirectory(
             Context& context, const mc_library* library, std::string_view directory, TrackSearchCompletion completion) {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-                return mc_library_open_directory_async(context.Get(), library, std::string(directory).c_str(),
+                return mc_library_open_directory_async(context.Get(), library, checkedString(directory).c_str(),
                     detail::completeLibraryRequest<mc_track_list, TrackList, TrackSearchCompletion>, state, request);
             });
         }

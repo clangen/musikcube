@@ -98,7 +98,7 @@ private:
 
     void LoadMetadata(mc_playback*, uint64_t, int64_t) noexcept;
     mc_result ScheduleAction(Action, double, uint64_t = 0);
-    mc_result Send(mc_playback_command, double = 0);
+    mc_result Send(mc_playback_command);
 
     void Wake() noexcept;
     void Run() noexcept;

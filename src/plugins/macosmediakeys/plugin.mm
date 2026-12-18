@@ -72,7 +72,7 @@ namespace {
                     mc_play_queue_destroy(&queue);
                 }
                 else {
-                    (void) mc_playback_control(playback, MC_PLAYBACK_TOGGLE_PAUSE, 0);
+                    (void) mc_playback_control(playback, MC_PLAYBACK_TOGGLE_PAUSE);
                 }
             }
         }
@@ -123,11 +123,11 @@ namespace {
                     break;
                 case NX_KEYTYPE_FAST:
                 case NX_KEYTYPE_NEXT:
-                    (void) this->host.control_async(this->host.context, MC_PLAYBACK_NEXT, 0, commandComplete, nullptr);
+                    (void) this->host.control_async(this->host.context, MC_PLAYBACK_NEXT, commandComplete, nullptr);
                     break;
                 case NX_KEYTYPE_REWIND:
                 case NX_KEYTYPE_PREVIOUS:
-                    (void) this->host.control_async(this->host.context, MC_PLAYBACK_PREVIOUS, 0, commandComplete, nullptr);
+                    (void) this->host.control_async(this->host.context, MC_PLAYBACK_PREVIOUS, commandComplete, nullptr);
                     break;
             }
         }

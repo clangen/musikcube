@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <utf8.h>
 #include <utility>
 #include <vector>
 
@@ -129,23 +130,15 @@ namespace {
 
 }
 
-mc_result MC_CALL mc_library_create(const mc_library_options* options, mc_library** out_library) {
+mc_result MC_CALL mc_library_open_local(const char* directory, mc_library** out_library) {
+    if (!out_library || *out_library || !directory || !*directory ||
+        !utf8::is_valid(directory, directory + std::strlen(directory)))
+    {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
     return exception_barrier(nullptr, [&]() -> mc_result {
-        if (!out_library || *out_library || !options || options->struct_size < sizeof(options->struct_size)) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        const auto kind = read_option(options, &mc_library_options::kind, offsetof(mc_library_options, kind));
-        const auto locator = read_option(options, &mc_library_options::locator, offsetof(mc_library_options, locator));
-        if (kind != MC_LIBRARY_LOCAL && kind != MC_LIBRARY_REMOTE) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        if (!valid_text(locator, false)) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-
-        std::string target(locator);
-        auto instance = std::make_shared<musik::core::library::Library>(std::move(target),
-            kind == MC_LIBRARY_LOCAL ? musik::core::LibraryService::Type::Local : musik::core::LibraryService::Type::Remote);
+        auto instance = std::make_shared<musik::core::library::Library>(
+            std::string(directory), musik::core::LibraryService::Type::Local);
         *out_library = new mc_library { std::move(instance) };
         return MC_OK;
     });
@@ -691,7 +684,7 @@ mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc
             return MC_ERROR_INVALID_ARGUMENT;
         }
         *out_request = 0;
-        if (!context || !tracks || !range || !callback || range->struct_size < sizeof(range->struct_size)) {
+        if (!context || !tracks || !range || !callback) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
 
@@ -701,10 +694,10 @@ mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc
             MC_TRACK_QUERY_MAX_FIELDS,
         };
         const auto& limits = owner.stop_possible() ? pluginLimits : context_track_query_limits(*context);
-        const auto offset = read_option(range, &mc_track_range::offset, offsetof(mc_track_range, offset));
-        const auto limit = read_option(range, &mc_track_range::limit, offsetof(mc_track_range, limit));
-        const auto count = read_option(range, &mc_track_range::field_count, offsetof(mc_track_range, field_count));
-        const auto fields = read_option(range, &mc_track_range::fields, offsetof(mc_track_range, fields));
+        const auto offset = range->offset;
+        const auto limit = range->limit;
+        const auto count = range->field_count;
+        const auto fields = range->fields;
         std::vector<std::string> names;
         if (limit > limits.max_limit || !copyFields(fields, count, limits.max_fields, names)) {
             return MC_ERROR_INVALID_ARGUMENT;
@@ -862,15 +855,13 @@ mc_string_view MC_CALL mc_track_page_get_string(const mc_track_page* page, size_
 }
 
 mc_result MC_CALL mc_track_page_get_replay_gain(const mc_track_page* page, size_t trackIndex, mc_replay_gain_values* out_gain) {
-    if (!page || !out_gain || out_gain->struct_size < sizeof(*out_gain)) {
+    if (!page || !out_gain) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     if (trackIndex >= page->rows.size() || !page->rows[trackIndex].replayGain) {
         return MC_ERROR_NOT_FOUND;
     }
-    const auto size = out_gain->struct_size;
     *out_gain = *page->rows[trackIndex].replayGain;
-    out_gain->struct_size = size;
     return MC_OK;
 }
 
@@ -969,23 +960,17 @@ mc_result MC_CALL mc_library_create_playlist_async(mc_context* context, const mc
     }
     *request = 0;
     return exception_barrier(nullptr, [&]() -> mc_result {
-        if (!context || !library || !options || !completion || !valid_ids(ids, count) ||
-            options->struct_size < sizeof(options->struct_size))
-        {
+        if (!context || !library || !options || !completion || !valid_ids(ids, count)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        const auto name =
-            read_option(options, &mc_playlist_create_options::name, offsetof(mc_playlist_create_options, name));
-        const auto ownership = read_option(
-            options, &mc_playlist_create_options::ownership, offsetof(mc_playlist_create_options, ownership));
+        const auto name = options->name;
+        const auto ownership = options->ownership;
         if (!valid_text(name, false) || ownership > MC_PLAYLIST_SOURCE) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         std::optional<int32_t> owner;
         if (ownership == MC_PLAYLIST_SOURCE) {
-            if (options->struct_size < offsetof(mc_playlist_create_options, source_id) + sizeof(options->source_id) ||
-                options->source_id < 0)
-            {
+            if (options->source_id < 0) {
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             owner = options->source_id;

@@ -42,20 +42,33 @@ static mc_result MC_CALL readState(void*, mc_playback_remote_state_fn read, void
     read(user, &playbackState, nullptr);
     return MC_OK;
 }
-static mc_result MC_CALL control(void*, mc_playback_command command, double value,
-    mc_playback_remote_completion_fn completion, void* user)
+
+static mc_result completeCommand(mc_playback_remote_completion_fn completion, void* user) {
+    if (commandCompletion.joinable()) {
+        commandCompletion.join();
+    }
+    commandCompletion = std::thread([completion, user] { completion(user, MC_OK); });
+    return MC_OK;
+}
+
+static mc_result MC_CALL control(
+    void*, mc_playback_command command, mc_playback_remote_completion_fn completion, void* user)
 {
     if (rejectCommand.load()) {
         return MC_ERROR_QUEUE_FULL;
     }
-    if (commandCompletion.joinable()) {
-        commandCompletion.join();
-    }
     lastCommand.store(command);
-    lastValue.store(value);
-    commandCompletion = std::thread([completion, user] { completion(user, MC_OK); });
-    return MC_OK;
+    return completeCommand(completion, user);
 }
+
+static mc_result MC_CALL setVolume(void*, double volume, mc_playback_remote_completion_fn completion, void* user) {
+    if (rejectCommand.load()) {
+        return MC_ERROR_QUEUE_FULL;
+    }
+    lastValue.store(volume);
+    return completeCommand(completion, user);
+}
+
 static mc_result MC_CALL withPlayback(void*, mc_playback_remote_access_fn completion, void* data) {
     completion(data, MC_ERROR_CANCELLED, nullptr);
     return MC_OK;
@@ -83,6 +96,7 @@ int main(int argc, char** argv) {
     mc_plugin_playback_service remote = MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT;
     remote.read_state = readState;
     remote.control_async = control;
+    remote.set_volume_async = setVolume;
     remote.with_playback_async = withPlayback;
     mc_plugin_indexer_service indexer = MC_PLUGIN_INDEXER_SERVICE_DEFAULT;
     indexer.schedule_async = schedule;
@@ -158,8 +172,8 @@ int main(int argc, char** argv) {
     require(lastCommand.load() == resumeCommand, "play reaches the playback host directly");
     require(sd_bus_set_property(bus, name.c_str(), object, player, "Volume", &error, "d", 0.75) >= 0,
         "volume command accepted over D-Bus");
-    require(lastCommand.load() == MC_PLAYBACK_SET_VOLUME && lastValue.load() == 0.75,
-        "volume reaches the playback host");
+    require(lastValue.load() == 0.75 && lastCommand.load() == resumeCommand,
+        "volume reaches the playback host without sending a transport command");
     sd_bus_error_free(&error);
     rejectCommand.store(true);
     reply = nullptr;

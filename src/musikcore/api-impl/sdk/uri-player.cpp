@@ -196,7 +196,13 @@ namespace musik { namespace core { namespace ffi {
             return std::exchange(this->pending, {});
         }();
         if (listeners && *listeners && this->active.load()) {
-            mc_player_event event { sizeof(mc_player_event), MC_PLAYER_STATE_CHANGED, { MC_PLAYER_SNAPSHOT_DEFAULT } };
+            mc_player_event event {
+                .struct_size = sizeof(mc_player_event),
+                .type = MC_PLAYER_STATE_CHANGED,
+                .payload = {
+                    .snapshot = MC_PLAYER_SNAPSHOT_DEFAULT,
+                },
+            };
             this->Snapshot(event.payload.snapshot);
             this->delivering = true;
             (*listeners)(&event);

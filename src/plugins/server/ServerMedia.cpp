@@ -48,7 +48,6 @@ namespace server {
         /* the codec supplies the actual format with its first block. */
         scratch = &buffers;
         const mc_audio_format initial {
-            .struct_size = sizeof(mc_audio_format),
             .sample_rate = 44100,
             .channels = 2,
             .channel_layout = 0,

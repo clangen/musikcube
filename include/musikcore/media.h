@@ -53,8 +53,6 @@ MC_CHECK_ENUM(mc_media_read_state);
 
 /** Describes an opened stream without exposing provider-owned storage. */
 typedef struct mc_media_stream_info {
-    /** Available bytes; initialize with MC_MEDIA_STREAM_INFO_DEFAULT. */
-    uint32_t struct_size;
     /** MC_MEDIA_READABLE and related capability bits; default zero. */
     uint32_t flags;
     /** Total bytes when MC_MEDIA_LENGTH_KNOWN is set; default zero. */
@@ -66,12 +64,10 @@ typedef struct mc_media_stream_info {
     /** Extension without a dot until handle destruction; empty means unknown. */
     const char* extension;
 } mc_media_stream_info;
-#define MC_MEDIA_STREAM_INFO_DEFAULT { sizeof(mc_media_stream_info), 0, 0, NULL, NULL, NULL }
+#define MC_MEDIA_STREAM_INFO_DEFAULT { 0, 0, NULL, NULL, NULL }
 
 /** Read-only interleaved float32 audio; a view does not own its samples. */
 typedef struct mc_media_pcm_view {
-    /** Available bytes; initialize with MC_MEDIA_PCM_VIEW_DEFAULT. */
-    uint32_t struct_size;
     /** Frame_count * format.channels samples, valid while the samples are in use. */
     const float* data;
     /** Complete interleaved frames, not individual samples; default zero. */
@@ -79,7 +75,7 @@ typedef struct mc_media_pcm_view {
     /** Sample rate in Hz, channel count and layout; default unset. */
     mc_audio_format format;
 } mc_media_pcm_view;
-#define MC_MEDIA_PCM_VIEW_DEFAULT { sizeof(mc_media_pcm_view), NULL, 0, MC_AUDIO_FORMAT_DEFAULT }
+#define MC_MEDIA_PCM_VIEW_DEFAULT { NULL, 0, MC_AUDIO_FORMAT_DEFAULT }
 
 /** @ingroup c_media */
 enum {

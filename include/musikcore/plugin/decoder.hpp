@@ -22,7 +22,7 @@ namespace musik { namespace core { namespace plugin {
         cannot throw while it has access to the host's sample storage. */
         template<typename Fill> mc_result Write(uint32_t rate, uint32_t channels, size_t capacity, Fill&& fill) {
             static_assert(std::is_nothrow_invocable_r_v<mc_result, Fill, float*, size_t&>);
-            const mc_audio_format format { sizeof(mc_audio_format), rate, channels, 0 };
+            const mc_audio_format format { rate, channels, 0 };
             auto status = api.set_format(api.context, &buffer, &format);
             if (status == MC_OK) {
                 status = api.reserve(api.context, &buffer, capacity);

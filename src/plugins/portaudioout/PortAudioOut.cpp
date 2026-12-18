@@ -97,7 +97,6 @@ mc_result PortAudioOut::GetDefaultFormat(mc_string_view id, mc_audio_format& for
         return MC_ERROR_NOT_FOUND;
     }
     format = {
-        .struct_size = sizeof(format),
         .sample_rate = static_cast<uint32_t>(info->defaultSampleRate),
         .channels = static_cast<uint32_t>(std::min(info->maxOutputChannels, 2)),
         .channel_layout = 0,

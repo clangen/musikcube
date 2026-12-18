@@ -58,7 +58,11 @@ static void run(const mc_decoder_factory& factory, mc_stream& input) {
     require(decoder.api->get_duration(decoder.instance, &seconds) == MC_OK && seconds == 0.75, "duration");
     require(decoder.api->set_preferred_sample_rate(decoder.instance, 96000) == MC_ERROR_UNSUPPORTED, "native rate");
     mc_audio_scratch_buffer* buffer = nullptr;
-    const mc_audio_format format { sizeof(mc_audio_format), 8, 1, 0 };
+    const mc_audio_format format {
+        .sample_rate = 8,
+        .channels = 1,
+        .channel_layout = 0,
+    };
     require(services.audio_scratch->create(nullptr, &format, 0, &buffer, nullptr) == MC_OK, "allocate scratch");
     expectFrames(decoder, buffer, 0, 4, MC_DECODE_MORE);
     expectFrames(decoder, buffer, 4, 2, MC_DECODE_END);

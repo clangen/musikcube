@@ -108,7 +108,11 @@ public:
     /* one frame per millisecond keeps durations easy to reason about. */
     mc_result Prepare(Returns& returned, size_t capacity = 100) {
         mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-        options.format = { sizeof(mc_audio_format), 1000, 1, 0 };
+        options.format = {
+            .sample_rate = 1000,
+            .channels = 1,
+            .channel_layout = 0,
+        };
         options.queue_capacity_frames = capacity;
         const auto callbacks = returned.Callbacks();
         require(this->api.stop(this->instance) == MC_OK, "host stops before prepare");
@@ -119,7 +123,11 @@ public:
     the owning host stops both the old state and any failed preparation. */
     mc_result PrepareMissingDevice(Returns& returned) {
         mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-        options.format = { sizeof(mc_audio_format), 1000, 1, 0 };
+        options.format = {
+            .sample_rate = 1000,
+            .channels = 1,
+            .channel_layout = 0,
+        };
         options.device_id = "missing";
         const auto callbacks = returned.Callbacks();
         require(this->api.stop(this->instance) == MC_OK, "host stops before changing device");
@@ -136,7 +144,15 @@ public:
         require(frames <= this->samples.size(), "test PCM storage covers the buffer");
         mc_output_buffer buffer = MC_OUTPUT_BUFFER_DEFAULT;
         buffer.token = token;
-        buffer.pcm = { sizeof(mc_pcm_view), this->samples.data(), frames, { sizeof(mc_audio_format), 1000, 1, 0 } };
+        buffer.pcm = {
+            .data = this->samples.data(),
+            .frame_count = frames,
+            .format = {
+                .sample_rate = 1000,
+                .channels = 1,
+                .channel_layout = 0,
+            },
+        };
         return this->api.queue_audio_buffer(this->instance, &buffer);
     }
 
@@ -377,7 +393,11 @@ int main(int argc, char** argv) {
             require(factory.instance_api && factory.instance_api->struct_size == sizeof(mc_output_vtable),
                 "instance methods are part of the C contract");
             mc_output_options contractOptions = MC_OUTPUT_OPTIONS_DEFAULT;
-            contractOptions.format = { sizeof(mc_audio_format), 1000, 1, 0 };
+            contractOptions.format = {
+                .sample_rate = 1000,
+                .channels = 1,
+                .channel_layout = 0,
+            };
             output_contract::Check(factory, nullptr, contractOptions);
             checkPacing(factory);
             checkAdmission(factory);

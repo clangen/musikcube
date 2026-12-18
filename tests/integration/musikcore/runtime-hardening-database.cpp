@@ -255,12 +255,10 @@ namespace runtime_tests {
         options.wakeup = test_host_event_signal;
         options.wakeup_user_data = event.get();
         api::Context context(options);
-        auto libraryOptions = mc_library_options MC_LIBRARY_OPTIONS_DEFAULT;
         const auto rootText = path.parent_path().u8string();
         const std::string root(reinterpret_cast<const char*>(rootText.data()), rootText.size());
-        libraryOptions.locator = root.c_str();
         mc_library* raw = nullptr;
-        if (!TEST_CHECK(mc_library_create(&libraryOptions, &raw) == MC_OK)) {
+        if (!TEST_CHECK(mc_library_open_local(root.c_str(), &raw) == MC_OK)) {
             return false;
         }
         api::Library library(raw);

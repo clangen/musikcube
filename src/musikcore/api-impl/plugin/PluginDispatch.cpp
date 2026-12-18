@@ -14,7 +14,6 @@ namespace musik { namespace core { namespace ffi {
         this->table.post_sync = Call;
         this->table.for_instance = [](void* context, void* instance) {
             return mc_plugin_dispatch {
-                .struct_size = sizeof(mc_plugin_dispatch),
                 .context = context,
                 .instance = instance,
                 .post_async = PostInstance,
@@ -70,9 +69,7 @@ namespace musik { namespace core { namespace ffi {
     mc_result MC_CALL PluginDispatch::PostInstance(
         const mc_plugin_dispatch* dispatch, mc_plugin_dispatch_fn callback, void* data)
     {
-        if (!dispatch || dispatch->struct_size < sizeof(mc_plugin_dispatch) ||
-            !dispatch->context || !dispatch->instance || !callback)
-        {
+        if (!dispatch || !dispatch->context || !dispatch->instance || !callback) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         auto& module = *static_cast<PluginDispatch*>(dispatch->context);
@@ -85,9 +82,7 @@ namespace musik { namespace core { namespace ffi {
     mc_result MC_CALL PluginDispatch::CallInstance(
         const mc_plugin_dispatch* dispatch, mc_plugin_dispatch_fn callback, void* data)
     {
-        if (!dispatch || dispatch->struct_size < sizeof(mc_plugin_dispatch) ||
-            !dispatch->context || !dispatch->instance || !callback)
-        {
+        if (!dispatch || !dispatch->context || !dispatch->instance || !callback) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         auto& module = *static_cast<PluginDispatch*>(dispatch->context);

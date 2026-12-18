@@ -300,7 +300,7 @@ void WebSocketServer::RespondWithSetVolume(connection_hdl connection, json& requ
         else if (relative == wire::value::delta) {
             volume = playbackState.volume + requested;
         }
-        return mc_playback_control(playback, MC_PLAYBACK_SET_VOLUME, std::clamp(volume, 0.0, 1.0));
+        return mc_playback_set_volume(playback, std::clamp(volume, 0.0, 1.0));
     });
 }
 
@@ -627,7 +627,7 @@ void WebSocketServer::DispatchPlayTracks(connection_hdl connection, json request
     }
     this->DispatchCommand(connection, std::move(request), [tracks, index, time](mc_playback* playback) {
         const auto status = mc_playback_play_result(playback, tracks->Get(), index);
-        return status == MC_OK && time > 0.0 ? mc_playback_control(playback, MC_PLAYBACK_SET_POSITION, time) : status;
+        return status == MC_OK && time > 0.0 ? mc_playback_seek(playback, time) : status;
     });
 }
 
@@ -656,7 +656,7 @@ void WebSocketServer::RespondWithPlaySnapshotTracks(connection_hdl connection, j
     }
     else if (!snapshot) {
         this->DispatchCommand(connection, request, [](mc_playback* playback) {
-            const auto result = mc_playback_control(playback, MC_PLAYBACK_STOP, 0);
+            const auto result = mc_playback_control(playback, MC_PLAYBACK_STOP);
             return result == MC_OK ? mc_playback_queue_clear(playback) : result;
         });
     }
@@ -1080,7 +1080,7 @@ void WebSocketServer::RespondWithPlaybackCommand(connection_hdl connection, json
         command = MC_PLAYBACK_TOGGLE_MUTE;
     }
     this->DispatchCommand(connection, request, [command](mc_playback* playback) {
-        return mc_playback_control(playback, command, 0);
+        return mc_playback_control(playback, command);
     });
 }
 
@@ -1107,6 +1107,6 @@ void WebSocketServer::RespondWithSeek(connection_hdl connection, json& request) 
             }
             position = std::max(0.0, playbackState.position + (fractional ? value * playbackState.duration : value));
         }
-        return mc_playback_control(playback, MC_PLAYBACK_SET_POSITION, position);
+        return mc_playback_seek(playback, position);
     });
 }

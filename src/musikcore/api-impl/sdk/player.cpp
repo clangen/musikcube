@@ -59,14 +59,13 @@ mc_result MC_CALL mc_player_set_volume(mc_player* player, double volume) {
     return control(player, PlayerCommand::Volume, volume);
 }
 mc_result MC_CALL mc_player_get_snapshot(const mc_player* player, mc_player_snapshot* snapshot) {
-    if (!player || !snapshot || snapshot->struct_size < sizeof(*snapshot)) {
+    if (!player || !snapshot) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return withSession(*player, [&](auto& session) {
         mc_player_snapshot result = MC_PLAYER_SNAPSHOT_DEFAULT;
         const auto status = session.Snapshot(result);
         if (status == MC_OK) {
-            result.struct_size = snapshot->struct_size;
             *snapshot = result;
         }
         return status;

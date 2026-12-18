@@ -190,7 +190,7 @@ namespace musik { namespace core { namespace api {
         class QueryStrings {
         public:
             const char* Copy(std::string_view text) {
-                if (text.find('\0') != std::string_view::npos) {
+                if (detail::hasEmbeddedNull(text)) {
                     throw Error(MC_ERROR_INVALID_ARGUMENT);
                 }
                 return this->strings.emplace_back(text).c_str();

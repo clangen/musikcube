@@ -3,6 +3,7 @@
 #include <musikcore/settings.h>
 #include "../common/primitives.h"
 
+#include <utf8.h>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -44,6 +45,10 @@ namespace musik { namespace core { namespace ffi {
             (base.substr(0, 3) == "com" || base.substr(0, 3) == "lpt"));
     }
 
+    inline bool valid_setting_key(const char* key) {
+        return key && *key && utf8::is_valid(key, key + std::strlen(key));
+    }
+
     inline bool valid_setting_value(const mc_setting_value& value) {
         switch (value.type) {
             case MC_SETTING_BOOLEAN:
@@ -52,7 +57,8 @@ namespace musik { namespace core { namespace ffi {
             case MC_SETTING_NUMBER:
                 return std::isfinite(value.data.number);
             case MC_SETTING_TEXT:
-                return valid_text(value.data.text);
+                return valid_text(value.data.text) && (!value.data.text.length ||
+                    utf8::is_valid(value.data.text.data, value.data.text.data + value.data.text.length));
         }
         return false;
     }
@@ -63,7 +69,7 @@ namespace musik { namespace core { namespace ffi {
             return false;
         }
         for (size_t i = 0; i < count; ++i) {
-            if (!valid_text(entries[i].key, false) || !valid_setting_value(entries[i].value)) {
+            if (!valid_setting_key(entries[i].key) || !valid_setting_value(entries[i].value)) {
                 return false;
             }
         }

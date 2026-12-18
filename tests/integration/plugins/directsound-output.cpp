@@ -57,7 +57,11 @@ int main(int argc, char** argv) {
     if (defaultResult == MC_OK) {
         require(found, "default device reported");
         mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-        options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
+        options.format = {
+            .sample_rate = 48000,
+            .channels = 2,
+            .channel_layout = 0,
+        };
         options.queue_capacity_frames = 2048;
         output_contract::Check(*factory, nullptr, options);
         void* instance = nullptr;
@@ -70,7 +74,12 @@ int main(int argc, char** argv) {
         require(api.pause(instance) == MC_OK, "pause");
         std::vector<float> data(4096, 0.0f);
         mc_output_buffer buffer = MC_OUTPUT_BUFFER_DEFAULT;
-        buffer.token = 1; buffer.pcm = { sizeof(mc_pcm_view), data.data(), 2048, options.format };
+        buffer.token = 1;
+        buffer.pcm = {
+            .data = data.data(),
+            .frame_count = 2048,
+            .format = options.format,
+        };
         require(api.queue_audio_buffer(instance, &buffer) == MC_OK && record.completed == 1, "queue while paused");
         buffer.pcm.frame_count = 1;
         require(api.queue_audio_buffer(instance, &buffer) == MC_ERROR_QUEUE_FULL, "paused queue full");
@@ -103,7 +112,11 @@ int main(int argc, char** argv) {
         options.queue_capacity_frames = 48000 * 30;
         require(native.Prepare(options, callbacks) == MC_OK, "prepare for interrupted drain");
         std::vector<float> longAudio(options.queue_capacity_frames * options.format.channels);
-        buffer.pcm = { sizeof(mc_pcm_view), longAudio.data(), options.queue_capacity_frames, options.format };
+        buffer.pcm = {
+            .data = longAudio.data(),
+            .frame_count = options.queue_capacity_frames,
+            .format = options.format,
+        };
         require(native.QueueAudioBuffer(buffer) == MC_OK, "queue audio for interrupted drain");
         mc_result drainResult = MC_ERROR_INTERNAL;
         output_wait_test::armed = true;
@@ -116,7 +129,11 @@ int main(int argc, char** argv) {
 
         require(native.Prepare(options, callbacks) == MC_OK, "prepare for paused stop race");
         require(native.Pause() == MC_OK, "pause before stop race");
-        buffer.pcm = { sizeof(mc_pcm_view), data.data(), 1, options.format };
+        buffer.pcm = {
+            .data = data.data(),
+            .frame_count = 1,
+            .format = options.format,
+        };
         require(native.QueueAudioBuffer(buffer) == MC_OK, "queue paused audio before stop race");
         output_wait_test::armed = true;
         std::thread pausedDrainer([&] { drainResult = native.Drain(); });

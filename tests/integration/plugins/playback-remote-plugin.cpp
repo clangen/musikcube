@@ -45,7 +45,7 @@ namespace {
         , indexer(services.indexer) {
             record("create\n");
             /* constructors cannot enqueue work before the host starts the remote. */
-            this->preStartRejected = services.host == moduleHost && host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.5, Completed, this) ==
+            this->preStartRejected = services.host == moduleHost && host.set_volume_async(host.context, 0.5, Completed, this) ==
                 MC_ERROR_CANCELLED;
             const auto* indexer = services.indexer;
             this->preStartRejected = this->preStartRejected && indexer && indexer->schedule_async &&
@@ -221,13 +221,13 @@ namespace {
                     ? MC_OK : MC_ERROR_INTERNAL;
             }
 #endif
-            const auto admission = host.control_async(host.context, static_cast<mc_playback_command>(MC_PLAYBACK_RESUME + 1), 0, Completed, this);
+            const auto admission = host.control_async(host.context, static_cast<mc_playback_command>(MC_PLAYBACK_RESUME + 1), Completed, this);
             if (admission != MC_ERROR_INVALID_ARGUMENT) {
                 std::fprintf(stderr, "unknown playback command returned %d during admission\n", (int) admission);
                 return MC_ERROR_PLUGIN;
             }
             /* invalid volume is rejected before the command reaches playback. */
-            if (host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 2.0, Completed, this) !=
+            if (host.set_volume_async(host.context, 2.0, Completed, this) !=
                 MC_ERROR_INVALID_ARGUMENT)
             {
                 return MC_ERROR_PLUGIN;
@@ -238,7 +238,7 @@ namespace {
                 this->worker = std::thread([this] {
                     while (!this->stopping.load()) {
                         const auto before = this->finished.load();
-                        const auto status = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this);
+                        const auto status = host.set_volume_async(host.context, 0.42, Completed, this);
                         if (status == MC_OK) {
                             std::lock_guard lock(this->mutex);
                             ++this->accepted;
@@ -270,18 +270,18 @@ namespace {
             if (std::getenv("MUSIKCORE_TEST_REMOTE_FLOOD")) {
                 /* the host must bound work submitted before the owner dispatches. */
                 for (unsigned i = 0; i < MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS; ++i) {
-                    if (host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this) != MC_OK) {
+                    if (host.set_volume_async(host.context, 0.42, Completed, this) != MC_OK) {
                         return MC_ERROR_PLUGIN;
                     }
                 }
-                const auto result = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this);
+                const auto result = host.set_volume_async(host.context, 0.42, Completed, this);
                 record(result == MC_ERROR_QUEUE_FULL ? "full\n" : "error\n");
                 return result == MC_ERROR_QUEUE_FULL ? MC_OK : MC_ERROR_PLUGIN;
             }
             if (std::getenv("MUSIKCORE_TEST_REMOTE_HOLD")) {
                 /* the worker cannot exit until shutdown settles its command. */
                 this->worker = std::thread([this] {
-                    const auto status = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this);
+                    const auto status = host.set_volume_async(host.context, 0.42, Completed, this);
                     std::unique_lock lock(this->mutex);
                     this->submitted = true;
                     this->submission = status;
@@ -302,7 +302,7 @@ namespace {
             /* submit from a worker so the host must marshal the command to playback's owner. */
             mc_result result = MC_ERROR_INTERNAL;
             std::thread worker([&] {
-                result = host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.42, Completed, this);
+                result = host.set_volume_async(host.context, 0.42, Completed, this);
             });
             worker.join();
             if (result == MC_OK && std::getenv("MUSIKCORE_TEST_REMOTE_DISCONNECT")) {
@@ -334,7 +334,7 @@ namespace {
             }
 #endif
             /* once stopping begins, a late worker cannot publish another callback. */
-            if (host.control_async(host.context, MC_PLAYBACK_SET_VOLUME, 0.5, Completed, this) != MC_ERROR_CANCELLED) {
+            if (host.set_volume_async(host.context, 0.5, Completed, this) != MC_ERROR_CANCELLED) {
                 record("late-command-accepted\n");
             }
             if (this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this) !=
@@ -396,7 +396,7 @@ namespace {
 
         /* the read is inline and provides a valid playback snapshot. */
         static void MC_CALL InitialState(void*, const mc_playback_state* playbackState, const mc_track_ref*) {
-            record(playbackState && playbackState->struct_size == sizeof(*playbackState) ? "initial\n" : "invalid-state\n");
+            record(playbackState ? "initial\n" : "invalid-state\n");
         }
 
         /* the host settles an accepted command before destroying this instance. */
@@ -425,7 +425,7 @@ namespace {
         }
 
         const mc_plugin_playback_service& host;
-        const mc_dispatch* dispatch;
+        const mc_plugin_dispatch_service* dispatch;
         mc_plugin_dispatch instanceDispatch;
         const mc_plugin_library_service& library;
         const mc_plugin_indexer_service* indexer;

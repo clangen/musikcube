@@ -202,6 +202,26 @@ namespace wrapper_tests {
         if (!query_test_wait_for_wakeup(++wake) || context.Dispatch() != MC_OK || !fieldsListed) {
             return false;
         }
+        /* a valid prefix must not silently select a different directory. */
+        const auto invalidPath = path.string() + '\0' + "suffix";
+        for (const bool explicitLibrary : { false, true }) {
+            try {
+                if (explicitLibrary) {
+                    source->OpenDirectory(context, invalidPath, receive(folder));
+                }
+                else {
+                    context.OpenDirectory(invalidPath, receive(folder));
+                }
+                std::fputs("accepted a directory with an embedded NUL\n", stderr);
+                return false;
+            }
+            catch (const api::Error& error) {
+                if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
+                    return false;
+                }
+            }
+        }
+
         source->OpenDirectory(context, path.string(), receive(folder));
         if (!query_test_wait_for_wakeup(++wake) || context.Dispatch() != MC_OK ||
             folder.Size() != 2 || !folder.StartsAlbum(0) || folder.AlbumDurationSeconds(0) != 2 ||

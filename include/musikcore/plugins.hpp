@@ -33,12 +33,15 @@ namespace musik { namespace core { namespace api {
     }
 
     inline mc_result SetPluginEnabled(std::string_view filename, bool enabled) {
+        if (detail::hasEmbeddedNull(filename)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_plugin_set_enabled(std::string(filename).c_str(), enabled);
     }
 
     inline std::optional<std::vector<SettingField>> ReadPluginSettings(std::string_view id) {
         std::vector<SettingField> fields;
-        const auto status = mc_plugin_read_settings(std::string(id).c_str(),
+        const auto status = mc_plugin_read_settings(detail::checkedString(id).c_str(),
             [](void* data, const mc_plugin_setting* setting) {
                 SettingField field;
                 field.key = setting->key;
@@ -76,14 +79,23 @@ namespace musik { namespace core { namespace api {
     }
 
     inline mc_result ApplyPluginSettings(std::string_view id) {
+        if (detail::hasEmbeddedNull(id)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_plugin_apply_settings(std::string(id).c_str());
     }
 
     inline mc_result WritePluginSettings(std::string_view id, const std::vector<mc_setting_entry>& entries) {
+        if (detail::hasEmbeddedNull(id)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_plugin_write_settings(std::string(id).c_str(), entries.data(), entries.size());
     }
 
     inline mc_result WritePluginSetting(std::string_view id, const std::string& key, const SettingValue& value) {
+        if (detail::hasEmbeddedNull(id) || detail::hasEmbeddedNull(key)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         const auto entry = std::visit([&key](const auto& data) { return Setting(key.c_str(), data); }, value);
         return mc_plugin_write_setting(std::string(id).c_str(), &entry);
     }

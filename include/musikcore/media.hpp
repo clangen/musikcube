@@ -74,7 +74,7 @@ namespace musik { namespace core { namespace api {
          */
         MediaStream(Context& context, std::string_view uri, mc_media_open_flags flags = MC_MEDIA_OPEN_READ) {
             const auto status =
-                mc_media_stream_create(context.Get(), std::string(uri).c_str(), flags, &this->stream, nullptr);
+                mc_media_stream_create(context.Get(), detail::checkedString(uri).c_str(), flags, &this->stream, nullptr);
             if (status != MC_OK) {
                 throw Error(status);
             }
@@ -298,7 +298,7 @@ namespace musik { namespace core { namespace api {
          */
         MediaEncoder(MediaStream&& output, std::string_view format, const mc_media_encoder_options& options) {
             const auto status = mc_media_encoder_create(
-                &output.stream, std::string(format).c_str(), &options, &this->encoder, nullptr);
+                &output.stream, detail::checkedString(format).c_str(), &options, &this->encoder, nullptr);
             if (status != MC_OK) {
                 throw Error(status);
             }

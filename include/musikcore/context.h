@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_CONTEXT_H
 #define MUSIKCORE_CONTEXT_H
 
-#include <musikcore/dispatch.h>
+#include <musikcore/abi.h>
 #include <musikcore/subscriptions.h>
 #include <musikcore/log.h>
 #include <stdbool.h>
@@ -103,7 +103,8 @@ MC_CHECK_ENUM(mc_library_event_type);
 
 /** Data for mc_library_event. Check the event type before reading a field. */
 typedef union mc_library_event_payload {
-    bool selection_changed; /**< True if the selected library changed. */
+    bool selection_changed; /**< For MC_LIBRARY_CHANGED, true if the selected library changed. */
+    uint64_t reserved; /**< Reserves storage and alignment for future event types. Do not read. */
 } mc_library_event_payload;
 
 /**
@@ -116,6 +117,9 @@ typedef struct mc_library_event {
     mc_library_event_type type; /**< Which change occurred. */
     mc_library_event_payload payload; /**< Data for this event type. */
 } mc_library_event;
+
+/** Initial values for a library status change with the same selection. */
+#define MC_LIBRARY_EVENT_DEFAULT { sizeof(mc_library_event), MC_LIBRARY_CHANGED, { false } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_library_changed_fn)(void* user_data, const mc_library_event* event);

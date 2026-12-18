@@ -584,7 +584,9 @@ namespace {
 
         indexListener.UnregisterListener();
         auto selectionListener = context.RegisterLibraryListener([&notice](const mc_library_event& notification) {
-            if (notification.payload.selection_changed && notice.context->GetLibraryStatus().kind == MC_LIBRARY_LOCAL) {
+            if (notification.type == MC_LIBRARY_CHANGED && notification.payload.selection_changed &&
+                notice.context->GetLibraryStatus().kind == MC_LIBRARY_LOCAL)
+            {
                 notice.local = notice.context->GetLibrary().has_value();
             }
         });
@@ -3368,7 +3370,7 @@ namespace {
         const auto before = playback.Queue();
         /* a malformed update while paused must trigger a fresh read even though
         the queue revision has not changed and the server sends no further events. */
-        if (playback.Control(MC_PLAYBACK_SET_POSITION, 8) != MC_OK ||
+        if (playback.Seek(8) != MC_OK ||
             !wait([&] { return playback.Status().result == MC_ERROR_IO; }) ||
             playback.State() || !wait([&] { return !awaitingRecovery.load(); }) || !server.ReleaseHeld(false) ||
             !wait([&] { return playback.Status().availability == MC_PLAYBACK_READY; }))

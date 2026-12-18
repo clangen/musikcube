@@ -177,15 +177,16 @@ namespace musik { namespace core { namespace api {
          */
         const mc_playback* Get() const noexcept { return this->handle.get(); }
 
-        /**
-         * Send a transport command. Pass seconds for position or a fraction from zero to one for
-         * volume. Remote success means the command was accepted for sending.
-         *
-         * @thread_any
-         */
-        mc_result Control(mc_playback_command command, double value = 0) {
-            return mc_playback_control(this->handle.get(), command, value);
+        /** Send a transport command. Remote success means accepted for sending. @thread_any */
+        mc_result Control(mc_playback_command command) {
+            return mc_playback_control(this->handle.get(), command);
         }
+
+        /** Seek to a nonnegative position in seconds. @thread_any */
+        mc_result Seek(double seconds) { return mc_playback_seek(this->handle.get(), seconds); }
+
+        /** Set volume to a fraction from zero to one. @thread_any */
+        mc_result SetVolume(double volume) { return mc_playback_set_volume(this->handle.get(), volume); }
 
         /**
          * Read the selected destination and whether it can accept commands. Throws Error if the

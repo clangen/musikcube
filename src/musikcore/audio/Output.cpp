@@ -34,11 +34,9 @@ namespace musik { namespace core { namespace audio {
             }
 
             pcm = {
-                .struct_size = sizeof(mc_pcm_view),
                 .data = data,
                 .frame_count = static_cast<size_t>(samples / channels),
                 .format = {
-                    .struct_size = sizeof(mc_audio_format),
                     .sample_rate = static_cast<uint32_t>(rate),
                     .channels = static_cast<uint32_t>(channels),
                     .channel_layout = 0,
@@ -659,7 +657,6 @@ namespace musik { namespace core { namespace audio {
             completion.bufferPosition = {};
             completion.token.store(token, std::memory_order_release);
             const mc_output_buffer block {
-                .struct_size = sizeof(mc_output_buffer),
                 .token = token,
                 .pcm = pcm,
             };

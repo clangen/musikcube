@@ -49,7 +49,7 @@ struct mc_plugin_services {
 
     /* required for every plugin instance. bind it once with
        mc_plugin_dispatch_for_instance() to post callbacks to the main thread. */
-    const mc_dispatch* instance_dispatch;
+    const mc_plugin_dispatch_service* instance_dispatch;
 };
 
 #define MC_PLUGIN_SERVICES_DEFAULT { sizeof(mc_plugin_services), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
@@ -59,8 +59,8 @@ directly and check its result. keep the instance and any data used by a
 callback alive until the callback returns. */
 static inline mc_plugin_dispatch mc_plugin_dispatch_for_instance(const mc_plugin_services* services, void* instance) {
     if (instance && services && services->struct_size >= sizeof(mc_plugin_services)) {
-        const mc_dispatch* dispatcher = services->instance_dispatch;
-        if (dispatcher && dispatcher->struct_size >= sizeof(mc_dispatch) && dispatcher->for_instance) {
+        const mc_plugin_dispatch_service* dispatcher = services->instance_dispatch;
+        if (dispatcher && dispatcher->struct_size >= sizeof(mc_plugin_dispatch_service) && dispatcher->for_instance) {
             return dispatcher->for_instance(dispatcher->context, instance);
         }
     }

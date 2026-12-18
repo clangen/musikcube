@@ -104,9 +104,9 @@ static void checkEntryValidation(void) {
     host.dispatch = NULL;
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "missing dispatcher is rejected");
-    mc_dispatch dispatch = testHostDispatch;
+    mc_plugin_dispatch_service dispatch = testHostDispatch;
     host.dispatch = &dispatch;
-    dispatch.struct_size = offsetof(mc_dispatch, for_instance);
+    dispatch.struct_size = offsetof(mc_plugin_dispatch_service, for_instance);
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,
         "truncated dispatch table is rejected");
     dispatch = testHostDispatch;
@@ -163,8 +163,8 @@ int main(void) {
     checkEntryValidation();
     mc_plugin_host host = MC_PLUGIN_HOST_DEFAULT;
     mc_plugin_services services = MC_PLUGIN_SERVICES_DEFAULT;
-    mc_dispatch legacy = MC_DISPATCH_DEFAULT;
-    legacy.struct_size = offsetof(mc_dispatch, for_instance);
+    mc_plugin_dispatch_service legacy = MC_PLUGIN_DISPATCH_SERVICE_DEFAULT;
+    legacy.struct_size = offsetof(mc_plugin_dispatch_service, for_instance);
     host.dispatch = &legacy;
     services.host = &host;
     services.instance_dispatch = &legacy;
@@ -200,18 +200,18 @@ int main(void) {
 
     /* unset cancellation and PCM expose no implicit resource lifetime. */
     require(cancel.struct_size == sizeof(cancel) && !cancel.context && !cancel.is_cancelled, "cancel");
-    require(pcm.struct_size == sizeof(pcm) && !pcm.data && !pcm.frame_count && !pcm.format.sample_rate, "PCM");
+    require(!pcm.data && !pcm.frame_count && !pcm.format.sample_rate, "PCM");
     require(hint.struct_size == sizeof(hint) && !hint.uri.length && !hint.extension.length, "media hint");
     require(
         audio.struct_size == sizeof(audio) && !audio.create && !audio.begin_write && !audio.end_write, "audio host");
 
     /* defaults do not accidentally claim a live instance, token, or device clock. */
-    require(output.struct_size == sizeof(output) && !output.instance && !output.api, "output");
+    require(!output.instance && !output.api, "output");
     require(callbacks.struct_size == sizeof(callbacks) && !callbacks.completed && !callbacks.ready, "callbacks");
     require(options.struct_size == sizeof(options) && options.initial_volume == 1 && !options.queue_capacity_frames,
         "output options");
-    require(buffer.struct_size == sizeof(buffer) && !buffer.token && !buffer.pcm.data, "buffer");
-    require(timing.struct_size == sizeof(timing) && !timing.valid_flags && !timing.generation, "timing");
+    require(!buffer.token && !buffer.pcm.data, "buffer");
+    require(!timing.valid_flags && !timing.generation, "timing");
     require(methods.struct_size == sizeof(methods) && !methods.destroy && !methods.queue_audio_buffer && !methods.stop,
         "vtable");
     require(factory.struct_size == sizeof(factory) && !factory.instance_api && !factory.create, "factory");
@@ -228,7 +228,7 @@ int main(void) {
         source_host.struct_size == sizeof(source_host) && !source_host.request_rescan && !source_host.schedule_async,
         "indexer source host");
     require(playback_service.struct_size == sizeof(playback_service) && !playback_service.read_state &&
-            !playback_service.control_async && !playback_service.with_playback_async,
+            !playback_service.control_async && !playback_service.set_volume_async && !playback_service.with_playback_async,
         "playback service");
     require(library_service.struct_size == sizeof(library_service) && !library_service.search_tracks &&
             !library_service.read_tracks_async && !library_service.run_query,
@@ -247,7 +247,7 @@ int main(void) {
     require(remote.struct_size == sizeof(remote) && !remote.create, "remote factory");
     require(remote_methods.struct_size == sizeof(remote_methods) && !remote_methods.start &&
         !remote_methods.request_stop && !remote_methods.join, "remote lifecycle");
-    require(remote_event.struct_size == sizeof(remote_event) && !remote_event.track,
+    require(!remote_event.payload.track,
         "remote event");
     return 0;
 }

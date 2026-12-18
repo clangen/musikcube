@@ -37,16 +37,11 @@ namespace musik { namespace core { namespace api {
      */
     class Library {
     public:
-        explicit Library(std::string_view locator, mc_library_kind kind = MC_LIBRARY_LOCAL) {
-            mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
-            options.kind = kind;
-            if (locator.find('\0') != std::string_view::npos) {
-                throw Error(MC_ERROR_INVALID_ARGUMENT);
-            }
-            const std::string path(locator);
-            options.locator = path.c_str();
+        /** Create a read-only local handle. The first read opens `musik.db` in the supplied directory. */
+        explicit Library(std::string_view directory) {
+            const auto path = detail::checkedString(directory);
             mc_library* handle = nullptr;
-            const auto result = mc_library_create(&options, &handle);
+            const auto result = mc_library_open_local(path.c_str(), &handle);
             if (result != MC_OK) {
                 throw Error(result);
             }
@@ -249,7 +244,7 @@ namespace musik { namespace core { namespace api {
         mc_request_id SavePlaylistByIds(
             Context& context, int64_t id, std::string_view name, const std::vector<int64_t>& tracks, PlaylistWriteCompletion completion) const {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-                return mc_library_save_playlist_async(context.Get(), Get(), id, std::string(name).c_str(),
+                return mc_library_save_playlist_async(context.Get(), Get(), id, detail::checkedString(name).c_str(),
                     tracks.data(), tracks.size(), detail::completePlaylistWrite, state, request);
             });
         }
@@ -274,7 +269,7 @@ namespace musik { namespace core { namespace api {
         mc_request_id SavePlaylist(
             Context& context, int64_t id, std::string_view name, const TrackList& tracks, PlaylistWriteCompletion completion) const {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-                return mc_library_save_playlist_from_tracks_async(context.Get(), Get(), id, std::string(name).c_str(),
+                return mc_library_save_playlist_from_tracks_async(context.Get(), Get(), id, detail::checkedString(name).c_str(),
                     tracks.Get(), detail::completePlaylistWrite, state, request);
             });
         }
@@ -322,7 +317,7 @@ namespace musik { namespace core { namespace api {
         mc_request_id RenamePlaylist(
             Context& context, int64_t id, std::string_view name, PlaylistWriteCompletion completion) const {
             return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
-                return mc_library_rename_playlist_async(context.Get(), Get(), id, std::string(name).c_str(),
+                return mc_library_rename_playlist_async(context.Get(), Get(), id, detail::checkedString(name).c_str(),
                     detail::completePlaylistWrite, state, request);
             });
         }

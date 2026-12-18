@@ -351,7 +351,7 @@ mc_result MC_CALL PluginLibraryService::TracksByCategories(void* context, const 
 
 mc_result MC_CALL PluginLibraryService::ReadTracks(
     void* context, const mc_track_list* tracks, const mc_track_range* range, mc_track_page** page) {
-    if (!context || !tracks || !tracks->data || !range || range->struct_size < sizeof(*range) || !page || *page ||
+    if (!context || !tracks || !tracks->data || !range || !page || *page ||
         (range->field_count && !range->fields) || range->field_count > PTRDIFF_MAX / sizeof(*range->fields))
     {
         return MC_ERROR_INVALID_ARGUMENT;

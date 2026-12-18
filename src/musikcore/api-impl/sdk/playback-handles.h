@@ -30,7 +30,9 @@ struct mc_playback final {
 
     static mc_result Open(const mc_context& context, const std::shared_ptr<musik::core::audio::PlaybackDestination>& destination, mc_playback** out);
 
-    static mc_result ValidateCommand(mc_playback_command command, double value);
+    static bool ValidCommand(mc_playback_command command);
+
+    static bool ValidVolume(double volume);
 
     ~mc_playback();
     mc_playback(const mc_playback&) = delete;

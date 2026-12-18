@@ -1,6 +1,7 @@
 #ifndef MUSIKCORE_LOCALE_HPP
 #define MUSIKCORE_LOCALE_HPP
 
+#include <musikcore/detail/string.hpp>
 #include <musikcore/locale.h>
 
 #include <string>
@@ -18,6 +19,9 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result LoadLocales(std::string_view directory) {
+        if (detail::hasEmbeddedNull(directory)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_locale_load(std::string(directory).c_str());
     }
 
@@ -50,6 +54,9 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline mc_result SelectLocale(std::string_view locale) {
+        if (detail::hasEmbeddedNull(locale)) {
+            return MC_ERROR_INVALID_ARGUMENT;
+        }
         return mc_locale_select(std::string(locale).c_str());
     }
 
@@ -60,6 +67,9 @@ namespace musik { namespace core { namespace api {
      */
     inline std::string Translate(std::string_view key) {
         std::string text;
+        if (detail::hasEmbeddedNull(key)) {
+            return std::string(key);
+        }
         if (mc_locale_translate(std::string(key).c_str(), [](void* data, const char* translation) {
             static_cast<std::string*>(data)->assign(translation);
         }, &text) != MC_OK)
@@ -74,6 +84,9 @@ namespace musik { namespace core { namespace api {
      * @thread_any
      */
     inline int32_t LocaleInteger(std::string_view key, int32_t fallback) {
+        if (detail::hasEmbeddedNull(key)) {
+            return fallback;
+        }
         int32_t value = fallback;
         mc_locale_read_integer(std::string(key).c_str(), &value);
         return value;

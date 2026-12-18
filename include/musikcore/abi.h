@@ -83,6 +83,12 @@ typedef enum mc_result
 } mc_result;
 MC_CHECK_ENUM(mc_result);
 
+/**
+ * Run on the context dispatcher thread. Blocking posts return this result to the caller.
+ * @ingroup c_context
+ */
+typedef mc_result (MC_CALL *mc_dispatch_fn)(void* user_data);
+
 /** @addtogroup c_common
  * @{
  */
@@ -117,8 +123,6 @@ typedef struct mc_byte_view {
  * representation; device-specific conversion stays in outputs.
  */
 typedef struct mc_audio_format {
-    /** Size of this struct in bytes. */
-    uint32_t struct_size;
     /** Sample frames per second. Zero means unset. */
     uint32_t sample_rate;
     /** Samples per interleaved frame. Zero means unset. */
@@ -127,26 +131,7 @@ typedef struct mc_audio_format {
     uint32_t channel_layout;
 } mc_audio_format;
 
-#define MC_AUDIO_FORMAT_DEFAULT { sizeof(mc_audio_format), 0, 0, 0 }
-
-/** Writable interleaved float32 PCM view; does not own or extend storage lifetime. */
-typedef struct mc_audio_buffer_view {
-    /** Size of this struct in bytes. */
-    uint32_t struct_size;
-    /**
-     * Non-owning interleaved float32 samples, valid during write access. Null for the default empty
-     * view.
-     */
-    float *data;
-    /** Number of populated frames. */
-    size_t frame_count;
-    /** Number of frames the storage can hold. */
-    size_t frame_capacity;
-    /** Format of the interleaved PCM frames. */
-    mc_audio_format format;
-} mc_audio_buffer_view;
-
-#define MC_AUDIO_BUFFER_VIEW_DEFAULT { sizeof(mc_audio_buffer_view), NULL, 0, 0, MC_AUDIO_FORMAT_DEFAULT }
+#define MC_AUDIO_FORMAT_DEFAULT { 0, 0, 0 }
 
 /** Details about a failed operation. Release this handle only if the API gives you ownership. */
 typedef struct mc_error mc_error;

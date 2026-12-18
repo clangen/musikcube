@@ -66,7 +66,11 @@ int main(int argc, char** argv) {
     callbacks.completed = output_contract::Completed;
     callbacks.ready = output_contract::Ready;
     mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-    options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
+    options.format = {
+        .sample_rate = 48000,
+        .channels = 2,
+        .channel_layout = 0,
+    };
     const char* device = std::getenv("MUSIKCUBE_TEST_PULSE_DEVICE");
     if (!device) {
         device = "null";
@@ -85,7 +89,11 @@ int main(int argc, char** argv) {
     float samples[512] {};
     mc_output_buffer block = MC_OUTPUT_BUFFER_DEFAULT;
     block.token = 7;
-    block.pcm = { sizeof(mc_pcm_view), samples, 256, options.format };
+    block.pcm = {
+        .data = samples,
+        .frame_count = 256,
+        .format = options.format,
+    };
     auto timing = mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
     forbidWait(1);
     require(api->pause(instance) == MC_OK, "pause without waiting for acknowledgement");

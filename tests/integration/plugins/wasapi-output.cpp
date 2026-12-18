@@ -164,7 +164,11 @@ int main(int argc, char** argv) {
         std::vector<float> silence(256 * format.channels);
         mc_output_buffer buffer = MC_OUTPUT_BUFFER_DEFAULT;
         buffer.token = 1;
-        buffer.pcm = { sizeof(mc_pcm_view), silence.data(), 256, format };
+        buffer.pcm = {
+            .data = silence.data(),
+            .frame_count = 256,
+            .format = format,
+        };
         require(api->queue_audio_buffer(instance, &buffer) == MC_OK && completion.count.load() == 1 &&
             completion.result.load() == MC_OK, "return the accepted buffer exactly once");
         require(api->pause(instance) == MC_OK && api->resume(instance) == MC_OK, "pause and resume");
@@ -188,7 +192,11 @@ int main(int argc, char** argv) {
         completion.count.store(0);
         const size_t pacedFrames = format.sample_rate / 4;
         std::vector<float> pacedSilence(pacedFrames * format.channels);
-        buffer.pcm = { sizeof(mc_pcm_view), pacedSilence.data(), pacedFrames, format };
+        buffer.pcm = {
+            .data = pacedSilence.data(),
+            .frame_count = pacedFrames,
+            .format = format,
+        };
         require(api->queue_audio_buffer(instance, &buffer) == MC_OK && completion.count.load() == 1 &&
             completion.result.load() == MC_OK, "device events make progress on a paced write");
         require(api->drain(instance, nullptr) == MC_OK, "drain the paced write");
@@ -232,7 +240,11 @@ int main(int argc, char** argv) {
         completion.count.store(0);
         const size_t longFrames = static_cast<size_t>(format.sample_rate) * 8;
         std::vector<float> longSilence(longFrames * format.channels);
-        buffer.pcm = { sizeof(mc_pcm_view), longSilence.data(), longFrames, format };
+        buffer.pcm = {
+            .data = longSilence.data(),
+            .frame_count = longFrames,
+            .format = format,
+        };
         mc_result writeResult = MC_ERROR_INTERNAL;
         output_wait_test::armed = true;
         std::thread writer([&] { writeResult = native.QueueAudioBuffer(buffer); });
@@ -275,7 +287,11 @@ int main(int argc, char** argv) {
                 require(api->pause(instance) == MC_OK, "pause exclusive stream");
                 completion.count = 0;
                 std::vector<float> sample(exclusiveFormat.channels);
-                buffer.pcm = { sizeof(mc_pcm_view), sample.data(), 1, exclusiveFormat };
+                buffer.pcm = {
+                    .data = sample.data(),
+                    .frame_count = 1,
+                    .format = exclusiveFormat,
+                };
                 require(api->queue_audio_buffer(instance, &buffer) == MC_OK && completion.count == 1,
                     "stage a partial exclusive packet while paused");
                 require(api->drain(instance, nullptr) == MC_ERROR_IN_FLIGHT,
@@ -288,7 +304,11 @@ int main(int argc, char** argv) {
 
                 const auto frames = exclusiveFormat.sample_rate / 4;
                 std::vector<float> block(static_cast<size_t>(frames) * exclusiveFormat.channels);
-                buffer.pcm = { sizeof(mc_pcm_view), block.data(), frames, exclusiveFormat };
+                buffer.pcm = {
+                    .data = block.data(),
+                    .frame_count = frames,
+                    .format = exclusiveFormat,
+                };
                 require(api->queue_audio_buffer(instance, &buffer) == MC_OK &&
                     api->drain(instance, nullptr) == MC_OK && completion.count == 2,
                     "exclusive device events pace a multi-packet write");
@@ -301,7 +321,11 @@ int main(int argc, char** argv) {
                 completion.count = 0;
                 const auto interruptedFrames = static_cast<size_t>(exclusiveFormat.sample_rate) * 8;
                 std::vector<float> interrupted(interruptedFrames * exclusiveFormat.channels);
-                buffer.pcm = { sizeof(mc_pcm_view), interrupted.data(), interruptedFrames, exclusiveFormat };
+                buffer.pcm = {
+                    .data = interrupted.data(),
+                    .frame_count = interruptedFrames,
+                    .format = exclusiveFormat,
+                };
                 output_wait_test::armed = true;
                 std::thread exclusiveWriter([&] { writeResult = native.QueueAudioBuffer(buffer); });
                 require(output_wait_test::entered.try_acquire_for(std::chrono::seconds(5)),
@@ -318,7 +342,11 @@ int main(int argc, char** argv) {
                         "exclusive mono source plays on a stereo-capable endpoint");
                     completion.count = 0;
                     const float monoPcm[] { 0.125f, -0.125f };
-                    buffer.pcm = { sizeof(mc_pcm_view), monoPcm, 2, mono.format };
+                    buffer.pcm = {
+                        .data = monoPcm,
+                        .frame_count = 2,
+                        .format = mono.format,
+                    };
                     require(api->queue_audio_buffer(instance, &buffer) == MC_OK &&
                         api->drain(instance, nullptr) == MC_OK && completion.count == 1,
                         "exclusive mono write drains at the source frame count");

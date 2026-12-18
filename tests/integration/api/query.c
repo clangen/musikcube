@@ -123,10 +123,8 @@ static int hide_fixture_track(const char *root) {
 
 /* Create a public local identity for the supplied isolated database directory. */
 static mc_library *open_local_library(const char *directory) {
-    mc_library_options options = MC_LIBRARY_OPTIONS_DEFAULT;
-    options.locator = directory;
     mc_library *library = NULL;
-    mc_library_create(&options, &library);
+    mc_library_open_local(directory, &library);
     return library;
 }
 
@@ -172,10 +170,9 @@ cleanup:
 static int check_metadata(const mc_track_page *page) {
     const mc_string_view empty = mc_track_page_get_string(page, mc_track_page_get_count(page), fixture_comment);
     mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
-    gain.struct_size = 0;
-    if (mc_track_page_get_replay_gain(page, 0, &gain) != MC_ERROR_INVALID_ARGUMENT ||
-        mc_track_page_get_replay_gain(page, 0, NULL) != MC_ERROR_INVALID_ARGUMENT) return 0;
-    gain.struct_size = sizeof(gain);
+    if (mc_track_page_get_replay_gain(page, 0, NULL) != MC_ERROR_INVALID_ARGUMENT) {
+        return 0;
+    }
     return mc_track_page_get_replay_gain(page, 0, &gain) == MC_OK &&
         gain.track_peak.present && gain.track_peak.value == 1.0f && gain.album_gain.present && gain.album_gain.value == 1.0f &&
         !gain.track_gain.present && !gain.album_peak.present &&

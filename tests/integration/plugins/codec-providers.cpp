@@ -204,7 +204,11 @@ namespace {
         check(api.open(decoder, &input, nullptr) == MC_OK && api.set_preferred_sample_rate(decoder, 48000) == MC_OK,
             "select output rate");
 
-        const mc_audio_format format { sizeof(mc_audio_format), 48000, 1, 0 };
+        const mc_audio_format format {
+            .sample_rate = 48000,
+            .channels = 1,
+            .channel_layout = 0,
+        };
         mc_audio_scratch_buffer* buffer = nullptr;
         check(scratch::Host().create(nullptr, &format, 0, &buffer, nullptr) == MC_OK, "create scratch");
         size_t total = 0;
@@ -245,7 +249,11 @@ namespace {
 
     /* play the final PCM twice to verify that seeking resets the terminal latch. */
     void checkWaveSeekAfterEnd(const mc_decoder_vtable& api, void* decoder) {
-        const mc_audio_format format { sizeof(mc_audio_format), 32000, 1, 0 };
+        const mc_audio_format format {
+            .sample_rate = 32000,
+            .channels = 1,
+            .channel_layout = 0,
+        };
         mc_audio_scratch_buffer* buffer = nullptr;
         check(scratch::Host().create(nullptr, &format, 0, &buffer, nullptr) == MC_OK, "allocate");
 
@@ -391,7 +399,11 @@ namespace {
         check(opened == (validTrack ? MC_OK : MC_ERROR_IO), "subsong selection checked against real file");
 
         if (validTrack) {
-            const mc_audio_format format { sizeof(mc_audio_format), 48000, 2, 0 };
+            const mc_audio_format format {
+                .sample_rate = 48000,
+                .channels = 2,
+                .channel_layout = 0,
+            };
             mc_audio_scratch_buffer* buffer = nullptr;
             check(services.audio_scratch->create(nullptr, &format, 0, &buffer, nullptr) == MC_OK, "create scratch");
             mc_decode_state state = MC_DECODE_MORE;

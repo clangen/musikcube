@@ -87,7 +87,11 @@ int main(int argc, char** argv) {
     callbacks.completed = completed;
     callbacks.ready = ready;
     mc_output_options options = MC_OUTPUT_OPTIONS_DEFAULT;
-    options.format = { sizeof(mc_audio_format), 48000, 2, 0 };
+    options.format = {
+        .sample_rate = 48000,
+        .channels = 2,
+        .channel_layout = 0,
+    };
     options.device_id = "null";
     options.queue_capacity_frames = 512;
     options.initial_volume = 0.5;
@@ -100,7 +104,11 @@ int main(int argc, char** argv) {
     }
     mc_output_buffer block = MC_OUTPUT_BUFFER_DEFAULT;
     block.token = 7;
-    block.pcm = { sizeof(mc_pcm_view), samples, 256, options.format };
+    block.pcm = {
+        .data = samples,
+        .frame_count = 256,
+        .format = options.format,
+    };
     require(api->queue_audio_buffer(instance, &block) == MC_OK, "write PCM");
     require(results.count == 1 && results.token == 7 && results.status == MC_OK, "return PCM once");
     if (lastSample) {

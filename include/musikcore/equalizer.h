@@ -27,15 +27,13 @@ typedef struct mc_equalizer_band {
 
 /** The enabled setting and current gains for all bands. */
 typedef struct mc_equalizer_state {
-    /** Size in bytes. Initialize with MC_EQUALIZER_STATE_DEFAULT. */
-    uint32_t struct_size;
     /** Whether equalization is enabled. */
     bool enabled;
     /** Bands ordered by ascending center frequency. */
     mc_equalizer_band bands[MC_EQUALIZER_BAND_COUNT];
 } mc_equalizer_state;
 
-#define MC_EQUALIZER_STATE_DEFAULT { sizeof(mc_equalizer_state), false, { { 0, 0.0 } } }
+#define MC_EQUALIZER_STATE_DEFAULT { false, { { 0, 0.0 } } }
 
 /**
  * Read the enabled setting and all band gains. Initialize state with MC_EQUALIZER_STATE_DEFAULT. A
@@ -78,6 +76,10 @@ typedef struct mc_equalizer_event {
     mc_equalizer_event_type type; /**< Which change occurred. */
     mc_equalizer_event_payload payload; /**< Data for this event type. */
 } mc_equalizer_event;
+
+/** Initial values for mc_equalizer_event. */
+#define MC_EQUALIZER_EVENT_DEFAULT \
+    { sizeof(mc_equalizer_event), MC_EQUALIZER_CHANGED, { 0 } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_equalizer_changed_fn)(void* user_data, const mc_equalizer_event* event);

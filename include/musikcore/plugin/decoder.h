@@ -60,9 +60,6 @@ typedef struct mc_decoder_vtable {
 /* one codec instance. the creator owns destroy and keeps the input stream
 alive until it returns. copying this handle does not create another owner. */
 typedef struct mc_decoder {
-    /* available bytes. initialize with MC_DECODER_DEFAULT. */
-    uint32_t struct_size;
-
     /* opaque codec state. a default handle has no instance. */
     void* instance;
 
@@ -70,7 +67,7 @@ typedef struct mc_decoder {
     const mc_decoder_vtable* api;
 } mc_decoder;
 
-#define MC_DECODER_DEFAULT { sizeof(mc_decoder), NULL, NULL }
+#define MC_DECODER_DEFAULT { NULL, NULL }
 
 /* selects a codec by media hints. separate instances have independent decode
 positions and may run concurrently for playback and server transcoding. */

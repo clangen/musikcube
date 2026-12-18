@@ -45,7 +45,7 @@ This is a deliberate clarification of the experimental public header. Local impl
 
 ### C, C++ and Rust use
 
-The C host calls `mc_context_configure_playback_destination(context, selected_mode, NULL)` in the settings handler. Once the common playback status is Ready, its Next button calls the existing `mc_playback_control(playback, MC_PLAYBACK_NEXT, 0)`. Its library row action calls `mc_playback_play_result(playback, tracks, row)`. Each handler can surface an immediate error directly.
+The C host calls `mc_context_configure_playback_destination(context, selected_mode, NULL)` in the settings handler. Once the common playback status is Ready, its Next button calls the existing `mc_playback_control(playback, MC_PLAYBACK_NEXT)`. Its library row action calls `mc_playback_play_result(playback, tracks, row)`. Each handler can surface an immediate error directly.
 
 ```cpp
 /* the app obtains this handle once and retains it across mode changes. */

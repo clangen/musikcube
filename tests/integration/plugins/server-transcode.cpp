@@ -87,17 +87,14 @@ namespace {
             return gate.methods->write(instance, src, size, count, error);
         };
         const mc_stream destination {
-            .struct_size = sizeof(mc_stream),
             .instance = file.instance,
             .api = &methods,
         };
         const float silence[] { 0 };
         const mc_pcm_view pcm {
-            .struct_size = sizeof(mc_pcm_view),
             .data = silence,
             .frame_count = 1,
             .format = {
-                .struct_size = sizeof(mc_audio_format),
                 .sample_rate = 8000,
                 .channels = 1,
                 .channel_layout = 0,
@@ -238,7 +235,6 @@ namespace runtime_tests {
         }
 #endif
         mc_encoder broken {
-            .struct_size = sizeof(mc_encoder),
             .instance = &context,
             .api = &badTrailerApi,
         };

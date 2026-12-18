@@ -14,7 +14,13 @@ void musik::core::ffi::publish_indexer_event(mc_context& context, mc_indexer_eve
             context.indexer.events.back().second.payload.updates = updates;
         }
         else {
-            mc_indexer_event change { sizeof(mc_indexer_event), event, { updates } };
+            mc_indexer_event change {
+                .struct_size = sizeof(mc_indexer_event),
+                .type = event,
+                .payload = {
+                    .updates = updates,
+                },
+            };
             context.indexer.events.emplace_back(std::move(listeners), change);
         }
     }

@@ -43,6 +43,7 @@ typedef void (MC_CALL *mc_indexer_paths_fn)(void* user_data, const char* const* 
 /** Data for mc_indexer_event. Check the event type before reading a field. */
 typedef union mc_indexer_event_payload {
     int updates; /**< Number of items processed so far. */
+    uint64_t reserved; /**< Reserves storage and alignment for future event types. Do not read. */
 } mc_indexer_event_payload;
 
 /**
@@ -55,6 +56,10 @@ typedef struct mc_indexer_event {
     mc_indexer_event_type type; /**< Which change occurred. */
     mc_indexer_event_payload payload; /**< Data for this event type. */
 } mc_indexer_event;
+
+/** Initial values for mc_indexer_event. */
+#define MC_INDEXER_EVENT_DEFAULT \
+    { sizeof(mc_indexer_event), MC_INDEXER_STARTED, { 0 } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_indexer_event_fn)(void* user_data, const mc_indexer_event* event);

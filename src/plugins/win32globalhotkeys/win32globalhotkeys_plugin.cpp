@@ -61,21 +61,27 @@ namespace {
             return MC_OK;
         }
 
-        bool Send(mc_playback_command command, double value = 0) noexcept {
-            if (!accepting.load()) return false;
-            const auto result = host->control_async(host->context, command, value,
+        bool Send(mc_playback_command command) noexcept {
+            if (!this->accepting.load()) {
+                return false;
+            }
+            const auto result = this->host->control_async(this->host->context, command,
                 [](void*, mc_result) {}, nullptr);
             return result == MC_OK;
         }
 
         bool AdjustVolume(bool up) noexcept {
-            const double current = volume.load();
+            const double current = this->volume.load();
             const double percent = std::round(current * 100.0);
             const double step = up ? (percent >= 10.0 ? 0.05 : 0.01)
                                    : (percent > 10.0 ? 0.05 : 0.01);
             const double next = std::clamp(current + (up ? step : -step), 0.0, 1.0);
-            if (!Send(MC_PLAYBACK_SET_VOLUME, next)) return false;
-            volume.store(next);
+            if (!this->accepting.load() ||
+                this->host->set_volume_async(this->host->context, next, [](void*, mc_result) {}, nullptr) != MC_OK)
+            {
+                return false;
+            }
+            this->volume.store(next);
             return true;
         }
 

@@ -101,7 +101,7 @@ namespace wrapper_tests {
                 return playbackFailure(__LINE__);
             }
             const auto wake = query_test_wakeup_count();
-            auto command = std::async(std::launch::async, [&] { return playback.Control(MC_PLAYBACK_SET_VOLUME, 0.125); });
+            auto command = std::async(std::launch::async, [&] { return playback.SetVolume(0.125); });
             const bool switched = query_test_wait_for_wakeup(wake + 1) &&
                 selection->SelectRemote(remote) == MC_OK && selection->SelectLocal() == MC_OK;
             context.Dispatch();
@@ -408,10 +408,9 @@ namespace wrapper_tests {
             if (!preservedOutput || rawQueue) return playbackFailure(__LINE__);
 
             /* Default snapshots, bounds, and every transport-state mapping cross the C surface. */
-            mc_playback_state invalidState = MC_PLAYBACK_STATE_DEFAULT;
-            invalidState.struct_size = 0;
-            if (mc_playback_get_state(playback->Get(), &invalidState) != MC_ERROR_INVALID_ARGUMENT ||
-                invalidState.struct_size || invalidState.volume) return playbackFailure(__LINE__);
+            if (mc_playback_get_state(playback->Get(), nullptr) != MC_ERROR_INVALID_ARGUMENT) {
+                return playbackFailure(__LINE__);
+            }
             for (const auto state : {musik::core::audio::PlaybackState::Stopped, musik::core::audio::PlaybackState::Paused,
                 musik::core::audio::PlaybackState::Prepared, musik::core::audio::PlaybackState::Playing}) {
                 transport->state = state;
@@ -421,24 +420,28 @@ namespace wrapper_tests {
                     state == musik::core::audio::PlaybackState::Prepared ? MC_PLAYBACK_PREPARED : MC_PLAYBACK_PLAYING;
                 if (!playbackState || playbackState->transport_state != expectedState) return playbackFailure(__LINE__);
             }
-            static_assert(MC_PLAYBACK_PAUSE == 16 && MC_PLAYBACK_RESUME == 17);
-            if (playback->Control(static_cast<mc_playback_command>(MC_PLAYBACK_RESUME + 1)) != MC_ERROR_UNSUPPORTED ||
-                playback->Control(MC_PLAYBACK_SET_VOLUME, std::numeric_limits<double>::quiet_NaN()) != MC_ERROR_INVALID_ARGUMENT ||
-                playback->Control(MC_PLAYBACK_SET_POSITION, std::numeric_limits<double>::infinity()) != MC_ERROR_INVALID_ARGUMENT ||
-                playback->Control(MC_PLAYBACK_SET_POSITION, -1) != MC_ERROR_INVALID_ARGUMENT ||
-                playback->Control(static_cast<mc_playback_command>(UINT32_MAX)) != MC_ERROR_UNSUPPORTED) return playbackFailure(__LINE__);
+
+            if (playback->Control(static_cast<mc_playback_command>(0)) != MC_ERROR_UNSUPPORTED ||
+                playback->Control(static_cast<mc_playback_command>(MC_PLAYBACK_RESUME + 1)) != MC_ERROR_UNSUPPORTED ||
+                playback->SetVolume(std::numeric_limits<double>::quiet_NaN()) != MC_ERROR_INVALID_ARGUMENT ||
+                playback->Seek(std::numeric_limits<double>::infinity()) != MC_ERROR_INVALID_ARGUMENT ||
+                playback->Seek(-1) != MC_ERROR_INVALID_ARGUMENT ||
+                playback->Control(static_cast<mc_playback_command>(UINT32_MAX)) != MC_ERROR_UNSUPPORTED)
+            {
+                return playbackFailure(__LINE__);
+            }
             const auto empty = playback->Queue();
             if (!empty || empty->Size() || empty->CurrentIndex() != SIZE_MAX ||
                 playback->PlayQueueEntry(*empty, 0) != MC_ERROR_NOT_FOUND) return playbackFailure(__LINE__);
             if (playback->Control(MC_PLAYBACK_TOGGLE_PAUSE) != MC_OK ||
                 transport->state != musik::core::audio::PlaybackState::Paused ||
-                playback->Control(MC_PLAYBACK_SET_VOLUME, 0.25) != MC_OK ||
+                playback->SetVolume(0.25) != MC_OK ||
                 transport->volume != 0.25 ||
-                playback->Control(MC_PLAYBACK_SET_VOLUME, 1.5) != MC_ERROR_INVALID_ARGUMENT ||
+                playback->SetVolume(1.5) != MC_ERROR_INVALID_ARGUMENT ||
                 playback->Control(MC_PLAYBACK_STOP) != MC_OK ||
                 transport->state != musik::core::audio::PlaybackState::Stopped) return playbackFailure(__LINE__);
 
-            if (playback->Control(MC_PLAYBACK_SET_POSITION, 12) != MC_OK ||
+            if (playback->Seek(12) != MC_OK ||
                 playback->Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK) return playbackFailure(__LINE__);
             const auto playbackState = playback->State();
             if (!playbackState || playbackState->transport_state != MC_PLAYBACK_STOPPED || playbackState->volume != 0.25 ||
@@ -787,7 +790,7 @@ namespace wrapper_tests {
             }
             api::Playback pinned(pluginHandle);
             const auto pendingWake = query_test_wakeup_count();
-            auto pending = std::async(std::launch::async, [&] { return pinned.Control(MC_PLAYBACK_SET_VOLUME, 0.03125); });
+            auto pending = std::async(std::launch::async, [&] { return pinned.SetVolume(0.03125); });
             const bool admitted = query_test_wait_for_wakeup(pendingWake + 1);
             stop.request_stop();
             const bool released = pending.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
@@ -1124,7 +1127,7 @@ namespace wrapper_tests {
         auto finalHandle = OpenFixturePlayback(*context.Get(), service);
         context.Dispatch();
         const auto finalWake = query_test_wakeup_count();
-        auto finalCall = std::async(std::launch::async, [&] { return finalHandle.Control(MC_PLAYBACK_SET_VOLUME, 0.375); });
+        auto finalCall = std::async(std::launch::async, [&] { return finalHandle.SetVolume(0.375); });
         const bool queued = query_test_wait_for_wakeup(finalWake + 1);
         const auto closed = context.Close();
         if (!queued || closed != MC_OK || finalCall.get() != MC_OK || output->volume != 0.375) {

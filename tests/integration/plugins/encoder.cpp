@@ -47,11 +47,9 @@ int main(int argc, char** argv) {
 
         const float samples[] { 0.1f, 0.2f };
         const mc_pcm_view pcm {
-            .struct_size = sizeof(mc_pcm_view),
             .data = samples,
             .frame_count = 2,
             .format = {
-                .struct_size = sizeof(mc_audio_format),
                 .sample_rate = 8,
                 .channels = 1,
                 .channel_layout = 0,

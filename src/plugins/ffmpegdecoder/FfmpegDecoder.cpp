@@ -217,7 +217,11 @@ mc_result FfmpegDecoder::GetFormat(mc_audio_format& format) const {
     if (outputRate <= 0 || channels <= 0) {
         return MC_ERROR_UNSUPPORTED;
     }
-    format = { sizeof(mc_audio_format), static_cast<uint32_t>(outputRate), static_cast<uint32_t>(channels), 0 };
+    format = {
+        .sample_rate = static_cast<uint32_t>(outputRate),
+        .channels = static_cast<uint32_t>(channels),
+        .channel_layout = 0,
+    };
     return MC_OK;
 }
 

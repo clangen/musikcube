@@ -15,6 +15,21 @@ extern "C" int media_cpp_contract(const char* directory, const char* inputPath, 
         options.services = MC_SERVICE_PLUGINS;
         options.plugin_directory = directory;
         Context context(options);
+        /* a truncated URI could overwrite the input file before decoding. */
+        std::string invalid(inputPath);
+        invalid.push_back('\0');
+        invalid += ".tmp";
+        try {
+            MediaStream stream(context, invalid, MC_MEDIA_OPEN_WRITE | MC_MEDIA_OPEN_TRUNCATE);
+            stream.Open();
+            return 0;
+        }
+        catch (const Error& error) {
+            if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
+                return 0;
+            }
+        }
+
         auto create = std::async(std::launch::async, [&] { return MediaStream(context, inputPath); });
         while (create.wait_for(std::chrono::milliseconds(1)) != std::future_status::ready) {
             context.Dispatch();

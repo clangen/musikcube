@@ -82,8 +82,6 @@ typedef enum mc_playback_command MC_ENUM_BASE {
     MC_PLAYBACK_TOGGLE_MUTE, /**< Toggle mute. */
     MC_PLAYBACK_TOGGLE_REPEAT, /**< Cycle through repeat modes. */
     MC_PLAYBACK_TOGGLE_SHUFFLE, /**< Toggle queue shuffle. */
-    MC_PLAYBACK_SET_POSITION, /**< Seek to the supplied position in seconds. */
-    MC_PLAYBACK_SET_VOLUME, /**< Set the volume to the supplied fraction, from zero to one. */
     MC_PLAYBACK_PAUSE, /**< Pause playback. */
     MC_PLAYBACK_RESUME /**< Resume playback. */
 } mc_playback_command;
@@ -121,8 +119,6 @@ MC_CHECK_ENUM(mc_playback_repeat_mode);
 
 /** Playback state and timing sampled together. Initialize with MC_PLAYBACK_STATE_DEFAULT. */
 typedef struct mc_playback_state {
-    /** Size of this structure in bytes. Initialize with MC_PLAYBACK_STATE_DEFAULT. */
-    uint32_t struct_size;
     /** Current transport state. */
     mc_playback_transport_state transport_state;
     /** Current playback position or pending seek position in seconds. */
@@ -144,7 +140,7 @@ typedef struct mc_playback_state {
 } mc_playback_state;
 
 /** Initial values for playback state. */
-#define MC_PLAYBACK_STATE_DEFAULT { sizeof(mc_playback_state), MC_PLAYBACK_STOPPED, 0, 0, 0, false, \
+#define MC_PLAYBACK_STATE_DEFAULT { MC_PLAYBACK_STOPPED, 0, 0, 0, false, \
     MC_PLAYBACK_STREAM_STOPPED, MC_PLAYBACK_REPEAT_OFF, false, false }
 
 /**
@@ -208,6 +204,10 @@ typedef struct mc_playback_event {
     mc_playback_event_payload payload; /**< Data for this event type. */
 } mc_playback_event;
 
+/** Initial values for mc_playback_event. */
+#define MC_PLAYBACK_EVENT_DEFAULT \
+    { sizeof(mc_playback_event), MC_PLAYBACK_CHANGED_TRACK, { 0 } }
+
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_playback_changed_fn)(void* user_data, const mc_playback_event* event);
 
@@ -231,8 +231,6 @@ MC_CHECK_ENUM(mc_playback_availability);
 
 /** Reports whether the selected playback service can accept commands. */
 typedef struct mc_playback_status {
-    /** Caller's structure size in bytes. */
-    uint32_t struct_size;
     /** Selected destination, local by default. */
     mc_playback_destination destination;
     /** Ready when the playback service can accept commands. Defaults to unavailable. */
@@ -242,7 +240,7 @@ typedef struct mc_playback_status {
 } mc_playback_status;
 
 /** Initial values for a destination status. */
-#define MC_PLAYBACK_STATUS_DEFAULT {sizeof(mc_playback_status), MC_PLAYBACK_DESTINATION_LOCAL, MC_PLAYBACK_UNAVAILABLE, MC_ERROR_NOT_FOUND}
+#define MC_PLAYBACK_STATUS_DEFAULT {MC_PLAYBACK_DESTINATION_LOCAL, MC_PLAYBACK_UNAVAILABLE, MC_ERROR_NOT_FOUND}
 
 /**
  * Read destination availability without waiting for a reply from the server.
@@ -255,13 +253,22 @@ MC_API mc_result MC_CALL mc_playback_get_status(const mc_playback* playback, mc_
 /**
  * Send a command to the selected playback service. Local commands apply immediately.
  * Remote success means accepted for sending. Observe playback changes for the resulting state. A
- * disconnected command is never retried automatically. Use seconds for MC_PLAYBACK_SET_POSITION or a
- * fraction from zero to one for MC_PLAYBACK_SET_VOLUME. Other commands ignore value. Returns
- * MC_ERROR_NOT_FOUND after the session ends.
- *
+ * disconnected command is never retried automatically. Returns MC_ERROR_NOT_FOUND after the session ends.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_playback_control(mc_playback *playback, mc_playback_command command, double value);
+MC_API mc_result MC_CALL mc_playback_control(mc_playback* playback, mc_playback_command command);
+
+/**
+ * Seek to a finite, nonnegative position in seconds. Remote success means accepted for sending.
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_playback_seek(mc_playback* playback, double seconds);
+
+/**
+ * Set the volume to a finite fraction from zero to one. Remote success means accepted for sending.
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_playback_set_volume(mc_playback* playback, double volume);
 
 /**
  * Replace the queue with the ordered tracks and start playback at the zero-based index.
@@ -446,6 +453,10 @@ typedef struct mc_play_queue_event {
     mc_play_queue_event_type type; /**< Which change occurred. */
     mc_play_queue_event_payload payload; /**< Data for this event type. */
 } mc_play_queue_event;
+
+/** Initial values for mc_play_queue_event. */
+#define MC_PLAY_QUEUE_EVENT_DEFAULT \
+    { sizeof(mc_play_queue_event), MC_PLAY_QUEUE_CHANGED, { 0 } }
 
 /** Receive an event on the context dispatcher. */
 typedef void (MC_CALL *mc_play_queue_changed_fn)(void* user_data, const mc_play_queue_event* event);
