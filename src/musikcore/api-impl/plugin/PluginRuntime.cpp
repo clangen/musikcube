@@ -36,6 +36,7 @@
 #include <stdexcept>
 #include <musikcore/runtime/Dispatcher.h>
 #include "PluginRuntime.h"
+#include <musikcore/api-impl/sdk/context-internal.h>
 #include "PluginMediaService.h"
 #include "PluginPlaybackRemotes.h"
 #include <musikcore/api-impl/plugin/AudioScratchBuffers.h>
@@ -46,7 +47,6 @@
 #include <musikcore/api-impl/sdk/settings-shape.h>
 #include <cmath>
 #include <filesystem>
-#include <mutex>
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/api-impl/plugin/PluginRegistry.h>
 
@@ -67,29 +67,27 @@ using namespace musik::core::runtime;
 using namespace musik::core::sdk;
 
 static musik::core::plugin::PluginPlaybackRemotes* playbackRemotes = nullptr;
-static std::mutex sessionMutex;
-static std::shared_ptr<runtime::Dispatcher> pluginMainDispatcher;
-
 static std::unique_ptr<musik::core::ffi::PluginRegistry> pluginRegistry;
 static std::unique_ptr<musik::core::plugin::PluginMediaService> mediaHost;
 
 namespace musik { namespace core { namespace plugin {
 
-    void BroadcastEqualizerUpdated() {
-        pluginMainDispatcher->Queue()->Broadcast(Message::Create(nullptr, message::EqualizerUpdated));
+    void BroadcastEqualizerUpdated(const mc_context& context) {
+        context.mainDispatcher->Queue()->Broadcast(Message::Create(nullptr, message::EqualizerUpdated));
     }
 
-    mc_result Call(const std::function<mc_result()>& operation) {
-        std::shared_ptr<runtime::Dispatcher> mainDispatcher;
-        {
-            std::lock_guard lock(sessionMutex);
-            mainDispatcher = pluginMainDispatcher;
+    mc_result Call(const mc_context* context, const std::function<mc_result()>& operation) {
+        if (!context) {
+            return MC_ERROR_INVALID_ARGUMENT;
         }
-        return mainDispatcher ? mainDispatcher->Call(operation) : MC_ERROR_UNSUPPORTED;
+        if (!(context->services & MC_SERVICE_PLUGINS)) {
+            return MC_ERROR_UNSUPPORTED;
+        }
+        return context->mainDispatcher->Call(operation);
     }
 
-    mc_result ApplySettings(std::string_view pluginId) {
-        return Call([&]() -> mc_result {
+    mc_result ApplySettings(const mc_context* context, std::string_view pluginId) {
+        return Call(context, [&]() -> mc_result {
             if (playbackRemotes) {
                 const auto result = playbackRemotes->Reload(pluginId);
                 if (result != MC_OK && result != MC_ERROR_UNSUPPORTED) {
@@ -97,7 +95,7 @@ namespace musik { namespace core { namespace plugin {
                 }
             }
             if (outputs::SelectedOutput()->Id() == pluginId) {
-                return mc_output_reload();
+                return mc_output_reload(context);
             }
             return MC_OK;
         });
@@ -113,12 +111,8 @@ namespace musik { namespace core { namespace plugin {
     }
 
     void Initialize(const std::string& pluginDirectory, std::shared_ptr<runtime::Dispatcher> mainDispatcher) {
-        {
-            std::lock_guard lock(sessionMutex);
-            musik::contract::Assert(!pluginMainDispatcher, "plugin session is already active");
-            musik::contract::Assert(mainDispatcher && mainDispatcher->IsOwner(), "start plugins on their dispatcher");
-            pluginMainDispatcher = mainDispatcher;
-        }
+        musik::contract::Assert(!pluginRegistry, "plugin session is already active");
+        musik::contract::Assert(mainDispatcher && mainDispatcher->IsOwner(), "start plugins on their dispatcher");
         /* keep the first validated directory for later sessions that omit it. */
         static std::string selectedDirectory;
         auto directory = pluginDirectory.empty()
@@ -331,10 +325,6 @@ namespace musik { namespace core { namespace plugin {
             }
         }, failure);
 
-        {
-            std::lock_guard lock(sessionMutex);
-            pluginMainDispatcher.reset();
-        }
         if (failure) {
             throw std::runtime_error("Plugin service shutdown failed");
         }

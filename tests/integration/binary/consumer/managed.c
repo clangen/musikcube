@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     }
 
     bool found = false;
-    const mc_result status = mc_plugins_list(check_plugin, &found);
+    const mc_result status = mc_plugins_list(context, check_plugin, &found);
     const mc_result shutdown = mc_context_shutdown(context);
     mc_context_destroy(&context);
     return status == MC_OK && found && shutdown == MC_OK && !context ? 0 : 1;

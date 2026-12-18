@@ -64,17 +64,17 @@ int main(int argc, char** argv) {
         setting.key = key;
         setting.value.type = MC_SETTING_INTEGER;
         setting.value.data.integer = 5001;
-        require(mc_plugin_write_setting(pluginId, &setting) == MC_ERROR_INVALID_ARGUMENT,
+        require(mc_plugin_write_setting(context.Get(), pluginId, &setting) == MC_ERROR_INVALID_ARGUMENT,
             "reject latency above the declared range");
         setting.value.data.integer = 9;
-        require(mc_plugin_write_setting(pluginId, &setting) == MC_ERROR_INVALID_ARGUMENT,
+        require(mc_plugin_write_setting(context.Get(), pluginId, &setting) == MC_ERROR_INVALID_ARGUMENT,
             "reject latency below the declared range");
         setting.value.data.integer = 125;
-        require(mc_plugin_write_setting(pluginId, &setting) == MC_OK,
+        require(mc_plugin_write_setting(context.Get(), pluginId, &setting) == MC_OK,
             "save valid ALSA latency");
     }
-    require(musik::core::api::SelectOutputDevice(argv[1], argv[2]) == MC_OK, "select native output");
-    require(musik::core::api::ReadOutputConfiguration().selectedDriver == argv[1], "selected output is active");
+    require(musik::core::api::SelectOutputDevice(context, argv[1], argv[2]) == MC_OK, "select native output");
+    require(musik::core::api::ReadOutputConfiguration(context).selectedDriver == argv[1], "selected output is active");
     mc_player_state state = MC_PLAYER_STOPPED;
     musik::core::api::Player player(context);
     auto listener = player.RegisterListener([&](const mc_player_event& notification) {

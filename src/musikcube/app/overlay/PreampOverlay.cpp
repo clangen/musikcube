@@ -105,7 +105,9 @@ static float getFloatFromTextInput(TextInput* input) {
     return INVALID_PREAMP_GAIN;
 }
 
-PreampOverlay::PreampOverlay(Callback callback) : callback(std::move(callback)) {
+PreampOverlay::PreampOverlay(api::Context& musikcore, Callback callback)
+: musikcore(musikcore)
+, callback(std::move(callback)) {
     this->width = this->height = 0;
 
     this->SetFrameVisible(true);
@@ -185,13 +187,13 @@ void PreampOverlay::Layout() {
 
 void PreampOverlay::OnReplayGainPressed(cursespp::TextLabel* label) {
     PlaybackOverlays::ShowReplayGainOverlay([this]() {
-        api::ReloadOutput();
+        api::ReloadOutput(this->musikcore);
         this->Load();
     });
 }
 
-void PreampOverlay::Show(Callback callback) {
-    std::shared_ptr<PreampOverlay> overlay(new PreampOverlay(std::move(callback)));
+void PreampOverlay::Show(api::Context& musikcore, Callback callback) {
+    std::shared_ptr<PreampOverlay> overlay(new PreampOverlay(musikcore, std::move(callback)));
     App::Overlays().Push(overlay);
 }
 

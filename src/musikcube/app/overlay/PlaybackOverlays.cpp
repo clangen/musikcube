@@ -87,8 +87,8 @@ static void showOutputCannotCrossfadeMessage(const std::string& outputName) {
 PlaybackOverlays::PlaybackOverlays() {
 }
 
-void PlaybackOverlays::ShowOutputDriverOverlay(std::function<void()> callback) {
-    auto output = api::ReadOutputConfiguration();
+void PlaybackOverlays::ShowOutputDriverOverlay(api::Context& musikcore, std::function<void()> callback) {
+    auto output = api::ReadOutputConfiguration(musikcore);
     if (output.drivers.empty()) {
         showNoOutputPluginsMessage();
         return;
@@ -117,12 +117,12 @@ void PlaybackOverlays::ShowOutputDriverOverlay(std::function<void()> callback) {
         .SetTitle(_TSTR("playback_overlay_output_plugins_title"))
         .SetSelectedIndex(selectedIndex)
         .SetItemSelectedCallback(
-            [callback, drivers = std::move(output.drivers)](ListOverlay*, IScrollAdapterPtr, size_t index) {
+            [&musikcore, callback, drivers = std::move(output.drivers)](ListOverlay*, IScrollAdapterPtr, size_t index) {
                 if (index >= drivers.size()) {
                     return;
                 }
                 const auto& driver = drivers[index];
-                const auto status = api::SelectOutputDriver(driver);
+                const auto status = api::SelectOutputDriver(musikcore, driver);
                 if (status == MC_ERROR_UNSUPPORTED) {
                     showOutputCannotCrossfadeMessage(driver);
                 }
@@ -134,8 +134,8 @@ void PlaybackOverlays::ShowOutputDriverOverlay(std::function<void()> callback) {
     cursespp::App::Overlays().Push(dialog);
 }
 
-void PlaybackOverlays::ShowOutputDeviceOverlay(std::function<void()> callback) {
-    auto output = api::ReadOutputConfiguration();
+void PlaybackOverlays::ShowOutputDeviceOverlay(api::Context& musikcore, std::function<void()> callback) {
+    auto output = api::ReadOutputConfiguration(musikcore);
     if (output.drivers.empty()) {
         showNoOutputPluginsMessage();
         return;
@@ -169,12 +169,12 @@ void PlaybackOverlays::ShowOutputDeviceOverlay(std::function<void()> callback) {
         .SetSelectedIndex(selectedIndex)
         .SetWidth(narrow_cast<int>(width))
         .SetItemSelectedCallback(
-            [output = std::move(output), callback](ListOverlay*, IScrollAdapterPtr, size_t index) {
+            [&musikcore, output = std::move(output), callback](ListOverlay*, IScrollAdapterPtr, size_t index) {
                 if (index > output.devices.size()) {
                     return;
                 }
                 const std::string_view id = index == 0 ? std::string_view {} : output.devices[index - 1].id;
-                if (api::SelectOutputDevice(output.selectedDriver, id) == MC_OK && callback) {
+                if (api::SelectOutputDevice(musikcore, output.selectedDriver, id) == MC_OK && callback) {
                     callback();
                 }
             });
@@ -182,7 +182,7 @@ void PlaybackOverlays::ShowOutputDeviceOverlay(std::function<void()> callback) {
     cursespp::App::Overlays().Push(dialog);
 }
 
-void PlaybackOverlays::ShowTransportOverlay(std::function<void()> callback) {
+void PlaybackOverlays::ShowTransportOverlay(api::Context& musikcore, std::function<void()> callback) {
     using Adapter = cursespp::SimpleScrollAdapter;
     using ListOverlay = cursespp::ListOverlay;
 
@@ -191,7 +191,7 @@ void PlaybackOverlays::ShowTransportOverlay(std::function<void()> callback) {
     adapter->AddEntry(_TSTR("settings_transport_type_crossfade"));
     adapter->SetSelectable(true);
 
-    const auto transport = api::ReadOutputConfiguration().transport;
+    const auto transport = api::ReadOutputConfiguration(musikcore).transport;
     const size_t selectedIndex = transport == MC_OUTPUT_GAPLESS ? 0 : 1;
 
     std::shared_ptr<ListOverlay> dialog(new ListOverlay());
@@ -200,11 +200,11 @@ void PlaybackOverlays::ShowTransportOverlay(std::function<void()> callback) {
         .SetTitle(_TSTR("playback_overlay_transport_title"))
         .SetSelectedIndex(selectedIndex)
         .SetItemSelectedCallback(
-            [callback](ListOverlay*, IScrollAdapterPtr adapter, size_t index) {
+            [&musikcore, callback](ListOverlay*, IScrollAdapterPtr adapter, size_t index) {
                 if (index >= adapter->GetEntryCount()) {
                     return;
                 }
-                const auto output = api::ReadOutputConfiguration();
+                const auto output = api::ReadOutputConfiguration(musikcore);
                 const auto selected = index == 0 ? MC_OUTPUT_GAPLESS : MC_OUTPUT_CROSSFADE;
                 if (selected == output.transport) {
                     return;

@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
             setting.key = "enable_m3u_support";
             setting.value.type = MC_SETTING_BOOLEAN;
             setting.value.data.boolean = true;
-            require(mc_plugin_write_setting("org.musikcube.decoder.gme", &setting) == MC_OK,
+            require(mc_plugin_write_setting(context.Get(), "org.musikcube.decoder.gme", &setting) == MC_OK,
                 "enable M3U playlists");
         }
         if (!gme) {
@@ -242,7 +242,7 @@ int main(int argc, char** argv) {
             setting.key = "default_artist_name";
             setting.value.type = MC_SETTING_TEXT;
             setting.value.data.text = { "literal %n", 10 };
-            require(mc_plugin_write_setting("org.musikcube.decoder.openmpt", &setting) == MC_OK,
+            require(mc_plugin_write_setting(context.Get(), "org.musikcube.decoder.openmpt", &setting) == MC_OK,
                 "save source text setting");
         }
         Scan scan;

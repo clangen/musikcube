@@ -366,7 +366,7 @@ namespace wrapper_tests {
                 reloadTransport->stream = stream;
                 const auto starts = reloadTransport->starts;
                 const auto uri = reloadTransport->uri;
-                if (api::ReloadOutput() != MC_OK ||
+                if (api::ReloadOutput(host.Engine()) != MC_OK ||
                     !host.Await([&] { return reloadTransport->reloads == 1; }) ||
                     reloadTransport->starts != starts + 1 || reloadTransport->uri != uri ||
                     reloadTransport->lastStartMode != mode || reloadService.Queue().CurrentIndex() != 1)
@@ -383,7 +383,7 @@ namespace wrapper_tests {
                     return playbackFailure(__LINE__);
                 }
                 const auto stoppedStarts = reloadTransport->starts;
-                if (api::ReloadOutput() != MC_OK ||
+                if (api::ReloadOutput(host.Engine()) != MC_OK ||
                     !host.Await([&] { return reloadTransport->reloads == 2; }) ||
                     reloadTransport->starts != stoppedStarts ||
                     reloadTransport->state != musik::core::audio::PlaybackState::Stopped)
@@ -403,7 +403,7 @@ namespace wrapper_tests {
             reloadTransport->holdStartup = true;
             if (reloadPlayback.Play(result, 1) != MC_OK ||
                 !host.Await([&] { return reloadTransport->starts == 1; }) ||
-                api::ReloadOutput() != MC_OK)
+                api::ReloadOutput(host.Engine()) != MC_OK)
             {
                 return playbackFailure(__LINE__);
             }
@@ -1142,7 +1142,7 @@ namespace wrapper_tests {
             if (!query_test_wait_for_wakeup(trackWake + 1) || context.Dispatch() != MC_OK || !readCurrent) {
                 return playbackFailure(__LINE__);
             }
-            if (api::ReloadOutput() != MC_OK ||
+            if (api::ReloadOutput(host.Engine()) != MC_OK ||
                 !host.Await([&] { return stateTransport->reloads == 1; }))
             {
                 return playbackFailure(__LINE__);

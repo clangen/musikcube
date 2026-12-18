@@ -81,54 +81,54 @@ mc_result MC_CALL mc_settings_store_list_keys(mc_settings_store* store, mc_setti
     return store ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void*) {
-    return read ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
-}
-
-mc_result MC_CALL mc_plugin_set_enabled(const char* filename, bool) {
-    return musik::core::ffi::valid_text(filename, false) ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
-}
-
-mc_result MC_CALL mc_plugin_read_settings(const char* id, mc_plugin_setting_fn read, void*) {
-    return read && musik::core::ffi::valid_text(id, false) ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
-}
-
-mc_result MC_CALL mc_plugin_write_setting(const char* id, const mc_setting_entry* entry) {
-    using namespace musik::core::ffi;
-    return entry && valid_text(id, false) && valid_setting_entries(entry, 1)
-        ? MC_ERROR_NOT_FOUND
-        : MC_ERROR_INVALID_ARGUMENT;
-}
-
-mc_result MC_CALL mc_plugin_write_settings(const char* id, const mc_setting_entry* entries, size_t count) {
-    using namespace musik::core::ffi;
-    return valid_text(id, false) && valid_setting_entries(entries, count) ? MC_ERROR_NOT_FOUND : MC_ERROR_INVALID_ARGUMENT;
-}
-
-mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn read, void*) {
+mc_result MC_CALL mc_plugins_list(const mc_context*, mc_plugin_info_fn read, void*) {
     return read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_read_driver_configuration(const char* driver, mc_output_configuration_fn read, void*) {
+mc_result MC_CALL mc_plugin_set_enabled(const mc_context*, const char* filename, bool) {
+    return musik::core::ffi::valid_text(filename, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_plugin_read_settings(const mc_context*, const char* id, mc_plugin_setting_fn read, void*) {
+    return read && musik::core::ffi::valid_text(id, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_plugin_write_setting(const mc_context*, const char* id, const mc_setting_entry* entry) {
+    using namespace musik::core::ffi;
+    return entry && valid_text(id, false) && valid_setting_entries(entry, 1)
+        ? MC_ERROR_UNSUPPORTED
+        : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_plugin_write_settings(const mc_context*, const char* id, const mc_setting_entry* entries, size_t count) {
+    using namespace musik::core::ffi;
+    return valid_text(id, false) && valid_setting_entries(entries, count) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_output_read_configuration(const mc_context*, mc_output_configuration_fn read, void*) {
+    return read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_output_read_driver_configuration(const mc_context*, const char* driver, mc_output_configuration_fn read, void*) {
     return musik::core::ffi::valid_text(driver, false) && read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_configure(const char* driver, const char* deviceId) {
+mc_result MC_CALL mc_output_configure(const mc_context*, const char* driver, const char* deviceId) {
     return musik::core::ffi::valid_text(driver, false) && musik::core::ffi::valid_text(deviceId)
         ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_select_driver(const char* driver) {
+mc_result MC_CALL mc_output_select_driver(const mc_context*, const char* driver) {
     return musik::core::ffi::valid_text(driver, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_select_device(const char* driver, const char* deviceId) {
+mc_result MC_CALL mc_output_select_device(const mc_context*, const char* driver, const char* deviceId) {
     return musik::core::ffi::valid_text(driver, false) && musik::core::ffi::valid_text(deviceId)
         ? MC_ERROR_UNSUPPORTED
         : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_output_reload(void) {
+mc_result MC_CALL mc_output_reload(const mc_context*) {
     return MC_ERROR_UNSUPPORTED;
 }
 
@@ -154,49 +154,39 @@ mc_result MC_CALL mc_playback_set_replay_gain(mc_replay_gain_mode mode) {
         : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* data) {
-    if (!read) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return musik::core::ffi::exception_barrier(nullptr, [&] {
-        read(data, nullptr, 0);
-        return MC_OK;
-    });
+mc_result MC_CALL mc_visualizer_list(const mc_context*, mc_visualizer_list_fn read, void*) {
+    return read ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_visualizer_show(size_t) {
-    return MC_ERROR_NOT_FOUND;
-}
-
-mc_result MC_CALL mc_visualizer_hide() {
-    return MC_ERROR_NOT_FOUND;
-}
-
-mc_result MC_CALL mc_visualizer_is_visible(bool* outVisible) {
-    if (!outVisible) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    *outVisible = false;
-    return MC_OK;
-}
-
-mc_result MC_CALL mc_visualizer_set_spectrum_enabled(bool) {
+mc_result MC_CALL mc_visualizer_show(const mc_context*, size_t) {
     return MC_ERROR_UNSUPPORTED;
 }
 
-mc_result MC_CALL mc_visualizer_read_spectrum(float* bins, size_t capacity, uint32_t* sampleRate) {
+mc_result MC_CALL mc_visualizer_hide(const mc_context*) {
+    return MC_ERROR_UNSUPPORTED;
+}
+
+mc_result MC_CALL mc_visualizer_is_visible(const mc_context*, bool* outVisible) {
+    return outVisible ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_visualizer_set_spectrum_enabled(const mc_context*, bool) {
+    return MC_ERROR_UNSUPPORTED;
+}
+
+mc_result MC_CALL mc_visualizer_read_spectrum(const mc_context*, float* bins, size_t capacity, uint32_t* sampleRate) {
     return bins && capacity >= MC_VISUALIZER_SPECTRUM_BINS && sampleRate ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state) {
+mc_result MC_CALL mc_equalizer_get_state(const mc_context*, mc_equalizer_state* state) {
     return state ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
-mc_result MC_CALL mc_equalizer_set_enabled(bool) {
+mc_result MC_CALL mc_equalizer_set_enabled(const mc_context*, bool) {
     return MC_ERROR_UNSUPPORTED;
 }
 
-mc_result MC_CALL mc_equalizer_set_gains(const double* gains, size_t count) {
+mc_result MC_CALL mc_equalizer_set_gains(const mc_context*, const double* gains, size_t count) {
     if (!gains || count != MC_EQUALIZER_BAND_COUNT) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -286,6 +276,6 @@ mc_result MC_CALL mc_lastfm_unlink(void) {
     return MC_ERROR_UNSUPPORTED;
 }
 
-mc_result MC_CALL mc_plugin_apply_settings(const char* id) {
-    return musik::core::ffi::valid_text(id, false) ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
+mc_result MC_CALL mc_plugin_apply_settings(const mc_context*, const char* id) {
+    return musik::core::ffi::valid_text(id, false) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }

@@ -61,20 +61,21 @@ namespace musik {
             public sigslot::has_slots<>
     {
         public:
-            static void ShowOverlay();
-            static bool Available();
+            static void ShowOverlay(core::api::Context& musikcore);
+            static bool Available(core::api::Context& musikcore);
 
             virtual void Layout();
             virtual bool KeyPress(const std::string& key);
 
         private:
-            explicit ServerOverlay(const ServerConfiguration& configuration);
+            explicit ServerOverlay(core::api::Context& musikcore, const ServerConfiguration& configuration);
 
             void RecalculateSize();
             void InitViews();
             bool Save();
             void Load(const ServerConfiguration& configuration);
 
+            core::api::Context& musikcore;
             int width, height, x, y;
 
             std::shared_ptr<cursespp::TextLabel> titleLabel;

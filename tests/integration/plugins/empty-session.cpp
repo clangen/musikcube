@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
     mc_playback* playback = nullptr;
     mc_playback_state playbackState = MC_PLAYBACK_STATE_DEFAULT;
     const bool okay =
-        require(mc_output_read_configuration(readOutputs, &noOutputs) == MC_OK && noOutputs, "no output drivers") &&
+        require(mc_output_read_configuration(context, readOutputs, &noOutputs) == MC_OK && noOutputs, "no output drivers") &&
         require(mc_context_get_playback(context, &playback) == MC_OK && playback, "obtain playback") &&
         require(mc_playback_get_state(playback, &playbackState) == MC_OK && playbackState.transport_state == MC_PLAYBACK_STOPPED,
             "playback remains stopped") &&

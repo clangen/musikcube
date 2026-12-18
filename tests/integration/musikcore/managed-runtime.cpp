@@ -203,8 +203,29 @@ namespace {
     }
 
     bool checkEqualizer(Context& context, Host& host) {
-        const auto before = ReadEqualizer();
-        if (!before) {
+        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_NONE;
+        Context tab(options);
+        mc_subscription* rejected = nullptr;
+        if (tab.Dispatch() != MC_OK ||
+            mc_equalizer_register_listener(tab.Get(), [](void*, const mc_equalizer_event*) {}, nullptr, &rejected) !=
+                MC_ERROR_UNSUPPORTED || rejected)
+        {
+            mc_unregister_listener(&rejected);
+            return false;
+        }
+
+        const auto before = ReadEqualizer(context);
+        if (!before || mc_equalizer_set_enabled(tab.Get(), !before->enabled) != MC_ERROR_UNSUPPORTED ||
+            mc_output_reload(nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_output_reload(tab.Get()) != MC_ERROR_UNSUPPORTED ||
+            mc_visualizer_set_spectrum_enabled(tab.Get(), true) != MC_ERROR_UNSUPPORTED ||
+            mc_plugins_list(tab.Get(), [](void*, const mc_plugin_info*) {}, nullptr) != MC_ERROR_UNSUPPORTED)
+        {
+            return false;
+        }
+        const auto unchanged = ReadEqualizer(context);
+        if (!unchanged || unchanged->enabled != before->enabled) {
             return false;
         }
 
@@ -213,11 +234,11 @@ namespace {
 
         auto gains = EqualizerGains {};
         gains.front() = 1.0;
-        const bool updated = SetEqualizerEnabled(!before->enabled) == MC_OK &&
-            SetEqualizerGains(gains) == MC_OK &&
+        const bool updated = SetEqualizerEnabled(context, !before->enabled) == MC_OK &&
+            SetEqualizerGains(context, gains) == MC_OK &&
             waitFor(context, host, [&] { return updates != 0; });
         listener.UnregisterListener();
-        const auto after = CallFromTestWorker(context.Get(), [] { return ReadEqualizer(); });
+        const auto after = CallFromTestWorker(context.Get(), [&] { return ReadEqualizer(context); });
         return updated && updates == 1 && after &&
             before->enabled != after->enabled && after->bands[0].gain == gains.front();
     }
@@ -242,8 +263,8 @@ namespace {
 
     constexpr std::string_view serverPluginId = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
 
-    std::optional<ServerConfiguration> ReadServerConfiguration() {
-        const auto settings = api::ReadPluginSettings(serverPluginId);
+    std::optional<ServerConfiguration> ReadServerConfiguration(Context& context) {
+        const auto settings = api::ReadPluginSettings(context, serverPluginId);
         if (!settings) {
             return std::nullopt;
         }
@@ -280,7 +301,7 @@ namespace {
         return result;
     }
 
-    mc_result ConfigureServer(const ServerConfiguration& value) {
+    mc_result ConfigureServer(Context& context, const ServerConfiguration& value) {
         const std::pair<const char*, api::SettingValue> fields[] {
             { "websocket_server_enabled", value.metadataEnabled },
             { "http_server_enabled", value.audioEnabled },
@@ -293,35 +314,35 @@ namespace {
             { "password", value.password },
         };
         for (const auto& [key, setting] : fields) {
-            const auto status = api::WritePluginSetting(serverPluginId, key, setting);
+            const auto status = api::WritePluginSetting(context, serverPluginId, key, setting);
             if (status != MC_OK) {
                 return status;
             }
         }
-        const auto status = api::ApplyPluginSettings(serverPluginId);
+        const auto status = api::ApplyPluginSettings(context, serverPluginId);
         return status == MC_ERROR_UNSUPPORTED ? MC_OK : status;
     }
 
-    bool checkServerConfiguration(bool expectedAvailable) {
+    bool checkServerConfiguration(Context& context, bool expectedAvailable) {
         ServerConfiguration updated {
             false, false, false, false, MC_SERVER_DEFAULT_METADATA_PORT, MC_SERVER_DEFAULT_AUDIO_PORT,
             MC_SERVER_DEFAULT_CACHE_COUNT + 1, MC_SERVER_DEFAULT_ACTIVE_TRANSCODE_LIMIT, "runtime fixture"
         };
         if (!expectedAvailable) {
-            return !ReadServerConfiguration();
+            return !ReadServerConfiguration(context);
         }
-        if (ConfigureServer(updated) != MC_OK) {
+        if (ConfigureServer(context, updated) != MC_OK) {
             return false;
         }
 
-        const auto actual = ReadServerConfiguration();
+        const auto actual = ReadServerConfiguration(context);
         if (!actual || actual->metadataEnabled || actual->audioEnabled ||
             actual->password != updated.password || actual->cacheCount != updated.cacheCount)
         {
             return false;
         }
 
-        return WritePluginSetting(serverPluginId, "http_server_port", int32_t { 0 }) == MC_ERROR_INVALID_ARGUMENT;
+        return WritePluginSetting(context, serverPluginId, "http_server_port", int32_t { 0 }) == MC_ERROR_INVALID_ARGUMENT;
     }
 
     /* both the real remote client and the direct HTTP probe authenticate to this
@@ -329,8 +350,8 @@ namespace {
     constexpr char fixturePassword[] = "transcode-fixture";
     constexpr char fixtureBasic[] = "ZGVmYXVsdDp0cmFuc2NvZGUtZml4dHVyZQ==";
 
-    bool configureLoopbackAudio(std::string_view format, bool synchronous, bool noTranscodeCache) {
-        auto configuration = ReadServerConfiguration();
+    bool configureLoopbackAudio(Context& context, std::string_view format, bool synchronous, bool noTranscodeCache) {
+        auto configuration = ReadServerConfiguration(context);
         if (!configuration) {
             return false;
         }
@@ -354,7 +375,7 @@ namespace {
         audio.close();
 
         auto settings = Settings { MC_SETTINGS_APPLICATION };
-        if (ConfigureServer(*configuration) != MC_OK) {
+        if (ConfigureServer(context, *configuration) != MC_OK) {
             return false;
         }
         settings.Write({
@@ -396,8 +417,8 @@ namespace {
 
     /* a generated MP3 has no exact length until flush. once cached, a new
     request for its last byte must return precisely that byte as a 206 response. */
-    bool checkEncodedResponse(int64_t trackId, bool rangeFallback) {
-        const auto config = ReadServerConfiguration();
+    bool checkEncodedResponse(Context& context, int64_t trackId, bool rangeFallback) {
+        const auto config = ReadServerConfiguration(context);
         if (!config) {
             return false;
         }
@@ -486,7 +507,7 @@ namespace {
                 return false;
             }
         }
-        const auto configuration = ReadServerConfiguration();
+        const auto configuration = ReadServerConfiguration(context);
         if (!configuration) {
             return false;
         }
@@ -516,6 +537,7 @@ namespace {
         }
         std::atomic<bool> finished { false };
         std::atomic<bool> succeeded { false };
+        const auto equalizer = ReadEqualizer(context);
         std::thread probe([&] {
             using Client = websocketpp::client<websocketpp::config::asio_client>;
             using json = nlohmann::json;
@@ -633,6 +655,30 @@ namespace {
                             }
                             const auto& environment = response.at("options").at("environment");
                             if (environment.at("api_version") != 23 || environment.at("library_uuid").template get<std::string>().size() != 36) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "list_output_drivers", "outputs", json::object());
+                        }
+                        else if (id == "outputs") {
+                            const auto& outputs = response.at("options");
+                            if (outputs.at("selected").at("driver_name") != "Null Output" ||
+                                outputs.at("all").at(0).at("devices").empty())
+                            {
+                                finish(false);
+                                return;
+                            }
+                            if (equalizer) {
+                                send(connection, "get_equalizer_settings", "equalizer", json::object());
+                                return;
+                            }
+                            send(connection, "get_playback_overview", "first-overview", json::object());
+                        }
+                        else if (id == "equalizer") {
+                            const auto& settings = response.at("options");
+                            if (!equalizer || settings.at("enabled") != equalizer->enabled ||
+                                settings.at("bands").size() != MC_EQUALIZER_BAND_COUNT)
+                            {
                                 finish(false);
                                 return;
                             }
@@ -1201,7 +1247,7 @@ namespace {
             }
         }
 
-        if (format == "mp3" && !checkEncodedResponse(remoteTrack.Id(0), rangeFallback)) {
+        if (format == "mp3" && !checkEncodedResponse(context, remoteTrack.Id(0), rangeFallback)) {
             return false;
         }
 
@@ -1333,18 +1379,18 @@ namespace {
         return true;
     }
 
-    bool checkPluginSettings() {
+    bool checkPluginSettings(Context& context) {
         static constexpr char nullPlugin[] = "Null Output";
         static constexpr char sampleRate[] = "default_sample_rate";
         constexpr int32_t configuredRate = 44100;
 
-        const auto plugins = ListPlugins();
+        const auto plugins = ListPlugins(context);
         const auto null = std::ranges::find_if(plugins, [](const auto& plugin) {
             return plugin.name == nullPlugin;
         });
         if (null == plugins.end() || !null->enabled ||
-            SetPluginEnabled(null->filename + '\0' + ".bak", false) != MC_ERROR_INVALID_ARGUMENT ||
-            SetPluginEnabled(null->filename, false) != MC_OK)
+            SetPluginEnabled(context, null->filename + '\0' + ".bak", false) != MC_ERROR_INVALID_ARGUMENT ||
+            SetPluginEnabled(context, null->filename, false) != MC_OK)
         {
             std::fprintf(stderr, "C null plugin absent/disabled or toggle failed; plugins size=%zu\n", plugins.size());
             for (const auto& plugin : plugins) {
@@ -1352,19 +1398,19 @@ namespace {
             }
             return false;
         }
-        const auto disabled = ListPlugins();
+        const auto disabled = ListPlugins(context);
         const auto disabledPlugin = std::ranges::find_if(disabled,
             [&](const auto& plugin) { return plugin.filename == null->filename; });
         if (disabledPlugin == disabled.end() || disabledPlugin->enabled ||
-            SetPluginEnabled(null->filename, true) != MC_OK)
+            SetPluginEnabled(context, null->filename, true) != MC_OK)
         {
             return false;
         }
 
         /* applying output settings schedules a reload. the paused-playback
         check below exercises that operation while observing the restart. */
-        const auto schema = ReadPluginSettings(null->id);
-        const auto written = WritePluginSetting(null->id, sampleRate, configuredRate);
+        const auto schema = ReadPluginSettings(context, null->id);
+        const auto written = WritePluginSetting(context, null->id, sampleRate, configuredRate);
         if (schema || written != MC_ERROR_UNSUPPORTED) {
             std::fprintf(stderr, "C null output schema: present=%d write status=%d\n", bool(schema), written);
             return false;
@@ -1409,7 +1455,7 @@ namespace {
             std::fputs("Managed playback did not start\n", stderr);
             return false;
         }
-        const auto plugins = ListPlugins();
+        const auto plugins = ListPlugins(context);
         const auto selectedOutput = std::ranges::find(plugins, "Null Output", &PluginInfo::name);
         if (selectedOutput == plugins.end()) {
             return false;
@@ -1475,7 +1521,7 @@ namespace {
             return false;
         };
         const auto reloadPausedOutput = [&](const char* step) {
-            return awaitReload(step, ApplyPluginSettings(selectedOutput->id), MC_PLAYBACK_PREPARED, false);
+            return awaitReload(step, ApplyPluginSettings(context, selectedOutput->id), MC_PLAYBACK_PREPARED, false);
         };
         if (!checkControl("pause playing track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
             !checkControl("pause already paused track", MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
@@ -1496,7 +1542,7 @@ namespace {
         const auto switchPausedTransport = [&](mc_output_transport transport, mc_playback_transport_state state) {
             const auto selected = SetOutputTransport(transport);
             const char* step = transport == MC_OUTPUT_CROSSFADE ? "switch to crossfade" : "switch to gapless";
-            return awaitReload(step, selected == MC_OK ? mc_output_reload() : selected, state, true);
+            return awaitReload(step, selected == MC_OK ? mc_output_reload(context.Get()) : selected, state, true);
         };
         if (playback.SetVolume(0.0) != MC_OK ||
             playback.Control(MC_PLAYBACK_TOGGLE_MUTE) != MC_OK ||
@@ -1523,7 +1569,7 @@ namespace {
         Context context(options);
         /* C plugin metadata belongs to the selected runtime session; inspect
         it after startup rather than triggering old discovery before context creation. */
-        if (!checkPluginSettings()) {
+        if (!checkPluginSettings(context)) {
             std::fputs("Plugin metadata/configuration did not round trip through the public API\n", stderr);
             return false;
         }
@@ -1564,7 +1610,7 @@ namespace {
         }
 
         retained = context.GetLibrary();
-        if (!retained || CallFromTestWorker(context.Get(), [] { return ReadOutputConfiguration(); }).selectedDriver != "Null Output") {
+        if (!retained || CallFromTestWorker(context.Get(), [&] { return ReadOutputConfiguration(context); }).selectedDriver != "Null Output") {
             std::fputs("Managed startup did not load the library and headless output\n", stderr);
             return false;
         }
@@ -1609,7 +1655,7 @@ namespace {
             if (format.empty()) {
                 /* a failed restart keeps the new settings and stops the old
                 listener; callers can correct the port and restart it. */
-                const auto original = ReadServerConfiguration();
+                const auto original = ReadServerConfiguration(context);
                 if (!original) {
                     std::fputs("Could not read server settings before reload failure check\n", stderr);
                     return false;
@@ -1633,12 +1679,12 @@ namespace {
                 occupied.listen();
                 auto unavailable = *original;
                 unavailable.audioPort = occupied.local_endpoint().port();
-                const auto failedReload = ConfigureServer(unavailable);
+                const auto failedReload = ConfigureServer(context, unavailable);
                 if (failedReload != MC_ERROR_PLUGIN) {
                     std::fprintf(stderr, "Expected failed server restart, got %d\n", failedReload);
                     return false;
                 }
-                const auto saved = ReadServerConfiguration();
+                const auto saved = ReadServerConfiguration(context);
                 if (!saved || saved->audioPort != unavailable.audioPort) {
                     std::fputs("Failed server restart did not retain its settings\n", stderr);
                     return false;
@@ -1646,16 +1692,16 @@ namespace {
                 Tcp::socket previous(sockets);
                 asio::error_code error;
                 previous.connect({ asio::ip::address_v4::loopback(), original->audioPort }, error);
-                if (error != asio::error::connection_refused || ConfigureServer(*original) != MC_OK) {
+                if (error != asio::error::connection_refused || ConfigureServer(context, *original) != MC_OK) {
                     std::fputs("Failed server restart did not stop or recover the listener\n", stderr);
                     return false;
                 }
             }
-            const auto plugins = ListPlugins();
+            const auto plugins = ListPlugins(context);
             const auto server = std::find_if(plugins.begin(), plugins.end(), [](const auto& plugin) {
                 return plugin.filename.starts_with("libserver.") || plugin.filename == "server.dll";
             });
-            if (server == plugins.end() || SetPluginEnabled(server->filename, false) != MC_OK) {
+            if (server == plugins.end() || SetPluginEnabled(context, server->filename, false) != MC_OK) {
                 return false;
             }
         }
@@ -1675,7 +1721,7 @@ namespace {
         bool valid = true;
         auto configure = std::async(std::launch::async, [&] {
             while (!finished.load()) {
-                const auto status = mc_plugins_list([](void* data, const mc_plugin_info*) {
+                const auto status = mc_plugins_list(context.Get(), [](void* data, const mc_plugin_info*) {
                     auto& expected = *static_cast<const std::thread::id*>(data);
                     if (expected != std::this_thread::get_id()) std::abort();
                 }, &owner);
@@ -1771,11 +1817,11 @@ int main(int argc, char** argv) {
         auto setup = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         setup.services = MC_SERVICE_PLUGINS;
         Context plugins(setup);
-        if (!checkServerConfiguration(server)) {
+        if (!checkServerConfiguration(plugins, server)) {
             std::fputs("Server plugin settings did not round trip\n", stderr);
             return 1;
         }
-        if (remoteAudio && !configureLoopbackAudio(transcodeFormat, synchronous, noTranscodeCache)) {
+        if (remoteAudio && !configureLoopbackAudio(plugins, transcodeFormat, synchronous, noTranscodeCache)) {
             std::fputs("Could not configure the loopback server\n", stderr);
             return 1;
         }

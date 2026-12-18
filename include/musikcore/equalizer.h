@@ -41,19 +41,20 @@ typedef struct mc_equalizer_state {
  * MC_ERROR_BUSY if the dispatcher is waiting for a worker to finish. On failure, state is unchanged.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_equalizer_get_state(mc_equalizer_state* state);
+MC_API mc_result MC_CALL mc_equalizer_get_state(const mc_context* context, mc_equalizer_state* state);
 
 /**
  * Enable or bypass equalization without changing the stored band gains.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_equalizer_set_enabled(bool enabled);
+MC_API mc_result MC_CALL mc_equalizer_set_enabled(const mc_context* context, bool enabled);
 
 /**
  * Supply exactly MC_EQUALIZER_BAND_COUNT finite gains between -20 and +20 dB.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_equalizer_set_gains(const double* gains, size_t count);
+MC_API mc_result MC_CALL mc_equalizer_set_gains(
+    const mc_context* context, const double* gains, size_t count);
 
 /** Identifies the notification sent to the listener. */
 typedef enum mc_equalizer_event_type MC_ENUM_BASE {

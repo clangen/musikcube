@@ -64,8 +64,8 @@ static void showNoVisualizersMessage() {
 VisualizerOverlay::VisualizerOverlay() {
 }
 
-void VisualizerOverlay::Show() {
-    const auto visualizers = api::ListVisualizers();
+void VisualizerOverlay::Show(api::Context& musikcore) {
+    const auto visualizers = api::ListVisualizers(musikcore);
     if (visualizers.empty()) {
         showNoVisualizersMessage();
         return;
@@ -87,8 +87,8 @@ void VisualizerOverlay::Show() {
     dialog->SetAdapter(adapter)
         .SetTitle(_TSTR("visualizer_overlay_title"))
         .SetItemSelectedCallback(
-            [](ListOverlay*, IScrollAdapterPtr, size_t index) {
-                api::ShowVisualizer(index);
+            [&musikcore](ListOverlay*, IScrollAdapterPtr, size_t index) {
+                api::ShowVisualizer(musikcore, index);
             });
 
     cursespp::App::Overlays().Push(dialog);

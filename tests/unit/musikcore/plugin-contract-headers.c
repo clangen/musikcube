@@ -228,7 +228,11 @@ int main(void) {
         source_host.struct_size == sizeof(source_host) && !source_host.request_rescan && !source_host.schedule_async,
         "indexer source host");
     require(playback_service.struct_size == sizeof(playback_service) && !playback_service.read_state &&
-            !playback_service.control_async && !playback_service.set_volume_async && !playback_service.with_playback_async,
+            !playback_service.control_async && !playback_service.set_volume_async && !playback_service.with_playback_async &&
+            !playback_service.get_equalizer_state && !playback_service.set_equalizer_enabled &&
+            !playback_service.set_equalizer_gains && !playback_service.read_output_configuration &&
+            !playback_service.read_output_driver_configuration && !playback_service.configure_output &&
+            !playback_service.reload_output,
         "playback service");
     require(library_service.struct_size == sizeof(library_service) && !library_service.search_tracks &&
             !library_service.read_tracks_async && !library_service.run_query,

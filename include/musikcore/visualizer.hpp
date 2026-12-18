@@ -16,9 +16,9 @@ namespace musik { namespace core { namespace api {
      * Return copies of the available visualizer names in display order. Throws Error on failure.
      * @thread_any
      */
-    inline std::vector<std::string> ListVisualizers() {
+    inline std::vector<std::string> ListVisualizers(Context& context) {
         std::vector<std::string> result;
-        const auto status = mc_visualizer_list([](void* data, const mc_string_view* names, size_t count) {
+        const auto status = mc_visualizer_list(context.Get(), [](void* data, const mc_string_view* names, size_t count) {
             auto& list = *static_cast<std::vector<std::string>*>(data);
             list.reserve(count);
             for (size_t i = 0; i < count; ++i) {
@@ -35,16 +35,16 @@ namespace musik { namespace core { namespace api {
      * Show the visualizer at this zero-based position in the list.
      * @thread_any
      */
-    inline mc_result ShowVisualizer(size_t index) {
-        return mc_visualizer_show(index);
+    inline mc_result ShowVisualizer(Context& context, size_t index) {
+        return mc_visualizer_show(context.Get(), index);
     }
 
     /**
      * Hide the open visualizer. Returns MC_ERROR_NOT_FOUND if none is visible.
      * @thread_any
      */
-    inline mc_result HideVisualizer() {
-        return mc_visualizer_hide();
+    inline mc_result HideVisualizer(Context& context) {
+        return mc_visualizer_hide(context.Get());
     }
 
     /** @} */

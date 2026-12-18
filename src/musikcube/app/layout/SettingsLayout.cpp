@@ -237,37 +237,37 @@ void SettingsLayout::OnLocaleDropdownActivate(cursespp::TextLabel* label) {
 }
 
 void SettingsLayout::OnOutputDriverDropdownActivated(cursespp::TextLabel* label) {
-    const auto currentName = api::ReadOutputConfiguration().selectedDriver;
+    const auto currentName = api::ReadOutputConfiguration(this->musikcore).selectedDriver;
 
-    PlaybackOverlays::ShowOutputDriverOverlay(
+    PlaybackOverlays::ShowOutputDriverOverlay(this->musikcore,
         [this, currentName] {
-            const auto newName = api::ReadOutputConfiguration().selectedDriver;
+            const auto newName = api::ReadOutputConfiguration(this->musikcore).selectedDriver;
 
             if (currentName != newName) {
                 this->LoadSettings();
-                api::ReloadOutput();
+                api::ReloadOutput(this->musikcore);
             }
         });
 }
 
 void SettingsLayout::OnOutputDeviceDropdownActivated(cursespp::TextLabel* label) {
-    const auto currentDevice = api::ReadOutputConfiguration().selectedDevice;
-    PlaybackOverlays::ShowOutputDeviceOverlay([this, currentDevice] {
-        const auto selected = api::ReadOutputConfiguration().selectedDevice;
+    const auto currentDevice = api::ReadOutputConfiguration(this->musikcore).selectedDevice;
+    PlaybackOverlays::ShowOutputDeviceOverlay(this->musikcore, [this, currentDevice] {
+        const auto selected = api::ReadOutputConfiguration(this->musikcore).selectedDevice;
         if (currentDevice.id != selected.id) {
             this->LoadSettings();
-            api::ReloadOutput();
+            api::ReloadOutput(this->musikcore);
         }
     });
 }
 
 void SettingsLayout::OnReplayGainDropdownActivated(cursespp::TextLabel* label) {
-    PreampOverlay::Show([this]() { this->LoadSettings(); });
+    PreampOverlay::Show(this->musikcore, [this]() { this->LoadSettings(); });
 }
 
 void SettingsLayout::OnTransportDropdownActivate(cursespp::TextLabel* label) {
-    PlaybackOverlays::ShowTransportOverlay([this] {
-        api::ReloadOutput();
+    PlaybackOverlays::ShowTransportOverlay(this->musikcore, [this] {
+        api::ReloadOutput(this->musikcore);
         this->LoadSettings();
     });
 }
@@ -277,7 +277,7 @@ void SettingsLayout::OnLastFmDropdownActivate(cursespp::TextLabel* label) {
 }
 
 void SettingsLayout::OnPluginsDropdownActivate(cursespp::TextLabel* label) {
-    PluginOverlay::Show();
+    PluginOverlay::Show(this->musikcore);
 }
 
 void SettingsLayout::OnHotkeyDropdownActivate(cursespp::TextLabel* label) {
@@ -285,7 +285,7 @@ void SettingsLayout::OnHotkeyDropdownActivate(cursespp::TextLabel* label) {
 }
 
 void SettingsLayout::OnServerDropdownActivate(cursespp::TextLabel* label) {
-    ServerOverlay::ShowOverlay();
+    ServerOverlay::ShowOverlay(this->musikcore);
 }
 
 void SettingsLayout::OnAdvancedSettingsActivate(cursespp::TextLabel* label) {
@@ -633,7 +633,7 @@ void SettingsLayout::LoadSettings() {
     this->saveSessionCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true));
 
     /* output driver */
-    const auto output = api::ReadOutputConfiguration();
+    const auto output = api::ReadOutputConfiguration(this->musikcore);
     this->outputDriverDropdown->SetText(arrow + _TSTR("settings_output_driver") + output.selectedDriver);
 
     /* output device */
@@ -667,5 +667,5 @@ void SettingsLayout::LoadSettings() {
 }
 
 void SettingsLayout::UpdateServerAvailability() {
-    this->serverAvailable = ServerOverlay::Available();
+    this->serverAvailable = ServerOverlay::Available(this->musikcore);
 }

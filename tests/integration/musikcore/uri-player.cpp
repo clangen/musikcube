@@ -142,7 +142,7 @@ namespace {
             int maxFiles = -1;
         } settings;
 
-        if (!TEST_CHECK(mc_plugin_read_settings(id, [](void* data, const mc_plugin_setting* setting) {
+        if (!TEST_CHECK(mc_plugin_read_settings(context.Get(), id, [](void* data, const mc_plugin_setting* setting) {
             auto& observed = *static_cast<Settings*>(data);
             ++observed.count;
             if (std::string_view(setting->key) == "max_cache_files") {
@@ -165,9 +165,9 @@ namespace {
             entry.key = "max_cache_files";
             entry.value.type = MC_SETTING_INTEGER;
             entry.value.data.integer = 0;
-            readStatus = mc_plugin_read_settings(id, read, &workerCallbacks);
-            writeStatus = mc_plugin_write_setting(id, &entry);
-            batchStatus = mc_plugin_write_settings(id, &entry, 1);
+            readStatus = mc_plugin_read_settings(context.Get(), id, read, &workerCallbacks);
+            writeStatus = mc_plugin_write_setting(context.Get(), id, &entry);
+            batchStatus = mc_plugin_write_settings(context.Get(), id, &entry, 1);
         });
         if (!TEST_CHECK(readStatus == MC_OK && writeStatus == MC_OK &&
             batchStatus == MC_OK && workerCallbacks == settings.count))
@@ -183,17 +183,17 @@ namespace {
         batch[1].key = "read_timeout_seconds";
         batch[1].value.type = MC_SETTING_INTEGER;
         batch[1].value.data.integer = 0;
-        if (!TEST_CHECK(mc_plugin_write_settings(id, batch, 2) == MC_ERROR_INVALID_ARGUMENT)) {
+        if (!TEST_CHECK(mc_plugin_write_settings(context.Get(), id, batch, 2) == MC_ERROR_INVALID_ARGUMENT)) {
             return false;
         }
         /* duplicate keys are ambiguous and must not change the saved value. */
         batch[1] = batch[0];
         batch[1].value.data.integer = 5;
-        if (!TEST_CHECK(mc_plugin_write_settings(id, batch, 2) == MC_ERROR_INVALID_ARGUMENT)) {
+        if (!TEST_CHECK(mc_plugin_write_settings(context.Get(), id, batch, 2) == MC_ERROR_INVALID_ARGUMENT)) {
             return false;
         }
         settings = {};
-        if (!TEST_CHECK(mc_plugin_read_settings(id, [](void* data, const mc_plugin_setting* setting) {
+        if (!TEST_CHECK(mc_plugin_read_settings(context.Get(), id, [](void* data, const mc_plugin_setting* setting) {
             auto& observed = *static_cast<Settings*>(data);
             ++observed.count;
             if (std::string_view(setting->key) == "max_cache_files") {
@@ -222,12 +222,12 @@ namespace {
         change.key = "read_timeout_seconds";
         change.value.type = MC_SETTING_INTEGER;
         change.value.data.integer = 0;
-        if (!TEST_CHECK(mc_plugin_write_setting(id, &change) == MC_ERROR_INVALID_ARGUMENT) || !replay("/uncached")) {
+        if (!TEST_CHECK(mc_plugin_write_setting(context.Get(), id, &change) == MC_ERROR_INVALID_ARGUMENT) || !replay("/uncached")) {
             return false;
         }
         change.key = "max_cache_files";
         change.value.data.integer = 4;
-        return TEST_CHECK(mc_plugin_write_setting(id, &change) == MC_OK) && replay("/cached");
+        return TEST_CHECK(mc_plugin_write_setting(context.Get(), id, &change) == MC_OK) && replay("/cached");
     }
 
     /* a cancelled download must discard only its own temporary file, even

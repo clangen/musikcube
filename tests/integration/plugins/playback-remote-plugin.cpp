@@ -1,7 +1,6 @@
 #include <musikcore/plugin/playback-remote.hpp>
 #include <musikcore/plugin/library.h>
 #include <musikcore/plugin/indexer.h>
-#include <musikcore/plugins.h>
 
 #include <cstdio>
 #include <cstdlib>
@@ -101,16 +100,19 @@ namespace {
                 static bool startedOnce = false;
                 const bool replacement = std::exchange(startedOnce, true);
                 this->worker = std::thread([this, replacement] {
-                    const auto list = [] { return mc_plugins_list([](void*, const mc_plugin_info*) {}, nullptr); };
+                    const auto readOutput = [this] {
+                        return this->host.read_output_configuration(
+                            this->host.context, [](void*, const mc_output_configuration*) {}, nullptr);
+                    };
                     if (!replacement) {
                         /* The host restarts us without pumping. A call already waiting,
                            and another made before join returns, must both release us. */
-                        if (list() == MC_ERROR_BUSY && list() == MC_ERROR_BUSY) record("join-released-worker\n");
+                        if (readOutput() == MC_ERROR_BUSY && readOutput() == MC_ERROR_BUSY) {
+                            record("join-released-worker\n");
+                        }
                         return;
                     }
-                    constexpr char id[] = "org.musikcube.test.playback-remote";
-                    const auto reload = mc_plugin_apply_settings(id);
-                    if (reload == MC_ERROR_BUSY && list() == MC_OK) {
+                    if (readOutput() == MC_OK) {
                         this->dispatch->post_async(this->dispatch->context, [](void*) -> mc_result {
                             record("worker-controls-restored\n");
                             return MC_OK;
@@ -122,14 +124,7 @@ namespace {
             if (std::getenv("MUSIKCORE_TEST_REMOTE_RELOAD")) {
                 return dispatch->post_async(dispatch->context, [](void*) -> mc_result {
                     CheckOwner();
-#ifdef MUSIKCORE_TEST_REMOTE_PEER
                     record("posted\n");
-#else
-                    record("reload-begin\n");
-                    constexpr char other[] = "org.musikcube.test.playback-remote-peer";
-                    const auto status = mc_plugin_apply_settings(other);
-                    record(status == MC_OK ? "reload-finished\n" : "reload-failed\n");
-#endif
                     return MC_OK;
                 }, nullptr);
             }

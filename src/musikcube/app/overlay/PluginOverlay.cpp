@@ -73,7 +73,7 @@ namespace {
 
     class PluginListAdapter final : public ScrollAdapterBase {
     public:
-        PluginListAdapter() {
+        explicit PluginListAdapter(api::Context& musikcore) : musikcore(musikcore) {
             this->RefreshPlugins();
         }
 
@@ -83,7 +83,7 @@ namespace {
                 showNoSchemaDialog(plugin.filename);
                 return;
             }
-            auto fields = api::ReadPluginSettings(plugin.id);
+            auto fields = api::ReadPluginSettings(this->musikcore, plugin.id);
             if (!fields) {
                 showNoSchemaDialog(plugin.name);
                 return;
@@ -92,14 +92,14 @@ namespace {
             auto title = _TSTR("settings_configure_plugin_title");
             u8replace(title, "{{name}}", plugin.name);
             SchemaOverlay::Show(title, std::move(*fields),
-                [id = plugin.id](const std::string& key, const api::SettingValue& value) {
-                    return api::WritePluginSetting(id, key, value);
+                [&musikcore = this->musikcore, id = plugin.id](const std::string& key, const api::SettingValue& value) {
+                    return api::WritePluginSetting(musikcore, id, key, value);
                 });
         }
 
         void ToggleEnabled(size_t index) {
             const auto& plugin = this->plugins.at(index);
-            if (api::SetPluginEnabled(plugin.filename, !plugin.enabled) == MC_OK) {
+            if (api::SetPluginEnabled(this->musikcore, plugin.filename, !plugin.enabled) == MC_OK) {
                 /* a companion can inherit the toggled setting. read both rows back from the host. */
                 this->RefreshPlugins();
             }
@@ -124,7 +124,7 @@ namespace {
 
     private:
         void RefreshPlugins() {
-            this->plugins = api::ListPlugins();
+            this->plugins = api::ListPlugins(this->musikcore);
             /* companions can share a display name. a stable filename tie-break
             keeps the selection on the same plugin when the list is redrawn. */
             std::sort(this->plugins.begin(), this->plugins.end(), [](const auto& left, const auto& right) {
@@ -134,12 +134,13 @@ namespace {
             });
         }
 
+        api::Context& musikcore;
         std::vector<api::PluginInfo> plugins;
     };
 }
 
-void PluginOverlay::Show() {
-    std::shared_ptr<PluginListAdapter> pluginAdapter(new PluginListAdapter());
+void PluginOverlay::Show(api::Context& musikcore) {
+    std::shared_ptr<PluginListAdapter> pluginAdapter(new PluginListAdapter(musikcore));
     std::shared_ptr<ListOverlay> dialog(new ListOverlay());
 
     dialog->SetAdapter(pluginAdapter)

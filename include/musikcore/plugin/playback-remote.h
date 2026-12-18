@@ -7,6 +7,8 @@
  */
 
 #include <musikcore/playback.h>
+#include <musikcore/equalizer.h>
+#include <musikcore/output.h>
 #include <musikcore/indexer.h>
 #include <musikcore/plugin/services.h>
 
@@ -49,7 +51,12 @@ typedef void (MC_CALL* mc_playback_remote_access_fn)(void* user_data, mc_result 
 typedef void (MC_CALL* mc_playback_remote_state_fn)(
     void* user_data, const mc_playback_state* state, const mc_track_ref* track);
 
-/** Host functions a remote can use to read state and request playback changes. */
+/**
+ * Host functions a remote can use to read state and request playback changes.
+ * The host owns the table and its context until the remote is destroyed.
+ * Equalizer and output calls run on the dispatcher. Workers wait for the result
+ * and can receive MC_ERROR_BUSY while the dispatcher joins a remote.
+ */
 struct mc_plugin_playback_service {
     /** Size in bytes. Initialize with MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT. */
     uint32_t struct_size;
@@ -107,10 +114,57 @@ struct mc_plugin_playback_service {
      * @thread_any
      */
     mc_result (MC_CALL* with_playback_async)(void* context, mc_playback_remote_access_fn completion, void* user_data);
+
+    /**
+     * Read the host's equalizer. Returns MC_ERROR_UNSUPPORTED if unavailable.
+     * @thread_any
+     */
+    mc_result (MC_CALL* get_equalizer_state)(void* context, mc_equalizer_state* state);
+
+    /**
+     * Enable or bypass the host's equalizer without changing the gains.
+     * @thread_any
+     */
+    mc_result (MC_CALL* set_equalizer_enabled)(void* context, bool enabled);
+
+    /**
+     * Set MC_EQUALIZER_BAND_COUNT gains in dB, each between -20 and +20.
+     * @thread_any
+     */
+    mc_result (MC_CALL* set_equalizer_gains)(void* context, const double* gains, size_t count);
+
+    /**
+     * Read the current driver, device and transport on the dispatcher before returning.
+     * @lifetime_callback{Configuration and its strings}
+     * @thread_any
+     */
+    mc_result (MC_CALL* read_output_configuration)(
+        void* context, mc_output_configuration_fn read, void* user_data);
+
+    /**
+     * List devices for a driver without selecting it. The dispatcher calls read before returning.
+     * @lifetime_callback{Configuration and its strings}
+     * @thread_any
+     */
+    mc_result (MC_CALL* read_output_driver_configuration)(
+        void* context, const char* driver, mc_output_configuration_fn read, void* user_data);
+
+    /**
+     * Select a driver and device together. An empty device ID selects the default.
+     * @thread_any
+     */
+    mc_result (MC_CALL* configure_output)(void* context, const char* driver, const char* device_id);
+
+    /**
+     * Request that local playback apply the current audio settings.
+     * @thread_any
+     */
+    mc_result (MC_CALL* reload_output)(void* context);
 };
 
 /** Initial values for the playback service table. */
-#define MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT { sizeof(mc_plugin_playback_service), NULL, NULL, NULL, NULL, NULL }
+#define MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT \
+    { sizeof(mc_plugin_playback_service), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 
 /** Data for mc_plugin_playback_event. Check the event type before reading a field. */
 typedef union mc_plugin_playback_event_payload {

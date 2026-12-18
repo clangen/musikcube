@@ -31,7 +31,11 @@ if(TARGET server)
     "${PROJECT_SOURCE_DIR}/src/plugins/server/BlockingTranscoder.cpp"
     "${PROJECT_SOURCE_DIR}/src/plugins/server/TranscodingAudioDataStream.cpp")
   target_compile_definitions(musikcore_runtime_hardening_test PRIVATE TEST_SERVER_TRANSCODE)
-  add_dependencies(musikcore_runtime_hardening_test musikcore_byte_decoder)
+  add_dependencies(musikcore_runtime_hardening_test musikcore_byte_decoder server)
+  add_test(NAME musikcore.integration.server.playback_service COMMAND ${isolated_test_command}
+    "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage --plugin "$<TARGET_FILE:server>" server_playback_service)
+  set_tests_properties(musikcore.integration.server.playback_service PROPERTIES
+    LABELS "integration;server;plugins;contract" TIMEOUT 30)
   set(server_encoder_fixture)
   if(TARGET stockencoders)
     target_compile_definitions(musikcore_runtime_hardening_test PRIVATE TEST_SERVER_STOCK_ENCODER)

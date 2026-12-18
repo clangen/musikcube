@@ -5,6 +5,7 @@ namespace runtime_tests {
 
     bool checkDspProcessing();
     bool checkDspFailure();
+    bool checkServerPlaybackService();
     bool checkServerTranscode();
     bool checkServices();
     bool checkPluginDirectory();

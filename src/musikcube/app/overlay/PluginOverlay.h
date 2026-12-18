@@ -34,11 +34,13 @@
 
 #pragma once
 
+#include <musikcore/context.hpp>
+
 namespace musik {
     namespace cube {
         class PluginOverlay {
             public:
-                static void Show();
+                static void Show(core::api::Context& musikcore);
 
             private:
                 PluginOverlay() = delete;

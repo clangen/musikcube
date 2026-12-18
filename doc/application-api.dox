@@ -8,21 +8,34 @@
  * Constants and types used by plugin implementations.
  */
 
+/** @defgroup c_plugins Plugin management
+ * @ingroup c_api
+ * Use the context with MC_SERVICE_PLUGINS. Other contexts return MC_ERROR_UNSUPPORTED.
+ * A worker waits for the dispatcher and can receive MC_ERROR_BUSY while the dispatcher
+ * joins a plugin worker.
+ */
+
 /** @defgroup c_output Audio output
  * @ingroup c_api
  * Select a driver and one of its devices. An empty device ID selects the driver’s default device.
+ * Except for mc_output_set_transport(), these operations require MC_SERVICE_PLUGINS.
+ * Other contexts return MC_ERROR_UNSUPPORTED.
  */
 
 /** @defgroup c_equalizer Equalizer
  * @ingroup c_api
  * Read the band frequencies and gains before adjusting them. Gains are in decibels, ordered from
  * the lowest band to the highest.
+ * Equalizer controls and listener registration require MC_SERVICE_PLUGINS.
+ * Other contexts return MC_ERROR_UNSUPPORTED.
  */
 
 /** @defgroup c_visualizer Visualization
  * @ingroup c_api
  * List available visualizers and show one by its position in the list. The C API also provides
  * spectrum data for applications that draw their own display.
+ * Visualizer and spectrum operations require MC_SERVICE_PLUGINS.
+ * Other contexts return MC_ERROR_UNSUPPORTED.
  */
 
 /** @defgroup c_media Streams, decoding, and encoding

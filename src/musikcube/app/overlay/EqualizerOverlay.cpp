@@ -138,7 +138,7 @@ EqualizerOverlay::~EqualizerOverlay() {
 }
 
 void EqualizerOverlay::ShowOverlay(api::Context& musikcore) {
-    if (const auto state = api::ReadEqualizer()) {
+    if (const auto state = api::ReadEqualizer(musikcore)) {
         auto overlay = std::make_shared<EqualizerOverlay>(musikcore, *state);
         App::Overlays().Push(overlay);
     }
@@ -166,7 +166,7 @@ void EqualizerOverlay::Layout() {
 }
 
 void EqualizerOverlay::OnEnabledChanged(cursespp::Checkbox* cb, bool checked) {
-    api::SetEqualizerEnabled(checked);
+    api::SetEqualizerEnabled(this->musikcore, checked);
     this->Refresh();
 }
 
@@ -178,7 +178,7 @@ bool EqualizerOverlay::KeyPress(const std::string& key) {
         return true;
     }
     else if (key == "z") {
-        api::SetEqualizerGains({});
+        api::SetEqualizerGains(this->musikcore, {});
         this->Refresh();
     }
     else if (this->GetFocus() == this->listView) {
@@ -195,7 +195,7 @@ bool EqualizerOverlay::KeyPress(const std::string& key) {
 }
 
 void EqualizerOverlay::Refresh() {
-    if (const auto updated = api::ReadEqualizer()) {
+    if (const auto updated = api::ReadEqualizer(this->musikcore)) {
         this->state = *updated;
         this->enabledCb->SetChecked(this->state.enabled);
         this->listView->OnAdapterChanged();
@@ -213,7 +213,7 @@ void EqualizerOverlay::UpdateSelectedBand(double delta) {
         gains[i] = this->state.bands[i].gain;
     }
     gains[index] = std::clamp(gains[index] + delta, -20.0, 20.0);
-    api::SetEqualizerGains(gains);
+    api::SetEqualizerGains(this->musikcore, gains);
     this->Refresh();
 }
 

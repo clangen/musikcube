@@ -202,38 +202,44 @@ namespace {
 
 }
 
-mc_result MC_CALL mc_visualizer_set_spectrum_enabled(bool enabled) {
-    if (enabled && !spectrumCaptureEnabled()) {
-        enabledVersion = spectrumVersion.load(std::memory_order_acquire);
-    }
-    spectrumEnabled.store(enabled, std::memory_order_release);
-    return MC_OK;
+mc_result MC_CALL mc_visualizer_set_spectrum_enabled(const mc_context* context, bool enabled) {
+    return plugin::Call(context, [&]() -> mc_result {
+        if (enabled && !spectrumCaptureEnabled()) {
+            enabledVersion = spectrumVersion.load(std::memory_order_acquire);
+        }
+        spectrumEnabled.store(enabled, std::memory_order_release);
+        return MC_OK;
+    });
 }
 
-mc_result MC_CALL mc_visualizer_read_spectrum(float* bins, size_t capacity, uint32_t* sampleRate) {
+mc_result MC_CALL mc_visualizer_read_spectrum(
+    const mc_context* context, float* bins, size_t capacity, uint32_t* sampleRate)
+{
     if (!bins || capacity < spectrum.size() || !sampleRate) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    const auto version = spectrumVersion.load(std::memory_order_acquire);
-    if (!spectrumCaptureEnabled() || version == enabledVersion) {
-        return MC_ERROR_NOT_FOUND;
-    }
-    if (version & 1) {
-        return MC_ERROR_BUSY;
-    }
+    return plugin::Call(context, [&]() -> mc_result {
+        const auto version = spectrumVersion.load(std::memory_order_acquire);
+        if (!spectrumCaptureEnabled() || version == enabledVersion) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        if (version & 1) {
+            return MC_ERROR_BUSY;
+        }
 
-    std::array<float, MC_VISUALIZER_SPECTRUM_BINS> snapshot;
-    const auto rate = spectrumSampleRate.load(std::memory_order_relaxed);
-    for (size_t i = 0; i < spectrum.size(); ++i) {
-        snapshot[i] = spectrum[i].load(std::memory_order_relaxed);
-    }
-    std::atomic_thread_fence(std::memory_order_acquire);
-    if (spectrumVersion.load(std::memory_order_relaxed) != version) {
-        return MC_ERROR_BUSY;
-    }
-    std::copy(snapshot.begin(), snapshot.end(), bins);
-    *sampleRate = rate;
-    return MC_OK;
+        std::array<float, MC_VISUALIZER_SPECTRUM_BINS> snapshot;
+        const auto rate = spectrumSampleRate.load(std::memory_order_relaxed);
+        for (size_t i = 0; i < spectrum.size(); ++i) {
+            snapshot[i] = spectrum[i].load(std::memory_order_relaxed);
+        }
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (spectrumVersion.load(std::memory_order_relaxed) != version) {
+            return MC_ERROR_BUSY;
+        }
+        std::copy(snapshot.begin(), snapshot.end(), bins);
+        *sampleRate = rate;
+        return MC_OK;
+    });
 }
 
 void vis::Shutdown() {
@@ -248,12 +254,12 @@ void vis::Shutdown() {
     initialized = false;
 }
 
-mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* data) {
+mc_result MC_CALL mc_visualizer_list(const mc_context* context, mc_visualizer_list_fn read, void* data) {
     if (!read) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
-    return plugin::Call([&]() -> mc_result {
+    return plugin::Call(context, [&]() -> mc_result {
         initializeVisualizers();
         std::vector<mc_string_view> names;
         names.reserve(visualizers.size());
@@ -266,8 +272,8 @@ mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* data) {
     });
 }
 
-mc_result MC_CALL mc_visualizer_show(size_t index) {
-    return plugin::Call([&]() -> mc_result {
+mc_result MC_CALL mc_visualizer_show(const mc_context* context, size_t index) {
+    return plugin::Call(context, [&]() -> mc_result {
         initializeVisualizers();
         if (index >= visualizers.size()) {
             return MC_ERROR_NOT_FOUND;
@@ -298,11 +304,8 @@ mc_result MC_CALL mc_visualizer_show(size_t index) {
     });
 }
 
-mc_result MC_CALL mc_visualizer_hide() {
-    if (!selectedVisualizer.load()) {
-        return MC_ERROR_NOT_FOUND;
-    }
-    return plugin::Call([&]() -> mc_result {
+mc_result MC_CALL mc_visualizer_hide(const mc_context* context) {
+    return plugin::Call(context, [&]() -> mc_result {
         auto* selected = selectedVisualizer.exchange(nullptr);
         if (!selected) {
             return MC_ERROR_NOT_FOUND;
@@ -324,15 +327,12 @@ mc_result MC_CALL mc_visualizer_hide() {
     });
 }
 
-mc_result MC_CALL mc_visualizer_is_visible(bool* outVisible) {
+mc_result MC_CALL mc_visualizer_is_visible(const mc_context* context, bool* outVisible) {
     if (!outVisible) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    *outVisible = false;
-    if (!selectedVisualizer.load()) {
-        return MC_OK;
-    }
-    return plugin::Call([&]() -> mc_result {
+    return plugin::Call(context, [&]() -> mc_result {
+        *outVisible = false;
         auto* selected = selectedVisualizer.load();
         return selected ? selected->factory.Invoke([&](const auto&) {
             return selected->api->is_visible(selected->instance, outVisible);

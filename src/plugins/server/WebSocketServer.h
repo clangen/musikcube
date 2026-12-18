@@ -187,7 +187,8 @@ class WebSocketServer {
         void RespondWithDeletePlaylist(connection_hdl connection, json& request);
         void RespondWithAppendToPlaylist(connection_hdl connection, json& request);
         void RespondWithRemoveTracksFromPlaylist(connection_hdl connection, json& request);
-        void RespondWithControl(connection_hdl connection, json& request, bool (*operation)(const json&, json&));
+        void RespondWithControl(connection_hdl connection, json& request,
+            bool (*operation)(const mc_plugin_playback_service&, const json&, json&));
         void RespondWithRunIndexer(connection_hdl connection, json& request);
         void RespondWithListOutputDrivers(connection_hdl connection, json& request);
         void RespondWithSetDefaultOutputDriver(connection_hdl connection, json& request);

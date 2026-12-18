@@ -1465,7 +1465,7 @@ int main(int argc, char** argv) {
 
 
     CoreRuntime runtime;
-    if (api::ReadOutputConfiguration().selectedDriver != driver) {
+    if (api::ReadOutputConfiguration(runtime.Engine()).selectedDriver != driver) {
         std::fputs("Capture output was not selected\n", stderr);
         return 1;
     }
@@ -1630,8 +1630,8 @@ int main(int argc, char** argv) {
 
     std::array<float, MC_VISUALIZER_SPECTRUM_BINS> spectrum {};
     uint32_t spectrumRate = 0;
-    if (!crossfade && (mc_visualizer_read_spectrum(spectrum.data(), spectrum.size(), &spectrumRate) != MC_ERROR_NOT_FOUND ||
-        mc_visualizer_set_spectrum_enabled(true) != MC_OK || mc_visualizer_show(0) != MC_OK))
+    if (!crossfade && (mc_visualizer_read_spectrum(runtime.Engine().Get(), spectrum.data(), spectrum.size(), &spectrumRate) != MC_ERROR_NOT_FOUND ||
+        mc_visualizer_set_spectrum_enabled(runtime.Engine().Get(), true) != MC_OK || mc_visualizer_show(runtime.Engine().Get(), 0) != MC_OK))
     {
         std::fputs("Could not initialize the capture visualizer and spectrum meter\n", stderr);
         return 1;
@@ -1677,11 +1677,11 @@ int main(int argc, char** argv) {
     }
 
     if (!crossfade) {
-        const bool valid = mc_visualizer_read_spectrum(spectrum.data(), spectrum.size(), &spectrumRate) == MC_OK &&
+        const bool valid = mc_visualizer_read_spectrum(runtime.Engine().Get(), spectrum.data(), spectrum.size(), &spectrumRate) == MC_OK &&
             spectrumRate == sampleRate && std::any_of(spectrum.begin(), spectrum.end(), [](float value) { return value > 0; }) &&
             std::all_of(spectrum.begin(), spectrum.end(), [](float value) { return value >= 0 && value <= 80; });
-        if (mc_visualizer_set_spectrum_enabled(false) != MC_OK || !valid ||
-            mc_visualizer_read_spectrum(spectrum.data(), spectrum.size(), &spectrumRate) != MC_ERROR_NOT_FOUND)
+        if (mc_visualizer_set_spectrum_enabled(runtime.Engine().Get(), false) != MC_OK || !valid ||
+            mc_visualizer_read_spectrum(runtime.Engine().Get(), spectrum.data(), spectrum.size(), &spectrumRate) != MC_ERROR_NOT_FOUND)
         {
             std::fputs("Expected a captured spectrum from the headless playback stream\n", stderr);
             return 1;

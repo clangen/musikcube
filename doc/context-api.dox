@@ -42,6 +42,10 @@
  *
  * Use MC_SERVICE_NONE for a dispatcher without configured services. One context
  * may run the configured engine with plugins, indexing and local playback.
+ * Any nonzero service selection reserves the engine until mc_context_destroy(),
+ * including after mc_context_shutdown(). Use that context for live plugin,
+ * equalizer, visualizer and output operations. Other contexts can still open
+ * libraries and control explicitly selected remote playback services.
  *
  * For each server, keep its mc_remote_session alive and open its library with
  * mc_remote_session_open_library() after connecting. A reconnect to the same

@@ -5,6 +5,8 @@
 #include <musikcore/audio/Outputs.h>
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/audio/Visualizer.h>
+#include <musikcore/common/ServerSettings.h>
+#include <musikcore/plugin/library.h>
 #include <musikcore/plugin/media.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/support/Settings.h>
@@ -22,6 +24,52 @@
 namespace runtime_tests {
     using namespace musik::core;
 
+    bool checkServerPlaybackService() {
+        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_PLUGINS;
+        api::Context context(options);
+        const auto factory = plugin::FindPlaybackRemoteFactory(serverprefs::PluginGuid);
+        if (!TEST_CHECK(static_cast<bool>(factory))) {
+            return false;
+        }
+
+        /* a host that offers playback access but no audio controls must be
+        rejected before the server reads either network listener's settings. */
+        bool readSettings = false;
+        mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
+        settings.context = &readSettings;
+        settings.read_boolean = [](void* data, const char*, bool, bool* enabled) -> mc_result {
+            *static_cast<bool*>(data) = true;
+            *enabled = false;
+            return MC_OK;
+        };
+        mc_plugin_library_service library = MC_PLUGIN_LIBRARY_SERVICE_DEFAULT;
+        library.library_uuid = "dac09388-9324-4c63-af33-c297f4d47af9";
+        mc_plugin_playback_service playback = MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT;
+        playback.with_playback_async = [](void*, mc_playback_remote_access_fn, void*) -> mc_result {
+            return MC_ERROR_UNSUPPORTED;
+        };
+        auto services = factory.Services();
+        services.library = &library;
+        services.settings = &settings;
+        services.playback = &playback;
+        const auto result = factory.Invoke([&](const mc_playback_remote_factory& remote) -> mc_result {
+            void* instance = nullptr;
+            if (!TEST_CHECK(remote.create(remote.context, &services, &instance, nullptr) == MC_OK && instance)) {
+                return MC_ERROR_INTERNAL;
+            }
+            const auto& api = *remote.instance_api;
+            const auto started = api.start(instance, nullptr);
+            api.request_stop(instance);
+            if (!TEST_CHECK(api.join(instance, nullptr) == MC_OK)) {
+                std::abort();
+            }
+            api.destroy(instance);
+            return started;
+        });
+        return TEST_CHECK(result == MC_ERROR_UNSUPPORTED && !readSettings);
+    }
+
 #ifdef _WIN32
     bool checkWindowsPlugins() {
         const std::string_view modules[] = {
@@ -34,7 +82,7 @@ namespace runtime_tests {
         /* exercise actual DLL discovery and persisted state across plugin sessions. */
         const auto check = [&](bool enabled, bool nextEnabled) -> bool {
             api::Context context(options);
-            const auto plugins = api::ListPlugins();
+            const auto plugins = api::ListPlugins(context);
             /* Windows outputs and both remaining integrations use C factories. */
             {
                 const auto outputs = audio::outputs::GetAllOutputs();
@@ -57,7 +105,7 @@ namespace runtime_tests {
                         "e2678930-ecd4-43b8-85e0-e41d634445b2")) == enabled)) {
                     return false;
                 }
-                const auto visualizers = api::ListVisualizers();
+                const auto visualizers = api::ListVisualizers(context);
                 if (!TEST_CHECK((std::find(visualizers.begin(), visualizers.end(), "GdiVis") != visualizers.end()) == enabled)) {
                     return false;
                 }
@@ -75,7 +123,7 @@ namespace runtime_tests {
                     return false;
                 }
                 if (enabled != nextEnabled &&
-                    !TEST_CHECK(api::SetPluginEnabled(plugin->filename, nextEnabled) == MC_OK))
+                    !TEST_CHECK(api::SetPluginEnabled(context, plugin->filename, nextEnabled) == MC_OK))
                 {
                     return false;
                 }
@@ -117,11 +165,11 @@ namespace runtime_tests {
             *static_cast<size_t*>(data) = size;
         };
         bool visible = true;
-        if (!TEST_CHECK(mc_visualizer_is_visible(nullptr) == MC_ERROR_INVALID_ARGUMENT) ||
-            !TEST_CHECK(mc_visualizer_is_visible(&visible) == MC_OK && !visible) ||
-            !TEST_CHECK(mc_visualizer_list(read, &count) == MC_OK && count == 1) ||
-            !TEST_CHECK(CallFromTestWorker(context.Get(), [] { return mc_visualizer_show(0); }) == MC_OK) ||
-            !TEST_CHECK(mc_visualizer_is_visible(&visible) == MC_OK && visible))
+        if (!TEST_CHECK(mc_visualizer_is_visible(context.Get(), nullptr) == MC_ERROR_INVALID_ARGUMENT) ||
+            !TEST_CHECK(mc_visualizer_is_visible(context.Get(), &visible) == MC_OK && !visible) ||
+            !TEST_CHECK(mc_visualizer_list(context.Get(), read, &count) == MC_OK && count == 1) ||
+            !TEST_CHECK(CallFromTestWorker(context.Get(), [&] { return mc_visualizer_show(context.Get(), 0); }) == MC_OK) ||
+            !TEST_CHECK(mc_visualizer_is_visible(context.Get(), &visible) == MC_OK && visible))
         {
             return false;
         }
@@ -150,12 +198,12 @@ namespace runtime_tests {
         bool controlsOk = true;
         for (unsigned i = 0; i < 64; ++i) {
             visibilityStep.arrive_and_wait();
-            controlsOk = (mc_visualizer_hide() == MC_OK) && controlsOk;
-            controlsOk = (mc_visualizer_show(0) == MC_OK) && controlsOk;
+            controlsOk = (mc_visualizer_hide(context.Get()) == MC_OK) && controlsOk;
+            controlsOk = (mc_visualizer_show(context.Get(), 0) == MC_OK) && controlsOk;
             visibilityStep.arrive_and_wait();
         }
         reader.join();
-        if (!TEST_CHECK(controlsOk) || !TEST_CHECK(mc_visualizer_is_visible(&visible) == MC_OK && visible)) {
+        if (!TEST_CHECK(controlsOk) || !TEST_CHECK(mc_visualizer_is_visible(context.Get(), &visible) == MC_OK && visible)) {
             return false;
         }
         /* discard the stress-test hide events before checking final teardown. */
@@ -171,25 +219,26 @@ namespace runtime_tests {
             },
         };
         musik::core::audio::vis::DeliverAudio(pcm);
-        const auto plugins = api::ListPlugins();
+        const auto plugins = api::ListPlugins(context);
         const auto plugin = std::find_if(plugins.begin(), plugins.end(), [](const auto& item) {
             return item.name == "RuntimeVisualizer";
         });
-        if (!TEST_CHECK(plugin != plugins.end()) || !TEST_CHECK(api::SetPluginEnabled(plugin->filename, false) == MC_OK)) {
+        if (!TEST_CHECK(plugin != plugins.end()) || !TEST_CHECK(api::SetPluginEnabled(context, plugin->filename, false) == MC_OK)) {
             return false;
         }
         if (!TEST_CHECK(musik::core::audio::vis::HasAudioConsumers()) ||
-            !TEST_CHECK(context.Close() == MC_OK) ||
+            !TEST_CHECK(context.Shutdown() == MC_OK) ||
             !TEST_CHECK([&] { std::ifstream in(marker); std::string events; in >> events; return events == "PSHR"; }()) ||
-            !TEST_CHECK(mc_visualizer_hide() == MC_ERROR_NOT_FOUND) ||
-            !TEST_CHECK(mc_visualizer_is_visible(&visible) == MC_OK && !visible))
+            !TEST_CHECK(mc_visualizer_hide(context.Get()) == MC_ERROR_BUSY) ||
+            !TEST_CHECK(mc_visualizer_is_visible(context.Get(), &visible) == MC_ERROR_BUSY) ||
+            !TEST_CHECK(context.Close() == MC_OK))
         {
             return false;
         }
         api::Context reopened(options);
         count = 99;
-        return TEST_CHECK(mc_visualizer_list(read, &count) == MC_OK && count == 0) &&
-            TEST_CHECK(mc_visualizer_show(0) == MC_ERROR_NOT_FOUND);
+        return TEST_CHECK(mc_visualizer_list(reopened.Get(), read, &count) == MC_OK && count == 0) &&
+            TEST_CHECK(mc_visualizer_show(reopened.Get(), 0) == MC_ERROR_NOT_FOUND);
     }
 
     /* validate the SDK break through actual module discovery, then exercise

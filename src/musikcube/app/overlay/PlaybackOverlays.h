@@ -34,17 +34,19 @@
 
 #pragma once
 
+#include <musikcore/context.hpp>
+
 #include <functional>
 
 namespace musik {
     namespace cube {
         class PlaybackOverlays {
             public:
-                static void ShowOutputDriverOverlay(std::function<void()> callback);
+                static void ShowOutputDriverOverlay(core::api::Context& musikcore, std::function<void()> callback);
 
-                static void ShowOutputDeviceOverlay(std::function<void()> callback);
+                static void ShowOutputDeviceOverlay(core::api::Context& musikcore, std::function<void()> callback);
 
-                static void ShowTransportOverlay(std::function<void()> callback);
+                static void ShowTransportOverlay(core::api::Context& musikcore, std::function<void()> callback);
 
                 static void ShowReplayGainOverlay(std::function<void()> callback);
 

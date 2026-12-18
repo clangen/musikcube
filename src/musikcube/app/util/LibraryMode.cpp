@@ -120,8 +120,8 @@ namespace {
         return result;
     }
 
-    mc_result stopTuiServer() {
-        const auto settings = api::ReadPluginSettings(serverprefs::PluginGuid);
+    mc_result stopTuiServer(api::Context& context) {
+        const auto settings = api::ReadPluginSettings(context, serverprefs::PluginGuid);
         if (!settings) {
             return MC_ERROR_NOT_FOUND;
         }
@@ -139,15 +139,15 @@ namespace {
             }
         }
 
-        const auto disabled = api::WritePluginSettings(serverprefs::PluginGuid, stopped);
+        const auto disabled = api::WritePluginSettings(context, serverprefs::PluginGuid, stopped);
         if (disabled != MC_OK) {
             return disabled;
         }
         /* applying the disabled settings waits for both TUI listeners to stop.
         write the original settings back for the daemon without applying them
         again in the TUI, which would reopen the ports. */
-        const auto applied = api::ApplyPluginSettings(serverprefs::PluginGuid);
-        const auto restored = api::WritePluginSettings(serverprefs::PluginGuid, configured);
+        const auto applied = api::ApplyPluginSettings(context, serverprefs::PluginGuid);
+        const auto restored = api::WritePluginSettings(context, serverprefs::PluginGuid, configured);
         if (restored != MC_OK) {
             return restored;
         }
@@ -168,8 +168,8 @@ namespace {
         return selected == MC_OK ? context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) : selected;
     }
 
-    bool serverNeedsPorts() {
-        const auto settings = api::ReadPluginSettings(serverprefs::PluginGuid);
+    bool serverNeedsPorts(api::Context& context) {
+        const auto settings = api::ReadPluginSettings(context, serverprefs::PluginGuid);
         if (settings) {
             for (const auto& field : *settings) {
                 if ((field.key == serverprefs::MetadataEnabled || field.key == serverprefs::AudioEnabled) &&
@@ -230,7 +230,7 @@ mc_result musik::cube::CloseLibraryContext(api::Context& context, api::Settings&
 
 mc_result musik::cube::ApplySavedLibraryMode(api::Context& context, api::Settings& settings) {
     if (GetLibraryMode(context, settings) == LibraryMode::LocalViaDaemon) {
-        const auto stopped = stopTuiServer();
+        const auto stopped = stopTuiServer(context);
         const auto started = stopped == MC_OK ? runDaemon(settings, "--start") : stopped;
         const auto status = context.GetLibraryStatus();
         /* core startup can try the remote endpoint before the daemon is ready. */
@@ -251,9 +251,9 @@ mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& s
             return MC_ERROR_UNSUPPORTED;
         }
         if (!wasDaemon) {
-            const auto stopped = stopTuiServer();
+            const auto stopped = stopTuiServer(context);
             if (stopped != MC_OK) {
-                api::ApplyPluginSettings(serverprefs::PluginGuid);
+                api::ApplyPluginSettings(context, serverprefs::PluginGuid);
                 return stopped;
             }
         }
@@ -269,7 +269,7 @@ mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& s
             if (!wasDaemon) {
                 settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
                 settings.Save();
-                api::ApplyPluginSettings(serverprefs::PluginGuid);
+                api::ApplyPluginSettings(context, serverprefs::PluginGuid);
             }
             return started;
         }
@@ -284,7 +284,7 @@ mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& s
 
     if (wasDaemon) {
         /* only stop the daemon if the TUI will reopen its configured ports. */
-        if (serverNeedsPorts() && runDaemon(settings, "--stop") != MC_OK) {
+        if (serverNeedsPorts(context) && runDaemon(settings, "--stop") != MC_OK) {
             return MC_ERROR_IO;
         }
         settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
@@ -296,7 +296,7 @@ mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& s
     }
     if (wasDaemon) {
         settings.Save();
-        const auto applied = api::ApplyPluginSettings(serverprefs::PluginGuid);
+        const auto applied = api::ApplyPluginSettings(context, serverprefs::PluginGuid);
         return selected == MC_OK ? applied : selected;
     }
     return selected;

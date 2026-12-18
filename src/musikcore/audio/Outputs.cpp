@@ -114,11 +114,11 @@ namespace musik { namespace core { namespace audio { namespace outputs {
         }
     }
 
-    mc_result Configure(const char* driver, const char* device) {
+    static mc_result Configure(const mc_context* context, const char* driver, const char* device) {
         if (!ffi::valid_text(driver, false) || !ffi::valid_text(device)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        return plugin::Call([&]() -> mc_result {
+        return plugin::Call(context, [&]() -> mc_result {
             const auto output = findByName(std::string(driver), GetAllOutputs());
             const std::string selected(device ? device : "");
             if (!output || !output->SetDefaultDevice(selected.c_str())) {
@@ -134,11 +134,13 @@ namespace musik { namespace core { namespace audio { namespace outputs {
         });
     }
 
-    mc_result ReadConfiguration(const char* driver, mc_output_configuration_fn read, void* data) {
+    static mc_result ReadConfiguration(
+        const mc_context* context, const char* driver, mc_output_configuration_fn read, void* data)
+    {
         if (!read || !ffi::valid_text(driver)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        return plugin::Call([&]() -> mc_result {
+        return plugin::Call(context, [&]() -> mc_result {
             const auto available = GetAllOutputs();
             const auto selected = driver && *driver ? findByName(std::string(driver), available)
                                                 : selectedOutput(available);
@@ -169,42 +171,39 @@ namespace musik { namespace core { namespace audio { namespace outputs {
     }
 } } } }
 
-mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn read, void* data) {
-    return outputs::ReadConfiguration("", read, data);
+mc_result MC_CALL mc_output_read_configuration(const mc_context* context, mc_output_configuration_fn read, void* data) {
+    return outputs::ReadConfiguration(context, "", read, data);
 }
 
-mc_result MC_CALL mc_output_read_driver_configuration(
+mc_result MC_CALL mc_output_read_driver_configuration(const mc_context* context,
     const char* driver, mc_output_configuration_fn read, void* data)
 {
     if (!ffi::valid_text(driver, false) || !read) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return outputs::ReadConfiguration(driver, read, data);
+    return outputs::ReadConfiguration(context, driver, read, data);
 }
 
 api::Subscriptions<>::Connection outputs::OnReload(std::function<void()> reload) {
     return reloadRequested.Subscribe(std::move(reload));
 }
 
-mc_result MC_CALL mc_output_reload(void) {
-    return plugin::Call([] {
+mc_result MC_CALL mc_output_reload(const mc_context* context) {
+    return plugin::Call(context, [] {
         outputs::reloadRequested.Publish();
         return MC_OK;
     });
 }
 
-mc_result MC_CALL mc_output_configure(const char* driver, const char* deviceId) {
-    if (!ffi::valid_text(driver, false) || !ffi::valid_text(deviceId)) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    return outputs::Configure(driver, deviceId);
+mc_result MC_CALL mc_output_configure(const mc_context* context, const char* driver, const char* deviceId) {
+    return outputs::Configure(context, driver, deviceId);
 }
 
-mc_result MC_CALL mc_output_select_driver(const char* driver) {
+mc_result MC_CALL mc_output_select_driver(const mc_context* context, const char* driver) {
     if (!ffi::valid_text(driver, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call([&]() -> mc_result {
+    return plugin::Call(context, [&]() -> mc_result {
         const auto output = outputs::findByName(std::string(driver), outputs::GetAllOutputs());
         if (!output) {
             return MC_ERROR_NOT_FOUND;
@@ -214,11 +213,11 @@ mc_result MC_CALL mc_output_select_driver(const char* driver) {
     });
 }
 
-mc_result MC_CALL mc_output_select_device(const char* driver, const char* deviceId) {
+mc_result MC_CALL mc_output_select_device(const mc_context* context, const char* driver, const char* deviceId) {
     if (!ffi::valid_text(driver, false) || !ffi::valid_text(deviceId)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call([&]() -> mc_result {
+    return plugin::Call(context, [&]() -> mc_result {
         const auto output = outputs::SelectedOutput();
         if (std::string_view(driver) != output->Name()) {
             return MC_ERROR_NOT_FOUND;

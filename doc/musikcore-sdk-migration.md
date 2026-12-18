@@ -9,6 +9,14 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
+- Pass the context with `MC_SERVICE_PLUGINS` first to plugin management,
+  equalizer, visualizer and output calls. For example, change
+  `mc_equalizer_get_state(&state)` to `mc_equalizer_get_state(context, &state)`.
+  Pass that same context to `mc_equalizer_register_listener()`. A context
+  without plugin services returns `MC_ERROR_UNSUPPORTED`.
+  `mc_output_set_transport()`, preamp and ReplayGain still save preferences
+  process-wide. Apply them with `mc_output_reload(context)`.
+
 - Keep browsing handles, filters and playlist IDs when the session reconnects
   to the same database. Reuse existing track lists and track references. An explicit
   session that connects to a different database requires opening a new view.
@@ -93,6 +101,11 @@ the slot it expects to hold `with_playback_async()`.
   `mc_context_post_async()` and `mc_context_post_sync()`.
 
 ## Plugins
+
+Rebuild playback remotes against the expanded `mc_plugin_playback_service`.
+Use its equalizer and output functions with the table's own `context`, for
+example `playback->get_equalizer_state(playback->context, &state)`. The
+application context stays inside the host.
 
 Include `musikcore/plugin.h` for dispatch tables. The module's `mc_dispatch`
 table is now `mc_plugin_dispatch_service`. Use

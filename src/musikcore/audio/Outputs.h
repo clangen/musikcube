@@ -47,7 +47,5 @@ namespace musik { namespace core { namespace audio { namespace outputs {
     std::vector<std::shared_ptr<Output>> GetAllOutputs();
     std::shared_ptr<Output> SelectedOutput();
     void SelectOutput(const std::shared_ptr<Output>& output);
-    mc_result Configure(const char* driver, const char* device);
-    mc_result ReadConfiguration(const char* driver, mc_output_configuration_fn read, void* data);
 
 } } } }

@@ -304,6 +304,8 @@ capabilities and the choice of which library to observe.
 retains its source across browsing changes and matches it after restart.
 [ADR-0019](../adr/0019-remote-library-reconnection.md) defines when a remote
 view resumes and why interrupted requests are never replayed.
+[ADR-0020](../adr/0020-explicit-engine-operations.md) defines which operations
+require the engine context and how playback plugins access audio controls.
 The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
 A separate default engine owns the configured library and local playback.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)

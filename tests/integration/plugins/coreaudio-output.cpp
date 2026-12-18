@@ -168,19 +168,19 @@ static void checkPublicPlayback(const std::string& directory) {
     options.wakeup = test_host_event_signal;
     options.wakeup_user_data = event.get();
     musik::core::api::Context context(options);
-    const auto configuration = musik::core::api::ReadOutputConfiguration();
+    const auto configuration = musik::core::api::ReadOutputConfiguration(context);
     require(configuration.selectedDriver == "CoreAudio" && !configuration.devices.empty(),
         "actual engine selects migrated CoreAudio");
 
     /* pin a device, then switch back to following macOS. callers need the
     empty ID to distinguish system default from a pin to today's default. */
     const auto& device = configuration.devices.front();
-    require(musik::core::api::SelectOutputDevice("CoreAudio", device.id) == MC_OK &&
-            musik::core::api::ReadOutputConfiguration().selectedDevice.id == device.id,
+    require(musik::core::api::SelectOutputDevice(context, "CoreAudio", device.id) == MC_OK &&
+            musik::core::api::ReadOutputConfiguration(context).selectedDevice.id == device.id,
         "configuration reports the pinned device");
-    require(musik::core::api::SelectOutputDevice("CoreAudio", {}) == MC_OK,
+    require(musik::core::api::SelectOutputDevice(context, "CoreAudio", {}) == MC_OK,
         "system default can replace a pin");
-    const auto selected = musik::core::api::ReadOutputConfiguration().selectedDevice;
+    const auto selected = musik::core::api::ReadOutputConfiguration(context).selectedDevice;
     require(selected.id.empty() && selected.name.empty(), "system default round trips as an empty selection");
 
     struct Observation {

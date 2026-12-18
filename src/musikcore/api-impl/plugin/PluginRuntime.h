@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/context.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/library/LibraryService.h>
 #include <optional>
@@ -49,23 +50,23 @@ namespace musik { namespace core { namespace plugin {
 
     class PluginPlaybackRemotes;
 
-    mc_result Call(const std::function<mc_result()>& operation);
+    mc_result Call(const mc_context* context, const std::function<mc_result()>& operation);
 
     /* Construct the callback inside the C exception boundary. */
     template<class Operation>
-    mc_result Call(Operation&& operation) {
+    mc_result Call(const mc_context* context, Operation&& operation) {
         return ffi::exception_barrier(nullptr, [&] {
             const std::function<mc_result()> callback(std::forward<Operation>(operation));
-            return Call(callback);
+            return Call(context, callback);
         });
     }
 
-    void BroadcastEqualizerUpdated();
+    void BroadcastEqualizerUpdated(const mc_context& context);
     std::optional<std::string> FindPluginName(std::string_view id);
 
     void Initialize(const std::string& pluginDirectory, std::shared_ptr<runtime::Dispatcher> mainDispatcher);
 
-    mc_result ApplySettings(std::string_view pluginId);
+    mc_result ApplySettings(const mc_context* context, std::string_view pluginId);
 
     void BindPluginPlaybackRemotes(PluginPlaybackRemotes& remotes);
     void UnbindPluginPlaybackRemotes();

@@ -46,6 +46,13 @@ namespace musik { namespace core { namespace plugin {
             this->playbackService.control_async = ControlAsync;
             this->playbackService.set_volume_async = SetVolumeAsync;
             this->playbackService.with_playback_async = WithPlaybackAsync;
+            this->playbackService.get_equalizer_state = AudioControl<mc_equalizer_get_state>;
+            this->playbackService.set_equalizer_enabled = AudioControl<mc_equalizer_set_enabled>;
+            this->playbackService.set_equalizer_gains = AudioControl<mc_equalizer_set_gains>;
+            this->playbackService.read_output_configuration = AudioControl<mc_output_read_configuration>;
+            this->playbackService.read_output_driver_configuration = AudioControl<mc_output_read_driver_configuration>;
+            this->playbackService.configure_output = AudioControl<mc_output_configure>;
+            this->playbackService.reload_output = AudioControl<mc_output_reload>;
             this->indexerService.context = this;
             this->indexerService.schedule_async = ScheduleIndexerAsync;
             this->services.indexer = &this->indexerService;
@@ -138,6 +145,17 @@ namespace musik { namespace core { namespace plugin {
         }
 
     private:
+        /* keep the application context inside the host. the service table
+        selects which audio controls a playback remote can use. */
+        template<auto Operation, class... Args>
+        static mc_result MC_CALL AudioControl(void* context, Args... args) {
+            if (!context) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            auto& self = *static_cast<Remote*>(context);
+            return Operation(&self.context, args...);
+        }
+
         static mc_result MC_CALL ReadState(void* context, mc_playback_remote_state_fn read, void* userData) {
             if (!context || !read) {
                 return MC_ERROR_INVALID_ARGUMENT;

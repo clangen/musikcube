@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_OUTPUT_H
 #define MUSIKCORE_OUTPUT_H
 
-#include <musikcore/abi.h>
+#include <musikcore/context.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,7 +54,8 @@ typedef void (MC_CALL *mc_output_configuration_fn)(void* user_data, const mc_out
  * @lifetime_callback{Values supplied to the callback}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn read, void* user_data);
+MC_API mc_result MC_CALL mc_output_read_configuration(
+    const mc_context* context, mc_output_configuration_fn read, void* user_data);
 
 /**
  * Read a specific driver's devices without changing the active driver.
@@ -62,29 +63,32 @@ MC_API mc_result MC_CALL mc_output_read_configuration(mc_output_configuration_fn
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_output_read_driver_configuration(
-    const char* driver, mc_output_configuration_fn read, void* user_data);
+    const mc_context* context, const char* driver, mc_output_configuration_fn read, void* user_data);
 
 /**
  * Select a driver and device together. An empty device selects its default.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_configure(const char* driver, const char* device_id);
+MC_API mc_result MC_CALL mc_output_configure(
+    const mc_context* context, const char* driver, const char* device_id);
 
 /**
  * Select an available driver by name. Unknown names return MC_ERROR_NOT_FOUND.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_select_driver(const char* driver);
+MC_API mc_result MC_CALL mc_output_select_driver(const mc_context* context, const char* driver);
 
 /**
  * Select a device on the effective driver. An empty ID restores its default. Returns
  * MC_ERROR_NOT_FOUND if the driver changed or the device is unavailable.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_select_device(const char* driver, const char* device_id);
+MC_API mc_result MC_CALL mc_output_select_device(
+    const mc_context* context, const char* driver, const char* device_id);
 
 /**
- * Configure the next output reload. Unsupported driver combinations are rejected.
+ * Save the process-wide transport preference. Call mc_output_reload() on
+ * the engine context to apply it to running playback.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_output_set_transport(mc_output_transport transport);
@@ -94,7 +98,7 @@ MC_API mc_result MC_CALL mc_output_set_transport(mc_output_transport transport);
  * requests and restores the current track and position.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_output_reload(void);
+MC_API mc_result MC_CALL mc_output_reload(const mc_context* context);
 
 /** @} */
 

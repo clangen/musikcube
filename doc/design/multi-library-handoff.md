@@ -172,9 +172,41 @@ notifications. Preserving the cursor and visible rows in those apps is
 separate UI work. Reuse state only if the retained and current views still
 identify the same library.
 
-**Next step** is release verification across the installed SDKs, bindings and
-native apps. CI pins the phase 4 bindings at `ba2b43e`. Publish the
-bindings before running remote CI.
+Phase 4 is `3ca7ecf61` in musikcube and `ba2b43e` in the bindings.
+
+## Phase 5 ownership review
+
+CI pins the matching bindings at `da202fe`. Publish that commit before running remote CI.
+
+Any nonzero service mask reserves the one configured engine until
+`mc_context_destroy()`, even after `mc_context_shutdown()`. A plugins-only
+engine and a library-only engine cannot run together. Use one engine with
+the combined services. Request-only contexts can coexist with it, use
+independent libraries and control explicit remote playback destinations.
+Each context owns its requests and callback delivery.
+
+Settings stores and saved playback preferences are shared within the
+process. Logging also has one process-wide destination. The engine
+that starts logging receives its callbacks on its dispatcher.
+
+[ADR-0020](../adr/0020-explicit-engine-operations.md) resolves a case where a
+request-only context changed another context's equalizer but received no
+events. All 21 live plugin, output, equalizer and visualizer operations now
+take the owning context. Equalizer listener registration requires the same
+plugin service. The server uses seven playback service operations and never
+receives the application context.
+
+The managed runtime, Rust and .NET tests exercise the engine alongside a
+request-only context. Check that rejected calls leave the engine unchanged,
+listeners receive updates on the owner and the server can still read output
+and equalizer state. Rebuild all consumers from the same SDK.
+
+The macOS installed SDK also recovered after a failed plugin directory
+open with logging enabled. The request-only context remained usable.
+Closing the engine first and closing the request context first both worked.
+Repeat startup and teardown on Linux and Windows. The
+[release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
+remain open.
 
 ## Reproducing the checks
 

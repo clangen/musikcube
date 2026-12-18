@@ -1,6 +1,6 @@
 #pragma once
 
-#include <musikcore/debug.h>
+#include <musikcore/api-impl/sdk/context-internal.h>
 #include <musikcore/api-impl/sdk/playback-handles.h>
 #include <musikcore/audio/LocalPlaybackService.h>
 #include <musikcore/audio/Visualizer.h>
@@ -14,33 +14,28 @@
    Dependent playback/library objects must be declared after this fixture. */
 class CoreRuntime final {
 public:
-    /* Start debug, plugin, and library services in application order, rolling back partial initialization. */
-    explicit CoreRuntime(bool connectRemote = true) {
-        musik::debug::Start();
-        try {
-            this->mainDispatcher->Bind();
-            musik::core::plugin::Initialize({}, this->mainDispatcher);
-            musik::core::library::Initialize(this->mainDispatcher->Queue(),
-                musik::core::LibraryService::Scope::Shared, true, connectRemote);
-        }
-        catch (...) {
-            this->Stop();
-            throw;
-        }
+    explicit CoreRuntime(bool connectRemote = true) : engine(Options()) {
+        /* tests share these libraries across request dispatchers. the plugin
+        engine supplies the same queue as a configured application. */
+        musik::core::library::Initialize(this->engine.Get()->mainDispatcher->Queue(),
+            musik::core::LibraryService::Scope::Shared, true, connectRemote);
     }
-    /* Stop library workers before unloading plugins and shutting down debugging. */
+
     ~CoreRuntime() {
-        this->Stop();
+        musik::core::library::Shutdown();
     }
+
     CoreRuntime(const CoreRuntime&) = delete;
     CoreRuntime& operator=(const CoreRuntime&) = delete;
     CoreRuntime(CoreRuntime&&) = delete;
     CoreRuntime& operator=(CoreRuntime&&) = delete;
+    musik::core::api::Context& Engine() { return this->engine; }
+
     /* Return the fixture-owned host queue; callers must not retain it beyond the fixture's lifetime. */
-    musik::core::runtime::IMessageQueue& Queue() noexcept { return *this->mainDispatcher->Queue(); }
+    musik::core::runtime::IMessageQueue& Queue() noexcept { return *this->engine.Get()->mainDispatcher->Queue(); }
 
     void Dispatch() {
-        if (const auto status = this->mainDispatcher->Dispatch(); status != MC_OK) {
+        if (const auto status = this->engine.Dispatch(); status != MC_OK) {
             throw musik::core::api::Error(status);
         }
     }
@@ -48,7 +43,7 @@ public:
     /* CTest bounds the process if the expected event never arrives. */
     template<class Predicate> bool Await(Predicate ready) {
         while (!ready()) {
-            if (this->mainDispatcher->WaitAndDispatch({}) != MC_OK) {
+            if (this->engine.WaitAndDispatch() != MC_OK) {
                 return false;
             }
         }
@@ -56,18 +51,14 @@ public:
     }
 
 private:
-    void Stop() {
-        const auto status = this->mainDispatcher->Shutdown([] {
-            musik::core::audio::vis::Shutdown();
-            musik::core::library::Shutdown();
-            musik::core::plugin::Shutdown();
-            musik::debug::Shutdown();
-        });
-        musik::contract::Assert(status == MC_OK, "test runtime could not shut down");
+    static mc_context_options Options() {
+        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_PLUGINS;
+        options.flags = MC_CONTEXT_ENABLE_LOGGING;
+        return options;
     }
 
-    std::shared_ptr<musik::core::runtime::Dispatcher> mainDispatcher =
-        std::make_shared<musik::core::runtime::Dispatcher>("test-host");
+    musik::core::api::Context engine;
 };
 
 std::shared_ptr<const musik::core::api::Library> OpenFixtureLibrary(

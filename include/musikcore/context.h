@@ -231,7 +231,8 @@ typedef struct mc_context_options {
      */
     int32_t track_query_max_fields;
     /**
-     * Optional observer of context runtime diagnostics. Null disables delivery.
+     * Optional observer of runtime diagnostics. Set MC_CONTEXT_ENABLE_LOGGING
+     * to receive messages on the dispatcher. Null disables delivery.
      */
     mc_log_fn log;
     /**
@@ -242,7 +243,8 @@ typedef struct mc_context_options {
      * Requested MC_SERVICE_* bits, fixed for this context's lifetime. Defaults to MC_SERVICE_ALL
      * when options or this field are absent. Explicitly use MC_SERVICE_NONE for caller-owned
      * libraries and remote sessions, including playback control of an attached server. A zero-
-     * filled full struct requests no local services.
+     * filled full struct requests no local services. Any nonzero service selection
+     * reserves the configured engine until mc_context_destroy(), including after shutdown.
      */
     mc_services services;
 } mc_context_options;

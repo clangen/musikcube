@@ -739,7 +739,7 @@ namespace {
         return true;
     }
 
-    bool getGain(const json&, json& output) {
+    bool getGain(const mc_plugin_playback_service&, const json&, json& output) {
         mc_playback_gain_settings settings {};
         const auto status = mc_playback_get_gain_settings(&settings);
         const auto* mode = gainName(settings.replay_gain);
@@ -753,7 +753,7 @@ namespace {
         return true;
     }
 
-    bool setGain(const json& options, json&) {
+    bool setGain(const mc_plugin_playback_service& playback, const json& options, json&) {
         const bool hasMode = options.contains(wire::field::replaygain_mode);
         const bool hasGain = options.contains(wire::field::preamp_gain);
         mc_replay_gain_mode requestedMode {};
@@ -785,12 +785,12 @@ namespace {
             }
             reload = true;
         }
-        return !reload || mc_output_reload() == MC_OK;
+        return !reload || playback.reload_output(playback.context) == MC_OK;
     }
 
-    bool getEqualizer(const json&, json& output) {
+    bool getEqualizer(const mc_plugin_playback_service& playback, const json&, json& output) {
         mc_equalizer_state state MC_EQUALIZER_STATE_DEFAULT;
-        const auto status = mc_equalizer_get_state(&state);
+        const auto status = playback.get_equalizer_state(playback.context, &state);
         if (status != MC_OK) {
             return false;
         }
@@ -805,7 +805,7 @@ namespace {
         return true;
     }
 
-    bool setEqualizer(const json& options, json&) {
+    bool setEqualizer(const mc_plugin_playback_service& playback, const json& options, json&) {
         const bool hasEnabled = options.contains(wire::field::enabled);
         const auto enabled = hasEnabled ? options.at(wire::field::enabled).get<bool>() : false;
         bool hasBands = false;
@@ -822,10 +822,10 @@ namespace {
                 hasBands = true;
             }
         }
-        if (hasEnabled && mc_equalizer_set_enabled(enabled) != MC_OK) {
+        if (hasEnabled && playback.set_equalizer_enabled(playback.context, enabled) != MC_OK) {
             return false;
         }
-        return !hasBands || mc_equalizer_set_gains(gains.data(), gains.size()) == MC_OK;
+        return !hasBands || playback.set_equalizer_gains(playback.context, gains.data(), gains.size()) == MC_OK;
     }
 
     struct OutputDevice {
@@ -885,13 +885,15 @@ namespace {
         }
     }
 
-    bool listOutputs(const json&, json& output) {
+    bool listOutputs(const mc_plugin_playback_service& playback, const json&, json& output) {
         OutputConfiguration configuration;
-        if (mc_output_read_configuration(readOutputDrivers, &configuration) != MC_OK || configuration.failed) {
+        const auto result = playback.read_output_configuration(playback.context, readOutputDrivers, &configuration);
+        if (result != MC_OK || configuration.failed) {
             return false;
         }
         for (auto& driver : configuration.drivers) {
-            const auto status = mc_output_read_driver_configuration(driver.name.c_str(), readOutputDevices, &driver);
+            const auto status = playback.read_output_driver_configuration(
+                playback.context, driver.name.c_str(), readOutputDevices, &driver);
             if (driver.failed) {
                 return false;
             }
@@ -928,20 +930,20 @@ namespace {
         return true;
     }
 
-    bool selectOutput(const json& options, json&) {
+    bool selectOutput(const mc_plugin_playback_service& playback, const json& options, json&) {
         const auto driver = options.value(wire::field::driver_name, std::string());
         const auto device = options.value(wire::field::device_id, std::string());
-        return mc_output_configure(driver.c_str(), device.c_str()) == MC_OK &&
-            mc_output_reload() == MC_OK;
+        return playback.configure_output(playback.context, driver.c_str(), device.c_str()) == MC_OK &&
+            playback.reload_output(playback.context) == MC_OK;
     }
 
     void MC_CALL readTransport(void* data, const mc_output_configuration* configuration) {
         *static_cast<mc_output_transport*>(data) = configuration->transport;
     }
 
-    bool getTransport(const json&, json& output) {
+    bool getTransport(const mc_plugin_playback_service& playback, const json&, json& output) {
         mc_output_transport transport = MC_OUTPUT_GAPLESS;
-        const auto status = mc_output_read_configuration(readTransport, &transport);
+        const auto status = playback.read_output_configuration(playback.context, readTransport, &transport);
         if (status != MC_OK || (transport != MC_OUTPUT_GAPLESS && transport != MC_OUTPUT_CROSSFADE)) {
             return false;
         }
@@ -949,7 +951,7 @@ namespace {
         return true;
     }
 
-    bool setTransport(const json& options, json&) {
+    bool setTransport(const mc_plugin_playback_service&, const json& options, json&) {
         const auto type = options.value(wire::field::type, std::string());
         if (type.empty()) {
             return true;
@@ -963,12 +965,12 @@ namespace {
 }
 
 void WebSocketServer::RespondWithControl(connection_hdl connection, json& request,
-    bool (*operation)(const json&, json&))
+    bool (*operation)(const mc_plugin_playback_service&, const json&, json&))
 {
     auto output = std::make_shared<json>();
     const auto options = request[wire::field::options];
-    this->DispatchPlayback([output, options, operation](mc_playback*) {
-        return operation(options, *output) ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
+    this->DispatchPlayback([this, output, options, operation](mc_playback*) {
+        return operation(*this->context.playback, options, *output) ? MC_OK : MC_ERROR_INVALID_ARGUMENT;
     }, [this, connection, request, output](mc_result status) mutable {
         const auto lock = this->connectionLock.Read();
         const auto found = this->connections.find(connection);

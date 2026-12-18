@@ -90,6 +90,7 @@
 
 - Follow [the C ABI design](doc/design/musikcore-c-abi-design.md), [the HLD](doc/design/musikcore-c-abi-hld.md), and [the LLD/task checklist and foundation gate](doc/design/musikcore-c-abi-lld.md). ADRs linked from the HLD record architectural decisions.
 - Complete the foundation gate before adding feature families, migrating more app functionality, or beginning provider work. Core API/app work may follow a scoped maintainer-approved exception recorded in the LLD; deferred checks stay open. Provider work follows the core-first sequence in the HLD/LLD.
+- Pass the owning context explicitly for live engine operations unless an existing handle already identifies the owner. Never infer it from process state.
 - Keep the application API and plugin SDK separate, with explicit boundary ownership and lifetime.
 - Group public C declarations into independently compilable subsystem headers, included by `musikcore.h`.
 - Keep `musikcore.hpp` strictly header-only, depending solely on the public C ABI without private core headers. For owning wrapper types, explicitly declare copy/move operations and document their semantics at the class declaration. Make read-only accessors const and state-changing operations non-const.

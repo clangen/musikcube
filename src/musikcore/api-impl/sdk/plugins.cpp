@@ -31,11 +31,11 @@ namespace {
     }
 }
 
-mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* data) {
+mc_result MC_CALL mc_plugins_list(const mc_context* context, mc_plugin_info_fn read, void* data) {
     if (!read) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call([&] {
+    return plugin::Call(context, [&] {
         auto plugins = plugin::ListPlugins();
         const auto prefs = Settings::ForComponent(prefs::components::Plugins);
         for (auto& plugin : plugins) {
@@ -56,11 +56,11 @@ mc_result MC_CALL mc_plugins_list(mc_plugin_info_fn read, void* data) {
     });
 }
 
-mc_result MC_CALL mc_plugin_set_enabled(const char* filename, bool enabled) {
+mc_result MC_CALL mc_plugin_set_enabled(const mc_context* context, const char* filename, bool enabled) {
     if (!ffi::valid_text(filename, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call([&] {
+    return plugin::Call(context, [&] {
         auto key = std::string_view(filename);
         const auto plugins = plugin::ListPlugins();
         if (!std::ranges::any_of(plugins, [key](const auto& plugin) { return pluginFilename(plugin.filename) == key; })) {
@@ -71,11 +71,13 @@ mc_result MC_CALL mc_plugin_set_enabled(const char* filename, bool enabled) {
     });
 }
 
-mc_result MC_CALL mc_plugin_read_settings(const char* id, mc_plugin_setting_fn read, void* data) {
+mc_result MC_CALL mc_plugin_read_settings(
+    const mc_context* context, const char* id, mc_plugin_setting_fn read, void* data)
+{
     if (!read || !ffi::valid_text(id, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call([&]() -> mc_result {
+    return plugin::Call(context, [&]() -> mc_result {
         ffi::PluginRegistry::Capability<mc_configuration_api> configuration;
         std::string settingsName;
         const auto lookup = resolveConfiguration(id, configuration, settingsName);
@@ -145,11 +147,13 @@ mc_result MC_CALL mc_plugin_read_settings(const char* id, mc_plugin_setting_fn r
     });
 }
 
-mc_result MC_CALL mc_plugin_write_settings(const char* id, const mc_setting_entry* entries, size_t count) {
+mc_result MC_CALL mc_plugin_write_settings(
+    const mc_context* context, const char* id, const mc_setting_entry* entries, size_t count)
+{
     if (!ffi::valid_text(id, false) || !ffi::valid_setting_entries(entries, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::Call([&]() -> mc_result {
+    return plugin::Call(context, [&]() -> mc_result {
         ffi::PluginRegistry::Capability<mc_configuration_api> configuration;
         std::string settingsName;
         const auto lookup = resolveConfiguration(id, configuration, settingsName);
@@ -211,16 +215,16 @@ mc_result MC_CALL mc_plugin_write_settings(const char* id, const mc_setting_entr
     });
 }
 
-mc_result MC_CALL mc_plugin_write_setting(const char* id, const mc_setting_entry* entry) {
+mc_result MC_CALL mc_plugin_write_setting(const mc_context* context, const char* id, const mc_setting_entry* entry) {
     if (!entry) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return mc_plugin_write_settings(id, entry, 1);
+    return mc_plugin_write_settings(context, id, entry, 1);
 }
 
-mc_result MC_CALL mc_plugin_apply_settings(const char* id) {
+mc_result MC_CALL mc_plugin_apply_settings(const mc_context* context, const char* id) {
     if (!ffi::valid_text(id, false)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    return plugin::ApplySettings(id);
+    return plugin::ApplySettings(context, id);
 }

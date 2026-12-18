@@ -20,9 +20,9 @@ namespace musik { namespace core { namespace api {
      * Other failures throw Error.
      * @thread_any
      */
-    inline std::optional<mc_equalizer_state> ReadEqualizer() {
+    inline std::optional<mc_equalizer_state> ReadEqualizer(Context& context) {
         mc_equalizer_state state = MC_EQUALIZER_STATE_DEFAULT;
-        const auto status = mc_equalizer_get_state(&state);
+        const auto status = mc_equalizer_get_state(context.Get(), &state);
         if (status == MC_ERROR_UNSUPPORTED) {
             return std::nullopt;
         }
@@ -36,16 +36,16 @@ namespace musik { namespace core { namespace api {
      * Enable or bypass equalization while keeping the band gains.
      * @thread_any
      */
-    inline mc_result SetEqualizerEnabled(bool enabled) {
-        return mc_equalizer_set_enabled(enabled);
+    inline mc_result SetEqualizerEnabled(Context& context, bool enabled) {
+        return mc_equalizer_set_enabled(context.Get(), enabled);
     }
 
     /**
      * Set all band gains in frequency order. Each value must be finite and between -20 and +20 dB.
      * @thread_any
      */
-    inline mc_result SetEqualizerGains(const EqualizerGains& gains) {
-        return mc_equalizer_set_gains(gains.data(), gains.size());
+    inline mc_result SetEqualizerGains(Context& context, const EqualizerGains& gains) {
+        return mc_equalizer_set_gains(context.Get(), gains.data(), gains.size());
     }
 
     /** Register a listener on the context dispatcher. Keep the returned listener alive. @thread_any */

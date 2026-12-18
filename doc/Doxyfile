@@ -34,6 +34,7 @@ INPUT                  = doc/playback-api.dox \
                          include/musikcore/paths.h \
                          include/musikcore/media.h \
                          include/musikcore/log.h \
+                         include/musikcore/plugins.h \
                          include/musikcore/settings.h \
                          include/musikcore/setting_types.h \
                          include/musikcore/plugin/decoder.h \

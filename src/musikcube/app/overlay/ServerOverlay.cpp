@@ -82,8 +82,8 @@ static int getIntFromTextInput(TextInput* input, int defaultValue = -1) {
 namespace {
     constexpr std::string_view serverPluginId = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
 
-    std::optional<ServerConfiguration> readServerConfiguration() {
-        const auto settings = api::ReadPluginSettings(serverPluginId);
+    std::optional<ServerConfiguration> readServerConfiguration(api::Context& musikcore) {
+        const auto settings = api::ReadPluginSettings(musikcore, serverPluginId);
         if (!settings) {
             return std::nullopt;
         }
@@ -120,7 +120,7 @@ namespace {
         return result;
     }
 
-    mc_result configureServer(const ServerConfiguration& value) {
+    mc_result configureServer(api::Context& musikcore, const ServerConfiguration& value) {
         const std::pair<const char*, api::SettingValue> fields[] {
             { "websocket_server_enabled", value.metadataEnabled },
             { "http_server_enabled", value.audioEnabled },
@@ -137,16 +137,17 @@ namespace {
         for (const auto& [key, setting] : fields) {
             entries.push_back(std::visit([key](const auto& item) { return api::Setting(key, item); }, setting));
         }
-        const auto status = api::WritePluginSettings(serverPluginId, entries);
+        const auto status = api::WritePluginSettings(musikcore, serverPluginId, entries);
         if (status != MC_OK) {
             return status;
         }
-        return api::ApplyPluginSettings(serverPluginId);
+        return api::ApplyPluginSettings(musikcore, serverPluginId);
     }
 }
 
-ServerOverlay::ServerOverlay(const ServerConfiguration& configuration)
+ServerOverlay::ServerOverlay(api::Context& musikcore, const ServerConfiguration& configuration)
 : OverlayBase()
+, musikcore(musikcore)
 {
     this->width = this->height = 0;
     this->InitViews();
@@ -298,14 +299,14 @@ void ServerOverlay::Layout() {
     this->pwInput->MoveAndResize(pwLabelWidth + 2, y, clientWidth - pwLabelWidth - 1, 1);
 }
 
-void ServerOverlay::ShowOverlay() {
-    if (const auto configuration = readServerConfiguration()) {
-        App::Overlays().Push(std::shared_ptr<ServerOverlay>(new ServerOverlay(*configuration)));
+void ServerOverlay::ShowOverlay(api::Context& musikcore) {
+    if (const auto configuration = readServerConfiguration(musikcore)) {
+        App::Overlays().Push(std::shared_ptr<ServerOverlay>(new ServerOverlay(musikcore, *configuration)));
     }
 }
 
-bool ServerOverlay::Available() {
-    return readServerConfiguration().has_value();
+bool ServerOverlay::Available(api::Context& musikcore) {
+    return readServerConfiguration(musikcore).has_value();
 }
 
 void ServerOverlay::Load(const ServerConfiguration& configuration) {
@@ -331,7 +332,7 @@ bool ServerOverlay::Save() {
         return false;
     }
 
-    return configureServer({
+    return configureServer(this->musikcore, {
         this->enableWssCb->IsChecked(), this->enableHttpCb->IsChecked(), this->ipv6Cb->IsChecked(),
         this->enableSyncTransCb->IsChecked(), static_cast<uint16_t>(wssPort), static_cast<uint16_t>(httpPort),
         cacheCount, maxTransCount, this->pwInput->GetText()

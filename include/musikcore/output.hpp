@@ -39,27 +39,28 @@ namespace musik { namespace core { namespace api {
      * Other failures throw Error.
      * @thread_any
      */
-    inline OutputConfiguration ReadOutputConfiguration() {
+    inline OutputConfiguration ReadOutputConfiguration(Context& context) {
         OutputConfiguration settings;
-        const auto result = mc_output_read_configuration([](void* data, const mc_output_configuration* value) {
-            auto& output = *static_cast<OutputConfiguration*>(data);
-            output.selectedDriver = value->selected_driver;
-            output.transport = value->transport;
-            output.drivers.reserve(value->driver_count);
-            for (size_t i = 0; i < value->driver_count; ++i) {
-                output.drivers.emplace_back(value->drivers[i]);
-            }
+        const auto result = mc_output_read_configuration(
+            context.Get(),
+            [](void* data, const mc_output_configuration* value) {
+                auto& output = *static_cast<OutputConfiguration*>(data);
+                output.selectedDriver = value->selected_driver;
+                output.transport = value->transport;
+                output.drivers.reserve(value->driver_count);
+                for (size_t i = 0; i < value->driver_count; ++i) {
+                    output.drivers.emplace_back(value->drivers[i]);
+                }
 
-            output.devices.reserve(value->device_count);
-            for (size_t i = 0; i < value->device_count; ++i) {
-                const auto& device = value->devices[i];
-                output.devices.push_back({ std::string(device.id), std::string(device.name) });
-            }
-            output.selectedDevice = {
-                std::string(value->selected_device.id),
-                std::string(value->selected_device.name)
-            };
-        }, &settings);
+                output.devices.reserve(value->device_count);
+                for (size_t i = 0; i < value->device_count; ++i) {
+                    const auto& device = value->devices[i];
+                    output.devices.push_back({ std::string(device.id), std::string(device.name) });
+                }
+                output.selectedDevice = { std::string(value->selected_device.id),
+                    std::string(value->selected_device.name) };
+            },
+            &settings);
         if (result != MC_OK && result != MC_ERROR_UNSUPPORTED) {
             throw Error(result);
         }
@@ -70,30 +71,30 @@ namespace musik { namespace core { namespace api {
      * Select an available driver by name.
      * @thread_any
      */
-    inline mc_result SelectOutputDriver(std::string_view name) {
+    inline mc_result SelectOutputDriver(Context& context, std::string_view name) {
         if (detail::hasEmbeddedNull(name)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        return mc_output_select_driver(std::string(name).c_str());
+        return mc_output_select_driver(context.Get(), std::string(name).c_str());
     }
 
     /**
      * Select a device on the active driver. An empty ID uses its default device.
      * @thread_any
      */
-    inline mc_result SelectOutputDevice(std::string_view driver, std::string_view id) {
+    inline mc_result SelectOutputDevice(Context& context, std::string_view driver, std::string_view id) {
         if (detail::hasEmbeddedNull(driver) || detail::hasEmbeddedNull(id)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        return mc_output_select_device(std::string(driver).c_str(), std::string(id).c_str());
+        return mc_output_select_device(context.Get(), std::string(driver).c_str(), std::string(id).c_str());
     }
 
     /**
      * Apply the current output settings to local playback.
      * @thread_any
      */
-    inline mc_result ReloadOutput() {
-        return mc_output_reload();
+    inline mc_result ReloadOutput(Context& context) {
+        return mc_output_reload(context.Get());
     }
 
     /**

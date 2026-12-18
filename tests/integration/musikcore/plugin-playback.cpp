@@ -34,15 +34,15 @@ namespace {
         return ready.wait_for(5s) == std::future_status::ready;
     }
 
-    bool reloadDuringPlayback(const char* media) {
-        if (!api::ListVisualizers().empty() || api::ShowVisualizer(0) != MC_ERROR_NOT_FOUND ||
-            api::HideVisualizer() != MC_ERROR_NOT_FOUND)
+    bool reloadDuringPlayback(api::Context& context, const char* media) {
+        if (!api::ListVisualizers(context).empty() || api::ShowVisualizer(context, 0) != MC_ERROR_NOT_FOUND ||
+            api::HideVisualizer(context) != MC_ERROR_NOT_FOUND)
         {
             std::fputs("An empty visualizer registry did not return empty results\n", stderr);
             return false;
         }
 
-        const auto output = api::ReadOutputConfiguration();
+        const auto output = api::ReadOutputConfiguration(context);
         if (output.drivers.size() != 1 || output.drivers.front() != nullOutput ||
             output.selectedDriver != nullOutput)
         {
@@ -50,18 +50,18 @@ namespace {
             return false;
         }
 
-        if (api::SelectOutputDriver(nullOutput) != MC_OK ||
-            api::SelectOutputDriver(unavailableOutput) != MC_ERROR_NOT_FOUND ||
-            api::SelectOutputDevice(unavailableOutput, {}) != MC_ERROR_NOT_FOUND)
+        if (api::SelectOutputDriver(context, nullOutput) != MC_OK ||
+            api::SelectOutputDriver(context, unavailableOutput) != MC_ERROR_NOT_FOUND ||
+            api::SelectOutputDevice(context, unavailableOutput, {}) != MC_ERROR_NOT_FOUND)
         {
             std::fputs("Output selection accepted an unavailable driver\n", stderr);
             return false;
         }
 
         if (api::SetOutputTransport(MC_OUTPUT_CROSSFADE) != MC_OK ||
-            api::ReadOutputConfiguration().transport != MC_OUTPUT_CROSSFADE ||
+            api::ReadOutputConfiguration(context).transport != MC_OUTPUT_CROSSFADE ||
             api::SetOutputTransport(MC_OUTPUT_GAPLESS) != MC_OK ||
-            api::ReadOutputConfiguration().transport != MC_OUTPUT_GAPLESS)
+            api::ReadOutputConfiguration(context).transport != MC_OUTPUT_GAPLESS)
         {
             std::fputs("Output configuration did not preserve the selected transport\n", stderr);
             return false;
@@ -91,7 +91,7 @@ namespace {
         prefs->SetString(prefs::keys::OutputPlugin, unavailableOutput);
         transport.ReloadOutput();
         if (transport.GetPlaybackState() != State::Stopped ||
-            api::ReadOutputConfiguration().selectedDriver != nullOutput)
+            api::ReadOutputConfiguration(context).selectedDriver != nullOutput)
         {
             std::fputs("Reload did not stop playback and select the fallback output\n", stderr);
             return false;
@@ -118,7 +118,7 @@ int main(int argc, char** argv) {
 
     {
         CoreRuntime runtime;
-        if (!reloadDuringPlayback(argv[1])) {
+        if (!reloadDuringPlayback(runtime.Engine(), argv[1])) {
             return 1;
         }
     }

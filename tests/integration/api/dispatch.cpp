@@ -677,28 +677,34 @@ static bool check_independent_subscriptions(State& state) {
         int calls = 0;
     } first, second, late;
 
-    auto disconnect = [](void* data, const mc_equalizer_event*) {
+    auto disconnect = [](void* data, const mc_library_event*) {
         auto& listener = *static_cast<Listener*>(data);
         ++listener.calls;
         mc_unregister_listener(&listener.subscription);
     };
-    auto count = [](void* data, const mc_equalizer_event*) { ++static_cast<Listener*>(data)->calls; };
+    auto count = [](void* data, const mc_library_event*) { ++static_cast<Listener*>(data)->calls; };
 
     const bool registered =
-        mc_equalizer_register_listener(state.context, disconnect, &first, &first.subscription) == MC_OK &&
-        mc_equalizer_register_listener(state.context, count, &second, &second.subscription) == MC_OK &&
-        mc_equalizer_register_listener(state.context, count, &second, &second.subscription) == MC_ERROR_INVALID_ARGUMENT;
+        mc_library_register_listener(state.context, disconnect, &first, &first.subscription) == MC_OK &&
+        mc_library_register_listener(state.context, count, &second, &second.subscription) == MC_OK &&
+        mc_library_register_listener(state.context, count, &second, &second.subscription) == MC_ERROR_INVALID_ARGUMENT;
 
-    musik::core::ffi::publish_equalizer_event(*state.context);
+    if (musik::core::ffi::publish_library_selection(*state.context, {}, {}, true) != MC_OK) {
+        return false;
+    }
     const auto initial = mc_context_dispatch(state.context);
-    musik::core::ffi::publish_equalizer_event(*state.context);
+    if (musik::core::ffi::publish_library_selection(*state.context, {}, {}, true) != MC_OK) {
+        return false;
+    }
     const auto again = mc_context_dispatch(state.context);
 
-    musik::core::ffi::publish_equalizer_event(*state.context);
+    if (musik::core::ffi::publish_library_selection(*state.context, {}, {}, true) != MC_OK) {
+        return false;
+    }
     mc_unregister_listener(&first.subscription);
     mc_unregister_listener(&second.subscription);
     /* registering before dispatch must not pick up a change queued for the old listeners. */
-    const auto added = mc_equalizer_register_listener(state.context, count, &late, &late.subscription);
+    const auto added = mc_library_register_listener(state.context, count, &late, &late.subscription);
     const auto removed = mc_context_dispatch(state.context);
     mc_unregister_listener(&late.subscription);
     return added == MC_OK && late.calls == 0 && registered && initial == MC_OK && again == MC_OK && removed == MC_OK &&

@@ -112,8 +112,8 @@ bool GlobalHotkeys::Handle(const std::string& kn) {
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::ToggleVisualizer, kn)) {
-        if (api::HideVisualizer() == MC_ERROR_NOT_FOUND) {
-            VisualizerOverlay::Show();
+        if (api::HideVisualizer(this->musikcore) == MC_ERROR_NOT_FOUND) {
+            VisualizerOverlay::Show(this->musikcore);
         }
         return true;
     }

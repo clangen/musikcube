@@ -1,7 +1,7 @@
 #ifndef MUSIKCORE_VISUALIZER_H
 #define MUSIKCORE_VISUALIZER_H
 
-#include <musikcore/abi.h>
+#include <musikcore/context.h>
 #include <stdbool.h>
 
 #ifdef __cplusplus
@@ -21,25 +21,26 @@ typedef void (MC_CALL *mc_visualizer_list_fn)(void* user_data, const mc_string_v
  * @lifetime_callback{Values supplied to the callback}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_visualizer_list(mc_visualizer_list_fn read, void* user_data);
+MC_API mc_result MC_CALL mc_visualizer_list(
+    const mc_context* context, mc_visualizer_list_fn read, void* user_data);
 
 /**
  * Show the visualizer at the given list index. Unknown indices return MC_ERROR_NOT_FOUND.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_visualizer_show(size_t index);
+MC_API mc_result MC_CALL mc_visualizer_show(const mc_context* context, size_t index);
 
 /**
  * Hide the open visualizer. Returns MC_ERROR_NOT_FOUND when none is visible.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_visualizer_hide(void);
+MC_API mc_result MC_CALL mc_visualizer_hide(const mc_context* context);
 
 /**
  * Report whether the selected visualizer is visible. Call from any ordinary thread.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_visualizer_is_visible(bool* out_visible);
+MC_API mc_result MC_CALL mc_visualizer_is_visible(const mc_context* context, bool* out_visible);
 
 /** @ingroup c_visualizer */
 enum {
@@ -50,7 +51,7 @@ enum {
  * Enable capture for the managed runtime. Disabled by default.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_visualizer_set_spectrum_enabled(bool enabled);
+MC_API mc_result MC_CALL mc_visualizer_set_spectrum_enabled(const mc_context* context, bool enabled);
 
 /**
  * Copy one FFT frame into a caller-owned array of at least MC_VISUALIZER_SPECTRUM_BINS floats. Bins
@@ -60,7 +61,8 @@ MC_API mc_result MC_CALL mc_visualizer_set_spectrum_enabled(bool enabled);
  * failure.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_visualizer_read_spectrum(float* bins, size_t capacity, uint32_t* sample_rate_hz);
+MC_API mc_result MC_CALL mc_visualizer_read_spectrum(
+    const mc_context* context, float* bins, size_t capacity, uint32_t* sample_rate_hz);
 
 /** @} */
 

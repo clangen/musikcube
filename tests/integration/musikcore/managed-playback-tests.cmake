@@ -49,7 +49,7 @@ if(TARGET nullout AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET ta
     add_dependencies(musikcore_managed_runtime_test httpdatastream)
     add_test(NAME musikcore.integration.api.remote_audio COMMAND "${CMAKE_COMMAND}"
       ${indexed_fixture_arguments} "${indexed_remote_seed}" "-DMANAGED_RUNTIME_TEST=$<TARGET_FILE:musikcore_managed_runtime_test>"
-      "-DSERVER_PLUGIN=$<TARGET_FILE:server>" "-DHTTP_DATASTREAM_PLUGIN=$<TARGET_FILE:httpdatastream>"
+      ${managed_runtime_plugins} "-DHTTP_DATASTREAM_PLUGIN=$<TARGET_FILE:httpdatastream>"
       "-DNULL_OUTPUT=$<TARGET_FILE:musikcore_observed_nullout>" -P "${indexed_script}")
     set_tests_properties(musikcore.integration.api.remote_audio PROPERTIES
       LABELS "integration;musikcore;transport;playback;contract" FIXTURES_REQUIRED indexed_remote_library TIMEOUT 30)

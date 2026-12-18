@@ -34,6 +34,8 @@
 
 #pragma once
 
+#include <musikcore/context.hpp>
+
 #include <functional>
 
 #include <functional>
@@ -53,7 +55,7 @@ namespace musik {
         public:
             using Callback = std::function<void()>;
 
-            static void Show(Callback callback);
+            static void Show(core::api::Context& musikcore, Callback callback);
 
             virtual void Layout();
             virtual bool KeyPress(const std::string& key);
@@ -61,13 +63,14 @@ namespace musik {
             void OnReplayGainPressed(cursespp::TextLabel* label);
 
         private:
-            PreampOverlay(Callback callback);
+            PreampOverlay(core::api::Context& musikcore, Callback callback);
 
             void RecalculateSize();
             void InitViews();
             bool Save();
             void Load();
 
+            core::api::Context& musikcore;
             Callback callback;
             int width, height, x, y;
 

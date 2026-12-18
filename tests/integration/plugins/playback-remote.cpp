@@ -1,6 +1,7 @@
 #include <musikcore/musikcore.hpp>
 #include <musikcore/plugin/playback-remote.h>
 #include "../../support/host-wakeup.h"
+#include "../../support/DispatchWorker.h"
 
 #include <chrono>
 #include <cstdio>
@@ -102,11 +103,14 @@ int main(int argc, char** argv) {
         options.wakeup_user_data = wake.get();
         musik::core::api::Context context(options);
         constexpr char id[] = "org.musikcube.test.playback-remote";
-        require(mc_plugin_apply_settings(id) == MC_OK, "restart while a plugin worker uses a global SDK call");
+        require(mc_plugin_apply_settings(context.Get(), id) == MC_OK, "restart while a plugin worker reads output settings");
         waitForEvents(context, wake.get(), path, [](const std::string& events) {
             return events.find("join-released-worker\n") != std::string::npos &&
                 events.find("worker-controls-restored\n") != std::string::npos;
         }, "the original worker exits and the replacement can call the SDK");
+        require(CallFromTestWorker(context.Get(), [&] {
+            return mc_plugin_apply_settings(context.Get(), id);
+        }) == MC_ERROR_BUSY, "a worker cannot synchronously restart a playback remote");
         require(context.Close() == MC_OK, "close after worker calls are restored");
         return 0;
     }
@@ -119,7 +123,19 @@ int main(int argc, char** argv) {
         options.services = MC_SERVICE_PLAYBACK;
         options.flags = MC_CONTEXT_START_LOCAL;
         musik::core::api::Context context(options);
-        require(context.Dispatch() == MC_OK, "reload a different remote during a callback");
+        /* only the host can reload plugins. restart the peer inside an SDK
+        callback while its original startup post is still queued. */
+        const auto reload = [](void* data, const mc_plugin_info* plugin) {
+            constexpr char peer[] = "org.musikcube.test.playback-remote-peer";
+            if (std::string_view(plugin->id) == peer) {
+                require(mc_plugin_apply_settings(static_cast<mc_context*>(data), peer) == MC_OK,
+                    "reload the peer from the host callback");
+            }
+        };
+        std::ofstream(path, std::ios::app) << "reload-begin\n";
+        require(mc_plugins_list(context.Get(), reload, context.Get()) == MC_OK, "inspect playback remotes");
+        std::ofstream(path, std::ios::app) << "reload-finished\n";
+        require(context.Dispatch() == MC_OK, "run the original remote's startup callback");
         require(context.Dispatch() == MC_OK, "run the replacement remote's startup callback");
         require(context.Close() == MC_OK, "close both remotes after reload");
 

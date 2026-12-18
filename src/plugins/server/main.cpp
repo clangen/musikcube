@@ -128,6 +128,15 @@ namespace {
             {
                 return MC_ERROR_UNSUPPORTED;
             }
+            const auto* playback = this->context.playback;
+            if (!playback || playback->struct_size < sizeof(mc_plugin_playback_service) ||
+                !playback->with_playback_async || !playback->get_equalizer_state ||
+                !playback->set_equalizer_enabled || !playback->set_equalizer_gains ||
+                !playback->read_output_configuration || !playback->read_output_driver_configuration ||
+                !playback->configure_output || !playback->reload_output)
+            {
+                return MC_ERROR_UNSUPPORTED;
+            }
             this->context.stopping.store(false);
             if (this->context.settings.Boolean(serverprefs::AudioEnabled.c_str(), true) && !this->httpServer.Start()) {
                 return MC_ERROR_IO;

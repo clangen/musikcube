@@ -43,7 +43,7 @@ namespace {
         std::cout << '\n';
     }
 
-    void printSettings(const std::string& driver, const std::vector<api::PluginInfo>& plugins) {
+    void printSettings(api::Context& context, const std::string& driver, const std::vector<api::PluginInfo>& plugins) {
         /* output drivers use their plugin's display name. settings are read by plugin ID. */
         const auto plugin = std::find_if(plugins.begin(), plugins.end(), [&](const auto& item) {
             return !item.id.empty() && item.name == driver;
@@ -54,7 +54,7 @@ namespace {
             return;
         }
 
-        const auto settings = api::ReadPluginSettings(plugin->id);
+        const auto settings = api::ReadPluginSettings(context, plugin->id);
 
         if (!settings || settings->empty()) {
             std::cout << "  Settings    None exposed\n";
@@ -79,9 +79,9 @@ namespace {
         }
     }
 
-    void printOutputs() {
-        const auto output = api::ReadOutputConfiguration();
-        const auto plugins = api::ListPlugins();
+    void printOutputs(api::Context& context) {
+        const auto output = api::ReadOutputConfiguration(context);
+        const auto plugins = api::ListPlugins(context);
 
         std::cout << "AUDIO OUTPUT  /  " << output.drivers.size() << " drivers\n"
                   << "Transport     " << (output.transport == MC_OUTPUT_CROSSFADE ? "Crossfade" : "Gapless") << '\n';
@@ -90,14 +90,14 @@ namespace {
             std::cout << "\n" << driver << (driver == output.selectedDriver ? "  [active]" : "") << '\n';
 
             /* inspect even inactive drivers without changing the listener's selection. */
-            const auto status = mc_output_read_driver_configuration(driver.c_str(), printDevices, nullptr);
+            const auto status = mc_output_read_driver_configuration(context.Get(), driver.c_str(), printDevices, nullptr);
 
             if (status != MC_OK) {
                 std::cout << "  Devices     Unavailable (" << api::Error(status).what() << ")\n";
             }
 
             try {
-                printSettings(driver, plugins);
+                printSettings(context, driver, plugins);
             }
             catch (const api::Error& error) {
                 std::cout << "  Settings    Unavailable (" << error.what() << ")\n";
@@ -105,8 +105,8 @@ namespace {
         }
     }
 
-    void printEqualizer() {
-        const auto equalizer = api::ReadEqualizer();
+    void printEqualizer(api::Context& context) {
+        const auto equalizer = api::ReadEqualizer(context);
 
         if (!equalizer) {
             std::cout << "\nEQUALIZER  /  unavailable\n";
@@ -144,10 +144,10 @@ int main(int argc, char** argv) {
 
         api::Context context(options);
 
-        printOutputs();
-        printEqualizer();
+        printOutputs(context);
+        printEqualizer(context);
 
-        const auto visualizers = api::ListVisualizers();
+        const auto visualizers = api::ListVisualizers(context);
         std::cout << "\nVISUALIZERS  /  " << visualizers.size() << '\n';
 
         for (const auto& name : visualizers) {

@@ -48,7 +48,7 @@ namespace runtime_tests {
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
         api::Context context(options);
-        if (!TEST_CHECK(mc_equalizer_set_enabled(false) == MC_OK)) {
+        if (!TEST_CHECK(mc_equalizer_set_enabled(context.Get(), false) == MC_OK)) {
             return false;
         }
 
@@ -78,8 +78,8 @@ namespace runtime_tests {
 
             double gains[MC_EQUALIZER_BAND_COUNT];
             std::fill(std::begin(gains), std::end(gains), 15.0);
-            if (!TEST_CHECK(mc_equalizer_set_gains(gains, MC_EQUALIZER_BAND_COUNT) == MC_OK) ||
-                !TEST_CHECK(mc_equalizer_set_enabled(true) == MC_OK))
+            if (!TEST_CHECK(mc_equalizer_set_gains(context.Get(), gains, MC_EQUALIZER_BAND_COUNT) == MC_OK) ||
+                !TEST_CHECK(mc_equalizer_set_enabled(context.Get(), true) == MC_OK))
             {
                 return false;
             }
@@ -96,7 +96,7 @@ namespace runtime_tests {
                 return false;
             }
 
-            if (!TEST_CHECK(mc_equalizer_set_enabled(false) == MC_OK)) {
+            if (!TEST_CHECK(mc_equalizer_set_enabled(context.Get(), false) == MC_OK)) {
                 return false;
             }
             fill();
