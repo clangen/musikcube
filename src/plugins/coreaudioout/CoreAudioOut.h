@@ -43,7 +43,8 @@
 /* the engine fills a PCM ring. the output unit pulls frames from it at the device cadence. */
 class CoreAudioOut {
 public:
-    CoreAudioOut() = default;
+    explicit CoreAudioOut(const mc_plugin_services* services = nullptr,
+        musik::plugins::OutputTimingEstimator::TimeSource& clock = musik::plugins::OutputTimingEstimator::Now);
     CoreAudioOut(const CoreAudioOut&) = delete;
     CoreAudioOut(CoreAudioOut&&) = delete;
     ~CoreAudioOut() = default;
@@ -67,11 +68,18 @@ public:
     mc_result GetDefaultFormat(mc_string_view device, mc_audio_format& format);
 
 private:
+    static constexpr unsigned Rendering = 1;
+    static constexpr unsigned Flushing = 2;
+
     static OSStatus Render(void*, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32,
         UInt32, AudioBufferList*) noexcept;
+    uint64_t PresentationDelay(const AudioTimeStamp& timestamp, uint64_t period) noexcept;
+    void ReportPlayback() noexcept;
+    void ResetRing() noexcept;
     void NotifyDrainWaiter() noexcept;
     void FinishProducer() noexcept;
 
+    const mc_plugin_host* host;
     AudioUnit unit = nullptr;
     musik::plugins::OutputTimingEstimator timingEstimator;
     mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
@@ -82,11 +90,21 @@ private:
     std::atomic<uint64_t> read { 0 };
     /* absolute read position at which the last rejected write fits. */
     std::atomic<uint64_t> readyAtReadFrame { 0 };
-    std::atomic<uint64_t> audibleEnd { 0 };
+    std::atomic<unsigned> renderState { 0 };
     std::atomic<bool> draining { false };
     std::atomic<unsigned> producers { 0 };
     std::atomic<bool> stopped { true };
     std::atomic<bool> paused { false };
     std::atomic<double> volume { 1.0 };
     std::atomic<uint64_t> drainNotifications { 0 };
+
+    /* only the render thread updates these while playing. the timeout
+    probe can sample the atomic counters while the device is still live. */
+    uint64_t nextCallback = 0;
+    uint64_t trailingSilence = 0;
+    std::atomic<uint64_t> renderCalls { 0 };
+    std::atomic<uint64_t> requestedFrames { 0 };
+    std::atomic<uint64_t> maxLateness { 0 };
+    std::atomic<uint64_t> underrunFrames { 0 };
+    std::atomic<uint64_t> rejectedTimestamps { 0 };
 };

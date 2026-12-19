@@ -14,7 +14,8 @@ queue keeps allocation and locks out of the hardware callback. */
 
 class PortAudioOut {
 public:
-    PortAudioOut();
+    explicit PortAudioOut(musik::plugins::OutputTimingEstimator::TimeSource& clock =
+        musik::plugins::OutputTimingEstimator::Now);
     ~PortAudioOut();
 
     PortAudioOut(const PortAudioOut&) = delete;

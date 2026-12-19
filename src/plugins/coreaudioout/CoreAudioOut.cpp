@@ -38,12 +38,17 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <cmath>
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
 
 namespace {
+    constexpr uint64_t nanosPerSecond = 1'000'000'000;
+    const auto maxPresentationLead = AudioConvertNanosToHostTime(
+        musik::plugins::OutputTimingEstimator::MaxPresentationLeadSeconds * nanosPerSecond);
+
     /* CF strings are not guaranteed to expose a direct UTF-8 pointer. copy
     through the conversion API and release every retained property value. */
     std::string stringProperty(AudioDeviceID device, AudioObjectPropertySelector selector) {
@@ -130,12 +135,27 @@ namespace {
     }
 }
 
+CoreAudioOut::CoreAudioOut(
+    const mc_plugin_services* services, musik::plugins::OutputTimingEstimator::TimeSource& clock)
+: host(services ? services->host : nullptr)
+, timingEstimator(clock)
+{
+}
+
+void CoreAudioOut::ResetRing() noexcept {
+    this->read.store(0);
+    this->written.store(0);
+    this->readyAtReadFrame.store(0);
+    this->nextCallback = 0;
+    this->trailingSilence = 0;
+    this->timingEstimator.Reset(this->format.sample_rate);
+}
+
 mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_output_callbacks& callbacks) {
     auto device = findDevice({ options.device_id, options.device_id ? std::strlen(options.device_id) : 0 });
     if (device == kAudioObjectUnknown) {
         return MC_ERROR_NOT_FOUND;
     }
-    this->timingEstimator.Reset(options.format.sample_rate);
     this->format = options.format;
     this->callbacks = callbacks;
     this->capacity = options.queue_capacity_frames ? options.queue_capacity_frames : 32768;
@@ -170,10 +190,7 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
         .inputProcRefCon = this,
     };
     this->volume.store(options.initial_volume);
-    this->written.store(0);
-    this->read.store(0);
-    this->readyAtReadFrame.store(0);
-    this->audibleEnd.store(0);
+    this->ResetRing();
     if (AudioUnitSetProperty(this->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
             &format, sizeof(format)) != noErr ||
         AudioUnitSetProperty(this->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
@@ -228,14 +245,57 @@ mc_result CoreAudioOut::QueueAudioBuffer(const mc_output_buffer& block) noexcept
     return MC_OK;
 }
 
+uint64_t CoreAudioOut::PresentationDelay(const AudioTimeStamp& timestamp, uint64_t period) noexcept {
+    if (timestamp.mFlags & kAudioTimeStampHostTimeValid) {
+        const auto now = AudioGetCurrentHostTime();
+        if (timestamp.mHostTime >= now) {
+            const auto lead = timestamp.mHostTime - now;
+            if (lead <= maxPresentationLead) {
+                return AudioConvertHostTimeToNanos(lead);
+            }
+            this->rejectedTimestamps.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    /* without a usable presentation timestamp, estimate one device pull
+    of lead. never extend the audible tail by the length of a clock jump. */
+    return period;
+}
+
 OSStatus CoreAudioOut::Render(void* context, AudioUnitRenderActionFlags*, const AudioTimeStamp* timestamp,
     UInt32, UInt32 frames, AudioBufferList* buffers) noexcept
 {
     auto& output = *static_cast<CoreAudioOut*>(context);
     auto* destination = static_cast<float*>(buffers->mBuffers[0].mData);
+    const auto channels = output.format.channels;
+    unsigned idle = 0;
+    if (!output.renderState.compare_exchange_strong(idle, Rendering)) {
+        /* a seek owns the ring. give the device silence without waiting. */
+        std::fill_n(destination, size_t(frames) * channels, 0.0f);
+        return noErr;
+    }
     const auto read = output.read.load(std::memory_order_relaxed);
     const auto count = std::min<uint64_t>(frames, output.written.load(std::memory_order_acquire) - read);
-    const auto channels = output.format.channels;
+    const auto now = output.timingEstimator.CurrentTime();
+    const auto period = frames * nanosPerSecond / output.format.sample_rate;
+    output.renderCalls.fetch_add(1, std::memory_order_relaxed);
+    output.requestedFrames.fetch_add(frames, std::memory_order_relaxed);
+    if (output.nextCallback && now > output.nextCallback) {
+        const auto late = now - output.nextCallback;
+        if (late > output.maxLateness.load(std::memory_order_relaxed)) {
+            output.maxLateness.store(late, std::memory_order_relaxed);
+        }
+    }
+    output.nextCallback = now + period;
+
+    /* silence before startup and after the last frame is normal. only
+    count missing frames between two pulls that both supplied audio. */
+    if (count && output.trailingSilence) {
+        output.underrunFrames.fetch_add(output.trailingSilence, std::memory_order_relaxed);
+        output.trailingSilence = 0;
+    }
+    if (read || count) {
+        output.trailingSilence += frames - count;
+    }
     if (count) {
         const auto offset = read % output.capacity;
         const auto first = std::min(count, output.capacity - offset);
@@ -249,14 +309,9 @@ OSStatus CoreAudioOut::Render(void* context, AudioUnitRenderActionFlags*, const 
         }
 
         /* the timestamp identifies when the first frame reaches the device. exclude underrun silence. */
-        const auto now = musik::plugins::OutputTimingEstimator::Now();
-        const auto host = AudioGetCurrentHostTime();
-        const auto delay = (timestamp->mFlags & kAudioTimeStampHostTimeValid) && timestamp->mHostTime > host
-            ? AudioConvertHostTimeToNanos(timestamp->mHostTime - host)
-            : 0;
-        const auto end = now + delay + count * 1'000'000'000 / output.format.sample_rate;
+        const auto delay = output.PresentationDelay(*timestamp, period);
+        const auto end = now + delay + count * nanosPerSecond / output.format.sample_rate;
         output.timingEstimator.Publish(read + count, end);
-        output.audibleEnd.store(end);
         const auto nextRead = read + count;
         output.read.store(nextRead);
         const auto readyAt = output.readyAtReadFrame.load();
@@ -265,6 +320,9 @@ OSStatus CoreAudioOut::Render(void* context, AudioUnitRenderActionFlags*, const 
         }
     }
     std::fill_n(destination + count * channels, (frames - count) * channels, 0.0f);
+    if (output.renderState.fetch_and(~Rendering) & Flushing) {
+        output.renderState.notify_one();
+    }
     if (output.draining.load()) {
         output.NotifyDrainWaiter();
     }
@@ -281,8 +339,41 @@ void CoreAudioOut::NotifyDrainWaiter() noexcept {
     this->drainNotifications.notify_all();
 }
 
+/* called after the device stops pulling. keep formatting and host logging
+off the render thread and out of the seek path. */
+void CoreAudioOut::ReportPlayback() noexcept {
+    const auto calls = this->renderCalls.exchange(0);
+    const auto requested = this->requestedFrames.exchange(0);
+    const auto missing = this->underrunFrames.exchange(0);
+    const auto rejected = this->rejectedTimestamps.exchange(0);
+    const auto late = this->maxLateness.exchange(0);
+    this->nextCallback = 0;
+    this->trailingSilence = 0;
+    constexpr uint64_t reportLateness = 20'000'000;
+    if (!this->host || !this->host->log || (!missing && !rejected && late < reportLateness)) {
+        return;
+    }
+    char message[256];
+    const auto length = std::snprintf(message, sizeof(message),
+        "%u Hz, %llu callbacks, %llu requested frames, %llu underrun frames, "
+        "max callback lateness %.2f ms, %llu implausible timestamps",
+        this->format.sample_rate, calls, requested, missing, late / 1e6, rejected);
+    if (length > 0 && static_cast<size_t>(length) < sizeof(message)) {
+        constexpr char component[] = "CoreAudio";
+        this->host->log(this->host->host_context, MC_LOG_WARNING,
+            {
+                .data = component,
+                .length = sizeof(component) - 1,
+            },
+            {
+                .data = message,
+                .length = static_cast<size_t>(length),
+            });
+    }
+}
+
 mc_result CoreAudioOut::Stop() noexcept {
-    this->stopped.store(true);
+    const bool running = !this->stopped.exchange(true) && !this->paused.load();
     this->NotifyDrainWaiter();
     auto active = this->producers.load();
     while (active) {
@@ -290,34 +381,36 @@ mc_result CoreAudioOut::Stop() noexcept {
         active = this->producers.load();
     }
     if (this->unit) {
-        AudioOutputUnitStop(this->unit);
+        if (running && AudioOutputUnitStop(this->unit) != noErr) {
+            return MC_ERROR_IO;
+        }
         if (AudioComponentInstanceDispose(this->unit) != noErr) {
             return MC_ERROR_IO;
         }
         this->unit = nullptr;
+        this->ReportPlayback();
     }
     this->timingEstimator.Reset(0);
     return MC_OK;
 }
 
 mc_result CoreAudioOut::Flush() {
-    /* A seek only discards the PCM we copied into the ring. Stop rendering
-       while we clear it, then restart the same device with an empty ring. */
     if (this->stopped.load()) {
         return MC_ERROR_CANCELLED;
     }
-    if (!this->paused.load() && AudioOutputUnitStop(this->unit) != noErr) {
-        return MC_ERROR_IO;
+
+    /* queue and flush are serialized. exclude new pulls and let an admitted
+    callback finish publishing its position before clearing the old timeline. */
+    if (this->renderState.fetch_or(Flushing) & Rendering) {
+        this->renderState.wait(Rendering | Flushing);
     }
-    if (AudioUnitReset(this->unit, kAudioUnitScope_Global, 0) != noErr) {
-        return MC_ERROR_IO;
+    const bool waiting = this->read.load() < this->readyAtReadFrame.load();
+    this->ResetRing();
+    this->renderState.store(0);
+    if (waiting && this->callbacks.ready) {
+        this->callbacks.ready(this->callbacks.context);
     }
-    this->read.store(0);
-    this->written.store(0);
-    this->readyAtReadFrame.store(0);
-    this->audibleEnd.store(0);
-    this->timingEstimator.Reset(this->format.sample_rate);
-    return this->Resume();
+    return this->paused.load() ? this->Resume() : MC_OK;
 }
 
 mc_result CoreAudioOut::Pause() {
@@ -326,6 +419,7 @@ mc_result CoreAudioOut::Pause() {
     }
     this->timingEstimator.Pause();
     this->paused.store(true);
+    this->ReportPlayback();
     return MC_OK;
 }
 
@@ -357,8 +451,11 @@ mc_result CoreAudioOut::Drain() {
             result = MC_ERROR_CANCELLED;
             break;
         }
-        if (this->read.load() == this->written.load() &&
-            musik::plugins::OutputTimingEstimator::Now() >= this->audibleEnd.load())
+        /* pause shifts the presentation deadline. drain against the same
+        audible cursor we report to the player. */
+        auto timing = mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
+        if (this->read.load() == this->written.load() && this->GetTiming(timing) == MC_OK &&
+            (timing.valid_flags & MC_OUTPUT_TIMING_PLAYED) && timing.queued_seconds == 0)
         {
             break;
         }

@@ -343,7 +343,11 @@ namespace musik { namespace core { namespace audio {
                 std::lock_guard submit(this->submission);
                 const auto status = this->writer.TryQueueAudioBuffer(block, [this] {
                     std::lock_guard lock(this->mutex);
-                    return this->deviceInput && this->deviceInput == this->current;
+                    /* a fade can start while the device is full. the pending
+                    block still precedes the first mixed block unless its
+                    input was revoked or the new track sought past it. */
+                    return this->current && this->deviceInput &&
+                        (this->deviceInput == this->current || this->deviceInput == this->outgoing);
                 });
                 if (status != MC_ERROR_QUEUE_FULL) {
                     return status;

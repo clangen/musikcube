@@ -19,6 +19,12 @@ namespace {
     PaStreamCallback* streamCallback = nullptr;
     int fakeStream = 0;
     PaDeviceInfo device {};
+    PaStreamInfo streamInfo {};
+    uint64_t now = 1'000'000'000;
+
+    uint64_t clockNanos() noexcept {
+        return now;
+    }
 
     template<class T> mc_output_timing timingOf(const T& output) {
         auto timing = mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
@@ -73,7 +79,7 @@ PaError Pa_SetStreamFinishedCallback(PaStream*, PaStreamFinishedCallback* callba
     return paNoError;
 }
 const PaStreamInfo* Pa_GetStreamInfo(PaStream*) {
-    return nullptr;
+    return &streamInfo;
 }
 PaError Pa_StartStream(PaStream*) {
     return paNoError;
@@ -95,7 +101,8 @@ int main() {
     device.maxOutputChannels = 2;
     device.defaultSampleRate = 48000;
 
-    PortAudioOut output;
+    streamInfo.outputLatency = 0.011;
+    PortAudioOut output(clockNanos);
     Callbacks observations;
     auto callbacks = mc_output_callbacks MC_OUTPUT_CALLBACKS_DEFAULT;
     callbacks.context = &observations;
@@ -129,6 +136,22 @@ int main() {
     CHECK(scheduled.queued_seconds > 0);
     CHECK(!(scheduled.valid_flags & MC_OUTPUT_TIMING_DEVICE_LATENCY));
     CHECK(observations.completed == 1);
+    now += 50'000'000;
+    CHECK(timingOf(output).frames_played_by_driver == 0);
+    now += 51'000'000;
+    CHECK(timingOf(output).frames_played_by_driver == 1);
+
+    /* a macOS device reported a DAC time over 2,000 seconds ahead.
+    the stream's 11 ms output latency still gives a usable estimate. */
+    ++buffer.token;
+    CHECK(output.QueueAudioBuffer(buffer) == MC_OK);
+    clock.outputBufferDacTime = clock.currentTime + 2131.0;
+    CHECK(streamCallback(nullptr, rendered, 1, &clock, 0, streamContext) == paContinue);
+    now += 10'000'000;
+    CHECK(timingOf(output).frames_played_by_driver == 1);
+    now += 2'000'000;
+    CHECK(timingOf(output).frames_played_by_driver == 2);
+    clock.outputBufferDacTime = 10.1;
     CHECK(output.Stop() == MC_OK);
     observations = {};
     CHECK(output.Prepare(options, callbacks) == MC_OK);

@@ -1,7 +1,6 @@
 #include "PortAudioOut.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -9,6 +8,10 @@
 #include <string_view>
 
 namespace {
+    bool validLatency(double seconds) noexcept {
+        return seconds >= 0 && seconds <= musik::plugins::OutputTimingEstimator::MaxPresentationLeadSeconds;
+    }
+
     /* PortAudio initialization is process-wide and must not race another
     instance or a device enumeration. */
     std::mutex initializationMutex;
@@ -50,8 +53,9 @@ namespace {
     }
 }
 
-PortAudioOut::PortAudioOut()
-: initialized(initialize() == paNoError) {
+PortAudioOut::PortAudioOut(musik::plugins::OutputTimingEstimator::TimeSource& clock)
+: timingEstimator(clock)
+, initialized(initialize() == paNoError) {
 }
 
 PortAudioOut::~PortAudioOut() {
@@ -136,8 +140,7 @@ mc_result PortAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     this->timingEstimator.Reset(options.format.sample_rate);
     this->scheduledFrames = 0;
     const auto* infoTiming = Pa_GetStreamInfo(this->stream);
-    this->outputLatency =
-        infoTiming && std::isfinite(infoTiming->outputLatency) ? std::max(0.0, infoTiming->outputLatency) : 0.0;
+    this->outputLatency = infoTiming && validLatency(infoTiming->outputLatency) ? infoTiming->outputLatency : 0.0;
     this->format = options.format;
     this->callbacks = callbacks;
     this->waitingFrames.store(0);
@@ -214,7 +217,7 @@ int PortAudioOut::Callback(const void*, void* output, unsigned long frames, cons
         std::fill_n(target, remaining * channels, 0.0f);
         return paContinue;
     }
-    const auto callbackTime = musik::plugins::OutputTimingEstimator::Now();
+    const auto callbackTime = self.timingEstimator.CurrentTime();
     const float gain = self.volume.load(std::memory_order_relaxed);
     while (remaining) {
         const auto tail = self.tail.load(std::memory_order_relaxed);
@@ -248,9 +251,8 @@ int PortAudioOut::Callback(const void*, void* output, unsigned long frames, cons
         self.scheduledFrames += copied;
         /* PortAudio's DAC timestamp is the first sample, not the end of this
         callback. include only actual PCM, not any underrun silence after it. */
-        const auto latency = timing && std::isfinite(timing->outputBufferDacTime) && std::isfinite(timing->currentTime)
-            ? std::max(0.0, timing->outputBufferDacTime - timing->currentTime)
-            : self.outputLatency;
+        const auto lead = timing ? timing->outputBufferDacTime - timing->currentTime : self.outputLatency;
+        const auto latency = validLatency(lead) ? lead : self.outputLatency;
         const auto delay = latency + static_cast<double>(copied) / self.format.sample_rate;
         self.timingEstimator.Publish(self.scheduledFrames, callbackTime + static_cast<uint64_t>(delay * 1e9));
     }
@@ -391,6 +393,9 @@ mc_result PortAudioOut::Drain() {
     if (stopped != paNoError && stopped != paStreamIsStopped) {
         return MC_ERROR_IO;
     }
+    /* the device confirmed playback of the entire tail. its earlier
+    estimate can still put the last frame in the future. */
+    this->timingEstimator.Publish(this->scheduledFrames, this->timingEstimator.CurrentTime());
     return this->StartStream();
 }
 

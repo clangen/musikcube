@@ -210,13 +210,13 @@ while playback/libraries exist, then releases outputs before DLL unload. Reentry
 is checked before service mutation. Cleanup failures that prevent quiescence are
 fatal.
 
-CoreAudio allocates AudioQueue storage during prepare and copies PCM on producer
-workers. Callbacks allocate/free no storage and take no engine locks. Synchronous
-disposal quiesces callbacks before returning outstanding cancelled tokens. Drain
-requests AudioQueueStop(false) and waits for both accepted frames to complete
-and IsRunning to become false; buffer reuse alone does not prove audible playback
-has finished. Timing remains explicitly unknown until a meaningful backend
-measurement is available.
+CoreAudio preallocates a PCM ring during prepare and returns each token after
+copying its samples. An Audio Unit pulls from the ring without allocating or
+taking engine locks. A seek waits for an active pull to finish, clears the ring
+and starts a new timing generation. A pull that overlaps the reset receives
+silence. Normal pause stops the unit. A seek from pause resumes it. Drain uses
+the same estimated audible position as playback. See the
+[playback test audit](playback-test-audit.md#coreaudio-output) for device diagnostics.
 
 #### Replacement foundation validation
 
@@ -240,7 +240,7 @@ no natural Finished/automatic-next event. C playback remote tests cover startup
 rollback, stop ordering, and fatal exceptions at provider boundaries.
 
 The macOS gate `plugins.coreaudio_output` uses the physical
-AudioQueue with silent buffers, device UID selection, immediate/repeated drain,
+Audio Unit with silent buffers, device UID selection, immediate/repeated drain,
 pause/stop/restart, and format change. It also drives a generated silent WAV
 through the public context/URI-player API and the existing FFmpeg decoder,
 including live runtime shutdown. Only actual device absence permits a skip;
@@ -643,7 +643,9 @@ cutover gate is complete.
   - [x] Restore engine selection, catalog/settings, playback/UI, and installed
     consumers through the C output factory (Phase 4 validation above).
 - [x] **OUT-005** Convert `coreaudioout`.
-  `plugins.coreaudio_output` validates preallocated AudioQueue storage,
+  `plugins.coreaudio_render` checks ring resets without a device restart,
+  clock discontinuities and underrun reporting.
+  `plugins.coreaudio_output` validates preallocated Audio Unit ring storage,
   exactly-once return, interruptible drain, pause/restart, format changes,
   public URI playback, and teardown before DLL unload on macOS. Timing remains
   optional. A missing pinned device follows the system default on the next
@@ -678,8 +680,9 @@ cutover gate is complete.
   The PortAudio provider now registers the C output factory and uses a bounded
   preallocated queue. `plugins.portaudio_output` runs the shared output contract
   against the default macOS device when available. `plugins.portaudio_failure`
-  checks unexpected device termination and races with buffer submission. Other
-  supported platforms and physical device removal remain open.
+  checks unexpected device termination, races with buffer submission and
+  fallback to stream latency when the DAC timestamp is implausible.
+  Other supported platforms and physical device removal remain open.
 - [x] **OUT-009** Validate the converted `pulseout`.
   The PulseAudio provider now uses the C output factory and receives scoped
   settings. `plugins.pulse_output` covers PCM return, drain/reuse, the linear

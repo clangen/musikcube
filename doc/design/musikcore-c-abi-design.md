@@ -1452,8 +1452,13 @@ boundaries. Output destruction joins the worker before plugin services are
 released. FFT computation and plugin delivery run there, never on an output's
 real-time callback.
 
-CoreAudio estimates the audible cursor from scheduled AudioQueue buffer times;
-PortAudio uses callback DAC timestamps. Their private `OutputTimingEstimator`
+CoreAudio estimates the audible cursor from Audio Unit presentation timestamps.
+It estimates one callback period of lead if a timestamp is missing, stale or
+more than five seconds ahead. The cutoff allows for high-latency routes while
+limiting the effect of a faulty device clock. PortAudio applies the same
+limit to DAC timestamps and falls back to the stream's output latency.
+Its drain completion confirms all scheduled frames have played.
+Their private `OutputTimingEstimator`
 converts scheduled PCM deadlines to `mc_output_timing`, marks estimates, and
 includes hardware delay in the deadline rather than adding it again. It retains
 already-audible progress through gaps so old PCM cannot become pending again.

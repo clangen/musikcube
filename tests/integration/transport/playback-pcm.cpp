@@ -769,13 +769,13 @@ namespace {
         Player outgoing("", output, Player::Drain::Yes, listener, {}, &a);
         Player current("", output, Player::Drain::Yes, listener, {}, &b);
         constexpr size_t frames = 2048;
-        auto feed = [&](Writer& input, int channel) {
+        auto feed = [&](Writer& input, int channel, float level = 0.5f) {
             auto block = std::make_unique<Buffer>();
             block->SetSampleRate(sampleRate);
             block->SetChannels(2);
             block->SetSamples(frames * 2);
             for (size_t i = 0; i < frames; ++i) {
-                block->BufferPointer()[2 * i + channel] = 0.5f;
+                block->BufferPointer()[2 * i + channel] = level;
                 block->BufferPointer()[2 * i + 1 - channel] = 0;
             }
             if (input.TryQueueAudioBuffer(*block) != MC_OK) {
@@ -788,7 +788,7 @@ namespace {
         if (output->Resume() != MC_OK) {
             return false;
         }
-        if (mode == "replaced_write") {
+        if (mode == "replaced_write" || mode == "overlapping_write") {
             const auto hold = moduleSymbol<HoldCompletion>(module, "HoldPcmPrepare");
             const auto event = moduleSymbol<WaitCapture>(module, "WaitPcmCapture");
             if (!hold || !event) {
@@ -796,14 +796,35 @@ namespace {
             }
             hold(true);
             const bool preparing = feed(*a.input, 0) && event(CaptureEvent::Preparing, Observation::Await);
+            /* the mixer has taken the first block. distinguish it from the
+            next block that the decoder supplies before the fade starts. */
+            const bool overlap = mode == "overlapping_write";
+            const bool staged = preparing && (!overlap || feed(*a.input, 0, 0.25f));
             mixer->StartTransition(outgoing, current);
-            a.input->Revoke();
+            if (!overlap) {
+                a.input->Revoke();
+            }
             hold(false);
-            if (!preparing || !feed(*b.input, 1) || !wait(frames)) {
+            if (!staged || !feed(*b.input, 1) || !wait(frames)) {
                 return false;
             }
             std::vector<CapturedFrame> captured(read(nullptr, 0));
             read(captured.data(), captured.size());
+            if (overlap) {
+                if (!std::all_of(captured.begin(), captured.begin() + frames, [](const auto& frame) {
+                        return frame.left == 0.5f && frame.right == 0;
+                    }))
+                {
+                    std::fputs("Crossfade skipped the pending outgoing block\n", stderr);
+                    return false;
+                }
+                if (!wait(2 * frames)) {
+                    return false;
+                }
+                captured.resize(2 * frames);
+                read(captured.data(), captured.size());
+                return captured[frames].left == 0.25f && captured.back().right > 0;
+            }
             if (std::ranges::any_of(captured, [](const auto& frame) { return frame.left != 0; })) {
                 std::fputs("Replaced input submitted old PCM after the handoff\n", stderr);
                 return false;
@@ -1399,7 +1420,7 @@ int main(int argc, char** argv) {
     const bool retiredFade = mode == "retired_crossfade";
     const bool failedNextFade = mode == "failed_next_crossfade" || mode == "slow_skip";
     const bool outgoingInput = mode == "late_outgoing" || mode == "failed_outgoing" ||
-        mode == "outgoing_seek" || mode == "replaced_write";
+        mode == "outgoing_seek" || mode == "replaced_write" || mode == "overlapping_write";
     const bool stalledPlayback = mode == "stalled_stop" || mode == "stalled_failure";
     if (!stalledPlayback && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
         !seekEof && !seekTail && !stress && !benchmark && !pausedFade && !sourceOpen && !outputFailure && !retiredFade && !failedNextFade &&

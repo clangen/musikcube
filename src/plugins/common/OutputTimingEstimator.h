@@ -59,10 +59,17 @@ namespace musik { namespace plugins {
     public:
         using TimeSource = uint64_t() noexcept;
 
+        /* allow high-latency wireless routes. some drivers report a valid
+        presentation time minutes ahead of the current clock. */
+        static constexpr uint64_t MaxPresentationLeadSeconds = 5;
+
         /* the default host clock is used by plugins. a bounded, allocation-free
         replacement lets tests exercise deadlines without sleeping. */
         explicit OutputTimingEstimator(TimeSource& readTime = Now)
         : readTime(readTime) {}
+
+        /* schedule a deadline on the same clock that measures audible progress. */
+        uint64_t CurrentTime() const noexcept { return this->readTime(); }
 
         /* host monotonic nanoseconds, shared by deadlines and snapshot timestamps. */
         static uint64_t Now() noexcept {

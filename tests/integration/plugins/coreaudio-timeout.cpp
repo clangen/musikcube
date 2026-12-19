@@ -40,4 +40,14 @@ void reportCoreAudioTimeout(const musik::core::api::Player& player, const char* 
     std::fprintf(stderr, "CoreAudio timeout: ring frames read=%llu written=%llu, ready at read frame=%llu\n",
         static_cast<unsigned long long>(device.read.load()), static_cast<unsigned long long>(device.written.load()),
         static_cast<unsigned long long>(device.readyAtReadFrame.load()));
+    std::fprintf(stderr,
+        "CoreAudio timeout: %llu callbacks, %llu requested frames, %llu underrun frames, "
+        "max callback lateness %.2f ms, %llu implausible timestamps\n",
+        device.renderCalls.load(), device.requestedFrames.load(), device.underrunFrames.load(),
+        device.maxLateness.load() / 1e6, device.rejectedTimestamps.load());
+    auto timing = mc_output_timing MC_OUTPUT_TIMING_DEFAULT;
+    if (device.GetTiming(timing) == MC_OK) {
+        std::fprintf(stderr, "CoreAudio timeout: generation=%llu played=%llu queued=%.3fs\n", timing.generation,
+            timing.frames_played_by_driver, timing.queued_seconds);
+    }
 }
