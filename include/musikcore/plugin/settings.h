@@ -52,12 +52,12 @@ typedef struct mc_number_setting {
     int32_t precision;
 } mc_number_setting;
 
-/* describes an unrestricted UTF-8 plugin setting. */
+/* describes a UTF-8 plugin setting. */
 typedef struct mc_text_setting {
     /* case-sensitive UTF-8 setting key. */
     const char* key;
 
-    /* fallback used when no value is saved. */
+    /* fallback for missing or empty text. a nonempty default makes the field required. */
     const char* default_value;
 } mc_text_setting;
 

@@ -47,6 +47,7 @@ static void MC_CALL recordSetting(void* data, const mc_plugin_setting* setting) 
         ++settings.count;
     }
     else if (key == "label" && setting->value.type == MC_SETTING_TEXT) {
+        require(!setting->allow_empty, "a nonempty default requires a nonempty label");
         settings.label.assign(setting->value.data.text.data, setting->value.data.text.length);
         ++settings.count;
     }
@@ -82,6 +83,9 @@ static void checkSettings(mc_context* context) {
     entry.value.type = MC_SETTING_TEXT;
     entry.value.data.text = { "saved", 5 };
     require(mc_plugin_write_setting(context, plugin, &entry) == MC_OK, "save text");
+    entry.value.data.text = {};
+    require(mc_plugin_write_setting(context, plugin, &entry) == MC_ERROR_INVALID_ARGUMENT,
+        "reject clearing a label with a nonempty default");
     Settings saved;
     require(mc_plugin_read_settings(context, plugin, recordSetting, &saved) == MC_OK && saved.count == 3 &&
         !saved.enabled && saved.seconds == 3.5 && saved.label == "saved", "read saved mixed settings");

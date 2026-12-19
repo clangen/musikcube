@@ -29,6 +29,11 @@ namespace {
     std::string_view pluginText(mc_string_view text) {
         return std::string_view(text.data ? text.data : "", text.length);
     }
+
+    bool allowsEmptyText(const mc_text_setting& field) {
+        /* `Settings::GetString()` replaces empty text with a nonempty default on the next read. */
+        return !field.default_value || !*field.default_value;
+    }
 }
 
 mc_result MC_CALL mc_plugins_list(const mc_context* context, mc_plugin_info_fn read, void* data) {
@@ -139,8 +144,7 @@ mc_result MC_CALL mc_plugin_read_settings(
                 row.key = field.key;
                 row.value.type = MC_SETTING_TEXT;
                 row.value.data.text = { value.data(), value.size() };
-                /* the default only applies to missing keys. plugin text accepts an explicit empty value. */
-                row.allow_empty = true;
+                row.allow_empty = allowsEmptyText(field);
                 read(data, &row);
             }
             return MC_OK;
@@ -197,8 +201,8 @@ mc_result MC_CALL mc_plugin_write_settings(
                         return MC_ERROR_INVALID_ARGUMENT;
                     }
                 }
-                else if (find(schema.texts, schema.text_count)) {
-                    if (value.type != MC_SETTING_TEXT) {
+                else if (const auto* field = find(schema.texts, schema.text_count)) {
+                    if (value.type != MC_SETTING_TEXT || (!value.data.text.length && !allowsEmptyText(*field))) {
                         return MC_ERROR_INVALID_ARGUMENT;
                     }
                 }

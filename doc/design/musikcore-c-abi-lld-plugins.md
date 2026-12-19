@@ -831,8 +831,9 @@ cutover gate is complete.
   Server configuration is exposed through the plugin's settings schema; the
   dedicated TUI screen uses generic plugin operations, and the core has no
   server-specific configuration API. `musikcore.integration.api.managed_runtime`
-  checks that the schema permits clearing a saved password even when the
-  default is empty and that the cleared value reads back correctly.
+  checks that a saved password with an empty default can be cleared and read
+  back. `musikcore.integration.plugins.runtime` checks that a nonempty default
+  makes text required and that a rejected empty edit preserves the saved value.
   `api.managed_remote` checks hidden-track direct lookups, visible-only search,
   and playlist removal counts. `api.uri_player` checks that plugin settings
   reject off-owner access before invoking a callback.

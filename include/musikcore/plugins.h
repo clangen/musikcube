@@ -30,7 +30,7 @@ typedef struct mc_plugin_setting {
     int32_t precision; /**< Decimal places to display for a numeric value. */
     const mc_string_view* choices; /**< Allowed text choices. Null for unrestricted values. */
     size_t choice_count; /**< Number of choices. */
-    bool allow_empty; /**< Whether unrestricted text accepts an empty edit. */
+    bool allow_empty; /**< True for text with an empty or omitted default. Other text requires a value. */
 } mc_plugin_setting;
 
 /**
