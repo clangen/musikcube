@@ -343,7 +343,22 @@ namespace {
             return false;
         }
 
-        return WritePluginSetting(context, serverPluginId, "http_server_port", int32_t { 0 }) == MC_ERROR_INVALID_ARGUMENT;
+        const auto schema = ReadPluginSettings(context, serverPluginId);
+        if (!schema ||
+            !std::any_of(schema->begin(), schema->end(),
+                [](const auto& field) {
+                    return field.key == "password" && field.allowEmpty;
+                }))
+        {
+            std::fputs("The server schema must allow clearing the password\n", stderr);
+            return false;
+        }
+        if (WritePluginSetting(context, serverPluginId, "password", std::string {}) != MC_OK) {
+            return false;
+        }
+        const auto cleared = ReadServerConfiguration(context);
+        return cleared && cleared->password.empty() &&
+            WritePluginSetting(context, serverPluginId, "http_server_port", int32_t { 0 }) == MC_ERROR_INVALID_ARGUMENT;
     }
 
     /* both the real remote client and the direct HTTP probe authenticate to this

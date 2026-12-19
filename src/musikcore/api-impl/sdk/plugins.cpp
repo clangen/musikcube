@@ -139,7 +139,8 @@ mc_result MC_CALL mc_plugin_read_settings(
                 row.key = field.key;
                 row.value.type = MC_SETTING_TEXT;
                 row.value.data.text = { value.data(), value.size() };
-                row.allow_empty = !fallback.empty();
+                /* the default only applies to missing keys. plugin text accepts an explicit empty value. */
+                row.allow_empty = true;
                 read(data, &row);
             }
             return MC_OK;

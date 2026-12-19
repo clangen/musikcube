@@ -830,7 +830,9 @@ cutover gate is complete.
   using the offset. Android's queue screen requests 75 tracks per page.
   Server configuration is exposed through the plugin's settings schema; the
   dedicated TUI screen uses generic plugin operations, and the core has no
-  server-specific configuration API.
+  server-specific configuration API. `musikcore.integration.api.managed_runtime`
+  checks that the schema permits clearing a saved password even when the
+  default is empty and that the cleared value reads back correctly.
   `api.managed_remote` checks hidden-track direct lookups, visible-only search,
   and playlist removal counts. `api.uri_player` checks that plugin settings
   reject off-owner access before invoking a callback.
