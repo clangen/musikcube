@@ -584,6 +584,14 @@ void PlaybackQueue::ResolveTrack(size_t index, const std::optional<api::Track>& 
     std::function<void()> onMiss, std::optional<StateVersion> expectedQueueVersion) {
     const auto requestVersion = expectedQueueVersion ? *expectedQueueVersion : this->QueueVersion();
     CancelTrackLookup();
+    {
+        std::lock_guard lock(this->mutex);
+        /* a stream can still need the snapshot it started with. expire cached
+        metadata before a new lookup, not while confirming an open stream. */
+        if (this->metadataInvalidated.exchange(false)) {
+            this->recentTracks.clear();
+        }
+    }
     if (auto track = FindTrack(index, playing, requestVersion)) {
         ready(*track, requestVersion);
         return;
@@ -645,9 +653,6 @@ std::optional<api::Track> PlaybackQueue::FindTrack(
     const auto id = TrackIdAt(index, expectedQueueVersion);
     if (!id) {
         return {};
-    }
-    if (this->metadataInvalidated.exchange(false)) {
-        this->recentTracks.clear();
     }
     for (const auto& track : this->recentTracks) {
         if (track.Id() == *id) {

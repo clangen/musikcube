@@ -312,6 +312,19 @@ namespace wrapper_tests {
                 std::fprintf(stderr, "indexer completion discarded a pending playback start\n");
                 return playbackFailure(__LINE__);
             }
+            /* the first stream notification still needs the snapshot that was
+            resolved for this start, even when another scan finishes first. */
+            local->Indexer()->Finished.Publish(1);
+            output->state = audio::PlaybackState::Prepared;
+            output->stream = audio::StreamState::Buffered;
+            output->StreamEvent.Publish(output->stream, output->uri);
+            output->PlaybackEvent.Publish(output->state);
+            host.Dispatch();
+            const auto metadata = playback.CurrentTrackMetadata();
+            if (!metadata || metadata->Id() != result.Id(0)) {
+                std::fprintf(stderr, "prepared playback lost its track metadata after an indexer scan\n");
+                return playbackFailure(__LINE__);
+            }
         }
 
         db::Connection database;
