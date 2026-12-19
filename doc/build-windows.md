@@ -116,7 +116,20 @@ node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_c
 
 The benchmark reports startup, search and filter latency, idle and playback CPU, and process memory. It writes raw samples to `results.json` in the specified output directory.
 
-### Package a Release build with MilkDrop
+### Package a Windows release
+
+The standard Windows download includes `musikcube.exe`, `musikcube-cmd.exe` and
+`musikcube-wtl.exe`. The applications share one copy of the musikcore runtime and
+plugins. Extract the entire ZIP to keep `resources/tui` and `resources/wtl` beside
+the executables.
+
+The Windows workflow publishes this package under both the `musikcube-tui` and
+`musikcube-tui-wtl` names. The separate `musikcube-wtl` download remains available.
+The local release script creates `musikcube_<version>_win64.zip`. Its first
+packaging run downloads the bindings revision pinned in
+`.github/actions/test-bindings/revision` and its WTL submodule. It builds the
+WTL client against the same Release SDK as the terminal application. Ordinary
+solution builds and `--skip-archive` skip this step.
 
 For the optional MilkDrop visualizer, clone the plugin into `../milkdrop2-musikcube` next to the musikcube checkout. After building the vendor libraries, pass `--with-milkdrop` from the VS 2026 Developer PowerShell. The build restores MilkDrop's D3DX dependency and builds the plugin with the VS 2026 v145 toolset.
 

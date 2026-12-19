@@ -161,8 +161,11 @@ try {
   for (const [directory, extension] of Object.entries(ASSET_EXTENSIONS)) {
     copyFiles(join(source, directory), join(app, directory), extension);
   }
+  run('cmake', [`-DCORE_BUILD=${build}`, `-DAPP_DIR=${app}`, `-DCLEAN=${clean}`,
+    '-P', join(root, '.cmake/BuildWindowsWtl.cmake')]);
   run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), app]);
   zip(app, appName);
+  run(process.execPath, [join(root, 'tests/scripts/check-windows-archive.js'), join(dist, `${appName}.zip`)]);
 
   const sdkName = `musikcore_sdk_${version}_win64`;
   const sdk = join(dist, sdkName);

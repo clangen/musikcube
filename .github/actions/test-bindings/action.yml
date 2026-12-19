@@ -3,11 +3,18 @@ description: Build the matching clients and exercise the installed SDK and runti
 runs:
   using: composite
   steps:
+    - name: Read the bindings revision shared with Windows releases
+      id: bindings
+      shell: pwsh
+      run: |
+        $revision = (Get-Content -Raw -LiteralPath (Join-Path $env:GITHUB_ACTION_PATH 'revision')).Trim()
+        "revision=$revision" >> $env:GITHUB_OUTPUT
+
     - name: Check out matching bindings
       uses: actions/checkout@v5
       with:
         repository: clangen/musikcore-bindings
-        ref: 22969637e440b293b9e47d65038bdf09e8d11fe6
+        ref: ${{ steps.bindings.outputs.revision }}
         path: build/bindings
         submodules: ${{ runner.os == 'Windows' && 'recursive' || 'false' }}
         persist-credentials: false

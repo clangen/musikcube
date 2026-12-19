@@ -1,6 +1,6 @@
 /* Package the Windows applications with independent copies of the SDK runtime. */
 const { spawnSync } = require('node:child_process');
-const { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } = require('node:fs');
+const { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
 function run(command, args, options = {}) {
@@ -42,9 +42,8 @@ function packageApps(sdk, tui, bindings, output) {
     const terminal = { root: tui, files: ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui'] };
     const wtl = { root: bindings, files: ['musikcube-wtl.exe', 'resources/wtl'] };
     const apps = {
-        tui: [terminal],
+        tui: [terminal, wtl],
         wtl: [wtl],
-        'tui-wtl': [terminal, wtl],
         egui: [{ root: bindings, files: ['musikcube-egui.exe'] }],
         ratatui: [{ root: bindings, files: ['musikcube-ratatui.exe'] }],
         dotnet: [{ root: bindings, files: ['musikcube-winui.exe', 'musikcore-dotnet.dll', 'winui'] }],
@@ -72,6 +71,16 @@ function packageApps(sdk, tui, bindings, output) {
             const name = 'musikcube-' + app + '-windows-x64.zip';
             const temporary = join(scratch, name);
             run(zip, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', temporary, '.'], { cwd: stage });
+            if (app === 'tui') {
+                run(process.execPath, [join(__dirname, '../tests/scripts/check-windows-archive.js'), temporary]);
+
+                /* keep the existing combined download name without compressing the same package twice. */
+                const combined = 'musikcube-tui-wtl-windows-x64.zip';
+                copyFileSync(temporary, join(scratch, combined));
+                renameSync(join(scratch, combined), join(output, combined));
+                console.log(join(output, combined));
+            }
+
             const archive = join(output, name);
             renameSync(temporary, archive);
             console.log(archive);

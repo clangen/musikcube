@@ -54,7 +54,7 @@ can also use several contexts for separate callback loops.
    native apps on macOS, Linux and Windows. Update the migration notes and
    Doxygen reference. The experimental ABI stays at 0.3 during development.
    Rebuild all consumers together. Keep the matching bindings revision pinned in
-   `.github/actions/test-bindings/action.yml`.
+   `.github/actions/test-bindings/revision`.
    Remote CI needs the bindings revision published first.
 
 ## Review findings to preserve

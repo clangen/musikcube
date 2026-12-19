@@ -20,7 +20,7 @@
   `musikcore.integration.api.managed_runtime`, `musikcore.integration.api.media`
   and `musikcore.integration.api.production.browse_reads`.
 - [ ] Publish the matching `musikcore-bindings` commit and pin its SHA in
-  `.github/actions/test-bindings/action.yml` before running the Linux and
+  `.github/actions/test-bindings/revision` before running the Linux and
   Windows workflows. Verify the installed SDK against both client builds
   and the Rust and .NET runtime tests on native x64 runners. Run Ratatui's
   `unix-daemon.cjs` on Linux and `windows-smoke.cjs` on Windows.
