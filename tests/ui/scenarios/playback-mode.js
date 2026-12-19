@@ -22,7 +22,7 @@ async function withRemotePlayer(executable, run) {
     const result = await run(Number(port), command => server.stdin.write(command + '\n'));
     server.stdin.end();
     const [status] = await closed;
-    if (status !== 0) throw new Error('Remote player did not observe the expected mute, row removal and disconnect');
+    if (status !== 0) throw new Error('Expected one pause toggle, one mute, one row removal and a reconnect');
     return result;
   } finally {
     lines.close();
@@ -121,6 +121,8 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await terminal.expect('35%');
   const remoteTrack = 'Remote fixture track';
   await terminal.expect(remoteTrack, { absent: FIRST_TRACK });
+  terminal.send('\x10');
+  await terminal.expect('paused');
   terminal.send('m');
   await terminal.expect('muted');
   terminal.send(removeRow);

@@ -76,7 +76,7 @@ typedef enum mc_result
     MC_ERROR_BUFFER_TOO_SMALL = 9, /**< The supplied buffer is too small. */
     MC_ERROR_QUEUE_FULL = 10, /**< The queue has no room for another request. */
     MC_ERROR_STALE_SNAPSHOT = 11, /**< The supplied selection or handle is out of date. */
-    MC_ERROR_IN_FLIGHT = 12, /**< The write is already running and can no longer be cancelled. */
+    MC_ERROR_IN_FLIGHT = 12, /**< An operation is running. See the called function for cancellation or retry rules. */
     MC_ERROR_OUTCOME_UNKNOWN = 13, /**< The write may have taken effect. Check the current state before retrying. */
     MC_ERROR_WRONG_THREAD = 14, /**< Call this function on its required thread. */
     MC_ERROR_REQUEST_TOO_LARGE = 15, /**< The request exceeds the supported size limit. */

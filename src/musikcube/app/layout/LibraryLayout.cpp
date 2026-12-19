@@ -84,7 +84,6 @@ namespace type {
 
 LibraryLayout::LibraryLayout(musik::core::api::Context& musikcore)
 : LayoutBase()
-, playback(musikcore.GetPlayback())
 , musikcore(musikcore)
 , shortcuts(nullptr)
 {
@@ -535,7 +534,7 @@ bool LibraryLayout::KeyPress(const std::string& key) {
         return true;
     }
     else if (key == " " || key == "M- ") {
-        this->playback.Control(MC_PLAYBACK_TOGGLE_PAUSE);
+        this->Broadcast(message::TogglePause);
         return true;
     }
 

@@ -3133,7 +3133,7 @@ namespace {
 
     int serveTuiPlayer() {
         using Json = nlohmann::json;
-        std::atomic<unsigned> removals = 0, mutes = 0;
+        std::atomic<unsigned> removals = 0, mutes = 0, pauseToggles = 0;
         std::atomic_bool disconnected = false, allowReconnect = false;
         Server server(Server::PlaybackScript([&](const Json& request, Json reply,
             const Server::Reply& send, const Server::Reply& hold)
@@ -3153,7 +3153,10 @@ namespace {
                 return;
             }
 
-            if (name == "toggle_mute") {
+            if (name == "pause_or_resume") {
+                ++pauseToggles;
+            }
+            else if (name == "toggle_mute") {
                 ++mutes;
             }
             else if (name == "remove_queue_entry" &&
@@ -3170,7 +3173,7 @@ namespace {
                 reply["type"] = "broadcast";
                 reply["name"] = "playback_overview_changed";
             }
-            auto overview = playerOverview(disconnected ? 0.55 : 0.35, true, mutes && !disconnected);
+            auto overview = playerOverview(disconnected ? 0.55 : 0.35, pauseToggles % 2 == 0, mutes && !disconnected);
             overview["queue_version"] = 1 + removals;
             overview["track_count"] = removals ? 0 : 1;
             overview["queue_uses_server_library"] = false;
@@ -3188,7 +3191,7 @@ namespace {
                 return 1;
             }
         }
-        return allowReconnect && mutes == 1 && removals == 1 ? 0 : 1;
+        return allowReconnect && pauseToggles == 1 && mutes == 1 && removals == 1 ? 0 : 1;
     }
 
     bool checkIsolatedContexts() {

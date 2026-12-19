@@ -254,6 +254,11 @@ MC_API mc_result MC_CALL mc_playback_get_status(const mc_playback* playback, mc_
  * Send a command to the selected playback service. Local commands apply immediately.
  * Remote success means accepted for sending. Observe playback changes for the resulting state. A
  * disconnected command is never retried automatically. Returns MC_ERROR_NOT_FOUND after the session ends.
+ *
+ * A local pause, resume, or pause toggle can return MC_ERROR_IN_FLIGHT while the output is busy.
+ * The command did not change playback. If the same track and destination are still active, you can
+ * retry with MC_PLAYBACK_PAUSE or MC_PLAYBACK_RESUME to request the intended state explicitly.
+ *
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_playback_control(mc_playback* playback, mc_playback_command command);

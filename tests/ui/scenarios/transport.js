@@ -106,7 +106,12 @@ async function checkTransport(terminal, queuedTrack, gate) {
       throw new Error('Unexpected startup sequence ' + startup.join(' -> '));
     }
     await command('pause', '\x10', 'paused');
-    await command('resume', '\x10', 'playing');
+    await command('resume', ' ', 'playing');
+    terminal.send('\x10');
+    const busy = () => terminal.screen.text().includes('Audio output is busy');
+    await expect('a busy output warning while playback continues', () => busy() && state === 'playing');
+    terminal.send('\r');
+    await expect('dismiss the busy output warning', () => !busy() && state === 'playing');
     await command('stop', '\x18', 'stopped');
   } catch (error) {
     throw new Error(error.message + '\nTransport events: ' + gate.history.join(' -> '));

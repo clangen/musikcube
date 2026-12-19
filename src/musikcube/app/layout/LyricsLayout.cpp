@@ -119,8 +119,8 @@ bool LyricsLayout::KeyPress(const std::string& kn) {
         this->Broadcast(message::JumpToLibrary);
         return true;
     }
-    else if (kn == " ") { /* ugh... need to generalize this maybe */
-        this->playback.Control(MC_PLAYBACK_TOGGLE_PAUSE);
+    else if (kn == " ") {
+        this->Broadcast(message::TogglePause);
         return true;
     }
 

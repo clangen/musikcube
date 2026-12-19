@@ -80,6 +80,7 @@ namespace musik {
                 void CancelIndexerRefresh();
                 void RefreshIndexerViews(mc_indexer_event_type event, int updates);
                 void UpdateWindowTitle();
+                void TogglePause(std::optional<mc_playback_transport_state> retryState = std::nullopt);
                 void OnLibraryChanged(bool selectionChanged);
 
                 bool IsLibraryConnected();

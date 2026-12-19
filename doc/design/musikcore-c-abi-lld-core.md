@@ -485,6 +485,12 @@ service. Plugins use the C provider ABI and are built with the same release.
   `transport.gapless_control_failure_pcm` and
   `transport.crossfade_control_failure_pcm` verify that device failures reach
   the caller without falsely changing playback state.
+  `musikcube.ui.transport.gapless` and `musikcube.ui.transport.crossfade`
+  exercise a busy local pause and resume and the warning when the device
+  stays busy. The TUI retries once after 50 ms, using the intended local
+  state. A second press, a track change or a destination change cancels
+  the pending retry. `musikcube.ui.playback_mode.remote` verifies that a
+  pause toggle reaches the server exactly once.
   `musikcore.abi.indexed_query` exercises the bound service with a fake
   transport, including play now, play next, append, prepend and adoption of
   the incoming queue source. Live playback subscriptions deliver one event

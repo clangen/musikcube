@@ -261,6 +261,8 @@
     "transport_repeat_track": "repeat track",
     "transport_shuffle": "shuffle",
     "transport_stopped": "playback is stopped",
+    "transport_busy": "Audio output is busy. Try again.",
+    "transport_control_failed": "Could not pause or resume playback.",
     "transport_volume": "vol",
     "unknown_category_value": "[unknown #%d]",
     "update_check_dialog_message": "musikcube version %s is now available for download. a changelog and binaries are available at:\n\n%s",

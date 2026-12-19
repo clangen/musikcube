@@ -561,16 +561,26 @@ namespace {
         mc_result Pause() {
             auto& sink = capture();
             std::lock_guard lock(sink.mutex);
+            /* in the TUI test, reject the first pause once. keep the device
+            busy on the next pause so the user must see the failure. */
+            if (environmentFlag("MUSIKCORE_TEST_TRANSPORT_GATE") && ++this->pauseAttempts != 2) {
+                return MC_ERROR_IN_FLIGHT;
+            }
             if (sink.controlFailure == ControlFailure::Pause) {
                 return MC_ERROR_IO;
             }
             this->channel.playing = false;
+            this->busyResume = environmentFlag("MUSIKCORE_TEST_TRANSPORT_GATE");
             return MC_OK;
         }
 
         mc_result Resume() {
             auto& sink = capture();
             std::lock_guard lock(sink.mutex);
+            if (this->busyResume) {
+                this->busyResume = false;
+                return MC_ERROR_IN_FLIGHT;
+            }
             if (sink.controlFailure == ControlFailure::Resume) {
                 return MC_ERROR_IO;
             }
@@ -690,6 +700,8 @@ namespace {
 
     private:
         Channel channel;
+        unsigned pauseAttempts = 0;
+        bool busyResume = false;
         mc_output_callbacks callbacks = MC_OUTPUT_CALLBACKS_DEFAULT;
     };
 

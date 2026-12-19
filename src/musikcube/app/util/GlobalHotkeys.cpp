@@ -35,11 +35,14 @@
 #include <stdafx.h>
 #include "GlobalHotkeys.h"
 #include "Hotkeys.h"
+#include "Messages.h"
 
 #include <app/overlay/BrowseOverlays.h>
 #include <app/overlay/EqualizerOverlay.h>
 #include <app/overlay/VisualizerOverlay.h>
 
+#include <cursespp/Window.h>
+#include <musikcore/message.hpp>
 #include <musikcore/visualizer.hpp>
 
 using namespace musik::core;
@@ -60,7 +63,7 @@ bool GlobalHotkeys::Handle(const std::string& kn) {
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::TogglePause, kn)) {
-        this->playback.Control(MC_PLAYBACK_TOGGLE_PAUSE);
+        cursespp::Window::MessageQueue().Broadcast(runtime::Message::Create(nullptr, message::TogglePause));
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::VolumeUp, kn)) {

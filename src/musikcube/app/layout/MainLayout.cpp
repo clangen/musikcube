@@ -217,6 +217,7 @@ void MainLayout::Start() {
         }
     });
     this->playbackListener = this->playback.RegisterListener([this](const mc_playback_event& notification) {
+        this->Remove(message::RetryPause);
         if (notification.type == MC_PLAYBACK_CHANGED_TARGET) {
             this->UpdateTopBannerText();
         }
@@ -234,6 +235,7 @@ void MainLayout::Start() {
 }
 
 void MainLayout::Shutdown() {
+    this->Remove(message::RetryPause);
     this->CancelIndexerRefresh();
     this->playbackListener.UnregisterListener();
     this->indexerListener.UnregisterListener();
@@ -245,11 +247,47 @@ void MainLayout::Shutdown() {
     MessageQueue().UnregisterForBroadcasts(this);
 }
 
+void MainLayout::TogglePause(std::optional<mc_playback_transport_state> retryState) {
+    /* a second press cancels a toggle that has yet to take effect. */
+    if (!retryState && this->MessageQueue().Remove(this, message::RetryPause)) {
+        return;
+    }
+
+    const bool local = this->playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL;
+    const auto state = local ? this->playback.State() : std::nullopt;
+    if (retryState && (!state || state->transport_state != *retryState)) {
+        return;
+    }
+
+    /* a remote toggle belongs to the server. locally, repeat only the
+    requested operation so another controller cannot reverse the result. */
+    auto command = MC_PLAYBACK_TOGGLE_PAUSE;
+    if (state) {
+        command = state->transport_state == MC_PLAYBACK_PLAYING ? MC_PLAYBACK_PAUSE : MC_PLAYBACK_RESUME;
+    }
+    const auto result = this->playback.Control(command);
+    if (result == MC_ERROR_IN_FLIGHT && state && !retryState) {
+        /* a paced write can outlast the control wait. there is no public
+        write notification, so give the UI a turn and try just once. */
+        constexpr int retryDelayMs = 50;
+        this->Post(message::RetryPause, state->transport_state, 0, retryDelayMs);
+    }
+    else if (result != MC_OK) {
+        ToastOverlay::Show(_TSTR(result == MC_ERROR_IN_FLIGHT ? "transport_busy" : "transport_control_failed"));
+    }
+}
+
 void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
     const int type = message.Type();
 
     if (type == message::DispatchCoreRequests) {
         this->musikcore.Dispatch();
+    }
+    else if (type == message::TogglePause) {
+        this->TogglePause();
+    }
+    else if (type == message::RetryPause) {
+        this->TogglePause(static_cast<mc_playback_transport_state>(message.UserData1()));
     }
     else if (type == message::RefreshIndexerProgress) {
         const auto updates = this->pendingIndexerProgress;

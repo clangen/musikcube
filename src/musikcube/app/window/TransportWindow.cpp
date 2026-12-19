@@ -421,7 +421,7 @@ bool TransportWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
         if (this->currentTimePos.Contains(event)) {
             const auto playbackState = this->apiPlayback.State();
             if (playbackState && (playbackState->transport_state == MC_PLAYBACK_PLAYING || playbackState->transport_state == MC_PLAYBACK_PAUSED)) {
-                this->apiPlayback.Control(MC_PLAYBACK_TOGGLE_PAUSE);
+                this->Broadcast(message::TogglePause);
             }
             return true;
         }

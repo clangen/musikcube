@@ -46,7 +46,6 @@
 #include <app/layout/CategorySearchLayout.h>
 #include <app/layout/TrackSearchLayout.h>
 #include <app/window/TransportWindow.h>
-#include <musikcore/playback.hpp>
 #include <musikcore/settings.hpp>
 #include <musikcore/indexer.hpp>
 
@@ -110,7 +109,6 @@ namespace musik { namespace cube {
             void UpdateShortcutsWindow();
 
             AsyncCallbackScope playlistWork;
-            musik::core::api::Playback playback;
             musik::core::api::Context& musikcore;
             musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
             std::shared_ptr<BrowseLayout> browseLayout;
