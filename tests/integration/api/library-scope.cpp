@@ -182,13 +182,14 @@ namespace {
         require(mc_library_clear_scope(library) == MC_OK, "reset refresh selection");
         struct Refresh {
             mc_context* context;
+            mc_request_id pending;
             Reply old;
             Reply fresh;
             bool notified = false;
-        } refresh { context, {}, {}, false };
+        } refresh { context, 0, {}, {}, false };
         auto query = mc_track_query MC_TRACK_QUERY_DEFAULT;
-        mc_request_id request = 0;
-        require(mc_library_query_tracks_async(context, library, &query, completed, &refresh.old, &request) == MC_OK,
+        require(mc_library_query_tracks_async(
+                    context, library, &query, completed, &refresh.old, &refresh.pending) == MC_OK,
             "submit before refresh notification");
         mc_subscription* observer = nullptr;
         require(mc_library_subscribe_scope(
@@ -196,9 +197,10 @@ namespace {
                     [](void* data, const void* value) {
                         auto& refresh = *static_cast<Refresh*>(data);
                         const auto& event = *static_cast<const mc_library_scope_change*>(value);
-                        require(mc_context_dispatch(refresh.context) == MC_OK && refresh.old.done &&
+                        /* a running read must leave the worker before dispatch can deliver cancellation. */
+                        require(mc_request_wait(refresh.context, refresh.pending) == MC_OK && refresh.old.done &&
                                 refresh.old.status == MC_ERROR_CANCELLED,
-                            "pending invalidation precedes refresh delivery");
+                            "scope observer sees the pending read cancelled");
                         auto query = mc_track_query MC_TRACK_QUERY_DEFAULT;
                         mc_request_id request = 0;
                         require(mc_library_query_tracks_async(refresh.context, event.library, &query, completed,

@@ -22,6 +22,7 @@
 #include <mutex>
 #include <source_location>
 #include <thread>
+#include <vector>
 
 namespace {
     namespace api = musik::core::api;
@@ -509,20 +510,32 @@ namespace {
                 return state && state->transport_state == MC_PLAYBACK_PAUSED;
             }))
         {
+            std::fputs("Could not pause the remote track before queue paging\n", stderr);
             return false;
         }
-        const auto expectedId = tracks.Id(0);
-        for (size_t i = 0; i < 1000; ++i) {
-            if (playback.InsertResult(tracks, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
-                return false;
-            }
+        auto library = context.GetLibrary();
+        if (!library) {
+            std::fputs("Remote library unavailable before queue paging\n", stderr);
+            return false;
         }
+
+        /* cross the 1,000-row page boundary in one edit. individual appends
+        send 1,000 queue notifications back to the client under test. */
+        const auto expectedId = tracks.Id(0);
+        const std::vector<int64_t> ids(1000, expectedId);
+        const auto duplicates = library->MakeTrackList(ids.data(), ids.size());
+        const auto inserted = playback.InsertResult(duplicates, MC_PLAYBACK_TRACK_APPEND);
+        if (inserted != MC_OK) {
+            std::fprintf(stderr, "Could not append remote queue page (%d)\n", inserted);
+            return false;
+        }
+
         const auto configuration = ReadServerConfiguration(context);
         if (!configuration) {
+            std::fputs("Could not read the server configuration for queue paging\n", stderr);
             return false;
         }
         const auto port = configuration->metadataPort;
-        auto library = context.GetLibrary();
         std::optional<mc_result> saved;
         int64_t playlistId = 0;
         const auto awaitSaved = [&] {
@@ -532,17 +545,19 @@ namespace {
                 std::fputs("scope session playlist request exceeded its completion deadline\n", stderr);
                 std::abort();
             }
-            return saved == MC_OK;
+            if (*saved != MC_OK) {
+                std::fprintf(stderr, "Scope session playlist request failed (%d)\n", *saved);
+                return false;
+            }
+            return true;
         };
-        if (!library) {
-            return false;
-        }
         library->SavePlaylistByIds(context, 0, "Scope session paging", { expectedId, expectedId, expectedId },
             [&](mc_result status, int64_t id, std::string_view) {
                 saved = status;
                 playlistId = id;
             });
         if (!awaitSaved() || playlistId <= 0) {
+            std::fputs("Could not create the scope session playlist\n", stderr);
             return false;
         }
         std::atomic<bool> finished { false };

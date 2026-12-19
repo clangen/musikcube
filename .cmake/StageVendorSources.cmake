@@ -35,9 +35,21 @@ function(stage_source name method url pin)
   file(REMOVE_RECURSE "${temporary}")
   if(method STREQUAL "git")
     find_package(Git REQUIRED)
-    execute_process(
-      COMMAND "${GIT_EXECUTABLE}" clone --quiet --no-checkout --config core.autocrlf=false "${url}" "${temporary}"
-      COMMAND_ERROR_IS_FATAL ANY)
+    # retry network failures without reusing a partial clone.
+    foreach(attempt RANGE 1 3)
+      execute_process(
+        COMMAND "${GIT_EXECUTABLE}" clone --quiet --no-checkout --config core.autocrlf=false "${url}" "${temporary}"
+        RESULT_VARIABLE result)
+      if(result STREQUAL "0")
+        break()
+      endif()
+      file(REMOVE_RECURSE "${temporary}")
+      if(attempt EQUAL 3)
+        message(FATAL_ERROR "Could not clone ${name} after ${attempt} attempts (${result})")
+      endif()
+      message(STATUS "Retrying clone of ${name} after attempt ${attempt} failed")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep "${attempt}")
+    endforeach()
     execute_process(
       COMMAND "${GIT_EXECUTABLE}" -C "${temporary}" checkout --quiet --detach "${pin}"
       COMMAND_ERROR_IS_FATAL ANY)
