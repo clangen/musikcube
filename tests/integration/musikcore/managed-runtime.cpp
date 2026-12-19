@@ -502,17 +502,6 @@ namespace {
     /* the live queue can contain tracks whose metadata comes from this same
     server. its network worker must stay available to answer that nested read. */
     bool checkSelfRemoteQueue(Context& context, Host& host, Playback& playback, const TrackList& tracks) {
-        /* reloading a paused gapless track leaves its replacement prepared.
-        this makes a missing reload visible even if the device setting changed. */
-        if (playback.Control(MC_PLAYBACK_PAUSE) != MC_OK ||
-            !waitFor(context, host, [&] {
-                const auto state = playback.State();
-                return state && state->transport_state == MC_PLAYBACK_PAUSED;
-            }))
-        {
-            std::fputs("Could not pause the remote track before queue paging\n", stderr);
-            return false;
-        }
         auto library = context.GetLibrary();
         if (!library) {
             std::fputs("Remote library unavailable before queue paging\n", stderr);
@@ -1241,6 +1230,53 @@ namespace {
         return false;
     }
 
+    bool checkLocalControl(Host& host, Playback& playback, const NullOutputWrites& output, const char* step,
+        mc_playback_command command, mc_playback_transport_state expected)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        const auto before = playback.State();
+        const auto beforeTrack = playback.CurrentTrack();
+        const auto initialWrites = host.WriteCount();
+        const NullOutputWrites::Subscription writes(output, Host::WriteReturned, &host);
+        /* control takes the same lock as the paced write. if busy, retry
+        when a write returns. local success must already be visible before
+        dispatching queued work such as an unrelated output reload. */
+        mc_result result;
+        unsigned attempts = 0;
+        do {
+            const auto observed = host.Generation();
+            ++attempts;
+            result = playback.Control(command);
+            if (result != MC_ERROR_IN_FLIGHT || std::chrono::steady_clock::now() >= start + 5s ||
+                !host.WaitSince(observed, start + 5s))
+            {
+                break;
+            }
+        } while (true);
+
+        const auto after = playback.State();
+        if (result == MC_OK && after && after->transport_state == expected) {
+            if (attempts > 1) {
+                std::fprintf(stderr, "%s succeeded after %u MC_ERROR_IN_FLIGHT responses\n", step, attempts - 1);
+            }
+            return true;
+        }
+
+        const auto afterTrack = playback.CurrentTrack();
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+        std::fprintf(stderr,
+            "%s: command=%u result=%d attempts=%u elapsed=%lldms returned writes=%zu "
+            "expected=%u before/after state=%u/%u stream=%u/%u track=%lld/%lld position=%.3f/%.3fs\n",
+            step, command, result, attempts, static_cast<long long>(elapsed.count()), host.WriteCount() - initialWrites,
+            expected, before ? before->transport_state : 0, after ? after->transport_state : 0,
+            before ? before->stream : 0, after ? after->stream : 0,
+            static_cast<long long>(beforeTrack ? beforeTrack->Id() : 0),
+            static_cast<long long>(afterTrack ? afterTrack->Id() : 0), before ? before->position : -1,
+            after ? after->position : -1);
+        return false;
+    }
+
     bool checkRemoteAudio(Context& context, Host& host, Playback& playback, const NullOutputWrites& output,
         std::string_view format, bool rangeFallback)
     {
@@ -1350,7 +1386,12 @@ namespace {
                 std::fputs("Switching browsing views interrupted remote audio\n", stderr);
                 return false;
             }
-            if (!checkSelfRemoteQueue(context, host, playback, remoteTrack)) {
+            /* the file is remote, but the local output still plays it. pause
+            before paging so the later server reload must leave it prepared. */
+            if (!checkLocalControl(host, playback, output, "pause remote track before queue paging",
+                    MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
+                !checkSelfRemoteQueue(context, host, playback, remoteTrack))
+            {
                 return false;
             }
             /* switching between remote tracks must not block the server that
@@ -1534,44 +1575,7 @@ namespace {
             std::filesystem::u8path(selectedOutput->filename);
         const NullOutputWrites output(pluginPath);
         const auto checkControl = [&](const char* step, mc_playback_command command, mc_playback_transport_state expected) {
-            const auto start = std::chrono::steady_clock::now();
-            const auto before = playback.State();
-            const auto beforeTrack = playback.CurrentTrack();
-            const auto initialWrites = host.WriteCount();
-            const NullOutputWrites::Subscription writes(output, Host::WriteReturned, &host);
-            /* control takes the same lock as the paced write. if busy, retry
-            when a write returns. local success must already be visible before
-            dispatching queued work such as an unrelated output reload. */
-            mc_result result;
-            unsigned attempts = 0;
-            do {
-                const auto observed = host.Generation();
-                ++attempts;
-                result = playback.Control(command);
-                if (result != MC_ERROR_IN_FLIGHT || std::chrono::steady_clock::now() >= start + 5s ||
-                    !host.WaitSince(observed, start + 5s))
-                {
-                    break;
-                }
-            } while (true);
-
-            const auto after = playback.State();
-            if (result == MC_OK && after && after->transport_state == expected) {
-                return true;
-            }
-
-            const auto afterTrack = playback.CurrentTrack();
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - start);
-            std::fprintf(stderr, "%s: command=%u result=%d attempts=%u elapsed=%lldms returned writes=%zu "
-                "expected=%u before/after state=%u/%u stream=%u/%u track=%lld/%lld position=%.3f/%.3fs\n",
-                step, command, result, attempts, static_cast<long long>(elapsed.count()),
-                host.WriteCount() - initialWrites, expected, before ? before->transport_state : 0, after ? after->transport_state : 0,
-                before ? before->stream : 0, after ? after->stream : 0,
-                static_cast<long long>(beforeTrack ? beforeTrack->Id() : 0),
-                static_cast<long long>(afterTrack ? afterTrack->Id() : 0),
-                before ? before->position : -1, after ? after->position : -1);
-            return false;
+            return checkLocalControl(host, playback, output, step, command, expected);
         };
 
         const auto awaitReload = [&](const char* step, mc_result result, mc_playback_transport_state expected, bool muted) {

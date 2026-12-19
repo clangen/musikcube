@@ -69,6 +69,8 @@ at the Audio Unit and cannot establish what reached the speakers.
 
 ## Remote audio
 
+### Local controls before connecting
+
 The failed pause runs during the local playback controls, before the test selects the loopback remote library. Its output is Null Output. The remainder of the test exercises output reload, transport switching, server commands, remote library reads and actual decoded playback. Timing that entire test includes work after the failing assertion.
 
 The old setup applied settings to the selected output. That schedules a reload with a 500 ms debounce. The pause assertion then dispatched pending work before inspecting the snapshot. That allowed a reload to stop and replace the player between the command and the observation. Gapless pause updates playback state synchronously on success. At the service boundary a pause on an already inactive transport can also succeed as a no-op. The historical log records neither the immediate snapshot nor whether a reload ran in that interval. [Plugin settings](../../src/musikcore/api-impl/plugin/PluginRuntime.cpp) · [Reload and pause handling](../../src/musikcore/audio/LocalPlaybackService.cpp) · [Managed runtime test](../../tests/integration/musikcore/managed-runtime.cpp)
@@ -76,3 +78,18 @@ The old setup applied settings to the selected output. That schedules a reload w
 The revised test applies settings explicitly during the paused-reload checks and reads the local state immediately after each successful control. A busy control can wait for a returned device write before retrying. When the test needs to establish audible remote playback, it checks the public playback position after host or PCM completion events. A test build of Null Output exposes the write notification only to the harness. This preserves its paced write and the lock contention that the pause must handle. The test no longer samples the clock at 30 Hz.
 
 A passing run still includes four output reloads and remote library operations. The four reloads exercise the real service debounce, which accounts for about two seconds. Those operations follow the pause that failed on CI. The five-second host wait is a failure deadline. It does not explain the duration of a passing pause.
+
+### Pausing a streamed track before queue paging
+
+The [later macOS failure](https://github.com/clangen/musikcube/actions/runs/50436912392/job/155623655955)
+occurred after HTTP playback and the library switch. The queue edit had yet
+to run. The track came from the server, but the local playback service still
+controlled Null Output.
+
+Holding a Null Output write open through the pause reproduced the failure.
+The command returned `MC_ERROR_IN_FLIGHT` after the 100 ms control wait.
+The original CI log omitted the return code, so this explains one way to
+reach that assertion. Both pause checks now use the same local control
+helper. It retries only `MC_ERROR_IN_FLIGHT` after a wakeup, reports retries
+and checks the immediate state on success. A stalled write still fails
+within the existing deadline.
