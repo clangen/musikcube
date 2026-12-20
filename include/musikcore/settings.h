@@ -27,6 +27,8 @@ typedef struct mc_settings_store mc_settings_store;
  * Use 1 to 96 lowercase ASCII letters, digits, dots, underscores or hyphens. Start and end with a
  * letter or digit. Windows device names such as "con" are reserved on all platforms. Handles opened with the same name share edits within this process. Save before
  * closing the last handle to persist changes.
+ * Pass the address of a null handle. An occupied slot returns MC_ERROR_INVALID_ARGUMENT
+ * and keeps its original handle.
  * @owner_caller{Store, release with mc_settings_close()}
  * @thread_any
  */
@@ -34,6 +36,8 @@ MC_API mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_st
 
 /**
  * Open the application or session store.
+ * Pass the address of a null handle. An occupied slot returns MC_ERROR_INVALID_ARGUMENT
+ * and keeps its original handle.
  * @owner_caller{Store, release with mc_settings_close()}
  * @thread_any
  */
@@ -52,8 +56,10 @@ typedef void (MC_CALL *mc_setting_read_fn)(void* user_data, const mc_setting_val
 typedef void (MC_CALL *mc_setting_key_fn)(void* user_data, const char* key);
 
 /**
- * Read a setting using the fallback’s type. Missing or incompatible values use the fallback. Empty
- * stored text also uses a nonempty fallback. The callback runs before this call returns.
+ * Read without changing the store. The callback receives the fallback for missing or
+ * incompatible values and for empty text. Integers accept only whole numbers in the
+ * int32_t range. Numbers accept integers and floating-point values. Booleans are
+ * separate from numbers. The callback runs before this call returns.
  * @lifetime_callback{Values supplied to the callback}
  * @thread_any
  */
@@ -82,8 +88,8 @@ MC_API mc_result MC_CALL mc_settings_save(mc_settings_scope scope);
 MC_API mc_result MC_CALL mc_settings_list_keys(mc_settings_scope scope, mc_setting_key_fn read, void* user_data);
 
 /**
- * Read a setting using the fallback’s type. Missing or incompatible values use the fallback. Empty
- * stored text also uses a nonempty fallback. The callback runs before this call returns.
+ * Read without changing the store. Uses the same type and fallback rules as
+ * mc_settings_read(). The callback runs before this call returns.
  * @lifetime_callback{Values supplied to the callback}
  * @thread_any
  */

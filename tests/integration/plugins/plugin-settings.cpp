@@ -56,6 +56,16 @@ int main() {
         { .key = "preset", .value = { .type = MC_SETTING_TEXT, .data = { .text = { "folder/last.milk", 16 }, }, }, },
     };
     require(settings.write_values(settings.context, entries, std::size(entries)) == MC_OK, "save batch");
+    const mc_integer_setting wholeSeconds {
+        .key = "duration",
+        .default_value = 30,
+        .minimum = 0,
+        .maximum = 120,
+    };
+    require(settings.read_integer(settings.context, &wholeSeconds, &count) == MC_OK && count == 30,
+        "fractional seconds must not be truncated to an integer");
+    require(settings.read_number(settings.context, "locked", 42, &number) == MC_OK && number == 42,
+        "a boolean is not a number");
     bool locked = false;
     require(settings.read_boolean(settings.context, "locked", false, &locked) == MC_OK && locked,
         "read saved value");

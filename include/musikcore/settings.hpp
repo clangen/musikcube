@@ -89,7 +89,7 @@ namespace musik { namespace core { namespace api {
         return Setting(key, value ? std::string_view(value) : std::string_view {});
     }
 
-    /** Identifies a shared setting store. Copyable and movable. */
+    /** Identifies a shared setting store. Reads never store the fallback. Copyable and movable. */
     class Settings {
     public:
         /**
@@ -133,7 +133,7 @@ namespace musik { namespace core { namespace api {
         }
 
         /**
-         * Read a integer setting. Missing or incompatible values use the fallback.
+         * Read an integer setting. Missing, fractional or out-of-range values use the fallback.
          * @thread_any
          */
         int32_t GetInt(const std::string& key, int32_t fallback = 0) const {

@@ -97,12 +97,14 @@ typedef struct mc_configuration_api {
 /* receives a setting value during a synchronous read. copy it to retain it. */
 typedef void (MC_CALL* mc_setting_text_fn)(void* user_data, mc_string_view value);
 
-/* access the setting store scoped to the factory's plugin. keys must be
-nonempty UTF-8. reads reject malformed keys and text fallbacks before
-storing defaults or calling the supplied callback. callbacks are
-thread-safe and valid through instance destruction; keep them off real-time
-callbacks because writes perform disk I/O. a stream can snapshot its settings
-at creation so later edits only affect new requests. */
+/**
+ * Access the settings for this plugin. Use nonempty UTF-8 keys. Registered
+ * keys may contain up to MC_PLUGIN_METADATA_MAX_BYTES bytes. Reads remember
+ * defaults for missing keys and replace empty text with a nonempty fallback.
+ * Malformed keys and text fallbacks fail before storage or callback delivery.
+ * The host owns the store through instance destruction. Calls are thread-safe.
+ * Keep them off real-time callbacks because writes perform disk I/O.
+ */
 typedef struct mc_plugin_settings_service {
     /* available bytes. initialize with MC_PLUGIN_SETTINGS_SERVICE_DEFAULT. */
     uint32_t struct_size;
@@ -110,8 +112,8 @@ typedef struct mc_plugin_settings_service {
     /* host-owned settings store. pass unchanged to every callback. */
     void* context;
 
-    /* read a setting with its declared fallback and bounds. the descriptor
-    is needed only during the call. returns MC_OK for an absent setting. */
+    /** Accept only whole numbers within the declared bounds. Use the default
+     * for an absent or incompatible value. The descriptor is borrowed for this call. */
     mc_result(MC_CALL* read_integer)(void* context, const mc_integer_setting* setting, int32_t* value);
 
     /* read a saved boolean, using fallback if it is absent or invalid. */

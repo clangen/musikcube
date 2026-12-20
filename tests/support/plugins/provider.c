@@ -232,7 +232,7 @@ static mc_result MC_CALL initialize(const mc_plugin_host* host, void** context, 
     static const mc_number_setting number = {
         .key = "seconds", .default_value = 2.5, .minimum = 0.0, .maximum = 10.0, .precision = 1,
     };
-    static const mc_text_setting text = { .key = "label", .default_value = "default" };
+    static const mc_text_setting text = { .key = "label \xe2\x99\xab", .default_value = "default" };
     static const mc_configuration_api settings = {
         .struct_size = sizeof(mc_configuration_api),
         .booleans = &boolean, .boolean_count = 1,

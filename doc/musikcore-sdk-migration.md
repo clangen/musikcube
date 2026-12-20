@@ -9,6 +9,12 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
+- Initialize each `mc_settings_store*` to null before opening a store.
+  An occupied slot returns `MC_ERROR_INVALID_ARGUMENT` and retains the handle.
+  Application and named store reads no longer save missing defaults or
+  replace empty strings. Write explicitly to persist a fallback. Integer
+  reads use the fallback for fractions and values outside the signed 32-bit
+  range. Boolean values are separate from numbers.
 - Treat `MC_ERROR_BUSY` from a media destroy call as a request to retry.
   If the provider reports busy during final close, the handle is cleared
   and the call returns `MC_ERROR_IO`.
@@ -111,6 +117,10 @@ the slot it expects to hold `with_playback_async()`.
   `mc_context_post_async()` and `mc_context_post_sync()`.
 
 ## Plugins
+
+Plugin settings retain their existing default storage behavior. Registered
+keys accept nonempty UTF-8 up to `MC_PLUGIN_METADATA_MAX_BYTES`. Integer
+and number reads follow the application conversion rules.
 
 Rebuild playback remotes against the expanded `mc_plugin_playback_service`.
 Use its equalizer and output functions with the table's own `context`, for

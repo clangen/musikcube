@@ -14,6 +14,10 @@
   and `musikcore.integration.api.managed_remote`.
 - [x] Reserve busy destruction for a retained media handle. Check both
   provider close failure and active operations in `musikcore.integration.api.media`.
+- [x] Preserve occupied store handles, keep application reads free of writes,
+  check numeric conversions and accept UTF-8 configuration keys. Check
+  `musikcore.integration.api.managed_runtime`, `musikcore.integration.plugins.settings`
+  and `musikcore.integration.plugins.runtime`.
 
 - [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
   experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)

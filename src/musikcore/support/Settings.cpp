@@ -40,6 +40,7 @@
 #include <musikcore/api-impl/sdk/settings-shape.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/debug.h>
+#include <cmath>
 #include <unordered_map>
 #include <musikcore/common/Filesystem.h>
 
@@ -175,34 +176,47 @@ Settings::~Settings() {
     }
 }
 
-#define RETURN_VALUE(defaultValue) \
-{ \
-    try { \
-        auto it = json.find(key); \
-        if (it == json.end()) { \
-            json[key] = defaultValue; \
-            return defaultValue; \
-        } \
-        return it.value(); \
-    } \
-    catch (...) { \
-        return defaultValue; \
-    } \
+namespace {
+    int32_t integerValue(const json& value, int32_t fallback) {
+        if (value.is_number()) {
+            const auto number = value.get<double>();
+            if (number >= INT32_MIN && number <= INT32_MAX && std::trunc(number) == number) {
+                return static_cast<int32_t>(number);
+            }
+        }
+        return fallback;
+    }
+
+    /* internal and plugin preferences remember defaults. application SDK
+    reads leave absent keys alone so callers can change their fallback. */
+    template<typename T> const json& preference(json& values, const std::string& key, const T& fallback) {
+        const auto found = values.find(key);
+        if (found != values.end()) {
+            return *found;
+        }
+        if (!values.is_null() && !values.is_object()) {
+            static const json missing;
+            return missing;
+        }
+        return values[key] = fallback;
+    }
 }
 
 bool Settings::GetBool(const std::string& key, bool defaultValue) {
-    std::unique_lock<std::mutex> lock(this->mutex);
-    RETURN_VALUE(defaultValue);
+    std::lock_guard lock(this->mutex);
+    const auto& value = preference(this->json, key, defaultValue);
+    return value.is_boolean() ? value.get<bool>() : defaultValue;
 }
 
 int Settings::GetInt(const std::string& key, int defaultValue) {
-    std::unique_lock<std::mutex> lock(this->mutex);
-    RETURN_VALUE(defaultValue);
+    std::lock_guard lock(this->mutex);
+    return integerValue(preference(this->json, key, defaultValue), defaultValue);
 }
 
 double Settings::GetDouble(const std::string& key, double defaultValue) {
-    std::unique_lock<std::mutex> lock(this->mutex);
-    RETURN_VALUE(defaultValue);
+    std::lock_guard lock(this->mutex);
+    const auto& value = preference(this->json, key, defaultValue);
+    return value.is_number() ? value.get<double>() : defaultValue;
 }
 
 std::string Settings::GetString(const std::string& key, const std::string& defaultValue) {
@@ -336,22 +350,37 @@ json Settings::EncodeValue(const mc_setting_value& value) {
     return nullptr;
 }
 
-mc_setting_value Settings::ReadValue(
-    const std::string& key, mc_setting_value value, std::string& text)
-{
+mc_setting_value Settings::ReadValue(const std::string& key, mc_setting_value value, std::string& text) {
+    std::lock_guard lock(this->mutex);
+    const auto found = this->json.find(key);
+    if (found == this->json.end()) {
+        return value;
+    }
+
     switch (value.type) {
         case MC_SETTING_BOOLEAN:
-            value.data.boolean = this->GetBool(key, value.data.boolean);
+            if (found->is_boolean()) {
+                value.data.boolean = found->get<bool>();
+            }
             break;
         case MC_SETTING_INTEGER:
-            value.data.integer = this->GetInt(key, value.data.integer);
+            value.data.integer = integerValue(*found, value.data.integer);
             break;
         case MC_SETTING_NUMBER:
-            value.data.number = this->GetDouble(key, value.data.number);
+            if (found->is_number()) {
+                value.data.number = found->get<double>();
+            }
             break;
         case MC_SETTING_TEXT:
-            text = this->GetString(key, settingText(value.data.text));
-            value.data.text = { text.data(), text.size() };
+            if (found->is_string()) {
+                text = found->get_ref<const std::string&>();
+                if (!text.empty()) {
+                    value.data.text = {
+                        .data = text.data(),
+                        .length = text.size(),
+                    };
+                }
+            }
             break;
     }
     return value;
@@ -362,10 +391,9 @@ struct mc_settings_store {
 };
 
 mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** store) {
-    if (!store) {
+    if (!store || *store) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    *store = nullptr;
     if (!ffi::valid_store_name(name)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
@@ -382,10 +410,9 @@ mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** s
 }
 
 mc_result MC_CALL mc_settings_open(mc_settings_scope scope, mc_settings_store** store) {
-    if (!store) {
+    if (!store || *store) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    *store = nullptr;
     if (!ffi::valid_setting_scope(scope)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }

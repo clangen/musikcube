@@ -60,7 +60,9 @@ MC_API mc_result MC_CALL mc_plugin_set_enabled(
     const mc_context* context, const char* filename, bool enabled);
 
 /**
- * Read the plugin's settings by ID before returning. A missing schema returns MC_ERROR_UNSUPPORTED.
+ * Read the plugin's settings by ID before returning. The plugin store remembers
+ * defaults for missing keys and replaces empty text with a nonempty default.
+ * A missing schema returns MC_ERROR_UNSUPPORTED.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_plugin_read_settings(

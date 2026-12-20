@@ -1737,6 +1737,11 @@ use `mc_settings_*` in `settings.h`, shared values use `mc_setting_*` in
 Shared value types contain no application entry points, so plugin headers do not
 depend on the application API. Existing on-disk file names and keys are preserved.
 
+Application settings reads return a fallback without changing the store.
+Plugin settings reads remember defaults for missing keys and replace empty
+text with a nonempty default. Both APIs accept only whole numbers in the
+signed 32-bit range for integer settings. Neither treats a boolean as a number.
+
 Applications can write declared plugin configuration through
 `mc_plugin_write_settings`. A plugin with its own controls can use the scoped
 service's `write_values` callback. It validates the entire batch and persists

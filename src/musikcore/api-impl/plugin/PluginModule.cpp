@@ -109,8 +109,8 @@ namespace musik { namespace core { namespace ffi {
                 const auto validFields = [&](const auto* fields, size_t count, auto validValue) {
                     for (size_t i = 0; i < count; ++i) {
                         const auto& field = fields[i];
-                        if (!validId(field.key) || !validValue(field) ||
-                            !keys.emplace(field.key).second)
+                        if (!field.key || !*field.key || !validText(field.key) ||
+                            !validValue(field) || !keys.emplace(field.key).second)
                         {
                             return false;
                         }

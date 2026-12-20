@@ -46,18 +46,16 @@ mc_result MC_CALL mc_settings_list_keys(mc_settings_scope scope, mc_setting_key_
 
 
 mc_result MC_CALL mc_settings_open(mc_settings_scope scope, mc_settings_store** store) {
-    if (!store) {
+    if (!store || *store) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    *store = nullptr;
     return musik::core::ffi::valid_setting_scope(scope) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 
 mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** store) {
-    if (!store) {
+    if (!store || *store) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    *store = nullptr;
     return musik::core::ffi::valid_store_name(name) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
 }
 

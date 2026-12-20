@@ -46,7 +46,7 @@ static void MC_CALL recordSetting(void* data, const mc_plugin_setting* setting) 
         settings.seconds = setting->value.data.number;
         ++settings.count;
     }
-    else if (key == "label" && setting->value.type == MC_SETTING_TEXT) {
+    else if (key == "label \xe2\x99\xab" && setting->value.type == MC_SETTING_TEXT) {
         require(!setting->allow_empty, "a nonempty default requires a nonempty label");
         settings.label.assign(setting->value.data.text.data, setting->value.data.text.length);
         ++settings.count;
@@ -79,7 +79,7 @@ static void checkSettings(mc_context* context) {
     entry.value.type = MC_SETTING_BOOLEAN;
     entry.value.data.boolean = false;
     require(mc_plugin_write_setting(context, plugin, &entry) == MC_OK, "save boolean");
-    entry.key = "label";
+    entry.key = "label \xe2\x99\xab";
     entry.value.type = MC_SETTING_TEXT;
     entry.value.data.text = { "saved", 5 };
     require(mc_plugin_write_setting(context, plugin, &entry) == MC_OK, "save text");

@@ -120,6 +120,38 @@ namespace {
     }
 
     bool checkSettings() {
+        mc_settings_store* store = nullptr;
+        if (mc_settings_open_named("occupied", &store) != MC_OK) {
+            return false;
+        }
+        auto* original = store;
+        const bool preserved = mc_settings_open_named("other", &store) == MC_ERROR_INVALID_ARGUMENT &&
+            store == original && mc_settings_open(MC_SETTINGS_SESSION, &store) == MC_ERROR_INVALID_ARGUMENT &&
+            store == original;
+        mc_settings_close(&original);
+        if (!preserved) {
+            std::fputs("settings open lost an occupied handle\n", stderr);
+            return false;
+        }
+
+        Settings probe("read-contract");
+        if (probe.GetInt("missing", 7) != 7 || probe.GetInt("missing", 42) != 42 || !probe.Keys().empty()) {
+            std::fputs("settings read stored its fallback\n", stderr);
+            return false;
+        }
+        probe.SetDouble("whole", 5.0);
+        probe.SetDouble("fraction", 1.75);
+        probe.SetDouble("overflow", 4294967297.0);
+        probe.SetString("blank", "");
+        probe.SetInt("count", 5);
+        if (probe.GetInt("fraction", 42) != 42 || probe.GetInt("overflow", 42) != 42 ||
+            probe.GetInt("whole", 42) != 5 || probe.GetDouble("count") != 5 ||
+            probe.GetString("blank", "fallback") != "fallback" || !probe.GetString("blank").empty())
+        {
+            std::fputs("settings fallback converted or overwrote an incompatible value\n", stderr);
+            return false;
+        }
+
         mc_settings_store* invalid = nullptr;
         for (const char* name : {"", "../settings", "A", "nul.json", "a/b"}) {
             if (mc_settings_open_named(name, &invalid) != MC_ERROR_INVALID_ARGUMENT || invalid) {
