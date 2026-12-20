@@ -587,6 +587,10 @@ static bool check_online_rejection(State& state) {
     return mc_lastfm_request_link_async(nullptr, link, nullptr, &request) == MC_ERROR_INVALID_ARGUMENT && !request;
 }
 
+static void publishPlaylist(mc_context& context, mc_playlist_event_type type, int64_t id) {
+    musik::core::ffi::publish_playlist_event(context, nullptr, type, id, context.playlists.subscribers->Capture());
+}
+
 static bool check_playlist_dispatch(State& state) {
     if (mc_context_bind_dispatcher(state.context) != MC_OK) return false;
     using namespace musik::core::ffi;
@@ -609,18 +613,18 @@ static bool check_playlist_dispatch(State& state) {
 
     constexpr int64_t playlist = 7;
     const bool remote = select(MC_LIBRARY_REMOTE);
-    publish_playlist_event(context, nullptr, MC_PLAYLIST_CREATED, playlist);
+    publishPlaylist(context, MC_PLAYLIST_CREATED, playlist);
     const bool remoteSuppressed = mc_context_dispatch(&context) == MC_OK && events.empty();
 
     const bool local = select(MC_LIBRARY_LOCAL);
-    publish_playlist_event(context, nullptr, MC_PLAYLIST_RENAMED, playlist);
-    publish_playlist_event(context, nullptr, MC_PLAYLIST_CONTENTS_CHANGED, playlist);
+    publishPlaylist(context, MC_PLAYLIST_RENAMED, playlist);
+    publishPlaylist(context, MC_PLAYLIST_CONTENTS_CHANGED, playlist);
     const bool ordered = events.empty() && mc_context_dispatch(&context) == MC_OK &&
         events == std::vector<Event> {
             { MC_PLAYLIST_RENAMED, playlist }, { MC_PLAYLIST_CONTENTS_CHANGED, playlist }
         };
 
-    publish_playlist_event(context, nullptr, MC_PLAYLIST_DELETED, playlist);
+    publishPlaylist(context, MC_PLAYLIST_DELETED, playlist);
     const bool switched = select(MC_LIBRARY_REMOTE);
     const bool staleSuppressed = mc_context_dispatch(&context) == MC_OK && events.size() == 2;
 
@@ -644,7 +648,7 @@ static bool check_playlist_completion_order(State& state) {
 
     struct PlaylistMessage : IMessageTarget {
         explicit PlaylistMessage(mc_context& context) : context(context) {}
-        void ProcessMessage(IMessage&) override { publish_playlist_event(context, nullptr, MC_PLAYLIST_CONTENTS_CHANGED, 3); }
+        void ProcessMessage(IMessage&) override { publishPlaylist(this->context, MC_PLAYLIST_CONTENTS_CHANGED, 3); }
         mc_context& context;
     } publisher(*state.context);
     auto& mainDispatcher = *state.context->mainDispatcher;
@@ -741,10 +745,10 @@ static bool check_playlist_callback_replacement(State& state) {
     if (mc_playlist_register_listener(state.context, nullptr, replace, &listener, &listener.subscription) != MC_OK) {
         return false;
     }
-    publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 1);
-    publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 2);
+    publishPlaylist(*state.context, MC_PLAYLIST_CREATED, 1);
+    publishPlaylist(*state.context, MC_PLAYLIST_CREATED, 2);
     const auto first = mc_context_dispatch(state.context);
-    publish_playlist_event(*state.context, nullptr, MC_PLAYLIST_CREATED, 3);
+    publishPlaylist(*state.context, MC_PLAYLIST_CREATED, 3);
     const auto second = mc_context_dispatch(state.context);
     mc_unregister_listener(&listener.subscription);
     return

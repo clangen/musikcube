@@ -98,16 +98,24 @@ namespace {
         alias->ClearScope();
         require(!original.GetScope().Get()->sources, "alias did not clear the selected view's filter");
 
-        int changes = 0;
-        bool written = false;
+        /* finish the write on another dispatcher before adding more listeners. */
+        Context editor(options());
         require(context.Dispatch() == MC_OK, "could not bind the dispatcher");
-        auto listener = context.RegisterPlaylistListener([&](const mc_playlist_event&) {
-            ++changes;
-        });
+        int early = 0;
+        int late = 0;
+        auto before = context.RegisterPlaylistListener([&](const mc_playlist_event&) { ++early; });
+        auto write = other.SavePlaylistByIds(editor, 0, "early", {}, [](mc_result, int64_t, std::string_view) {});
+        require(editor.Wait(write) == MC_OK, "writer did not finish");
+        auto after = context.RegisterPlaylistListener([&](const mc_playlist_event&) { ++late; });
+        auto pinned = original.RegisterPlaylistListener(context, [&](const mc_playlist_event&) { ++late; });
+        require(context.Dispatch() == MC_OK && early == 1 && late == 0, "late listener received an old playlist event");
+
+        bool written = false;
         const auto save = other.SavePlaylistByIds(context, 0, "shared", {}, [&](mc_result result, int64_t, std::string_view) {
             written = result == MC_OK;
         });
-        require(context.Wait(save) == MC_OK && written && changes == 1, "shared writer did not notify the selected view");
+        require(context.Wait(save) == MC_OK && written && early == 2 && late == 2,
+            "shared writer did not notify all active listeners");
     }
 
     void concurrentOpen(const fs::path& root, const char* first) {

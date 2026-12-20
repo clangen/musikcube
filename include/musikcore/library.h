@@ -601,7 +601,9 @@ typedef void (MC_CALL *mc_playlist_changed_fn)(void* user_data, const mc_playlis
  * to keep receiving its events across selection changes. The subscription retains
  * the library until unregistered. A library without MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS
  * returns MC_ERROR_UNSUPPORTED. Pass NULL to follow the context selection instead.
- * The context dispatcher calls each listener independently. Pass the address of a null handle.
+ * Listeners receive changes published after registration. Unregistering skips pending
+ * deliveries. The context dispatcher calls each listener independently. Pass the address
+ * of a null handle.
  * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any
  */

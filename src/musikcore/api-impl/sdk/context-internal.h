@@ -56,10 +56,12 @@ struct mc_context {
     } indexer;
 
     struct PlaylistState {
+        using Subscribers = musik::core::api::Subscriptions<const mc_playlist_event*>;
+
         musik::core::api::Subscriptions<int, int64_t>::Connection changes;
         std::atomic<bool> deliverBatch { false };
-        musik::core::api::Subscriptions<const mc_playlist_event*> subscribers;
-        std::vector<std::pair<decltype(subscribers)::Delivery, mc_playlist_event>> events;
+        const std::shared_ptr<Subscribers> subscribers = std::make_shared<Subscribers>();
+        std::vector<std::pair<Subscribers::Delivery, mc_playlist_event>> events;
     } playlists;
 
     struct EqualizerState {
@@ -95,3 +97,9 @@ struct mc_context {
         });
     }
 };
+
+namespace musik { namespace core { namespace ffi {
+    decltype(mc_context::playlists.changes) observe_playlists(mc_context& context, const library::Library::Shared& library);
+    void publish_playlist_event(mc_context& context, const LibraryService* source, mc_playlist_event_type event,
+        int64_t playlistId, mc_context::PlaylistState::Subscribers::Delivery listeners);
+} } }

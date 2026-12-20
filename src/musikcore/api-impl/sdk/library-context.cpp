@@ -7,25 +7,6 @@ std::shared_ptr<const musik::core::library::Library> musik::core::ffi::context_l
 }
 
 namespace {
-    auto observePlaylists(mc_context& context, const musik::core::library::Library::Shared& library) {
-        decltype(context.playlists.changes) changes;
-        if (library && library->Kind() == musik::core::LibraryService::Type::Local && library->Service()) {
-            /* shutdown closes pending tasks before freeing the context. */
-            auto dispatcher = std::weak_ptr(context.mainDispatcher);
-            auto source = std::weak_ptr(library->Service());
-            changes = library->Service()->LibraryChanged.Subscribe([dispatcher, source, &context](int type, int64_t id) {
-                if (auto owner = dispatcher.lock()) {
-                    owner->Notify([source, &context, type, id] {
-                        if (auto service = source.lock()) {
-                            musik::core::ffi::publish_playlist_message(context, service.get(), type, id);
-                        }
-                    });
-                }
-            });
-        }
-        return changes;
-    }
-
     mc_result update_library(mc_context& context, std::shared_ptr<const musik::core::library::Library> library,
         musik::core::ffi::LibraryStatus status, bool managed, bool selectionChanged)
     {
@@ -47,7 +28,7 @@ namespace {
             if (context.library.view != library) {
                 const auto& current = context.library.view;
                 if (!current || !library || current->Service() != library->Service()) {
-                    changes = observePlaylists(context, library);
+                    changes = musik::core::ffi::observe_playlists(context, library);
                     std::swap(context.playlists.changes, changes);
                 }
                 previousSelection = std::exchange(context.library.selectionChangedStop, std::stop_source{});

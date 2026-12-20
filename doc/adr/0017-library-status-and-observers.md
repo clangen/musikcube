@@ -27,7 +27,12 @@ identity. Rust keeps a reference to the originating library with scoped IDs.
 Choose the source of playlist notifications at registration. A library handle
 pins the subscription to that library. A null handle follows the context
 selection. The context supplies the dispatcher in both cases. Only local
-writers currently publish playlist changes. Selection changes belong to the
+writers currently publish playlist changes. Publish only after commit and
+capture the listeners at publication for both forms of subscription.
+Choosing listeners at dispatch time could replay an earlier edit to a
+new subscriber. A failed commit leaves no event to deliver.
+
+Selection changes belong to the
 context, scan progress to the configured indexer and connection events to the
 remote session.
 

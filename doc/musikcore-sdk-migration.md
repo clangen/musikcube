@@ -10,7 +10,8 @@ the slot it expects to hold `with_playback_async()`.
 ## Applications
 
 - A local playlist change becomes visible to listeners only after commit.
-  A failed write returns no playlist ID.
+  Register before submitting a write to observe it. Listeners added while
+  delivery is pending skip that change. A failed write returns no playlist ID.
 
 - Pass the context with `MC_SERVICE_PLUGINS` first to plugin management,
   equalizer, visualizer and output calls. For example, change

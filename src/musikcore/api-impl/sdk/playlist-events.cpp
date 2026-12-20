@@ -32,20 +32,39 @@ namespace {
     }
 }
 
-void musik::core::ffi::publish_playlist_message(
-    mc_context& context, const LibraryService* source, int type, int64_t playlistId)
+decltype(mc_context::playlists.changes) musik::core::ffi::observe_playlists(
+    mc_context& context, const library::Library::Shared& library)
 {
-    if (auto change = playlistChange(type)) {
-        publish_playlist_event(context, source, *change, playlistId);
+    if (!library || library->Kind() != LibraryService::Type::Local || !library->Service()) {
+        return {};
     }
+
+    /* capture listeners on the writer thread. only the dispatcher may use
+    the context, and shutdown discards pending tasks before freeing it. */
+    auto dispatcher = std::weak_ptr(context.mainDispatcher);
+    auto source = std::weak_ptr(library->Service());
+    return library->Service()->LibraryChanged.Subscribe(
+        [dispatcher, source, subscribers = context.playlists.subscribers, &context](int type, int64_t id) {
+            const auto change = playlistChange(type);
+            auto owner = dispatcher.lock();
+            if (!change || !owner) {
+                return;
+            }
+            if (auto listeners = subscribers->Capture()) {
+                owner->Notify([source, &context, event = *change, id, listeners] {
+                    if (auto service = source.lock()) {
+                        publish_playlist_event(context, service.get(), event, id, listeners);
+                    }
+                });
+            }
+        });
 }
 
 void musik::core::ffi::publish_playlist_event(mc_context& context, const LibraryService* source,
-    mc_playlist_event_type event, int64_t playlistId)
+    mc_playlist_event_type event, int64_t playlistId, mc_context::PlaylistState::Subscribers::Delivery listeners)
 {
     {
         std::lock_guard<std::mutex> lock(context.mutex);
-        auto listeners = context.playlists.subscribers.Capture();
         const auto& selected = context.library.view;
         if (context.mainDispatcher->IsStopping() || !listeners || context.library.status.kind != MC_LIBRARY_LOCAL ||
             (selected ? selected->Service().get() : nullptr) != source)
@@ -67,7 +86,7 @@ mc_result MC_CALL mc_playlist_register_listener(
     }
     if (!library) {
         return context->mainDispatcher->Call([&] {
-            return register_listener(context->playlists.subscribers, callback, data, out);
+            return register_listener(*context->playlists.subscribers, callback, data, out);
         });
     }
     const auto& view = library->instance;
