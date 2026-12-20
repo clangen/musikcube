@@ -47,8 +47,8 @@ public:
     TranscodingAudioDataStream(server::EncoderOwner encoder, size_t bitrate);
     ~TranscodingAudioDataStream() override;
 
-    bool Open(Context& context, const std::string& uri, bool requireDuration, const std::string& temporaryFile,
-        const std::string& cacheFile);
+    mc_result Open(Context& context, const std::string& uri, bool requireDuration,
+        const std::string& temporaryFile, const std::string& cacheFile);
 
     std::unique_ptr<server::ResponseBody> Finish(Context& context);
 

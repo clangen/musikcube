@@ -62,22 +62,33 @@ TranscodingAudioDataStream::~TranscodingAudioDataStream() {
     --activeCount;
 }
 
-bool TranscodingAudioDataStream::Open(Context& context, const std::string& uri, bool requireDuration,
-    const std::string& temporaryFile, const std::string& cacheFile) {
-    if (!source.Open(*context.media, *context.scratch, uri)) {
-        return false;
+mc_result TranscodingAudioDataStream::Open(Context& context, const std::string& uri, bool requireDuration,
+    const std::string& temporaryFile, const std::string& cacheFile)
+{
+    if (!this->source.Open(*context.media, *context.scratch, uri)) {
+        return MC_ERROR_IO;
     }
-    const bool finite = source.HasDuration();
+    const bool finite = this->source.HasDuration();
     if (requireDuration && !finite) {
-        return false;
+        return MC_ERROR_UNSUPPORTED;
+    }
+
+    /* a source may claim its device only on the first read. find out
+    before sending HTTP headers or creating a cache file. the first
+    encoded bytes stay pending for the first call to `Read()`. */
+    const auto status = this->EncodeNextBlock();
+    if (status != MC_OK) {
+        return status;
     }
     if (finite && !temporaryFile.empty()) {
         this->temporaryFile = temporaryFile;
         this->cacheFile = cacheFile;
-        cache.open(musik::core::sdk::fs::pathFromUtf8(temporaryFile), std::ios::binary);
-        return cache.is_open();
+        this->cache.open(musik::core::sdk::fs::pathFromUtf8(temporaryFile), std::ios::binary);
+        if (!this->cache.is_open()) {
+            return MC_ERROR_IO;
+        }
     }
-    return true;
+    return MC_OK;
 }
 
 mc_result TranscodingAudioDataStream::EncodeNextBlock() {

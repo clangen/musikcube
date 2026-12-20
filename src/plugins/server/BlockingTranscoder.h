@@ -43,7 +43,7 @@ class BlockingTranscoder {
 public:
     /* commit the temporary file only after every PCM block and the encoder
     trailer were written successfully. */
-    static bool Run(Context& context, mc_encoder& encoder, const std::string& uri,
+    static mc_result Run(Context& context, mc_encoder& encoder, const std::string& uri,
         const std::string& temp, const std::string& destination, size_t bitrate);
 
     static int GetActiveCount();

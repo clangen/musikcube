@@ -95,6 +95,7 @@ namespace server {
                 length = info.length_bytes;
             }
             seekable = info.flags & MC_STREAM_SEEKABLE;
+            this->canPrefetch = info.flags & MC_STREAM_CAN_PREFETCH;
             return true;
         }
 
@@ -106,9 +107,36 @@ namespace server {
         std::optional<uint64_t> Length() const override { return length; }
         bool Seekable() const override { return seekable; }
 
+        mc_result Prepare(uint64_t offset) override {
+            if (this->canPrefetch || this->length == 0) {
+                return MC_OK;
+            }
+            /* a non-prefetchable source can defer claiming a device until
+            the first read. keep that byte so we never need to rewind it. */
+            char byte;
+            size_t count = 0;
+            const auto status = this->Read(offset, &byte, 1, count);
+            if (status == MC_OK && count) {
+                this->firstByte = byte;
+            }
+            return status;
+        }
+
         mc_result Read(uint64_t offset, char* dst, size_t capacity, size_t& count) override {
             const auto& stream = file.Handle();
             count = 0;
+            if (!capacity) {
+                return MC_OK;
+            }
+            if (this->firstByte) {
+                const auto byte = *this->firstByte;
+                this->firstByte.reset();
+                if (offset == this->position - 1) {
+                    *dst = byte;
+                    count = 1;
+                    return MC_OK;
+                }
+            }
             if (offset != position) {
                 if (!seekable) {
                     return MC_ERROR_UNSUPPORTED;
@@ -126,7 +154,7 @@ namespace server {
             mc_read_state state = MC_READ_MORE;
             const auto status = stream.api->read(stream.instance, dst, capacity, &count, &state, nullptr);
             if (status == MC_OK) {
-                if (count > capacity || (!count && capacity && state != MC_READ_END)) {
+                if (count > capacity || (!count && state != MC_READ_END)) {
                     return MC_ERROR_PLUGIN;
                 }
                 position += count;
@@ -149,6 +177,8 @@ namespace server {
         MediaStream file;
         std::optional<uint64_t> length;
         uint64_t position = 0;
+        std::optional<char> firstByte;
+        bool canPrefetch = false;
         bool seekable = false;
         bool ended = false;
     };

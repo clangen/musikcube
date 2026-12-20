@@ -159,8 +159,9 @@ int main(int argc, char** argv) {
     }
 
     mc_stream_info info = MC_STREAM_INFO_DEFAULT;
-    Require(stream.Info(info) == MC_OK && info.length_bytes > 5000 && (info.flags & MC_STREAM_SEEKABLE),
-        "track reports length and seek support");
+    Require(stream.Info(info) == MC_OK && info.length_bytes > 5000 && (info.flags & MC_STREAM_SEEKABLE) &&
+            !(info.flags & MC_STREAM_CAN_PREFETCH),
+        "track reports length and seek support without requesting early playback reads");
 
     if (argc > 2 && std::strcmp(argv[2], "--benchmark") == 0) {
         /* Measure a reposition followed by sequential transfers on the actual
@@ -194,6 +195,27 @@ int main(int argc, char** argv) {
     mc_read_state state = MC_READ_MORE;
     Require(stream.Read(original.data(), original.size(), bytes, state) == MC_OK && bytes == original.size(),
         "read across raw sector boundaries");
+
+    /* use a track longer than the read-ahead queue so the first reader
+    still needs the drive when the second one tries to read. */
+    constexpr uint64_t twelveSeconds = 12 * 44100 * 4;
+    if (info.length_bytes > twelveSeconds) {
+        CddaStream next;
+        Require(next.Open(path.c_str(), MC_STREAM_OPEN_READ) == MC_OK && next.Seek(0) == MC_OK,
+            "opening a second stream does not reserve the drive");
+        std::array<unsigned char, 4> frame {};
+        Require(next.Read(frame.data(), frame.size(), bytes, state) == MC_ERROR_BUSY && !bytes &&
+                state == MC_READ_MORE,
+            "the second reader reports busy before moving the head");
+        Require(stream.Seek(info.length_bytes - frame.size()) == MC_OK, "buffer the final frame");
+        Require(next.Read(frame.data(), frame.size(), bytes, state) == MC_OK && bytes == frame.size(),
+            "the next reader can start before the previous stream consumes its tail");
+        Require(stream.Seek(0) == MC_ERROR_BUSY, "a rewind must reclaim the drive");
+        Require(stream.Read(frame.data(), frame.size(), bytes, state) == MC_OK && bytes == frame.size() &&
+                state == MC_READ_END,
+            "a refused rewind preserves the buffered tail");
+        Require(next.Close() == MC_OK, "closing the next reader releases the drive");
+    }
 
     Require(stream.Seek(2300) == MC_OK, "seek inside a sector");
     std::array<unsigned char, 1000> reread {};

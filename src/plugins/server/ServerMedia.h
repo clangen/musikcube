@@ -67,6 +67,8 @@ namespace server {
     class ResponseBody {
     public:
         virtual ~ResponseBody() = default;
+        /* check availability at the requested range start before committing HTTP headers. */
+        virtual mc_result Prepare(uint64_t) { return MC_OK; }
         virtual mc_result Read(uint64_t offset, char* dst, size_t capacity, size_t& count) = 0;
         virtual std::optional<uint64_t> Length() const = 0;
         virtual bool Seekable() const = 0;

@@ -344,6 +344,72 @@ int checkProgressiveHttpRead(const char* pluginPath) {
         server.join();
     }, observe);
 
+    /* the next track can stay busy for more than the ordinary ten
+    rate-limit retries. no audio or stale length may leak from a refusal. */
+    withHttpStream(files.Directory(), data, [&](const mc_stream& stream) {
+        asio::io_context sockets;
+        using Tcp = asio::ip::tcp;
+        Tcp::acceptor listener(sockets, { asio::ip::address_v4::loopback(), 0 });
+        const auto url = "http://127.0.0.1:" + std::to_string(listener.local_endpoint().port()) + "/busy";
+        std::thread server([&] {
+            constexpr int refusals = 11;
+            for (int attempt = 0; attempt <= refusals; ++attempt) {
+                Tcp::iostream socket;
+                listener.accept(socket.rdbuf()->socket());
+                std::string line;
+                while (std::getline(socket, line) && line != "\r") {
+                }
+                if (attempt < refusals) {
+                    socket << "HTTP/1.0 429 Too Many Requests\r\nrEtRy-AfTeR: 1\r\nContent-Length: 0\r\n\r\n";
+                }
+                else {
+                    socket << "HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\nabc";
+                }
+                socket.flush();
+            }
+        });
+        require(stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
+            "retry until the stream is available");
+        server.join();
+        char buffer[4];
+        size_t bytes = 0;
+        mc_read_state state = MC_READ_MORE;
+        require(stream.api->read(stream.instance, buffer, sizeof(buffer), &bytes, &state, nullptr) == MC_OK &&
+                state == MC_READ_END && std::string_view(buffer, bytes) == "abc",
+            "read only the successful response");
+    });
+
+    /* a server-directed wait is cancellable. a delay beyond the entire
+    budget must fail without sending another request. */
+    for (const auto seconds : { 600, 601 }) {
+        withHttpStream(files.Directory(), data, [&](const mc_stream& stream) {
+            asio::io_context sockets;
+            using Tcp = asio::ip::tcp;
+            Tcp::acceptor listener(sockets, { asio::ip::address_v4::loopback(), 0 });
+            const auto url = "http://127.0.0.1:" + std::to_string(listener.local_endpoint().port()) + "/delay";
+            auto opening = std::async(std::launch::async, [&] {
+                return stream.api->open(stream.instance, url.c_str(), MC_STREAM_OPEN_READ, nullptr);
+            });
+            {
+                Tcp::iostream socket;
+                listener.accept(socket.rdbuf()->socket());
+                std::string line;
+                while (std::getline(socket, line) && line != "\r") {
+                }
+                socket << "HTTP/1.0 429 Too Many Requests\r\nRetry-After: " << seconds
+                       << "\r\nContent-Length: 0\r\n\r\n" << std::flush;
+            }
+            if (seconds == 600) {
+                awaitWait("waiting to retry HTTP transfer");
+                stream.api->interrupt(stream.instance);
+                require(opening.get() == MC_ERROR_CANCELLED, "interrupt cancels a requested retry");
+            }
+            else {
+                require(opening.get() == MC_ERROR_IO, "reject excessive retry delays");
+            }
+        }, observe);
+    }
+
     std::string diagnostic;
     std::mutex diagnosticMutex;
     auto logger = [&](mc_log_level level, mc_string_view, mc_string_view message) {

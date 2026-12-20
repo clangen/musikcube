@@ -450,7 +450,10 @@ cutover gate is complete.
   overlapping cache downloads and seeking back into buffered audio while
   the server withholds the tail. `plugins.progressive_http_read` checks that
   a seek can wake either operation, the next chunk still arrives before EOF,
-  and Stop remains permanent. `plugins.streaming_seek.*`
+  and Stop remains permanent. It also covers HTTP 429 responses with a
+  positive `Retry-After` delay in seconds. The client allows ten minutes of
+  cumulative requested delays before the first audio bytes arrive. Stop
+  cancels the wait. `plugins.streaming_seek.*`
   checks the decoded tone after forward and backward seeks through live and
   cached FLAC, Opus, Vorbis, AAC, and MP3 audio. `plugins.shared_http_cache`
   verifies that two processes can download the same URL, recover a complete
@@ -479,6 +482,13 @@ cutover gate is complete.
   indexer, with MusicBrainz metadata and generic labels when lookup fails.
   `plugins.cdda_plugin` covers registration and device-change notifications;
   `plugins.cdda_stream` covers cancellation and the MusicBrainz ID fixture.
+  Only one stream per drive can read raw sectors at a time. The next stream
+  can start once the last sector is buffered, while playback drains the tail.
+  To check contention and handoff on Windows, run
+  `musikcore_cdda_stream_test.exe "D:\Track01.cda"` with a track longer
+  than 12 seconds. `server.transcode_body` checks that original and
+  transcoded audio report a busy first read before HTTP headers are sent.
+  The server replies with HTTP 429 and `Retry-After: 1` in that case.
   The maintainer accepts CDDA validation as complete; Windows physical-drive
   checks were not independently run as part of this reconciliation.
 

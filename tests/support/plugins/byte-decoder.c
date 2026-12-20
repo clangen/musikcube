@@ -18,6 +18,7 @@ typedef struct byte_decoder {
     uint64_t position;
     uint32_t rate;
     int fail_after_prefetch;
+    int busy;
     int empty_more;
     int unknown_duration;
 } byte_decoder;
@@ -63,6 +64,9 @@ static mc_result MC_CALL open_decoder(void* instance, const mc_stream* stream, m
     decoder->length = info.length_bytes;
     /* use filenames to inject provider faults without runtime test hooks. */
     const char fail[] = "read-error.bytes";
+    const char busy[] = "busy.bytes";
+    decoder->busy = info.uri.length >= sizeof(busy) - 1 &&
+        memcmp(info.uri.data + info.uri.length - (sizeof(busy) - 1), busy, sizeof(busy) - 1) == 0;
     const char empty[] = "empty-more.bytes";
     const char live[] = "live.bytes";
     decoder->fail_after_prefetch = info.uri.length >= sizeof(fail) - 1 &&
@@ -87,6 +91,9 @@ static mc_result MC_CALL decode(
     byte_decoder* decoder = instance;
     if (atomic_load(&decoder->cancelled)) {
         return MC_ERROR_CANCELLED;
+    }
+    if (decoder->busy) {
+        return MC_ERROR_BUSY;
     }
     if (decoder->fail_after_prefetch && decoder->position >= 40000) {
         return MC_ERROR_IO;

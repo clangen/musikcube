@@ -146,18 +146,18 @@ static void getTempAndFinalFilename(
     } while (fs::exists(musik::core::sdk::fs::pathFromUtf8(tempFn)));
 }
 
-std::unique_ptr<server::ResponseBody> Transcoder::Transcode(
-    Context& context, const std::string& uri, size_t bitrate, const std::string& format, Request request)
+mc_result Transcoder::Transcode(Context& context, const std::string& uri, size_t bitrate,
+    const std::string& format, Request request, std::unique_ptr<server::ResponseBody>& response)
 {
     if (format.empty() || format.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") !=
         std::string::npos)
     {
-        return {};
+        return MC_ERROR_UNSUPPORTED;
     }
 
     EncoderOwner encoder(getEncoder(context, format));
     if (!encoder) {
-        return {};
+        return MC_ERROR_UNSUPPORTED;
     }
     std::string temp, destination;
     getTempAndFinalFilename(context, uri, bitrate, format, temp, destination);
@@ -166,7 +166,8 @@ std::unique_ptr<server::ResponseBody> Transcoder::Transcode(
         if (auto cached = server::OpenFileBody(*context.media, destination)) {
             std::error_code error;
             fs::last_write_time(path, fs::file_time_type::clock::now(), error);
-            return cached;
+            response = std::move(cached);
+            return MC_OK;
         }
     }
 
@@ -183,18 +184,22 @@ std::unique_ptr<server::ResponseBody> Transcoder::Transcode(
         }
 
         auto body = std::make_unique<TranscodingAudioDataStream>(std::move(encoder), bitrate);
-        if (!body->Open(context, uri, synchronous, (cache || wait) ? temp : "", cache ? destination : "")) {
-            return {};
+        const auto status = body->Open(
+            context, uri, synchronous, (cache || wait) ? temp : "", cache ? destination : "");
+        if (status != MC_OK) {
+            return status;
         }
         /* an unknown-duration source might never finish. let asynchronous
         clients read it live even when they normally need an exact length. */
         if (!wait || !body->IsCaching()) {
-            return body;
+            response = std::move(body);
+            return MC_OK;
         }
 
         /* wait-mode must serve the completed encoded file, even when the
         selected codec can stream. a failed encode never publishes a cache. */
-        return body->Finish(context);
+        response = body->Finish(context);
+        return response ? MC_OK : MC_ERROR_IO;
     }
 
     {
@@ -204,7 +209,8 @@ std::unique_ptr<server::ResponseBody> Transcoder::Transcode(
         if (!runningBlockingTranscoders.insert(destination).second) {
             waitForTranscode.wait(lock, [&] { return !runningBlockingTranscoders.count(destination); });
             lock.unlock();
-            return server::OpenFileBody(*context.media, destination);
+            response = server::OpenFileBody(*context.media, destination);
+            return response ? MC_OK : MC_ERROR_IO;
         }
     }
     struct Completion {
@@ -218,10 +224,12 @@ std::unique_ptr<server::ResponseBody> Transcoder::Transcode(
         .destination = destination,
     };
     PruneTranscodeCache(context);
-    if (!BlockingTranscoder::Run(context, *encoder, uri, temp, destination, bitrate)) {
-        return {};
+    const auto status = BlockingTranscoder::Run(context, *encoder, uri, temp, destination, bitrate);
+    if (status != MC_OK) {
+        return status;
     }
-    return server::OpenFileBody(*context.media, destination);
+    response = server::OpenFileBody(*context.media, destination);
+    return response ? MC_OK : MC_ERROR_IO;
 }
 
 int Transcoder::GetActiveCount() {

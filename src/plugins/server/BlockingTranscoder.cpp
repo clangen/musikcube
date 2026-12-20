@@ -47,24 +47,31 @@ namespace {
     };
 }
 
-bool BlockingTranscoder::Run(Context& context, mc_encoder& encoder, const std::string& uri,
-    const std::string& temp, const std::string& destination, size_t bitrate) {
+mc_result BlockingTranscoder::Run(Context& context, mc_encoder& encoder, const std::string& uri,
+    const std::string& temp, const std::string& destination, size_t bitrate)
+{
     ActiveTranscode active;
     server::DecodedAudio input;
     if (!input.Open(*context.media, *context.scratch, uri) || !input.HasDuration()) {
-        return false;
+        return MC_ERROR_IO;
+    }
+
+    mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
+    const auto status = input.Read(pcm);
+    if (status != MC_OK) {
+        return status;
     }
 
     server::MediaStream output;
     if (!output.Open(*context.media, temp,
         MC_STREAM_OPEN_WRITE | MC_STREAM_OPEN_CREATE | MC_STREAM_OPEN_TRUNCATE))
     {
-        return false;
+        return MC_ERROR_IO;
     }
 
-    mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
-    bool success = input.Read(pcm) == MC_OK && pcm.frame_count &&
-        encoder.api->initialize(encoder.instance, &output.Handle(), pcm.format.sample_rate, pcm.format.channels, bitrate) == MC_OK;
+    bool success = pcm.frame_count &&
+        encoder.api->initialize(
+            encoder.instance, &output.Handle(), pcm.format.sample_rate, pcm.format.channels, bitrate) == MC_OK;
     while (success && pcm.frame_count) {
         mc_encoded_block block = MC_ENCODED_BLOCK_DEFAULT;
         success = encoder.api->encode(encoder.instance, &pcm, &block) == MC_OK && input.Read(pcm) == MC_OK;
@@ -76,11 +83,11 @@ bool BlockingTranscoder::Run(Context& context, mc_encoder& encoder, const std::s
     if (success) {
         std::filesystem::rename(musik::core::sdk::fs::pathFromUtf8(temp), musik::core::sdk::fs::pathFromUtf8(destination), error);
         if (!error) {
-            return true;
+            return MC_OK;
         }
     }
     std::filesystem::remove(musik::core::sdk::fs::pathFromUtf8(temp), error);
-    return false;
+    return MC_ERROR_IO;
 }
 
 int BlockingTranscoder::GetActiveCount() {

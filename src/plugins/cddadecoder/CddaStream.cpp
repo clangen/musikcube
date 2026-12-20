@@ -10,6 +10,10 @@
 #include <string_view>
 
 namespace {
+    /* the player and remote transcoders can each have a track open on
+    the same disc. only one stream may move its read head at a time. */
+    std::array<std::atomic<CddaStream*>, 'Z' - 'A' + 1> readers {};
+
     constexpr uint32_t SectorsPerMinute = 60 * 75;
     uint32_t Sector(const UCHAR (&address)[4]) {
         return address[1] * SectorsPerMinute + address[2] * 75 + address[3];
@@ -34,7 +38,7 @@ namespace {
 
         drive = static_cast<char>(std::toupper(static_cast<unsigned char>(uri[0])));
         track = (uri[numberOffset] - '0') * 10 + uri[numberOffset + 1] - '0';
-        return track != 0;
+        return drive >= 'A' && drive <= 'Z' && track != 0;
     }
 }
 
@@ -233,6 +237,18 @@ mc_result CddaStream::Info(mc_stream_info& info) const {
     return MC_OK;
 }
 
+bool CddaStream::TryAcquireDrive() noexcept {
+    auto& reader = readers[this->disc.driveLetter - 'A'];
+    CddaStream* expected = nullptr;
+    return reader.compare_exchange_strong(expected, this) || expected == this;
+}
+
+void CddaStream::ReleaseDrive() noexcept {
+    /* a different track may already own the drive while we drain our tail. */
+    auto* expected = this;
+    readers[this->disc.driveLetter - 'A'].compare_exchange_strong(expected, nullptr);
+}
+
 mc_result CddaStream::Read(void* destination, size_t capacity, size_t& bytes, mc_read_state& state) {
     bytes = 0;
     state = MC_READ_MORE;
@@ -243,9 +259,20 @@ mc_result CddaStream::Read(void* destination, size_t capacity, size_t& bytes, mc
         return MC_ERROR_CANCELLED;
     }
     if (capacity && this->position < this->length && !this->worker.joinable()) {
-        /* Players open their next track early. Wait until audio is actually
-        requested before moving the drive head or starting read-ahead. */
-        this->worker = std::thread([this] { this->ReadAhead(); });
+        /* opening an upcoming track must not take the drive away from the
+        current one. claim it only when the first samples are requested. */
+        if (!this->TryAcquireDrive()) {
+            return MC_ERROR_BUSY;
+        }
+        try {
+            this->worker = std::thread([this] {
+                this->ReadAhead();
+            });
+        }
+        catch (...) {
+            this->ReleaseDrive();
+            throw;
+        }
         const auto result = this->WaitForReserve(lock, this->generation.load(), this->position);
         if (result != MC_OK) {
             return result;
@@ -288,12 +315,16 @@ void CddaStream::ReadAhead() noexcept {
     try {
         std::unique_lock lock(this->queueMutex);
         while (!this->cancelled.load()) {
-            this->queueChanged.wait(lock, [this] {
-                return this->cancelled.load() ||
-                    (this->readError == MC_OK && this->blocks.Size() < QueueBlocks && this->nextRead < this->length);
-            });
-            if (this->cancelled.load()) {
-                break;
+            /* keep the drive while a full queue drains. once the final
+            sector is in memory the next track can start reading immediately. */
+            if (this->readError != MC_OK || this->nextRead >= this->length) {
+                this->ReleaseDrive();
+                this->queueChanged.wait(lock);
+                continue;
+            }
+            if (this->blocks.Size() == QueueBlocks) {
+                this->queueChanged.wait(lock);
+                continue;
             }
 
             const auto offset = this->nextRead;
@@ -340,6 +371,7 @@ void CddaStream::ReadAhead() noexcept {
         this->readError = MC_ERROR_INTERNAL;
         this->queueChanged.notify_all();
     }
+    this->ReleaseDrive();
 }
 
 mc_result CddaStream::WaitForReserve(std::unique_lock<std::mutex>& lock, uint64_t expected, uint64_t offset) {
@@ -369,7 +401,16 @@ mc_result CddaStream::Seek(uint64_t offset) {
         return MC_ERROR_CANCELLED;
     }
 
-    /* Cancel the old read while holding the queue lock: the worker cannot
+    /* a seek back from the buffered tail needs the drive again. leave
+    the cursor and buffered audio intact if another track has taken it. */
+    if (this->readError == MC_ERROR_INTERNAL) {
+        return this->readError;
+    }
+    if (this->worker.joinable() && offset < this->length && !this->TryAcquireDrive()) {
+        return MC_ERROR_BUSY;
+    }
+
+    /* cancel the old read while holding the queue lock. the worker cannot
     submit a new-generation request until the old cancellation is issued. */
     const auto currentGeneration = ++this->generation;
     while (this->blocks.TryPop()) {}

@@ -47,6 +47,53 @@ namespace {
         return server::EncoderOwner(encoder.release());
     }
 
+    /* use the real file reader with prefetch disabled. the first read
+    must detect contention before headers, even for a partial response. */
+    bool checkFileRange(const std::string& source) {
+        mc_stream_vtable methods = MC_STREAM_VTABLE_DEFAULT;
+        auto media = musik::core::plugin::Media();
+        media.context = &methods;
+        media.create_stream = [](void* context, const char* uri, mc_stream* out, mc_error** error) -> mc_result {
+            const auto& service = musik::core::plugin::Media();
+            const auto result = service.create_stream(service.context, uri, out, error);
+            if (result == MC_OK) {
+                auto& api = *static_cast<mc_stream_vtable*>(context);
+                api = *out->api;
+                api.get_info = [](void*, mc_stream_info* info) -> mc_result {
+                    info->flags = MC_STREAM_READABLE | MC_STREAM_SEEKABLE | MC_STREAM_LENGTH_KNOWN;
+                    info->length_bytes = 6;
+                    return MC_OK;
+                };
+                out->api = &api;
+            }
+            return result;
+        };
+        auto body = server::OpenFileBody(media, source);
+        if (!TEST_CHECK(body)) {
+            return false;
+        }
+        const auto read = methods.read;
+        methods.read = [](void*, void*, size_t, size_t*, mc_read_state*, mc_error**) -> mc_result {
+            return MC_ERROR_BUSY;
+        };
+        if (!TEST_CHECK(body->Prepare(2) == MC_ERROR_BUSY)) {
+            return false;
+        }
+        methods.read = read;
+        if (!TEST_CHECK(body->Prepare(2) == MC_OK)) {
+            return false;
+        }
+        methods.seek = [](void*, uint64_t, mc_error**) -> mc_result {
+            return MC_ERROR_BUSY;
+        };
+        char bytes[4];
+        size_t count = 0;
+        return TEST_CHECK(body->Read(2, bytes, 0, count) == MC_OK && !count) &&
+            TEST_CHECK(body->Read(2, bytes, 1, count) == MC_OK && count == 1) &&
+            TEST_CHECK(body->Read(3, bytes + 1, 3, count) == MC_OK && count == 3) &&
+            TEST_CHECK(std::string_view(bytes, sizeof(bytes)) == "3456");
+    }
+
     const mc_encoder_vtable badTrailerApi {
         sizeof(mc_encoder_vtable),
         [](void*) {},
@@ -180,16 +227,30 @@ namespace runtime_tests {
         const auto temp = path("audio.tmp");
         const auto cached = path("audio.encoded");
         std::ofstream(musik::core::sdk::fs::pathFromUtf8(source), std::ios::binary).write("123456", 6);
+        if (!checkFileRange(source)) {
+            return false;
+        }
         const auto clean = [&] {
             return !fs::exists(musik::core::sdk::fs::pathFromUtf8(temp)) && !fs::exists(musik::core::sdk::fs::pathFromUtf8(cached));
         };
+
+        /* a busy drive must be reported before the server commits a success
+        response, without publishing even an empty cache entry. */
+        const auto busy = path("busy.bytes");
+        std::ofstream(musik::core::sdk::fs::pathFromUtf8(busy), std::ios::binary).write("123456", 6);
+        {
+            TranscodingAudioDataStream body(testEncoder(false), 128);
+            if (!TEST_CHECK(body.Open(context, busy, false, temp, cached) == MC_ERROR_BUSY) || !TEST_CHECK(clean())) {
+                return false;
+            }
+        }
 
         /* a disconnect after returning a single encoded byte discards the file. */
         char byte;
         size_t count = 0;
         {
             TranscodingAudioDataStream body(testEncoder(false), 128);
-            if (!TEST_CHECK(body.Open(context, source, false, temp, cached)) ||
+            if (!TEST_CHECK(body.Open(context, source, false, temp, cached) == MC_OK) ||
                 !TEST_CHECK(body.Read(0, &byte, 1, count) == MC_OK && count == 1 && byte == 'a') ||
                 !TEST_CHECK(fs::exists(musik::core::sdk::fs::pathFromUtf8(temp)) && !fs::exists(musik::core::sdk::fs::pathFromUtf8(cached))))
             {
@@ -203,7 +264,7 @@ namespace runtime_tests {
         /* flush bytes can span several reads. publish only the exact final file. */
         {
             TranscodingAudioDataStream body(testEncoder(false), 128);
-            if (!TEST_CHECK(body.Open(context, source, false, temp, cached))) {
+            if (!TEST_CHECK(body.Open(context, source, false, temp, cached) == MC_OK)) {
                 return false;
             }
             std::string bytes;
@@ -227,7 +288,8 @@ namespace runtime_tests {
         std::ofstream(musik::core::sdk::fs::pathFromUtf8(live), std::ios::binary).write("123456", 6);
         {
             TranscodingAudioDataStream body(testEncoder(false), 128);
-            if (!TEST_CHECK(body.Open(context, live, false, temp, cached)) || !TEST_CHECK(!body.IsCaching() && !body.Finish(context)) ||
+            if (!TEST_CHECK(body.Open(context, live, false, temp, cached) == MC_OK) ||
+                !TEST_CHECK(!body.IsCaching() && !body.Finish(context)) ||
                 !TEST_CHECK(body.Read(0, &byte, 1, count) == MC_OK && count == 1 && byte == 'a') ||
                 !TEST_CHECK(clean()))
             {
@@ -240,7 +302,7 @@ namespace runtime_tests {
         const auto secondTemp = path("audio-2.tmp");
         const auto uncached = [&](const std::string& filename) -> std::unique_ptr<server::ResponseBody> {
             TranscodingAudioDataStream body(testEncoder(false), 128);
-            if (!body.Open(context, source, false, filename, {})) {
+            if (body.Open(context, source, false, filename, {}) != MC_OK) {
                 return {};
             }
             return body.Finish(context);
@@ -265,9 +327,7 @@ namespace runtime_tests {
         leave the source usable by a later request. */
         {
             TranscodingAudioDataStream body(testEncoder(true), 128);
-            if (!TEST_CHECK(body.Open(context, source, false, temp, cached)) ||
-                !TEST_CHECK(body.Read(0, &byte, 1, count) == MC_ERROR_PLUGIN))
-            {
+            if (!TEST_CHECK(body.Open(context, source, false, temp, cached) == MC_ERROR_PLUGIN)) {
                 return false;
             }
         }
@@ -287,7 +347,10 @@ namespace runtime_tests {
             .api = &badTrailerApi,
         };
         return TEST_CHECK(clean()) &&
-            TEST_CHECK(!BlockingTranscoder::Run(context, broken, source, temp, cached, 128)) && TEST_CHECK(clean()) &&
+            TEST_CHECK(BlockingTranscoder::Run(context, broken, busy, temp, cached, 128) == MC_ERROR_BUSY) &&
+            TEST_CHECK(clean()) &&
+            TEST_CHECK(BlockingTranscoder::Run(context, broken, source, temp, cached, 128) != MC_OK) &&
+            TEST_CHECK(clean()) &&
             TEST_CHECK(TranscodingAudioDataStream::GetActiveCount() == 0);
     }
 }

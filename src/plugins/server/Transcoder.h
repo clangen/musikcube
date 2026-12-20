@@ -45,8 +45,8 @@ public:
     static void RemoveTempTranscodeFiles(Context& context);
     static void PruneTranscodeCache(Context& context);
 
-    static std::unique_ptr<server::ResponseBody> Transcode(
-        Context& context, const std::string& uri, size_t bitrate, const std::string& format, Request request);
+    static mc_result Transcode(Context& context, const std::string& uri, size_t bitrate,
+        const std::string& format, Request request, std::unique_ptr<server::ResponseBody>& response);
 
     static int GetActiveCount();
 };

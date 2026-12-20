@@ -48,8 +48,10 @@ interfaces before any system header declares stat or seek. */
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <memory>
+#include <optional>
 
 namespace {
     constexpr mc_integer_setting setting(const char* key, int value, int minimum) {
@@ -85,6 +87,22 @@ namespace {
 
     char lower(char c) {
         return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    }
+
+    std::optional<std::chrono::seconds> retryAfter(const auto& headers) {
+        for (const auto& [key, value] : headers) {
+            if (musik::core::sdk::str::ToLowerCopy(key) == "retry-after") {
+                const auto text = musik::core::sdk::str::Trim(value);
+                unsigned seconds = 0;
+                const auto end = text.data() + text.size();
+                const auto parsed = std::from_chars(text.data(), end, seconds);
+                if (parsed.ec == std::errc() && parsed.ptr == end && seconds) {
+                    return std::chrono::seconds(seconds);
+                }
+                break;
+            }
+        }
+        return {};
     }
 
     bool seekFile(FILE* file, uint64_t offset) {
@@ -409,6 +427,9 @@ mc_result HttpDataStream::Transfer() {
         return static_cast<long>((std::min)(static_cast<int64_t>(seconds) * 1000, static_cast<int64_t>(LONG_MAX)));
     };
 
+    /* a server may need time to make a stream available. bound the total
+    delay it can request separately from ordinary network failures. */
+    std::chrono::seconds remainingDelay = std::chrono::minutes(10);
     int retryWeight = 0;
     while (!cancelled) {
         auto client = Client::Create(Sink { this });
@@ -427,10 +448,12 @@ mc_result HttpDataStream::Transfer() {
         if (success && response == 200) {
             return MC_OK;
         }
+        const auto requested = response == 429 ? retryAfter(client->ResponseHeaders()) : std::nullopt;
         /* retry transient failures only before consuming body bytes. a second
         response appended to a partial track would corrupt the decoder's input. */
         std::unique_lock lock(mutex);
-        if (received || retryWeight >= 10 || (response >= 400 && response < 500 && response != 429) ||
+        if (received || (requested ? *requested > remainingDelay : retryWeight >= 10) ||
+            (response >= 400 && response < 500 && response != 429) ||
             client->Error() == Error::Certificate)
         {
             if (!cancelled && this->host.log) {
@@ -445,9 +468,15 @@ mc_result HttpDataStream::Transfer() {
             break;
         }
         reportWait(this->host, "waiting to retry HTTP transfer");
-        retryWeight += response == 429 ? 1 : 2;
-        changed.wait_for(lock, std::chrono::seconds(response == 429 ? 5 : 2), [&] {
-            return cancelled.load();
+        if (requested) {
+            remainingDelay -= *requested;
+        }
+        else {
+            retryWeight += response == 429 ? 1 : 2;
+        }
+        const auto delay = requested.value_or(std::chrono::seconds(response == 429 ? 5 : 2));
+        this->changed.wait_for(lock, delay, [&] {
+            return this->cancelled.load();
         });
     }
     return cancelled ? MC_ERROR_CANCELLED : MC_ERROR_IO;

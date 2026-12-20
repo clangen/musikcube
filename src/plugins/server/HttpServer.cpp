@@ -212,6 +212,15 @@ static std::optional<RequestedRange> parseRange(std::string_view header) {
     return range;
 }
 
+static MHD_Response* busyResponse(int& status) {
+    status = MHD_HTTP_TOO_MANY_REQUESTS;
+    auto* response = MHD_create_response_from_buffer(0, nullptr, MHD_RESPMEM_PERSISTENT);
+    if (response) {
+        MHD_add_response_header(response, "Retry-After", "1");
+    }
+    return response;
+}
+
 static MHD_Response* makeFileResponse(
     std::unique_ptr<server::ResponseBody> body, const std::optional<RequestedRange>& requestedRange, int& status)
 {
@@ -221,6 +230,14 @@ static MHD_Response* makeFileResponse(
     range->body = std::move(body);
     range->length = total;
     const bool partial = seekable && total && requestedRange && requestedRange->Apply(*total, *range);
+    const auto ready = range->body->Prepare(range->start);
+    if (ready == MC_ERROR_BUSY) {
+        return busyResponse(status);
+    }
+    if (ready != MC_OK) {
+        status = MHD_HTTP_INTERNAL_SERVER_ERROR;
+        return MHD_create_response_from_buffer(0, nullptr, MHD_RESPMEM_PERSISTENT);
+    }
 
     std::string contentRange;
     if (partial) {
@@ -539,16 +556,24 @@ int HttpServer::HandleAudioTrackRequest(
                 request = Transcoder::Request::CompleteFile;
             }
         }
-        auto body = bitrate
-            ? Transcoder::Transcode(server->context, filename, bitrate, format, request)
-            : ::server::OpenFileBody(*server->context.media, filename);
+        std::unique_ptr<::server::ResponseBody> body;
+        if (bitrate) {
+            const auto result = Transcoder::Transcode(server->context, filename, bitrate, format, request, body);
+            if (result == MC_ERROR_BUSY) {
+                response = busyResponse(status);
+                return status;
+            }
+        }
+        else {
+            body = ::server::OpenFileBody(*server->context.media, filename);
+        }
         if (!body) {
             response = MHD_create_response_from_buffer(0, nullptr, MHD_RESPMEM_PERSISTENT);
             return MHD_HTTP_NOT_FOUND;
         }
         const bool seekable = body->Seekable();
         response = makeFileResponse(std::move(body), range, status);
-        if (response) {
+        if (response && (status == MHD_HTTP_OK || status == MHD_HTTP_PARTIAL_CONTENT)) {
             const std::string extension = format.empty() ? fileExtension(filename) : format;
             /* preserve the download filename fallback for extensionless tracks.
             their actual MIME type is unknown. */
