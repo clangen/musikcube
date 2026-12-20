@@ -46,6 +46,13 @@
   Windows workflows. Verify the installed SDK against both client builds
   and the Rust and .NET runtime tests on native x64 runners. Run Ratatui's
   `unix-daemon.cjs` on Linux and `windows-smoke.cjs` on Windows.
+- [x] Record the [experimental 64-bit ABI](#checking-the-experimental-abi).
+  Check the application and plugin headers with `musikcore.abi.layout` and
+  `musikcore.abi.layout_rules`, and enforce alphabetical, unique exports with
+  `musikcore.abi.inventory`. Exercise version negotiation in
+  `musikcore.abi.shared_c` and `musikcore.unit.plugins.contract_headers`.
+  The macOS arm64 and x86-64 probes produced identical manifests. The x86-64
+  probe ran under Rosetta.
 - [ ] Before freezing, verify these layouts and installed consumers on every
   release target. Include Rust runtime tests, the .NET integration consumer,
   Carbon on macOS and WTL on Windows. Record each platform's sizes, alignments,
@@ -63,6 +70,42 @@
   and migrate direct callers to the scoped callback. The experimental version
   stays fixed. `musikcore.unit.subscriptions` checks nesting, exceptions,
   cross-library reentrancy, and draining.
+
+### Checking the experimental ABI
+
+`musikcore.abi.layout` compares the public C headers against the
+[64-bit baseline](../../tests/baselines/musikcore-abi-64.json). The target C
+compiler measures sizes, alignments, field offsets and enum values. The
+[generator](../../tests/scripts/generate-abi-layout.js) records declared types
+and signatures without parameter names. The
+[application export list](../../src/musikcore/api-impl/exports.txt) remains
+authoritative for symbols. Keep one symbol per line in strict ASCII order.
+
+Under [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md), a sized
+record may gain optional fields starting at or beyond its old size. Reusing
+tail padding, moving a field or changing alignment fails the check. The
+generator records the full size as the required prefix unless a shorter
+prefix is specified. Review these rules against the implementation whenever
+a field becomes optional. For example, `mc_track_search` has a separate
+minimum for plugins. The probe cannot verify that callers and implementations
+honor those limits at runtime.
+
+For a single-configuration build with `BUILD_TESTING=ON`, generate a candidate
+in the build directory and review the diff before updating the baseline.
+
+```sh
+b=build/abi-check
+cmake -S . -B "$b" -DMUSIKCORE_ABI_ONLY=ON -DBUILD_TESTING=ON
+cmake --build "$b" --target musikcore_abi_layout
+ctest --test-dir "$b" -R '^musikcore\.abi\.(inventory|layout|layout_rules)$' --output-on-failure
+"$b/tests/bin/musikcore_abi_layout" > "$b/candidate.json"
+diff -u tests/baselines/musikcore-abi-64.json "$b/candidate.json"
+```
+
+Tests never rewrite the baseline. Compatible additions pass the comparison.
+Include them in the next reviewed baseline so later changes are checked.
+Investigate platform differences before sharing a baseline. A 32-bit target
+needs its own measurements and currently skips `musikcore.abi.layout`.
 
 ### Isolated read/write contexts
 
@@ -295,6 +338,7 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
   release artifact acceptance remain open.
 - [ ] **FIN-009** Freeze and publish the export allowlist and public layout
   baseline after the library query scope contract and acceptance are complete.
+  Run the [experimental ABI checks](#checking-the-experimental-abi) on each release target.
   Include the renamed plugin service tables and indexer/playback service layout
   changes recorded in the [library migration checklist](musikcore-c-abi-lld-core.md#library-layers-and-plugin-service-names).
   LIBLAY-PLATFORMS was closed by maintainer acceptance on 2026-11-25 without

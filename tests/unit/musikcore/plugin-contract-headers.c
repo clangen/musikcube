@@ -74,14 +74,18 @@ static void checkEntryValidation(void) {
         "entry validation preserves the caller table");
 
     /* compatibility uses major/minor independently of application ABI versions. */
-    require(mc_plugin_host_validate(MC_ABI_VERSION_ENCODE(1, 0), &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
-        "different plugin ABI major is rejected");
-    require(
-        mc_plugin_host_validate(0, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED, "missing plugin ABI is rejected");
-    host.abi_version = MC_ABI_VERSION_ENCODE(0, 0);
+    const uint16_t major = MC_ABI_VERSION_MAJOR(MC_PLUGIN_ABI_VERSION);
+    const uint16_t minor = MC_ABI_VERSION_MINOR(MC_PLUGIN_ABI_VERSION);
+    host.abi_version = MC_ABI_VERSION_ENCODE(major + 1, 0);
     require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
-        "older host minor is rejected");
-    host.abi_version = MC_PLUGIN_ABI_VERSION + 1;
+        "different plugin ABI major is rejected");
+    require(mc_plugin_host_validate(0, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED, "missing plugin ABI is rejected");
+    if (minor > 0) {
+        host.abi_version = MC_ABI_VERSION_ENCODE(major, minor - 1);
+        require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_ERROR_UNSUPPORTED,
+            "older host minor is rejected");
+    }
+    host.abi_version = MC_ABI_VERSION_ENCODE(major, minor + 1);
     require(mc_plugin_host_validate(host.abi_version, &host, &plugin, NULL) == MC_OK,
         "newer compatible host minor is accepted");
     require(mc_plugin_host_validate(MC_PLUGIN_ABI_VERSION, &host, &plugin, NULL) == MC_ERROR_INVALID_ARGUMENT,

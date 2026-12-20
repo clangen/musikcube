@@ -1,0 +1,1963 @@
+{
+  "application_abi": "0.3",
+  "plugin_abi": "0.1",
+  "pointer_size": 8,
+  "records": {
+    "mc_album_entry": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 8, "type": "int64_t" },
+        "title": { "offset": 8, "size": 16, "type": "mc_string_view" },
+        "artist": { "offset": 24, "size": 16, "type": "mc_string_view" },
+        "thumbnail_id": { "offset": 40, "size": 8, "type": "int64_t" }
+      }
+    },
+    "mc_analyzer_factory": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_analyzer_vtable*" },
+        "create": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_analyzer_vtable": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "begin": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const mc_metadata_writer*, mc_error**)" },
+        "process": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_pcm_view*, const mc_metadata_writer*, mc_error**)" },
+        "finish": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_metadata_writer*, uint32_t, mc_error**)" }
+      }
+    },
+    "mc_audio_buffer_view": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "fields": {
+        "data": { "offset": 0, "size": 8, "type": "float*" },
+        "frame_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "frame_capacity": { "offset": 16, "size": 8, "type": "size_t" },
+        "format": { "offset": 24, "size": 12, "type": "mc_audio_format" }
+      }
+    },
+    "mc_audio_format": {
+      "kind": "struct",
+      "size": 12, "alignment": 4,
+      "fields": {
+        "sample_rate": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "channels": { "offset": 4, "size": 4, "type": "uint32_t" },
+        "channel_layout": { "offset": 8, "size": 4, "type": "uint32_t" }
+      }
+    },
+    "mc_boolean_setting": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "default_value": { "offset": 8, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_byte_view": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "data": { "offset": 0, "size": 8, "type": "const uint8_t*" },
+        "length": { "offset": 8, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_cancel_token": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "required_prefix": 24,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "is_cancelled": { "offset": 16, "size": 8, "type": "uint32_t MC_CALL(void*)" }
+      }
+    },
+    "mc_category_entry": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "int64_t" },
+        "value": { "offset": 8, "size": 16, "type": "mc_string_view" }
+      }
+    },
+    "mc_category_name_query": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "field": { "offset": 8, "size": 8, "type": "const char*" },
+        "name_filter": { "offset": 16, "size": 8, "type": "const char*" },
+        "name_match_mode": { "offset": 24, "size": 4, "type": "mc_track_search_mode" },
+        "anchor_key": { "offset": 32, "size": 8, "type": "const int64_t*" },
+        "offset": { "offset": 40, "size": 8, "type": "size_t" },
+        "limit": { "offset": 48, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_category_page": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "entries": { "offset": 0, "size": 8, "type": "const mc_category_entry*" },
+        "count": { "offset": 8, "size": 8, "type": "size_t" },
+        "total": { "offset": 16, "size": 8, "type": "size_t" },
+        "anchor_index": { "offset": 24, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_category_selection": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "field": { "offset": 0, "size": 8, "type": "const char*" },
+        "key": { "offset": 8, "size": 8, "type": "int64_t" }
+      }
+    },
+    "mc_configuration_api": {
+      "kind": "struct",
+      "size": 72, "alignment": 8,
+      "required_prefix": 72,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "integers": { "offset": 8, "size": 8, "type": "const mc_integer_setting*" },
+        "integer_count": { "offset": 16, "size": 8, "type": "size_t" },
+        "booleans": { "offset": 24, "size": 8, "type": "const mc_boolean_setting*" },
+        "boolean_count": { "offset": 32, "size": 8, "type": "size_t" },
+        "numbers": { "offset": 40, "size": 8, "type": "const mc_number_setting*" },
+        "number_count": { "offset": 48, "size": 8, "type": "size_t" },
+        "texts": { "offset": 56, "size": 8, "type": "const mc_text_setting*" },
+        "text_count": { "offset": 64, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_context_options": {
+      "kind": "struct",
+      "size": 80, "alignment": 8,
+      "required_prefix": 4,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "requested_abi_version": { "offset": 4, "size": 4, "type": "uint32_t" },
+        "plugin_directory": { "offset": 8, "size": 8, "type": "const char*" },
+        "flags": { "offset": 16, "size": 4, "type": "uint32_t" },
+        "wakeup": { "offset": 24, "size": 8, "type": "mc_wakeup_fn" },
+        "wakeup_user_data": { "offset": 32, "size": 8, "type": "void*" },
+        "track_query_default_limit": { "offset": 40, "size": 4, "type": "int32_t" },
+        "track_query_max_limit": { "offset": 44, "size": 4, "type": "int32_t" },
+        "track_query_max_fields": { "offset": 48, "size": 4, "type": "int32_t" },
+        "log": { "offset": 56, "size": 8, "type": "mc_log_fn" },
+        "log_user_data": { "offset": 64, "size": 8, "type": "void*" },
+        "services": { "offset": 72, "size": 4, "type": "mc_services" }
+      }
+    },
+    "mc_decoder": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "instance": { "offset": 0, "size": 8, "type": "void*" },
+        "api": { "offset": 8, "size": 8, "type": "const mc_decoder_vtable*" }
+      }
+    },
+    "mc_decoder_factory": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_decoder_vtable*" },
+        "can_handle": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_media_hint*, uint32_t*)" },
+        "create": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_decoder_vtable": {
+      "kind": "struct",
+      "size": 72, "alignment": 8,
+      "required_prefix": 64,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "open": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const mc_stream*, mc_error**)" },
+        "interrupt": { "offset": 24, "size": 8, "type": "void MC_CALL(void*)" },
+        "decode": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_scratch_buffer*, mc_decode_state*, mc_error**)" },
+        "seek": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, double, double*, mc_error**)" },
+        "get_duration": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, double*)" },
+        "set_preferred_sample_rate": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, uint32_t)" },
+        "get_format": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_format*)" }
+      }
+    },
+    "mc_dsp_factory": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_dsp_vtable*" },
+        "create": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" },
+        "reload": { "offset": 32, "size": 8, "type": "void MC_CALL(void*)" }
+      }
+    },
+    "mc_dsp_vtable": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "required_prefix": 24,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "process": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_buffer_view*)" }
+      }
+    },
+    "mc_encoded_block": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "data": { "offset": 0, "size": 8, "type": "const char*" },
+        "length": { "offset": 8, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_encoder": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "instance": { "offset": 0, "size": 8, "type": "void*" },
+        "api": { "offset": 8, "size": 8, "type": "const mc_encoder_vtable*" }
+      }
+    },
+    "mc_encoder_factory": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "can_handle": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const char*, uint32_t*)" },
+        "create": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, const char*, mc_encoder*, mc_error**)" }
+      }
+    },
+    "mc_encoder_vtable": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "streaming": { "offset": 16, "size": 4, "type": "uint32_t" },
+        "initialize": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_stream*, uint32_t, uint32_t, uint32_t)" },
+        "encode": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_pcm_view*, mc_encoded_block*)" },
+        "flush": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, mc_encoded_block*)" },
+        "finalize": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, const char*)" }
+      }
+    },
+    "mc_equalizer_band": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "frequency": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "gain": { "offset": 8, "size": 8, "type": "double" }
+      }
+    },
+    "mc_equalizer_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_equalizer_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_equalizer_event_payload" }
+      }
+    },
+    "mc_equalizer_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_equalizer_state": {
+      "kind": "struct",
+      "size": 296, "alignment": 8,
+      "fields": {
+        "enabled": { "offset": 0, "size": 1, "type": "bool" },
+        "bands": { "offset": 8, "size": 288, "type": "mc_equalizer_band[MC_EQUALIZER_BAND_COUNT]" }
+      }
+    },
+    "mc_indexer_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_indexer_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_indexer_event_payload" }
+      }
+    },
+    "mc_indexer_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "updates": { "offset": 0, "size": 4, "type": "int" },
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_indexer_source_factory": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_indexer_source_vtable*" },
+        "create": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_indexer_source_info": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "source_key": { "offset": 8, "size": 8, "type": "const char*" },
+        "stable_ids": { "offset": 16, "size": 4, "type": "uint32_t" },
+        "validate_existing_tracks": { "offset": 20, "size": 4, "type": "uint32_t" },
+        "display_name": { "offset": 24, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_indexer_source_vtable": {
+      "kind": "struct",
+      "size": 64, "alignment": 8,
+      "required_prefix": 64,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "get_info": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, mc_indexer_source_info*)" },
+        "begin_scan": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" },
+        "scan": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_string_view*, size_t, const mc_indexer_writer*, mc_indexer_scan_decision*, mc_error**)" },
+        "validate_track": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view, int64_t, const mc_indexer_writer*, mc_error**)" },
+        "end_scan": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_indexer_scan_decision, mc_error**)" },
+        "interrupt": { "offset": 56, "size": 8, "type": "void MC_CALL(void*)" }
+      }
+    },
+    "mc_indexer_writer": {
+      "kind": "struct",
+      "size": 88, "alignment": 8,
+      "required_prefix": 88,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "create_record": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, mc_indexer_track_metadata**)" },
+        "get_writer": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_indexer_track_metadata*, mc_metadata_writer*)" },
+        "destroy_record": { "offset": 32, "size": 8, "type": "void MC_CALL(void*, mc_indexer_track_metadata**)" },
+        "save": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const mc_indexer_track_metadata*, mc_string_view)" },
+        "remove_uri": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view)" },
+        "remove_external_id": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view)" },
+        "remove_all": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*, uint64_t*)" },
+        "last_modified": { "offset": 72, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view, int64_t*)" },
+        "checkpoint": { "offset": 80, "size": 8, "type": "mc_result MC_CALL(void*, uint64_t)" }
+      }
+    },
+    "mc_integer_setting": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "default_value": { "offset": 8, "size": 4, "type": "int32_t" },
+        "minimum": { "offset": 12, "size": 4, "type": "int32_t" },
+        "maximum": { "offset": 16, "size": 4, "type": "int32_t" }
+      }
+    },
+    "mc_library_album": {
+      "kind": "struct",
+      "size": 72, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 8, "type": "int64_t" },
+        "title": { "offset": 8, "size": 16, "type": "mc_string_view" },
+        "artist_id": { "offset": 24, "size": 8, "type": "int64_t" },
+        "has_artist_id": { "offset": 32, "size": 1, "type": "bool" },
+        "artist": { "offset": 40, "size": 16, "type": "mc_string_view" },
+        "thumbnail_id": { "offset": 56, "size": 8, "type": "int64_t" },
+        "has_thumbnail_id": { "offset": 64, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_library_category_selection": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "field": { "offset": 0, "size": 16, "type": "mc_string_view" },
+        "id": { "offset": 16, "size": 8, "type": "int64_t" }
+      }
+    },
+    "mc_library_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_library_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_library_event_payload" }
+      }
+    },
+    "mc_library_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "selection_changed": { "offset": 0, "size": 1, "type": "bool" },
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_library_filter": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "track_filter": { "offset": 0, "size": 8, "type": "const char*" },
+        "track_match_mode": { "offset": 8, "size": 4, "type": "mc_track_search_mode" },
+        "selections": { "offset": 16, "size": 8, "type": "const mc_category_selection*" },
+        "selection_count": { "offset": 24, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_library_playlist_entry_key": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "external_id": { "offset": 0, "size": 16, "type": "mc_string_view" },
+        "position": { "offset": 16, "size": 4, "type": "int32_t" }
+      }
+    },
+    "mc_library_scope": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 4,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "sources": { "offset": 8, "size": 8, "type": "const mc_library_source_filter*" }
+      }
+    },
+    "mc_library_scope_change": {
+      "kind": "struct",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "library": { "offset": 0, "size": 8, "type": "const mc_library*" }
+      }
+    },
+    "mc_library_source": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 4, "type": "int32_t" },
+        "label": { "offset": 8, "size": 16, "type": "mc_string_view" }
+      }
+    },
+    "mc_library_source_filter": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "ids": { "offset": 0, "size": 8, "type": "const int32_t*" },
+        "count": { "offset": 8, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_library_status": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "fields": {
+        "kind": { "offset": 0, "size": 4, "type": "mc_library_kind" },
+        "state": { "offset": 4, "size": 4, "type": "mc_library_connection_state" },
+        "error": { "offset": 8, "size": 4, "type": "mc_library_connection_error" },
+        "configured": { "offset": 12, "size": 1, "type": "bool" },
+        "endpoint": { "offset": 16, "size": 8, "type": "const char*" },
+        "server_version": { "offset": 24, "size": 8, "type": "const char*" },
+        "capabilities": { "offset": 32, "size": 4, "type": "mc_library_capabilities" },
+        "uuid": { "offset": 40, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_media_encoder_options": {
+      "kind": "struct",
+      "size": 20, "alignment": 4,
+      "required_prefix": 20,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "format": { "offset": 4, "size": 12, "type": "mc_audio_format" },
+        "bitrate_kbps": { "offset": 16, "size": 4, "type": "uint32_t" }
+      }
+    },
+    "mc_media_hint": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "uri": { "offset": 8, "size": 16, "type": "mc_string_view" },
+        "content_type": { "offset": 24, "size": 16, "type": "mc_string_view" },
+        "extension": { "offset": 40, "size": 16, "type": "mc_string_view" }
+      }
+    },
+    "mc_media_pcm_view": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "data": { "offset": 0, "size": 8, "type": "const float*" },
+        "frame_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "format": { "offset": 16, "size": 12, "type": "mc_audio_format" }
+      }
+    },
+    "mc_media_stream_info": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "fields": {
+        "flags": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "length_bytes": { "offset": 8, "size": 8, "type": "uint64_t" },
+        "uri": { "offset": 16, "size": 8, "type": "const char*" },
+        "content_type": { "offset": 24, "size": 8, "type": "const char*" },
+        "extension": { "offset": 32, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_metadata_writer": {
+      "kind": "struct",
+      "size": 64, "alignment": 8,
+      "required_prefix": 64,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "set_value": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view, mc_string_view)" },
+        "clear": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view)" },
+        "contains": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view, uint32_t*)" },
+        "set_artwork": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, mc_byte_view)" },
+        "contains_artwork": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, uint32_t*)" },
+        "set_replay_gain": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, const mc_replay_gain_values*)" }
+      }
+    },
+    "mc_number_setting": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "default_value": { "offset": 8, "size": 8, "type": "double" },
+        "minimum": { "offset": 16, "size": 8, "type": "double" },
+        "maximum": { "offset": 24, "size": 8, "type": "double" },
+        "precision": { "offset": 32, "size": 4, "type": "int32_t" }
+      }
+    },
+    "mc_output": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "instance": { "offset": 0, "size": 8, "type": "void*" },
+        "api": { "offset": 8, "size": 8, "type": "const mc_output_vtable*" }
+      }
+    },
+    "mc_output_buffer": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "fields": {
+        "token": { "offset": 0, "size": 8, "type": "uint64_t" },
+        "pcm": { "offset": 8, "size": 32, "type": "mc_pcm_view" }
+      }
+    },
+    "mc_output_callbacks": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "completed": { "offset": 16, "size": 8, "type": "void MC_CALL(void*, uint64_t, mc_result)" },
+        "ready": { "offset": 24, "size": 8, "type": "void MC_CALL(void*)" }
+      }
+    },
+    "mc_output_configuration": {
+      "kind": "struct",
+      "size": 64, "alignment": 8,
+      "fields": {
+        "drivers": { "offset": 0, "size": 8, "type": "const char*const*" },
+        "driver_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "selected_driver": { "offset": 16, "size": 8, "type": "const char*" },
+        "devices": { "offset": 24, "size": 8, "type": "const mc_output_device*" },
+        "device_count": { "offset": 32, "size": 8, "type": "size_t" },
+        "selected_device": { "offset": 40, "size": 16, "type": "mc_output_device" },
+        "transport": { "offset": 56, "size": 4, "type": "mc_output_transport" }
+      }
+    },
+    "mc_output_device": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 8, "type": "const char*" },
+        "name": { "offset": 8, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_output_factory": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "required_prefix": 48,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_output_vtable*" },
+        "visit_devices": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_output_device_fn, void*)" },
+        "read_default_device": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, mc_output_device_fn, void*)" },
+        "create": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_output_options": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "format": { "offset": 4, "size": 12, "type": "mc_audio_format" },
+        "device_id": { "offset": 16, "size": 8, "type": "const char*" },
+        "queue_capacity_frames": { "offset": 24, "size": 8, "type": "size_t" },
+        "initial_volume": { "offset": 32, "size": 8, "type": "double" }
+      }
+    },
+    "mc_output_timing": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "fields": {
+        "valid_flags": { "offset": 0, "size": 4, "type": "mc_output_timing_flags" },
+        "generation": { "offset": 8, "size": 8, "type": "uint64_t" },
+        "frames_played_by_driver": { "offset": 16, "size": 8, "type": "uint64_t" },
+        "frames_played_timestamp_ns": { "offset": 24, "size": 8, "type": "uint64_t" },
+        "queued_seconds": { "offset": 32, "size": 8, "type": "double" },
+        "device_latency_seconds": { "offset": 40, "size": 8, "type": "double" }
+      }
+    },
+    "mc_output_vtable": {
+      "kind": "struct",
+      "size": 104, "alignment": 8,
+      "required_prefix": 96,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "prepare": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const mc_output_options*, const mc_output_callbacks*, mc_error**)" },
+        "queue_audio_buffer": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_output_buffer*)" },
+        "pause": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "resume": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "set_volume": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, double)" },
+        "get_volume": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, double*)" },
+        "stop": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "drain": { "offset": 72, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" },
+        "get_timing": { "offset": 80, "size": 8, "type": "mc_result MC_CALL(void*, mc_output_timing*)" },
+        "get_default_format": { "offset": 88, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view, mc_audio_format*)" },
+        "flush": { "offset": 96, "size": 8, "type": "mc_result MC_CALL(void*)" }
+      }
+    },
+    "mc_pcm_view": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "data": { "offset": 0, "size": 8, "type": "const float*" },
+        "frame_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "format": { "offset": 16, "size": 12, "type": "mc_audio_format" }
+      }
+    },
+    "mc_play_queue_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_play_queue_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_play_queue_event_payload" }
+      }
+    },
+    "mc_play_queue_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_playback_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_playback_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_playback_event_payload" }
+      }
+    },
+    "mc_playback_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_playback_gain_settings": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "preamp_db": { "offset": 0, "size": 8, "type": "double" },
+        "replay_gain": { "offset": 8, "size": 4, "type": "mc_replay_gain_mode" }
+      }
+    },
+    "mc_playback_remote_factory": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_playback_remote_vtable*" },
+        "create": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_playback_remote_vtable": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "changed": { "offset": 16, "size": 8, "type": "void MC_CALL(void*, const mc_plugin_playback_event*)" },
+        "queue_changed": { "offset": 24, "size": 8, "type": "void MC_CALL(void*)" },
+        "start": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" },
+        "request_stop": { "offset": 40, "size": 8, "type": "void MC_CALL(void*)" },
+        "join": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" }
+      }
+    },
+    "mc_playback_state": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "fields": {
+        "transport_state": { "offset": 0, "size": 4, "type": "mc_playback_transport_state" },
+        "position": { "offset": 8, "size": 8, "type": "double" },
+        "duration": { "offset": 16, "size": 8, "type": "double" },
+        "volume": { "offset": 24, "size": 8, "type": "double" },
+        "muted": { "offset": 32, "size": 1, "type": "bool" },
+        "stream": { "offset": 36, "size": 4, "type": "mc_playback_stream_state" },
+        "repeat": { "offset": 40, "size": 4, "type": "mc_playback_repeat_mode" },
+        "shuffled": { "offset": 44, "size": 1, "type": "bool" },
+        "has_replay_gain": { "offset": 45, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_playback_status": {
+      "kind": "struct",
+      "size": 12, "alignment": 4,
+      "fields": {
+        "destination": { "offset": 0, "size": 4, "type": "mc_playback_destination" },
+        "availability": { "offset": 4, "size": 4, "type": "mc_playback_availability" },
+        "result": { "offset": 8, "size": 4, "type": "mc_result" }
+      }
+    },
+    "mc_player_event": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_player_event_type" },
+        "payload": { "offset": 8, "size": 32, "type": "mc_player_event_payload" }
+      }
+    },
+    "mc_player_event_payload": {
+      "kind": "union",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "snapshot": { "offset": 0, "size": 32, "type": "mc_player_snapshot" }
+      }
+    },
+    "mc_player_snapshot": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "state": { "offset": 0, "size": 4, "type": "mc_player_state" },
+        "position": { "offset": 8, "size": 8, "type": "double" },
+        "duration": { "offset": 16, "size": 8, "type": "double" },
+        "volume": { "offset": 24, "size": 8, "type": "double" }
+      }
+    },
+    "mc_playlist_create_options": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "name": { "offset": 0, "size": 8, "type": "const char*" },
+        "ownership": { "offset": 8, "size": 4, "type": "mc_playlist_ownership" },
+        "source_id": { "offset": 12, "size": 4, "type": "int32_t" }
+      }
+    },
+    "mc_playlist_entry": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 8, "type": "int64_t" },
+        "name": { "offset": 8, "size": 16, "type": "mc_string_view" },
+        "ownership": { "offset": 24, "size": 4, "type": "mc_playlist_ownership" },
+        "source_id": { "offset": 28, "size": 4, "type": "int32_t" }
+      }
+    },
+    "mc_playlist_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_playlist_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_playlist_event_payload" }
+      }
+    },
+    "mc_playlist_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "playlist_id": { "offset": 0, "size": 8, "type": "int64_t" }
+      }
+    },
+    "mc_plugin_api": {
+      "kind": "struct",
+      "size": 72, "alignment": 8,
+      "required_prefix": 72,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "abi_version": { "offset": 4, "size": 4, "type": "uint32_t" },
+        "id": { "offset": 8, "size": 8, "type": "const char*" },
+        "name": { "offset": 16, "size": 8, "type": "const char*" },
+        "version": { "offset": 24, "size": 8, "type": "const char*" },
+        "author": { "offset": 32, "size": 8, "type": "const char*" },
+        "initialize": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(const mc_plugin_host*, void**, mc_error**)" },
+        "shutdown": { "offset": 48, "size": 8, "type": "void MC_CALL(void*)" },
+        "required_application_abi": { "offset": 56, "size": 4, "type": "uint32_t" },
+        "application_abi_version": { "offset": 64, "size": 8, "type": "uint32_t MC_CALL(void)" }
+      }
+    },
+    "mc_plugin_audio_scratch_service": {
+      "kind": "struct",
+      "size": 72, "alignment": 8,
+      "required_prefix": 72,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "create": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const mc_audio_format*, size_t, mc_audio_scratch_buffer**, mc_error**)" },
+        "set_format": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_scratch_buffer*, const mc_audio_format*)" },
+        "reserve": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_scratch_buffer*, size_t)" },
+        "begin_write": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_scratch_buffer*, mc_audio_buffer_view*)" },
+        "end_write": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_scratch_buffer*, size_t)" },
+        "destroy": { "offset": 56, "size": 8, "type": "void MC_CALL(void*, mc_audio_scratch_buffer**)" },
+        "read_block": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*, mc_audio_scratch_buffer*, mc_pcm_view*)" }
+      }
+    },
+    "mc_plugin_capability": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "id": { "offset": 8, "size": 8, "type": "const char*" },
+        "api": { "offset": 16, "size": 8, "type": "const void*" },
+        "api_size": { "offset": 24, "size": 4, "type": "uint32_t" }
+      }
+    },
+    "mc_plugin_dispatch": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "context": { "offset": 0, "size": 8, "type": "void*" },
+        "instance": { "offset": 8, "size": 8, "type": "void*" },
+        "post_async": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(const struct mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*)" },
+        "post_sync": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(const struct mc_plugin_dispatch*, mc_plugin_dispatch_fn, void*)" }
+      }
+    },
+    "mc_plugin_dispatch_service": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "post_async": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, mc_dispatch_fn, void*)" },
+        "post_sync": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_dispatch_fn, void*)" },
+        "for_instance": { "offset": 32, "size": 8, "type": "mc_plugin_dispatch MC_CALL(void*, void*)" }
+      }
+    },
+    "mc_plugin_host": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "abi_version": { "offset": 4, "size": 4, "type": "uint32_t" },
+        "host_context": { "offset": 8, "size": 8, "type": "void*" },
+        "log": { "offset": 16, "size": 8, "type": "void MC_CALL(void*, mc_log_level, mc_string_view, mc_string_view)" },
+        "create_error": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_result, mc_string_view, mc_error**)" },
+        "destroy_error": { "offset": 32, "size": 8, "type": "void MC_CALL(void*, mc_error**)" },
+        "register_plugin_capability": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_capability*)" },
+        "dispatch": { "offset": 48, "size": 8, "type": "const mc_plugin_dispatch_service*" }
+      }
+    },
+    "mc_plugin_indexer_service": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "request_rescan": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "schedule_async": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_indexer_scan, mc_plugin_indexer_completion_fn, void*)" }
+      }
+    },
+    "mc_plugin_info": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 8, "type": "const char*" },
+        "name": { "offset": 8, "size": 8, "type": "const char*" },
+        "version": { "offset": 16, "size": 8, "type": "const char*" },
+        "filename": { "offset": 24, "size": 8, "type": "const char*" },
+        "enabled": { "offset": 32, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_plugin_library_service": {
+      "kind": "struct",
+      "size": 192, "alignment": 8,
+      "required_prefix": 192,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "search_tracks": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, const mc_track_search*, int32_t, int32_t, mc_track_list**)" },
+        "tracks_by_external_ids": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, const mc_string_view*, size_t, mc_track_list**)" },
+        "tracks_by_ids": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, const int64_t*, size_t, mc_track_list**)" },
+        "tracks_by_category": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, mc_string_view, int64_t, mc_string_view, int32_t, int32_t, mc_track_list**)" },
+        "tracks_by_categories": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, const mc_library_category_selection*, size_t, mc_string_view, mc_track_search_order, int32_t, int32_t, mc_track_list**)" },
+        "read_tracks": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, const mc_track_list*, const mc_track_range*, mc_track_page**)" },
+        "read_tracks_async": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*, const mc_track_list*, const mc_track_range*, mc_track_query_completion_fn, void*)" },
+        "run_query": { "offset": 72, "size": 8, "type": "mc_result MC_CALL(void*, mc_string_view, mc_library_text_fn, void*)" },
+        "list_category_fields": { "offset": 80, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, mc_category_fields_completion_fn, void*)" },
+        "list_categories": { "offset": 88, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, mc_string_view, mc_string_view, mc_track_search_mode, mc_category_list_completion_fn, void*)" },
+        "list_filtered_categories": { "offset": 96, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, mc_string_view, const mc_library_category_selection*, size_t, mc_string_view, mc_track_search_mode, mc_string_view, mc_category_list_completion_fn, void*)" },
+        "list_albums": { "offset": 104, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library_scope*, mc_string_view, const mc_library_category_selection*, size_t, mc_library_album_list_fn, void*)" },
+        "read_thumbnail": { "offset": 112, "size": 8, "type": "mc_result MC_CALL(void*, int64_t, mc_thumbnail_completion_fn, void*)" },
+        "save_playlist": { "offset": 120, "size": 8, "type": "mc_result MC_CALL(void*, int64_t, mc_string_view, const int64_t*, size_t, int64_t*)" },
+        "rename_playlist": { "offset": 128, "size": 8, "type": "mc_result MC_CALL(void*, int64_t, mc_string_view)" },
+        "append_playlist": { "offset": 136, "size": 8, "type": "mc_result MC_CALL(void*, int64_t, const int64_t*, size_t, int32_t)" },
+        "remove_playlist_entries": { "offset": 144, "size": 8, "type": "mc_result MC_CALL(void*, int64_t, const mc_library_playlist_entry_key*, size_t, size_t*)" },
+        "delete_playlist": { "offset": 152, "size": 8, "type": "mc_result MC_CALL(void*, int64_t)" },
+        "read_library_thumbnail": { "offset": 160, "size": 8, "type": "mc_result MC_CALL(void*, const mc_library*, int64_t, mc_thumbnail_completion_fn, void*)" },
+        "get_track_id": { "offset": 168, "size": 8, "type": "int64_t MC_CALL(void*, const mc_track_ref*)" },
+        "get_track_ids": { "offset": 176, "size": 8, "type": "mc_result MC_CALL(void*, const mc_track_list*, const int64_t**, size_t*)" },
+        "library_uuid": { "offset": 184, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_plugin_media_service": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "create_stream": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const char*, mc_stream*, mc_error**)" },
+        "create_decoder": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_stream*, mc_decoder*, mc_error**)" },
+        "create_encoder": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const char*, mc_encoder*, mc_error**)" }
+      }
+    },
+    "mc_plugin_playback_event": {
+      "kind": "struct",
+      "size": 64, "alignment": 8,
+      "fields": {
+        "event": { "offset": 0, "size": 4, "type": "mc_playback_event_type" },
+        "playback": { "offset": 8, "size": 48, "type": "mc_playback_state" },
+        "payload": { "offset": 56, "size": 8, "type": "mc_plugin_playback_event_payload" }
+      }
+    },
+    "mc_plugin_playback_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "track": { "offset": 0, "size": 8, "type": "const mc_track_ref*" }
+      }
+    },
+    "mc_plugin_playback_service": {
+      "kind": "struct",
+      "size": 104, "alignment": 8,
+      "required_prefix": 104,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "read_state": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, mc_playback_remote_state_fn, void*)" },
+        "control_async": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, mc_playback_command, mc_playback_remote_completion_fn, void*)" },
+        "set_volume_async": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, double, mc_playback_remote_completion_fn, void*)" },
+        "with_playback_async": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, mc_playback_remote_access_fn, void*)" },
+        "get_equalizer_state": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_equalizer_state*)" },
+        "set_equalizer_enabled": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, bool)" },
+        "set_equalizer_gains": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*, const double*, size_t)" },
+        "read_output_configuration": { "offset": 72, "size": 8, "type": "mc_result MC_CALL(void*, mc_output_configuration_fn, void*)" },
+        "read_output_driver_configuration": { "offset": 80, "size": 8, "type": "mc_result MC_CALL(void*, const char*, mc_output_configuration_fn, void*)" },
+        "configure_output": { "offset": 88, "size": 8, "type": "mc_result MC_CALL(void*, const char*, const char*)" },
+        "reload_output": { "offset": 96, "size": 8, "type": "mc_result MC_CALL(void*)" }
+      }
+    },
+    "mc_plugin_services": {
+      "kind": "struct",
+      "size": 88, "alignment": 8,
+      "required_prefix": 88,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "cancel": { "offset": 8, "size": 8, "type": "const mc_cancel_token*" },
+        "audio_scratch": { "offset": 16, "size": 8, "type": "const mc_plugin_audio_scratch_service*" },
+        "media": { "offset": 24, "size": 8, "type": "const mc_plugin_media_service*" },
+        "data_directory": { "offset": 32, "size": 8, "type": "const char*" },
+        "settings": { "offset": 40, "size": 8, "type": "const mc_plugin_settings_service*" },
+        "indexer": { "offset": 48, "size": 8, "type": "const mc_plugin_indexer_service*" },
+        "host": { "offset": 56, "size": 8, "type": "const mc_plugin_host*" },
+        "playback": { "offset": 64, "size": 8, "type": "const mc_plugin_playback_service*" },
+        "library": { "offset": 72, "size": 8, "type": "const mc_plugin_library_service*" },
+        "instance_dispatch": { "offset": 80, "size": 8, "type": "const mc_plugin_dispatch_service*" }
+      }
+    },
+    "mc_plugin_setting": {
+      "kind": "struct",
+      "size": 80, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "value": { "offset": 8, "size": 24, "type": "mc_setting_value" },
+        "minimum": { "offset": 32, "size": 8, "type": "double" },
+        "maximum": { "offset": 40, "size": 8, "type": "double" },
+        "precision": { "offset": 48, "size": 4, "type": "int32_t" },
+        "choices": { "offset": 56, "size": 8, "type": "const mc_string_view*" },
+        "choice_count": { "offset": 64, "size": 8, "type": "size_t" },
+        "allow_empty": { "offset": 72, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_plugin_settings_service": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "read_integer": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const mc_integer_setting*, int32_t*)" },
+        "read_boolean": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const char*, bool, bool*)" },
+        "read_number": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const char*, double, double*)" },
+        "read_text": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const char*, const char*, mc_setting_text_fn, void*)" },
+        "write_values": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, const mc_setting_entry*, size_t)" }
+      }
+    },
+    "mc_plugin_visualizer_vtable": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "required_prefix": 56,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "show": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "hide": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "is_visible": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, bool*)" },
+        "write_pcm": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const mc_pcm_view*)" },
+        "write_spectrum": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, const float*, size_t, uint32_t)" }
+      }
+    },
+    "mc_related_categories_query": {
+      "kind": "struct",
+      "size": 80, "alignment": 8,
+      "required_prefix": 72,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "field": { "offset": 8, "size": 8, "type": "const char*" },
+        "filter": { "offset": 16, "size": 32, "type": "mc_library_filter" },
+        "anchor_key": { "offset": 48, "size": 8, "type": "const int64_t*" },
+        "offset": { "offset": 56, "size": 8, "type": "size_t" },
+        "limit": { "offset": 64, "size": 8, "type": "size_t" },
+        "name_filter": { "offset": 72, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_remote_options": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "host": { "offset": 8, "size": 8, "type": "const char*" },
+        "password": { "offset": 16, "size": 8, "type": "const char*" },
+        "websocket_port": { "offset": 24, "size": 2, "type": "uint16_t" },
+        "http_port": { "offset": 26, "size": 2, "type": "uint16_t" },
+        "websocket_tls": { "offset": 28, "size": 1, "type": "bool" },
+        "http_tls": { "offset": 29, "size": 1, "type": "bool" },
+        "http_tls_allow_untrusted_certificate": { "offset": 32, "size": 4, "type": "uint32_t" },
+        "max_pending_queries": { "offset": 40, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_remote_session_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_remote_session_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_remote_session_event_payload" }
+      }
+    },
+    "mc_remote_session_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "state": { "offset": 0, "size": 4, "type": "mc_remote_state" },
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
+      }
+    },
+    "mc_replay_gain_value": {
+      "kind": "struct",
+      "size": 8, "alignment": 4,
+      "fields": {
+        "value": { "offset": 0, "size": 4, "type": "float" },
+        "present": { "offset": 4, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_replay_gain_values": {
+      "kind": "struct",
+      "size": 32, "alignment": 4,
+      "fields": {
+        "track_gain": { "offset": 0, "size": 8, "type": "mc_replay_gain_value" },
+        "track_peak": { "offset": 8, "size": 8, "type": "mc_replay_gain_value" },
+        "album_gain": { "offset": 16, "size": 8, "type": "mc_replay_gain_value" },
+        "album_peak": { "offset": 24, "size": 8, "type": "mc_replay_gain_value" }
+      }
+    },
+    "mc_setting_data": {
+      "kind": "union",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "boolean": { "offset": 0, "size": 1, "type": "bool" },
+        "integer": { "offset": 0, "size": 4, "type": "int32_t" },
+        "number": { "offset": 0, "size": 8, "type": "double" },
+        "text": { "offset": 0, "size": 16, "type": "mc_string_view" }
+      }
+    },
+    "mc_setting_entry": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "value": { "offset": 8, "size": 24, "type": "mc_setting_value" }
+      }
+    },
+    "mc_setting_value": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "fields": {
+        "type": { "offset": 0, "size": 4, "type": "mc_setting_type" },
+        "data": { "offset": 8, "size": 16, "type": "mc_setting_data" }
+      }
+    },
+    "mc_stream": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "instance": { "offset": 0, "size": 8, "type": "void*" },
+        "api": { "offset": 8, "size": 8, "type": "const mc_stream_vtable*" }
+      }
+    },
+    "mc_stream_factory": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_stream_vtable*" },
+        "can_handle": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const mc_media_hint*, uint32_t*)" },
+        "create": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_stream_info": {
+      "kind": "struct",
+      "size": 64, "alignment": 8,
+      "fields": {
+        "flags": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "length_bytes": { "offset": 8, "size": 8, "type": "uint64_t" },
+        "uri": { "offset": 16, "size": 16, "type": "mc_string_view" },
+        "content_type": { "offset": 32, "size": 16, "type": "mc_string_view" },
+        "extension": { "offset": 48, "size": 16, "type": "mc_string_view" }
+      }
+    },
+    "mc_stream_vtable": {
+      "kind": "struct",
+      "size": 80, "alignment": 8,
+      "required_prefix": 80,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "open": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const char*, mc_stream_open_flags, mc_error**)" },
+        "close": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*)" },
+        "interrupt": { "offset": 32, "size": 8, "type": "void MC_CALL(void*)" },
+        "get_info": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, mc_stream_info*)" },
+        "read": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, void*, size_t, size_t*, mc_read_state*, mc_error**)" },
+        "write": { "offset": 56, "size": 8, "type": "mc_result MC_CALL(void*, const void*, size_t, size_t*, mc_error**)" },
+        "seek": { "offset": 64, "size": 8, "type": "mc_result MC_CALL(void*, uint64_t, mc_error**)" },
+        "tell": { "offset": 72, "size": 8, "type": "mc_result MC_CALL(void*, uint64_t*)" }
+      }
+    },
+    "mc_string_view": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "data": { "offset": 0, "size": 8, "type": "const char*" },
+        "length": { "offset": 8, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_tag_reader_factory": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "required_prefix": 40,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_tag_reader_vtable*" },
+        "can_read": { "offset": 24, "size": 8, "type": "mc_result MC_CALL(void*, const char*, uint32_t*)" },
+        "create": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    },
+    "mc_tag_reader_vtable": {
+      "kind": "struct",
+      "size": 24, "alignment": 8,
+      "required_prefix": 24,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "destroy": { "offset": 8, "size": 8, "type": "void MC_CALL(void*)" },
+        "read": { "offset": 16, "size": 8, "type": "mc_result MC_CALL(void*, const char*, const mc_metadata_writer*, mc_error**)" }
+      }
+    },
+    "mc_text_setting": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "default_value": { "offset": 8, "size": 8, "type": "const char*" }
+      }
+    },
+    "mc_track_query": {
+      "kind": "struct",
+      "size": 80, "alignment": 8,
+      "required_prefix": 4,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "filter": { "offset": 8, "size": 32, "type": "mc_library_filter" },
+        "fields": { "offset": 40, "size": 8, "type": "const char*const*" },
+        "field_count": { "offset": 48, "size": 8, "type": "size_t" },
+        "offset": { "offset": 56, "size": 8, "type": "size_t" },
+        "limit": { "offset": 64, "size": 8, "type": "size_t" },
+        "flags": { "offset": 72, "size": 4, "type": "uint32_t" }
+      }
+    },
+    "mc_track_range": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "offset": { "offset": 0, "size": 8, "type": "size_t" },
+        "limit": { "offset": 8, "size": 8, "type": "size_t" },
+        "fields": { "offset": 16, "size": 8, "type": "const char*const*" },
+        "field_count": { "offset": 24, "size": 8, "type": "size_t" }
+      }
+    },
+    "mc_track_search": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "required_prefix": 4,
+      "plugin_required_prefix": 48,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "filter": { "offset": 8, "size": 32, "type": "mc_library_filter" },
+        "order": { "offset": 40, "size": 4, "type": "mc_track_search_order" }
+      }
+    },
+    "mc_visualizer_factory": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "required_prefix": 48,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "context": { "offset": 8, "size": 8, "type": "void*" },
+        "instance_api": { "offset": 16, "size": 8, "type": "const mc_plugin_visualizer_vtable*" },
+        "name": { "offset": 24, "size": 8, "type": "const char*" },
+        "inputs": { "offset": 32, "size": 4, "type": "mc_visualizer_inputs" },
+        "create": { "offset": 40, "size": 8, "type": "mc_result MC_CALL(void*, const mc_plugin_services*, void**, mc_error**)" }
+      }
+    }
+  },
+  "enums": {
+    "mc_decode_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_DECODE_MORE": 0,
+        "MC_DECODE_END": 1
+      }
+    },
+    "mc_equalizer_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_EQUALIZER_CHANGED": 0
+      }
+    },
+    "mc_indexer_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_INDEXER_STARTED": 0,
+        "MC_INDEXER_PROGRESS": 1,
+        "MC_INDEXER_FINISHED": 2,
+        "MC_INDEXER_CANCELLED": 3
+      }
+    },
+    "mc_indexer_scan": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_INDEXER_SCAN_ALL": 0,
+        "MC_INDEXER_SCAN_LOCAL": 1,
+        "MC_INDEXER_REBUILD": 2
+      }
+    },
+    "mc_indexer_scan_decision": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_INDEXER_SCAN_ROLLBACK": 0,
+        "MC_INDEXER_SCAN_COMMIT": 1
+      }
+    },
+    "mc_indexer_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_INDEXER_IDLE": 0,
+        "MC_INDEXER_INDEXING": 1,
+        "MC_INDEXER_STOPPING": 2,
+        "MC_INDEXER_STOPPED": 3
+      }
+    },
+    "mc_library_access": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LIBRARY_READ_ONLY": 0,
+        "MC_LIBRARY_READ_WRITE": 1
+      }
+    },
+    "mc_library_capability": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LIBRARY_CAPABILITY_READ": 1,
+        "MC_LIBRARY_CAPABILITY_WRITE": 2,
+        "MC_LIBRARY_CAPABILITY_INDEX": 4,
+        "MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS": 8
+      }
+    },
+    "mc_library_connection_error": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LIBRARY_CONNECTION_OK": 0,
+        "MC_LIBRARY_CONNECTION_FAILED": 1,
+        "MC_LIBRARY_CONNECTION_CLOSED": 2,
+        "MC_LIBRARY_CONNECTION_INVALID_PASSWORD": 3,
+        "MC_LIBRARY_CONNECTION_INCOMPATIBLE_VERSION": 4
+      }
+    },
+    "mc_library_connection_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LIBRARY_DISCONNECTED": 0,
+        "MC_LIBRARY_CONNECTING": 1,
+        "MC_LIBRARY_CONNECTED": 2,
+        "MC_LIBRARY_AUTHENTICATION_FAILED": 3
+      }
+    },
+    "mc_library_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LIBRARY_CHANGED": 0
+      }
+    },
+    "mc_library_kind": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LIBRARY_LOCAL": 0,
+        "MC_LIBRARY_REMOTE": 1,
+        "MC_LIBRARY_NONE": 2
+      }
+    },
+    "mc_log_level": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_LOG_VERBOSE": 0,
+        "MC_LOG_INFO": 1,
+        "MC_LOG_WARNING": 2,
+        "MC_LOG_ERROR": 3
+      }
+    },
+    "mc_media_read_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_MEDIA_MORE": 0,
+        "MC_MEDIA_END": 1
+      }
+    },
+    "mc_output_transport": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_OUTPUT_GAPLESS": 0,
+        "MC_OUTPUT_CROSSFADE": 1
+      }
+    },
+    "mc_path_kind": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PATH_APPLICATION": 0,
+        "MC_PATH_HOME": 1,
+        "MC_PATH_DATA": 2,
+        "MC_PATH_PLUGINS": 3
+      }
+    },
+    "mc_play_queue_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAY_QUEUE_CHANGED": 0
+      }
+    },
+    "mc_playback_availability": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_UNAVAILABLE": 0,
+        "MC_PLAYBACK_CONNECTING": 1,
+        "MC_PLAYBACK_READY": 2
+      }
+    },
+    "mc_playback_command": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_TOGGLE_PAUSE": 1,
+        "MC_PLAYBACK_STOP": 2,
+        "MC_PLAYBACK_NEXT": 3,
+        "MC_PLAYBACK_PREVIOUS": 4,
+        "MC_PLAYBACK_SEEK_BACK": 5,
+        "MC_PLAYBACK_SEEK_FORWARD": 6,
+        "MC_PLAYBACK_SEEK_BACK_PROPORTIONAL": 7,
+        "MC_PLAYBACK_SEEK_FORWARD_PROPORTIONAL": 8,
+        "MC_PLAYBACK_VOLUME_UP": 9,
+        "MC_PLAYBACK_VOLUME_DOWN": 10,
+        "MC_PLAYBACK_TOGGLE_MUTE": 11,
+        "MC_PLAYBACK_TOGGLE_REPEAT": 12,
+        "MC_PLAYBACK_TOGGLE_SHUFFLE": 13,
+        "MC_PLAYBACK_PAUSE": 14,
+        "MC_PLAYBACK_RESUME": 15
+      }
+    },
+    "mc_playback_destination": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_DESTINATION_LOCAL": 0,
+        "MC_PLAYBACK_DESTINATION_REMOTE": 1
+      }
+    },
+    "mc_playback_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_CHANGED_TRACK": 1,
+        "MC_PLAYBACK_CHANGED_STATE": 2,
+        "MC_PLAYBACK_CHANGED_STREAM": 3,
+        "MC_PLAYBACK_CHANGED_POSITION": 4,
+        "MC_PLAYBACK_CHANGED_VOLUME": 5,
+        "MC_PLAYBACK_CHANGED_MODE": 6,
+        "MC_PLAYBACK_CHANGED_TARGET": 7
+      }
+    },
+    "mc_playback_repeat_mode": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_REPEAT_OFF": 0,
+        "MC_PLAYBACK_REPEAT_TRACK": 1,
+        "MC_PLAYBACK_REPEAT_LIST": 2
+      }
+    },
+    "mc_playback_stream_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_STREAM_STOPPED": 0,
+        "MC_PLAYBACK_STREAM_BUFFERING": 1,
+        "MC_PLAYBACK_STREAM_BUFFERED": 2,
+        "MC_PLAYBACK_STREAM_PLAYING": 3,
+        "MC_PLAYBACK_STREAM_ALMOST_DONE": 4,
+        "MC_PLAYBACK_STREAM_FINISHED": 5,
+        "MC_PLAYBACK_STREAM_DESTROYED": 6,
+        "MC_PLAYBACK_STREAM_OPEN_FAILED": 7
+      }
+    },
+    "mc_playback_track_action": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_TRACK_PLAY_NOW": 1,
+        "MC_PLAYBACK_TRACK_PLAY_NEXT": 2,
+        "MC_PLAYBACK_TRACK_APPEND": 3,
+        "MC_PLAYBACK_TRACK_PREPEND": 4
+      }
+    },
+    "mc_playback_transport_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYBACK_STOPPED": 1,
+        "MC_PLAYBACK_PAUSED": 2,
+        "MC_PLAYBACK_PREPARED": 3,
+        "MC_PLAYBACK_PLAYING": 4
+      }
+    },
+    "mc_player_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYER_STATE_CHANGED": 0
+      }
+    },
+    "mc_player_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYER_STOPPED": 0,
+        "MC_PLAYER_BUFFERING": 1,
+        "MC_PLAYER_PLAYING": 2,
+        "MC_PLAYER_PAUSED": 3,
+        "MC_PLAYER_FINISHED": 4,
+        "MC_PLAYER_FAILED": 5
+      }
+    },
+    "mc_playlist_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYLIST_CONTENTS_CHANGED": 0,
+        "MC_PLAYLIST_CREATED": 1,
+        "MC_PLAYLIST_RENAMED": 2,
+        "MC_PLAYLIST_DELETED": 3
+      }
+    },
+    "mc_playlist_ownership": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYLIST_GLOBAL": 0,
+        "MC_PLAYLIST_SOURCE": 1
+      }
+    },
+    "mc_read_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_READ_MORE": 0,
+        "MC_READ_END": 1
+      }
+    },
+    "mc_remote_session_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_REMOTE_SESSION_STATE_CHANGED": 0
+      }
+    },
+    "mc_remote_state": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_REMOTE_DISCONNECTED": 0,
+        "MC_REMOTE_CONNECTING": 1,
+        "MC_REMOTE_CONNECTED": 2,
+        "MC_REMOTE_AUTHENTICATION_FAILED": 3,
+        "MC_REMOTE_INCOMPATIBLE_VERSION": 4
+      }
+    },
+    "mc_replay_gain_mode": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_REPLAY_GAIN_DISABLED": 0,
+        "MC_REPLAY_GAIN_TRACK": 1,
+        "MC_REPLAY_GAIN_ALBUM": 2
+      }
+    },
+    "mc_result": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_RESULT_MIN_REPRESENTATION": -2147483648,
+        "MC_OK": 0,
+        "MC_ERROR_INVALID_ARGUMENT": 1,
+        "MC_ERROR_NOT_FOUND": 2,
+        "MC_ERROR_UNSUPPORTED": 3,
+        "MC_ERROR_BUSY": 4,
+        "MC_ERROR_CANCELLED": 5,
+        "MC_ERROR_IO": 6,
+        "MC_ERROR_PLUGIN": 7,
+        "MC_ERROR_INTERNAL": 8,
+        "MC_ERROR_BUFFER_TOO_SMALL": 9,
+        "MC_ERROR_QUEUE_FULL": 10,
+        "MC_ERROR_STALE_SNAPSHOT": 11,
+        "MC_ERROR_IN_FLIGHT": 12,
+        "MC_ERROR_OUTCOME_UNKNOWN": 13,
+        "MC_ERROR_WRONG_THREAD": 14,
+        "MC_ERROR_REQUEST_TOO_LARGE": 15,
+        "MC_ERROR_LIBRARY_MISMATCH": 16
+      }
+    },
+    "mc_setting_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_SETTING_BOOLEAN": 0,
+        "MC_SETTING_INTEGER": 1,
+        "MC_SETTING_NUMBER": 2,
+        "MC_SETTING_TEXT": 3
+      }
+    },
+    "mc_settings_scope": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_SETTINGS_APPLICATION": 0,
+        "MC_SETTINGS_SESSION": 1
+      }
+    },
+    "mc_track_search_mode": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_TRACK_SEARCH_SUBSTRING": 0,
+        "MC_TRACK_SEARCH_REGEX": 1
+      }
+    },
+    "mc_track_search_order": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_TRACK_SEARCH_ALBUM": 0,
+        "MC_TRACK_SEARCH_TITLE": 1,
+        "MC_TRACK_SEARCH_ARTIST": 2,
+        "MC_TRACK_SEARCH_DATE_ADDED_ASC": 3,
+        "MC_TRACK_SEARCH_DATE_ADDED_DESC": 4,
+        "MC_TRACK_SEARCH_DATE_UPDATED_ASC": 5,
+        "MC_TRACK_SEARCH_DATE_UPDATED_DESC": 6,
+        "MC_TRACK_SEARCH_LAST_PLAYED_ASC": 7,
+        "MC_TRACK_SEARCH_LAST_PLAYED_DESC": 8,
+        "MC_TRACK_SEARCH_RATING_ASC": 9,
+        "MC_TRACK_SEARCH_RATING_DESC": 10,
+        "MC_TRACK_SEARCH_PLAY_COUNT_ASC": 11,
+        "MC_TRACK_SEARCH_PLAY_COUNT_DESC": 12,
+        "MC_TRACK_SEARCH_GENRE": 13,
+        "MC_TRACK_SEARCH_DURATION": 14
+      }
+    }
+  },
+  "constants": {
+    "MC_CATEGORY_QUERY_DEFAULT_LIMIT": 100,
+    "MC_CATEGORY_QUERY_MAX_LIMIT": 1000,
+    "MC_CONTEXT_ENABLE_LOGGING": 2,
+    "MC_CONTEXT_START_LOCAL": 4,
+    "MC_EQUALIZER_BAND_COUNT": 18,
+    "MC_LIBRARY_FILTER_MAX_FIELDS": 64,
+    "MC_LIBRARY_FILTER_MAX_SELECTIONS": 65536,
+    "MC_LIBRARY_SCOPE_MAX_SOURCES": 256,
+    "MC_MEDIA_CAN_PREFETCH": 16,
+    "MC_MEDIA_DEFAULT_BITRATE_KBPS": 128,
+    "MC_MEDIA_LENGTH_KNOWN": 8,
+    "MC_MEDIA_OPEN_APPEND": 16,
+    "MC_MEDIA_OPEN_CREATE": 4,
+    "MC_MEDIA_OPEN_READ": 1,
+    "MC_MEDIA_OPEN_TRUNCATE": 8,
+    "MC_MEDIA_OPEN_WRITE": 2,
+    "MC_MEDIA_READABLE": 1,
+    "MC_MEDIA_SEEKABLE": 4,
+    "MC_MEDIA_WRITABLE": 2,
+    "MC_OUTPUT_TIMING_DEVICE_LATENCY": 4,
+    "MC_OUTPUT_TIMING_ESTIMATED": 8,
+    "MC_OUTPUT_TIMING_PLAYED": 1,
+    "MC_OUTPUT_TIMING_QUEUED": 2,
+    "MC_PLAYBACK_REMOTE_MAX_PENDING_COMMANDS": 64,
+    "MC_PLUGIN_DIAGNOSTIC_MAX_BYTES": 1048576,
+    "MC_PLUGIN_ID_MAX_BYTES": 256,
+    "MC_PLUGIN_METADATA_MAX_BYTES": 4096,
+    "MC_REMOTE_DEFAULT_HTTP_PORT": 7906,
+    "MC_REMOTE_DEFAULT_WEBSOCKET_PORT": 7905,
+    "MC_SERVICE_ALL": 15,
+    "MC_SERVICE_INDEXER": 4,
+    "MC_SERVICE_LIBRARY": 1,
+    "MC_SERVICE_NONE": 0,
+    "MC_SERVICE_PLAYBACK": 8,
+    "MC_SERVICE_PLUGINS": 2,
+    "MC_STREAM_CAN_PREFETCH": 16,
+    "MC_STREAM_LENGTH_KNOWN": 8,
+    "MC_STREAM_OPEN_APPEND": 16,
+    "MC_STREAM_OPEN_CREATE": 4,
+    "MC_STREAM_OPEN_READ": 1,
+    "MC_STREAM_OPEN_TRUNCATE": 8,
+    "MC_STREAM_OPEN_WRITE": 2,
+    "MC_STREAM_READABLE": 1,
+    "MC_STREAM_SEEKABLE": 4,
+    "MC_STREAM_WRITABLE": 2,
+    "MC_TRACK_QUERY_DEFAULT_LIMIT": 100,
+    "MC_TRACK_QUERY_MAX_FIELDS": 64,
+    "MC_TRACK_QUERY_MAX_LIMIT": 1000,
+    "MC_TRACK_RATING_MAX": 5,
+    "MC_VISUALIZER_INPUT_PCM": 1,
+    "MC_VISUALIZER_INPUT_SPECTRUM": 2,
+    "MC_VISUALIZER_SPECTRUM_BINS": 256
+  },
+  "aliases": {
+    "mc_library_capabilities": "uint32_t",
+    "mc_media_open_flags": "uint32_t",
+    "mc_output_timing_flags": "uint32_t",
+    "mc_request_id": "uint64_t",
+    "mc_services": "uint32_t",
+    "mc_stream_open_flags": "uint32_t",
+    "mc_visualizer_inputs": "uint32_t"
+  },
+  "callbacks": {
+    "mc_album_list_completion_fn": "void MC_CALL(mc_result, const mc_album_entry*, size_t, const mc_error*, void*)",
+    "mc_category_fields_completion_fn": "void MC_CALL(mc_result, const char*const*, size_t, const mc_error*, void*)",
+    "mc_category_list_completion_fn": "void MC_CALL(mc_result, const mc_category_entry*, size_t, const mc_error*, void*)",
+    "mc_category_page_completion_fn": "void MC_CALL(mc_result, const mc_category_page*, const mc_error*, void*)",
+    "mc_dispatch_fn": "mc_result MC_CALL(void*)",
+    "mc_equalizer_changed_fn": "void MC_CALL(void*, const mc_equalizer_event*)",
+    "mc_event_fn": "void MC_CALL(void*, const void*)",
+    "mc_indexer_event_fn": "void MC_CALL(void*, const mc_indexer_event*)",
+    "mc_indexer_paths_fn": "void MC_CALL(void*, const char*const*, size_t)",
+    "mc_lastfm_link_fn": "void MC_CALL(mc_result, mc_string_view, mc_string_view, void*)",
+    "mc_library_album_list_fn": "void MC_CALL(void*, const mc_library_album*, size_t)",
+    "mc_library_changed_fn": "void MC_CALL(void*, const mc_library_event*)",
+    "mc_library_completion_fn": "void MC_CALL(mc_result, const mc_error*, void*)",
+    "mc_library_sources_completion_fn": "void MC_CALL(mc_result, const mc_library_source*, size_t, const mc_error*, void*)",
+    "mc_library_status_fn": "void MC_CALL(void*, const mc_library_status*)",
+    "mc_library_text_fn": "void MC_CALL(void*, mc_string_view)",
+    "mc_locale_text_fn": "void MC_CALL(void*, const char*)",
+    "mc_log_fn": "void MC_CALL(void*, mc_log_level, mc_string_view, mc_string_view)",
+    "mc_online_text_fn": "void MC_CALL(mc_result, mc_string_view, void*)",
+    "mc_output_configuration_fn": "void MC_CALL(void*, const mc_output_configuration*)",
+    "mc_output_device_fn": "void MC_CALL(void*, const mc_output_device*)",
+    "mc_path_fn": "void MC_CALL(void*, mc_string_view)",
+    "mc_play_queue_changed_fn": "void MC_CALL(void*, const mc_play_queue_event*)",
+    "mc_playback_changed_fn": "void MC_CALL(void*, const mc_playback_event*)",
+    "mc_playback_remote_access_fn": "void MC_CALL(void*, mc_result, mc_playback*)",
+    "mc_playback_remote_completion_fn": "void MC_CALL(void*, mc_result)",
+    "mc_playback_remote_state_fn": "void MC_CALL(void*, const mc_playback_state*, const mc_track_ref*)",
+    "mc_player_changed_fn": "void MC_CALL(void*, const mc_player_event*)",
+    "mc_playlist_changed_fn": "void MC_CALL(void*, const mc_playlist_event*)",
+    "mc_playlist_list_completion_fn": "void MC_CALL(mc_result, const mc_playlist_entry*, size_t, const mc_error*, void*)",
+    "mc_playlist_write_completion_fn": "void MC_CALL(mc_result, int64_t, const mc_error*, void*)",
+    "mc_plugin_dispatch_fn": "mc_result MC_CALL(void*, void*)",
+    "mc_plugin_get_api_fn": "mc_result MC_CALL(uint32_t, const mc_plugin_host*, mc_plugin_api*, mc_error**)",
+    "mc_plugin_indexer_completion_fn": "void MC_CALL(void*, mc_result)",
+    "mc_plugin_info_fn": "void MC_CALL(void*, const mc_plugin_info*)",
+    "mc_plugin_setting_fn": "void MC_CALL(void*, const mc_plugin_setting*)",
+    "mc_remote_connect_fn": "void MC_CALL(mc_result, mc_remote_state, const mc_error*, void*)",
+    "mc_remote_state_fn": "void MC_CALL(void*, const mc_remote_session_event*)",
+    "mc_setting_key_fn": "void MC_CALL(void*, const char*)",
+    "mc_setting_read_fn": "void MC_CALL(void*, const mc_setting_value*)",
+    "mc_setting_text_fn": "void MC_CALL(void*, mc_string_view)",
+    "mc_subscription_delivery_fn": "void MC_CALL(void*)",
+    "mc_thumbnail_completion_fn": "void MC_CALL(mc_result, mc_byte_view, const mc_error*, void*)",
+    "mc_track_query_completion_fn": "void MC_CALL(mc_result, mc_track_page*, const mc_error*, void*)",
+    "mc_track_search_completion_fn": "void MC_CALL(mc_result, mc_track_list*, const mc_error*, void*)",
+    "mc_visualizer_list_fn": "void MC_CALL(void*, const mc_string_view*, size_t)",
+    "mc_wakeup_fn": "void MC_CALL(void*)"
+  },
+  "functions": {
+    "mc_abi_version": "uint32_t MC_CALL(void)",
+    "mc_context_bind_dispatcher": "mc_result MC_CALL(mc_context*)",
+    "mc_context_configure_playback_destination": "mc_result MC_CALL(mc_context*, mc_playback_destination, const mc_library*)",
+    "mc_context_create": "mc_result MC_CALL(const mc_context_options*, mc_context**, mc_error**)",
+    "mc_context_destroy": "mc_result MC_CALL(mc_context**)",
+    "mc_context_dispatch": "mc_result MC_CALL(mc_context*)",
+    "mc_context_get_library": "mc_result MC_CALL(const mc_context*, mc_library**)",
+    "mc_context_get_playback": "mc_result MC_CALL(const mc_context*, mc_playback**)",
+    "mc_context_get_services": "mc_result MC_CALL(const mc_context*, mc_services*)",
+    "mc_context_post_async": "mc_result MC_CALL(mc_context*, mc_dispatch_fn, void*)",
+    "mc_context_post_sync": "mc_result MC_CALL(mc_context*, mc_dispatch_fn, void*)",
+    "mc_context_read_library_status": "mc_result MC_CALL(const mc_context*, mc_library_status_fn, void*)",
+    "mc_context_reconnect_remote_library": "mc_result MC_CALL(mc_context*)",
+    "mc_context_select_library": "mc_result MC_CALL(mc_context*, mc_library_kind)",
+    "mc_context_set_library": "mc_result MC_CALL(mc_context*, const mc_library*)",
+    "mc_context_shutdown": "mc_result MC_CALL(mc_context*)",
+    "mc_context_wait_and_dispatch": "mc_result MC_CALL(mc_context*)",
+    "mc_equalizer_get_state": "mc_result MC_CALL(const mc_context*, mc_equalizer_state*)",
+    "mc_equalizer_register_listener": "mc_result MC_CALL(mc_context*, mc_equalizer_changed_fn, void*, mc_subscription**)",
+    "mc_equalizer_set_enabled": "mc_result MC_CALL(const mc_context*, bool)",
+    "mc_equalizer_set_gains": "mc_result MC_CALL(const mc_context*, const double*, size_t)",
+    "mc_error_destroy": "void MC_CALL(mc_error**)",
+    "mc_error_get_code": "mc_result MC_CALL(const mc_error*)",
+    "mc_error_get_message": "mc_string_view MC_CALL(const mc_error*)",
+    "mc_event_source_create": "mc_result MC_CALL(mc_event_source**)",
+    "mc_event_source_destroy": "void MC_CALL(mc_event_source**)",
+    "mc_event_source_publish": "mc_result MC_CALL(mc_event_source*, const void*)",
+    "mc_event_source_subscribe": "mc_result MC_CALL(mc_event_source*, mc_event_fn, void*, mc_subscription**)",
+    "mc_indexer_add_path": "mc_result MC_CALL(mc_context*, const char*)",
+    "mc_indexer_cancel": "mc_result MC_CALL(mc_context*)",
+    "mc_indexer_get_state": "mc_result MC_CALL(const mc_context*, mc_indexer_state*)",
+    "mc_indexer_read_paths": "mc_result MC_CALL(const mc_context*, mc_indexer_paths_fn, void*)",
+    "mc_indexer_register_listener": "mc_result MC_CALL(mc_context*, mc_indexer_event_fn, void*, mc_subscription**)",
+    "mc_indexer_remove_path": "mc_result MC_CALL(mc_context*, const char*)",
+    "mc_indexer_schedule": "mc_result MC_CALL(mc_context*, mc_indexer_scan)",
+    "mc_lastfm_complete_link_async": "mc_result MC_CALL(mc_context*, const char*, mc_online_text_fn, void*, mc_request_id*)",
+    "mc_lastfm_read_account": "mc_result MC_CALL(mc_online_text_fn, void*)",
+    "mc_lastfm_request_link_async": "mc_result MC_CALL(mc_context*, mc_lastfm_link_fn, void*, mc_request_id*)",
+    "mc_lastfm_unlink": "mc_result MC_CALL(void)",
+    "mc_library_append_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const int64_t*, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_append_tracks_to_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const mc_track_list*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_clear_scope": "mc_result MC_CALL(mc_library*)",
+    "mc_library_create_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_create_options*, const int64_t*, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_delete_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_destroy": "void MC_CALL(mc_library**)",
+    "mc_library_filter_categories_by_name_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_category_name_query*, mc_category_page_completion_fn, void*, mc_request_id*)",
+    "mc_library_get_related_categories_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_related_categories_query*, mc_category_page_completion_fn, void*, mc_request_id*)",
+    "mc_library_get_scope": "mc_result MC_CALL(const mc_library*, mc_library_scope_snapshot**)",
+    "mc_library_is_same": "bool MC_CALL(const mc_library*, const mc_library*)",
+    "mc_library_list_albums_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, mc_album_list_completion_fn, void*, mc_request_id*)",
+    "mc_library_list_category_fields_async": "mc_result MC_CALL(mc_context*, const mc_library*, mc_category_fields_completion_fn, void*, mc_request_id*)",
+    "mc_library_list_playlists_async": "mc_result MC_CALL(mc_context*, const mc_library*, mc_playlist_list_completion_fn, void*, mc_request_id*)",
+    "mc_library_list_sources_async": "mc_result MC_CALL(mc_context*, const mc_library*, mc_library_sources_completion_fn, void*, mc_request_id*)",
+    "mc_library_make_track_list": "mc_result MC_CALL(const mc_library*, const int64_t*, size_t, mc_track_list**)",
+    "mc_library_move_playlist_rows_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const size_t*, size_t, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_open_category_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, int64_t, mc_track_search_order, mc_track_search_completion_fn, void*, mc_request_id*)",
+    "mc_library_open_directory_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, mc_track_search_completion_fn, void*, mc_request_id*)",
+    "mc_library_open_local": "mc_result MC_CALL(const char*, mc_library_access, mc_library**)",
+    "mc_library_open_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_track_search_completion_fn, void*, mc_request_id*)",
+    "mc_library_open_track_search_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_search*, mc_track_search_completion_fn, void*, mc_request_id*)",
+    "mc_library_query_tracks_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_query*, mc_track_query_completion_fn, void*, mc_request_id*)",
+    "mc_library_read_status": "mc_result MC_CALL(const mc_library*, mc_library_status_fn, void*)",
+    "mc_library_read_thumbnail_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_thumbnail_completion_fn, void*, mc_request_id*)",
+    "mc_library_register_listener": "mc_result MC_CALL(mc_context*, mc_library_changed_fn, void*, mc_subscription**)",
+    "mc_library_remove_playlist_rows_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const size_t*, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_rename_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const char*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_save_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const char*, const int64_t*, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_save_playlist_from_tracks_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const char*, const mc_track_list*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_scope_destroy": "void MC_CALL(mc_library_scope_snapshot**)",
+    "mc_library_scope_read": "const mc_library_scope* MC_CALL(const mc_library_scope_snapshot*)",
+    "mc_library_set_scope": "mc_result MC_CALL(mc_library*, const mc_library_scope*)",
+    "mc_library_subscribe_scope": "mc_result MC_CALL(const mc_library*, mc_event_fn, void*, mc_subscription**)",
+    "mc_locale_list": "mc_result MC_CALL(mc_locale_text_fn, void*)",
+    "mc_locale_load": "mc_result MC_CALL(const char*)",
+    "mc_locale_read_integer": "mc_result MC_CALL(const char*, int32_t*)",
+    "mc_locale_read_selected": "mc_result MC_CALL(mc_locale_text_fn, void*)",
+    "mc_locale_select": "mc_result MC_CALL(const char*)",
+    "mc_locale_translate": "mc_result MC_CALL(const char*, mc_locale_text_fn, void*)",
+    "mc_log_write": "mc_result MC_CALL(mc_log_level, const char*, const char*)",
+    "mc_lyrics_find_async": "mc_result MC_CALL(mc_context*, const char*, const char*, mc_online_text_fn, void*, mc_request_id*)",
+    "mc_media_decoder_create": "mc_result MC_CALL(mc_media_stream**, mc_media_decoder**, mc_error**)",
+    "mc_media_decoder_destroy": "mc_result MC_CALL(mc_media_decoder**)",
+    "mc_media_decoder_get_duration": "mc_result MC_CALL(const mc_media_decoder*, double*)",
+    "mc_media_decoder_interrupt": "mc_result MC_CALL(mc_media_decoder*)",
+    "mc_media_decoder_open": "mc_result MC_CALL(mc_media_decoder*, mc_error**)",
+    "mc_media_decoder_read": "mc_result MC_CALL(mc_media_decoder*, mc_media_pcm**, mc_media_read_state*, mc_error**)",
+    "mc_media_decoder_seek": "mc_result MC_CALL(mc_media_decoder*, double, double*, mc_error**)",
+    "mc_media_encoder_create": "mc_result MC_CALL(mc_media_stream**, const char*, const mc_media_encoder_options*, mc_media_encoder**, mc_error**)",
+    "mc_media_encoder_destroy": "mc_result MC_CALL(mc_media_encoder**)",
+    "mc_media_encoder_finish": "mc_result MC_CALL(mc_media_encoder*, mc_error**)",
+    "mc_media_encoder_interrupt": "mc_result MC_CALL(mc_media_encoder*)",
+    "mc_media_encoder_open": "mc_result MC_CALL(mc_media_encoder*, mc_error**)",
+    "mc_media_encoder_write": "mc_result MC_CALL(mc_media_encoder*, const mc_media_pcm_view*, mc_error**)",
+    "mc_media_pcm_destroy": "void MC_CALL(mc_media_pcm**)",
+    "mc_media_pcm_get_view": "mc_result MC_CALL(const mc_media_pcm*, mc_media_pcm_view*)",
+    "mc_media_stream_create": "mc_result MC_CALL(mc_context*, const char*, mc_media_open_flags, mc_media_stream**, mc_error**)",
+    "mc_media_stream_destroy": "mc_result MC_CALL(mc_media_stream**)",
+    "mc_media_stream_get_info": "mc_result MC_CALL(const mc_media_stream*, mc_media_stream_info*)",
+    "mc_media_stream_interrupt": "mc_result MC_CALL(mc_media_stream*)",
+    "mc_media_stream_open": "mc_result MC_CALL(mc_media_stream*, mc_error**)",
+    "mc_media_stream_read": "mc_result MC_CALL(mc_media_stream*, void*, size_t, size_t*, mc_media_read_state*, mc_error**)",
+    "mc_media_stream_seek": "mc_result MC_CALL(mc_media_stream*, uint64_t, mc_error**)",
+    "mc_media_stream_tell": "mc_result MC_CALL(const mc_media_stream*, uint64_t*)",
+    "mc_media_stream_write": "mc_result MC_CALL(mc_media_stream*, const void*, size_t, size_t*, mc_error**)",
+    "mc_output_configure": "mc_result MC_CALL(const mc_context*, const char*, const char*)",
+    "mc_output_read_configuration": "mc_result MC_CALL(const mc_context*, mc_output_configuration_fn, void*)",
+    "mc_output_read_driver_configuration": "mc_result MC_CALL(const mc_context*, const char*, mc_output_configuration_fn, void*)",
+    "mc_output_reload": "mc_result MC_CALL(const mc_context*)",
+    "mc_output_select_device": "mc_result MC_CALL(const mc_context*, const char*, const char*)",
+    "mc_output_select_driver": "mc_result MC_CALL(const mc_context*, const char*)",
+    "mc_output_set_transport": "mc_result MC_CALL(mc_output_transport)",
+    "mc_path_read": "mc_result MC_CALL(mc_path_kind, mc_path_fn, void*)",
+    "mc_play_queue_destroy": "void MC_CALL(mc_play_queue**)",
+    "mc_play_queue_get_count": "size_t MC_CALL(const mc_play_queue*)",
+    "mc_play_queue_get_current_index": "size_t MC_CALL(const mc_play_queue*)",
+    "mc_play_queue_get_ids": "const int64_t* MC_CALL(const mc_play_queue*, size_t*)",
+    "mc_play_queue_get_retained_index": "size_t MC_CALL(const mc_play_queue*)",
+    "mc_play_queue_get_revision": "uint64_t MC_CALL(const mc_play_queue*)",
+    "mc_play_queue_get_tracks": "mc_result MC_CALL(const mc_play_queue*, mc_track_list**)",
+    "mc_play_queue_is_shuffled": "bool MC_CALL(const mc_play_queue*)",
+    "mc_play_queue_register_listener": "mc_result MC_CALL(mc_playback*, mc_play_queue_changed_fn, void*, mc_subscription**)",
+    "mc_play_queue_same_entries": "bool MC_CALL(const mc_play_queue*, const mc_play_queue*)",
+    "mc_playback_control": "mc_result MC_CALL(mc_playback*, mc_playback_command)",
+    "mc_playback_destroy": "void MC_CALL(mc_playback**)",
+    "mc_playback_get_current_track": "mc_result MC_CALL(const mc_playback*, mc_track_ref**)",
+    "mc_playback_get_current_track_metadata": "mc_result MC_CALL(const mc_playback*, mc_track_page**)",
+    "mc_playback_get_gain_settings": "mc_result MC_CALL(mc_playback_gain_settings*)",
+    "mc_playback_get_queue": "mc_result MC_CALL(const mc_playback*, mc_play_queue**)",
+    "mc_playback_get_state": "mc_result MC_CALL(const mc_playback*, mc_playback_state*)",
+    "mc_playback_get_status": "mc_result MC_CALL(const mc_playback*, mc_playback_status*)",
+    "mc_playback_hot_swap_queue": "mc_result MC_CALL(mc_playback*, const mc_track_list*, size_t)",
+    "mc_playback_insert_result": "mc_result MC_CALL(mc_playback*, const mc_track_list*, mc_playback_track_action)",
+    "mc_playback_play_queue_entry": "mc_result MC_CALL(mc_playback*, const mc_play_queue*, size_t)",
+    "mc_playback_play_result": "mc_result MC_CALL(mc_playback*, const mc_track_list*, size_t)",
+    "mc_playback_queue_clear": "mc_result MC_CALL(mc_playback*)",
+    "mc_playback_queue_move": "mc_result MC_CALL(mc_playback*, const mc_play_queue*, size_t, size_t)",
+    "mc_playback_queue_remove": "mc_result MC_CALL(mc_playback*, const mc_play_queue*, size_t)",
+    "mc_playback_register_listener": "mc_result MC_CALL(mc_playback*, mc_playback_changed_fn, void*, const mc_playback_event_type*, size_t, mc_subscription**)",
+    "mc_playback_replace_queue": "mc_result MC_CALL(mc_playback*, const mc_track_list*)",
+    "mc_playback_seek": "mc_result MC_CALL(mc_playback*, double)",
+    "mc_playback_set_preamp": "mc_result MC_CALL(double)",
+    "mc_playback_set_replay_gain": "mc_result MC_CALL(mc_replay_gain_mode)",
+    "mc_playback_set_volume": "mc_result MC_CALL(mc_playback*, double)",
+    "mc_playback_use_track": "mc_result MC_CALL(mc_playback*, const mc_track_ref*, mc_playback_track_action)",
+    "mc_player_create": "mc_result MC_CALL(mc_context*, mc_player**)",
+    "mc_player_destroy": "mc_result MC_CALL(mc_player**)",
+    "mc_player_get_snapshot": "mc_result MC_CALL(const mc_player*, mc_player_snapshot*)",
+    "mc_player_pause": "mc_result MC_CALL(mc_player*)",
+    "mc_player_play_uri": "mc_result MC_CALL(mc_player*, const char*)",
+    "mc_player_register_listener": "mc_result MC_CALL(mc_player*, mc_player_changed_fn, void*, mc_subscription**)",
+    "mc_player_resume": "mc_result MC_CALL(mc_player*)",
+    "mc_player_seek": "mc_result MC_CALL(mc_player*, double)",
+    "mc_player_set_volume": "mc_result MC_CALL(mc_player*, double)",
+    "mc_player_stop": "mc_result MC_CALL(mc_player*)",
+    "mc_playlist_register_listener": "mc_result MC_CALL(mc_context*, const mc_library*, mc_playlist_changed_fn, void*, mc_subscription**)",
+    "mc_plugin_apply_settings": "mc_result MC_CALL(const mc_context*, const char*)",
+    "mc_plugin_get_api": "mc_result MC_CALL(uint32_t, const mc_plugin_host*, mc_plugin_api*, mc_error**)",
+    "mc_plugin_read_settings": "mc_result MC_CALL(const mc_context*, const char*, mc_plugin_setting_fn, void*)",
+    "mc_plugin_set_enabled": "mc_result MC_CALL(const mc_context*, const char*, bool)",
+    "mc_plugin_write_setting": "mc_result MC_CALL(const mc_context*, const char*, const mc_setting_entry*)",
+    "mc_plugin_write_settings": "mc_result MC_CALL(const mc_context*, const char*, const mc_setting_entry*, size_t)",
+    "mc_plugins_list": "mc_result MC_CALL(const mc_context*, mc_plugin_info_fn, void*)",
+    "mc_remote_session_connect_async": "mc_result MC_CALL(mc_context*, mc_remote_session*, mc_remote_connect_fn, void*, mc_request_id*)",
+    "mc_remote_session_create": "mc_result MC_CALL(const mc_remote_options*, mc_remote_session**)",
+    "mc_remote_session_destroy": "void MC_CALL(mc_remote_session**)",
+    "mc_remote_session_disconnect": "mc_result MC_CALL(mc_remote_session*)",
+    "mc_remote_session_open_library": "mc_result MC_CALL(const mc_remote_session*, mc_library**)",
+    "mc_remote_session_register_listener": "mc_result MC_CALL(mc_context*, mc_remote_session*, mc_remote_state_fn, void*, mc_subscription**)",
+    "mc_remote_session_state": "mc_remote_state MC_CALL(const mc_remote_session*)",
+    "mc_request_cancel": "mc_result MC_CALL(mc_context*, mc_request_id)",
+    "mc_request_wait": "mc_result MC_CALL(mc_context*, mc_request_id)",
+    "mc_settings_close": "void MC_CALL(mc_settings_store**)",
+    "mc_settings_list_keys": "mc_result MC_CALL(mc_settings_scope, mc_setting_key_fn, void*)",
+    "mc_settings_open": "mc_result MC_CALL(mc_settings_scope, mc_settings_store**)",
+    "mc_settings_open_named": "mc_result MC_CALL(const char*, mc_settings_store**)",
+    "mc_settings_read": "mc_result MC_CALL(mc_settings_scope, const char*, const mc_setting_value*, mc_setting_read_fn, void*)",
+    "mc_settings_save": "mc_result MC_CALL(mc_settings_scope)",
+    "mc_settings_store_list_keys": "mc_result MC_CALL(mc_settings_store*, mc_setting_key_fn, void*)",
+    "mc_settings_store_read": "mc_result MC_CALL(mc_settings_store*, const char*, const mc_setting_value*, mc_setting_read_fn, void*)",
+    "mc_settings_store_save": "mc_result MC_CALL(mc_settings_store*)",
+    "mc_settings_store_write": "mc_result MC_CALL(mc_settings_store*, const mc_setting_entry*, size_t)",
+    "mc_settings_write": "mc_result MC_CALL(mc_settings_scope, const mc_setting_entry*, size_t)",
+    "mc_subscription_deliver": "void MC_CALL(mc_subscription_delivery_fn, void*)",
+    "mc_subscription_delivery_active": "int MC_CALL(void)",
+    "mc_subscription_destroy": "void MC_CALL(mc_subscription**)",
+    "mc_track_list_destroy": "void MC_CALL(mc_track_list**)",
+    "mc_track_list_get_album_duration": "uint64_t MC_CALL(const mc_track_list*, size_t)",
+    "mc_track_list_get_cached_track": "mc_result MC_CALL(const mc_track_list*, size_t, const char*const*, size_t, mc_track_page**)",
+    "mc_track_list_get_count": "size_t MC_CALL(const mc_track_list*)",
+    "mc_track_list_get_id": "int64_t MC_CALL(const mc_track_list*, size_t)",
+    "mc_track_list_get_playlist_track_id": "int64_t MC_CALL(const mc_track_list*, size_t)",
+    "mc_track_list_get_ref": "mc_result MC_CALL(const mc_track_list*, size_t, mc_track_ref**)",
+    "mc_track_list_read_async": "mc_result MC_CALL(mc_context*, const mc_track_list*, const mc_track_range*, mc_track_query_completion_fn, void*, mc_request_id*)",
+    "mc_track_list_starts_album": "bool MC_CALL(const mc_track_list*, size_t)",
+    "mc_track_page_destroy": "void MC_CALL(mc_track_page**)",
+    "mc_track_page_get_count": "size_t MC_CALL(const mc_track_page*)",
+    "mc_track_page_get_field_count": "size_t MC_CALL(const mc_track_page*)",
+    "mc_track_page_get_field_name": "mc_string_view MC_CALL(const mc_track_page*, size_t)",
+    "mc_track_page_get_id": "int64_t MC_CALL(const mc_track_page*, size_t)",
+    "mc_track_page_get_replay_gain": "mc_result MC_CALL(const mc_track_page*, size_t, mc_replay_gain_values*)",
+    "mc_track_page_get_string": "mc_string_view MC_CALL(const mc_track_page*, size_t, size_t)",
+    "mc_track_page_get_string_at": "mc_string_view MC_CALL(const mc_track_page*, size_t, size_t, size_t)",
+    "mc_track_page_get_total": "size_t MC_CALL(const mc_track_page*)",
+    "mc_track_page_get_value_count": "size_t MC_CALL(const mc_track_page*, size_t, size_t)",
+    "mc_track_ref_destroy": "void MC_CALL(mc_track_ref**)",
+    "mc_track_ref_get_id": "int64_t MC_CALL(const mc_track_ref*)",
+    "mc_track_ref_get_library": "mc_result MC_CALL(const mc_track_ref*, mc_library**)",
+    "mc_track_ref_read_async": "mc_result MC_CALL(mc_context*, const mc_track_ref*, const char*const*, size_t, mc_track_query_completion_fn, void*, mc_request_id*)",
+    "mc_track_set_rating_async": "mc_result MC_CALL(mc_context*, const mc_track_ref*, uint32_t, mc_library_completion_fn, void*, mc_request_id*)",
+    "mc_unregister_listener": "void MC_CALL(mc_subscription**)",
+    "mc_visualizer_hide": "mc_result MC_CALL(const mc_context*)",
+    "mc_visualizer_is_visible": "mc_result MC_CALL(const mc_context*, bool*)",
+    "mc_visualizer_list": "mc_result MC_CALL(const mc_context*, mc_visualizer_list_fn, void*)",
+    "mc_visualizer_read_spectrum": "mc_result MC_CALL(const mc_context*, float*, size_t, uint32_t*)",
+    "mc_visualizer_set_spectrum_enabled": "mc_result MC_CALL(const mc_context*, bool)",
+    "mc_visualizer_show": "mc_result MC_CALL(const mc_context*, size_t)"
+  }
+}

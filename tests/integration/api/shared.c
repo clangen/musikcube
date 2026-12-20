@@ -125,12 +125,29 @@ static int check_context_lifecycle(void) {
 
     const mc_context_options defaults = MC_CONTEXT_OPTIONS_DEFAULT;
     options = defaults;
-    /* Both a different major and a future minor are unsupported contracts.
-       failed negotiation must leave the default engine available for a later call. */
-    options.requested_abi_version = MC_ABI_VERSION_ENCODE(1, 0);
-    if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) goto cleanup;
-    options.requested_abi_version = MC_ABI_VERSION_ENCODE(0, MC_ABI_VERSION_MINOR(MC_ABI_VERSION) + 1);
-    if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) goto cleanup;
+    /* use a supported service selection so only negotiation can reject the request. */
+    options.services = MC_SERVICE_NONE;
+    const uint16_t major = MC_ABI_VERSION_MAJOR(MC_ABI_VERSION);
+    const uint16_t minor = MC_ABI_VERSION_MINOR(MC_ABI_VERSION);
+    options.requested_abi_version = MC_ABI_VERSION_ENCODE(major + 1, 0);
+    if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) {
+        goto cleanup;
+    }
+    options.requested_abi_version = MC_ABI_VERSION_ENCODE(major, minor + 1);
+    if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) {
+        goto cleanup;
+    }
+
+    /* a caller can request a previous minor and supply just the complete fields it uses. */
+    if (minor > 0) {
+        options.requested_abi_version = MC_ABI_VERSION_ENCODE(major, minor - 1);
+        options.struct_size = offsetof(mc_context_options, services) + sizeof(options.services);
+        if (mc_context_create(&options, &context, &error) != MC_OK || !context || error ||
+            mc_context_destroy(&context) != MC_OK)
+        {
+            goto cleanup;
+        }
+    }
 
     options.requested_abi_version = MC_ABI_VERSION;
     /* omitted service selection defaults to a full engine, which this ABI-only
@@ -138,7 +155,6 @@ static int check_context_lifecycle(void) {
     options.struct_size = offsetof(mc_context_options, services);
     if (mc_context_create(&options, &context, NULL) != MC_ERROR_UNSUPPORTED || context) goto cleanup;
     options.struct_size = sizeof(options);
-    options.services = MC_SERVICE_NONE;
     if (mc_context_create(&options, &context, &error) != MC_OK || !context || error) goto cleanup;
     mc_media_stream* media = NULL;
     const mc_string_view media_uri = { "fixture.bytes", 13 };
