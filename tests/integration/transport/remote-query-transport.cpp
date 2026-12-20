@@ -19,6 +19,7 @@
 #include <musikcore/api-impl/plugin/PluginLibraryService.h>
 #include <musikcore/musikcore.hpp>
 #include <musikcore/net/WebSocketClient.h>
+#include <musikcore/net/RemotePlaybackService.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/plugin/services.h>
 #include "CoreRuntime.h"
@@ -46,6 +47,7 @@
 #include <filesystem>
 #include <future>
 #include <mutex>
+#include <semaphore>
 #include <thread>
 #include <algorithm>
 #include <cstring>
@@ -3396,6 +3398,120 @@ namespace {
         return a.Wait(next) == MC_OK && available && calls == 1;
     }
 
+    bool checkPlaybackTraffic() {
+        using namespace musik::core;
+        using Remote = library::RemoteLibraryService;
+        using Json = nlohmann::json;
+        using Clock = net::RemotePlaybackService::Clock;
+
+        std::atomic<unsigned> overviews = 0;
+        std::atomic<unsigned> unexpected = 0;
+        std::binary_semaphore marker(0);
+        Server server(Server::PlaybackScript(
+            [&](const Json& request, Json reply, const Server::Reply& send, const Server::Reply&) {
+                const auto& name = request.at("name");
+                if (name == "get_playback_overview") {
+                    /* withhold the correction so subsequent ticks exercise coalescing. */
+                    if (++overviews != 1) {
+                        return;
+                    }
+                }
+                else if (name == "resume" || name == "pause" || name == "stop") {
+                    reply["type"] = "broadcast";
+                    reply["name"] = "playback_overview_changed";
+                }
+                else if (name == "test_marker") {
+                    marker.release();
+                    return;
+                }
+                else {
+                    ++unexpected;
+                    return;
+                }
+                reply["options"] = playerOverview(0.5, name == "resume", false);
+                if (name == "stop") {
+                    reply["options"]["playback_state"] = "stopped";
+                }
+                send(reply);
+            }));
+
+        /* advance the playback clock independently of the socket timer. */
+        static std::atomic<int> seconds = 0;
+        std::counting_semaphore<> changes(0);
+        auto remote = std::make_shared<Remote>(
+            "Remote", 0, nullptr, Remote::Scope::Shared,
+            [&] {
+                return Remote::ConnectionOptions {
+                    .host = "127.0.0.1",
+                    .websocketPort = server.Port(),
+                };
+            },
+            false);
+        auto playback = net::RemotePlaybackService::Open(
+            remote,
+            [&](mc_playback_event_type) {
+                changes.release();
+            },
+            [] {},
+            [] {
+                return Clock::time_point {} + std::chrono::seconds(seconds.load());
+            });
+        const auto waitForState = [&](mc_playback_transport_state expected) {
+            mc_playback_state state = MC_PLAYBACK_STATE_DEFAULT;
+            while (playback->GetState(state) != MC_OK || state.transport_state != expected) {
+                changes.acquire();
+            }
+        };
+        const auto tick = [&](int elapsed) {
+            seconds += elapsed;
+            static_cast<WebSocketClient::Listener&>(*remote).OnClientKeepAliveTick();
+        };
+        const auto received = [&](unsigned expected) {
+            /* a marker on the same socket follows every request admitted by the tick. */
+            auto& client = remote->WebSocketClient();
+            const auto empty = [] { return Json::object(); };
+            if (client.SendRequest("test_marker", "marker", client.ConnectionVersion(), 256, empty) != MC_OK) {
+                return false;
+            }
+            marker.acquire();
+            if (overviews != expected || unexpected != 0) {
+                std::fprintf(stderr, "After %ds expected %u overviews, received %u overviews and %u other requests\n",
+                    seconds.load(), expected, overviews.load(), unexpected.load());
+                return false;
+            }
+            return true;
+        };
+
+        remote->Connect();
+        waitForState(MC_PLAYBACK_PAUSED);
+        tick(60);
+        if (!received(1) || playback->Control(MC_PLAYBACK_RESUME) != MC_OK) {
+            return failure(__LINE__);
+        }
+        waitForState(MC_PLAYBACK_PLAYING);
+        tick(4);
+        if (!received(1)) {
+            return failure(__LINE__);
+        }
+        tick(1);
+        if (!received(2)) {
+            return failure(__LINE__);
+        }
+        tick(3);
+        tick(3);
+        if (!received(2) || playback->Control(MC_PLAYBACK_PAUSE) != MC_OK) {
+            return failure(__LINE__);
+        }
+        waitForState(MC_PLAYBACK_PAUSED);
+        tick(60);
+        if (!received(2) || playback->Control(MC_PLAYBACK_STOP) != MC_OK) {
+            return failure(__LINE__);
+        }
+        waitForState(MC_PLAYBACK_STOPPED);
+        tick(60);
+        return received(2);
+    }
+
     /* browsing a second caller-owned session leaves playback on the first server
     until the application explicitly selects remote playback again. */
     bool checkControllerSelection() {
@@ -4219,6 +4335,9 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::strcmp(argv[1], "--controller-selection") == 0) {
             return checkControllerSelection() ? 0 : 1;
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--playback-traffic") == 0) {
+            return checkPlaybackTraffic() ? 0 : 1;
         }
         if (argc > 1 && std::strcmp(argv[1], "--managed") == 0) {
             return argc == 3 && checkManagedRemote(argv[2]) ? 0 : 1;

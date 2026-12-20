@@ -30,8 +30,13 @@ namespace musik { namespace core { namespace net {
     commands never wait for a reply or advance the local mirror optimistically. */
     class RemotePlaybackService final : public audio::IPlaybackService, public std::enable_shared_from_this<RemotePlaybackService> {
     public:
-        static std::shared_ptr<RemotePlaybackService> Open(const std::shared_ptr<library::RemoteLibraryService>& service,
-            std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged);
+        using Clock = std::chrono::steady_clock;
+        using TimeSource = Clock::time_point (*)();
+
+        static std::shared_ptr<RemotePlaybackService> Open(
+            const std::shared_ptr<library::RemoteLibraryService>& service,
+            std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged,
+            TimeSource now = Clock::now);
 
         void Retire() override;
         static bool IsPlaybackMessage(const nlohmann::json& message);
@@ -66,10 +71,8 @@ namespace musik { namespace core { namespace net {
             StateVersion queueVersion = {};
         };
 
-        using Clock = std::chrono::steady_clock;
-
         RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
-            std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged);
+            std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged, TimeSource now);
         bool AcceptOverview(WebSocketClient& client, const nlohmann::json& data,
             std::vector<mc_playback_event_type>& events, bool& queueChanged);
         bool AcceptPage(WebSocketClient& client, const nlohmann::json& data);
@@ -86,6 +89,7 @@ namespace musik { namespace core { namespace net {
         const std::weak_ptr<library::RemoteLibraryService> service;
         const std::function<void(mc_playback_event_type)> changed;
         const std::function<void()> queueChanged;
+        const TimeSource readClock;
         mutable std::mutex mutex;
         std::map<std::string, std::shared_ptr<MetadataRead>> metadataReads;
         StateVersion connectionVersion = {};

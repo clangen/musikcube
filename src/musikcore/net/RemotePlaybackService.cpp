@@ -47,20 +47,23 @@ namespace musik { namespace core { namespace net {
         std::shared_ptr<TrackListData::Page> page;
         std::stop_token stop;
         std::function<void(mc_result)> finish;
-        Clock::time_point deadline = Clock::now() + 8s;
+        Clock::time_point deadline;
     };
 
     RemotePlaybackService::RemotePlaybackService(const std::shared_ptr<library::RemoteLibraryService>& service,
-        std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged)
+        std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged, TimeSource now)
     : service(service)
     , changed(std::move(changed))
-    , queueChanged(std::move(queueChanged)) {
+    , queueChanged(std::move(queueChanged))
+    , readClock(now) {
     }
 
-    std::shared_ptr<RemotePlaybackService> RemotePlaybackService::Open(const std::shared_ptr<library::RemoteLibraryService>& service,
-        std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged)
+    std::shared_ptr<RemotePlaybackService> RemotePlaybackService::Open(
+        const std::shared_ptr<library::RemoteLibraryService>& service,
+        std::function<void(mc_playback_event_type)> changed, std::function<void()> queueChanged, TimeSource now)
     {
-        auto playback = std::shared_ptr<RemotePlaybackService>(new RemotePlaybackService(service, std::move(changed), std::move(queueChanged)));
+        auto playback = std::shared_ptr<RemotePlaybackService>(
+            new RemotePlaybackService(service, std::move(changed), std::move(queueChanged), now));
         service->ObservePlayback(playback);
         return playback;
     }
@@ -95,7 +98,7 @@ namespace musik { namespace core { namespace net {
         }
         output = this->playbackState;
         if (output.transport_state == MC_PLAYBACK_PLAYING) {
-            output.position += std::chrono::duration<double>(Clock::now() - this->received).count();
+            output.position += std::chrono::duration<double>(this->readClock() - this->received).count();
             if (output.duration > 0) {
                 output.position = std::min(output.position, output.duration);
             }
@@ -299,7 +302,7 @@ namespace musik { namespace core { namespace net {
             {
                 this->status = MC_ERROR_IO;
             }
-            this->overviewSent = Clock::now();
+            this->overviewSent = this->readClock();
         }
     }
 
@@ -346,6 +349,7 @@ namespace musik { namespace core { namespace net {
                             .page = std::move(page),
                             .stop = stop,
                             .finish = std::move(finish),
+                            .deadline = player->readClock() + 8s,
                         });
                         return player->ReadQueueMetadata(read);
                     }
@@ -370,7 +374,7 @@ namespace musik { namespace core { namespace net {
         {
             this->status = MC_ERROR_IO;
         }
-        this->pageSent = Clock::now();
+        this->pageSent = this->readClock();
         return false;
     }
 
@@ -452,7 +456,7 @@ namespace musik { namespace core { namespace net {
         this->track = std::move(track);
         this->status = MC_OK;
         this->playbackState = sample;
-        this->received = Clock::now();
+        this->received = this->readClock();
         if (this->pending.queueVersion != queueVersion || this->pending.localLibrary != localLibrary) {
             this->pending = {};
             this->pending.queueVersion = queueVersion;
@@ -584,7 +588,7 @@ namespace musik { namespace core { namespace net {
         }
         const StateVersion connection = info.state == WebSocketClient::State::Connected ? info.connectionVersion : StateVersion{};
         const auto previous = this->status;
-        const auto now = Clock::now();
+        const auto now = this->readClock();
         std::vector<mc_playback_event_type> events;
         bool queueChanged = false;
         const bool reconnected = this->connectionVersion != connection;
