@@ -97,7 +97,7 @@ namespace musik { namespace core { namespace library {
             using OptionsProvider = std::function<ConnectionOptions()>;
 
             RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue, Scope scope,
-                OptionsProvider options, bool reconnect, uint64_t maxPendingQueries = DefaultMaxPendingQueries);
+                OptionsProvider options, uint64_t maxPendingQueries = DefaultMaxPendingQueries);
             RemoteLibraryService(const RemoteLibraryService&) = delete;
 
             virtual ~RemoteLibraryService();

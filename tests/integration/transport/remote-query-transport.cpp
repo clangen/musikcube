@@ -2468,6 +2468,60 @@ namespace {
         }
         return context.Shutdown() == MC_OK;
     }
+    bool checkRemoteReconnect() {
+        using namespace musik::core;
+        using namespace musik::core::api;
+        runtime::MessageQueue host;
+        Context context(TestHostOptions(host));
+        if (mc_context_bind_dispatcher(context.Get()) != MC_OK) {
+            return failure(__LINE__);
+        }
+        const auto wait = [&](auto ready) {
+            return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && ready(); });
+        };
+
+        /* reject the first handshake, then drop an authenticated connection
+        with a query in flight. neither recovery needs another connect call. */
+        std::atomic<unsigned> attempts = 0;
+        Server server(true, {}, {}, false, false, {}, [&] { return ++attempts > 1; });
+        mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
+        options.host = "127.0.0.1";
+        options.websocket_port = server.Port();
+        RemoteSession session(options);
+        unsigned connected = 0;
+        auto listener = session.RegisterListener(context, [&](const mc_remote_session_event& event) {
+            if (event.payload.state == MC_REMOTE_CONNECTED) {
+                ++connected;
+            }
+        });
+        unsigned completions = 0;
+        std::optional<mc_result> initial;
+        session.Connect(context, [&](mc_result status, mc_remote_state, std::string_view) {
+            ++completions;
+            initial = status;
+        });
+        if (!wait([&] { return initial.has_value(); }) || initial != MC_ERROR_IO ||
+            !wait([&] { return connected == 1; }) || attempts != 2)
+        {
+            return failure(__LINE__);
+        }
+
+        auto view = session.OpenLibrary();
+        std::optional<mc_result> result;
+        const auto received = [&](mc_result status, TrackList, std::string_view) { result = status; };
+        view.OpenTrackSearch(context, { kHeldSearch }, received);
+        if (!server.ReleaseHeld(true) || !wait([&] { return result.has_value(); }) || result != MC_ERROR_IO ||
+            !wait([&] { return connected == 2; }) || attempts != 3 || completions != 1)
+        {
+            return failure(__LINE__);
+        }
+
+        result.reset();
+        view.OpenTrackSearch(context, {}, received);
+        return wait([&] { return result.has_value(); }) && result == MC_OK && session.Disconnect() == MC_OK &&
+            session.State() == MC_REMOTE_DISCONNECTED;
+    }
+
     /* keep protocol rejection distinct from a network failure and preserve
     callback-scoped version details even if the caller releases the session. */
     bool checkRemoteVersions() {
@@ -4376,6 +4430,9 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::strcmp(argv[1], "--versions") == 0) {
             return checkRemoteVersions() ? 0 : 1;
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--reconnect") == 0) {
+            return checkRemoteReconnect() ? 0 : 1;
         }
         if (argc > 1 && std::strcmp(argv[1], "--playback-mode") == 0) {
             return checkPlaybackModeTransport() ? 0 : 1;

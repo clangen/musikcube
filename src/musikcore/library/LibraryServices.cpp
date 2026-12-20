@@ -107,7 +107,7 @@ namespace {
         auto local = library::LocalLibraryService::OpenConfigured(
             identifierFor("default-local-library", 0), *messageQueue, scope, enableIndexer);
         auto remote = std::make_shared<library::RemoteLibraryService>("default-remote-library",
-            identifierFor("default-remote-library", local->Id()), messageQueue, scope, remoteOptionsFromSettings, true);
+            identifierFor("default-remote-library", local->Id()), messageQueue, scope, remoteOptionsFromSettings);
         localService = retainQueue(std::move(local), ownedQueue);
         remoteService = retainQueue(std::move(remote), ownedQueue);
         if (connectRemote) {

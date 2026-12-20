@@ -84,10 +84,10 @@ class RemoteLibraryService::QueryCompletedMessage: public Message {
 };
 
 RemoteLibraryService::RemoteLibraryService(std::string name, int id, MessageQueue* messageQueue, Scope scope,
-    OptionsProvider options, bool reconnect, uint64_t maxPendingQueries)
+    OptionsProvider options, uint64_t maxPendingQueries)
 : LibraryService(messageQueue, scope)
 , options(std::move(options))
-, wsc(*this, reconnect, maxPendingQueries)
+, wsc(*this, true, maxPendingQueries)
 , id(id)
 , name(std::move(name))
 , exit(false)

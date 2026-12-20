@@ -22,6 +22,15 @@ in an explicit session. The configured server starts a fresh view
 automatically. Failed logins do not change the database identity. Separate
 sessions remain independent even if they advertise the same UUID.
 
+Once the caller requests a connection, the session retries network failures
+and dropped connections. The delay starts at one second and doubles up to
+30 seconds. Successful authentication resets the delay. Invalid credentials
+and incompatible servers require an explicit retry. Disconnecting or
+destroying the session stops retries, including during the delay.
+
+The initial connect request completes once. Listeners receive later state
+changes even when another library is selected.
+
 The transport checks the connection when submitting a request. A disconnect
 ends outstanding WebSocket requests. Reconnecting never resubmits them.
 An independent HTTP artwork request can finish across a reconnect to the
@@ -36,6 +45,9 @@ Binding every result to a socket would require callers to reconstruct state
 after every outage. Instead, results keep their existing library. The session
 records changes of database identity separately from socket replacements
 so even inactive tabs observe a switch away and back.
+Keeping retries in the socket worker gives each session one connection
+attempt at a time. Per-tab timers would duplicate this work and require
+each app to coordinate manual retries and shutdown.
 
 ## Consequences
 
@@ -45,5 +57,7 @@ interruption can stop audio. The local queue remains visible offline. The user
 can resume playback after reconnecting. A different database invalidates the queue.
 Remote playback controls still require a current server queue revision.
 
-The C API and ABI are unchanged. The wire protocol uses the authenticated
+Existing clients that want a single attempt must explicitly disconnect on
+failure or destroy the session. The C signatures and ABI are unchanged.
+The wire protocol uses the authenticated
 UUID introduced in [ADR-0018](0018-playback-session-identity.md).

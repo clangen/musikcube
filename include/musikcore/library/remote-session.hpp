@@ -38,7 +38,8 @@ namespace musik { namespace core { namespace api {
         }
 
         /**
-         * Start a connection attempt. The context dispatcher reports its outcome to completion.
+         * Start a connection attempt. The dispatcher reports its outcome once.
+         * Network failures retry automatically. Use `RegisterListener()` for later changes.
          * @thread_any
          */
         mc_request_id Connect(Context& context, ConnectCompletion completion) {
@@ -57,7 +58,7 @@ namespace musik { namespace core { namespace api {
 
         mc_remote_state State() const noexcept { return mc_remote_session_state(this->session.get()); }
         /**
-         * Disconnect the session. Existing views keep their filters while offline.
+         * Disconnect and stop automatic retries. Existing views keep their filters while offline.
          * @thread_any
          */
         mc_result Disconnect() { return mc_remote_session_disconnect(this->session.get()); }

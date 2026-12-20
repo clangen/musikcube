@@ -150,6 +150,9 @@ also keep one configured engine for plugins, indexing and local playback.
   database and verifies the original connection survives multi-row Play.
 - [x] [ADR-0019](../adr/0019-remote-library-reconnection.md) preserves filters
   when the database stays the same and retires views after a UUID change.
+  `musikcore.integration.api.remote_reconnect` checks automatic retries
+  after a failed handshake and a dropped connection, one connect completion,
+  and a fresh query through a retained view after an interrupted read.
   `musikcore.integration.api.isolated_remote_contexts` checks aliases,
   retained track edits, cache reuse and database replacement.
   `musikcore.integration.api.managed_remote` and

@@ -46,6 +46,7 @@
 #pragma warning(push, 0)
 #endif
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <random>
 #include <utility>
 #ifdef _MSC_VER
@@ -302,9 +303,12 @@ void WebSocketClient::Connect(const std::string& host, unsigned short port, cons
     auto newUri = "ws://" + host + ":" + std::to_string(port);
     {
         std::lock_guard lock(this->mutex);
+        /* a manual retry can coincide with an automatic one. let that
+        attempt finish instead of disconnecting it under the new caller. */
         if (newUri == this->uri && password == this->password && useTls == this->useTls &&
             latencyTimeoutMs == this->latencyTimeoutMs && ignoreVersionMismatch == this->ignoreVersionMismatch &&
-            this->state == State::Connected)
+            (this->state == State::Connected || this->state == State::Connecting ||
+                this->state == State::Authenticating))
         {
             return;
         }
@@ -319,6 +323,9 @@ void WebSocketClient::Connect(const std::string& host, unsigned short port, cons
     this->password = password;
     this->state = State::Connecting;
     this->thread = std::jthread([this](std::stop_token stop) {
+        constexpr auto initialDelay = std::chrono::seconds(1);
+        constexpr auto maximumDelay = std::chrono::seconds(30);
+        auto delay = initialDelay;
         while (!stop.stop_requested()) {
             {
                 std::lock_guard lock(this->mutex);
@@ -344,7 +351,11 @@ void WebSocketClient::Connect(const std::string& host, unsigned short port, cons
             {
                 break;
             }
-            this->retry.wait_for(lock, stop, std::chrono::milliseconds(2500), [] { return false; });
+            if (this->socket->authenticated) {
+                delay = initialDelay;
+            }
+            this->retry.wait_for(lock, stop, delay, [] { return false; });
+            delay = std::min(delay * 2, maximumDelay);
         }
         this->SetState(State::Disconnected);
     });
@@ -395,6 +406,7 @@ void WebSocketClient::SetState(State state, ConnectionError error) {
             }
         }
         else if (state == State::Connected) {
+            this->socket->authenticated = true;
             this->connectionError = ConnectionError::None;
             this->SchedulePing();
         }

@@ -346,7 +346,10 @@ MC_API mc_result MC_CALL mc_remote_session_register_listener(
     mc_context* context, mc_remote_session* session, mc_remote_state_fn callback, void* data, mc_subscription** out_subscription);
 
 /**
- * Complete on context dispatch when the connection succeeds or fails. A server major/minor
+ * Complete once on context dispatch when the connection attempt succeeds or fails.
+ * After a network failure or a lost connection, the session retries automatically
+ * with increasing delays. Observe later changes with `mc_remote_session_register_listener()`.
+ * Authentication and version errors stop retries. A server major/minor
  * mismatch returns MC_ERROR_UNSUPPORTED, MC_REMOTE_INCOMPATIBLE_VERSION, and valid during the
  * callback details naming the server and required versions. Cancelling only delivery does not
  * disconnect the session. One connection attempt may be active.
@@ -356,7 +359,8 @@ MC_API mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc
     mc_remote_connect_fn completion, void *user_data, mc_request_id *out_request);
 
 /**
- * Disconnect the session. Retained browsing views keep their filters while offline.
+ * Disconnect the session and stop automatic retries until the next explicit connect.
+ * Retained browsing views keep their filters while offline.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_remote_session_disconnect(mc_remote_session *session);

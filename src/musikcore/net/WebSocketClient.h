@@ -158,6 +158,7 @@ namespace musik { namespace core { namespace net {
 
             /* each new socket gets a fresh version, including reconnects to the same server. */
             const StateVersion version;
+            bool authenticated = false;
             size_t pendingBytes = 0;
             asio::io_context io;
             RawWebSocketClient client { io };
