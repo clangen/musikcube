@@ -625,7 +625,10 @@ The open **PUB-008** media-consumer API work is tracked in the
   `musikcore.integration.api.remote_audio` exercises the real loopback server,
   HTTP stream, decoder, and headless output on Linux.
   `musikcore.integration.api.remote_transcode.*` also loads the stock
-  encoders and exercises streaming MP3 and blocking FLAC.
+  encoders and exercises streaming MP3 and FLAC, including range requests
+  against finalized cache files. `musikcore.integration.server.transcode_body`
+  checks incremental FLAC, Ogg Vorbis, Opus, and ADTS AAC output from CD-rate
+  stereo input and write failures during blocking M4A encoding.
 
 #### Creation-time service selection
 

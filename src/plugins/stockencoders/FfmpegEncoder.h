@@ -37,6 +37,7 @@
 #include <musikcore/plugin/encoder.h>
 #include <musikcore/plugin.h>
 #include <string>
+#include <vector>
 
 extern "C" {
     #pragma warning(push, 0)
@@ -56,42 +57,47 @@ using AVCodecCompat = AVCodec;
 #endif
 
 class FfmpegEncoder {
+public:
+    FfmpegEncoder(const std::string& format, const mc_plugin_host& host);
 
-    public:
-        FfmpegEncoder(const std::string& format, const mc_plugin_host& host);
+    void Release();
+    bool Initialize(size_t rate, size_t channels, size_t bitrate);
+    int Encode(const mc_pcm_view& pcm, char** data);
+    int Flush(char** data);
+    bool Finalize(const char* uri);
 
-        void Release();
-        bool Initialize(const mc_stream& out, size_t rate, size_t channels, size_t bitrate);
-        bool Encode(const mc_pcm_view& pcm);
-        bool Finalize();
+    bool Initialize(const mc_stream& out, size_t rate, size_t channels, size_t bitrate);
+    bool Encode(const mc_pcm_view& pcm);
+    bool Finalize();
 
-    private:
-        void LogError(const std::string& message);
-        void LogAvError(const std::string& method, int error);
-        void Cleanup();
-        bool OpenOutputCodec(size_t rate, size_t channels, size_t bitrate);
-        bool OpenOutputContext();
-        bool WriteOutputHeader();
-        bool WriteOutputTrailer();
-        bool WriteSamplesToFifo(const mc_pcm_view& pcm);
-        bool ReadFromFifoAndWriteToOutput(bool drain);
-        bool FlushResampler();
-        AVFrame* ReallocFrame(AVFrame* original, AVSampleFormat format, int samplesPerChannel, int sampleRate);
-        int SendReceiveAndWriteFrame(AVFrame* frame);
+private:
+    void LogError(const std::string& message);
+    void LogAvError(const std::string& method, int error);
+    void Cleanup();
+    bool OpenOutputCodec(size_t rate, size_t channels, size_t bitrate);
+    bool OpenOutputContext();
+    int ReturnBlock(char** data);
+    bool WriteOutputHeader();
+    bool WriteOutputTrailer();
+    bool ConvertAndEncode(const uint8_t* input, int frames);
+    bool PrepareFrame(AVFrame*& frame, int samples);
+    bool SendReceiveAndWriteFrame(AVFrame* frame);
 
-        mc_plugin_host logHost;
-        bool isValid;
-        mc_stream out = MC_STREAM_DEFAULT;
-        AVAudioFifo* outputFifo;
-        AVCodecCompat* outputCodec;
-        AVCodecContext* outputContext;
-        AVFormatContext* outputFormatContext;
-        AVIOContext* ioContext;
-        AVFrame* outputFrame;
-        AVFrame* resampledFrame;
-        SwrContext* resampler;
-        int64_t globalTimestamp;
-        std::string format;
-        int inputChannelCount;
-        int inputSampleRate;
+    mc_plugin_host logHost;
+    bool isValid;
+    mc_stream out = MC_STREAM_DEFAULT;
+    std::vector<char> encodedBytes;
+    int pendingBytes { 0 };
+    AVAudioFifo* outputFifo;
+    AVCodecCompat* outputCodec;
+    AVCodecContext* outputContext;
+    AVFormatContext* outputFormatContext;
+    AVIOContext* ioContext;
+    AVFrame* outputFrame;
+    AVFrame* resampledFrame;
+    SwrContext* resampler;
+    int64_t globalTimestamp;
+    std::string format;
+    int inputChannelCount;
+    int inputSampleRate;
 };

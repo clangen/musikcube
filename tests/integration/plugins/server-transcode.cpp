@@ -6,6 +6,7 @@
 #include <plugins/server/BlockingTranscoder.h>
 #include <plugins/server/TranscodingAudioDataStream.h>
 
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 
@@ -56,11 +57,51 @@ namespace {
         [](void*, const char*) -> mc_result { return MC_ERROR_PLUGIN; },
     };
 #ifdef TEST_SERVER_STOCK_ENCODER
-    /* allow the real FLAC muxer to write its header, then simulate a full disk
+    /* feed CD-rate stereo in small blocks. a muxer that returns just its header
+    and holds all the audio until flush cannot serve a live source. */
+    bool checkStreamingEncoder(Context& context, const char* format) {
+        const auto& media = *context.media;
+        auto handle = std::make_unique<mc_encoder>(mc_encoder MC_ENCODER_DEFAULT);
+        if (!TEST_CHECK(media.create_encoder(media.context, format, handle.get(), nullptr) == MC_OK)) {
+            return false;
+        }
+        server::EncoderOwner encoder(handle.release());
+        const auto& api = *encoder->api;
+        if (!TEST_CHECK(api.streaming) ||
+            !TEST_CHECK(api.initialize(encoder->instance, nullptr, 44100, 2, 128) == MC_OK))
+        {
+            return false;
+        }
+
+        constexpr size_t frames = 1024;
+        const float samples[frames * 2] {};
+        const mc_pcm_view pcm {
+            .data = samples,
+            .frame_count = frames,
+            .format = {
+                .sample_rate = 44100,
+                .channels = 2,
+                .channel_layout = 0,
+            },
+        };
+        size_t blocks = 0;
+        mc_encoded_block block = MC_ENCODED_BLOCK_DEFAULT;
+        for (size_t i = 0; i < 3 * 44100; i += frames) {
+            if (!TEST_CHECK(api.encode(encoder->instance, &pcm, &block) == MC_OK)) {
+                return false;
+            }
+            if (block.length && block.data) {
+                ++blocks;
+            }
+        }
+        return TEST_CHECK(blocks > 1) && TEST_CHECK(api.flush(encoder->instance, &block) == MC_OK);
+    }
+
+    /* allow the real M4A muxer to write its header, then simulate a full disk
     while it emits delayed packets and the trailer. */
     bool checkWriteFailure(Context& context) {
         server::MediaStream output;
-        const auto path = musik::core::sdk::fs::pathFromUtf8(musik::core::api::ReadPath(MC_PATH_DATA)) / "failed.flac";
+        const auto path = musik::core::sdk::fs::pathFromUtf8(musik::core::api::ReadPath(MC_PATH_DATA)) / "failed.m4a";
         if (!TEST_CHECK(output.Open(*context.media, musik::core::sdk::fs::pathToUtf8(path),
                 MC_STREAM_OPEN_WRITE | MC_STREAM_OPEN_CREATE | MC_STREAM_OPEN_TRUNCATE)))
         {
@@ -102,17 +143,18 @@ namespace {
         };
         const auto& media = *context.media;
         mc_encoder encoder = MC_ENCODER_DEFAULT;
-        constexpr char format[] = ".flac";
+        constexpr char format[] = ".m4a";
         if (!TEST_CHECK(media.create_encoder(media.context, format, &encoder, nullptr) == MC_OK)) {
             return false;
         }
         mc_encoded_block block = MC_ENCODED_BLOCK_DEFAULT;
-        const bool prepared = encoder.api->initialize(encoder.instance, &destination, 8000, 1, 128) == MC_OK &&
+        const bool prepared = !encoder.api->streaming &&
+            encoder.api->initialize(encoder.instance, &destination, 8000, 1, 32) == MC_OK &&
             encoder.api->encode(encoder.instance, &pcm, &block) == MC_OK;
         gate.fail = true;
-        const bool failed = encoder.api->finalize(encoder.instance, nullptr) != MC_OK;
+        const bool failed = prepared && encoder.api->finalize(encoder.instance, nullptr) != MC_OK;
         encoder.api->destroy(encoder.instance);
-        return TEST_CHECK(prepared && failed);
+        return TEST_CHECK(prepared) && TEST_CHECK(failed);
     }
 #endif
 
@@ -230,6 +272,12 @@ namespace runtime_tests {
             }
         }
 #ifdef TEST_SERVER_STOCK_ENCODER
+        for (const auto* format : { ".flac", ".ogg", ".opus", ".aac" }) {
+            if (!checkStreamingEncoder(context, format)) {
+                std::fprintf(stderr, "failed to stream %s\n", format);
+                return false;
+            }
+        }
         if (!checkWriteFailure(context)) {
             return false;
         }

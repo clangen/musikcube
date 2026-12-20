@@ -12,10 +12,17 @@
 #include <string_view>
 
 namespace {
-    const std::set<std::string> formats {
-        ".mp3", "audio/mpeg", ".ogg", "audio/ogg", ".opus", ".flac", "audio/flac",
-        ".alac", ".aac", "audio/aac", ".m4a", ".wma", "audio/x-ms-wma", ".wv"
+    const std::set<std::string> streamingFormats {
+        ".ogg", "audio/ogg", ".opus", ".flac", "audio/flac", ".aac", "audio/aac"
     };
+
+    const std::set<std::string> fileFormats {
+        ".alac", ".m4a", ".wma", "audio/x-ms-wma", ".wv"
+    };
+
+    bool isMp3(std::string_view type) {
+        return type == ".mp3" || type == "audio/mpeg";
+    }
 
     std::string normalize(const char* text) {
         std::string result(text);
@@ -44,20 +51,23 @@ namespace {
         nullptr,
         [](void*, const char* format, uint32_t* supported) {
             return invoke([&]() -> mc_result {
-                *supported = formats.count(normalize(format)) ? 1 : 0;
+                const auto type = normalize(format);
+                *supported = isMp3(type) || streamingFormats.count(type) || fileFormats.count(type);
                 return MC_OK;
             });
         },
         [](void* context, const mc_plugin_services*, const char* format, mc_encoder* output, mc_error**) {
             return invoke([&]() -> mc_result {
                 auto type = normalize(format);
-                if (type == ".mp3" || type == "audio/mpeg") {
+                if (isMp3(type)) {
                     output->instance = new LameEncoder();
                     output->api = &musik::core::plugin::StreamingEncoderApi<LameEncoder>();
                 }
                 else {
                     output->instance = new FfmpegEncoder(type, static_cast<PluginState*>(context)->host);
-                    output->api = &musik::core::plugin::BlockingEncoderApi<FfmpegEncoder>();
+                    output->api = streamingFormats.count(type)
+                        ? &musik::core::plugin::StreamingEncoderApi<FfmpegEncoder>()
+                        : &musik::core::plugin::BlockingEncoderApi<FfmpegEncoder>();
                 }
                 return MC_OK;
             });

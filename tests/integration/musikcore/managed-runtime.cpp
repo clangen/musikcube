@@ -463,6 +463,39 @@ namespace {
         return { response.substr(0, end + 2), response.substr(end + 4) };
     }
 
+    bool checkFlacResponse(Context& context, int64_t trackId) {
+        const auto config = ReadServerConfiguration(context);
+        if (!config) {
+            return false;
+        }
+        const auto path = "/audio/id/" + std::to_string(trackId) + "?format=flac&bitrate=112";
+        const auto [headers, live] = fetchAudio(config->audioPort, path);
+        if (headers.find(" 200 ") == std::string::npos || headers.find("Content-Length:") != std::string::npos ||
+            live.size() <= 42 || !live.starts_with("fLaC"))
+        {
+            std::fputs("Expected a live FLAC response with unknown length\n", stderr);
+            return false;
+        }
+
+        /* STREAMINFO stores a 36-bit sample count, unknown until the encoder
+        drains. the remote fixture is four seconds of 8 kHz audio. */
+        const auto sampleCount = [](std::string_view bytes) {
+            uint64_t count = bytes[21] & 0x0f;
+            for (size_t i = 22; i < 26; ++i) {
+                count = (count << 8) | static_cast<unsigned char>(bytes[i]);
+            }
+            return count;
+        };
+        const auto [cached, header] = fetchAudio(config->audioPort, path, "bytes=0-41");
+        if (cached.find(" 206 ") == std::string::npos || header.size() != 42 || !header.starts_with("fLaC") ||
+            sampleCount(live) != 0 || sampleCount(header) != 4 * 8000)
+        {
+            std::fputs("Cached FLAC did not return a finalized STREAMINFO range\n", stderr);
+            return false;
+        }
+        return true;
+    }
+
     /* a generated MP3 has no exact length until flush. once cached, a new
     request for its last byte must return precisely that byte as a 206 response. */
     bool checkEncodedResponse(Context& context, int64_t trackId, bool rangeFallback) {
@@ -1473,6 +1506,9 @@ namespace {
             }
         }
 
+        if (format == "flac" && !checkFlacResponse(context, remoteTrack.Id(0))) {
+            return false;
+        }
         if (format == "mp3" && !checkEncodedResponse(context, remoteTrack.Id(0), rangeFallback)) {
             return false;
         }
