@@ -131,6 +131,10 @@ namespace {
         return static_cast<HttpDataStream*>(input)->Tell(*offset);
     }
 
+    void MC_CALL setSeekPending(void* input, uint32_t pending) {
+        static_cast<HttpDataStream*>(input)->SetSeekPending(pending != 0);
+    }
+
     constexpr mc_stream_vtable Methods {
         .struct_size = sizeof(mc_stream_vtable),
         .destroy = destroy,
@@ -142,6 +146,7 @@ namespace {
         .write = write,
         .seek = seek,
         .tell = tell,
+        .set_seek_pending = setSeekPending,
     };
 
     /* active streams share a cache index for this engine session. the registry

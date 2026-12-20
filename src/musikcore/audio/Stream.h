@@ -67,6 +67,7 @@ namespace musik { namespace core { namespace audio {
 
             Buffer* GetNextProcessedOutputBuffer();
             void RecycleBuffer(Buffer* buffer);
+            void SetSeekPending(bool pending);
             double SetPosition(double seconds);
             double GetDuration();
             bool OpenStream(std::string uri, musik::core::audio::Output* output);

@@ -324,14 +324,22 @@ namespace {
         Players players;
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
-        bool retrying = false;
+        struct HttpWaits {
+            bool retrying = false;
+            unsigned reads = 0;
+        } waits;
         options.flags |= MC_CONTEXT_ENABLE_LOGGING;
-        options.log_user_data = &retrying;
+        options.log_user_data = &waits;
         options.log = [](void* data, mc_log_level, mc_string_view tag, mc_string_view text) {
-            if (std::string_view(tag.data, tag.length) == "HttpDataStream" &&
-                std::string_view(text.data, text.length) == "waiting to retry HTTP transfer")
-            {
-                *static_cast<bool*>(data) = true;
+            if (std::string_view(tag.data, tag.length) == "HttpDataStream") {
+                auto& observed = *static_cast<HttpWaits*>(data);
+                const std::string_view message(text.data, text.length);
+                if (message == "waiting to retry HTTP transfer") {
+                    observed.retrying = true;
+                }
+                if (message == "read waiting for HTTP data") {
+                    ++observed.reads;
+                }
             }
         };
         options.wakeup = test_host_event_signal;
@@ -452,7 +460,8 @@ namespace {
             const auto retry = http + "/retry.wav";
             if (!TEST_CHECK(mc_player_create(context.Get(), &players.second) == MC_OK) ||
                 !TEST_CHECK(mc_player_play_uri(players.second, retry.c_str()) == MC_OK) ||
-                !await(context, event.get(), [&] { return retrying; }, "HTTP retry backoff")) {
+                !await(context, event.get(), [&] { return waits.retrying; }, "HTTP retry backoff"))
+            {
                 return false;
             }
 
@@ -494,11 +503,26 @@ namespace {
             playback must start from readiness, without waiting for HTTP EOF. */
             const auto live = http + "/live.wav";
             if (!TEST_CHECK(mc_player_play_uri(players.first, live.c_str()) == MC_OK) ||
-                !await(context, event.get(), [&] {
-                    return state(players.first) == MC_PLAYER_PLAYING;
-                },
-                    "live HTTP readiness") ||
-                !TEST_CHECK(mc_player_stop(players.first) == MC_OK)) {
+                !await(context, event.get(), [&] { return state(players.first) == MC_PLAYER_PLAYING; },
+                    "live HTTP readiness"))
+            {
+                return false;
+            }
+
+            /* the server holds the tail after 12 seconds. seeking beyond it
+            must not prevent a later seek into audio already on disk. wait
+            for the worker to reach the same boundary again after replay. */
+            const auto seekUntilBlocked = [&](double seconds, const char* phase) {
+                const auto previous = waits.reads;
+                return TEST_CHECK(mc_player_seek(players.first, seconds) == MC_OK) &&
+                    await(context, event.get(), [&] { return waits.reads > previous; }, phase);
+            };
+            if (!seekUntilBlocked(14.0, "seek past HTTP prefix") ||
+                !seekUntilBlocked(2.0, "replay buffered HTTP audio") ||
+                !TEST_CHECK(mc_player_get_snapshot(players.first, &snapshot) == MC_OK) ||
+                !TEST_CHECK(snapshot.state == MC_PLAYER_PLAYING && snapshot.position > 3 && snapshot.position <= 12) ||
+                !TEST_CHECK(mc_player_stop(players.first) == MC_OK))
+            {
                 return false;
             }
             const auto blocked = http + "/blocked.wav";

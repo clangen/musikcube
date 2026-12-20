@@ -38,6 +38,16 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
         LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
     endif()
   endforeach()
+  if(TARGET ffmpegdecoder AND TARGET stockencoders)
+    add_dependencies(musikcore_codec_providers_test stockencoders)
+    foreach(format IN ITEMS flac opus ogg aac mp3)
+      add_test(NAME musikcore.integration.plugins.streaming_seek.${format}
+        COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>" --stage-minimal
+        --plugin "$<TARGET_FILE:ffmpegdecoder>" --plugin "$<TARGET_FILE:stockencoders>" @origin "streaming.${format}")
+      set_tests_properties(musikcore.integration.plugins.streaming_seek.${format} PROPERTIES
+        LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
+    endforeach()
+  endif()
   if(TARGET gmedecoder AND openmpt_order_fixture)
     add_test(NAME musikcore.integration.plugins.media_provider_order
       COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>" --stage-minimal

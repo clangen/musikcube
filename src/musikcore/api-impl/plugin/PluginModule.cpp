@@ -70,8 +70,12 @@ namespace musik { namespace core { namespace ffi {
                 MC_ABI_VERSION_MINOR(version) <= MC_ABI_VERSION_MINOR(supported);
         }
 
-        /* validate a factory once, while it can still be rejected as a whole.
-        all three families publish immutable, plugin-owned method tables. */
+        template<typename Methods> constexpr size_t requiredMethodsSize = sizeof(Methods);
+        template<> constexpr size_t requiredMethodsSize<mc_output_vtable> = offsetof(mc_output_vtable, flush);
+        template<> constexpr size_t requiredMethodsSize<mc_decoder_vtable> = offsetof(mc_decoder_vtable, get_format);
+        template<> constexpr size_t requiredMethodsSize<mc_stream_vtable> = offsetof(mc_stream_vtable, set_seek_pending);
+
+        /* validate a factory once, while it can still be rejected as a whole. */
         template<typename Factory, typename Check>
         bool validFactory(const mc_plugin_capability& capability, Check check) {
             if (capability.api_size < sizeof(Factory) || reinterpret_cast<uintptr_t>(capability.api) % alignof(Factory)) {
@@ -81,10 +85,7 @@ namespace musik { namespace core { namespace ffi {
             const auto* methods = factory.instance_api;
             using Methods = std::remove_pointer_t<decltype(methods)>;
             return factory.create && methods && reinterpret_cast<uintptr_t>(methods) % alignof(Methods) == 0 &&
-                methods->struct_size >= (std::is_same_v<std::remove_cv_t<Methods>, mc_output_vtable>
-                    ? offsetof(mc_output_vtable, flush)
-                    : std::is_same_v<std::remove_cv_t<Methods>, mc_decoder_vtable>
-                        ? offsetof(mc_decoder_vtable, get_format) : sizeof(Methods)) &&
+                methods->struct_size >= requiredMethodsSize<std::remove_cv_t<Methods>> &&
                 methods->destroy && check(factory, *methods);
         }
 

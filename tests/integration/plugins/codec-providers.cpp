@@ -13,6 +13,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <numbers>
 
 namespace fs = std::filesystem;
 namespace scratch = musik::core::ffi::audio_scratch_buffers;
@@ -247,6 +248,91 @@ namespace {
     };
     thread_local TerminalInput probe {};
 
+    /* a distinct tone per half second reveals where playback actually resumes,
+    even if the demuxer reports success at the requested time. */
+    void writeLiveAudio(const mc_encoder_factory& factory, const mc_plugin_services& services, const fs::path& path) {
+        mc_encoder encoder = MC_ENCODER_DEFAULT;
+        const auto extension = path.extension().string();
+        check(factory.create(factory.context, &services, extension.c_str(), &encoder, nullptr) == MC_OK,
+            "create streaming encoder");
+        const auto& api = *encoder.api;
+        constexpr unsigned rate = 44100;
+        check(api.streaming && api.initialize(encoder.instance, nullptr, rate, 2, 128) == MC_OK, "start live audio");
+        std::ofstream file(path, std::ios::binary);
+        std::vector<float> samples(rate);
+        const mc_pcm_view pcm {
+            .data = samples.data(),
+            .frame_count = rate / 2,
+            .format = {
+                .sample_rate = rate,
+                .channels = 2,
+                .channel_layout = 0,
+            },
+        };
+        mc_encoded_block block = MC_ENCODED_BLOCK_DEFAULT;
+        for (int section = 0; section < 32; ++section) {
+            const double step = 2 * std::numbers::pi * (section + 1) * 100 / rate;
+            for (size_t i = 0; i < rate / 2; ++i) {
+                samples[2 * i] = samples[2 * i + 1] = static_cast<float>(0.5 * std::sin(step * i));
+            }
+            check(api.encode(encoder.instance, &pcm, &block) == MC_OK, "encode tone");
+            if (block.length) {
+                file.write(block.data, block.length);
+            }
+        }
+        check(api.flush(encoder.instance, &block) == MC_OK, "drain encoder");
+        if (block.length) {
+            file.write(block.data, block.length);
+        }
+        file.close();
+        check(!file.fail(), "write live bytes without finalizing the header");
+        api.destroy(encoder.instance);
+    }
+
+    void checkTranscodeSeek(const mc_decoder_vtable& api, void* decoder, bool live) {
+        mc_audio_format format = MC_AUDIO_FORMAT_DEFAULT;
+        check(api.get_format(decoder, &format) == MC_OK, "get decoded format");
+        mc_audio_scratch_buffer* buffer = nullptr;
+        check(scratch::Host().create(nullptr, &format, 0, &buffer, nullptr) == MC_OK, "allocate seek scratch");
+        /* skip codec startup delay, then count rising crossings over 100 ms. */
+        const auto readTone = [&] {
+            const size_t window = format.sample_rate / 10;
+            size_t frames = 0;
+            int crossings = 0;
+            float previous = 0;
+            while (frames < window * 2) {
+                mc_decode_state state = MC_DECODE_MORE;
+                check(api.decode(decoder, buffer, &state, nullptr) == MC_OK, "decode tone");
+                mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
+                check(scratch::Read(buffer, &pcm) == MC_OK && pcm.frame_count, "read decoded tone");
+                for (size_t i = 0; i < pcm.frame_count && frames < window * 2; ++i, ++frames) {
+                    const float sample = pcm.data[i * pcm.format.channels];
+                    if (frames >= window && previous <= 0 && sample > 0) {
+                        ++crossings;
+                    }
+                    previous = sample;
+                }
+            }
+            return crossings;
+        };
+        check(std::abs(readTone() - 10) <= 2, "stream starts at zero");
+        for (double target : { 9.6, 2.6, 0.0, 15.6, 3.6 }) {
+            double actual = -1;
+            check(api.seek(decoder, target, &actual, nullptr) == MC_OK, "seek transcoded audio");
+            const int crossings = readTone();
+            const int expected = (static_cast<int>(2 * target) + 1) * 10;
+            if (std::abs(crossings - expected) > 2) {
+                std::fprintf(
+                    stderr, "seek to %.2fs expected %d Hz, decoded %d Hz\n", target, expected * 10, crossings * 10);
+                check(false, "decoded audio matches the seek position");
+            }
+            if (live && target == 9.6) {
+                check(!probe.endings, "forward seek does not need the end of the download");
+            }
+        }
+        scratch::Host().destroy(nullptr, &buffer);
+    }
+
     /* play the final PCM twice to verify that seeking resets the terminal latch. */
     void checkWaveSeekAfterEnd(const mc_decoder_vtable& api, void* decoder) {
         const mc_audio_format format {
@@ -276,16 +362,22 @@ namespace {
         scratch::Host().destroy(nullptr, &buffer);
     }
 
-    /* both codecs must consume the bytes accompanying EOF and validate the read state. */
+    /* codecs must consume the bytes accompanying EOF and validate the read state. */
     void checkReadStates(
-        const mc_decoder_factory& factory, const mc_plugin_services& services, const std::string& path, bool wave)
+        const mc_decoder_factory& factory,
+        const mc_plugin_services& services,
+        const std::string& path,
+        std::string_view family)
     {
         mc_stream file = MC_STREAM_DEFAULT;
         check(musik::core::io::CreateLocalFileSource(file) == MC_OK, "create input");
         check(file.api->open(file.instance, path.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
             "open input");
         auto methods = *file.api;
-        probe = { file.api, fs::file_size(musik::core::sdk::fs::pathFromUtf8(path)) };
+        probe = {
+            .file = file.api,
+            .length = fs::file_size(musik::core::sdk::fs::pathFromUtf8(path)),
+        };
         methods.get_info = [](void* instance, mc_stream_info* info) {
             const auto status = probe.file->get_info(instance, info);
             info->flags &= ~MC_STREAM_LENGTH_KNOWN;
@@ -320,13 +412,29 @@ namespace {
         void* decoder = nullptr;
         check(factory.create(factory.context, &services, &decoder, nullptr) == MC_OK, "create decoder");
         check(api.open(decoder, &file, nullptr) == MC_OK, "open lengthless audio");
-        if (wave) {
+        const bool streaming = family.starts_with("streaming.");
+        if (streaming) {
+            checkTranscodeSeek(api, decoder, true);
+        }
+        else if (family == "ffmpeg") {
             checkWaveSeekAfterEnd(api, decoder);
         }
         else {
             check(probe.endings > 0, "module consumed its final input bytes");
         }
         api.destroy(decoder);
+
+        if (streaming) {
+            /* reopening the same bytes from the HTTP cache exposes the full length. */
+            file.api = probe.file;
+            check(file.api->seek(file.instance, 0, nullptr) == MC_OK, "rewind cached file");
+            decoder = nullptr;
+            check(factory.create(factory.context, &services, &decoder, nullptr) == MC_OK, "create cached decoder");
+            check(api.open(decoder, &file, nullptr) == MC_OK, "open cached audio");
+            checkTranscodeSeek(api, decoder, false);
+            api.destroy(decoder);
+            file.api = &methods;
+        }
 
         /* a provider must use a documented read state even when it returned bytes. */
         check(methods.seek(file.instance, 0, nullptr) == MC_OK, "rewind");
@@ -446,14 +554,17 @@ int main(int argc, char** argv) {
     check(argc == 3, "expected fixture directory and family");
     const std::string_view family = argv[2];
     const bool gme = family == "gme";
-    const bool ffmpeg = family == "ffmpeg";
+    const bool streaming = family.starts_with("streaming.");
+    const bool ffmpeg = family == "ffmpeg" || streaming;
     const bool taglib = family == "taglib";
     const char* plugin = taglib ? "c77ea7a4-5d57-4f17-8521-aba8eeadeda7"
         : ffmpeg                ? "f993ec34-ab43-4c6a-9a0a-6462b4ae1a1c"
         : gme                   ? "org.musikcube.decoder.gme"
                                 : "org.musikcube.decoder.openmpt";
-    auto file = musik::core::sdk::fs::pathFromUtf8(argv[1]) /
-        (ffmpeg || taglib ? "rate.wav" : gme ? "selection.nsf" : "selection.mod");
+    const auto filename = streaming
+        ? std::string(family)
+        : ffmpeg || taglib ? "rate.wav" : gme ? "selection.nsf" : "selection.mod";
+    auto file = musik::core::sdk::fs::pathFromUtf8(argv[1]) / filename;
     const auto utf8 = file.u8string();
     const std::string path(utf8.begin(), utf8.end());
     mc_plugin_media_service media = MC_PLUGIN_MEDIA_SERVICE_DEFAULT;
@@ -539,12 +650,22 @@ int main(int argc, char** argv) {
         }) == MC_ERROR_IO, "report metadata write failure");
     }
     else if (ffmpeg) {
-        writeWave(file);
+        if (streaming) {
+            const auto encoder = registry.Find<mc_encoder_factory>("d4d13803-a285-4481-ad1e-106131e0d523");
+            check(encoder.Invoke([&](const auto& api) {
+                writeLiveAudio(api, services, file);
+                return MC_OK;
+            }) == MC_OK,
+                "registered streaming encoder");
+        }
         const auto factory = registry.Find<mc_decoder_factory>(plugin);
         check(factory.Invoke([&](const auto& api) {
-            checkResampler(api, services, path);
-            writeWave(file, true);
-            checkReadStates(api, services, path, true);
+            if (!streaming) {
+                writeWave(file);
+                checkResampler(api, services, path);
+                writeWave(file, true);
+            }
+            checkReadStates(api, services, path, family);
             return MC_OK;
         }) == MC_OK,
             "registered FFmpeg decoder");
@@ -556,7 +677,7 @@ int main(int argc, char** argv) {
         if (!gme) {
             const auto factory = registry.Find<mc_decoder_factory>(plugin);
             check(factory.Invoke([&](const auto& api) {
-                checkReadStates(api, services, path, false);
+                checkReadStates(api, services, path, family);
                 return MC_OK;
             }) == MC_OK, "OpenMPT stream read states");
         }

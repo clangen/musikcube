@@ -102,6 +102,9 @@ bool Player::SetPosition(double seconds) {
             return false;
         }
         this->seekToPosition.store(std::max(0.0, seconds));
+        if (this->streamState != StreamState::Buffering) {
+            this->stream->SetSeekPending(true);
+        }
         this->pendingMixPoints.splice(this->pendingMixPoints.begin(), this->processedMixPoints);
     }
     this->writer->Wake();
@@ -237,8 +240,7 @@ void Player::WriteTrack() {
             break;
         }
 
-        double seek = this->seekToPosition.load();
-        if (seek >= 0) {
+        if (this->HasPendingSeek()) {
             if (buffer) {
                 this->ReturnUnusedBuffer(buffer);
                 buffer = nullptr;
@@ -252,7 +254,19 @@ void Player::WriteTrack() {
             if (this->Exited() || this->playbackFailed) {
                 break;
             }
+
+            /* take the request and clear its wakeup together. a second
+            request for the same position must still wake a blocked seek. */
+            double seek;
+            {
+                std::lock_guard lock(this->mixPointMutex);
+                seek = this->seekToPosition.exchange(-1.0);
+                this->stream->SetSeekPending(false);
+            }
             const auto actual = this->stream->SetPosition(seek);
+            if (this->HasPendingSeek()) {
+                continue;
+            }
             if (actual >= 0) {
                 this->currentPosition.store(actual);
                 if (this->streamState == StreamState::AlmostDone && !this->Exited()) {
@@ -262,10 +276,6 @@ void Player::WriteTrack() {
             }
             else {
                 musik::debug::warning(TAG, "decoder could not seek to " + std::to_string(seek) + " seconds");
-            }
-            /* a second seek can arrive while the first one flushes the device. */
-            if (!this->seekToPosition.compare_exchange_strong(seek, -1.0)) {
-                continue;
             }
         }
 
@@ -278,6 +288,9 @@ void Player::WriteTrack() {
                     break;
                 }
                 const auto status = this->stream->DecodeStatus();
+                if (status == MC_ERROR_BUSY && this->HasPendingSeek()) {
+                    continue;
+                }
                 if (status != MC_OK) {
                     this->FailPlayback(status, "audio processing");
                     break;

@@ -231,6 +231,16 @@ void HttpDataStream::Interrupt() {
     changed.notify_all();
 }
 
+void HttpDataStream::SetSeekPending(bool pending) {
+    {
+        std::lock_guard lock(this->mutex);
+        this->seekPending = pending;
+    }
+    if (pending) {
+        this->changed.notify_all();
+    }
+}
+
 mc_result HttpDataStream::Close() {
     Interrupt();
     if (worker.joinable()) {
@@ -290,14 +300,17 @@ mc_result HttpDataStream::Read(void* dst, size_t capacity, size_t& bytes, mc_rea
     }
     /* reaching the writer's current position is ordinary underflow. wait for
     the next flushed chunk, transfer completion, or Stop before answering. */
-    if (capacity && !cancelled && !finished && position >= available) {
+    if (capacity && !cancelled && !this->seekPending && !finished && position >= available) {
         reportWait(this->host, "read waiting for HTTP data");
         changed.wait(lock, [&] {
-            return cancelled || finished || position < available;
+            return cancelled || this->seekPending || finished || position < available;
         });
     }
     if (cancelled) {
         return MC_ERROR_CANCELLED;
+    }
+    if (this->seekPending) {
+        return MC_ERROR_BUSY;
     }
     if (position < available && capacity) {
         const auto n = static_cast<size_t>(std::min<uint64_t>(available - position, capacity));
@@ -325,18 +338,24 @@ mc_result HttpDataStream::Seek(uint64_t offset) {
     if (!reader || offset > INT64_MAX || (length && offset > *length)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
+    if (this->seekPending) {
+        return MC_ERROR_BUSY;
+    }
     /* a demuxer can probe the alleged end in the file header before playback.
     a live response has no promised tail. it can seek within the published
     prefix and read forward as data arrives. waiting here could stall open forever. */
     if (!length && offset > available) {
         return MC_ERROR_UNSUPPORTED;
     }
-    if (!cancelled && !finished && offset > available) {
+    if (!finished && offset > available) {
         reportWait(this->host, "seek waiting for HTTP data");
-        changed.wait(lock, [&] { return cancelled || finished || offset <= available; });
+        changed.wait(lock, [&] { return cancelled || this->seekPending || finished || offset <= available; });
     }
     if (cancelled) {
         return MC_ERROR_CANCELLED;
+    }
+    if (this->seekPending) {
+        return MC_ERROR_BUSY;
     }
     if (offset > available || !seekFile(reader, offset)) {
         return MC_ERROR_IO;

@@ -85,6 +85,7 @@ namespace musik { namespace core { namespace plugin {
                     auto& in = static_cast<SubtrackSource*>(p)->input;
                     return in.api->tell(in.instance, pos);
                 },
+                nullptr,
             };
             static const mc_stream_factory factory {
                 sizeof(mc_stream_factory),

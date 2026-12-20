@@ -143,6 +143,16 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             !(info.flags & MC_STREAM_LENGTH_KNOWN), "open-ended response has unknown length");
         require(stream.api->seek(stream.instance, Chunk + 1, nullptr) == MC_ERROR_UNSUPPORTED,
             "unknown-length stream cannot seek beyond published bytes");
+        require(stream.api->struct_size >= sizeof(mc_stream_vtable) && stream.api->set_seek_pending,
+            "HTTP provides seek wakeups");
+        auto blocked = std::async(std::launch::async, read);
+        awaitWait("read waiting for HTTP data");
+        stream.api->set_seek_pending(stream.instance, 1);
+        require(blocked.get() == MC_ERROR_BUSY && !bytes, "seek wakes a blocked read");
+        require(read() == MC_ERROR_BUSY && !bytes &&
+            stream.api->seek(stream.instance, 0, nullptr) == MC_ERROR_BUSY,
+            "a pending seek also prevents new reads and seeks from blocking");
+        stream.api->set_seek_pending(stream.instance, 0);
         require(stream.api->seek(stream.instance, 0, nullptr) == MC_OK &&
             read() == MC_OK && bytes == Chunk &&
             std::string_view(buffer.data(), bytes) == std::string(Chunk, 'A'),
@@ -197,6 +207,17 @@ int checkProgressiveHttpRead(const char* pluginPath) {
         mc_read_state state = MC_READ_MORE;
         require(stream.api->read(stream.instance, buffer.data(), buffer.size(), &bytes, &state, nullptr) == MC_OK &&
             bytes == Chunk, "consume published prefix");
+        auto blocked = std::async(std::launch::async, [&] {
+            return stream.api->seek(stream.instance, Chunk + 1, nullptr);
+        });
+        awaitWait("seek waiting for HTTP data");
+        stream.api->set_seek_pending(stream.instance, 1);
+        require(blocked.get() == MC_ERROR_BUSY, "new seek wakes a blocked seek");
+        stream.api->set_seek_pending(stream.instance, 0);
+        uint64_t offset = 0;
+        require(stream.api->tell(stream.instance, &offset) == MC_OK && offset == Chunk,
+            "superseded seek preserves the cursor");
+
         auto reader = std::async(std::launch::async, [&] {
             size_t count = 0;
             mc_read_state readState = MC_READ_MORE;
@@ -212,6 +233,9 @@ int checkProgressiveHttpRead(const char* pluginPath) {
             "interrupt wakes blocked read");
         require(seeker.wait_for(2s) == std::future_status::ready && seeker.get() == MC_ERROR_CANCELLED,
             "interrupt wakes blocked seek");
+        stream.api->set_seek_pending(stream.instance, 0);
+        require(stream.api->seek(stream.instance, 0, nullptr) == MC_ERROR_CANCELLED,
+            "clearing a seek cannot undo cancellation");
         release.set_value();
         server.join();
     }, observe);

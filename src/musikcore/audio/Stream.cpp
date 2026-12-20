@@ -94,6 +94,16 @@ Stream::Shared Stream::Create(int samplesPerChannel, double bufferLengthSeconds,
     return Stream::Shared(new Stream(samplesPerChannel, bufferLengthSeconds, options));
 }
 
+void Stream::SetSeekPending(bool pending) {
+    /* the player publishes Buffered only after both handles are stable. */
+    const auto* api = this->dataStream.api;
+    if (api && api->struct_size >= offsetof(mc_stream_vtable, set_seek_pending) + sizeof(api->set_seek_pending) &&
+        api->set_seek_pending)
+    {
+        api->set_seek_pending(this->dataStream.instance, pending);
+    }
+}
+
 double Stream::SetPosition(double requestedSeconds) {
     double actualSeconds = -1;
     if (!this->decoder.instance ||

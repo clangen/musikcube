@@ -158,8 +158,8 @@ namespace musik { namespace core { namespace plugin {
         return ffi::exception_barrier(error, [&]() -> mc_result {
             if (!output || output->instance || !input ||
                 !input->instance || !input->api ||
-                input->api->struct_size < sizeof(mc_stream_vtable) || !input->api->get_info ||
-                !input->api->read || !input->api->seek || !input->api->tell)
+                input->api->struct_size < offsetof(mc_stream_vtable, set_seek_pending) ||
+                !input->api->get_info || !input->api->read || !input->api->seek || !input->api->tell)
             {
                 return MC_ERROR_INVALID_ARGUMENT;
             }

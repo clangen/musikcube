@@ -3,6 +3,7 @@
 #include <musikcore/plugin/stream.h>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -180,7 +181,8 @@ namespace {
     mc_result MC_CALL initialize(const mc_plugin_host* host, void** state, mc_error**) {
         *state = nullptr;
         static const mc_stream_vtable methods {
-            .struct_size = sizeof(mc_stream_vtable),
+            /* exercise a stream built before the optional seek callback. */
+            .struct_size = offsetof(mc_stream_vtable, set_seek_pending),
             .destroy = destroy,
             .open = open,
             .close = close,

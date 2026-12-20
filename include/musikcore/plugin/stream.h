@@ -56,8 +56,10 @@ typedef struct mc_stream_info {
 
 #define MC_STREAM_INFO_DEFAULT { 0, 0, { NULL, 0 }, { NULL, 0 }, { NULL, 0 } }
 
-/* one byte stream. ordinary operations run serially on a worker. interrupt
-is the only operation that may race them. optional error slots receive host-owned diagnostics. */
+/** Operations on one byte stream. Ordinary operations run serially on a
+ * worker. `interrupt()` and `set_seek_pending()` may run concurrently with
+ * them and each other. Optional error slots receive host-owned diagnostics.
+ */
 typedef struct mc_stream_vtable {
     /* available bytes. initialize with MC_STREAM_VTABLE_DEFAULT. */
     uint32_t struct_size;
@@ -92,9 +94,18 @@ typedef struct mc_stream_vtable {
 
     /* report the next byte offset. return MC_ERROR_UNSUPPORTED if unavailable. */
     mc_result (MC_CALL* tell)(void* instance, uint64_t* byte_offset);
+
+    /** Optional. The host sets pending to 1 when a playback seek supersedes
+     * current I/O, then to 0 before the worker seeks. While pending, wake
+     * blocked reads and seeks and return MC_ERROR_BUSY without consuming
+     * more bytes. Keep the stream and download usable. Repeated calls are
+     * safe. Return promptly without waiting for I/O. This never clears
+     * cancellation requested by `interrupt()`.
+     */
+    void (MC_CALL* set_seek_pending)(void* instance, uint32_t pending);
 } mc_stream_vtable;
 
-#define MC_STREAM_VTABLE_DEFAULT { sizeof(mc_stream_vtable), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
+#define MC_STREAM_VTABLE_DEFAULT { sizeof(mc_stream_vtable), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 
 /* pairs a byte source with its operations. decoders use a host-owned stream
 from open through destruction; they must leave close and destroy to its owner. */

@@ -59,6 +59,7 @@ public:
     mc_result Open(const char* uri, mc_stream_open_flags flags);
     mc_result Close();
     void Interrupt();
+    void SetSeekPending(bool pending);
     mc_result Info(mc_stream_info& info);
     mc_result Read(void* dst, size_t capacity, size_t& bytes, mc_read_state& state);
     mc_result Seek(uint64_t offset);
@@ -97,6 +98,7 @@ private:
     std::stop_source stop;
     std::mutex mutex;
     std::condition_variable changed;
+    bool seekPending = false;
     uint64_t received = 0, available = 0, position = 0;
     std::optional<uint64_t> length;
     std::optional<mc_result> finished;

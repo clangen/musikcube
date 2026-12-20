@@ -136,6 +136,10 @@ int64_t FfmpegDecoder::SeekBytes(void* opaque, int64_t offset, int whence) {
     }
     int64_t actual;
     const auto status = musik::core::plugin::seekStream(stream, offset, whence, actual);
+    if (status == MC_ERROR_BUSY) {
+        self.readError = status;
+        return AVERROR(EIO);
+    }
     if (status != MC_OK) {
         return AVERROR(EINVAL);
     }
@@ -238,29 +242,46 @@ mc_result FfmpegDecoder::Seek(double seconds, double& actual) {
     if (!std::isfinite(ticks) || ticks < 0 || ticks >= static_cast<double>(INT64_MAX)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    auto& audio = *format->streams[track];
+    auto& audio = *this->format->streams[this->track];
     const auto offset = av_rescale_q(std::llround(ticks), AVRational { 1, AV_TIME_BASE }, audio.time_base);
     const auto start = audio.start_time == AV_NOPTS_VALUE ? 0 : audio.start_time;
     if (offset < 0 || (start > 0 && offset > INT64_MAX - start)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
 
-    const auto previousError = readError;
-    readError = MC_OK;
-    const auto seekStatus = av_seek_frame(format, track, start + offset, AVSEEK_FLAG_ANY);
-    if (readError != MC_OK) {
-        return readError;
+    const auto target = start + offset;
+
+    /* a stream still downloading may have no index entry for the target.
+    continue from the current frame instead of rewinding to build that index. */
+    const auto current = this->frame->best_effort_timestamp;
+    const bool decodeForward = !this->draining && this->readError == MC_OK && current != AV_NOPTS_VALUE &&
+        target > current && av_index_search_timestamp(&audio, target, AVSEEK_FLAG_ANY) < 0 && avio_size(this->io) < 0;
+    if (!decodeForward) {
+        const auto previousError = this->readError;
+        this->readError = MC_OK;
+        if (previousError == MC_ERROR_BUSY) {
+            /* the HTTP source woke a blocked read for this seek. AVIO
+            remembers the failed read even after the source is ready. */
+            this->io->error = 0;
+            this->io->eof_reached = 0;
+        }
+        constexpr int flags = AVSEEK_FLAG_ANY | AVSEEK_FLAG_BACKWARD;
+        const auto seekStatus = av_seek_frame(this->format, this->track, target, flags);
+        if (this->readError != MC_OK) {
+            return this->readError;
+        }
+        if (seekStatus < 0) {
+            this->readError = previousError;
+            return MC_ERROR_IO;
+        }
+        avcodec_flush_buffers(this->codec);
     }
-    if (seekStatus < 0) {
-        readError = previousError;
-        return MC_ERROR_IO;
-    }
-    /* delayed codec frames and resampler history belong to the old position. */
-    avcodec_flush_buffers(codec);
-    swr_free(&resampler);
-    av_frame_unref(frame);
-    av_packet_unref(packet);
-    draining = false;
+
+    swr_free(&this->resampler);
+    av_frame_unref(this->frame);
+    av_packet_unref(this->packet);
+    this->draining = false;
+    this->seekTargetPts = offset ? target : AV_NOPTS_VALUE;
     actual = seconds;
     return MC_OK;
 }
@@ -339,6 +360,20 @@ mc_result FfmpegDecoder::Decode(DecoderBuffer& target, mc_decode_state& state) {
                 return MC_ERROR_UNSUPPORTED;
             }
         }
+
+        /* a demuxer may land at an earlier page or even the beginning.
+        decode the lead-in for codec history but discard whole frames
+        preceding the requested time. */
+        if (received >= 0 && this->seekTargetPts != AV_NOPTS_VALUE) {
+            const auto pts = this->frame->best_effort_timestamp;
+            const auto duration = av_rescale_q(this->frame->nb_samples, AVRational { 1, this->frame->sample_rate },
+                this->format->streams[this->track]->time_base);
+            if (pts != AV_NOPTS_VALUE && av_sat_add64(pts, duration) <= this->seekTargetPts) {
+                continue;
+            }
+            this->seekTargetPts = AV_NOPTS_VALUE;
+        }
+
         if (received >= 0 && !resampler) {
             const auto status = InitResampler();
             if (status != MC_OK) {

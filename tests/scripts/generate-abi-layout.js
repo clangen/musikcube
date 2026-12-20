@@ -22,6 +22,7 @@ const prefixes = {
     mc_remote_options: 'offsetof(mc_remote_options, http_tls_allow_untrusted_certificate)',
     mc_decoder_vtable: 'offsetof(mc_decoder_vtable, get_format)',
     mc_output_vtable: 'offsetof(mc_output_vtable, flush)',
+    mc_stream_vtable: 'offsetof(mc_stream_vtable, set_seek_pending)',
 };
 
 /* recognize the SDK's simple C declarators. reject unfamiliar syntax

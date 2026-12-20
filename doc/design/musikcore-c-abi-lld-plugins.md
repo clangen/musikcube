@@ -443,9 +443,16 @@ cutover gate is complete.
   cache location, setting keys, defaults, and limits. Verify that a saved
   cache or timeout override is honored and that authenticated remote playback
   and Stop during a stalled request still work.
-  `api.uri_player` covers live settings, chunked HTTP, cancellation and
-  overlapping cache downloads. `plugins.progressive_http_read` verifies reads
-  resume when another chunk arrives before EOF. `plugins.shared_http_cache`
+  The optional `mc_stream_vtable.set_seek_pending` callback wakes a blocked
+  read or seek with `MC_ERROR_BUSY` while the download continues. The required
+  prefix still ends at `tell`. `api.media` exercises an older stream table.
+  `api.uri_player` covers live settings, chunked HTTP, cancellation,
+  overlapping cache downloads and seeking back into buffered audio while
+  the server withholds the tail. `plugins.progressive_http_read` checks that
+  a seek can wake either operation, the next chunk still arrives before EOF,
+  and Stop remains permanent. `plugins.streaming_seek.*`
+  checks the decoded tone after forward and backward seeks through live and
+  cached FLAC, Opus, Vorbis, AAC, and MP3 audio. `plugins.shared_http_cache`
   verifies that two processes can download the same URL, recover a complete
   entry, and clean up after an interrupted transfer. `api.remote_transcode`
   plays a remote track through the authenticated server. Its MP3 cases check

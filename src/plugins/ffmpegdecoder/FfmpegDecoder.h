@@ -74,6 +74,7 @@ private:
     AVPacket* packet = nullptr;
     AVFrame* frame = nullptr;
     SwrContext* resampler = nullptr;
+    int64_t seekTargetPts = AV_NOPTS_VALUE;
     int track = -1;
     int outputRate = 0;
     int inputFormat = AV_SAMPLE_FMT_NONE;
