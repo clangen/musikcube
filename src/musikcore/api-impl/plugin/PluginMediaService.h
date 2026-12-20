@@ -19,6 +19,8 @@ namespace musik { namespace core { namespace plugin {
 
         const mc_plugin_media_service& Api() const { return this->api; }
 
+        bool RecognizesAudioExtension(std::string_view uri, std::string_view extension) const;
+
         std::vector<std::shared_ptr<audio::Dsp>> CreateDsps() const;
 
     private:

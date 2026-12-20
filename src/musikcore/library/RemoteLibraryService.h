@@ -70,6 +70,7 @@ namespace musik { namespace core { namespace library {
         public:
             static constexpr int DefaultWebSocketPort = 7905;
             static constexpr int DefaultHttpPort = 7906;
+            static constexpr int MaxTranscoderBitrateKbps = 9998;
 
             static constexpr uint64_t DefaultMaxPendingQueries = 64;
 
@@ -88,6 +89,7 @@ namespace musik { namespace core { namespace library {
                 bool configured = true;
                 int latencyTimeoutMs = Client::DefaultLatencyTimeoutMs;
                 bool ignoreVersionMismatch = false;
+                bool transcodeUnrecognizedOnly = false;
                 int transcoderBitrate = 0;
                 std::string transcoderFormat;
             };

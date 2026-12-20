@@ -280,6 +280,16 @@ recorded before the experimental shared façade is introduced.
   result insertion and stale origins; production `playback_commands` checks
   play-from-result. `remote_audio` and `remote_transcode.*` separately exercise
   actual remote media streaming through the production server and decoder.
+- [x] **LIB-017** Configure streaming per remote session with the optional
+  `mc_remote_options` mode, format and bitrate fields. The default and callers
+  using the earlier struct size stream original files. Automatic mode checks
+  the original extension against installed decoders before requesting audio.
+  `musikcore.abi.remote_query_transport` covers defaults, invalid options and
+  the shorter struct. `musikcore.integration.api.isolated_remote_contexts`
+  checks independent requests for an unknown extension. Carbon’s
+  `carbon.library` test on macOS checks direct WAV playback and forced FLAC
+  transcoding across restarts. The 64-bit ABI baseline retains the original
+  32-byte required prefix and records the new 64-byte layout.
 - [x] **CPP-001** Supply owning public-only Context, Library, TrackPage,
   TrackList, and TrackRef wrappers plus async request submission/cancellation.
   `public_headers`, `result_contracts`, and `installed_sdk` validate these

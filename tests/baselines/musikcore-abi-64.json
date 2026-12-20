@@ -1068,7 +1068,7 @@
     },
     "mc_remote_options": {
       "kind": "struct",
-      "size": 48, "alignment": 8,
+      "size": 64, "alignment": 8,
       "required_prefix": 32,
       "fields": {
         "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
@@ -1079,7 +1079,10 @@
         "websocket_tls": { "offset": 28, "size": 1, "type": "bool" },
         "http_tls": { "offset": 29, "size": 1, "type": "bool" },
         "http_tls_allow_untrusted_certificate": { "offset": 32, "size": 4, "type": "uint32_t" },
-        "max_pending_queries": { "offset": 40, "size": 8, "type": "uint64_t" }
+        "max_pending_queries": { "offset": 40, "size": 8, "type": "uint64_t" },
+        "transcode_mode": { "offset": 48, "size": 4, "type": "mc_remote_transcode_mode" },
+        "transcoder_format": { "offset": 52, "size": 4, "type": "mc_remote_transcoder_format" },
+        "transcoder_bitrate_kbps": { "offset": 56, "size": 4, "type": "uint32_t" }
       }
     },
     "mc_remote_session_event": {
@@ -1553,6 +1556,24 @@
         "MC_REMOTE_CONNECTED": 2,
         "MC_REMOTE_AUTHENTICATION_FAILED": 3,
         "MC_REMOTE_INCOMPATIBLE_VERSION": 4
+      }
+    },
+    "mc_remote_transcode_mode": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_REMOTE_TRANSCODE_ORIGINAL": 0,
+        "MC_REMOTE_TRANSCODE_UNRECOGNIZED": 1,
+        "MC_REMOTE_TRANSCODE_ALWAYS": 2
+      }
+    },
+    "mc_remote_transcoder_format": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_REMOTE_TRANSCODER_MP3": 0,
+        "MC_REMOTE_TRANSCODER_OPUS": 1,
+        "MC_REMOTE_TRANSCODER_OGG": 2,
+        "MC_REMOTE_TRANSCODER_FLAC": 3,
+        "MC_REMOTE_TRANSCODER_AAC": 4
       }
     },
     "mc_replay_gain_mode": {

@@ -42,6 +42,16 @@ namespace musik { namespace core { namespace plugin {
             });
         }
 
+        std::string lowercase(std::string_view text) {
+            std::string result(text);
+            for (char& c : result) {
+                if (c >= 'A' && c <= 'Z') {
+                    c += 'a' - 'A';
+                }
+            }
+            return result;
+        }
+
         /* HTTP media types are case-insensitive and can carry parameters.
         give every decoder the same MIME hint, including on an extensionless URL. */
         std::string normalizedMediaType(mc_string_view view) {
@@ -51,13 +61,7 @@ namespace musik { namespace core { namespace plugin {
                 return {};
             }
             const auto type = text.substr(start);
-            std::string result(type.substr(0, type.find_first_of("; \t")));
-            for (char& c : result) {
-                if (c >= 'A' && c <= 'Z') {
-                    c += 'a' - 'A';
-                }
-            }
-            return result;
+            return lowercase(type.substr(0, type.find_first_of("; \t")));
         }
 
         bool validView(mc_string_view text) {
@@ -88,6 +92,34 @@ namespace musik { namespace core { namespace plugin {
             provider.services.data_directory = this->dataDirectory.c_str();
             provider.services.settings = &provider.settings;
         }
+    }
+
+    bool PluginMediaService::RecognizesAudioExtension(std::string_view uri, std::string_view extension) const {
+        if (extension.empty()) {
+            return false;
+        }
+        const auto lower = lowercase(extension);
+        mc_media_hint hint = MC_MEDIA_HINT_DEFAULT;
+        hint.uri = {
+            .data = uri.data(),
+            .length = uri.size(),
+        };
+        hint.extension = {
+            .data = lower.data(),
+            .length = lower.size(),
+        };
+        for (const auto& provider : this->providers) {
+            if (provider.decoders) {
+                uint32_t supported = 0;
+                const auto result = provider.decoders.Invoke([&](const auto& factory) {
+                    return factory.can_handle(factory.context, &hint, &supported);
+                });
+                if (result == MC_OK && supported) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     std::vector<std::shared_ptr<audio::Dsp>> PluginMediaService::CreateDsps() const {

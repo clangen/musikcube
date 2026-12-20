@@ -541,9 +541,47 @@ namespace {
         return released && read && first == MC_OK && second == MC_ERROR_QUEUE_FULL;
     }
 
+    bool checkTranscoderOptions() {
+        mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
+        options.host = "127.0.0.1";
+        if (options.transcode_mode != MC_REMOTE_TRANSCODE_ORIGINAL || options.transcoder_bitrate_kbps ||
+            options.transcoder_format != MC_REMOTE_TRANSCODER_MP3)
+        {
+            return failure(__LINE__);
+        }
+
+        mc_remote_session* session = nullptr;
+        options.transcode_mode = static_cast<mc_remote_transcode_mode>(UINT32_MAX);
+        if (mc_remote_session_create(&options, &session) != MC_ERROR_INVALID_ARGUMENT || session) {
+            return failure(__LINE__);
+        }
+        options.transcode_mode = MC_REMOTE_TRANSCODE_ALWAYS;
+        options.transcoder_bitrate_kbps = 9999;
+        if (mc_remote_session_create(&options, &session) != MC_ERROR_INVALID_ARGUMENT || session) {
+            return failure(__LINE__);
+        }
+        options.transcoder_bitrate_kbps = 128;
+        options.transcoder_format = static_cast<mc_remote_transcoder_format>(UINT32_MAX);
+        if (mc_remote_session_create(&options, &session) != MC_ERROR_INVALID_ARGUMENT || session) {
+            return failure(__LINE__);
+        }
+
+        /* an older caller has no transcoding fields. ignore everything past its declared size. */
+        options.struct_size = offsetof(mc_remote_options, transcode_mode);
+        if (mc_remote_session_create(&options, &session) != MC_OK || !session) {
+            return failure(__LINE__);
+        }
+        mc_remote_session_destroy(&session);
+        return true;
+    }
+
     /* hold real socket replies across selection, reconnect and teardown.
     unfinished requests settle once and retained results remain usable. */
     bool checkRemoteAbi() {
+        if (!checkTranscoderOptions()) {
+            return failure(__LINE__);
+        }
+
         using namespace musik::core;
         using namespace musik::core::api;
 
@@ -3247,6 +3285,9 @@ namespace {
         endpoint.websocket_port = firstServer.Port();
         RemoteSession first(endpoint);
         endpoint.websocket_port = secondServer.Port();
+        endpoint.transcode_mode = MC_REMOTE_TRANSCODE_UNRECOGNIZED;
+        endpoint.transcoder_format = MC_REMOTE_TRANSCODER_OPUS;
+        endpoint.transcoder_bitrate_kbps = 96;
         RemoteSession second(endpoint);
 
         const auto connect = [](Context& context, RemoteSession& session) {
@@ -3273,6 +3314,15 @@ namespace {
         auto previous = second.OpenLibrary();
         if (retained.GetStatus().uuid != left->Uuid() || previous.GetStatus().uuid != right->Uuid() ||
             retained.GetStatus().uuid == previous.GetStatus().uuid)
+        {
+            return failure(__LINE__);
+        }
+        /* only the second session requests a different encoding for an unknown extension. */
+        const auto audioUri = [](const Library& library) {
+            return library.Get()->instance->Service()->GetResourceLocator().GetTrackUri(42, "track.unknown");
+        };
+        if (audioUri(retained).find("?bitrate=") != std::string::npos ||
+            audioUri(previous).find("/audio/id/42?bitrate=96&format=opus") == std::string::npos)
         {
             return failure(__LINE__);
         }

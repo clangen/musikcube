@@ -72,6 +72,7 @@ namespace musik { namespace core { namespace plugin {
     void UnbindPluginPlaybackRemotes();
 
     const mc_plugin_media_service& Media();
+    bool RecognizesAudioExtension(std::string_view uri, std::string_view extension);
     const mc_plugin_audio_scratch_service& AudioScratch();
 
     std::vector<std::shared_ptr<audio::Dsp>> CreateDsps();

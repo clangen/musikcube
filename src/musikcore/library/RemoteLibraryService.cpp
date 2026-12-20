@@ -37,6 +37,7 @@
 #include <musikcore/net/RemotePlaybackService.h>
 
 #include <musikcore/library/RemoteLibraryService.h>
+#include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/config.h>
 #include <musikcore/support/Common.h>
 #include <musikcore/library/Indexer.h>
@@ -260,27 +261,34 @@ RemoteLibraryService::ConnectionOptions RemoteLibraryService::MediaOptions() con
         return current;
     }
     auto config = *this->connectionOptions;
+    config.transcodeUnrecognizedOnly = current.transcodeUnrecognizedOnly;
     config.transcoderBitrate = current.transcoderBitrate;
     config.transcoderFormat = std::move(current.transcoderFormat);
     return config;
 }
 
 std::string RemoteLibraryService::GetTrackUri(int64_t trackId, const std::string& originalUri) {
-    std::string type = ".mp3";
-
-    if (!originalUri.empty()) {
-        const std::string::size_type lastDot = originalUri.find_last_of(".");
-        if (lastDot != std::string::npos) {
-            type = originalUri.substr(lastDot);
-        }
+    /* a local filename can contain a literal # or ?. only strip parameters from URLs. */
+    std::string_view pathPart = originalUri;
+    if (pathPart.find("://") != std::string_view::npos) {
+        pathPart = pathPart.substr(0, pathPart.find_first_of("?#"));
     }
+    const auto filename = pathPart.substr(pathPart.find_last_of("/\\") + 1);
+    const auto dot = filename.rfind('.');
+    const auto extension = dot != std::string_view::npos && dot > 0
+        ? filename.substr(dot + 1)
+        : std::string_view {};
+    std::string type = extension.empty() ? ".mp3" : "." + std::string(extension);
 
     const auto config = this->MediaOptions();
     const std::string scheme = config.httpTls ? "https://" : "http://";
     std::string uri = scheme + config.host + ":" + std::to_string(config.httpPort) +
         "/audio/id/" + std::to_string(trackId);
 
-    if (config.transcoderBitrate > 0 && config.transcoderBitrate < 9999 && !config.transcoderFormat.empty()) {
+    if (config.transcoderBitrate > 0 && config.transcoderBitrate <= MaxTranscoderBitrateKbps &&
+        !config.transcoderFormat.empty() &&
+        (!config.transcodeUnrecognizedOnly || !musik::core::plugin::RecognizesAudioExtension(originalUri, extension)))
+    {
         uri += "?bitrate=" + std::to_string(config.transcoderBitrate) + "&format=" + config.transcoderFormat;
         type = "." + config.transcoderFormat;
     }

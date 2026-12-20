@@ -221,6 +221,28 @@ typedef enum mc_remote_state MC_ENUM_BASE {
 } mc_remote_state;
 MC_CHECK_ENUM(mc_remote_state);
 
+/** Choose when the local playback service should request server-side transcoding. */
+typedef enum mc_remote_transcode_mode MC_ENUM_BASE {
+    MC_REMOTE_TRANSCODE_ORIGINAL = 0, /**< Stream the original file (default). */
+    /**
+     * Request transcoding if no installed decoder recognizes the original file extension.
+     * A recognized extension does not guarantee that the decoder can play the contents.
+     */
+    MC_REMOTE_TRANSCODE_UNRECOGNIZED = 1,
+    MC_REMOTE_TRANSCODE_ALWAYS = 2 /**< Request transcoding for every track. */
+} mc_remote_transcode_mode;
+MC_CHECK_ENUM(mc_remote_transcode_mode);
+
+/** Audio encoding to request when streaming a remote track to the local playback service. */
+typedef enum mc_remote_transcoder_format MC_ENUM_BASE {
+    MC_REMOTE_TRANSCODER_MP3 = 0, /**< MP3 (default). */
+    MC_REMOTE_TRANSCODER_OPUS = 1, /**< Opus. */
+    MC_REMOTE_TRANSCODER_OGG = 2, /**< Ogg Vorbis. */
+    MC_REMOTE_TRANSCODER_FLAC = 3, /**< Lossless FLAC. The encoder chooses the actual bitrate. */
+    MC_REMOTE_TRANSCODER_AAC = 4 /**< AAC. */
+} mc_remote_transcoder_format;
+MC_CHECK_ENUM(mc_remote_transcoder_format);
+
 /** Connection settings for a musikcube server. */
 typedef struct mc_remote_options {
     /** Size of this struct in bytes. */
@@ -244,9 +266,21 @@ typedef struct mc_remote_options {
     uint32_t http_tls_allow_untrusted_certificate;
     /** Maximum pending typed queries per connection. Zero selects the default of 64. */
     uint64_t max_pending_queries;
+    /** When to transcode remote audio. Defaults to streaming original files. */
+    mc_remote_transcode_mode transcode_mode;
+    /** Server encoder to request when transcoding is enabled. Defaults to MP3. */
+    mc_remote_transcoder_format transcoder_format;
+    /**
+     * Target bitrate in kilobits per second (1–9998). Zero selects the default of 128 kbps.
+     * Transcoding requires a matching server encoder. This does not affect playback on the server.
+     */
+    uint32_t transcoder_bitrate_kbps;
 } mc_remote_options;
 
-#define MC_REMOTE_OPTIONS_DEFAULT { sizeof(mc_remote_options), NULL, NULL, 0, 0, false, false, 0, 0 }
+/** Connect with default ports and stream original files. Set the host before connecting. */
+#define MC_REMOTE_OPTIONS_DEFAULT \
+    { sizeof(mc_remote_options), NULL, NULL, 0, 0, false, false, 0, 0, \
+      MC_REMOTE_TRANSCODE_ORIGINAL, MC_REMOTE_TRANSCODER_MP3, 0 }
 
 /** Receive the result of a connection attempt and the resulting session state. */
 typedef void (MC_CALL *mc_remote_connect_fn)(mc_result status, mc_remote_state state,

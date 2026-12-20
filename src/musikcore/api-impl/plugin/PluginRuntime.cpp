@@ -147,6 +147,10 @@ namespace musik { namespace core { namespace plugin {
         return mediaHost->Api();
     }
 
+    bool RecognizesAudioExtension(std::string_view uri, std::string_view extension) {
+        return mediaHost && mediaHost->RecognizesAudioExtension(uri, extension);
+    }
+
     const mc_plugin_audio_scratch_service& AudioScratch() {
         return ffi::audio_scratch_buffers::Host();
     }
