@@ -6,7 +6,13 @@ const { resolve, join } = require('path');
 const root = resolve(__dirname, '../..');
 const headers = ['abi.h', 'context.h', 'equalizer.h', 'indexer.h', 'library.h', 'media.h', 'output.h', 'playback.h', 'player.h', 'replay_gain.h',
   'visualizer.h', 'settings.h', 'plugins.h', 'paths.h', 'locale.h', 'log.h', 'online.h', 'subscriptions.h', 'musikcore.h'];
-const exportedSymbols = readFileSync(join(root, 'src/musikcore/api-impl/exports.txt'), 'utf8').trim().split(/\s+/).sort();
+const exportedSymbols = readFileSync(join(root, 'src/musikcore/api-impl/exports.txt'), 'utf8')
+  .replace(/\r?\n$/, '').split(/\r?\n/);
+for (let i = 1; i < exportedSymbols.length; ++i) {
+  if (exportedSymbols[i - 1] >= exportedSymbols[i]) {
+    throw new Error(`exports.txt line ${i + 1} must follow ${exportedSymbols[i - 1]} in strict alphabetical order. Found ${exportedSymbols[i]}.`);
+  }
+}
 const declared = [];
 const inventory = [];
 

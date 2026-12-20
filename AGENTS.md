@@ -95,6 +95,7 @@
 - Group public C declarations into independently compilable subsystem headers, included by `musikcore.h`.
 - Keep `musikcore.hpp` strictly header-only, depending solely on the public C ABI without private core headers. For owning wrapper types, explicitly declare copy/move operations and document their semantics at the class declaration. Make read-only accessors const and state-changing operations non-const.
 - Keep the experimental ABI version fixed until freeze; signatures/layouts may change freely during development.
+- Keep `src/musikcore/api-impl/exports.txt` in alphabetical order (ASCII, one symbol per line, no duplicates). Verify with `musikcore.abi.inventory`.
 - Document every public struct field, including units, ownership, and defaults where applicable. Give every struct with `struct_size` an `MC_*_DEFAULT` initializer.
 - Give every public C struct a terse type-level comment explaining what it represents, why it exists, and when callers use it. Establish that purpose before listing restrictions; put detailed units, ownership, threading, and lifetime rules beside the relevant fields or operations.
 - When completing an ABI task, update its checklist and named test in the same change. Complete gates only when named-platform acceptance passes or the task plan records an exception.
