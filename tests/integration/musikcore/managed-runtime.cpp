@@ -631,14 +631,16 @@ namespace {
                         finish(false);
                     }
                 });
+                websocketpp::connection_hdl scopedConnection, observer;
                 const auto send = [&](websocketpp::connection_hdl connection,
                     const char* name, const char* id, json options)
                 {
+                    const auto device = connection.lock() == observer.lock() ? "queue-observer" : "self-remote-queue-test";
                     const json request {
                         { "name", name },
                         { "type", "request" },
                         { "id", id },
-                        { "device_id", "self-remote-queue-test" },
+                        { "device_id", device },
                         { "options", std::move(options) },
                     };
                     websocketpp::lib::error_code error;
@@ -650,10 +652,16 @@ namespace {
                 unsigned opened = 0, scopeEvents = 0;
                 size_t peerTrackCount = 0;
                 bool reconnecting = false;
-                websocketpp::connection_hdl scopedConnection, observer;
                 bool observerReady = false;
                 bool authenticatingObserver = false;
                 uint64_t revision = 0;
+                bool racing = false;
+                bool scopedNotified = false;
+                bool observerNotified = false;
+                std::optional<bool> scopedMove, observerMove;
+                uint64_t updatedRevision = 0;
+                constexpr size_t scopedRow = 1;
+                constexpr size_t observerRow = 2;
                 const auto connectPeer = [&] {
                     websocketpp::lib::error_code error;
                     auto next = client.get_connection("ws://127.0.0.1:" + std::to_string(port), error);
@@ -1086,8 +1094,73 @@ namespace {
                                 finish(false);
                                 return;
                             }
-                            send(connection, "get_library_scope", id == "peer-auth" ? "peer-scope" : "reconnect-scope",
-                                json::object());
+                            if (id == "peer-auth") {
+                                send(connection, "get_playback_overview", "peer-overview", json::object());
+                            }
+                            else {
+                                send(connection, "get_library_scope", "reconnect-scope", json::object());
+                            }
+                        }
+                        else if (id == "peer-overview") {
+                            const auto& sample = response.at("options");
+                            if (sample.at("queue_version") != revision || sample.at("current_queue_index") != 0) {
+                                finish(false);
+                                return;
+                            }
+                            /* both controllers move the same occurrence using the version
+                            they observed. send both edits before processing either reply. */
+                            racing = true;
+                            send(scopedConnection, "move_queue_entry", "move",
+                                { { "queue_version", revision }, { "index", 0 }, { "to", scopedRow } });
+                            send(observer, "move_queue_entry", "move",
+                                { { "queue_version", revision }, { "index", 0 }, { "to", observerRow } });
+                        }
+                        else if (racing && (id == "move" || response.at("name") == "play_queue_changed")) {
+                            const bool scoped = connection.lock() == scopedConnection.lock();
+                            if (id == "move") {
+                                const auto& options = response.at("options");
+                                const bool accepted = options.at("success");
+                                if (!accepted && options.at("error_code") != MC_ERROR_STALE_SNAPSHOT) {
+                                    finish(false);
+                                    return;
+                                }
+                                (scoped ? scopedMove : observerMove) = accepted;
+                            }
+                            else {
+                                (scoped ? scopedNotified : observerNotified) = true;
+                            }
+
+                            /* either controller can win. both must see the invalidation
+                            before they read back the position of the moved occurrence. */
+                            if (scopedMove.has_value() && observerMove.has_value() && scopedNotified && observerNotified) {
+                                if (*scopedMove == *observerMove) {
+                                    finish(false);
+                                    return;
+                                }
+                                racing = false;
+                                send(scopedConnection, "get_playback_overview", "after-move", json::object());
+                            }
+                        }
+                        else if (id == "after-move") {
+                            const auto& sample = response.at("options");
+                            const uint64_t current = sample.at("queue_version");
+                            if (!current || current == revision ||
+                                sample.at("current_queue_index") != (*scopedMove ? scopedRow : observerRow) ||
+                                sample.at("track_count") != 1001)
+                            {
+                                finish(false);
+                                return;
+                            }
+                            if (connection.lock() == scopedConnection.lock()) {
+                                updatedRevision = current;
+                                send(observer, "get_playback_overview", "after-move", json::object());
+                            }
+                            else if (current != updatedRevision) {
+                                finish(false);
+                            }
+                            else {
+                                send(observer, "get_library_scope", "peer-scope", json::object());
+                            }
                         }
                         else if (id == "peer-scope" || id == "reconnect-scope") {
                             if (!response.at("options").at("sources").is_null()) {

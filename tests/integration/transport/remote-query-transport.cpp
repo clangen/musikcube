@@ -146,6 +146,10 @@ namespace {
                             unrelated["id"] = "another-request";
                             this->Send(connection, unrelated);
                         }
+                        if (this->holdNextReply.exchange(false)) {
+                            this->HoldReply(connection, reply);
+                            return;
+                        }
                         this->Send(connection, reply);
                         if (closeAfterAuthentication) {
                             this->socket.close(connection, websocketpp::close::status::normal, "Authentication completed");
@@ -3527,11 +3531,18 @@ namespace {
         using namespace musik::core::api;
         using Json = nlohmann::json;
         constexpr size_t queueLength = 10001;
+        const TrackRange heldRange {
+            .offset = 999,
+            .limit = 1,
+            .fields = { MC_TRACK_FIELD_TITLE },
+        };
         std::atomic<unsigned> commands = 0;
         std::atomic<bool> awaitingRecovery = false;
         std::atomic<unsigned> displayReads = 0;
         std::atomic<unsigned> playTracks = 0;
         std::atomic<unsigned> foreignIdPages = 0;
+        unsigned shutdownCalls = 0;
+        bool cancelledOnShutdown = false;
 
         /* the server releases the final queue page and the effect of Next only
         when the test asks. no sleep or device playback is involved. */
@@ -3614,7 +3625,7 @@ namespace {
                     { "data", rows }, { "fields", options.at("fields") }, { "offset", options.at("offset") },
                     { "total", queueLength }, { "queue_version", options.at("queue_version") },
                 };
-                if (options.at("offset") == 999) {
+                if (options.at("offset") == heldRange.offset) {
                     hold(reply);
                 }
                 else {
@@ -3642,6 +3653,7 @@ namespace {
             Setting(prefs::keys::RemoteLibraryWssPort.c_str(), static_cast<int32_t>(server.Port())),
             Setting(prefs::keys::RemoteLibraryViewed.c_str(), true)
         });
+        server.HoldNextReply();
         runtime::MessageQueue host;
         auto options = TestHostOptions(host);
         options.services = MC_SERVICE_ALL;
@@ -3650,6 +3662,29 @@ namespace {
         const auto wait = [&](auto ready) {
             return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && ready(); });
         };
+
+        /* the library finishes authenticating after playback has switched back.
+        its connection must not take over the retained local playback handle. */
+        const auto remoteConnected = [&] {
+            const auto status = context.GetLibraryStatus();
+            return status.kind == MC_LIBRARY_REMOTE && status.state == MC_LIBRARY_CONNECTED;
+        };
+        if (context.SelectLibrary(MC_LIBRARY_REMOTE) != MC_OK ||
+            context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+            !server.WaitForHeldReply() || playback.Status().availability != MC_PLAYBACK_CONNECTING ||
+            playback.Control(MC_PLAYBACK_NEXT) != MC_ERROR_BUSY ||
+            context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK ||
+            !server.ReleaseHeld(false) || !wait(remoteConnected))
+        {
+            return failure(__LINE__);
+        }
+        const auto local = playback.Status();
+        if (local.destination != MC_PLAYBACK_DESTINATION_LOCAL || local.availability != MC_PLAYBACK_READY ||
+            commands != 0)
+        {
+            return failure(__LINE__);
+        }
+
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
             !wait([&] { return playback.Status().availability == MC_PLAYBACK_READY; }) ||
             !server.WaitForHeldReply() || playback.Queue() || playback.State()->transport_state != MC_PLAYBACK_PAUSED ||
@@ -3738,18 +3773,38 @@ namespace {
             return failure(__LINE__);
         }
         read.reset();
-        const auto cancelled = foreign.Read(context, { 999, 1, { MC_TRACK_FIELD_TITLE } },
-            [&](mc_result result, TrackPage, std::string_view) { read = result; });
+        const auto cancelled = foreign.Read(context, heldRange, [&](mc_result result, TrackPage, std::string_view) {
+            read = result;
+        });
         if (!server.WaitForHeldReply() || context.Cancel(cancelled) != MC_OK ||
             !wait([&] { return read.has_value(); }) || *read != MC_ERROR_CANCELLED || !server.ReleaseHeld(false))
         {
             return failure(__LINE__);
         }
         read.reset();
-        foreign.Read(context, { 999, 1, { MC_TRACK_FIELD_TITLE } },
-            [&](mc_result result, TrackPage, std::string_view) { read = result; });
+        foreign.Read(context, heldRange, [&](mc_result result, TrackPage, std::string_view) {
+            read = result;
+        });
         if (!server.WaitForHeldReply() || context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK ||
             !server.ReleaseHeld(false) || !wait([&] { return read.has_value(); }) || *read != MC_ERROR_STALE_SNAPSHOT)
+        {
+            return failure(__LINE__);
+        }
+
+        /* shutdown must settle the pending metadata read once, without waiting
+        for a server reply or publishing a partial page. */
+        if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
+            !wait([&] { return playback.Queue().has_value(); }))
+        {
+            return failure(__LINE__);
+        }
+        playback.Queue()->Tracks().Read(context, heldRange, [&](mc_result result, TrackPage found, std::string_view) {
+            ++shutdownCalls;
+            cancelledOnShutdown = result == MC_ERROR_CANCELLED && !found;
+        });
+        if (!server.WaitForHeldReply() || shutdownCalls || context.Shutdown() != MC_OK || shutdownCalls != 1 ||
+            !cancelledOnShutdown || !server.ReleaseHeld(false) || !server.WaitForReleasedReply() ||
+            context.Close() != MC_OK || shutdownCalls != 1)
         {
             return failure(__LINE__);
         }
