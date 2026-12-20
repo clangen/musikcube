@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/abi.h>
 #include <nlohmann/json.hpp>
 #include <musikcore/common/DeleteDefaults.h>
 #include <musikcore/library/LibraryService.h>
@@ -51,6 +52,8 @@ namespace musik { namespace core { namespace library { namespace query {
             DeletePlaylistQuery(
                 musik::core::LibraryService::Shared library,
                 const int64_t playlistId) noexcept;
+
+            mc_result ResultCode() const noexcept { return this->result; }
 
             /* IQuery */
             std::string Name() override { return kQueryName; }
@@ -71,7 +74,7 @@ namespace musik { namespace core { namespace library { namespace query {
 
             int64_t playlistId;
             musik::core::LibraryService::Shared library;
-            bool result{ false };
+            mc_result result { MC_ERROR_IO };
     };
 
 } } } }

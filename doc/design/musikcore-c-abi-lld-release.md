@@ -9,6 +9,9 @@
   commits, rollback, retry and delayed dispatch in
   `musikcore.integration.runtime.write_transactions`,
   `musikcore.integration.api.isolated_contexts` and `musikcore.abi.dispatch`.
+- [x] Report missing playlist deletion and track rating targets locally and
+  over the query transport. Check `musikcore.integration.api.backend_parity`
+  and `musikcore.integration.api.managed_remote`.
 
 - [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
   experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)

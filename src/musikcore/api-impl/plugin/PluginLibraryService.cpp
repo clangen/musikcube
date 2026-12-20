@@ -509,8 +509,9 @@ mc_result MC_CALL PluginLibraryService::DeletePlaylistHost(void* context, int64_
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
         auto& self = *static_cast<PluginLibraryService*>(context);
         auto query = std::make_shared<DeletePlaylistQuery>(self.instance->Service(), playlistId);
-        self.instance->Service()->EnqueueAndWait(query);
-        return query->GetStatus() == IQuery::Finished ? MC_OK : MC_ERROR_IO;
+        return self.instance->Service()->EnqueueAndWait(query) && query->GetStatus() == IQuery::Finished
+            ? query->ResultCode()
+            : MC_ERROR_IO;
     });
 }
 

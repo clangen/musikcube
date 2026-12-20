@@ -34,6 +34,7 @@
 
 #include "pch.hpp"
 #include "SetTrackRatingQuery.h"
+#include "util/Serialization.h"
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)
@@ -58,8 +59,12 @@ bool SetTrackRatingQuery::OnRun(musik::core::db::Connection &db) {
     Statement stmt("UPDATE tracks SET rating=? WHERE id=?", db);
     stmt.BindInt32(0, this->rating);
     stmt.BindInt64(1, this->trackId);
-    this->result = stmt.Step() == db::Done;
-    return this->result;
+    if (stmt.Step() != db::Done) {
+        this->result = MC_ERROR_IO;
+        return false;
+    }
+    this->result = db.LastModifiedRowCount() ? MC_OK : MC_ERROR_NOT_FOUND;
+    return true;
 }
 
 /* ISerializableQuery */
@@ -76,14 +81,12 @@ std::string SetTrackRatingQuery::SerializeQuery() {
 }
 
 std::string SetTrackRatingQuery::SerializeResult() {
-    nlohmann::json output = { { "result", this->result } };
-    return output.dump();
+    return serialization::EncodeWriteResult(this->result);
 }
 
 void SetTrackRatingQuery::DeserializeResult(const std::string& data) {
-    auto input = nlohmann::json::parse(data);
-    this->SetStatus(input["result"].get<bool>() == true
-        ? IQuery::Finished : IQuery::Failed);
+    this->result = serialization::DecodeWriteResult(data);
+    this->SetStatus(this->result == MC_ERROR_IO ? IQuery::Failed : IQuery::Finished);
 }
 
 std::shared_ptr<SetTrackRatingQuery> SetTrackRatingQuery::DeserializeQuery(const nlohmann::json& request) {

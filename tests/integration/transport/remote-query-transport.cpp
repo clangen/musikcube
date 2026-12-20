@@ -1130,6 +1130,28 @@ namespace {
                 }
                 return tracks.PlaylistTrackId(expected.size()) == 0;
             };
+            /* the same missing identities must fail locally and over the wire. */
+            host.Dispatch();
+            const auto beforeMissing = events->count;
+            if (mc_library_delete_playlist_async(
+                    context.Get(), selected.Get(), INT64_MAX, receiveWrite, &write, &request) != MC_OK ||
+                !writeMatches(MC_ERROR_NOT_FOUND))
+            {
+                return failure(__LINE__);
+            }
+            host.Dispatch();
+            if (events->count != beforeMissing) {
+                return failure(__LINE__);
+            }
+            done = false;
+            direct.Ref(2).SetRating(context, 3, [&](mc_result result, std::string_view) {
+                status = result;
+                done = true;
+            });
+            if (!await([&] { return done; }) || status != MC_ERROR_NOT_FOUND) {
+                return failure(__LINE__);
+            }
+            write = {};
             auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
             create.name = "Scope acceptance playlist";
             const int64_t mixed[] { fileId, providerId, fileId };
@@ -2726,7 +2748,8 @@ namespace {
         if (hiddenHost.save_playlist(hiddenHost.context, 987655, { "Wrong title", 11 }, &mismatchedId, 1, &savedId) !=
                 MC_ERROR_INVALID_ARGUMENT ||
             savedId != 0 ||
-            hiddenHost.rename_playlist(hiddenHost.context, 987656, { "Missing", 7 }) != MC_ERROR_NOT_FOUND)
+            hiddenHost.rename_playlist(hiddenHost.context, 987656, { "Missing", 7 }) != MC_ERROR_NOT_FOUND ||
+            hiddenHost.delete_playlist(hiddenHost.context, 987656) != MC_ERROR_NOT_FOUND)
         {
             return failure(__LINE__);
         }

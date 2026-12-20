@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/abi.h>
 #include <nlohmann/json.hpp>
 #include <musikcore/library/QueryBase.h>
 
@@ -46,6 +47,8 @@ namespace musik { namespace core { namespace library { namespace query {
             DELETE_CLASS_DEFAULTS(SetTrackRatingQuery)
 
             SetTrackRatingQuery(int64_t trackId, int rating) noexcept;
+
+            mc_result ResultCode() const noexcept { return this->result; }
 
             /* IQuery */
             std::string Name() override { return kQueryName; }
@@ -62,7 +65,7 @@ namespace musik { namespace core { namespace library { namespace query {
 
             int64_t trackId;
             int rating;
-            bool result{ false };
+            mc_result result { MC_ERROR_IO };
     };
 
 } } } }

@@ -204,7 +204,7 @@ MC_API void MC_CALL mc_library_destroy(mc_library **library);
 
 /**
  * Set a track's rating from zero through five in its originating library. Zero clears the rating.
- * Completion runs on the context dispatcher.
+ * Completion runs on the context dispatcher and reports MC_ERROR_NOT_FOUND if the track is missing.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_track_set_rating_async(mc_context* context, const mc_track_ref* track, uint32_t rating,
@@ -796,7 +796,7 @@ MC_API mc_result MC_CALL mc_library_save_playlist_async(
     void *user_data, mc_request_id *out_request);
 
 /**
- * Rename or delete a playlist in the supplied library.
+ * Rename a playlist in the supplied library. A missing playlist completes with MC_ERROR_NOT_FOUND.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_rename_playlist_async(
@@ -804,7 +804,8 @@ MC_API mc_result MC_CALL mc_library_rename_playlist_async(
     mc_playlist_write_completion_fn completion, void *user_data, mc_request_id *out_request);
 
 /**
- * Delete the saved playlist with this ID.
+ * Delete the saved playlist with this ID. A missing playlist completes with
+ * MC_ERROR_NOT_FOUND and produces no change event.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_delete_playlist_async(

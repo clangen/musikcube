@@ -52,6 +52,10 @@
 namespace musik { namespace core { namespace library { namespace query {
 
     namespace serialization {
+        std::string EncodeWriteResult(mc_result result);
+
+        mc_result DecodeWriteResult(const std::string& data);
+
         TrackSortType DecodeTrackSort(const nlohmann::json& value);
 
         std::vector<CategorySelection> DecodeSelections(const nlohmann::json& selections);

@@ -12,6 +12,9 @@ the slot it expects to hold `with_playback_async()`.
 - A local playlist change becomes visible to listeners only after commit.
   Register before submitting a write to observe it. Listeners added while
   delivery is pending skip that change. A failed write returns no playlist ID.
+- Handle `MC_ERROR_NOT_FOUND` when deleting a missing playlist or rating a
+  missing track. Remote clients need an updated server for this distinction.
+  An older server can still report success for a write that matched no rows.
 
 - Pass the context with `MC_SERVICE_PLUGINS` first to plugin management,
   equalizer, visualizer and output calls. For example, change

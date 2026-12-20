@@ -34,6 +34,7 @@
 
 #include "pch.hpp"
 #include "DeletePlaylistQuery.h"
+#include "util/Serialization.h"
 
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
@@ -67,7 +68,7 @@ DeletePlaylistQuery::DeletePlaylistQuery(musik::core::LibraryService::Shared lib
 }
 
 bool DeletePlaylistQuery::OnRun(musik::core::db::Connection &db) {
-    this->result = false;
+    this->result = MC_ERROR_IO;
     ScopedTransaction transaction(db);
     Statement deleteTracks(DELETE_PLAYLIST_TRACKS_QUERY.c_str(), db);
     deleteTracks.BindInt64(0, this->playlistId);
@@ -76,17 +77,21 @@ bool DeletePlaylistQuery::OnRun(musik::core::db::Connection &db) {
     if (deleteTracks.Step() != db::Done || deletePlaylist.Step() != db::Done) {
         return false;
     }
+    if (!db.LastModifiedRowCount()) {
+        this->result = MC_ERROR_NOT_FOUND;
+        return true;
+    }
     if (!transaction.Commit()) {
         return false;
     }
-    this->result = true;
+    this->result = MC_OK;
     this->SendPlaylistMutationBroadcast();
     return true;
 }
 
 void DeletePlaylistQuery::SendPlaylistMutationBroadcast() {
     this->library->Broadcast(
-        Message::Create(nullptr, message::PlaylistDeleted, playlistId));
+        Message::Create(nullptr, message::PlaylistDeleted, this->playlistId));
 }
 
 /* ISerializableQuery */
@@ -102,15 +107,13 @@ std::string DeletePlaylistQuery::SerializeQuery() {
 }
 
 std::string DeletePlaylistQuery::SerializeResult() {
-    nlohmann::json output = { { "result", this->result } };
-    return output.dump();
+    return serialization::EncodeWriteResult(this->result);
 }
 
 void DeletePlaylistQuery::DeserializeResult(const std::string& data) {
-    auto input = nlohmann::json::parse(data);
-    this->result = input["result"].get<bool>();
-    this->SetStatus(result ? IQuery::Finished : IQuery::Failed);
-    if (this->result) {
+    this->result = serialization::DecodeWriteResult(data);
+    this->SetStatus(this->result == MC_ERROR_IO ? IQuery::Failed : IQuery::Finished);
+    if (this->result == MC_OK) {
         this->SendPlaylistMutationBroadcast();
     }
 }

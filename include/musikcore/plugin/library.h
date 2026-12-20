@@ -145,7 +145,8 @@ typedef struct mc_plugin_library_service {
     mc_result (MC_CALL* remove_playlist_entries)(void* context, int64_t playlist_id,
         const mc_library_playlist_entry_key* entries, size_t count, size_t* removed);
 
-    /* delete the playlist identified by a positive local library ID. */
+    /** Delete a playlist by positive local library ID. Return MC_ERROR_NOT_FOUND
+     * if the playlist is missing. */
     mc_result (MC_CALL* delete_playlist)(void* context, int64_t playlist_id);
 
     /* read artwork from the supplied library identity, including a remote

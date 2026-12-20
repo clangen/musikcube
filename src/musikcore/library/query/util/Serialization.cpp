@@ -46,6 +46,28 @@ using namespace musik::core::library::query;
 namespace musik { namespace core { namespace library { namespace query {
 
     namespace serialization {
+        /* keep the boolean result on the wire. only an explicit missing
+        target distinguishes a completed rejection from a failed query. */
+        std::string EncodeWriteResult(mc_result result) {
+            nlohmann::json output;
+            output["result"] = result == MC_OK;
+            if (result != MC_OK) {
+                output["failure"] = result;
+            }
+            return output.dump();
+        }
+
+        mc_result DecodeWriteResult(const std::string& data) {
+            const auto input = nlohmann::json::parse(data);
+            if (input.at("result").get<bool>()) {
+                return MC_OK;
+            }
+            const auto failure = input.find("failure");
+            return failure != input.end() && failure->is_number_integer() && *failure == MC_ERROR_NOT_FOUND
+                ? MC_ERROR_NOT_FOUND
+                : MC_ERROR_IO;
+        }
+
         TrackSortType DecodeTrackSort(const nlohmann::json& value) {
             if (!value.is_number_integer() || value < 0 || value > static_cast<int>(TrackSortType::Duration) ||
                 !kTrackListSortOrderBy.contains(value.get<TrackSortType>()))

@@ -83,8 +83,8 @@ namespace {
         };
     }
 
-    mc_result commandSucceeded(const query::QueryBase&, std::unique_ptr<bool>&) {
-        return MC_OK;
+    mc_result ratingResult(const query::SetTrackRatingQuery& command, std::unique_ptr<bool>&) {
+        return command.ResultCode();
     }
 
     auto listPlaylistsCommand() {
@@ -137,9 +137,11 @@ namespace {
     }
 
     auto collectDeletedPlaylistId(int64_t id) {
-        return [id](query::DeletePlaylistQuery&, std::unique_ptr<int64_t>& output) {
-            *output = id;
-            return MC_OK;
+        return [id](query::DeletePlaylistQuery& command, std::unique_ptr<int64_t>& output) {
+            if (command.ResultCode() == MC_OK) {
+                *output = id;
+            }
+            return command.ResultCode();
         };
     }
 
@@ -306,6 +308,6 @@ namespace musik { namespace core { namespace library {
         auto command = std::make_shared<query::SetTrackRatingQuery>(id, static_cast<int>(rating));
         auto completion = ffi::detail::libraryCompletion("Change track rating", statusCallback(callback), data);
 
-        return ffi::detail::writeQuery<bool>(requestContext, command, commandSucceeded, completion, request);
+        return ffi::detail::writeQuery<bool>(requestContext, command, ratingResult, completion, request);
     }
 } } }
