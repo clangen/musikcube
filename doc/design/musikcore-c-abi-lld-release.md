@@ -173,9 +173,20 @@ also keep one configured engine for plugins, indexing and local playback.
   platforms. Include `musikcore.integration.api.installed_sdk`, the Rust
   `writable_views_share_edits_across_contexts` case and the .NET
   integration program.
-- [ ] Review process-wide settings, logging, plugin and playback entry points
-  before freezing the C and plugin contracts. Verify reverse teardown and
-  failed startup alongside the configured engine on all platforms.
+- [x] Complete the [engine ownership review](multi-library-handoff.md#phase-5-ownership-review).
+  Settings stores, saved playback preferences and logging remain process-wide.
+  The 21 live engine operations and equalizer listener registration require
+  the owning context. Playback handles retain their dispatcher identity.
+  The review found no further contract changes.
+- [x] Verify startup rollback and both teardown orders on macOS arm64.
+  The installed C consumer in `musikcore.integration.api.installed_sdk`
+  checks that a failed plugin directory open releases the engine reservation,
+  logging works on retry, and queued tab work survives engine teardown.
+  `musikcore.integration.api.isolated_contexts` also checks that an independent
+  writer remains usable after closing the engine.
+- [ ] Repeat these two tests on the remaining native release targets, including
+  Linux and Windows. Confirm the installed SDK test runs the managed C consumer
+  with the Null Output plugin.
 
 ### Phase 9: system, packaging, and compatibility
 

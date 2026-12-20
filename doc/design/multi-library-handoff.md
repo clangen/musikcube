@@ -176,7 +176,7 @@ Phase 4 is `3ca7ecf61` in musikcube and `ba2b43e` in the bindings.
 
 ## Phase 5 ownership review
 
-CI pins the matching bindings at `2ba286d`. Publish that commit before running remote CI.
+CI uses the [pinned bindings revision](../../.github/actions/test-bindings/revision).
 
 Any nonzero service mask reserves the one configured engine until
 `mc_context_destroy()`, even after `mc_context_shutdown()`. A plugins-only
@@ -201,12 +201,11 @@ request-only context. Check that rejected calls leave the engine unchanged,
 listeners receive updates on the owner and the server can still read output
 and equalizer state. Rebuild all consumers from the same SDK.
 
-The macOS installed SDK also recovered after a failed plugin directory
-open with logging enabled. The request-only context remained usable.
-Closing the engine first and closing the request context first both worked.
-Repeat startup and teardown on Linux and Windows. The
-[release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
-remain open.
+The ownership review is complete. The [installed C consumer](../../tests/integration/binary/consumer/managed.c)
+now exercises failed startup with logging enabled, retry and both teardown
+orders in `musikcore.integration.api.installed_sdk`. The
+[release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
+tracks the remaining platform runs.
 
 ## Reproducing the checks
 
