@@ -80,6 +80,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME AND
   if(TARGET nullout)
     list(APPEND installed_plugin_args "-DINSTALLED_TEST_PLUGIN=$<TARGET_FILE_NAME:nullout>")
     add_dependencies(musikcube_integration_tests nullout)
+    if(TARGET server AND TARGET ffmpegdecoder)
+      list(APPEND installed_plugin_args "-DINSTALLED_SERVER_PLUGIN=$<TARGET_FILE_NAME:server>")
+      add_dependencies(musikcube_integration_tests server ffmpegdecoder)
+    endif()
   endif()
   add_test(NAME musikcore.integration.api.installed_sdk COMMAND "${CMAKE_COMMAND}"
     ${indexed_arguments} "${indexed_seed}" "-DINSTALLED_SDK_SOURCE=${PROJECT_SOURCE_DIR}" "-DTEST_CONFIG=$<CONFIG>"

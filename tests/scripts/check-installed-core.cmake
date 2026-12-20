@@ -112,6 +112,13 @@ endforeach()
 if(INSTALLED_TEST_PLUGIN)
   file(GLOB installed_decoders "${runtime}/plugins/*ffmpegdecoder*" "${runtime}/plugins/*-musikcube-*.dll")
   file(COPY ${installed_decoders} DESTINATION "${plugins}")
+  if(INSTALLED_SERVER_PLUGIN)
+    file(COPY "${runtime}/plugins/${INSTALLED_SERVER_PLUGIN}" DESTINATION "${plugins}")
+    run("${NODE}" "${CMAKE_CURRENT_LIST_DIR}/run-installed-playback.js"
+      "${config_directory}" "${root}/config" "${plugins}"
+      "${consumer_bin}/remote_c${exe}" "${consumer_bin}/remote_cpp${exe}")
+    file(REMOVE "${plugins}/${INSTALLED_SERVER_PLUGIN}")
+  endif()
   foreach(language IN ITEMS c cpp)
     run("${CMAKE_COMMAND}" -E env "XDG_CONFIG_HOME=${root}/player-${language}" "APPDATA=${root}/player-${language}"
       "${consumer_bin}/player_${language}${exe}" "${MEDIA_DIRECTORY}/01-morning.wav"

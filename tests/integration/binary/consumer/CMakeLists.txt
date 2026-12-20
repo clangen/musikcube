@@ -14,6 +14,12 @@ if(CONSUMER_SANITIZERS)
 endif()
 
 foreach(language IN ITEMS c cpp)
+  add_executable(remote_${language} "remote-playback.${language}")
+  target_link_libraries(remote_${language} PRIVATE musikcore::musikcore Threads::Threads)
+  set_target_properties(remote_${language} PROPERTIES
+    C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+
   add_executable(query_${language} "${EXAMPLES}/core-query.${language}")
   target_link_libraries(query_${language} PRIVATE musikcore::musikcore Threads::Threads)
   set_target_properties(query_${language} PROPERTIES

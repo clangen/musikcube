@@ -112,12 +112,34 @@ Use the established `mc_track_list_read_async()` paging path for accessible libr
 - [x] Support both streaming to the client and controlling the server. Verify the real server plugin path and record a separate two-process macOS run.
 - [x] Expose the destination in the TUI remote connection popup, persist the selection, and export the experimental C API with header-only C++ wrappers.
 
-### Remaining acceptance
+### Acceptance
 
 - [x] Recover from a malformed overview while paused. The transport test withholds the corrective reply until the SDK reports the snapshot unavailable, then verifies recovery on the same connection with the same queue entries.
 - [x] Pass the TUI remote playback scenario through selection, persisted restart, queue edit and disconnect on macOS.
-- [ ] Record Linux, FreeBSD and Windows acceptance, or a scoped maintainer-approved exception. The native playback and queue tests below have recorded macOS evidence.
-- [ ] Reconcile remaining coverage from the original plan before closure: concurrent controllers, switching before authentication, shutdown during reads, idle versus playing request counts, and the installed C and C++ consumer checks on the final SDK. The manual two-process check provides evidence for ordinary controls; automated two-process parity remains unverified.
+- [x] Exercise competing edits from two authenticated controllers in
+  `musikcore.integration.api.remote_audio`. Both move the same queue occurrence
+  at the same revision. One succeeds and the other gets `MC_ERROR_STALE_SNAPSHOT`.
+  Both receive a queue change and agree on the new revision and current row.
+- [x] Switch back to local playback while authentication is pending in
+  `musikcore.integration.api.playback_mode_transport`. Completing authentication
+  leaves the existing handle on the local engine. The same test shuts down
+  with a queue metadata reply withheld and checks for one cancellation, no
+  partial page and no second callback after the reply is released.
+- [x] Count playback requests in `musikcore.integration.api.playback_traffic`.
+  The loopback server sees the initial overview, no extra reads while paused
+  or stopped, and one correction when a playing sample reaches five seconds.
+  Further ticks leave that request outstanding without sending duplicates.
+  The test advances the playback clock and supplies keepalive ticks explicitly.
+- [x] Exercise installed C and C++ controllers in separate processes from
+  the real server in `musikcore.integration.api.installed_sdk`. The C client
+  selects remote playback and changes volume. After it exits, the C++ client
+  observes the change, plays a search result, stops and clears the queue.
+  The host checks the active track, queue, volume and final stopped state.
+- [ ] Run the expanded checks on Linux, FreeBSD and Windows and repeat the
+  installed consumer check against the final SDK. Include the server, Null
+  Output and FFmpeg decoder plugins to run the separate-process scenario.
+  The [earlier platform run](https://github.com/clangen/musikcube/actions/runs/50538713293)
+  passed the previous tests at `ca7dfd223`. The expanded checks passed on macOS arm64.
 
 Android version gating is tracked in its [separate LLD](android-remote-playback-lld.md).
 
