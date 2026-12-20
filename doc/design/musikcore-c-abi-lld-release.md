@@ -12,6 +12,8 @@
 - [x] Report missing playlist deletion and track rating targets locally and
   over the query transport. Check `musikcore.integration.api.backend_parity`
   and `musikcore.integration.api.managed_remote`.
+- [x] Reserve busy destruction for a retained media handle. Check both
+  provider close failure and active operations in `musikcore.integration.api.media`.
 
 - [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
   experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)

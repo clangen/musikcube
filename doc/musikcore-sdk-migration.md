@@ -9,6 +9,9 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
+- Treat `MC_ERROR_BUSY` from a media destroy call as a request to retry.
+  If the provider reports busy during final close, the handle is cleared
+  and the call returns `MC_ERROR_IO`.
 - A local playlist change becomes visible to listeners only after commit.
   Register before submitting a write to observe it. Listeners added while
   delivery is pending skip that change. A failed write returns no playlist ID.

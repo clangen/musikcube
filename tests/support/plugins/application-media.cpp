@@ -117,6 +117,9 @@ namespace {
         record();
         auto& stream = *static_cast<Stream*>(instance);
         stream.opened = false;
+        if (stream.uri == "testmedia:close-busy") {
+            return MC_ERROR_BUSY;
+        }
         return stream.uri == "testmedia:close-fail" ? MC_ERROR_IO : MC_OK;
     }
     void MC_CALL interrupt(void* instance) {

@@ -87,7 +87,9 @@ namespace musik { namespace core { namespace ffi {
                     this->native = MC_STREAM_DEFAULT;
                 }
                 this->opened = false;
-                return result;
+                /* the provider is gone. only a caller that still owns the
+                handle can retry a busy destroy. */
+                return result == MC_ERROR_BUSY ? MC_ERROR_IO : result;
             }
 
             mc_stream native = MC_STREAM_DEFAULT;

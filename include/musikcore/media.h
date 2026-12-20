@@ -154,8 +154,10 @@ MC_API mc_result MC_CALL mc_media_stream_seek(mc_media_stream* stream, uint64_t 
 MC_API mc_result MC_CALL mc_media_stream_tell(const mc_media_stream* stream, uint64_t* byte_offset);
 
 /**
- * Closes and destroys, reporting close/flush failure while still clearing the slot. BUSY preserves
- * the slot. NULL slots are accepted by every destroy call.
+ * Close the stream and clear the handle. MC_ERROR_BUSY leaves the handle intact
+ * for retry. If the provider reports busy while closing, musikcore releases the
+ * stream and returns MC_ERROR_IO. Other close failures also clear the handle.
+ * All destroy functions accept null slots.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_media_stream_destroy(mc_media_stream** stream);
@@ -205,7 +207,8 @@ MC_API mc_result MC_CALL mc_media_decoder_seek(
 MC_API mc_result MC_CALL mc_media_decoder_get_duration(const mc_media_decoder* decoder, double* seconds);
 
 /**
- * Release the decoder and its input stream. A busy decoder keeps its handle.
+ * Release the decoder and its input stream. MC_ERROR_BUSY keeps the handle
+ * for retry. Input close failures follow mc_media_stream_destroy().
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_media_decoder_destroy(mc_media_decoder** decoder);
@@ -263,7 +266,8 @@ MC_API mc_result MC_CALL mc_media_encoder_finish(mc_media_encoder* encoder, mc_e
 
 /**
  * Release the encoder and its output stream. Call mc_media_encoder_finish() first to write the end
- * of the encoded file.
+ * of the encoded file. MC_ERROR_BUSY keeps the handle for retry. Output close
+ * failures follow mc_media_stream_destroy().
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_media_encoder_destroy(mc_media_encoder** encoder);

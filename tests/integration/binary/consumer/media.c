@@ -193,6 +193,8 @@ static void errors(mc_context* context) {
     CHECK(mc_media_stream_destroy(&stream) == MC_OK);
     stream = stream_open(context, "testmedia:close-fail", MC_MEDIA_OPEN_READ);
     CHECK(mc_media_stream_destroy(&stream) == MC_ERROR_IO && !stream);
+    stream = stream_open(context, "testmedia:close-busy", MC_MEDIA_OPEN_READ);
+    CHECK(mc_media_stream_destroy(&stream) == MC_ERROR_IO && !stream);
     stream = stream_open(context, "testmedia:write-fail", MC_MEDIA_OPEN_WRITE);
     size_t count = 0;
     CHECK(mc_media_stream_write(stream, "xyz", 3, &count, NULL) == MC_ERROR_IO && count == 1);
