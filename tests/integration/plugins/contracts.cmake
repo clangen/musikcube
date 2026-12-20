@@ -9,7 +9,11 @@ set_tests_properties(musikcore.integration.plugins.retired_sdk_boundary PROPERTI
 set(provider_output_directory "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/providers")
 
 # provider fixtures compile as C and exchange only installed-shape function tables.
-set(provider_variants valid incompatible newer_minor truncated missing_shutdown bad_id bad_utf8 entry_fail init_fail bad_capability no_entry duplicate_id missing_version bad_output bad_stream bad_decoder bad_configuration bad_encoder bad_dsp bad_indexer bad_number_configuration duplicate_configuration bad_playback_remote bad_tag_reader bad_analyzer bad_visualizer)
+set(provider_variants
+  valid incompatible newer_minor truncated missing_shutdown bad_id bad_utf8 entry_fail init_fail
+  bad_capability no_entry duplicate_id missing_version bad_output bad_stream bad_decoder bad_configuration
+  bad_encoder bad_dsp bad_indexer bad_number_configuration duplicate_configuration bad_playback_remote
+  bad_tag_reader bad_analyzer bad_visualizer old_table foreign_core missing_core newer_core)
 set(provider_arguments)
 set(provider_targets)
 foreach(variant IN LISTS provider_variants)
@@ -57,6 +61,7 @@ add_executable(musikcore_decoder_stream_test integration/plugins/decoder-stream.
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_decoder_stream_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
@@ -81,6 +86,7 @@ add_executable(musikcore_plugin_registry_test integration/plugins/plugin-registr
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_plugin_registry_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
@@ -112,6 +118,7 @@ add_executable(musikcore_plugin_discovery_test integration/plugins/plugin-discov
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_plugin_discovery_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
@@ -153,6 +160,7 @@ function(musikcore_add_null_output_contract_test)
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
   target_include_directories(musikcore_null_output_test PRIVATE
     "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
@@ -251,6 +259,7 @@ add_executable(musikcore_output_host_test integration/plugins/output-host.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginRegistry.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_output_host_test PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include")
@@ -297,6 +306,7 @@ add_executable(musikcore_encoder_test integration/plugins/encoder.cpp
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
 target_include_directories(musikcore_encoder_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include")

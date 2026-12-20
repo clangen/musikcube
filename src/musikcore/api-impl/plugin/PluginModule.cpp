@@ -65,9 +65,9 @@ namespace musik { namespace core { namespace ffi {
             return true;
         }
 
-        bool compatible(uint32_t version) {
-            return version != 0 && MC_ABI_VERSION_MAJOR(version) == MC_ABI_VERSION_MAJOR(MC_PLUGIN_ABI_VERSION) &&
-                MC_ABI_VERSION_MINOR(version) <= MC_ABI_VERSION_MINOR(MC_PLUGIN_ABI_VERSION);
+        bool compatible(uint32_t version, uint32_t supported) {
+            return version != 0 && MC_ABI_VERSION_MAJOR(version) == MC_ABI_VERSION_MAJOR(supported) &&
+                MC_ABI_VERSION_MINOR(version) <= MC_ABI_VERSION_MINOR(supported);
         }
 
         /* validate a factory once, while it can still be rejected as a whole.
@@ -465,14 +465,24 @@ namespace musik { namespace core { namespace ffi {
                 mc_error_destroy(&detail);
                 return fail(MC_ERROR_PLUGIN, "Plugin returned an error with success", error);
             }
-            constexpr auto required = offsetof(mc_plugin_api, shutdown) + sizeof(mc_plugin_api::shutdown);
+            constexpr auto required = offsetof(mc_plugin_api, application_abi_version) +
+                sizeof(mc_plugin_api::application_abi_version);
             if (this->api.struct_size < required || this->api.struct_size > sizeof(mc_plugin_api) ||
-                !compatible(this->api.abi_version) ||
+                !compatible(this->api.abi_version, MC_PLUGIN_ABI_VERSION) ||
                 !validId(this->api.id) || !this->api.name || !*this->api.name || !validText(this->api.name) ||
                 !validText(this->api.version) || !validText(this->api.author) || !this->api.initialize ||
                 !this->api.shutdown)
             {
                 return fail(MC_ERROR_PLUGIN, "Invalid or incompatible plugin table", error);
+            }
+
+            if (this->api.required_application_abi || this->api.application_abi_version) {
+                if (!compatible(this->api.required_application_abi, MC_ABI_VERSION)) {
+                    return fail(MC_ERROR_UNSUPPORTED, "Incompatible musikcore application ABI", error);
+                }
+                if (this->api.application_abi_version != mc_abi_version) {
+                    return fail(MC_ERROR_UNSUPPORTED, "Plugin must link the host's musikcore runtime", error);
+                }
             }
 
             /* own metadata before initialization can start freeing plugin state.

@@ -18,6 +18,13 @@
   check numeric conversions and accept UTF-8 configuration keys. Check
   `musikcore.integration.api.managed_runtime`, `musikcore.integration.plugins.settings`
   and `musikcore.integration.plugins.runtime`.
+- [x] Require the expanded plugin table and validate declared application
+  ABI and runtime identity before initialization. Check
+  `musikcore.integration.plugins.lifecycle`, `musikcore.unit.plugins.contract_headers`,
+  `musikcore.integration.plugins.playback_remote_lifecycle` and
+  `musikcore.integration.server.playback_service`. The
+  [migration guide](../musikcore-sdk-migration.md) covers the coordinated rebuild.
+  Native release platform acceptance remains open below.
 
 - [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
   experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)

@@ -7,6 +7,7 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginModule.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/plugin/PluginDispatch.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/runtime/Dispatcher.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/version.cpp"
     "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common/error.cpp")
   target_include_directories(musikcore_codec_providers_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include")

@@ -1,11 +1,12 @@
 # a real C plugin verifies playback remote activation and shutdown order.
 add_library(musikcore_playback_remote_fixture MODULE "${CMAKE_CURRENT_LIST_DIR}/playback-remote-plugin.cpp")
-add_dependencies(musikcore_remote_query_transport_test musikcore_playback_remote_fixture)
 add_library(musikcore_playback_remote_peer MODULE "${CMAKE_CURRENT_LIST_DIR}/playback-remote-plugin.cpp")
+# the private transport host can use the peer because it calls only host tables.
+add_dependencies(musikcore_remote_query_transport_test musikcore_playback_remote_peer)
 target_include_directories(musikcore_playback_remote_peer PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_playback_remote_peer PRIVATE cxx_std_17)
 target_compile_definitions(musikcore_playback_remote_peer PRIVATE MUSIKCORE_TEST_REMOTE_PEER)
-target_link_libraries(musikcore_playback_remote_peer PRIVATE musikcore Threads::Threads)
+target_link_libraries(musikcore_playback_remote_peer PRIVATE Threads::Threads)
 musikcube_apply_plugin_abi(musikcore_playback_remote_peer)
 set_target_properties(musikcore_playback_remote_peer PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote-peer"
@@ -19,7 +20,7 @@ set_target_properties(musikcore_playback_remote_fixture PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/playback-remote")
 # fixtures load both from the build tree and from staged runtime/plugins.
 if(MUSIKCUBE_PLUGIN_RPATH)
-  set_target_properties(musikcore_playback_remote_fixture musikcore_playback_remote_peer PROPERTIES
+  set_target_properties(musikcore_playback_remote_fixture PROPERTIES
     INSTALL_RPATH "${MUSIKCUBE_PLUGIN_RPATH};$ORIGIN/../../../../../bin")
 endif()
 if(APPLE)
@@ -29,7 +30,7 @@ endif()
 add_executable(musikcore_playback_remote_lifecycle_test "${CMAKE_CURRENT_LIST_DIR}/playback-remote.cpp" host-wakeup.cpp)
 target_include_directories(musikcore_playback_remote_lifecycle_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_features(musikcore_playback_remote_lifecycle_test PRIVATE cxx_std_17)
-# The host and both plugin DLLs must use the same process-wide plugin session.
+# the host and the plugin that takes playback handles must share one runtime.
 target_link_libraries(musikcore_playback_remote_lifecycle_test PRIVATE musikcore Threads::Threads)
 if(WIN32)
   target_link_libraries(musikcore_playback_remote_lifecycle_test PRIVATE

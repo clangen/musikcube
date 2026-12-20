@@ -267,6 +267,12 @@ static void MC_CALL shutdown(void* context) {
 
 /* all variants use only public C declarations and callback tables; none links
 musikcore. rejected negotiation must never enter initialize or shutdown. */
+#if defined(FOREIGN_CORE) || defined(NEWER_CORE)
+static uint32_t MC_CALL foreignVersion(void) {
+    return MC_ABI_VERSION;
+}
+#endif
+
 #ifdef NO_ENTRY
 MC_PLUGIN_API mc_result MC_CALL not_a_plugin(void) {
     return MC_OK;
@@ -313,6 +319,18 @@ MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
 #endif
 #ifdef NEWER_MINOR
     result.abi_version = MC_PLUGIN_ABI_VERSION + 1;
+#endif
+#ifdef FOREIGN_CORE
+    result.required_application_abi = MC_ABI_VERSION;
+    result.application_abi_version = foreignVersion;
+#elif defined(MISSING_CORE)
+    result.required_application_abi = MC_ABI_VERSION;
+#elif defined(NEWER_CORE)
+    result.required_application_abi = MC_ABI_VERSION + 1;
+    result.application_abi_version = foreignVersion;
+#endif
+#ifdef OLD_TABLE
+    result.struct_size = (uint32_t) (offsetof(mc_plugin_api, shutdown) + sizeof(result.shutdown));
 #endif
 #ifdef TRUNCATED
     result.struct_size = (uint32_t) offsetof(mc_plugin_api, shutdown);

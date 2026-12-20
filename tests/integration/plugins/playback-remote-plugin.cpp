@@ -149,6 +149,7 @@ namespace {
             if (std::getenv("MUSIKCORE_TEST_REMOTE_INDEXER")) {
                 return this->indexer->schedule_async(this->indexer->context, MC_INDEXER_SCAN_LOCAL, Completed, this);
             }
+#ifndef MUSIKCORE_TEST_REMOTE_PEER
             if (std::getenv("MUSIKCORE_TEST_REMOTE_ACCESS")) {
                 /* queue access from a worker; the owner supplies a separate handle. */
                 mc_result result = MC_ERROR_INTERNAL;
@@ -158,6 +159,7 @@ namespace {
                 worker.join();
                 return result;
             }
+#endif
             if (std::getenv("MUSIKCORE_TEST_REMOTE_LIBRARY")) {
                 if (this->library.list_category_fields(nullptr, nullptr, LibraryFields, this) != MC_ERROR_INVALID_ARGUMENT ||
                     this->library.list_category_fields(this->library.context, nullptr, nullptr, this) != MC_ERROR_INVALID_ARGUMENT ||
@@ -355,6 +357,7 @@ namespace {
         }
 
     private:
+#ifndef MUSIKCORE_TEST_REMOTE_PEER
         /* handles are transferred on success and must be destroyed by the plugin. */
         static void MC_CALL PlaybackAccess(void* data, mc_result result, mc_playback* playback) {
             auto& self = *static_cast<TestRemote*>(data);
@@ -375,6 +378,7 @@ namespace {
                 }, &ok);
             });
         }
+#endif
 
         /* the callback receives views that are valid for this call only. */
         static void MC_CALL LibraryFields(mc_result result, const char* const* fields,

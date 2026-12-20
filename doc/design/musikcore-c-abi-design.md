@@ -953,29 +953,34 @@ shutdown returns.
 
 ### Plugin descriptor and lifecycle
 
-The plugin API contains stable identity and lifecycle operations:
+The plugin API describes identity, lifecycle operations and runtime requirements.
 
 ```c
 typedef struct mc_plugin_api {
     uint32_t struct_size;
     uint32_t abi_version;
-    mc_string_view id;
-    mc_string_view name;
-    mc_string_view version;
-    mc_string_view author;
+    const char *id;
+    const char *name;
+    const char *version;
+    const char *author;
     mc_result (MC_CALL *initialize)(
         const mc_plugin_host *host, void **out_plugin_context, mc_error **out_error);
     void (MC_CALL *shutdown)(void *plugin_context);
+    uint32_t required_application_abi;
+    uint32_t (MC_CALL *application_abi_version)(void);
 } mc_plugin_api;
 ```
 
-Plugin entry implementations call `mc_plugin_host_validate` before using
-the host table. This header-only C helper centralizes ABI, mandatory callback,
-and struct-capacity checks without allocating, invoking callbacks, or mutating
-the plugin table. After success, assign `MC_PLUGIN_API_DEFAULT` and fill the
-plugin's metadata and hooks.
+Call `mc_plugin_host_validate()` before using the host table. It checks
+the host ABI, required callbacks and table capacity. After success, assign
+`MC_PLUGIN_API_DEFAULT`. When the plugin is built with `MC_BUILDING_PLUGIN`
+and `MC_USING_SHARED`, the initializer records the required application
+ABI and the address of the linked `mc_abi_version()`. Plugins using only
+host tables leave both fields empty. The host checks both fields before
+initialization as described in [ADR-0007](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md).
+Fill in the metadata and hooks after assigning the initializer.
 
-The load sequence is:
+The host loads each plugin in this order.
 
 1. Discover a candidate shared library.
 2. Load it and resolve `mc_plugin_get_api`.
@@ -2163,14 +2168,11 @@ features depend on the runtime version and the available prefixes of negotiated 
 Unknown event types and appended enum values must be safely ignorable where the
 contract permits. Callers must not assume a closed enum unless documented.
 
-Plugin compatibility is checked before initialization. A plugin compiled for
-an older compatible minor version receives only the host table size it
-understands. A plugin requiring a newer feature rejects initialization with a
-specific error.
-
-Public ABI and plugin ABI versions may eventually advance independently. The
-first implementation may use one shared version while the contracts are
-developed together.
+The application and plugin ABIs have independent versions. A plugin reads
+only the prefix of the host table that it understands and checks the host's
+capacity before writing its own table. Before initialization the host rejects
+incompatible requirements for either ABI. Plugins that import application
+functions must resolve them from the same shared runtime as the host.
 
 ## Testing and validation
 

@@ -2712,7 +2712,7 @@ namespace {
         if (registry.Initialize(musik::core::sdk::fs::pathToUtf8(directory)) != MC_OK) {
             return failure(__LINE__);
         }
-        const auto factory = registry.Find<mc_playback_remote_factory>("org.musikcube.test.playback-remote");
+        const auto factory = registry.Find<mc_playback_remote_factory>("org.musikcube.test.playback-remote-peer");
         if (!factory) {
             return failure(__LINE__);
         }

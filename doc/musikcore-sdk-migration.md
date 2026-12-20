@@ -4,8 +4,9 @@ Rebuild applications, bindings and plugins with the same SDK and runtime.
 The experimental version numbers remain 0.3 for applications and 0.1 for
 plugins. Earlier builds with the same numbers have incompatible layouts and
 callback signatures. Install the new host and plugins in a clean directory.
-An old plugin can pass the version check and call `set_volume_async()` through
-the slot it expects to hold `with_playback_async()`.
+The host now requires the expanded `mc_plugin_api` table even from plugins
+that use only host callbacks. A matching experimental version alone does
+not guarantee matching layouts.
 
 ## Applications
 
@@ -117,6 +118,19 @@ the slot it expects to hold `with_playback_async()`.
   `mc_context_post_async()` and `mc_context_post_sync()`.
 
 ## Plugins
+
+Keep using `MC_PLUGIN_API_DEFAULT` after `mc_plugin_host_validate()` succeeds.
+Define `MC_BUILDING_PLUGIN` for the plugin entry point. If the plugin calls
+application functions directly or through C++ wrappers, link the same shared
+musikcore as the host. This includes a playback remote that calls
+`mc_playback_destroy()` on a handle it receives from the host.
+
+Linking the CMake target `musikcore::musikcore` sets `MC_USING_SHARED`.
+Other build systems must define it for plugins that link musikcore. The
+initializer then records the application ABI and the address of
+`mc_abi_version()` for the host to check before initialization. Keep
+application calls out of the entry point. Plugins using only host tables
+need just the headers and can leave `MC_USING_SHARED` undefined.
 
 Plugin settings retain their existing default storage behavior. Registered
 keys accept nonempty UTF-8 up to `MC_PLUGIN_METADATA_MAX_BYTES`. Integer

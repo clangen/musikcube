@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <exception>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #ifdef _WIN32
 #include <windows.h>
@@ -175,7 +176,9 @@ static void checkIndependentSessions(const std::string& valid) {
 
 /* rejected entry tables run no lifecycle hooks; failed initialization cleans
 partial state exactly once. diagnostics remain host-owned after rollback. */
-static void checkRejected(const std::string& path, bool initialized, bool hasEntry, mc_result expected) {
+static void checkRejected(const std::string& path, bool initialized, bool hasEntry, mc_result expected,
+    std::string_view diagnostic = {})
+{
     Observations seen;
     auto plugin = PluginModule::Open(path, pluginTestDispatcher(), seen.Sink());
     require(bool(plugin), "fixture image opens");
@@ -189,6 +192,11 @@ static void checkRejected(const std::string& path, bool initialized, bool hasEnt
     require(plugin->Stop() == MC_OK && !mapped(path), "rejected candidate unloads");
     require(seen.negotiate == unsigned(hasEntry), "entry availability observed");
     require(seen.initialize == unsigned(initialized) && seen.shutdown == unsigned(initialized), "rollback runs once");
+    if (!diagnostic.empty()) {
+        const auto message = mc_error_get_message(error);
+        require(message.data && std::string_view(message.data, message.length).find(diagnostic) != std::string_view::npos,
+            "plugin rejection explains the incompatible dependency");
+    }
     if (initialized && expected == MC_ERROR_PLUGIN) {
         const auto message = mc_error_get_message(error);
         require(std::string(message.data, message.length) == "provider detail", "failure error survives rollback");
@@ -331,6 +339,10 @@ int main(int argc, char** argv) {
         BadTagReader,
         BadAnalyzer,
         BadVisualizer,
+        OldTable,
+        ForeignCore,
+        MissingCore,
+        NewerCore,
         FixtureCount
     };
     require(argc == 2 || argc == FixtureCount, "fixture arguments supplied");
@@ -365,7 +377,11 @@ int main(int argc, char** argv) {
         /* malformed readers, analyzers and visualizers must not be published. */
         checkRejected(argv[BadTagReader], true, true, MC_ERROR_INVALID_ARGUMENT);
         checkRejected(argv[BadAnalyzer], true, true, MC_ERROR_INVALID_ARGUMENT);
+        checkRejected(argv[OldTable], false, true, MC_ERROR_PLUGIN);
         checkRejected(argv[BadVisualizer], true, true, MC_ERROR_INVALID_ARGUMENT);
+        checkRejected(argv[ForeignCore], false, true, MC_ERROR_UNSUPPORTED, "runtime");
+        checkRejected(argv[MissingCore], false, true, MC_ERROR_UNSUPPORTED, "runtime");
+        checkRejected(argv[NewerCore], false, true, MC_ERROR_UNSUPPORTED, "application ABI");
     }
     std::puts("provider identification/session-lifetime contracts passed");
 }

@@ -12,9 +12,6 @@ int main(int argc, char** argv) {
     }
     const std::string_view mode(argv[1]);
 #ifdef TEST_SERVER_TRANSCODE
-    if (mode == "server_playback_service") {
-        return checkServerPlaybackService() ? 0 : 1;
-    }
     if (mode == "server_transcode") {
         return checkServerTranscode() ? 0 : 1;
     }

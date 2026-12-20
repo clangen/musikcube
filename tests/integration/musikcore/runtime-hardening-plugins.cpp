@@ -5,7 +5,6 @@
 #include <musikcore/audio/Outputs.h>
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/audio/Visualizer.h>
-#include <musikcore/common/ServerSettings.h>
 #include <musikcore/plugin/library.h>
 #include <musikcore/plugin/media.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
@@ -24,52 +23,6 @@
 
 namespace runtime_tests {
     using namespace musik::core;
-
-    bool checkServerPlaybackService() {
-        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
-        options.services = MC_SERVICE_PLUGINS;
-        api::Context context(options);
-        const auto factory = plugin::FindPlaybackRemoteFactory(serverprefs::PluginGuid);
-        if (!TEST_CHECK(static_cast<bool>(factory))) {
-            return false;
-        }
-
-        /* a host that offers playback access but no audio controls must be
-        rejected before the server reads either network listener's settings. */
-        bool readSettings = false;
-        mc_plugin_settings_service settings = MC_PLUGIN_SETTINGS_SERVICE_DEFAULT;
-        settings.context = &readSettings;
-        settings.read_boolean = [](void* data, const char*, bool, bool* enabled) -> mc_result {
-            *static_cast<bool*>(data) = true;
-            *enabled = false;
-            return MC_OK;
-        };
-        mc_plugin_library_service library = MC_PLUGIN_LIBRARY_SERVICE_DEFAULT;
-        library.library_uuid = "dac09388-9324-4c63-af33-c297f4d47af9";
-        mc_plugin_playback_service playback = MC_PLUGIN_PLAYBACK_SERVICE_DEFAULT;
-        playback.with_playback_async = [](void*, mc_playback_remote_access_fn, void*) -> mc_result {
-            return MC_ERROR_UNSUPPORTED;
-        };
-        auto services = factory.Services();
-        services.library = &library;
-        services.settings = &settings;
-        services.playback = &playback;
-        const auto result = factory.Invoke([&](const mc_playback_remote_factory& remote) -> mc_result {
-            void* instance = nullptr;
-            if (!TEST_CHECK(remote.create(remote.context, &services, &instance, nullptr) == MC_OK && instance)) {
-                return MC_ERROR_INTERNAL;
-            }
-            const auto& api = *remote.instance_api;
-            const auto started = api.start(instance, nullptr);
-            api.request_stop(instance);
-            if (!TEST_CHECK(api.join(instance, nullptr) == MC_OK)) {
-                std::abort();
-            }
-            api.destroy(instance);
-            return started;
-        });
-        return TEST_CHECK(result == MC_ERROR_UNSUPPORTED && !readSettings);
-    }
 
 #ifdef _WIN32
     bool checkWindowsPlugins() {

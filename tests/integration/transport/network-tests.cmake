@@ -81,7 +81,7 @@ set_tests_properties(musikcore.integration.transport.socket_worker PROPERTIES
   LABELS "integration;musikcore;transport;contract" TIMEOUT 20)
 add_test(NAME musikcore.integration.api.managed_remote COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --managed
-  "$<TARGET_FILE:musikcore_playback_remote_fixture>")
+  "$<TARGET_FILE:musikcore_playback_remote_peer>")
 set_tests_properties(musikcore.integration.api.managed_remote PROPERTIES
   LABELS "integration;musikcore;api;transport;contract" TIMEOUT 20)
 

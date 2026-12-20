@@ -132,48 +132,78 @@ typedef struct mc_plugin_host {
 
 #define MC_PLUGIN_HOST_DEFAULT { sizeof(mc_plugin_host), MC_PLUGIN_ABI_VERSION, NULL, NULL, NULL, NULL, NULL, NULL }
 
-/* metadata strings are UTF-8, limited to MC_PLUGIN_METADATA_MAX_BYTES (IDs use
-MC_PLUGIN_ID_MAX_BYTES), and refer to immutable plugin storage through shutdown.
-initialize/shutdown run on the loading thread. initialize owns all persistent
-allocation; entry must leave no state needing cleanup if negotiation fails.
-once initialize is entered, shutdown is called exactly once, even on failure;
-shutdown must safely clean partially initialized state. plugins stay loaded
-for the engine session. before shutdown/unload, the host stops plugin users,
-finishes their calls/callbacks, and destroys all instances. */
+/**
+ * Describe a plugin and its lifecycle to the host. The host checks this
+ * table before calling initialize. Keep metadata in immutable plugin storage
+ * through shutdown. Text is UTF-8, up to MC_PLUGIN_METADATA_MAX_BYTES except
+ * for the ID. Entry must leave no state needing cleanup if negotiation fails.
+ * @ingroup c_plugin_types
+ */
 typedef struct mc_plugin_api {
-    /* entry receives host capacity here; return bytes actually initialized,
-    never writing beyond that capacity. default sizeof(mc_plugin_api). */
+    /** Host capacity on entry. Return the number of bytes initialized.
+     * Never write beyond the supplied capacity. Defaults to sizeof(mc_plugin_api). */
     uint32_t struct_size;
-    /* minimum provider ABI required; nonzero, same major, minor no newer
-    than host. the default initializer uses MC_PLUGIN_ABI_VERSION. */
+
+    /** Minimum plugin ABI. Defaults to MC_PLUGIN_ABI_VERSION. */
     uint32_t abi_version;
-    /* nonempty stable ASCII plugin ID; same alphabet as capability IDs. */
+
+    /** Stable nonempty ASCII ID with the same alphabet and limit as capability IDs. */
     const char* id;
-    /* UTF-8 display name; nonempty. default empty until entry fills it. */
+
+    /** Nonempty display name. Supply this and the ID before returning success. */
     const char* name;
-    /* UTF-8 version text; optional, default empty. */
+
+    /** Version text. Optional, defaults to null. */
     const char* version;
-    /* UTF-8 author text; optional, default empty. */
+
+    /** Author text. Optional, defaults to null. */
     const char* author;
-    /* initialize and register capabilities. out_plugin_context points to a
-    null slot: assign plugin-owned state before any further fallible work.
-    optional error transfers ownership to the host. required, default null. */
+
+    /** Allocate persistent state and register capabilities on the loading thread.
+     * Store plugin-owned state in the empty out_plugin_context slot before doing
+     * more work that can fail. Transfer any error to the host. Required. */
     mc_result (MC_CALL* initialize)(const mc_plugin_host* host, void** out_plugin_context, mc_error** out_error);
-    /* called once with the state returned by initialize, including on failure.
-    accept null for failed allocation; release state and join workers here.
-    must not throw: the host terminates before unloading if cleanup throws. */
+
+    /** Release state and join workers on the loading thread. The host calls this
+     * once after entering initialize, even on failure. Accept null or partial
+     * state. The host stops users, drains calls and destroys instances first.
+     * Required. Throwing terminates the process before unload. */
     void (MC_CALL* shutdown)(void* plugin_context);
+
+    /** Minimum application ABI for plugins that call musikcore directly.
+     * Both ABIs require the host's major version and a minor version no
+     * newer than the host's. Zero for plugins that use only host tables. */
+    uint32_t required_application_abi;
+
+    /** Address of mc_abi_version() in the plugin's linked musikcore. The host
+     * compares addresses before sharing handles. Do not supply a wrapper.
+     * Null for plugins that use only host tables. */
+    uint32_t (MC_CALL* application_abi_version)(void);
 } mc_plugin_api;
 
+/**
+ * Initialize the plugin table before filling in metadata and hooks. Define
+ * MC_BUILDING_PLUGIN for the entry point. If the plugin calls application
+ * functions, including through C++ wrappers, link the host's shared musikcore.
+ * The musikcore::musikcore CMake target sets MC_USING_SHARED automatically.
+ * Other build systems must define it when linking musikcore. Wait until
+ * initialization to call application functions.
+ */
+#if defined(MC_BUILDING_PLUGIN) && defined(MC_USING_SHARED)
 #define MC_PLUGIN_API_DEFAULT { sizeof(mc_plugin_api), MC_PLUGIN_ABI_VERSION, \
-    NULL, NULL, NULL, NULL, NULL, NULL }
+    NULL, NULL, NULL, NULL, NULL, NULL, MC_ABI_VERSION, mc_abi_version }
+#else
+#define MC_PLUGIN_API_DEFAULT { sizeof(mc_plugin_api), MC_PLUGIN_ABI_VERSION, \
+    NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL }
+#endif
 
-/* validate the host ABI/callbacks and the caller-provided plugin-table capacity
-before mc_plugin_get_api reads host callbacks or writes plugin metadata. newer
-host minor versions are accepted when they supply this SDK's required prefix/callbacks. no allocation,
-host calls, or plugin-table mutation. out_error is optional, points to an empty
-slot, and is cleared. after success, assign MC_PLUGIN_API_DEFAULT to out_plugin
-before filling metadata/hooks; validation does not initialize the table. */
+/**
+ * Check the host version, callbacks and plugin table capacity before writing
+ * the table. A newer host minor is accepted if the required prefix is present.
+ * Pass null or an empty error slot. This helper clears the slot and leaves
+ * the table untouched. On success, assign MC_PLUGIN_API_DEFAULT
+ * before filling in metadata and hooks.
+ */
 static inline mc_result mc_plugin_host_validate(
     uint32_t host_abi_version, const mc_plugin_host* host, mc_plugin_api* out_plugin, mc_error** out_error)
 {

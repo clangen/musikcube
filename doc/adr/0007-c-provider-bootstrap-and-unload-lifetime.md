@@ -23,6 +23,13 @@ initialization is entered, including failure. Host-owned errors copy diagnostics
 so they do not retain provider memory after unload. Providers obtain services
 through explicit tables rather than importing core implementation symbols.
 
+A plugin that calls the public application API declares its minimum
+application ABI and supplies the address of its linked `mc_abi_version()`.
+The host compares the major and minor requirements independently for each
+ABI, then compares function addresses before initialization. A plugin
+using only host tables supplies zero and null and needs no application
+library dependency.
+
 Factory tables are non-owning session views. The runtime stops admission,
 interrupts work, drains scoped callbacks, joins workers, and destroys instances
 before provider shutdown and native unload on the owner thread. Individual live
@@ -44,7 +51,10 @@ Per-plugin leases and draining add a second lifetime protocol without replacing
 ordered shutdown and can deadlock on handles needing owner-thread cleanup.
 Keeping images until process exit avoids some unload races but does not prove
 repeated embedding or session cleanup. One shared ABI version would conflate
-independent compatibility boundaries.
+independent compatibility boundaries. Comparing version numbers alone permits
+two copies of the same release to exchange handles despite having separate
+runtime state. A complete table of application functions would avoid a link
+dependency but duplicate the public API.
 
 ## Consequences
 
@@ -53,6 +63,11 @@ The engine must establish quiescence; passive factory views neither retain image
 nor delay shutdown. Header-only C++ helpers may generate C tables without adding
 a compiled C++ ABI. Native plugins remain trusted code: timeouts or forced unload
 cannot make a nonreturning provider safe.
+
+The check relies on an accurate declaration and normal shared library
+symbol resolution. It cannot discover an undeclared import or prevent the
+loader from rejecting a missing symbol before entry. Package linked plugins
+with the host's shared runtime.
 
 The [SDK lifecycle design](../design/musikcore-c-abi-design.md#plugin-descriptor-and-lifecycle)
 owns registry lookup, helpers, detailed call rules, and error handling. The LLD

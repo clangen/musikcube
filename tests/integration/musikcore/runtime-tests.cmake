@@ -31,9 +31,16 @@ if(TARGET server)
     "${PROJECT_SOURCE_DIR}/src/plugins/server/BlockingTranscoder.cpp"
     "${PROJECT_SOURCE_DIR}/src/plugins/server/TranscodingAudioDataStream.cpp")
   target_compile_definitions(musikcore_runtime_hardening_test PRIVATE TEST_SERVER_TRANSCODE)
-  add_dependencies(musikcore_runtime_hardening_test musikcore_byte_decoder server)
+  add_dependencies(musikcore_runtime_hardening_test musikcore_byte_decoder)
+
+  # load the server with the same shared runtime that owns its application handles.
+  add_executable(musikcore_server_playback_test ../integration/plugins/server-playback.cpp)
+  target_link_libraries(musikcore_server_playback_test PRIVATE musikcore ${CMAKE_DL_LIBS})
+  target_compile_features(musikcore_server_playback_test PRIVATE cxx_std_17)
+  add_dependencies(musikcore_server_playback_test server)
+  add_dependencies(musikcube_integration_tests musikcore_server_playback_test)
   add_test(NAME musikcore.integration.server.playback_service COMMAND ${isolated_test_command}
-    "$<TARGET_FILE:musikcore_runtime_hardening_test>" --stage --plugin "$<TARGET_FILE:server>" server_playback_service)
+    "$<TARGET_FILE:musikcore_server_playback_test>" "$<TARGET_FILE:server>")
   set_tests_properties(musikcore.integration.server.playback_service PROPERTIES
     LABELS "integration;server;plugins;contract" TIMEOUT 30)
   set(server_encoder_fixture)
