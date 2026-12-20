@@ -46,8 +46,7 @@
 using namespace musik::core::db;
 
 Connection::Connection() noexcept
-: transactionCounter(0)
-, connection(nullptr) {
+: connection(nullptr) {
 }
 
 Connection::~Connection() {

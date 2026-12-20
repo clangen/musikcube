@@ -759,7 +759,8 @@ typedef void (MC_CALL *mc_playlist_list_completion_fn)(
     mc_result result, const mc_playlist_entry *entries, size_t count, const mc_error *error, void *user_data);
 
 /**
- * On success, playlist_id identifies the playlist. Older servers may return zero for creation.
+ * Local writes report success and publish changes only after commit. On success,
+ * playlist_id identifies the playlist. Older servers may return zero for creation.
  * Failure yields zero. Error details are valid only during the callback.
  */
 typedef void (MC_CALL *mc_playlist_write_completion_fn)(

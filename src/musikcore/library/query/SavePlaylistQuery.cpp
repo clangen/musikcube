@@ -250,9 +250,6 @@ bool SavePlaylistQuery::AddCategoryTracksToPlaylist(
 }
 
 bool SavePlaylistQuery::CreatePlaylist(musik::core::db::Connection &db) {
-    ScopedTransaction transaction(db);
-
-    /* create playlist */
     Statement createPlaylist(CREATE_PLAYLIST_QUERY.c_str(), db);
     createPlaylist.BindText(0, this->playlistName);
     if (this->ownerSource) {
@@ -261,71 +258,30 @@ bool SavePlaylistQuery::CreatePlaylist(musik::core::db::Connection &db) {
     else {
         createPlaylist.BindNull(1);
     }
-
     if (createPlaylist.Step() != db::Done) {
-        transaction.Cancel();
         return false;
     }
-
     this->playlistId = db.LastInsertedId();
-
-    /* add tracks to playlist */
-    if (this->tracks) {
-        if (!this->AddTracksToPlaylist(db, this->playlistId, *this->tracks)) {
-            transaction.Cancel();
-            return false;
-        }
-    }
-    else {
-        if (!this->AddCategoryTracksToPlaylist(db, this->playlistId)) {
-            transaction.Cancel();
-            return false;
-        }
-    }
-
-    return true;
+    return this->AppendToPlaylist(db);
 }
 
-bool SavePlaylistQuery::RenamePlaylist(musik::core::db::Connection &db) {
+bool SavePlaylistQuery::RenamePlaylist(Connection& db) {
     Statement renamePlaylist(RENAME_PLAYLIST_QUERY.c_str(), db);
     renamePlaylist.BindText(0, this->playlistName);
     renamePlaylist.BindInt64(1, this->playlistId);
-    return (renamePlaylist.Step() == db::Done);
+    return renamePlaylist.Step() == db::Done;
 }
 
-bool SavePlaylistQuery::ReplacePlaylist(musik::core::db::Connection &db) {
-    ScopedTransaction transaction(db);
-
-    /* delete existing tracks, we'll replace 'em */
-    Statement createPlaylist(DELETE_PLAYLIST_TRACKS_QUERY.c_str(), db);
-    createPlaylist.BindInt64(0, this->playlistId);
-
-    if (createPlaylist.Step() != db::Done) {
-        transaction.Cancel();
-        return false;
-    }
-
-    /* add tracks to playlist */
-    if (!this->tracks || !this->AddTracksToPlaylist(db, playlistId, *this->tracks)) {
-        transaction.Cancel();
-        return false;
-    }
-
-    return true;
+bool SavePlaylistQuery::ReplacePlaylist(Connection& db) {
+    Statement remove(DELETE_PLAYLIST_TRACKS_QUERY.c_str(), db);
+    remove.BindInt64(0, this->playlistId);
+    return remove.Step() == db::Done && this->tracks && this->AddTracksToPlaylist(db, this->playlistId, *this->tracks);
 }
 
-bool SavePlaylistQuery::AppendToPlaylist(musik::core::db::Connection& db) {
-    ScopedTransaction transaction(db);
-
-    const bool result = this->tracks
+bool SavePlaylistQuery::AppendToPlaylist(Connection& db) {
+    return this->tracks
         ? this->AddTracksToPlaylist(db, this->playlistId, *this->tracks)
         : this->AddCategoryTracksToPlaylist(db, this->playlistId);
-
-    if (!result) {
-        transaction.Cancel();
-    }
-
-    return result;
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::CreateOwned(LibraryService::Shared library,
@@ -341,8 +297,9 @@ bool SavePlaylistQuery::ValidateMembership(Connection& db) {
     if (this->op != Operation::Create) {
         Statement playlist("SELECT source_id FROM playlists WHERE id=?", db);
         playlist.BindInt64(0, this->playlistId);
-        if (playlist.Step() != Row) {
-            this->failure = MC_ERROR_NOT_FOUND;
+        const auto status = playlist.Step();
+        if (status != Row) {
+            this->failure = status == Done ? MC_ERROR_NOT_FOUND : MC_ERROR_IO;
             return false;
         }
         if (!playlist.IsNull(0)) {
@@ -373,36 +330,32 @@ bool SavePlaylistQuery::ValidateMembership(Connection& db) {
 bool SavePlaylistQuery::OnRun(Connection& db) {
     this->result = false;
     this->failure = MC_ERROR_IO;
-    {
-        ScopedTransaction transaction(db);
-        if (!this->ValidateMembership(db)) {
-            transaction.Cancel();
-            /* the request was processed; its result describes the rejected
-            mutation. transport failure remains a separate query failure. */
-            return this->failure == MC_ERROR_INVALID_ARGUMENT || this->failure == MC_ERROR_NOT_FOUND;
-        }
-        switch (this->op) {
-            case Operation::Rename:
-                this->result = this->RenamePlaylist(db);
-                break;
-            case Operation::Replace:
-                this->result = this->ReplacePlaylist(db);
-                break;
-            case Operation::Create:
-                this->result = this->CreatePlaylist(db);
-                break;
-            case Operation::Append:
-                this->result = this->AppendToPlaylist(db);
-                break;
-        }
-        if (!this->result) {
-            transaction.Cancel();
-        }
+    ScopedTransaction transaction(db);
+    if (!this->ValidateMembership(db)) {
+        return this->failure == MC_ERROR_INVALID_ARGUMENT || this->failure == MC_ERROR_NOT_FOUND;
     }
-    if (this->result) {
-        this->SendPlaylistMutationBroadcast();
+
+    bool written = false;
+    switch (this->op) {
+        case Operation::Rename:
+            written = this->RenamePlaylist(db);
+            break;
+        case Operation::Replace:
+            written = this->ReplacePlaylist(db);
+            break;
+        case Operation::Create:
+            written = this->CreatePlaylist(db);
+            break;
+        case Operation::Append:
+            written = this->AppendToPlaylist(db);
+            break;
     }
-    return this->result;
+    if (!written || !transaction.Commit()) {
+        return false;
+    }
+    this->result = true;
+    this->SendPlaylistMutationBroadcast();
+    return true;
 }
 
 void SavePlaylistQuery::SendPlaylistMutationBroadcast() {

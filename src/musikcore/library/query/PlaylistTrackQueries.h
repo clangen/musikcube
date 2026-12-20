@@ -92,6 +92,7 @@ class RemoveFromPlaylistQuery : public QueryBase {
     protected:
         bool OnRun(musik::core::db::Connection& db) override {
             this->updated = 0;
+            size_t removed = 0;
 
             db::ScopedTransaction transaction(db);
 
@@ -107,13 +108,12 @@ class RemoveFromPlaylistQuery : public QueryBase {
                     deleteStmt.BindInt64(0, this->playlistId);
                     deleteStmt.BindText(1, this->externalIds[i].c_str());
                     deleteStmt.BindInt32(2, this->sortOrders[i]);
-                    if (deleteStmt.Step() == db::Done) {
-                        this->updated += static_cast<size_t>(db.LastModifiedRowCount());
+                    if (deleteStmt.Step() != db::Done) {
+                        return false;
                     }
+                    removed += static_cast<size_t>(db.LastModifiedRowCount());
                 }
             }
-
-            bool error = false;
 
             {
                 db::Statement playlistTracks(
@@ -130,26 +130,27 @@ class RemoveFromPlaylistQuery : public QueryBase {
                 int order = 0;
 
                 playlistTracks.BindInt64(0, this->playlistId);
-                while (playlistTracks.Step() == db::Row) {
+                int status;
+                while ((status = playlistTracks.Step()) == db::Row) {
                     updateStmt.ResetAndUnbind();
                     updateStmt.BindInt32(0, order++);
                     updateStmt.BindInt64(1, this->playlistId);
                     updateStmt.BindText(2, playlistTracks.ColumnText(0));
                     updateStmt.BindInt32(3, playlistTracks.ColumnInt32(1));
                     if (updateStmt.Step() != db::Done) {
-                        error = true;
-                        break;
+                        return false;
                     }
+                }
+                if (status != db::Done) {
+                    return false;
                 }
             }
 
-            if (!error) {
-                transaction.CommitAndRestart();
-            }
-            else {
-                this->updated = 0;
+            if (!transaction.Commit()) {
+                return false;
             }
 
+            this->updated = removed;
             if (this->updated > 0) {
                 this->library->Broadcast(
                     runtime::Message::Create(nullptr, message::PlaylistModified, playlistId));

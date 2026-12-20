@@ -39,53 +39,30 @@
 #include <musikcore/common/Contract.h>
 #include <sqlite/sqlite3.h>
 #include <stdexcept>
-#include <utility>
 
 using namespace musik::core::db;
 
-ScopedTransaction::ScopedTransaction(Connection& connection) {
-    this->Begin(connection);
+ScopedTransaction::ScopedTransaction(Connection& connection)
+: connection(&connection) {
+    if (connection.Execute("BEGIN IMMEDIATE TRANSACTION") != Okay) {
+        throw std::runtime_error("could not begin SQLite write transaction");
+    }
 }
 
 ScopedTransaction::~ScopedTransaction() {
-    this->End();
+    /* SQLite can roll back automatically on a write failure. if the transaction
+    is still open, release the writer before reusing the connection. */
+    if (this->connection && !sqlite3_get_autocommit(this->connection->NativeHandle())) {
+        musik::contract::Assert(
+            this->connection->Execute("ROLLBACK TRANSACTION") == Okay, "could not roll back SQLite transaction");
+    }
 }
 
-void ScopedTransaction::Cancel() noexcept {
-    this->canceled = true;
-}
-
-void ScopedTransaction::CommitAndRestart() {
-    auto& database = *this->connection;
-    if (!this->End()) {
-        throw std::runtime_error("could not commit SQLite transaction");
+bool ScopedTransaction::Commit() {
+    musik::contract::Assert(this->connection != nullptr, "SQLite transaction already committed");
+    if (this->connection->Execute("COMMIT TRANSACTION") != Okay) {
+        return false;
     }
-    this->Begin(database);
-}
-
-void ScopedTransaction::Begin(Connection& database) {
-    /* Stop before any writes if another connection still holds the writer. */
-    if (database.transactionCounter == 0 && database.Execute("BEGIN IMMEDIATE TRANSACTION") != Okay) {
-        throw std::runtime_error("could not begin SQLite write transaction");
-    }
-    ++database.transactionCounter;
-    this->connection = &database;
-    this->canceled = false;
-}
-
-bool ScopedTransaction::End() {
-    auto* database = std::exchange(this->connection, nullptr);
-    if (!database || --database->transactionCounter != 0) {
-        return true;
-    }
-    if (!this->canceled && database->Execute("COMMIT TRANSACTION") == Okay) {
-        return true;
-    }
-    /* SQLite can leave the transaction open after COMMIT fails. Release
-    the writer before another batch tries to use this connection. */
-    if (!sqlite3_get_autocommit(database->NativeHandle())) {
-        musik::contract::Assert(database->Execute("ROLLBACK TRANSACTION") == Okay,
-            "could not roll back SQLite transaction");
-    }
-    return this->canceled;
+    this->connection = nullptr;
+    return true;
 }

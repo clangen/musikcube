@@ -9,6 +9,9 @@ the slot it expects to hold `with_playback_async()`.
 
 ## Applications
 
+- A local playlist change becomes visible to listeners only after commit.
+  A failed write returns no playlist ID.
+
 - Pass the context with `MC_SERVICE_PLUGINS` first to plugin management,
   equalizer, visualizer and output calls. For example, change
   `mc_equalizer_get_state(&state)` to `mc_equalizer_get_state(context, &state)`.

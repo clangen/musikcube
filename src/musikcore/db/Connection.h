@@ -88,9 +88,7 @@ namespace musik { namespace core { namespace db {
             int RecordResult(int result) noexcept;
 
             friend class Statement;
-            friend class ScopedTransaction;
 
-            int transactionCounter;
             sqlite3 *connection;
             std::mutex mutex;
             std::atomic<uint64_t> errors { 0 };

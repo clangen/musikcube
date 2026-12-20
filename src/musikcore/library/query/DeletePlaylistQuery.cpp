@@ -68,24 +68,20 @@ DeletePlaylistQuery::DeletePlaylistQuery(musik::core::LibraryService::Shared lib
 
 bool DeletePlaylistQuery::OnRun(musik::core::db::Connection &db) {
     this->result = false;
-    {
-        ScopedTransaction transaction(db);
-
-        Statement deleteTracks(DELETE_PLAYLIST_TRACKS_QUERY.c_str(), db);
-        deleteTracks.BindInt64(0, this->playlistId);
-        Statement deletePlaylist(DELETE_PLAYLIST_QUERY.c_str(), db);
-        deletePlaylist.BindInt64(0, this->playlistId);
-
-        if (deleteTracks.Step() == db::Error || deletePlaylist.Step() == db::Error) {
-            transaction.Cancel();
-            return false;
-        }
+    ScopedTransaction transaction(db);
+    Statement deleteTracks(DELETE_PLAYLIST_TRACKS_QUERY.c_str(), db);
+    deleteTracks.BindInt64(0, this->playlistId);
+    Statement deletePlaylist(DELETE_PLAYLIST_QUERY.c_str(), db);
+    deletePlaylist.BindInt64(0, this->playlistId);
+    if (deleteTracks.Step() != db::Done || deletePlaylist.Step() != db::Done) {
+        return false;
     }
-
-    /* Refresh readers after both deletions commit. */
-    this->SendPlaylistMutationBroadcast();
+    if (!transaction.Commit()) {
+        return false;
+    }
     this->result = true;
-    return this->result;
+    this->SendPlaylistMutationBroadcast();
+    return true;
 }
 
 void DeletePlaylistQuery::SendPlaylistMutationBroadcast() {

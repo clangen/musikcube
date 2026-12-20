@@ -63,7 +63,6 @@ bool RemovePlaylistRowsQuery::OnRun(Connection& db) {
     playlist.BindInt64(0, playlistId);
     const auto playlistStatus = playlist.Step();
     if (playlistStatus != Row) {
-        transaction.Cancel();
         if (playlistStatus == Done) {
             result = MC_ERROR_NOT_FOUND;
             return true;
@@ -83,7 +82,6 @@ bool RemovePlaylistRowsQuery::OnRun(Connection& db) {
         visible.push_back(displayed.ColumnInt64(0));
     }
     if (status != Done) {
-        transaction.Cancel();
         return false;
     }
     auto positions = rows;
@@ -93,7 +91,6 @@ bool RemovePlaylistRowsQuery::OnRun(Connection& db) {
         std::adjacent_find(positions.begin(), positions.end()) != positions.end())
     {
         result = MC_ERROR_INVALID_ARGUMENT;
-        transaction.Cancel();
         return true;
     }
     std::unordered_set<int64_t> selected;
@@ -102,7 +99,6 @@ bool RemovePlaylistRowsQuery::OnRun(Connection& db) {
     }
     if (selected.size() != positions.size()) {
         result = MC_ERROR_INVALID_ARGUMENT;
-        transaction.Cancel();
         return true;
     }
     Statement remove("DELETE FROM playlist_tracks WHERE playlist_id=? AND id=?", db);
@@ -111,12 +107,13 @@ bool RemovePlaylistRowsQuery::OnRun(Connection& db) {
         remove.BindInt64(0, playlistId);
         remove.BindInt64(1, id);
         if (remove.Step() != Done) {
-            transaction.Cancel();
             return false;
         }
     }
-    result = MC_OK;
-    transaction.CommitAndRestart();
+    if (!transaction.Commit()) {
+        return false;
+    }
+    this->result = MC_OK;
     library->Broadcast(
         musik::core::runtime::Message::Create(nullptr, musik::core::message::PlaylistModified, playlistId));
     return true;

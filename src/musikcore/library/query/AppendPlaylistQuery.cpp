@@ -95,13 +95,11 @@ bool AppendPlaylistQuery::OnRun(musik::core::db::Connection &db) {
     Statement playlist("SELECT source_id FROM playlists WHERE id=?", db);
     playlist.BindInt64(0, playlistId);
     if (playlist.Step() != db::Row) {
-        transaction.Cancel();
         return false;
     }
     const auto owner = playlist.IsNull(0) ? std::optional<int32_t>() : playlist.ColumnInt32(0);
     const auto first = ReservePlaylistPositions(db, playlistId, this->offset, tracks.size());
     if (!first) {
-        transaction.Cancel();
         return false;
     }
 
@@ -122,12 +120,13 @@ bool AppendPlaylistQuery::OnRun(musik::core::db::Connection &db) {
             insertTrack.BindNull(4);
         }
         if (insertTrack.Step() != db::Done || db.LastModifiedRowCount() != 1) {
-            transaction.Cancel();
             return false;
         }
     }
 
-    transaction.CommitAndRestart();
+    if (!transaction.Commit()) {
+        return false;
+    }
 
     this->SendPlaylistMutationBroadcast();
 

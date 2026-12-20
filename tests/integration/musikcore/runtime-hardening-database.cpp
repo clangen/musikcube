@@ -3,6 +3,7 @@
 #include "../../support/check.h"
 #include "../../support/host-wakeup.h"
 #include <musikcore/library/LibraryServices.h>
+#include <musikcore/library/LocalLibraryService.h>
 #include <musikcore/api-impl/sdk/library-handles.h>
 #include <future>
 #include <sqlite3.h>
@@ -168,9 +169,60 @@ namespace runtime_tests {
             TEST_CHECK(readMigrationValue("SELECT count(*) FROM pending_migration_scan") == 0);
     }
 
-    /* independent read snapshots must see committed WAL data while the indexer
-    keeps an uncommitted write open, even with legacy shared-cache mode enabled. */
+    static bool checkPlaylistCommit() {
+        auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
+        options.services = MC_SERVICE_NONE;
+        api::Context context(options);
+        auto writer = api::Library::OpenLocal(api::ReadPath(MC_PATH_DATA) + "/commit", api::LibraryAccess::ReadWrite);
+        context.SetLibrary(writer);
+        if (!TEST_CHECK(context.Dispatch() == MC_OK)) {
+            return false;
+        }
+        unsigned events = 0;
+        auto listener = context.RegisterPlaylistListener([&](const mc_playlist_event&) {
+            ++events;
+        });
+        auto local = std::static_pointer_cast<library::LocalLibraryService>(writer.Get()->instance->Service());
+        /* veto the final commit after every statement has succeeded. */
+        const auto veto = [&](bool reject) {
+            return local->Dispatcher().Call([&] {
+                const auto fail = +[](void*) {
+                    return 1;
+                };
+                sqlite3_commit_hook(local->GetConnection().NativeHandle(), reject ? fail : nullptr, nullptr);
+                return MC_OK;
+            });
+        };
+        mc_result status = MC_ERROR_INTERNAL;
+        int64_t id = -1;
+        const auto complete = [&](mc_result result, int64_t saved, std::string_view) {
+            status = result;
+            id = saved;
+        };
+        const auto create = [&] {
+            return context.Wait(writer.SavePlaylistByIds(context, 0, "commit", {}, complete));
+        };
+        if (!TEST_CHECK(veto(true) == MC_OK && create() == MC_OK) ||
+            !TEST_CHECK(status == MC_ERROR_IO && id == 0 && events == 0) ||
+            !TEST_CHECK(veto(false) == MC_OK && create() == MC_OK) ||
+            !TEST_CHECK(status == MC_OK && id > 0 && events == 1))
+        {
+            return false;
+        }
+        const auto saved = id;
+        const auto remove = [&] {
+            return context.Wait(writer.DeletePlaylist(context, saved, complete));
+        };
+        return TEST_CHECK(veto(true) == MC_OK && remove() == MC_OK) &&
+            TEST_CHECK(status == MC_ERROR_IO && id == 0 && events == 1) &&
+            TEST_CHECK(veto(false) == MC_OK && remove() == MC_OK) &&
+            TEST_CHECK(status == MC_OK && id == saved && events == 2);
+    }
+
     bool checkWriteTransactions() {
+        if (!checkPlaylistCommit()) {
+            return false;
+        }
         const auto filename = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "transactions.db";
         db::Connection first, second;
         if (!TEST_CHECK(first.Open(filename.string()) == db::Okay && second.Open(filename.string()) == db::Okay)) {
@@ -200,18 +252,15 @@ namespace runtime_tests {
             if (!TEST_CHECK(second.Execute("INSERT INTO child VALUES (1)") == db::Okay)) {
                 return false;
             }
-            try {
-                invalid.CommitAndRestart();
-            }
-            catch (const std::runtime_error&) {
-                commitFailed = true;
-            }
+            commitFailed = !invalid.Commit();
         }
         db::Statement children("SELECT COUNT(*) FROM child", second);
         return TEST_CHECK(commitFailed && sqlite3_get_autocommit(second.NativeHandle())) &&
             TEST_CHECK(children.Step() == db::Row && children.ColumnInt64(0) == 0);
     }
 
+    /* independent read snapshots must see committed WAL data while the indexer
+    keeps an uncommitted write open, even with legacy shared-cache mode enabled. */
     bool checkReadIsolation() {
         const auto path = std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "musik.db";
         const auto text = path.u8string();

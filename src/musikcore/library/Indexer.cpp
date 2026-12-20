@@ -912,6 +912,9 @@ void Indexer::SyncOptimize() {
     optimize(this->dbConnection, "genre", "genres");
     optimize(this->dbConnection, "artist", "artists");
     optimize(this->dbConnection, "album", "albums");
+    if (!transaction.Commit()) {
+        throw std::runtime_error("could not commit library sort order");
+    }
 }
 
 void Indexer::ProcessAddRemoveQueue() {
@@ -1039,12 +1042,9 @@ void Indexer::FinishBatch(bool commit) {
     if (!this->trackTransaction) {
         return;
     }
-    if (!commit) {
-        this->trackTransaction->Cancel();
-    }
-    const auto errors = this->dbConnection.ErrorCount();
+    const bool committed = commit && this->trackTransaction->Commit();
     this->trackTransaction.reset();
-    if (!commit || this->dbConnection.ErrorCount() != errors) {
+    if (!committed) {
         for (const auto& file : this->newThumbnails) {
             std::error_code error;
             std::filesystem::remove(file, error);

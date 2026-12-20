@@ -4,6 +4,10 @@
 
 ## Release tasks
 
+- [x] Report playlist success and publish changes only after a successful
+  commit. Verify failed commits, rollback and retry in
+  `musikcore.integration.runtime.write_transactions`.
+
 - [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
   experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)
   covers the coordinated rebuild. Check the event offsets, initializers and

@@ -35,29 +35,24 @@
 #pragma once
 
 #include <musikcore/config.h>
-#include <map>
 
 namespace musik { namespace core { namespace db {
 
     class Connection;
 
+    /* one writer owns the transaction. leaving scope without a successful
+    `Commit()` rolls back all changes, including on an exception. */
     class ScopedTransaction {
-        public:
-            DELETE_CLASS_DEFAULTS(ScopedTransaction)
+    public:
+        explicit ScopedTransaction(Connection& connection);
+        ~ScopedTransaction();
 
-            ScopedTransaction(Connection &connection);
-            ~ScopedTransaction();
+        DELETE_CLASS_DEFAULTS(ScopedTransaction)
 
-            void Cancel() noexcept;
-            void CommitAndRestart();
+        [[nodiscard]] bool Commit();
 
-        private:
-            void Begin(Connection& database);
-            bool End();
-
-            Connection* connection = nullptr;
-            bool canceled;
+    private:
+        Connection* connection;
     };
 
 } } }
-

@@ -64,7 +64,6 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
     playlist.BindInt64(0, playlistId);
     const auto playlistStatus = playlist.Step();
     if (playlistStatus != Row) {
-        transaction.Cancel();
         if (playlistStatus == Done) {
             result = MC_ERROR_NOT_FOUND;
             return true;
@@ -84,7 +83,6 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
         visible.push_back(displayed.ColumnInt64(0));
     }
     if (status != Done) {
-        transaction.Cancel();
         return false;
     }
     auto positions = rows;
@@ -94,7 +92,6 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
         std::adjacent_find(positions.begin(), positions.end()) != positions.end())
     {
         result = MC_ERROR_INVALID_ARGUMENT;
-        transaction.Cancel();
         return true;
     }
     std::vector<int64_t> picked;
@@ -105,7 +102,6 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
     std::unordered_set<int64_t> visibleSet(visible.begin(), visible.end());
     if (pickedSet.size() != picked.size() || visibleSet.size() != visible.size()) {
         result = MC_ERROR_INVALID_ARGUMENT;
-        transaction.Cancel();
         return true;
     }
     const size_t gap = destination -
@@ -126,7 +122,6 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
         all.push_back(entries.ColumnInt64(0));
     }
     if (status != Done) {
-        transaction.Cancel();
         return false;
     }
     size_t next = 0;
@@ -142,12 +137,13 @@ bool MovePlaylistRowsQuery::OnRun(Connection& db) {
         update.BindInt64(1, playlistId);
         update.BindInt64(2, all[i]);
         if (update.Step() != Done) {
-            transaction.Cancel();
             return false;
         }
     }
-    result = MC_OK;
-    transaction.CommitAndRestart();
+    if (!transaction.Commit()) {
+        return false;
+    }
+    this->result = MC_OK;
     library->Broadcast(
         musik::core::runtime::Message::Create(nullptr, musik::core::message::PlaylistModified, playlistId));
     return true;
