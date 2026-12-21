@@ -1473,9 +1473,16 @@ namespace {
         Changes expected;
         const auto observed = [&](mc_playlist_event_type type, int64_t id) {
             expected.emplace_back(type, id);
-            return waitFor(context, host, [&] {
+            const bool received = waitFor(context, host, [&] {
                 return selected.size() >= expected.size() && pinned.size() >= expected.size();
-            }) && selected == expected && pinned == expected;
+            });
+            if (!received || selected != expected || pinned != expected) {
+                std::fprintf(stderr, "Playlist event mismatch after event %d for playlist %lld "
+                    "(expected %zu events, selected %zu, pinned %zu)\n",
+                    type, static_cast<long long>(id), expected.size(), selected.size(), pinned.size());
+                return false;
+            }
+            return true;
         };
         std::optional<mc_result> outcome;
         const auto completed = [&](mc_result expected = MC_OK) {
@@ -1507,7 +1514,9 @@ namespace {
             Predicate::Equals("title", "Morning Light"),
             Predicate::IsMissing("tag:absent"),
         });
-        query.order = MC_TRACK_SEARCH_LAST_PLAYED_ASC;
+        /* playback can update last_played between the preview and reopening
+        the playlist. use the fixture's distinct titles to keep the order stable. */
+        query.order = MC_TRACK_SEARCH_TITLE;
         query.maxTracks = 2;
         TrackList preview;
         library.OpenTrackPredicateQuery(context, &owner, query,
@@ -1582,6 +1591,7 @@ namespace {
             outcome = status;
         });
         if (!completed() || !opened) {
+            std::fputs("Reopened smart playlist did not match the first preview track\n", stderr);
             return false;
         }
 
@@ -1828,6 +1838,14 @@ namespace {
                 std::fputs("Remote playlist read failed\n", stderr);
                 return false;
             }
+            /* the delete reply and its notification travel independently. wait
+            for both before the smart playlist test starts recording events. */
+            bool deletionObserved = false;
+            auto listener = context.RegisterPlaylistListener([&](const mc_playlist_event& event) {
+                if (event.type == MC_PLAYLIST_DELETED && event.payload.playlist_id == playlistId) {
+                    deletionObserved = true;
+                }
+            });
             std::optional<mc_result> deleted;
             library->DeletePlaylist(context, playlistId,
                 [&](mc_result status, int64_t, std::string_view) { deleted = status; });
@@ -1835,6 +1853,12 @@ namespace {
                 std::fputs("Remote playlist deletion failed\n", stderr);
                 return false;
             }
+            if (!waitFor(context, host, [&] { return deletionObserved; })) {
+                std::fputs("Remote playlist deletion notification missing\n", stderr);
+                return false;
+            }
+            listener.UnregisterListener();
+
             if (!checkRemoteSmartPlaylist(context, host, *library, *localLibrary)) {
                 std::fputs("Remote smart playlist round trip failed\n", stderr);
                 return false;
