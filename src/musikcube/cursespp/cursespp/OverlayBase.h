@@ -42,6 +42,7 @@
 #include <cursespp/Checkbox.h>
 #include <cursespp/Colors.h>
 #include <cursespp/ListWindow.h>
+#include <cursespp/ShortcutsWindow.h>
 
 namespace cursespp {
     class OverlayBase : public LayoutBase, public IOverlay {
@@ -82,6 +83,25 @@ namespace cursespp {
             }
 
         protected:
+            std::shared_ptr<ShortcutsWindow> AddDefaultDialogButtons(
+                const std::string& cancel, const std::string& accept, std::function<void()> onAccept)
+            {
+                auto shortcuts = std::make_shared<ShortcutsWindow>();
+                shortcuts->SetAlignment(text::AlignRight);
+                shortcuts->AddShortcut("ESC", cancel);
+                shortcuts->AddShortcut("ENTER", accept);
+                shortcuts->SetChangedCallback([this, onAccept = std::move(onAccept)](const std::string& key) {
+                    if (key == "ENTER") {
+                        onAccept();
+                    }
+                    else if (key == "ESC") {
+                        this->Dismiss();
+                    }
+                });
+                this->AddWindow(shortcuts);
+                return shortcuts;
+            }
+
             static void style(TextLabel& label) {
                 label.SetContentColor(Color::OverlayContent);
                 label.SetFocusedContentColor(Color::OverlayTextFocused);

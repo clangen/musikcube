@@ -35,8 +35,15 @@
 #pragma once
 
 #include <cursespp/Window.h>
+#include <string>
 
 namespace musik { namespace cube { namespace windowutil {
+
+    void ShowMessage(const std::string& text);
+
+    bool MenuSelectionExpired() noexcept;
+
+    void ExtendMenuSelectionTimeout() noexcept;
 
     extern bool WasHeaderClicked(
         cursespp::Window* window,

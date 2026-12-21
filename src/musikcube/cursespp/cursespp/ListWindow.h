@@ -78,7 +78,8 @@ namespace cursespp {
             /* virtual methods we define */
             virtual void ScrollTo(size_t index);
             virtual size_t GetSelectedIndex();
-            virtual void SetSelectedIndex(size_t index);
+            /* a rejected selection must also stop scrolling or activating the requested row. */
+            virtual bool SetSelectedIndex(size_t index);
             virtual bool IsEntryVisible(size_t index);
 
         protected:

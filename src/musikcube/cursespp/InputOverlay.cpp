@@ -69,6 +69,13 @@ InputOverlay::InputOverlay() {
     style(*this->textInput);
 }
 
+InputOverlay::InputOverlay(const std::string& cancel, const std::string& accept)
+: InputOverlay() {
+    this->shortcuts = this->AddDefaultDialogButtons(cancel, accept, [this] {
+        this->textInput->KeyPress("KEY_ENTER");
+    });
+}
+
 InputOverlay::~InputOverlay() {
 }
 
@@ -87,6 +94,10 @@ void InputOverlay::Layout() {
             2, /* below the title, plus an extra space */
             this->GetContentWidth() - 2,
             3); /* top and bottom border plus text */
+
+        if (this->shortcuts) {
+            this->shortcuts->MoveAndResize(0, this->GetContentHeight() - 1, this->GetContentWidth(), 1);
+        }
 
         this->Redraw();
     }
@@ -184,6 +195,9 @@ void InputOverlay::OnVisibilityChanged(bool visible) {
 void InputOverlay::RecalculateSize() {
     this->width = this->setWidth > 0 ? this->setWidth : DEFAULT_WIDTH;
     this->height = 1 + 1 + 1 + 3 + 1; /* top frame + text + space + text input + bottom frame */
+    if (this->shortcuts) {
+        ++this->height;
+    }
 
     /* constrain to app bounds */
     this->height = std::max(0, std::min(Screen::GetHeight() - 4, this->height));

@@ -52,6 +52,7 @@ namespace cursespp {
             using KeyInterceptorCallback = std::function<bool(ListOverlay* sender, std::string key)>;
 
             ListOverlay();
+            ListOverlay(const std::string& cancel, const std::string& accept);
             virtual ~ListOverlay();
 
             ListOverlay& SetTitle(const std::string& title);
@@ -82,6 +83,9 @@ namespace cursespp {
             class CustomListWindow;
 
             void RecalculateSize();
+
+            std::shared_ptr<ShortcutsWindow> shortcuts;
+            int ListHeight() const;
             bool ScrollbarVisible();
             void UpdateContents();
 

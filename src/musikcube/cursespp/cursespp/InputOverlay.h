@@ -51,6 +51,7 @@ namespace cursespp {
             using InputAcceptedCallback = std::function<void(const std::string&)>;
 
             InputOverlay();
+            InputOverlay(const std::string& cancel, const std::string& accept);
             virtual ~InputOverlay();
 
             InputOverlay& SetTitle(const std::string& title);
@@ -72,6 +73,8 @@ namespace cursespp {
 
         private:
             void RecalculateSize();
+
+            std::shared_ptr<ShortcutsWindow> shortcuts;
 
             std::string title, text;
             int x, y;

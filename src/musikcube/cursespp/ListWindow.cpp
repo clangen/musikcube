@@ -86,14 +86,16 @@ void ListWindow::DecorateFrame() {
 }
 
 void ListWindow::ScrollToTop() {
-    this->SetSelectedIndex(0);
-    this->ScrollTo(0);
+    if (this->SetSelectedIndex(0)) {
+        this->ScrollTo(0);
+    }
 }
 
 void ListWindow::ScrollToBottom() {
-    IScrollAdapter& adapter = this->GetScrollAdapter();
-    this->SetSelectedIndex(std::max((size_t) 0, adapter.GetEntryCount() - 1));
-    this->ScrollTo(selectedIndex);
+    const auto count = this->GetScrollAdapter().GetEntryCount();
+    if (count && this->SetSelectedIndex(count - 1)) {
+        this->ScrollTo(this->selectedIndex);
+    }
 }
 
 void ListWindow::ScrollUp(int delta) {
@@ -115,8 +117,9 @@ void ListWindow::ScrollUp(int delta) {
 
         drawIndex = std::max(0, drawIndex);
 
-        this->SetSelectedIndex(newIndex);
-        this->ScrollTo(drawIndex);
+        if (this->SetSelectedIndex(newIndex)) {
+            this->ScrollTo(drawIndex);
+        }
     }
 }
 
@@ -175,7 +178,9 @@ void ListWindow::ScrollDown(int delta) {
             drawIndex = drawIndex + delta;
         }
 
-        this->SetSelectedIndex(newIndex);
+        if (!this->SetSelectedIndex(newIndex)) {
+            return;
+        }
 
         this->ScrollTo(drawIndex);
 
@@ -197,21 +202,23 @@ void ListWindow::PageUp() {
     there is more to see. */
     target = (target > 0) ? target + 1 : 0;
 
-    this->SetSelectedIndex((target == 0) ? 0 : target + 1);
-    this->ScrollTo(target);
+    if (this->SetSelectedIndex((target == 0) ? 0 : target + 1)) {
+        this->ScrollTo(target);
+    }
 }
 
 void ListWindow::PageDown() {
     /* page down always makes the last item of this page, the first item
     of the next page, and selects the following item. */
 
-    IScrollAdapter &adapter = this->GetScrollAdapter();
-    ScrollPos spos = this->GetScrollPosition();
-
-    size_t lastVisible = spos.firstVisibleEntryIndex + spos.visibleEntryCount - 1;
-    this->SetSelectedIndex(std::min(adapter.GetEntryCount() - 1, lastVisible + 1));
-
-    this->ScrollTo(lastVisible);
+    const auto count = this->GetScrollAdapter().GetEntryCount();
+    const auto& pos = this->GetScrollPosition();
+    if (count && pos.visibleEntryCount) {
+        const auto lastVisible = pos.firstVisibleEntryIndex + pos.visibleEntryCount - 1;
+        if (this->SetSelectedIndex(std::min(count - 1, lastVisible + 1))) {
+            this->ScrollTo(lastVisible);
+        }
+    }
 }
 
 void ListWindow::ScrollTo(size_t index) {
@@ -232,13 +239,11 @@ bool ListWindow::IsEntryVisible(size_t index) {
     return (index >= first && index < last);
 }
 
-void ListWindow::SetSelectedIndex(size_t index) {
+bool ListWindow::SetSelectedIndex(size_t index) {
     if (this->selectedIndex != index) {
-        if (index > this->GetScrollAdapter().GetEntryCount() &&
-            index != NO_SELECTION)
-        {
+        if (index != NO_SELECTION && index >= this->GetScrollAdapter().GetEntryCount()) {
             this->selectedIndex = NO_SELECTION;
-            return;
+            return false;
         }
 
         size_t prev = this->selectedIndex;
@@ -254,6 +259,7 @@ void ListWindow::SetSelectedIndex(size_t index) {
         this->OnSelectionChanged(index, prev); /* internal */
         this->SelectionChanged(this, index, prev); /* external */
     }
+    return this->GetSelectedIndex() == index;
 }
 
 size_t ListWindow::GetSelectedIndex() {
@@ -324,14 +330,14 @@ bool ListWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
         if (event.Button1Clicked()) {
             this->SetSelectedIndex(offset);
         }
-        if (event.Button3Clicked()) {
-            this->SetSelectedIndex(offset);
+        if (event.Button3Clicked() && this->SetSelectedIndex(offset)) {
             this->OnEntryContextMenu(offset);
         }
         else if (event.Button1DoubleClicked()) {
             this->FocusInParent();
-            this->SetSelectedIndex(offset);
-            this->OnEntryActivated(offset); /* internal */
+            if (this->SetSelectedIndex(offset)) {
+                this->OnEntryActivated(offset);
+            }
         }
     }
 

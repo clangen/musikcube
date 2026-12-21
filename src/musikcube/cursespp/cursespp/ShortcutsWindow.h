@@ -50,6 +50,8 @@ namespace cursespp {
             ShortcutsWindow();
             virtual ~ShortcutsWindow();
 
+            static size_t ShortcutWidth(const std::string& key, const std::string& description);
+
             void SetAlignment(text::TextAlign alignment);
 
             void AddShortcut(

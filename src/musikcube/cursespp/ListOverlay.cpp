@@ -116,6 +116,13 @@ ListOverlay::ListOverlay() {
     this->AddWindow(this->listWindow);
 }
 
+ListOverlay::ListOverlay(const std::string& cancel, const std::string& accept)
+: ListOverlay() {
+    this->shortcuts = this->AddDefaultDialogButtons(cancel, accept, [this] {
+        this->listWindow->KeyPress("KEY_ENTER");
+    });
+}
+
 ListOverlay::~ListOverlay() {
     this->listWindow->Reset();
 }
@@ -132,12 +139,15 @@ void ListOverlay::Layout() {
 
         bool scrollbar = this->ScrollbarVisible();
         auto contentWidth = this->GetContentWidth() - 2; /* subtract padding */
-        auto contentHeight = this->height - 4; /* top and bottom padding + title */
+        const auto contentHeight = this->ListHeight();
         auto startX = 1; /* L padding */
         auto startY = 2; /* below the title, plus an extra space */
         auto listWidth = scrollbar ? contentWidth - 2 : contentWidth;
 
         this->listWindow->MoveAndResize(startX, startY, listWidth, contentHeight);
+        if (this->shortcuts) {
+            this->shortcuts->MoveAndResize(0, this->GetContentHeight() - 1, this->GetContentWidth(), 1);
+        }
 
         auto index = this->listWindow->GetSelectedIndex();
         if (!this->listWindow->IsEntryVisible(index)) {
@@ -156,9 +166,12 @@ void ListOverlay::Layout() {
     }
 }
 
+int ListOverlay::ListHeight() const {
+    return this->height - 4 - (this->shortcuts ? 1 : 0);
+}
+
 bool ListOverlay::ScrollbarVisible() {
-    auto contentHeight = this->height - 4; /* top and bottom padding + title */
-    return (int) this->listWindow->EntryCount() > contentHeight;
+    return (int) this->listWindow->EntryCount() > this->ListHeight();
 }
 
 ListOverlay& ListOverlay::SetTitle(const std::string& title) {
@@ -298,13 +311,13 @@ void ListOverlay::RecalculateSize() {
         this->width = this->setWidth > 0 ? this->setWidth : DEFAULT_WIDTH;
     }
 
-    this->height = 4; /* top frame + text + space + bottom frame */
+    this->height = 4 + (this->shortcuts ? 1 : 0); /* frame, title, space and optional buttons */
     const int maxHeight = Screen::GetHeight() - 4;
 
     if (this->adapter) {
         this->height = std::min(
             maxHeight,
-            (int) (4 + this->adapter->GetEntryCount()));
+            this->height + (int) this->adapter->GetEntryCount());
     }
 
     /* constrain to app bounds */

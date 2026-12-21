@@ -34,10 +34,36 @@
 
 #include <stdafx.h>
 #include "WindowUtil.h"
+#include <app/util/Locale.h>
+#include <cursespp/App.h>
+#include <cursespp/DialogOverlay.h>
+#include <chrono>
 
 using namespace cursespp;
 
 namespace musik { namespace cube { namespace windowutil {
+
+    namespace {
+        /* track, category and playlist menus share the same inactivity timeout. */
+        constexpr auto menuTimeout = std::chrono::minutes(1);
+        std::chrono::steady_clock::time_point menuExpiry;
+    }
+
+    bool MenuSelectionExpired() noexcept {
+        return std::chrono::steady_clock::now() > menuExpiry;
+    }
+
+    void ExtendMenuSelectionTimeout() noexcept {
+        menuExpiry = std::chrono::steady_clock::now() + menuTimeout;
+    }
+
+    void ShowMessage(const std::string& text) {
+        auto dialog = std::make_shared<DialogOverlay>();
+        dialog->SetTitle(_TSTR("default_overlay_title"))
+            .SetMessage(text)
+            .AddButton("KEY_ENTER", "ENTER", _TSTR("button_ok"));
+        App::Overlays().Push(dialog);
+    }
 
     bool WasHeaderClicked(Window* window, const IMouseHandler::Event* mouseEvent) noexcept {
         if (window && mouseEvent->y == -1) {

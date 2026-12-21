@@ -79,6 +79,11 @@ void ShortcutsWindow::SetActive(const std::string& key) {
     this->Redraw();
 }
 
+size_t ShortcutsWindow::ShortcutWidth(const std::string& key, const std::string& description) {
+    /* one leading cell and a space on either side of each label. */
+    return u8cols(key) + u8cols(description) + 5;
+}
+
 size_t ShortcutsWindow::CalculateLeftPadding() {
     if (this->alignment == text::AlignLeft) {
         return 0;
@@ -88,7 +93,7 @@ size_t ShortcutsWindow::CalculateLeftPadding() {
 
     for (size_t i = 0; i < this->entries.size(); i++) {
         auto e = this->entries[i];
-        padding -= std::min(padding, bounded_int(u8cols(e->key) + u8cols(e->description) + 5));
+        padding -= std::min(padding, bounded_int(ShortcutWidth(e->key, e->description)));
     }
 
     if (padding < 0) {
