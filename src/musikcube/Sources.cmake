@@ -22,12 +22,15 @@ set(musikcube_sources
   app/overlay/EqualizerOverlay.cpp
   app/overlay/LastFmOverlay.cpp
   app/overlay/PlaybackOverlays.cpp
+  app/overlay/PlaylistOverlays.cpp
   app/overlay/PlayQueueOverlays.cpp
   app/overlay/PluginOverlay.cpp
   app/overlay/PreampOverlay.cpp
   app/overlay/ReassignHotkeyOverlay.cpp
   app/overlay/ServerOverlay.cpp
   app/overlay/SettingsOverlays.cpp
+  app/overlay/SmartPlaylistOverlay.cpp
+  app/overlay/SmartRuleRows.cpp
   app/overlay/TrackOverlays.cpp
   app/overlay/VisualizerOverlay.cpp
   app/util/ConsoleLogger.cpp

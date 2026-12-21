@@ -107,6 +107,10 @@ namespace musik {
                     BrowseCategoryFilter,
 
                     /* browse -> playlists */
+                    BrowsePlaylistActions,
+                    BrowsePlaylistsNewSmart,
+                    BrowsePlaylistsEditRules,
+                    BrowsePlaylistsFixedCopy,
                     BrowsePlaylistsNew,
                     BrowsePlaylistsSave,
                     BrowsePlaylistsRename,
@@ -141,6 +145,7 @@ namespace musik {
 
                 static bool Is(Id id, const std::string& kn);
                 static std::string Get(Id id);
+                static std::string Label(Id id);
                 static void Set(Id id, const std::string& kn);
                 static void Reset();
                 static std::string Existing(const std::string& kn);

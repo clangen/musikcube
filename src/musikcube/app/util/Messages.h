@@ -66,6 +66,7 @@ namespace musik {
             static const int RefreshIndexerProgress  = First + 23;
             static const int TogglePause             = First + 24;
             static const int RetryPause              = First + 25;
+            static const int JumpToPlaylist          = First + 26;
 
         }
     }
