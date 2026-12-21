@@ -18,3 +18,26 @@ set_target_properties(musikcube_transport_format_test PROPERTIES
 add_dependencies(musikcube_unit_tests musikcube_transport_format_test)
 add_test(NAME musikcube.unit.transport_format COMMAND musikcube_transport_format_test)
 set_tests_properties(musikcube.unit.transport_format PROPERTIES LABELS "unit;musikcube;transport" TIMEOUT 10)
+
+set(smart_rules_dir "${PROJECT_SOURCE_DIR}/src/musikcube/app/model")
+add_executable(musikcube_smart_rules_test
+  unit/musikcube/smart-playlists/rules.cpp "${smart_rules_dir}/SmartPlaylistRules.cpp")
+target_include_directories(musikcube_smart_rules_test PRIVATE "${smart_rules_dir}" "${PROJECT_SOURCE_DIR}/include")
+set_target_properties(musikcube_smart_rules_test PROPERTIES
+  CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+add_dependencies(musikcube_unit_tests musikcube_smart_rules_test)
+add_test(NAME musikcube.unit.smart_rules COMMAND musikcube_smart_rules_test)
+set_tests_properties(musikcube.unit.smart_rules PROPERTIES LABELS "unit;musikcube;playlists" TIMEOUT 10)
+
+add_executable(musikcube_smart_date_test unit/musikcube/smart-date.cpp)
+target_include_directories(musikcube_smart_date_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube")
+set_target_properties(musikcube_smart_date_test PROPERTIES
+  CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+add_dependencies(musikcube_unit_tests musikcube_smart_date_test)
+add_test(NAME musikcube.unit.smart_date COMMAND musikcube_smart_date_test)
+set_tests_properties(musikcube.unit.smart_date PROPERTIES LABELS "unit;musikcube;playlists" TIMEOUT 10)
+if(UNIX)
+  set_tests_properties(musikcube.unit.smart_date PROPERTIES ENVIRONMENT "TZ=PST8PDT,M3.2.0,M11.1.0")
+endif()

@@ -16,6 +16,7 @@ set(musikcube_sources
   app/layout/TrackSearchLayout.cpp
   app/model/DirectoryAdapter.cpp
   app/model/HotkeysAdapter.cpp
+  app/model/SmartPlaylistRules.cpp
   app/overlay/BrowseOverlays.cpp
   app/overlay/ColorThemeOverlay.cpp
   app/overlay/EqualizerOverlay.cpp
