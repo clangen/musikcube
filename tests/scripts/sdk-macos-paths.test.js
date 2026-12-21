@@ -21,6 +21,11 @@ test('macOS SDK staging uses its checkout and the wrapper build/output paths', (
         require(name) {
             if (name === 'fs') return fakeFs;
             if (name === 'path') return path;
+            if (name === './stage-macos-runtime') return (directory, runtime) => {
+                assert.equal(directory, build);
+                assert.equal(runtime, path.join(build, 'bin'));
+                return [];
+            };
             if (name === path.join(root, 'script/unix-build-config')) {
                 return { buildArchiveConfiguration: () => ({ env: { TMPDIR: build }, cmake: [] }) };
             }

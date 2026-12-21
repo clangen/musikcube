@@ -142,6 +142,9 @@ if (invalid || (mac && (target || glibcMax))) {
 }
 
 const root = resolve(packagePath);
+const carbon = mac && !vendorMode && root.endsWith('.app');
+const executables = carbon ? ['Contents/MacOS/musikcube-carbon'] : ['musikcube', 'musikcubed'];
+const runtime = carbon ? 'Contents/Resources/musikcore' : '';
 
 const ls = async (leaf) => {
   const output = await readdir(`${root}/${leaf}`);
@@ -316,7 +319,7 @@ let executableRpathRoots;
 const expandMacPath = (path, file, packageRoot) => {
   const substitutions = [
     ['@loader_path', dirname(file)],
-    ['@executable_path', packageRoot],
+    ['@executable_path', join(packageRoot, dirname(executables[0]))],
   ];
   for (const [prefix, directory] of substitutions) {
     if (path === prefix) return directory;
@@ -337,7 +340,7 @@ const packagedMacFile = async (packageRoot, candidate) => {
 
 const macExecutableRpathRoots = async (packageRoot) => {
   if (!executableRpathRoots) {
-    executableRpathRoots = Promise.all(['musikcube', 'musikcubed'].map(async (name) => {
+    executableRpathRoots = Promise.all(executables.map(async (name) => {
       const file = await realpath(join(root, name));
       const { rpaths } = await loadCommandsMac(file);
       return rpaths.map((path) => expandMacPath(path, file, packageRoot));
@@ -352,7 +355,7 @@ const lddMac = async (fn) => {
   const file = await realpath(join(root, fn));
   const { needed, rpaths, ids } = await loadCommandsMac(file);
   const searchRoots = new Set(rpaths.map((path) => expandMacPath(path, file, packageRoot)));
-  if (fn !== 'musikcube' && fn !== 'musikcubed') {
+  if (!executables.includes(fn)) {
     for (const path of await macExecutableRpathRoots(packageRoot)) searchRoots.add(path);
   }
   const problems = [];
@@ -372,7 +375,7 @@ const lddMac = async (fn) => {
   }
 
   for (const name of needed) {
-    if (validLibraries.has(name)) continue;
+    if (validLibraries.has(name) && (!carbon || name.startsWith('/System/') || name.startsWith('/usr/lib/'))) continue;
 
     if (name.startsWith('@rpath/')) {
       const suffix = name.slice('@rpath/'.length);
@@ -480,14 +483,14 @@ const main = async () => {
   if (vendorMode) {
     await scanVendor();
   } else {
-    await ldd('musikcube');
-    await ldd('musikcubed');
-    await ldd(`libmusikcore${filetype}`);
-    await lddDir('plugins');
-    if (mac && (await readdir(join(root, 'plugins'))).includes('musikcube-projectm')) {
-      await ldd('plugins/musikcube-projectm');
+    for (const file of executables) await ldd(file);
+    await ldd(join(runtime, `libmusikcore${filetype}`));
+    const plugins = join(runtime, 'plugins');
+    await lddDir(plugins);
+    if (mac && (await readdir(join(root, plugins))).includes('musikcube-projectm')) {
+      await ldd(join(plugins, 'musikcube-projectm'));
     }
-    await lddDir('lib');
+    await lddDir(join(runtime, 'lib'));
   }
 
   if (errors) {

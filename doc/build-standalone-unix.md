@@ -107,6 +107,21 @@ Windows with their respective vendor prerequisites.
 
 For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crosscompile-rpi.md).
 
+### macOS standalone builds
+
+Run `node script/build-and-archive.js` to build both applications. The build
+fetches the pinned `musikcore-bindings` revision from
+[`test-bindings/revision`](../.github/actions/test-bindings/revision) into
+`build/third-party`. Carbon uses this checkout's headers and the same staged
+musikcore library, plugins and dependencies as the terminal application.
+
+Under `dist/<version>/` the terminal archive remains
+`musikcube_<version>_macos_<arch>.tar.bz2`. The separate
+`musikcube-carbon_<version>_macos_<arch>.zip` contains just
+`musikcube-carbon.app`. You can also run the ad hoc signed app directly
+from the output directory. Use `--skip-archive` to skip packaging and the
+Carbon build.
+
 The macOS standalone build also compiles ncurses and libev into the vendor sysroot, links them statically, and packages the matching terminfo database. Rebuild the vendor directory when upgrading from a build that used the Homebrew copies.
 
 ### Running all release builds on GitHub
@@ -117,10 +132,10 @@ one workflow run. Each platform workflow can also be started individually.
 GitHub requires the manual workflow to be present on the default branch
 before it appears in the Actions UI.
 
-### Signing and notarizing the macOS CI archive
+### Signing and notarizing the macOS CI archives
 
 The manual **macOS 4.0 build** workflow on `clangen/4.0.0` smoke-tests the
-packaged daemon, signs the release with Developer ID, and submits it to Apple
+packaged daemon, signs both releases with Developer ID, and submits them to Apple
 using credentials from the `macos-release` environment.
 
 In repository Settings → Environments,
@@ -151,9 +166,12 @@ gh secret set APPLE_APP_SPECIFIC_PASSWORD --repo "$repo" --env macos-release
 gh variable set APPLE_TEAM_ID --repo "$repo" --env macos-release --body 635V3B9CTU
 ```
 
-CI imports the identity into a temporary runner keychain, signs the staged
-executables and libraries, and submits a ZIP of that directory to Apple.
-GitHub uploads that exact ZIP after Apple returns `Accepted`. The standalone executables use Apple's online notarization
-ticket. For a local release with an existing keychain identity and notarytool
+CI imports the identity into a temporary runner keychain and signs the staged
+executables and libraries before signing the Carbon bundle. Once Apple accepts
+both ZIPs, CI staples the ticket to the app, repackages it and verifies the
+extracted download. The terminal executables use Apple's online notarization
+ticket. GitHub publishes the two ZIPs as separate artifacts.
+
+For a local release with an existing keychain identity and notarytool
 profile, run `script/notarize-macos.sh <version> <identity> <profile>` after
 building the archive.

@@ -6,6 +6,7 @@ const {
 } = require('fs');
 const { join, resolve } = require('path');
 const archiveVersion = require('./archive-version');
+const stageMacRuntime = require('./stage-macos-runtime');
 const {
   buildArchiveConfiguration, compilerNames, configureRpiArchive, configureZigArchive, takeOption,
 } = require('./unix-build-config');
@@ -85,7 +86,7 @@ function stageArchive(config, output) {
   const { extension, strip, stripArguments } = config;
   const bin = join(config.buildDirectory, 'bin');
   const files = ['musikcube', 'musikcubed', 'libmusikcore' + extension];
-  const lib = readdirSync(join(bin, 'lib'))
+  const lib = config.codesign ? [] : readdirSync(join(bin, 'lib'))
     .filter((file) => lstatSync(join(bin, 'lib', file)).isFile())
     .map((file) => join('lib', file));
   const plugins = readFileSync(join(config.buildDirectory, 'CMakeFiles', 'runtime-plugins-Release.txt'), 'utf8')
@@ -109,19 +110,35 @@ function stageArchive(config, output) {
   }
   run('cp', ['-Rp', join(bin, 'share/terminfo') + '/.', join(output, 'share/terminfo')], config.env);
 
-  if (config.codesign) {
-    /* copied dependencies may retain vendor-build paths even when relocation works. */
-    run('cmake', ['-DMUSIKCORE_RUNTIME=' + output, '-P',
-      join(source, '.cmake/FixupMachORpaths.cmake')], config.env);
-  }
+  const binaries = config.codesign
+    ? stageMacRuntime(config.buildDirectory, output, (program, args) => run(program, args, config.env, true))
+    : [...files.slice(0, 3), ...lib, ...plugins].map((file) => join(output, file));
 
   console.log('Stripping staged binaries');
-  const binaries = [...files.slice(0, 3), ...lib, ...plugins].map((file) => join(output, file));
   run(strip, [...stripArguments, ...binaries], config.env);
   if (config.codesign) {
     console.log('Signing staged binaries');
     for (const file of binaries) run('codesign', ['--force', '--sign=-', file], config.env);
   }
+}
+
+function packageCarbon(destination, runtime, config, version, clean) {
+  const { env, osArch } = config;
+  console.log('Building Carbon against the staged runtime');
+  run('cmake', ['-DNODE=' + process.execPath, '-DRUNTIME=' + runtime, '-DOUTPUT=' + destination,
+    '-DCLEAN=' + (clean ? 'ON' : 'OFF'), '-P', join(source, '.cmake/BuildMacCarbon.cmake')], env);
+  const app = join(destination, 'musikcube-carbon.app');
+  const plist = join(app, 'Contents/Info.plist');
+  /* archive labels may include a suffix. keep the bundle version numeric. */
+  const release = archiveVersion();
+  for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
+    run('plutil', ['-replace', key, '-string', release, plist], env);
+  }
+  run('codesign', ['--force', '--sign=-', app], env);
+  run('codesign', ['--verify', '--deep', '--strict', app], env);
+  scanArchive(app, config);
+  const zip = join(destination, `musikcube-carbon_${version}_${osArch}.zip`);
+  run('ditto', ['-c', '-k', '--keepParent', app, zip], env);
 }
 
 function createPackages(output, archive, { buildDirectory, env }) {
@@ -172,7 +189,7 @@ function configuration(compiler) {
   Object.assign(config, {
     buildDirectory: source,
     scan: scanArchive,
-    package: config.generatePackages ? createPackages : undefined,
+    package: config.generatePackages ? createPackages : packageCarbon,
   });
   archiveConfigurations.get(config.compiler)?.(config);
   return config;
@@ -232,7 +249,7 @@ async function main() {
   config.scan(output, config);
 
   run('tar', ['-cjf', output + '.tar.bz2', '-C', destination, outName], config.env);
-  config.package?.(destination, output, config);
+  config.package(destination, output, config, version, clean);
   console.log('Standalone archives written to ' + destination);
 }
 
