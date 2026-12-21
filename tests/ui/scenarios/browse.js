@@ -87,6 +87,14 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
   terminal.send(END + ' revised\r');
   await terminal.expect('Browse fixture revised', { absent: 'new playlist name' });
 
+  if (openSearch === 'T') {
+    await terminal.expect('F3 playlist actions');
+    terminal.send('\x1bOR');
+    await terminal.expect('new smart playlist');
+    terminal.send('\x1b');
+    await terminal.expect('Browse fixture revised', { absent: 'new smart playlist' });
+  }
+
 }
 
 module.exports = { checkBrowse };

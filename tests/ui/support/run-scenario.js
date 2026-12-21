@@ -96,7 +96,7 @@ function stagePilot(runtime, binaryDir) {
 
 /* Launch the PTY with isolated settings, then run the selected checks. */
 async function checkWorkflow(runtime, database, screenshots,
-  { pilot = false, windows = false, windowsHost, cache, scenario = 'all', playbackMode = 'gapless', termValue, remotePort, remoteControl } = {}) {
+  { pilot = false, windows = false, windowsHost, cache, tracks, scenario = 'all', playbackMode = 'gapless', termValue, remotePort, remoteControl } = {}) {
   const fixture = dirname(dirname(dirname(database)));
   /* Keep startup from reindexing the fixture. */
   const settingsPath = join(fixture, 'musikcube', 'settings.json');
@@ -122,7 +122,10 @@ async function checkWorkflow(runtime, database, screenshots,
   const openSearch = !pilot && scenario === 'browse' ? 'T' : 't';
   if (openSearch !== 't') {
     fs.writeFileSync(join(fixture, 'musikcube', 'hotkeys.json'),
-      JSON.stringify({ navigate_library_tracks: openSearch }));
+      JSON.stringify({
+        navigate_library_tracks: openSearch,
+        browse_playlist_actions: 'KEY_F(3)',
+      }));
   }
   const staged = pilot ? [] : fs.readdirSync(join(runtime, 'plugins'));
   const hasServer = staged.some(name => /^(?:lib)?server\./.test(name));
@@ -194,7 +197,7 @@ async function checkWorkflow(runtime, database, screenshots,
     if (pilot || scenario === 'search' || scenario === 'all') {
       Object.assign(result, await checkSearch(terminal, { pilot, windows, cache, openSearch, capture }));
       if (!pilot && scenario === 'search') await checkSortOrder(terminal);
-    } else if (!['settings', 'playback-mode', 'local-daemon', 'term', 'untitled-tracks'].includes(scenario)) {
+    } else if (!['settings', 'playback-mode', 'local-daemon', 'term', 'untitled-tracks', 'smart-playlists'].includes(scenario)) {
       terminal.send(openSearch);
       /* Browse can already show the same track. Wait for the search input before acting on its results. */
       await terminal.expect(SEARCH_INPUT);
@@ -238,10 +241,13 @@ async function checkWorkflow(runtime, database, screenshots,
       await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, restart);
     }
     if (!pilot && localDaemon) {
-      await require('../scenarios/local-daemon').checkLocalDaemon(terminal, restart, daemonExecutable, env, daemonMetadataPort);
+      await require('../scenarios/local-daemon').checkLocalDaemon(terminal, restart, daemonExecutable, env, daemonMetadataPort, launch);
     }
     if (!pilot && scenario === 'untitled-tracks') {
       await require('../scenarios/untitled-tracks').checkTitles(terminal);
+    }
+    if (!pilot && scenario === 'smart-playlists') {
+      await require('../scenarios/smart-playlists').checkSmartPlaylists(terminal, tracks, capture);
     }
     if (!pilot && scenario === 'locale') await checkLocale(terminal);
     if (!pilot && scenario === 'lyrics') await checkLyrics(terminal);
@@ -296,7 +302,7 @@ async function main(defaultScenario) {
   });
 
   if (values.help) {
-    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|browse|settings|playback-mode|local-daemon|locale|lyrics|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
+    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|local-daemon|locale|lyrics|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
     return;
   }
   if (isWindows && !values['conpty-host']) {
@@ -306,7 +312,7 @@ async function main(defaultScenario) {
     throw new Error('Windows builds do not provide the ABI-only search pilot');
   }
 
-  if (!['search', 'queue', 'playlists', 'browse', 'settings', 'playback-mode', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
+  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
     throw new Error('Unknown UI scenario: ' + values.scenario);
   }
   if (values.scenario === 'transport' && !values['capture-output']) {
@@ -391,7 +397,7 @@ async function main(defaultScenario) {
     const results = await sampleVariants(variants, runs, async variant => {
       try {
         const options = {
-          pilot: variant.pilot, windows, cache, scenario: values.scenario, playbackMode: values['playback-mode'],
+          pilot: variant.pilot, windows, cache, tracks, scenario: values.scenario, playbackMode: values['playback-mode'],
           windowsHost: isWindows ? resolve(values['conpty-host']) : undefined,
         };
         if (values.scenario === 'term') {

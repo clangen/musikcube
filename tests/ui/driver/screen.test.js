@@ -82,6 +82,17 @@ test('scroll regions preserve headers and footers', () => {
   assert.equal(screen.text(), 'header\nnew\n\nfooter');
 });
 
+test('reverse index inserts a row at the top of the scroll region', () => {
+  const screen = new Screen(5, 12);
+  feedChunks(screen, 'head\r\n\x1b[7mRoad\x1b[0m\r\nEmpty\r\nFrozen\r\nfoot');
+  const selected = screen.styles[1][0];
+  feedChunks(screen, '\x1b[2;4r\x1b[2;1H\x1bMJazz');
+  assert.equal(screen.text(), 'head\nJazz\nRoad\nEmpty\nfoot');
+  assert.equal(screen.styles[2][0], selected);
+  feedChunks(screen, '\x1b[4;2H\x1bM!');
+  assert.equal(screen.text(), 'head\nJazz\nR!ad\nEmpty\nfoot');
+});
+
 /* Curses uses both DEC saved cursors and alternate-screen resets. */
 test('saved cursors and alternate screen reset do not leak old state', () => {
   const screen = new Screen(3, 10);

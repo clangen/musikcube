@@ -100,6 +100,8 @@ class Screen {
         this.column = 0;
       } else if (token === '\n') {
         this.lineFeed();
+      } else if (token === '\x1bM') {
+        this.reverseIndex();
       } else if (token === '\b') {
         this.column = Math.max(0, this.column - 1);
       } else if (token.startsWith('\x1b(')) {
@@ -152,6 +154,19 @@ class Screen {
     } else {
       this.row = Math.min(this.row + 1, this.rows - 1);
     }
+  }
+
+  reverseIndex() {
+    if (this.row !== this.scrollTop) {
+      this.row = Math.max(0, this.row - 1);
+      return;
+    }
+    for (let row = this.scrollBottom; row > this.scrollTop; --row) {
+      this.cells[row] = this.cells[row - 1];
+      this.styles[row] = this.styles[row - 1];
+    }
+    this.cells[this.scrollTop] = Array(this.columns).fill(' ');
+    this.styles[this.scrollTop] = Array(this.columns).fill(this.style);
   }
 
   /* Preserve intersecting cells while a real PTY resize causes the app to repaint. */
