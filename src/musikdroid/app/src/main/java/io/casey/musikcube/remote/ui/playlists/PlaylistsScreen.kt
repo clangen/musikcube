@@ -18,6 +18,6 @@ internal fun PlaylistsScreen(filter: String, onPlaylist: (String, ICategoryValue
 }
 
 @Composable
-internal fun PlaylistTracksScreen(endpointId: String, playlistId: Long) {
-    CategoryTracks(endpointId, Metadata.Category.PLAYLISTS, playlistId, R.string.library_playlist_tracks_empty)
+internal fun PlaylistTracksScreen(libraryId: String, playlistId: Long) {
+    CategoryTracks(libraryId, Metadata.Category.PLAYLISTS, playlistId, R.string.library_playlist_tracks_empty)
 }

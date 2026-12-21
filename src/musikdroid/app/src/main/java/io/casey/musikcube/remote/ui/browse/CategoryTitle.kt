@@ -10,7 +10,7 @@ import io.casey.musikcube.remote.ui.metadata.metadataQuery
 
 @Composable
 internal fun CategoryTitle(
-    endpointId: String,
+    libraryId: String,
     category: String,
     id: Long,
     title: String,
@@ -20,7 +20,7 @@ internal fun CategoryTitle(
     val playlist = category == Metadata.Category.PLAYLISTS
     val label = if (playlist || title.isBlank()) {
         val refresh: ((Long) -> Boolean)? = if (playlist) { changed -> changed == id } else null
-        val result = metadataQuery(endpointId, "detail-title", refresh) { getCategoryLabel(category, id) }
+        val result = metadataQuery(libraryId, "detail-title", refresh) { getCategoryLabel(category, id) }
         if (result is MetadataQueryState.Loaded) result.rows.firstOrNull().orEmpty() else title
     } else title
 

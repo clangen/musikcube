@@ -19,9 +19,9 @@ internal fun ArtistsScreen(filter: String, onArtist: (String, ICategoryValue) ->
 }
 
 @Composable
-internal fun ArtistAlbumsScreen(endpointId: String, artistId: Long, onAlbum: (String, IAlbum) -> Unit) {
+internal fun ArtistAlbumsScreen(libraryId: String, artistId: Long, onAlbum: (String, IAlbum) -> Unit) {
     AlbumList(
         R.string.library_artist_albums_empty,
-        onAlbum, endpointId, artistId,
+        onAlbum, libraryId, artistId,
     )
 }

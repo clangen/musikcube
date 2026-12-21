@@ -55,28 +55,28 @@ internal fun Page(visit: Visit, router: Router) {
 
         is Destination.Artist -> PageLayout(toolbar = {
             PageToolbar(title = {
-                CategoryTitle(page.endpointId, Metadata.Category.ARTIST, page.artistId,
+                CategoryTitle(page.libraryId, Metadata.Category.ARTIST, page.artistId,
                     visit.title, visit.subtitle, R.string.unknown_artist)
             }, onBack = router::back, actions = settingsAction)
         }) {
-            ArtistAlbumsScreen(page.endpointId, page.artistId, router::openAlbum)
+            ArtistAlbumsScreen(page.libraryId, page.artistId, router::openAlbum)
         }
 
         is Destination.Playlist -> PageLayout(toolbar = {
             PageToolbar(title = {
-                CategoryTitle(page.endpointId, Metadata.Category.PLAYLISTS, page.playlistId,
+                CategoryTitle(page.libraryId, Metadata.Category.PLAYLISTS, page.playlistId,
                     visit.title, visit.subtitle, R.string.library_playlist_untitled)
             }, onBack = router::back, actions = settingsAction)
         }) {
-            PlaylistTracksScreen(page.endpointId, page.playlistId)
+            PlaylistTracksScreen(page.libraryId, page.playlistId)
         }
 
         is Destination.Album -> PageLayout(toolbar = {
             PageToolbar(title = {
-                AlbumTitle(page.endpointId, page.albumId, visit.title, visit.subtitle)
+                AlbumTitle(page.libraryId, page.albumId, visit.title, visit.subtitle)
             }, onBack = router::back, actions = settingsAction)
         }) {
-            AlbumTracksScreen(page.endpointId, page.albumId)
+            AlbumTracksScreen(page.libraryId, page.albumId)
         }
 
         is Destination.Queue -> PageLayout(toolbar = {

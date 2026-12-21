@@ -19,18 +19,18 @@ import io.casey.musikcube.remote.ui.shared.util.Size
 internal fun AlbumList(
     emptyMessage: Int,
     onAlbum: (String, IAlbum) -> Unit,
-    endpointId: String? = null,
+    libraryId: String? = null,
     artistId: Long? = null,
     filter: String = "",
 ) {
-    PagedMetadataList(endpointId, emptyMessage, fetch = { offset, limit ->
+    PagedMetadataList(libraryId, emptyMessage, fetch = { offset, limit ->
         if (artistId == null) getAlbumPage(offset, limit, filter)
         else getAlbumPage(offset, limit, filter, Metadata.Category.ARTIST, artistId)
     }) { session, index, album ->
         val title = album?.name?.ifBlank { stringResource(R.string.unknown_album) }
         val artist = album?.run { albumArtist.ifBlank { this.artist } }.orEmpty()
         PressableRow(
-            onClick = { if (album != null) { onAlbum(session.endpointId, album) } },
+            onClick = { if (album != null) { onAlbum(session.libraryId, album) } },
             enabled = album != null && album.id > 0,
             supportingContent = if (artist.isBlank()) null else ({ Text(artist) }),
             leadingContent = {

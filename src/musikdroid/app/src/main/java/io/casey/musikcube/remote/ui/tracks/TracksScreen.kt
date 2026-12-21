@@ -15,8 +15,8 @@ internal fun TracksScreen(filter: String) {
 }
 
 @Composable
-internal fun CategoryTracks(endpointId: String, category: String, id: Long, emptyMessage: Int) {
-    TrackList(endpointId, emptyMessage, albumNumbers = category == Metadata.Category.ALBUM,
+internal fun CategoryTracks(libraryId: String, category: String, id: Long, emptyMessage: Int) {
+    TrackList(libraryId, emptyMessage, albumNumbers = category == Metadata.Category.ALBUM,
         playlistId = id.takeIf { category == Metadata.Category.PLAYLISTS },
         count = { getTrackCountByCategory(category, id) },
         load = { offset, limit -> getTracksByCategory(category, id, limit, offset) },

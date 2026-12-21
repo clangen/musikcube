@@ -177,6 +177,9 @@ class WebSocketService constructor(private val context: Context) {
     internal val connectedEndpoint: URI?
         get() = if (state == State.Connected) socket?.getURI() else null
 
+    internal val connectedLibraryId: String?
+        get() = if (state == State.Connected) environment.libraryId else null
+
     val supportsRemotePlayback: Boolean
         get() = state == State.Connected && environment.apiVersion >= MINIMUM_PLAYBACK_API_VERSION
 

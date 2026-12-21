@@ -15,9 +15,9 @@ internal fun AlbumsScreen(filter: String, onAlbum: (String, IAlbum) -> Unit) {
 }
 
 @Composable
-internal fun AlbumTracksScreen(endpointId: String, albumId: Long) {
-    CategoryTracks(endpointId, Metadata.Category.ALBUM, albumId, R.string.library_album_tracks_empty)
+internal fun AlbumTracksScreen(libraryId: String, albumId: Long) {
+    CategoryTracks(libraryId, Metadata.Category.ALBUM, albumId, R.string.library_album_tracks_empty)
 }
 
-internal fun Router.openAlbum(endpointId: String, album: IAlbum) =
-    openDetail(Destination.Album(endpointId, album.id), album.name, album.albumArtist.ifBlank { album.artist })
+internal fun Router.openAlbum(libraryId: String, album: IAlbum) =
+    openDetail(Destination.Album(libraryId, album.id), album.name, album.albumArtist.ifBlank { album.artist })

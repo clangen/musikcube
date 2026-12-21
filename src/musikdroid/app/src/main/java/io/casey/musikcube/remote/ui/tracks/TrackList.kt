@@ -20,7 +20,7 @@ import io.casey.musikcube.remote.ui.shared.PressableRow
 
 @Composable
 internal fun TrackList(
-    endpointId: String?,
+    libraryId: String?,
     emptyMessage: Int,
     albumNumbers: Boolean = false,
     playlistId: Long? = null,
@@ -28,7 +28,7 @@ internal fun TrackList(
     load: suspend IMetadataProxy.(Int, Int) -> List<ITrack>,
     playTrackAt: IPlaybackService.(Int) -> Unit,
 ) {
-    val page = metadataQuery(endpointId, "track-list", playlistId?.let { id -> { it == id } }) {
+    val page = metadataQuery(libraryId, "track-list", playlistId?.let { id -> { it == id } }) {
         count().let { size -> if (size > 0) listOf(Triple(size, PagedRows<ITrack>(), this)) else emptyList() }
     }
     MetadataQueryView(page, emptyMessage) { result ->

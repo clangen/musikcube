@@ -1,19 +1,35 @@
 # ADR-0002. Library identity in saved Android destinations
 
-**Status** Reopened for review. The Compose client still uses the server address.
+**Status** Accepted for the Compose client
 
-## Context
+**Android saves the library's database UUID with each item ID. After
+reconnecting, it requests the item only if the server reports the same
+UUID at login.**
 
-Album, artist, and playlist IDs are local to a server. Android can restore a detail screen after process death, and the user can change connections while a detail screen is open. Protocol 23 now returns a database UUID at login.
+For example, you open item 42 and close the app. Someone replaces the
+database on the server. When you return, Android leaves the selection
+unavailable. Item 42 in the new database could be something else.
 
-## Decision
+## Why use the database UUID?
 
-Include an endpoint identifier in each library detail URI. Derive it from the authenticated WebSocket scheme, hostname, and port. The browse query owner checks this identifier before creating a detail model. A different authenticated endpoint leaves the detail unavailable. Each connection lifetime owns its results, pending requests, and row commands. Disconnecting cancels requests and invalidates commands synchronously, including when the next connection uses the same endpoint.
+A server address can stay the same when the database changes. It can also
+change when the database moves. The [database UUID](../0013-playback-session-identity.md)
+lets Android reopen a saved screen even if you reach the original library
+through a different address.
 
-## Alternatives and rationale
+## What if Android cannot verify the library?
 
-A bare numeric ID could resolve to unrelated music after reconnecting. Reading the endpoint from saved preferences could identify a new connection before its handshake completes. Using the authenticated endpoint gives the client a usable identity with the current protocol.
+- **The server omits the UUID or sends an invalid one.** You can browse
+  and open items until you disconnect. After reconnecting, choose the item
+  again in Browse.
+- **An older app identified the library by its address.** Android can restore the
+  navigation history, but it cannot tell which database supplied the item.
+  Choose the item again in Browse.
 
-## Consequences
+## What happens to pending requests?
 
-Destinations contain no server credentials. Different aliases for a server produce distinct identities. Replacing a database at the same address cannot be detected with this scheme. A durable server-provided library ID would resolve both limitations.
+Disconnecting cancels pending reads and disables actions from the old
+connection. Even when the UUID matches, the screen loads fresh data before
+you can act on it again.
+
+See [the authentication protocol](../../design/musikcore-remote-playback-lld.md#observation-reads-and-the-wire-protocol).

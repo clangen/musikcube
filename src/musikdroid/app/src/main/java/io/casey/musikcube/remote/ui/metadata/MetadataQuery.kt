@@ -11,38 +11,27 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.casey.musikcube.remote.Application
 import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy
-import java.net.URI
-import java.util.Locale
-import java.util.UUID
-
-/* library row ids are local to a server. use the authenticated socket, since the
-saved settings may already describe the next server. */
-internal fun URI.endpointId(): String {
-    val address = rawAuthority.substringAfterLast('@').lowercase(Locale.ROOT)
-    val endpoint = "${scheme.lowercase(Locale.ROOT)}://$address"
-    return UUID.nameUUIDFromBytes(endpoint.toByteArray(Charsets.UTF_8)).toString()
-}
 
 /* the state a screen renders for one query. a loaded result carries its session so subsequent
 commands use the connection that produced it. */
 internal sealed interface MetadataQueryState<out T> {
     data object Loading : MetadataQueryState<Nothing>
     data object Offline : MetadataQueryState<Nothing>
-    data object DifferentEndpoint : MetadataQueryState<Nothing>
+    data object DifferentLibrary : MetadataQueryState<Nothing>
     data class Failed(val retry: () -> Unit) : MetadataQueryState<Nothing>
     data class Loaded<T>(val session: MetadataSession, val rows: List<T>) : MetadataQueryState<T>
 }
 
 /* scopes reads and commands to one authenticated connection. reconnecting to the same
-endpoint creates a new session because callbacks can still refer to earlier results. */
-internal class MetadataSession(val endpointId: String) {
+library creates a new session because callbacks can still refer to earlier results. */
+internal class MetadataSession(val libraryId: String) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun dispatch(command: () -> Unit) {
         if (scope.isActive) { command() }
     }
 
-    /* the endpoint owns the request, but a page leaving the screen can cancel
+    /* the session owns the request, but a page leaving the screen can cancel
     its wait first. either event releases the outstanding socket reply. */
     suspend fun <T> read(request: suspend () -> T): T {
         currentCoroutineContext().ensureActive()
@@ -59,11 +48,11 @@ internal class MetadataSession(val endpointId: String) {
 }
 
 /* retains the metadata client across recomposition and selects a SessionQuery when the
-connection can serve the requested endpoint. top-level queries accept any endpoint. */
+connected library matches the saved selection. top-level queries accept any library. */
 internal class MetadataQueryModel<T>(
     private val metadata: IMetadataProxy,
-    currentEndpointId: () -> String?,
-    private val requiredEndpointId: String?,
+    currentLibraryId: () -> String?,
+    private val requiredLibraryId: String?,
     refreshOnPlaylist: ((Long) -> Boolean)? = null,
     private val query: suspend IMetadataProxy.() -> List<T>,
 ) : ViewModel() {
@@ -77,14 +66,14 @@ internal class MetadataQueryModel<T>(
             model?.close()
             model = null
 
-            val endpoint = if (state == IMetadataProxy.State.Connected) currentEndpointId() else null
+            val libraryId = if (state == IMetadataProxy.State.Connected) currentLibraryId() else null
             when {
                 state == IMetadataProxy.State.Connecting -> unavailable = MetadataQueryState.Loading
-                endpoint == null -> unavailable = MetadataQueryState.Offline
-                requiredEndpointId != null && requiredEndpointId != endpoint -> unavailable = MetadataQueryState.DifferentEndpoint
+                libraryId == null -> unavailable = MetadataQueryState.Offline
+                requiredLibraryId != null && requiredLibraryId != libraryId -> unavailable = MetadataQueryState.DifferentLibrary
                 /* bind the caller’s query lambda to this metadata proxy. `SessionQuery.state()`
                 starts it on the first read. */
-                else -> model = SessionQuery(viewModelScope, MetadataSession(endpoint)) { metadata.query() }
+                else -> model = SessionQuery(viewModelScope, MetadataSession(libraryId)) { metadata.query() }
             }
         }.launchIn(viewModelScope)
         if (refreshOnPlaylist != null) {
@@ -134,7 +123,7 @@ private class SessionQuery<T>(
 
     fun restart(): SessionQuery<T> {
         close()
-        return SessionQuery(scope, MetadataSession(session.endpointId), query)
+        return SessionQuery(scope, MetadataSession(session.libraryId), query)
     }
 
     fun close() = session.close()
@@ -144,7 +133,7 @@ private class SessionQuery<T>(
 use a different owner or key when the query inputs change. */
 @Composable
 internal fun <T> metadataQuery(
-    endpointId: String? = null,
+    libraryId: String? = null,
     key: String = "rows",
     refreshOnPlaylist: ((Long) -> Boolean)? = null,
     query: suspend IMetadataProxy.() -> List<T>,
@@ -152,7 +141,7 @@ internal fun <T> metadataQuery(
     val owner = viewModel<MetadataQueryModel<T>>(key = key) {
         val app = Application.appComponent
         val socket = app.webSocketService()
-        MetadataQueryModel(app.metadataProxy(), { socket.connectedEndpoint?.endpointId() }, endpointId, refreshOnPlaylist, query)
+        MetadataQueryModel(app.metadataProxy(), { socket.connectedLibraryId }, libraryId, refreshOnPlaylist, query)
     }
     return owner.state()
 }

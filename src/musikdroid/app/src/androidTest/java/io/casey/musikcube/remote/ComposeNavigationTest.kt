@@ -219,6 +219,65 @@ class ComposeNavigationTest {
         }
     }
 
+    private fun loadAlbum(server: Library) {
+        /* the query starts when compose renders the new connection. */
+        ui.waitUntil(5_000) { server.albumReplies.isNotEmpty() }
+        server.albumReplies.remove().invoke()
+        awaitText("Opening track").assertIsDisplayed()
+    }
+
+    private fun restoreAlbum(server: Library, scenario: ActivityScenario<MainActivity>) {
+        ui.onNodeWithText("Albums").performClick()
+        awaitText("Browse record 0")
+        listContaining("Browse record 0").performScrollToIndex(35)
+        awaitText("Test record").performClick()
+        loadAlbum(server)
+        scenario.recreate()
+        awaitText("Opening track").assertIsDisplayed()
+    }
+
+    private fun reconnect(scenario: ActivityScenario<MainActivity>, port: Int? = null) {
+        scenario.onActivity { activity ->
+            val socket = Application.appComponent.webSocketService()
+            socket.disconnect()
+            if (port != null) {
+                activity.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
+                    .edit().putInt(Prefs.Key.MAIN_PORT, port).apply()
+            }
+            socket.reconnect()
+        }
+    }
+
+    @Test fun restoredDetailFollowsTheSameDatabaseToAnotherPort() {
+        val moved = Library(false)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().withWebSocketUpgrade(moved))
+            server.start()
+            withLibrary { original, scenario ->
+                restoreAlbum(original, scenario)
+                reconnect(scenario, server.port)
+                loadAlbum(moved)
+            }
+        }
+    }
+
+    @Test fun restoredDetailRejectsReplacementDatabaseAtSameAddress() {
+        val replacement = Library(false, "e17b707f-dc77-4b81-8ba9-0fc9cb8307af")
+        withLibrary(reconnectTo = replacement) { original, scenario ->
+            restoreAlbum(original, scenario)
+            reconnect(scenario)
+            val message = InstrumentationRegistry.getInstrumentation().targetContext
+                .getString(R.string.library_server_changed)
+            ui.waitUntil(10_000) {
+                replacement.albumRequests.get() > 0 ||
+                    ui.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals("sent the saved album ID to a different database", 0, replacement.albumRequests.get())
+            ui.onNodeWithText(message).assertIsDisplayed()
+            ui.onNodeWithText("Opening track").assertDoesNotExist()
+        }
+    }
+
     @Test fun scopedAlbumRequestSurvivesRecreationAndPlaybackReturnsToItsOrigin() = withLibrary { server, scenario ->
         scenario.onActivity { assertTrue(it.window.decorView.isHardwareAccelerated) }
         ui.onNodeWithContentDescription("Playback position").assertIsDisplayed()
@@ -431,7 +490,11 @@ class ComposeNavigationTest {
             hasAnyDescendant(hasText(text)),
     )
 
-    private fun withLibrary(playingArtworkPort: Int? = null, test: (Library, ActivityScenario<MainActivity>) -> Unit) {
+    private fun withLibrary(
+        playingArtworkPort: Int? = null,
+        reconnectTo: Library? = null,
+        test: (Library, ActivityScenario<MainActivity>) -> Unit,
+    ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val prefs = context.getSharedPreferences(Prefs.NAME, Context.MODE_PRIVATE)
@@ -439,6 +502,7 @@ class ComposeNavigationTest {
         val library = Library(playingArtworkPort != null)
         MockWebServer().use { server ->
             server.enqueue(MockResponse().withWebSocketUpgrade(library))
+            reconnectTo?.let { server.enqueue(MockResponse().withWebSocketUpgrade(it)) }
             server.start()
             prefs.edit().putString(Prefs.Key.ADDRESS, "127.0.0.1")
                 .putInt(Prefs.Key.MAIN_PORT, server.port)
@@ -464,7 +528,10 @@ class ComposeNavigationTest {
         }
     }
 
-    private class Library(private val playingArtwork: Boolean) : WebSocketListener() {
+    private class Library(
+        private val playingArtwork: Boolean,
+        private val libraryUuid: String = "20226e52-3a2d-42a6-85d2-7380051501ad",
+    ) : WebSocketListener() {
         val albumPageRequests = AtomicInteger()
         val albumRequests = AtomicInteger()
         val albumReplies = LinkedBlockingQueue<() -> Unit>()
@@ -496,7 +563,7 @@ class ComposeNavigationTest {
 
             when (msg.getString("name")) {
                 "authenticate" -> reply(JSONObject().put("authenticated", true)
-                    .put("environment", JSONObject().put("api_version", 22)))
+                    .put("environment", JSONObject().put("api_version", 23).put("library_uuid", libraryUuid)))
                 "query_albums" -> {
                     albumPageRequests.incrementAndGet()
                     val albums = JSONArray()

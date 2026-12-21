@@ -7,7 +7,7 @@ import org.junit.After
 import org.junit.Before
 import io.casey.musikcube.remote.ui.metadata.MetadataQueryModel
 import io.casey.musikcube.remote.ui.metadata.MetadataQueryState
-import io.casey.musikcube.remote.ui.metadata.endpointId
+import io.casey.musikcube.remote.ui.navigation.Destination
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -18,12 +18,10 @@ import io.casey.musikcube.remote.service.websocket.model.IMetadataProxy.State
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
-import java.net.URI
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MetadataQueryModelTest {
@@ -31,19 +29,23 @@ class MetadataQueryModelTest {
     @After fun resetDispatcher() = Dispatchers.resetMain()
 
     @Test
-    fun endpointIdsNormalizeHostCaseAndExcludeCredentials() {
-        val original = URI("wss://music.example:7905")
-        assertEquals(original.endpointId(), URI("wss://user:secret@MUSIC.EXAMPLE:7905").endpointId())
-        assertNotEquals(original.endpointId(), URI("wss://music.example:7906").endpointId())
-        assertNotEquals(original.endpointId(), URI("ws://music.example:7905").endpointId())
+    fun legacyAddressUriRestoresWithoutQueryingTheCurrentLibrary() {
+        val oldUri = "musikcube://app/libraries/20226e52-3a2d-32a6-85d2-7380051501ad/albums/42"
+        val saved = Destination.resolve(oldUri) as Destination.Album
+        val library = Library()
+        val model = MetadataQueryModel(library.metadata, { library.id }, saved.libraryId) { library.rows.first() }
+
+        library.connect("20226e52-3a2d-42a6-85d2-7380051501ad")
+        assertSame(MetadataQueryState.DifferentLibrary, model.state())
+        assertEquals(0, library.rows.subscriptionCount.value)
     }
 
     @Test
     fun restoredDetailQueriesOnlyItsOriginAndDropsLateResults() {
         val library = Library()
-        val model = MetadataQueryModel(library.metadata, { library.endpoint }, "original") { library.rows.first() }
+        val model = MetadataQueryModel(library.metadata, { library.id }, "original") { library.rows.first() }
         library.connect("other")
-        assertSame(MetadataQueryState.DifferentEndpoint, model.state())
+        assertSame(MetadataQueryState.DifferentLibrary, model.state())
         assertFalse(library.rows.subscriptionCount.value > 0)
 
         library.disconnect()
@@ -83,7 +85,7 @@ class MetadataQueryModelTest {
         val store = ViewModelStore()
         val factory = viewModelFactory {
             initializer {
-                MetadataQueryModel(library.metadata, { library.endpoint }, null) { library.rows.first() }
+                MetadataQueryModel(library.metadata, { library.id }, null) { library.rows.first() }
             }
         }
 
@@ -105,7 +107,7 @@ class MetadataQueryModelTest {
     @Test
     fun playlistChangesRetireOnlyMatchingResults() {
         val library = Library()
-        val model = MetadataQueryModel(library.metadata, { library.endpoint }, "original", { it == 7L }) {
+        val model = MetadataQueryModel(library.metadata, { library.id }, "original", { it == 7L }) {
             library.rows.first()
         }
         library.connect("original")
@@ -128,7 +130,7 @@ class MetadataQueryModelTest {
         val changes = MutableSharedFlow<Long>(extraBufferCapacity = 1)
         val states = MutableSharedFlow<Pair<State, State>>(extraBufferCapacity = 8)
         val rows = MutableSharedFlow<List<Int>>(extraBufferCapacity = 1)
-        var endpoint: String? = null
+        var id: String? = null
         var attachments = 0
         var destructions = 0
 
@@ -145,12 +147,12 @@ class MetadataQueryModelTest {
         } as IMetadataProxy
 
         fun connect(value: String) {
-            endpoint = value
+            id = value
             states.tryEmit(State.Connected to State.Disconnected)
         }
 
         fun disconnect() {
-            endpoint = null
+            id = null
             states.tryEmit(State.Disconnected to State.Connected)
         }
     }

@@ -9,9 +9,9 @@ import io.casey.musikcube.remote.ui.metadata.MetadataQueryState
 import io.casey.musikcube.remote.ui.metadata.metadataQuery
 
 @Composable
-internal fun AlbumTitle(endpointId: String, albumId: Long, title: String, subtitle: String) {
+internal fun AlbumTitle(libraryId: String, albumId: Long, title: String, subtitle: String) {
     val track = if (title.isBlank() || subtitle.isBlank()) {
-        val result = metadataQuery(endpointId, "detail-title") {
+        val result = metadataQuery(libraryId, "detail-title") {
             getTracksByCategory(Metadata.Category.ALBUM, albumId, limit = 1, offset = 0)
         }
         (result as? MetadataQueryState.Loaded)?.rows?.firstOrNull()

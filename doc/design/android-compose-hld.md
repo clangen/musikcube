@@ -42,7 +42,7 @@ Use the [task list](android-compose-lld.md) to check implementation progress.
 The Compose client has its own series of architectural decisions.
 
 - [0001 · What should Back do when the same screen has several entry points?](../adr/musikdroid/0001-layered-uri-navigation.md)
-- [0002 · How does Android know which library a saved screen belongs to?](../adr/musikdroid/0002-library-identity-in-saved-destinations.md) Reopened for review now that the server supplies a database ID.
+- [0002 · How does Android know which library a saved screen belongs to?](../adr/musikdroid/0002-library-identity-in-saved-destinations.md)
 
 ## Scope
 
@@ -83,7 +83,17 @@ Home anchors the base. Back from Browse returns directly to Home, even after vis
 
 One router owns navigation for the Activity. Every navigation event goes through it, including base switches, drill-down, opening playback, dismissing an overlay with Back, toolbar navigation, system Back, and notification or search entry. Screens can expose small callbacks such as `onAlbumSelected`. Their navigation bindings call the router. Navigation 3 renders the router’s state, and only the router changes the layer selection and stacks.
 
-Each destination has a canonical URI. Proposed examples are `musikcube://app/home`, `musikcube://app/browse/albums`, `musikcube://app/libraries/local/albums/42`, and `musikcube://app/playback/queue`. Feature code uses named builders to construct these URIs from typed inputs. The router matches the URI, validates and decodes its arguments once, and supplies the resolved inputs to the screen. Unknown routes and malformed arguments leave navigation state intact. Library routes carry an endpoint identifier so the same album identifier on two servers can resolve independently. The scheme and paths are provisional internal names. Publishing external deep links is a separate decision.
+Each destination has a canonical URI, such as `musikcube://app/home` or
+`musikcube://app/browse/albums`. Feature code builds the URI from typed
+inputs. The router validates and decodes the arguments once. Unknown
+routes and malformed arguments leave the navigation history intact.
+
+A detail URI pairs an item ID with the database UUID supplied at login.
+For example, in `musikcube://app/libraries/{libraryId}/albums/42`,
+`libraryId` identifies the database that supplied album 42. If the server
+supplies no valid UUID, the URI works only for that connection.
+
+These paths are internal. Publishing external deep links is a separate decision.
 
 Opening an album from search and opening it from Albums use the same URI. The router retains the originating base and detail history, so Back takes no destination argument. For predictive Back, the router identifies the entry that would be revealed and commits the change once on completion. A canceled gesture leaves history intact. Pressing play or seeking invokes the playback service directly. Tapping a floating transport to open the queue sends its destination URI to the router.
 
@@ -108,7 +118,7 @@ System Back and an on-screen Back action use the same reverse transition. During
 | Screen composable | Render state and invoke named callbacks such as opening an album or seeking. Keep transient presentation state locally and save browse position and selection with their entry. |
 | Playback, connection, and library services | Supply authoritative data and receive commands through explicit feature interfaces. The selected playback service continues handling commands from the UI and system controls after an Activity recreation. |
 
-Use a serializable Navigation 3 `NavKey` carrying the canonical URI. Preserve each visit’s entry state when the same URI occurs more than once. Save the detail stack with its flow so opening playback preserves every entry. Restore destination inputs after process death and query the appropriate library again. If the original server is unavailable or the active library has changed, avoid resolving its identifiers against another server. Keep result sets, service objects, and credentials out of saved navigation state. Use an entry-scoped AndroidX ViewModel where a request or edit must survive recomposition and Activity recreation. [Navigation 3 state ownership](https://developer.android.com/guide/navigation/navigation-3/save-state)
+Use a serializable Navigation 3 `NavKey` carrying the canonical URI. Preserve each visit’s entry state when the same URI occurs more than once. Save the detail stack with its flow so opening playback preserves every entry. After process death, restore the navigation history. Query each saved detail screen only when the connected library matches its saved UUID. Keep result sets, service objects, and credentials out of saved navigation state. Use an entry-scoped AndroidX ViewModel where a request or edit must survive recomposition and Activity recreation. [Navigation 3 state ownership](https://developer.android.com/guide/navigation/navigation-3/save-state)
 
 ## Tasks, state, and lifecycle
 

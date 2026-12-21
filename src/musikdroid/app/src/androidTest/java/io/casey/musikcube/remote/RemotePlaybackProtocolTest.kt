@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import io.casey.musikcube.remote.service.playback.impl.remote.RemotePlaybackService
 import io.casey.musikcube.remote.service.playback.PlaybackTransportState
+import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteEnvironment
 import io.casey.musikcube.remote.service.websocket.model.impl.remote.RemoteMetadataProxy
 import io.casey.musikcube.remote.service.websocket.SocketMessage
 import io.casey.musikcube.remote.service.websocket.WebSocketService
@@ -23,12 +24,30 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class RemotePlaybackProtocolTest {
+    @Test
+    fun onlyAValidDatabaseUuidCanIdentifyALibraryAcrossLogins() {
+        fun login(value: Any?) = RemoteEnvironment(JSONObject().put("library_uuid", value))
+
+        val uuid = "20226e52-3a2d-42a6-85d2-7380051501ad"
+        assertEquals(uuid, login(uuid).libraryId)
+
+        val oldAddressHash = "20226e52-3a2d-32a6-85d2-7380051501ad"
+        for (value in listOf(null, JSONObject.NULL, 42, "", "bad", oldAddressHash, uuid.uppercase())) {
+            val first = login(value)
+            val id = first.libraryId
+            assertEquals(id, first.libraryId)
+            assertNotEquals(value, id)
+            assertNotEquals(id, login(value).libraryId)
+        }
+    }
+
     @Test
     fun albumAndCategoryPagesUseTheRequestedRangeAndFilter() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

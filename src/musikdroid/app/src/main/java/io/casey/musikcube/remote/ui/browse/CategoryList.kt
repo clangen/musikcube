@@ -20,7 +20,7 @@ internal fun CategoryList(
         getCategoryPage(category, offset, limit, filter)
     }) { session, index, item ->
         PressableRow(
-            onClick = { if (item != null) { onSelect(session.endpointId, item) } },
+            onClick = { if (item != null) { onSelect(session.libraryId, item) } },
             enabled = item != null && item.id > 0,
         ) {
             PagedRowTitle(index, item?.value?.ifBlank { stringResource(untitled) })

@@ -13,14 +13,14 @@ import io.casey.musikcube.remote.ui.shared.PagedList
 pages use the same metadata session so disconnecting cancels outstanding work. */
 @Composable
 internal fun <T> PagedMetadataList(
-    endpointId: String?,
+    libraryId: String?,
     emptyMessage: Int,
     playlists: Boolean = false,
     fetch: suspend IMetadataProxy.(offset: Int, limit: Int) -> MetadataPage<T>,
     row: @Composable (MetadataSession, Int, T?) -> Unit,
 ) {
     val refresh: ((Long) -> Boolean)? = if (playlists) { _ -> true } else null
-    val state = metadataQuery(endpointId, "paged-list", refresh) {
+    val state = metadataQuery(libraryId, "paged-list", refresh) {
         fetch(0, PAGE_SIZE).let { first ->
             require(first.total >= 0 && first.items.size == minOf(first.total, PAGE_SIZE))
             if (first.total == 0) emptyList() else listOf(Triple(first.total, PagedRows(first.items), this))

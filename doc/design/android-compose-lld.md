@@ -50,13 +50,26 @@ The live-device checks above remain separate.
 
 See the [native wire protocol](musikcore-remote-playback-lld.md#observation-reads-and-the-wire-protocol).
 
+## Restoring library screens
+
+At login, `RemoteEnvironment` checks `library_uuid` against the same lowercase
+version 4 UUID format as musikcore. Without a valid UUID, it generates a
+temporary ID for that login. Older Android releases derived a version 3 UUID
+from the server address. Those URIs still load into the router, but their IDs
+cannot match either kind of new ID.
+
+`MetadataQueryModel` checks the saved ID before requesting the title or rows
+of an album, artist or playlist. Browse can always query the current library.
+See [Android ADR-0002](../adr/musikdroid/0002-library-identity-in-saved-destinations.md).
+
 ## Verification notes
 
-- Router JVM tests cover the Home anchor, browse category selection, URI rejection, search escaping, repeated album visits, and duplicate notification delivery. Browse-model tests cover endpoint identity, stale replies, and release of subscriptions and request ownership.
+- Router JVM tests cover the Home anchor, browse category selection, URI rejection, search escaping, repeated album visits, and duplicate notification delivery. Browse-model tests verify that a different library receives no query and that disconnecting retires pending reads and actions.
+- On Android 13, `ComposeNavigationTest` verified that a saved album reopens on a different port when the database UUID matches. A replacement database at the original address received no request for the saved album. `RemotePlaybackProtocolTest` covers missing and invalid UUIDs.
 - `ComposeNavigationTest` runs the launcher against a controlled WebSocket server. It holds an album request across Activity recreation, then checks return paths through playback, system search, a notification intent, and the connection overlay. `PlaybackQueueScreenTest` covers selection after a same-size queue reorder.
 - On API 27, the queue survived landscape rotation, a live system theme change, and a background process kill followed by launch from the existing task. Back returned to Browse, then Home. On API 34, a real edge gesture revealed the underlying page during predictive Back. Reversing the gesture retained the queue. Completing it returned to Browse. Cold launch in dark landscape also displayed Home.
 - `BrowseOfflinePlaybackTest` exposed a foreground-service timeout when a short track stopped before the notification debounce elapsed. The service now posts its initial foreground notification at startup. The API 27 regression played a cached FLAC and verified that evicting its file produced a local failure with zero media-origin HTTP requests.
-- Client cancellation releases the pending WebSocket callback when the last subscriber leaves. The wire protocol does not cancel work already executing on the server. The device regression first failed on the old callback lifetime. [Endpoint identity decision](../adr/musikdroid/0002-library-identity-in-saved-destinations.md)
+- Client cancellation releases the pending WebSocket callback when the last subscriber leaves. The wire protocol does not cancel work already executing on the server. The device regression first failed on the old callback lifetime.
 - The checkpoint debug APK builds. All 10 JVM tests passed. Eight focused device tests passed on each of API 27 and API 34. They include retaining the scrolled album list, playing the second occurrence of a playlist track, rejecting a failed playback handoff, hardware volume keys, and releasing the last WebSocket subscriber. The API 27 run also exercised disabled animations.
 - The other seven existing device tests passed on API 27 with their required animation settings. Two legacy slide tests specifically require motion to be enabled. Explicitly restoring the system animator scale to 1 made both pass after the disabled-animation run.
 - An isolated API 34 emulator trace of album detail → Queue recorded 16 frame callbacks, 13 render-thread draw frames, two owner measurements, and 11 Compose recomposition sections. This shows that the layout avoided a measurement per frame. The trace does not attribute recompositions to individual pages. Keep physical-device performance review open. A separate check opened and dismissed the server overlay in landscape with a font scale of 1.35.

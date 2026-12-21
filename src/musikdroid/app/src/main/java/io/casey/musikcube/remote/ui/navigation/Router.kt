@@ -32,20 +32,20 @@ internal sealed class Destination(val uri: String) {
         if (query.isEmpty()) "$root/browse/search" else "$root/browse/search?q=" + URLEncoder.encode(query, "UTF-8"),
     )
 
-    sealed class Detail(endpointId: String, category: String, id: Long) :
-        Destination("$root/libraries/$endpointId/$category/$id") {
+    sealed class Detail(libraryId: String, category: String, id: Long) :
+        Destination("$root/libraries/$libraryId/$category/$id") {
         init {
-            require(endpointId.matches(endpointIdentifier) && id > 0)
+            require(libraryId.matches(libraryIdentifier) && id > 0)
         }
     }
-    data class Album(val endpointId: String, val albumId: Long) : Detail(endpointId, "albums", albumId)
-    data class Artist(val endpointId: String, val artistId: Long) : Detail(endpointId, "artists", artistId)
-    data class Playlist(val endpointId: String, val playlistId: Long) : Detail(endpointId, "playlists", playlistId)
+    data class Album(val libraryId: String, val albumId: Long) : Detail(libraryId, "albums", albumId)
+    data class Artist(val libraryId: String, val artistId: Long) : Detail(libraryId, "artists", artistId)
+    data class Playlist(val libraryId: String, val playlistId: Long) : Detail(libraryId, "playlists", playlistId)
 
     data object Queue : Destination("$root/playback/queue")
 
     companion object {
-        private val endpointIdentifier = Regex("[A-Za-z0-9_-]+")
+        private val libraryIdentifier = Regex("[A-Za-z0-9_-]+")
         private val detailPath = Regex("$root/libraries/([A-Za-z0-9_-]+)/(albums|artists|playlists)/([1-9][0-9]*)")
 
         fun resolve(uri: String): Destination? {
@@ -74,12 +74,12 @@ internal sealed class Destination(val uri: String) {
                         return Search(query).takeIf { it.uri == uri }
                     }
                     val match = detailPath.matchEntire(uri) ?: return null
-                    val (endpointId, category, value) = match.destructured
+                    val (libraryId, category, value) = match.destructured
                     val id = value.toLongOrNull() ?: return null
                     when (category) {
-                        "albums" -> Album(endpointId, id)
-                        "artists" -> Artist(endpointId, id)
-                        "playlists" -> Playlist(endpointId, id)
+                        "albums" -> Album(libraryId, id)
+                        "artists" -> Artist(libraryId, id)
+                        "playlists" -> Playlist(libraryId, id)
                         else -> null
                     }
                 }

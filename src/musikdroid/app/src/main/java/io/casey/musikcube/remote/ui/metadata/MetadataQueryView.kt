@@ -23,7 +23,7 @@ internal fun <T> MetadataQueryView(
     @StringRes emptyMessage: Int = R.string.metadata_query_empty,
     loading: @Composable () -> Unit = { QueryStatus { CircularProgressIndicator() } },
     offline: @Composable () -> Unit = { QueryStatus { Text(stringResource(R.string.library_disconnected)) } },
-    differentEndpoint: @Composable () -> Unit = { QueryStatus { Text(stringResource(R.string.library_server_changed)) } },
+    differentLibrary: @Composable () -> Unit = { QueryStatus { Text(stringResource(R.string.library_server_changed)) } },
     failed: @Composable (retry: () -> Unit) -> Unit = { retry ->
         QueryStatus {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -38,7 +38,7 @@ internal fun <T> MetadataQueryView(
     when (state) {
         MetadataQueryState.Loading -> loading()
         MetadataQueryState.Offline -> offline()
-        MetadataQueryState.DifferentEndpoint -> differentEndpoint()
+        MetadataQueryState.DifferentLibrary -> differentLibrary()
         is MetadataQueryState.Failed -> failed(state.retry)
         is MetadataQueryState.Loaded -> if (state.rows.isEmpty()) { empty() } else { loaded(state) }
     }

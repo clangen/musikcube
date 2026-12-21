@@ -50,6 +50,7 @@ object Metadata {
 
     object Environment {
         const val API_VERSION = "api_version"
+        const val LIBRARY_UUID = "library_uuid"
         const val SDK_VERSION = "sdk_version"
         const val APP_VERSION = "app_version"
     }

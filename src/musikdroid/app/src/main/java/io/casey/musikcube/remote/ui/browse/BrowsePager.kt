@@ -108,11 +108,11 @@ internal fun Browse(page: Destination.Browse, router: Router) {
                     when (category) {
                         Destination.Albums -> AlbumsScreen(filter, onAlbum)
                         Destination.Tracks -> TracksScreen(filter)
-                        Destination.Artists -> ArtistsScreen(filter) { endpointId, artist ->
-                            router.openDetail(Destination.Artist(endpointId, artist.id), artist.value)
+                        Destination.Artists -> ArtistsScreen(filter) { libraryId, artist ->
+                            router.openDetail(Destination.Artist(libraryId, artist.id), artist.value)
                         }
-                        Destination.Playlists -> PlaylistsScreen(filter) { endpointId, playlist ->
-                            router.openDetail(Destination.Playlist(endpointId, playlist.id), playlist.value)
+                        Destination.Playlists -> PlaylistsScreen(filter) { libraryId, playlist ->
+                            router.openDetail(Destination.Playlist(libraryId, playlist.id), playlist.value)
                         }
                         Destination.Offline -> OfflineTracksScreen(filter)
                     }
