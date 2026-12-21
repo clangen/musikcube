@@ -1,6 +1,9 @@
 #include "ApiHost.h"
 #include <musikcore/musikcore.hpp>
 #include <musikcore/common/version.h>
+#include <musikcore/library/LocalLibraryService.h>
+#include <musikcore/library/QueryRegistry.h>
+#include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
@@ -74,6 +77,67 @@ namespace {
             }
         }
         return true;
+    }
+
+    /* a failed evaluation must never be mistaken for a valid empty source. */
+    bool checkPlaylistCopies(const char* root) {
+        using namespace musik::core;
+        using library::query::SavePlaylistQuery;
+        auto writer = library::LocalLibraryService::Open(root);
+        auto& db = writer->GetConnection();
+        if (db.Execute("INSERT INTO playlists(id) VALUES(1),(2),(3),(4)") != db::Okay ||
+            db.Execute(R"(INSERT INTO smart_playlists(playlist_id,definition,revision) VALUES
+                (2,'{"version":2}',1),(3,'invalid',1),
+                (4,'{"version":1,"where":{"op":"match_all"},"order":"title","max_tracks":0}',1))") != db::Okay)
+        {
+            return false;
+        }
+        unsigned changes = 0;
+        auto observer = writer->LibraryChanged.Subscribe([&](int, int64_t) { ++changes; });
+        const std::pair<int64_t, mc_result> cases[] {
+            { 2, MC_ERROR_UNSUPPORTED },
+            { 3, MC_ERROR_IO },
+            { 4, MC_OK },
+        };
+        for (const auto& [source, expected] : cases) {
+            auto copy = SavePlaylistQuery::Save(writer, "Copy", "playlists", source);
+            auto append = SavePlaylistQuery::Append(writer, 1, "playlists", source);
+            if (!copy->Run(db) || copy->ResultCode() != expected ||
+                !append->Run(db) || append->ResultCode() != expected)
+            {
+                std::fprintf(stderr, "wrong copy or append outcome for source %d\n", (int) source);
+                return false;
+            }
+            if (expected != MC_OK) {
+                auto reply = SavePlaylistQuery::Save(writer, "Copy", "playlists", source);
+                reply->DeserializeResult(copy->SerializeResult());
+                if (reply->GetStatus() != db::IQuery::Finished || reply->ResultCode() != expected) {
+                    std::fputs("lost explicit category refusal in remote response\n", stderr);
+                    return false;
+                }
+            }
+            library::query::ListPlaylistsQuery entries;
+            const bool saved = expected == MC_OK;
+            if (!entries.Run(db) || entries.GetResult().size() != (saved ? 5u : 4u) || changes != (saved ? 2u : 0u)) {
+                std::fputs("playlist copy did not commit or roll back atomically\n", stderr);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool checkDuplicateKeys() {
+        const auto request = R"({"name":"SmartPlaylistQuery","options":{"operation":3,"scope":{"sources":null},
+            "playlist":{"id":0,"name":"Ambiguous","source":null,"revision":0,"definition":{"version":1,
+            "where":{"op":"match_all"},"order":"title","max_tracks":1,"max_tracks":0}}}})";
+        try {
+            musik::core::library::QueryRegistry::CreateLocalQueryFor(request, nullptr);
+        }
+        catch (const std::invalid_argument&) {
+            return true;
+        }
+        std::fputs("duplicate smart playlist limit accepted\n", stderr);
+        return false;
     }
 
     /* prove the existing wire decoders preserve intersected selections and the
@@ -200,6 +264,20 @@ namespace {
             response.DeserializeResult(direct.SerializeResult());
             if (response.ResultCode() != expected) {
                 return false;
+            }
+        }
+        for (const auto& failure : { Json(0.5), Json(4294967296LL), Json(99), Json(-1) }) {
+            query::GetPlaylistQuery response(8);
+            try {
+                const Json result { { "failure", failure }, { "trackList", Json::array() } };
+                response.DeserializeResult(Json { { "result", result } }.dump());
+                std::fputs("invalid track list failure was accepted\n", stderr);
+                return false;
+            }
+            catch (const std::invalid_argument&) {
+                if (response.GetStatus() != db::IQuery::Failed) {
+                    return false;
+                }
             }
         }
         /* equal keys and repeated tracks are repaired by occurrence, without touching other playlists. */
@@ -432,6 +510,13 @@ namespace {
                 else if (request.at("name") != "ping") {
                     const auto query = Json::parse(request.at("options").at("raw_query_data").get<std::string>());
                     ++this->commands;
+                    if (query.at("name") == "SmartPlaylistQuery") {
+                        /* the test name supplies the raw status so duplicate keys survive. */
+                        const auto status = query.at("options").at("playlist").at("name").get<std::string>();
+                        reply["options"]["raw_query_data"] = R"({"result":{"status":)" + status + R"(,"id":5}})";
+                        this->Send(connection, reply);
+                        return;
+                    }
                     if (query.at("name") == "TrackPageQuery") {
                         const auto& options = query.at("options");
                         this->valid = this->valid && options.at("filter") == "needle" &&
@@ -572,9 +657,11 @@ namespace {
 }
 
 /* exercise category queries, cancellation, failure and reconnects through the public API. */
-int main() {
+int main(int argc, char** argv) {
     using namespace musik::core;
     using namespace musik::core::api;
+    const bool copies = argc == 2 && checkPlaylistCopies(argv[1]);
+    const bool uniqueKeys = checkDuplicateKeys();
     if (!checkAlbumWire()) {
         std::fprintf(stderr, "album wire metadata did not round trip\n");
         return 1;
@@ -817,5 +904,25 @@ int main() {
     {
         return 1;
     }
-    return context.Shutdown() == MC_OK ? 0 : 1;
+    TrackPredicateQuery rules;
+    rules.predicate = Predicate::MatchAll();
+    bool outcomes = true;
+    for (const char* invalid : { "0.5", "4294967296", "99", R"(3,"status":0)" }) {
+        auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
+        create.name = invalid;
+        std::optional<mc_result> result;
+        int64_t saved = 0;
+        library.CreateSmartPlaylist(context, create, rules, [&](mc_result status, int64_t id, std::string_view) {
+            result = status;
+            saved = id;
+        });
+        if (!wait([&] { return result.has_value(); })) {
+            std::abort();
+        }
+        if (result != MC_ERROR_OUTCOME_UNKNOWN || saved != 0) {
+            std::fprintf(stderr, "malformed write status %s reported as %d\n", invalid, (int) *result);
+            outcomes = false;
+        }
+    }
+    return context.Shutdown() == MC_OK && copies && uniqueKeys && outcomes ? 0 : 1;
 }

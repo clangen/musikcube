@@ -2,6 +2,7 @@
 #define MUSIKCORE_LIBRARY_QUERY_HPP
 
 #include <musikcore/library.h>
+#include <musikcore/detail/error.hpp>
 #include <functional>
 #include <optional>
 #include <string>
@@ -120,8 +121,11 @@ namespace musik { namespace core { namespace api {
             return { MC_PRED_MATCH_ALL, {}, {}, 0, {} };
         }
 
-        /** Match any value of a text field. */
+        /** Match a nonempty text value. An empty value throws Error with MC_ERROR_INVALID_ARGUMENT. */
         static Predicate Equals(std::string key, std::string value) {
+            if (value.empty()) {
+                throw Error(MC_ERROR_INVALID_ARGUMENT, "A text comparison requires a value");
+            }
             return { MC_PRED_EQ, std::move(key), std::move(value), 0, {} };
         }
 

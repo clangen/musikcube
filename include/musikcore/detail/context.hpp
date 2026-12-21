@@ -2,6 +2,7 @@
 #define MUSIKCORE_DETAIL_CONTEXT_HPP
 
 #include <musikcore/context.h>
+#include <musikcore/detail/error.hpp>
 #include <musikcore/detail/string.hpp>
 #include <musikcore/library/query.hpp>
 
@@ -43,31 +44,6 @@ namespace musik { namespace core { namespace api {
     inline std::string_view AsStringView(mc_string_view value) noexcept {
         return value.data ? std::string_view(value.data, value.length) : std::string_view{};
     }
-
-    /** Exception for wrapper construction or rejected request submission. Catch
-       this for synchronous failures; accepted requests report status in their
-       callbacks. Copyable and movable, with an owned diagnostic message. */
-    class Error : public std::runtime_error {
-    public:
-        explicit Error(mc_result result, std::string_view message = {})
-            : std::runtime_error(message.empty()
-                ? "musikcore error " + std::to_string(result) : std::string(message)),
-              resultCode(result) {}
-
-        Error(const Error& other) = default;
-        Error &operator=(const Error& other) = default;
-        Error(Error&& other) noexcept = default;
-        Error &operator=(Error&& other) noexcept = default;
-
-        /**
-         * Return the C API result code that caused the exception.
-         * @thread_any
-         */
-        mc_result Result() const noexcept { return resultCode; }
-
-    private:
-        mc_result resultCode;
-    };
 
     /** Owns one registration. Destruction disconnects it. Move-only. @ingroup cpp_events */
     class Listener {

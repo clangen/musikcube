@@ -5,7 +5,7 @@
 #include <musikcore/db/Statement.h>
 #include <musikcore/message.hpp>
 #include <musikcore/support/Messages.h>
-#include <set>
+#include <musikcore/common/LibraryQueryJson.h>
 #include <utf8.h>
 
 namespace musik { namespace core { namespace library { namespace query {
@@ -18,7 +18,6 @@ namespace musik { namespace core { namespace library { namespace query {
         /* a control byte can take six bytes in JSON. allow 1.5 MiB for
         escaped keys and text plus room for the surrounding rule tree. */
         constexpr size_t maxDocumentBytes = 2 * 1024 * 1024;
-        constexpr int maxDocumentDepth = 40;
 
         mc_result validateDefinition(const Json& definition) {
             std::vector<mc_predicate_node> nodes;
@@ -65,24 +64,7 @@ namespace musik { namespace core { namespace library { namespace query {
             return MC_ERROR_IO;
         }
         try {
-            /* a repeated key can replace a restriction or limit. reject it
-            before the JSON reader discards the first value. */
-            std::vector<std::set<std::string>> keys;
-            definition = Json::parse(text, [&](int depth, Json::parse_event_t event, Json& value) {
-                if (depth > maxDocumentDepth) {
-                    throw std::invalid_argument("stored definition is too deep");
-                }
-                if (event == Json::parse_event_t::object_start) {
-                    keys.emplace_back();
-                }
-                else if (event == Json::parse_event_t::object_end) {
-                    keys.pop_back();
-                }
-                else if (event == Json::parse_event_t::key && !keys.back().insert(value.get<std::string>()).second) {
-                    throw std::invalid_argument("duplicate smart playlist key");
-                }
-                return true;
-            });
+            definition = ParseLibraryQueryJson(text);
             const auto status = validateDefinition(definition);
             return status == MC_OK || status == MC_ERROR_UNSUPPORTED ? status : MC_ERROR_IO;
         }
@@ -271,9 +253,9 @@ namespace musik { namespace core { namespace library { namespace query {
 
     void SmartPlaylistQuery::DeserializeResult(const std::string& data) {
         this->SetStatus(db::IQuery::Failed);
-        const auto message = Json::parse(data);
+        const auto message = ParseLibraryQueryJson(data);
         const auto& reply = message.at("result");
-        this->resultCode = reply.at("status").get<mc_result>();
+        this->resultCode = serialization::DecodeResultCode(reply.at("status"));
         if (this->resultCode == MC_OK) {
             switch (this->operation) {
                 case Operation::Schema:

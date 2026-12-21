@@ -146,9 +146,6 @@ namespace musik { namespace core { namespace library { namespace query {
             bool CreatePlaylist(musik::core::db::Connection &db);
             bool RenamePlaylist(musik::core::db::Connection &db);
             bool ReplacePlaylist(musik::core::db::Connection &db);
-            bool AppendToPlaylist(musik::core::db::Connection &db);
-
-            bool AddCategoryTracksToPlaylist(musik::core::db::Connection &db, int64_t playlistId);
 
             bool AddTracksToPlaylist(
                 musik::core::db::Connection &db,

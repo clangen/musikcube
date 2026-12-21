@@ -32,6 +32,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <musikcore/common/LibraryQueryJson.h>
 #include <musikcore/net/ServerWebSocketProtocol.h>
 #include "WebSocketServer.h"
 #include "WebSocketJson.h"
@@ -131,7 +132,19 @@ mc_track_list* WebSocketServer::QueryTrackList(json query) {
 }
 
 void WebSocketServer::RespondWithLibraryQuery(connection_hdl connection, json& request) {
-    auto query = json::parse(request[wire::field::options].value(wire::field::raw_query_data, std::string()), nullptr, false);
+    json query;
+    try {
+        const auto& raw = request.at(wire::field::options).at(wire::field::raw_query_data);
+        query = musik::core::ParseLibraryQueryJson(raw.get_ref<const std::string&>());
+    }
+    catch (const std::invalid_argument&) {
+        this->RespondWithFailure(connection, request);
+        return;
+    }
+    catch (const json::exception&) {
+        this->RespondWithFailure(connection, request);
+        return;
+    }
     if (!query.is_object() || !query.contains("name") || !query.at("name").is_string() ||
         (query.contains("options") && !query.at("options").is_null() && !query.at("options").is_object()))
     {

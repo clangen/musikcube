@@ -139,6 +139,17 @@ static bool checkSmartPlaylists(api::Context& context, const api::Library& libra
     if (update() != MC_ERROR_STALE_SNAPSHOT || !submitted) {
         return false;
     }
+    /* an empty text operand must not become numeric zero during submission. */
+    try {
+        api::Predicate::Equals("rating", "");
+        std::fputs("empty text accepted as rating zero\n", stderr);
+        return false;
+    }
+    catch (const api::Error& error) {
+        if (error.Result() != MC_ERROR_INVALID_ARGUMENT) {
+            return false;
+        }
+    }
     saved.query.predicate = api::Predicate::Not(
         api::Predicate::Equals("tag:mood", std::string("x\0y", 3)));
     return update() == MC_ERROR_INVALID_ARGUMENT && !submitted;

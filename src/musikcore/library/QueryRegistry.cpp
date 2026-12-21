@@ -37,6 +37,7 @@
 #include "QueryRegistry.h"
 #include <nlohmann/json.hpp>
 #include <musikcore/library/query/TrackProjectedPageQuery.h>
+#include <musikcore/common/LibraryQueryJson.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/SourceListQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
@@ -65,7 +66,7 @@ using namespace musik::core::library::query;
 namespace musik { namespace core { namespace library { namespace QueryRegistry {
     std::shared_ptr<ISerializableQuery> CreateLocalQueryFor(
         const std::string& data, LibraryService::Shared library) {
-        const auto parsed = nlohmann::json::parse(data);
+        const auto parsed = ParseLibraryQueryJson(data);
         const auto& name = parsed.at("name").get_ref<const std::string&>();
         if (name == ListPlaylistsQuery::kQueryName) {
             return ListPlaylistsQuery::DeserializeQuery(parsed);

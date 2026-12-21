@@ -119,11 +119,15 @@ namespace musik { namespace core { namespace library { namespace query {
             }
 
             void DecodeResult(const nlohmann::json& input) {
-                this->resultCode = input.value("failure", MC_OK);
-                if (this->resultCode != MC_OK) {
+                if (const auto failure = input.find("failure"); failure != input.end()) {
+                    this->resultCode = serialization::DecodeResultCode(*failure);
+                    if (this->resultCode == MC_OK) {
+                        throw std::invalid_argument("invalid track list failure");
+                    }
                     this->result.reset();
                     return;
                 }
+                this->resultCode = MC_OK;
                 auto ids = input.at("trackList").get<std::vector<int64_t>>();
                 std::vector<bool> albumStarts(ids.size());
                 std::map<size_t, uint64_t> albumDurations;

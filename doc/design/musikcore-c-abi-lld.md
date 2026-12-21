@@ -102,6 +102,11 @@ following checks cover the experimental Windows x64 build.
   `musikcore.integration.plugins.indexer_metadata-rescan`.
 - [x] Verify pagination and errors with `musikcore.integration.api.remote_categories`
   and the server round trip with `musikcore.integration.api.remote_audio`.
+- [x] On macOS arm64, check that empty text cannot become numeric zero in
+  `musikcore.unit.list_completion`. Verify failed copies and appends, duplicate
+  keys and malformed remote results in `musikcore.integration.api.remote_categories`.
+  Repeat the smart playlist, typed track query, metadata rescan and remote
+  audio checks above on macOS arm64.
 - [ ] Repeat the integration suite on the other supported platforms.
 - [ ] Benchmark large libraries and evaluate automatic refresh separately.
 

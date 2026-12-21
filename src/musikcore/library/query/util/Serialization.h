@@ -52,6 +52,8 @@
 namespace musik { namespace core { namespace library { namespace query {
 
     namespace serialization {
+        mc_result DecodeResultCode(const nlohmann::json& value);
+
         std::string EncodeWriteResult(mc_result result);
 
         mc_result DecodeWriteResult(const std::string& data);

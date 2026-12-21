@@ -37,6 +37,7 @@
 #include "util/PlaylistKind.h"
 #include "CategoryTrackListQuery.h"
 
+#include <musikcore/common/LibraryQueryJson.h>
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/library/LocalLibraryConstants.h>
@@ -243,13 +244,6 @@ bool SavePlaylistQuery::AddTracksToPlaylist(
     return true;
 }
 
-bool SavePlaylistQuery::AddCategoryTracksToPlaylist(
-    musik::core::db::Connection &db, int64_t playlistId)
-{
-    CategoryTrackListQuery query(categoryType, categoryId);
-    return query.Run(db) && this->AddTracksToPlaylist(db, playlistId, query.GetResult().ids);
-}
-
 bool SavePlaylistQuery::CreatePlaylist(musik::core::db::Connection &db) {
     Statement createPlaylist(CREATE_PLAYLIST_QUERY.c_str(), db);
     createPlaylist.BindText(0, this->playlistName);
@@ -263,7 +257,7 @@ bool SavePlaylistQuery::CreatePlaylist(musik::core::db::Connection &db) {
         return false;
     }
     this->playlistId = db.LastInsertedId();
-    return this->AppendToPlaylist(db);
+    return true;
 }
 
 bool SavePlaylistQuery::RenamePlaylist(Connection& db) {
@@ -285,12 +279,6 @@ bool SavePlaylistQuery::ReplacePlaylist(Connection& db) {
     Statement remove(DELETE_PLAYLIST_TRACKS_QUERY.c_str(), db);
     remove.BindInt64(0, this->playlistId);
     return remove.Step() == db::Done && this->tracks && this->AddTracksToPlaylist(db, this->playlistId, *this->tracks);
-}
-
-bool SavePlaylistQuery::AppendToPlaylist(Connection& db) {
-    return this->tracks
-        ? this->AddTracksToPlaylist(db, this->playlistId, *this->tracks)
-        : this->AddCategoryTracksToPlaylist(db, this->playlistId);
 }
 
 std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::CreateOwned(LibraryService::Shared library,
@@ -357,11 +345,29 @@ bool SavePlaylistQuery::OnRun(Connection& db) {
             written = this->ReplacePlaylist(db);
             break;
         case Operation::Create:
-            written = this->CreatePlaylist(db);
-            break;
-        case Operation::Append:
-            written = this->AppendToPlaylist(db);
-            break;
+        case Operation::Append: {
+            const auto save = [&](const std::vector<int64_t>& ids) {
+                return (this->op != Operation::Create || this->CreatePlaylist(db)) &&
+                    this->AddTracksToPlaylist(db, this->playlistId, ids);
+            };
+            if (this->tracks) {
+                written = save(*this->tracks);
+            }
+            else {
+                /* a rejected smart definition has no rows, just like a valid
+                empty playlist. check the outcome before creating the copy. */
+                CategoryTrackListQuery category(this->categoryType, this->categoryId);
+                if (!category.Run(db)) {
+                    return false;
+                }
+                if (category.ResultCode() != MC_OK) {
+                    this->failure = category.ResultCode();
+                    return true;
+                }
+                written = save(category.GetResult().ids);
+            }
+        }
+        break;
     }
     if (!written || !transaction.Commit()) {
         return false;
@@ -419,15 +425,29 @@ std::string SavePlaylistQuery::SerializeResult() {
 }
 
 void SavePlaylistQuery::DeserializeResult(const std::string& data) {
-    auto input = nlohmann::json::parse(data);
-    this->result = input["result"].get<bool>();
-    this->failure = input.value("failure", MC_ERROR_IO);
+    this->SetStatus(IQuery::Failed);
+    const auto input = ParseLibraryQueryJson(data);
+    const bool saved = input.at("result").get<bool>();
+    if (!saved) {
+        const auto failure = input.find("failure");
+        if (failure == input.end()) {
+            return;
+        }
+        this->failure = DecodeResultCode(*failure);
+        /* only a category can report an unreadable definition before the write.
+        a generic I/O failure leaves the outcome of a remote write unknown. */
+        const bool unreadableCategory = this->failure == MC_ERROR_IO && !this->tracks && !this->categoryType.empty();
+        if (!unreadableCategory && this->failure != MC_ERROR_INVALID_ARGUMENT &&
+            this->failure != MC_ERROR_NOT_FOUND && this->failure != MC_ERROR_UNSUPPORTED)
+        {
+            return;
+        }
+    }
     this->playlistId = input.value("playlistId", this->playlistId);
-    const bool processed = result || this->failure == MC_ERROR_INVALID_ARGUMENT ||
-        this->failure == MC_ERROR_NOT_FOUND || this->failure == MC_ERROR_UNSUPPORTED;
-    this->SetStatus(processed ? IQuery::Finished : IQuery::Failed);
-    if (result) {
-        SendPlaylistMutationBroadcast();
+    this->result = saved;
+    this->SetStatus(IQuery::Finished);
+    if (this->result) {
+        this->SendPlaylistMutationBroadcast();
     }
 }
 

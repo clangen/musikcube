@@ -127,6 +127,6 @@ if(WIN32)
 endif()
 add_dependencies(musikcube_integration_tests musikcore_remote_categories_test)
 add_test(NAME musikcore.integration.api.remote_categories COMMAND ${isolated_test_command}
-  "$<TARGET_FILE:musikcore_remote_categories_test>" --stage)
+  "$<TARGET_FILE:musikcore_remote_categories_test>" --stage @origin)
 set_tests_properties(musikcore.integration.api.remote_categories PROPERTIES
   LABELS "integration;musikcore;api;transport;contract" TIMEOUT 25)

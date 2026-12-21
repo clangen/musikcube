@@ -506,6 +506,11 @@ Predicate queries and smart playlists are part of the 4.0 remote library
 contract. Managed libraries expose both SDK capabilities. The login exchange
 requires no separate feature flag. Writes still require the write capability.
 
+Early 4.0 builds can authenticate without implementing `ListPlaylistsQuery`.
+Upgrade the server core and its server plugin together before deploying
+clients that expect playlist kinds. Rebuild clients and language bindings
+against the matching SDK because `mc_playlist_entry` changed size.
+
 Track predicates include schema discovery. The server discovers custom
 keys in the remote view. Accept remote tag names even if they have never
 appeared in the client's local database. Intersect advertised tests and
@@ -518,6 +523,9 @@ The existing playlist listing API uses [ListPlaylistsQuery](../../src/musikcore/
 Each row carries an ID, name, optional source and a required `mc_playlist_kind`.
 Reject a missing or unknown kind. Category results remain generic. A rejected
 write leaves the database unchanged and produces no events.
+When copying or appending a playlist category, distinguish an unreadable
+definition from a successful evaluation with zero matches. Only the latter
+can produce an empty copy.
 
 The library owner evaluates the rules, including the clock and tag comparison
 semantics. Compile the same validated definition for a local library and a
@@ -525,8 +533,11 @@ remote server. Register typed commands in the [query registry](../../src/musikco
 Carry them through the existing [plugin library service](../../src/musikcore/api-impl/plugin/PluginLibraryService.cpp)
 and [WebSocket library handlers](../../src/plugins/server/WebSocketServerLibrary.cpp).
 Validate on the server even when the client validated first. Keep SQL private.
+Reject duplicate object keys before decoding a query or saved definition.
 Preserve typed failures on the wire so clients can distinguish a rejected
-write from a lost reply. At the same instant, local and remote evaluation of
+write from a lost reply. A smart playlist write reply with a fractional,
+out-of-range or repeated status leaves the outcome unknown. At the same
+instant, local and remote evaluation of
 the same data must return the same ordered track IDs.
 
 Follow [remote reconnection rules](../adr/0019-remote-library-reconnection.md).

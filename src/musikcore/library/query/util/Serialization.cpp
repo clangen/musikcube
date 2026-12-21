@@ -46,6 +46,15 @@ using namespace musik::core::library::query;
 namespace musik { namespace core { namespace library { namespace query {
 
     namespace serialization {
+        mc_result DecodeResultCode(const nlohmann::json& value) {
+            /* converting straight to the enum can turn a fractional or
+            oversized status into a successful write. */
+            if (!value.is_number_integer() || value.get<uint64_t>() > MC_ERROR_LIBRARY_MISMATCH) {
+                throw std::invalid_argument("invalid library result code");
+            }
+            return value.get<mc_result>();
+        }
+
         /* keep the boolean result on the wire. only an explicit missing
         target distinguishes a completed rejection from a failed query. */
         std::string EncodeWriteResult(mc_result result) {
