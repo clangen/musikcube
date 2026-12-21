@@ -13,6 +13,7 @@ interface IMetadataProxy {
     fun destroy()
 
     fun observeState(): SharedFlow<Pair<State, State>>
+    fun observePlaylistChanges(): SharedFlow<Long>
     fun observePlayQueue(): SharedFlow<Unit>
     fun observeAuthFailure(): SharedFlow<Unit>
 

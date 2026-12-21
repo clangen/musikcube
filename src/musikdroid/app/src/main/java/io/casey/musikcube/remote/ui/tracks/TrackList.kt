@@ -23,11 +23,12 @@ internal fun TrackList(
     endpointId: String?,
     emptyMessage: Int,
     albumNumbers: Boolean = false,
+    playlistId: Long? = null,
     count: suspend IMetadataProxy.() -> Int,
     load: suspend IMetadataProxy.(Int, Int) -> List<ITrack>,
     playTrackAt: IPlaybackService.(Int) -> Unit,
 ) {
-    val page = metadataQuery(endpointId, "track-list") {
+    val page = metadataQuery(endpointId, "track-list", playlistId?.let { id -> { it == id } }) {
         count().let { size -> if (size > 0) listOf(Triple(size, PagedRows<ITrack>(), this)) else emptyList() }
     }
     MetadataQueryView(page, emptyMessage) { result ->

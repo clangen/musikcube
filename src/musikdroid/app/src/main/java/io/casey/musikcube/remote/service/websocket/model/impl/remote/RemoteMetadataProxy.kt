@@ -13,6 +13,7 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
     private val connectionStatePublisher = MutableSharedFlow<Pair<IMetadataProxy.State, IMetadataProxy.State>>(
         replay = 1, extraBufferCapacity = Int.MAX_VALUE - 1,
     )
+    private val playlistChanges = MutableSharedFlow<Long>(extraBufferCapacity = Int.MAX_VALUE)
     private val playQueueStatePublisher = MutableSharedFlow<Unit>(extraBufferCapacity = Int.MAX_VALUE)
     private val authFailurePublisher = MutableSharedFlow<Unit>(extraBufferCapacity = Int.MAX_VALUE)
 
@@ -496,6 +497,8 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
     override fun observeState(): SharedFlow<Pair<IMetadataProxy.State, IMetadataProxy.State>> =
         connectionStatePublisher.asSharedFlow()
 
+    override fun observePlaylistChanges(): SharedFlow<Long> = playlistChanges.asSharedFlow()
+
     override fun observePlayQueue(): SharedFlow<Unit> =
         playQueueStatePublisher.asSharedFlow()
 
@@ -533,6 +536,14 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
             if (message.type == SocketMessage.Type.Broadcast) {
                 if (Messages.Broadcast.PlayQueueChanged.matches(message.name)) {
                     playQueueStatePublisher.tryEmit(Unit)
+                } else if (Messages.Broadcast.LibraryChanged.matches(message.name) &&
+                    message.getStringOption(Messages.Key.TYPE) == "playlist"
+                ) {
+                    val change = message.getOption<Any>(Messages.Key.CHANGE)
+                    val id = message.getOption<Any>(Messages.Key.PLAYLIST_ID)
+                    if (change is Int && change in PLAYLIST_CHANGES && (id is Long || id is Int)) {
+                        (id as Number).toLong().takeIf { it > 0 }?.let { playlistChanges.tryEmit(it) }
+                    }
                 }
             }
         }
@@ -550,6 +561,9 @@ class RemoteMetadataProxy(private val service: WebSocketService) : IMetadataProx
         }
 
     companion object {
+        /* mc_playlist_event_type from MC_PLAYLIST_CONTENTS_CHANGED through MC_PLAYLIST_DELETED. */
+        private val PLAYLIST_CHANGES = 0..3
+
         private fun createTrackListSubquery(categoryType: String, categoryId: Long, filter: String): JSONObject {
             val type = if (categoryType.isNotEmpty() && categoryId > 0)
                 Messages.Request.QueryTracksByCategory else Messages.Request.QueryTracks

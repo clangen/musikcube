@@ -64,7 +64,8 @@ class Messages {
 
     enum class Broadcast constructor(private val rawValue: String) {
         PlaybackOverviewChanged("playback_overview_changed"),
-        PlayQueueChanged("play_queue_changed");
+        PlayQueueChanged("play_queue_changed"),
+        LibraryChanged("library_changed");
 
         override fun toString(): String = rawValue
         fun matches(rawValue: String): Boolean = (this.rawValue == rawValue)
@@ -111,6 +112,7 @@ class Messages {
             const val PREDICATE_ID = "predicate_id"
             const val SUBQUERY = "subquery"
             const val TYPE = "type"
+            const val CHANGE = "change"
             const val TIME = "time"
             const val OPTIONS = "options"
             const val SUCCESS = "success"

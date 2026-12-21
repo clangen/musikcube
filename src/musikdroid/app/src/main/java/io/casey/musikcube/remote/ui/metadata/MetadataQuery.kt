@@ -64,6 +64,7 @@ internal class MetadataQueryModel<T>(
     private val metadata: IMetadataProxy,
     currentEndpointId: () -> String?,
     private val requiredEndpointId: String?,
+    refreshOnPlaylist: ((Long) -> Boolean)? = null,
     private val query: suspend IMetadataProxy.() -> List<T>,
 ) : ViewModel() {
     private var model by mutableStateOf<SessionQuery<T>?>(null)
@@ -86,6 +87,12 @@ internal class MetadataQueryModel<T>(
                 else -> model = SessionQuery(viewModelScope, MetadataSession(endpoint)) { metadata.query() }
             }
         }.launchIn(viewModelScope)
+        if (refreshOnPlaylist != null) {
+            metadata.observePlaylistChanges().filter(refreshOnPlaylist).onEach {
+                /* retire pending page requests before another playlist snapshot becomes visible. */
+                model = model?.restart()
+            }.launchIn(viewModelScope)
+        }
         metadata.attach()
     }
 
@@ -125,6 +132,11 @@ private class SessionQuery<T>(
         }
     }
 
+    fun restart(): SessionQuery<T> {
+        close()
+        return SessionQuery(scope, MetadataSession(session.endpointId), query)
+    }
+
     fun close() = session.close()
 }
 
@@ -134,12 +146,13 @@ use a different owner or key when the query inputs change. */
 internal fun <T> metadataQuery(
     endpointId: String? = null,
     key: String = "rows",
+    refreshOnPlaylist: ((Long) -> Boolean)? = null,
     query: suspend IMetadataProxy.() -> List<T>,
 ): MetadataQueryState<T> {
     val owner = viewModel<MetadataQueryModel<T>>(key = key) {
         val app = Application.appComponent
         val socket = app.webSocketService()
-        MetadataQueryModel(app.metadataProxy(), { socket.connectedEndpoint?.endpointId() }, endpointId, query)
+        MetadataQueryModel(app.metadataProxy(), { socket.connectedEndpoint?.endpointId() }, endpointId, refreshOnPlaylist, query)
     }
     return owner.state()
 }

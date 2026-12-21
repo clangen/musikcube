@@ -102,7 +102,30 @@ class MetadataQueryModelTest {
         assertEquals(1, library.destructions)
     }
 
+    @Test
+    fun playlistChangesRetireOnlyMatchingResults() {
+        val library = Library()
+        val model = MetadataQueryModel(library.metadata, { library.endpoint }, "original", { it == 7L }) {
+            library.rows.first()
+        }
+        library.connect("original")
+        assertSame(MetadataQueryState.Loading, model.state())
+        library.rows.tryEmit(listOf(1))
+        val original = model.state() as MetadataQueryState.Loaded
+        library.changes.tryEmit(9)
+        assertSame(original, model.state())
+        library.changes.tryEmit(7)
+        original.session.dispatch { error("retired playlist accepted a command") }
+        assertSame(MetadataQueryState.Loading, model.state())
+        library.rows.tryEmit(emptyList())
+        assertTrue((model.state() as MetadataQueryState.Loaded).rows.isEmpty())
+        library.disconnect()
+        library.changes.tryEmit(7)
+        assertSame(MetadataQueryState.Offline, model.state())
+    }
+
     private class Library {
+        val changes = MutableSharedFlow<Long>(extraBufferCapacity = 1)
         val states = MutableSharedFlow<Pair<State, State>>(extraBufferCapacity = 8)
         val rows = MutableSharedFlow<List<Int>>(extraBufferCapacity = 1)
         var endpoint: String? = null
@@ -114,6 +137,7 @@ class MetadataQueryModelTest {
         ) { _, method, _ ->
             when (method.name) {
                 "observeState" -> states
+                "observePlaylistChanges" -> changes
                 "attach" -> { attachments++; null }
                 "destroy" -> { destructions++; null }
                 else -> error("Unexpected metadata call ${method.name}")

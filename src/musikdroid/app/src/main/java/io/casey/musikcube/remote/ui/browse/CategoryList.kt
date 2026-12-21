@@ -2,6 +2,7 @@ package io.casey.musikcube.remote.ui.browse
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import io.casey.musikcube.remote.service.playback.impl.remote.Metadata
 import io.casey.musikcube.remote.service.websocket.model.ICategoryValue
 import io.casey.musikcube.remote.ui.metadata.PagedMetadataList
 import io.casey.musikcube.remote.ui.shared.PagedRowTitle
@@ -15,7 +16,7 @@ internal fun CategoryList(
     untitled: Int,
     onSelect: (String, ICategoryValue) -> Unit,
 ) {
-    PagedMetadataList(null, emptyMessage, fetch = { offset, limit ->
+    PagedMetadataList(null, emptyMessage, playlists = category == Metadata.Category.PLAYLISTS, fetch = { offset, limit ->
         getCategoryPage(category, offset, limit, filter)
     }) { session, index, item ->
         PressableRow(
