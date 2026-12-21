@@ -138,7 +138,8 @@ void BrowseLayout::InitializeWindows() {
 
     this->categoryList->SelectionChanged.connect(this, &BrowseLayout::OnCategoryViewSelectionChanged);
 
-    this->categoryList->Invalidated.connect(this, &BrowseLayout::OnCategoryViewInvalidated);
+    this->categoryList->Invalidated.connect(this, &BrowseLayout::OnListInvalidated);
+    this->trackList->Invalidated.connect(this, &BrowseLayout::OnListInvalidated);
 }
 
 void BrowseLayout::LoadLastSession() {
@@ -214,6 +215,10 @@ void BrowseLayout::OnWindowMouseEvent(Window* window, const IMouseHandler::Event
 }
 
 bool BrowseLayout::KeyPress(const std::string& key) {
+    if (this->pendingPlaylistActions) {
+        this->pendingPlaylistActions.reset();
+        this->UpdatePlaylistHint();
+    }
     if (key == "KEY_ENTER") {
         if (this->GetFocus() != this->trackList) {
             return this->trackList->PlayRow(0);

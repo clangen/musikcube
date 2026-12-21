@@ -57,6 +57,9 @@ void BrowseLayout::UpdatePlaylistHint() {
     if (this->manualEdit == ManualEdit::Saving) {
         hint = _TSTR("smart_saving");
     }
+    else if (this->pendingPlaylistActions) {
+        hint = _TSTR("playlist_loading");
+    }
     else if (this->PlaylistModified()) {
         hint = getModifiedText();
     }
@@ -161,9 +164,16 @@ bool BrowseLayout::ProcessPlaylistOperation(const std::string& key) {
 }
 
 void BrowseLayout::ShowPlaylistActions() {
+    /* a refresh keeps the selected row visible while the names and tracks
+    reload independently. build the menu once both replies have arrived. */
+    const auto* entry = this->categoryList->SelectedPlaylist();
+    if (entry && (this->categoryList->Loading() || this->trackList->Loading())) {
+        this->pendingPlaylistActions = entry->id;
+        this->UpdatePlaylistHint();
+        return;
+    }
     const auto caps = this->musikcore.GetLibraryStatus().capabilities;
     const bool write = caps & MC_LIBRARY_CAPABILITY_WRITE;
-    const auto* entry = this->categoryList->SelectedPlaylist();
     PlaylistMenu menu(PlaylistMenu::Style::Actions);
     const auto add = [&](const char* label, Hotkeys::Id command) {
         menu.Add(_TSTR(label), [this, command, id = this->categoryList->GetSelectedId()] {
@@ -172,7 +182,7 @@ void BrowseLayout::ShowPlaylistActions() {
             }
         });
     };
-    if (entry && !this->categoryList->Loading()) {
+    if (entry) {
         if (entry->kind == MC_PLAYLIST_SMART) {
             if (caps & MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS) {
                 add(editable(caps) ? "smart_edit" : "smart_view", Hotkeys::BrowsePlaylistsEditRules);

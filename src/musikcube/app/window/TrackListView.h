@@ -76,6 +76,7 @@ namespace musik { namespace cube {
 
         /* implemented by TrackListViewResults.cpp */
         void CancelTrackRequests();
+        bool Loading() const { return this->trackQuery.Pending() != nullptr; }
         bool HasPlaylist(int64_t id) const;
         void Show(TrackSource source);
         void Refresh(TrackSource source);

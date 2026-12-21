@@ -119,11 +119,21 @@ void BrowseLayout::OnCategoryViewSelectionChanged(ListWindow*, size_t, size_t) {
     }
 }
 
-void BrowseLayout::OnCategoryViewInvalidated(ListWindow*, size_t) {
+void BrowseLayout::OnListInvalidated(ListWindow* view, size_t) {
     /* a sync can invalidate the category list while a manual playlist has unsaved edits. */
-    if (!this->PlaylistModified()) {
+    if (view == this->categoryList.get() && !this->PlaylistModified()) {
         this->RequeryTrackList(!this->IsPlaylist());
     }
+    if (this->pendingPlaylistActions && !this->categoryList->Loading() && !this->trackList->Loading()) {
+        const auto id = *this->pendingPlaylistActions;
+        this->pendingPlaylistActions.reset();
+        if (this->IsPlaylist() && this->categoryList->GetSelectedId() == id &&
+            (this->categoryList->IsFocused() || this->trackList->IsFocused()))
+        {
+            this->ShowPlaylistActions();
+        }
+    }
+    this->UpdatePlaylistHint();
 }
 
 void BrowseLayout::RequeryTrackList(bool refresh) {

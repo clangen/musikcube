@@ -46,6 +46,7 @@
 #include <sigslot/sigslot.h>
 
 #include <functional>
+#include <optional>
 
 namespace musik {
     namespace cube {
@@ -79,6 +80,7 @@ namespace musik {
 
                 /* inline */
                 void CancelTrackRequests() {
+                    this->pendingPlaylistActions.reset();
                     this->playlistWork.Invalidate();
                     this->categoryList->CancelQuery();
                     this->trackList->CancelTrackRequests();
@@ -109,7 +111,7 @@ namespace musik {
                 void OnCategoryFilterEnterPressed(cursespp::TextInput* sender);
                 void ApplyCategoryFilter();
                 void OnCategoryViewSelectionChanged(cursespp::ListWindow* view, size_t newIndex, size_t oldIndex);
-                void OnCategoryViewInvalidated(cursespp::ListWindow* view, size_t selectedIndex);
+                void OnListInvalidated(cursespp::ListWindow* view, size_t selectedIndex);
                 void RequeryTrackList(bool refresh = false);
                 void ShowTrackSortOverlay();
 
@@ -132,6 +134,7 @@ namespace musik {
                 bool PlaylistModified() const { return this->manualEdit != ManualEdit::Clean; }
 
                 ManualEdit manualEdit { ManualEdit::Clean };
+                std::optional<int64_t> pendingPlaylistActions;
                 bool showCategoryListFilter{ false };
                 std::string currentFilter;
                 musik::core::api::Context& musikcore;

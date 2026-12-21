@@ -66,6 +66,9 @@ void TrackListView::OnQueryResult(
         }
         api::WriteLog(MC_LOG_ERROR, "TrackListView", error);
     }
+    if (playlist) {
+        this->OnInvalidated();
+    }
 }
 
 void TrackListView::CancelTrackRequest() {
@@ -98,7 +101,7 @@ const PlaylistTracks* TrackListView::CurrentPlaylist() const {
 
 bool TrackListView::HasPlaylist(int64_t id) const {
     const auto* playlist = this->CurrentPlaylist();
-    return playlist && playlist->id == id && this->resultWindow && !this->trackQuery.Pending();
+    return playlist && playlist->id == id && this->resultWindow && !this->Loading();
 }
 
 void TrackListView::Show(TrackSource source) {

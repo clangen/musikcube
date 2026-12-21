@@ -44,7 +44,8 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send(END);
   await terminal.expect(queuedTrack, { absent: 'Track 03' });
   await terminal.expect(FIRST_TRACK);
-  terminal.send('\x1bOQ');
+  /* F5 starts the same refresh as a save. open F2 before the replies arrive. */
+  terminal.send('\x1b[15~\x1bOQ');
   await terminal.expect('edit tracks', { absent: 'M-g' });
   terminal.send('\r');
   await terminal.expect('move', { absent: 'edit tracks' });
