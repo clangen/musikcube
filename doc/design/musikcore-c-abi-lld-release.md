@@ -1,6 +1,6 @@
 # C ABI LLD: release and cleanup gates
 
-[LLD index](musikcore-c-abi-lld.md) · [SDK removal design](musikcore-sdk-removal-design.md)
+[LLD index](musikcore-c-abi-lld.md)
 
 ## Release tasks
 

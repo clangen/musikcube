@@ -6,10 +6,9 @@ headers define the ABI. Task checkboxes in the linked documents record the
 implementation and platform evidence, including open gates. A checked task
 only covers the scope stated beside it.
 
-The C plugin registry now owns plugin discovery. The old C++ plugin factory,
-entry hooks, and plugin-facing interfaces have been removed. The former SDK interfaces and wrappers have been removed; their history and
-remaining validation are recorded in [the SDK removal design](musikcore-sdk-removal-design.md).
-No old plugin compatibility path is planned.
+The C plugin registry handles discovery. The old C++ plugin factory, entry
+points and SDK interfaces have been removed. The [plugin checklist](musikcore-c-abi-lld-plugins.md#retired-c-sdk-interfaces)
+records the replacements, test results and platform exceptions.
 
 ## Document map
 
@@ -20,7 +19,7 @@ No old plugin compatibility path is planned.
   0–3 and 5–7, including application API and runtime hardening. Complete in
   its recorded scope; deferred work is identified in the checklist.
 - [Plugin migration tasks](musikcore-c-abi-lld-plugins.md): plugin architecture,
-  provider families, application media APIs, remaining SDK removal, and their
+  provider families, application media APIs, SDK removal and their
   acceptance criteria.
 - [Library query scope adendum](musikcore-c-abi-lld-library-scope.md): reusable
   source filtering and its required acceptance before application ABI v1 freeze.
@@ -28,9 +27,6 @@ No old plugin compatibility path is planned.
   context's playback selector, local and remote controls, and platform verification.
 - [Release and cleanup gates](musikcore-c-abi-lld-release.md): phases 9–10,
   historical next steps, and progress reporting rules.
-- [SDK removal design](musikcore-sdk-removal-design.md): inventory, intended
-  internal replacements, sequencing, risks, and validation for the remaining
-  SDK-era object graph and its incidental complexity.
 
 The checklists include completed work and historical bootstrap evidence. Their
 phase numbers do not by themselves establish execution order, and open platform

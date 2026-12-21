@@ -3,7 +3,7 @@
 Status: **complete** in the recorded foundation-gate scope. Later regressions,
 platform validation, and follow-up work remain tracked in the other LLDs.
 
-[LLD index](musikcore-c-abi-lld.md) · [SDK removal design](musikcore-sdk-removal-design.md)
+[LLD index](musikcore-c-abi-lld.md)
 
 ## Constraints from the current repository
 

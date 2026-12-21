@@ -348,6 +348,12 @@ test must act during a callback, hold the worker at that callback until the test
 releases it. To check what a synchronous call guarantees on return, inspect the
 state immediately. CTest bounds the whole process if an event never arrives.
 
+For playback tests, wait for the change the assertion needs. A frame count
+can prove an exact duration or continuity across a known passage. It cannot
+prove that playback started or a second input became audible. Use a state
+callback for startup and distinguish the signals from the two inputs when
+checking an overlap. Count only buffers that actually played.
+
 ### No default hardware or network dependency
 
 The default output is a fake or null output. The default test stream is memory
@@ -956,6 +962,30 @@ stop a job during its last notification, interrupt a blocked retired fade,
 destroy a paused crossfade, and cancel a source while its provider is opening it. These tests exercise
 the production player and decoder with a capture output that processes queued PCM as fast as the consumer allows.
 
+### Diagnosing playback failures
+
+- **The screen stays on Buffering.** The [crossfade UI scenario](../../tests/ui/scenarios/transport.js)
+  holds one queued buffer until the screen shows Buffering. It releases that
+  buffer and waits for both the completion acknowledgment and Playing.
+  Check the fixture connection and buffer submission if the acknowledgment
+  never arrives. If it arrives but the screen stays unchanged, inspect the
+  mixer, decoder worker and captured thread sample.
+- **Audio skips during a crossfade.** The UI test covers startup with one
+  track. The [PCM tests](../../tests/integration/transport/playback-pcm.cpp)
+  exercise two inputs. `overlapping_write_pcm` verifies that a pending write
+  survives while the source is fading out. `replaced_write_pcm` verifies
+  that revoking the source discards the write.
+- **A pause fails in the remote audio test.** A streamed track can still use
+  local controls and Null Output. Check the destination and command result.
+  The [test helper](../../tests/integration/musikcore/managed-runtime.cpp)
+  retries only `MC_ERROR_IN_FLIGHT` after a wakeup, within the same deadline.
+  Check the state immediately on success. Dispatching first could run a
+  pending output reload and change the state under test.
+- **A live device stalls.** Compare the hardware test snapshots and
+  [CoreAudio counters](musikcore-c-abi-lld-plugins.md#diagnosing-coreaudio-playback-stalls).
+
+### Playback and indexing benchmarks
+
 Run `cmake --build <build-dir> --target musikcube_playback_benchmark` for the
 headless Linux/macOS playback baseline. Each sample runs in a fresh process
 and plays two local WAV tracks gaplessly. CPU time covers playback and worker
@@ -982,6 +1012,8 @@ Use `--workload gme` for 1,000 synthetic NSF containers with 16 tracks each
 per batch, or `--workload openmpt` for 2,500 two-subsong MOD containers per
 batch. These workloads isolate the respective source and can be compared with
 separately captured baselines.
+
+### Running UI scenarios and inspecting failures
 
 ```sh
 node tests/ui/scenarios/playlists.js --build-dir build/test --bin-dir build/test/bin

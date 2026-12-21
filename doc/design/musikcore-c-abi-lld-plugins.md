@@ -1,6 +1,6 @@
 # C ABI LLD: plugin migration tasks
 
-[LLD index](musikcore-c-abi-lld.md) · [SDK removal design](musikcore-sdk-removal-design.md)
+[LLD index](musikcore-c-abi-lld.md) · [Plugin host checks](#plugin-host-checks) · [Retired SDK interfaces](#retired-c-sdk-interfaces)
 
 ## Plugin architecture and provider tasks
 
@@ -21,9 +21,9 @@ The following six steps supersede the previous incremental migration route.
 Existing AUD/STR/DCD/ENC/DST/TAG/IDX/OUT/DSP/EXT task IDs remain authoritative for
 individual families; the cross-family tasks below coordinate their order.
 
-The following historical cutover map records the original caller groups, not
-current source paths or remaining interfaces. The [SDK removal design](musikcore-sdk-removal-design.md)
-contains the current inventory. No old-interface adapter is authorized.
+The table below shows what each caller used before the migration.
+See [retired SDK interfaces](#retired-c-sdk-interfaces) for what replaced them.
+Do not add adapters for the old interfaces.
 
 | Caller group | Current dependency | Replacement work |
 | --- | --- | --- |
@@ -46,8 +46,8 @@ calls the retired C++ `GetPlugin()` entry point.
      engine caller. Map each to a C provider table, a narrow C host service, an
      existing public C API operation, an internal-only helper, or deliberate
      removal. Document differences from the C++ behavior and affected callers.
-     The historical mapping above and SDK removal design record the disposition;
-     in-tree providers use the C boundary and the retired interfaces are removed.
+     The table above records the replacements. All in-tree providers now use
+     the C boundary.
    - [x] **PLG-CONTRACT-002** Define provisional C provider shapes. The
      family tables and defaults are present under `include/musikcore/plugin/`;
      `plugins.contract_headers` checks their C/C++ declarations. Individual
@@ -215,8 +215,31 @@ copying its samples. An Audio Unit pulls from the ring without allocating or
 taking engine locks. A seek waits for an active pull to finish, clears the ring
 and starts a new timing generation. A pull that overlaps the reset receives
 silence. Normal pause stops the unit. A seek from pause resumes it. Drain uses
-the same estimated audible position as playback. See the
-[playback test audit](playback-test-audit.md#coreaudio-output) for device diagnostics.
+the same estimated audible position as playback.
+
+#### Diagnosing CoreAudio playback stalls
+
+With runtime logging enabled, pause or stop after a hitch. Look for
+`CoreAudio` in `log.txt`. The summary covers the time since preparation
+or the last pause. The plugin writes it when it sees an underrun, a rejected
+timestamp or a callback at least 20 ms late.
+
+| Log field | What to check |
+| --- | --- |
+| Underrun frames | The device needed silence between supplied blocks. Check the decoder and the supply of audio. Startup silence and the final partial buffer don't count. |
+| Maximum callback lateness | Compare the delay beyond the expected callback period with the amount of buffered audio. A late callback with a full buffer points to a scheduling delay. |
+| Implausible timestamps | The device reported a presentation time over five seconds ahead. The estimated position can stall even when the device receives every frame. |
+
+CoreAudio falls back to one callback period when the timestamp is unusable.
+PortAudio uses the stream latency. The counters describe work at the Audio
+Unit. They cannot tell you what reached the speakers.
+
+For a [hardware test](../../tests/integration/plugins/coreaudio-output.cpp)
+timeout, compare callback counts, requested frames and ring reads in both
+snapshots. The rounded position alone can hide progress. Check the last
+command result, wake counts, callback history and thread sample before
+attributing a stall to the [output](../../src/plugins/coreaudioout/CoreAudioOut.cpp)
+or [player](../../src/musikcore/audio/Player.cpp). Keep the existing deadline.
 
 #### Replacement foundation validation
 
@@ -950,12 +973,43 @@ was moved from the core migration LLD because it builds on provider services.
   runtime and plays the decoder fixture through an external null output. The
   PCM contract fixture also verifies the decoded samples using that decoder.
 
-## Remaining SDK removal
+## Plugin host checks
 
-The [SDK removal design](musikcore-sdk-removal-design.md) is the implementation
-plan for the core interfaces and incidental machinery that outlived the plugin
-cutover. These tasks complete the internal cleanup in PLG-BACKFILL-002; they do not
-replace the separate native-platform acceptance checks.
+[`PluginModule`](../../src/musikcore/api-impl/plugin/PluginModule.cpp)
+owns one loaded binary. [`PluginRegistry`](../../src/musikcore/api-impl/plugin/PluginRegistry.cpp)
+owns discovery and the session. The module guards initialization and shutdown.
+The registry prevents teardown during calls into a plugin. Neither guard
+replaces stopping and joining workers before unload.
+
+Output and visualizer enumeration now walk the loaded modules once and copy
+only matching descriptions. Media startup collects each module's capabilities
+together. Settings reads and writes resolve the filename and configuration
+in one lookup. [ADR-0014](../adr/0014-disabled-plugin-discovery.md)
+explains why disabled filenames still appear without loading the binary.
+
+**Validation cost.** Sharing the UTF-8 validator removed a second implementation
+but increased validation time. An optimized macOS arm64 probe measured warm
+ASCII buffers. These timings cover validation alone.
+
+| Input | Previous validator | Shared validator |
+| --- | ---: | ---: |
+| 128 bytes | 91 ns | 253 ns |
+| 4 KiB | 1.86 µs | 10.16 µs |
+| 1 MiB | 0.53 ms | 2.50 ms |
+
+The host refactor passed 25 selected macOS arm64 tests covering discovery,
+cleanup, fatal reentry, settings persistence, device and visualizer enumeration,
+DSP and output timing. Exports matched the allowlist. The plugin headers
+compiled independently as C11 and C++17. That review left native Windows
+and Linux runs unverified.
+
+## Retired C++ SDK interfaces
+
+The engine now uses the C plugin ABI and its header-only C++ helpers.
+The old SDK interfaces and wrappers are gone. The checklist below records
+what replaced them and the scope of each acceptance result. See the
+[release checklist](musikcore-c-abi-lld-release.md#phase-9-gate) for
+separate platform and packaging requirements.
 
 - [x] **SDK-REMOVE-001** Inventory remaining interface callers, ownership,
   backend/thread boundaries, and old-only adapters and select the smallest

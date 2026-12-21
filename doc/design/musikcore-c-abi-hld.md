@@ -320,14 +320,10 @@ once on the dispatcher, including when a reply races with cancellation or
 disconnect. Queries target the library handle, and playback
 uses the originating library to resolve media for the client.
 
-Prove local and remote Track Search parity before widening the migration to
-other library views. The remote routing proposal describes the data flow
-and compatibility rules.
-[Remote library routing proposal](musikcore-remote-library-proposal.md)
-
-The [track predicates and smart playlists proposal](musikcore-track-predicates-and-smart-playlists.md)
-describes how advanced search and saved rules could share the same evaluator
-and return stable track lists.
+Local and remote Track Search use the same public wrapper. See the
+[parity checks](musikcore-c-abi-lld-core.md#phase-5-gate) for the coverage
+and remaining platform checks. [Advanced search and smart playlists](musikcore-track-predicates-and-smart-playlists.md)
+share a query evaluator and return stable track lists.
 
 ### Stage D: final topology
 

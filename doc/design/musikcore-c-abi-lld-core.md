@@ -3,7 +3,7 @@
 Status: **complete** in the recorded scope. Deferred items are identified as
 such, and application media API work continues in the plugin LLD.
 
-[LLD index](musikcore-c-abi-lld.md) · [SDK removal design](musikcore-sdk-removal-design.md)
+[LLD index](musikcore-c-abi-lld.md)
 
 ## Task list
 
@@ -331,7 +331,7 @@ This completed pilot is not a second migration backlog.
 - [x] **GATE-510** Production local and remote Track Search share the wrapper;
   library-switch and loopback contracts cover origin/session changes. Native
   Windows application acceptance remains GATE-700/FND-WINDOWS.
-  [Remote library routing proposal](musikcore-remote-library-proposal.md)
+  See [library routing and identity](musikcore-c-abi-hld.md#library-routing-and-identity).
 
 ### Phase 6: decoder SDK vertical slice
 
