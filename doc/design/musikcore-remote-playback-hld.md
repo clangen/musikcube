@@ -1,6 +1,6 @@
 # One playback API for streaming and remote control
 
-[Architectural decision on playback destinations](../adr/0013-playback-destination.md)
+[Architectural decision on playback destinations](../adr/0010-playback-destination.md)
 
 Status — draft for maintainer review. The [low-level design and acceptance plan](musikcore-remote-playback-lld.md) describes the proposed SDK migration and protocol. The [C ABI foundation gate](musikcore-c-abi-lld-foundation.md#core-c-api-foundation-gate) governs implementation.
 
@@ -41,7 +41,7 @@ The server and host media-key plugins always act on their host's engine. This in
 - **Queue and library actions.** Queue pages and edits identify ordered occurrences, including duplicates, in a destination-bound queue revision. Both backends reject stale actions. Library actions take origin-bound track/result handles. Displaying the server's current track remains possible when its library origin is unavailable to the client.
 - **Switching.** Each selection has a generation. Commands already handed off stay addressed to their original destination. Old observations and queue handles cannot control or repaint the newly selected player. Changing the destination requires no resubscription or new playback handle.
 
-Preserve synchronous-shaped controls such as `mc_playback_control()`, `Playback::Control()` and `Playback::Play()`. Their result reports what the SDK can know when the call returns. It makes no promise that audio has started or that a remote action arrived. No network reply is awaited and the UI never advances its authoritative state on a send. The local engine keeps its existing immediate behavior. The same command methods can therefore be used by application widgets and by a provider pinned to its local engine. Data reads that require a page across the network can continue to use the SDK's async read contract. [Current playback API](../../include/musikcore/playback.h) · [Dispatch and request lifetime](../adr/0002-host-dispatch-and-request-lifetime.md)
+Preserve synchronous-shaped controls such as `mc_playback_control()`, `Playback::Control()` and `Playback::Play()`. Their result reports what the SDK can know when the call returns. It makes no promise that audio has started or that a remote action arrived. No network reply is awaited and the UI never advances its authoritative state on a send. The local engine keeps its existing immediate behavior. The same command methods can therefore be used by application widgets and by a provider pinned to its local engine. Data reads that require a page across the network can continue to use the SDK's async read contract. [Current playback API](../../include/musikcore/playback.h) · [Dispatch and request lifetime](../adr/0002-dispatch-cancellation-and-shutdown.md)
 
 ## Existing protocol and delivery scope
 

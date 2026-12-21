@@ -41,7 +41,7 @@ public filtering contract.
 ## Contract and decisions
 
 Accepted lifecycle and playlist decisions are recorded in
-[ADR-0011](../adr/0011-library-scope-query-lifetime.md).
+[ADR-0009](../adr/0009-library-scope-query-lifetime.md).
 
 Attach an optional, mutable scope to the library instance exposed by the existing
 `mc_library` handle. Handles referring to the same instance share its scope;
@@ -264,7 +264,7 @@ Server handlers serialize query admission and session updates on the I/O thread.
 The synchronous typed-query response is admitted before a subsequent session
 update; the update cannot retarget that query. Client library scope replacement
 uses normal cancellation/discard for requests still pending on the client, with
-late replies ignored. This matches the completion admission rule in ADR-0011.
+late replies ignored. This matches the completion admission rule in ADR-0009.
 
 ### Accepted platform exception — 2026-11-25
 

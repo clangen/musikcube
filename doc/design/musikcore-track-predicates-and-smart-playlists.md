@@ -1,7 +1,7 @@
 # Track predicates and smart playlists in musikcore
 
 **Status** — First implementation on the smart playlist feature branches.
-[ADR-0021](../adr/0021-track-predicate-queries-and-smart-playlists.md) records the
+[ADR-0015](../adr/0015-track-predicate-queries-and-smart-playlists.md) records the
 shared query contract. Automatic refresh of open lists remains separate.
 
 ## Recommendation
@@ -63,7 +63,7 @@ Automatic refresh of an open view is a separate delivery step.
 | Query with an owner | Visible tracks allowed by the proposed playlist owner | A stable result whose size supplies the editor count |
 | Open a saved playlist | Visible tracks allowed by the stored owner | The definition and a new stable result |
 
-Use the [existing ownership rules](../adr/0011-library-scope-query-lifetime.md).
+Use the [existing ownership rules](../adr/0009-library-scope-query-lifetime.md).
 A global playlist can match every source. A source-owned playlist always
 requires its source, including source zero for music files. Apply this restriction
 outside the predicate so an `ANY` or `NOT` cannot escape it. A missing source
@@ -403,7 +403,7 @@ per-field tests and lookup by field and operator. All evaluation stays in musikc
 - **Change the entry layout before ABI freeze.** The list callback receives
   a contiguous array. Adding `kind` changes the size of each entry, so an old
   binary would misread the second row. Rebuild core, bindings and callers
-  together. After freeze, [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md)
+  together. After freeze, [ADR-0011](../adr/0011-abi-layout-and-event-payloads.md)
   fixes array element layouts and the embedded predicate pair for the ABI
   major. Pass the sized query by pointer.
 
@@ -547,7 +547,7 @@ a smart playlist write or row edit leaves the outcome unknown. At the same
 instant, local and remote evaluation of the same data must return the same
 ordered track IDs.
 
-Follow [remote reconnection rules](../adr/0019-remote-library-reconnection.md).
+Follow [remote reconnection rules](../adr/0014-remote-library-reconnection.md).
 Cancel superseded queries. After reconnect, reopen the displayed playlist. Never replay a write automatically. If the
 outcome is unknown, re-read the listing or definition before offering a
 retry. If duplicate names or a scoped listing prevent confirming a create,
@@ -556,7 +556,7 @@ invalidates the prior editor's target.
 
 ### Automatic refresh is a second contract
 
-[Playlist subscriptions](../adr/0017-library-status-and-observers.md) cover
+[Playlist subscriptions](../adr/0012-library-status-and-observers.md) cover
 committed creates, renames, edits and deletes. A server advertising
 `playlist_events` sends a `library_changed` broadcast with `type` set to
 `playlist`, `change` set to the `mc_playlist_event_type` value and a positive

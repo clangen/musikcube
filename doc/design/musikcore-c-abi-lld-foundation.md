@@ -167,7 +167,7 @@ A packaging test compares actual exports with the allowlist.
 ### Context
 
 Lifecycle and delivery decisions are in
-[ADR-0002](../adr/0002-host-dispatch-and-request-lifetime.md).
+[ADR-0002](../adr/0002-dispatch-cancellation-and-shutdown.md).
 
 The production context owns the managed runtime, request registry, dispatch
 queue, selected library, playback service, and explicit URI-player children.
@@ -215,10 +215,33 @@ accepted -> queued -> running -> completed
 The registry implements ADR-0002's exactly-once contract. It records retained
 inputs/origin, callback state, and terminal capacity before admission returns.
 Select completion/cancellation under synchronization, then dispatch without
-holding that lock. IDs are nonzero, monotonic within the context, and not reused
-while a completion can remain queued.
+holding that lock. Contexts issue consecutive nonzero IDs in disjoint ranges
+and never reuse them. Between passes an issued ID missing from the live set
+has completed, so repeated waits need no history of outcomes.
+
+Worker cancellation uses each request's stop state. A service stop token
+groups requests for settlement. Queued local writes can be cancelled. Once a
+write starts, shutdown waits for its result. A socket reply can finish a
+reserved request on the connection thread. Both paths leave delivery to the host.
 
 ### Dispatch and notifications
+
+Each loop owns one scheduler. Standalone hosts schedule messages. The engine
+also schedules tasks and supplies their ordering relative to messages.
+Admission checks the instance's `DispatchOwner` under the scheduling lock.
+Immediate work wakes the host directly. A timer wakes it for monotonic
+deadlines. Keep explicit signals pending even without a wakeup hook. When
+dispatch is interrupted, restore undelivered requests and rearm the wakeup.
+
+Plugins use `host->dispatch` for module callbacks and bind
+`services->instance_dispatch` with `mc_plugin_dispatch_for_instance()` for
+instance callbacks. Drain module posts before unload. A remote may stop
+earlier, so posted data must survive independently of the remote. Before
+joining workers, drain pending instance callbacks and cancel stopped service
+commands with `MC_ERROR_CANCELLED`. Release synchronous callers and reject
+new blocking calls during the join. A worker request to restart its own remote
+could join that same worker. Return `MC_ERROR_BUSY` and let the caller post
+the restart asynchronously.
 
 - [x] Separate plugin and worker ownership from message scheduling. See the
   [queue migration notes](#message-queue-migration). Tests under
@@ -368,10 +391,9 @@ shutdown order keeps their code and scoped services alive until cleanup finishes
 
 ## Test target design
 
-The strategy and alternatives are recorded in
-[ADR-0004](../adr/0004-test-the-public-boundary-first.md). The roles below
-describe target responsibilities; the suite files under `tests/unit/`,
-`tests/integration/`, and `tests/ui/` register the executables.
+The [testing strategy](testing-design.md#strategy-start-at-the-boundary-and-fan-out)
+explains why tests start at the public boundary. The suite files under
+`tests/unit/`, `tests/integration/` and `tests/ui/` register the executables.
 
 ### API contract executable
 
@@ -503,7 +525,7 @@ than maintaining a second symbol list or per-export prose table.
 ### Requests, dispatch, and shutdown
 
 Implement the delivery and lifetime contract in
-[ADR-0002](../adr/0002-host-dispatch-and-request-lifetime.md). Current ABI
+[ADR-0002](../adr/0002-dispatch-cancellation-and-shutdown.md). Current ABI
 bindings return `MC_ERROR_BUSY` for nested/concurrent dispatch or shutdown; a
 busy/failed destroy leaves the handle intact. Rejected submissions clear their
 request-ID output and deliver no callback.
@@ -524,6 +546,20 @@ diagnostic channel for them.
 
 The read model and identity decision is in
 [ADR-0003](../adr/0003-origin-bound-results-and-paged-metadata.md).
+The native view and scope live under `library/`. Application handles and
+completion adapters live under `api-impl/sdk/`. Plugin services under
+`api-impl/plugin/` share filter validation and native query construction,
+but synchronous plugin reads do not wait on application dispatch. The isolated
+ABI runtime stubs managed operations. Production integration tests exercise
+the backends, including rejection of unsupported standalone writes.
+
+Playback, batch queries and SDK projections share the native projected reader.
+Merge cached projections by field name. Narrow reads preserve other fields.
+Playback pins current, recent and prepared metadata independently of display
+cache eviction. Independent views have separate caches. Reconnecting to the
+same database keeps the cache. Clearing a result window forces a fresh read
+while the last-read values remain available.
+
 A direct missing-track reference read returns `MC_ERROR_NOT_FOUND`. Plain queries
 use a literal title substring; ordered search keeps typed-backend LIKE wildcards
 or explicit regex matching across metadata fields.
@@ -568,8 +604,10 @@ message. Synchronous commands return C status. Snapshot getters use `nullopt`
 for an ended/unavailable session and throw for other errors, including a wrong
 thread. Destroy `Context` on its dispatcher thread outside callbacks.
 
-The wrapper is strictly header-only per ADR-0001; Track ownership and
-copy-cost tradeoffs are in ADR-0003. `Track::SameSnapshot()` compares retained
+The wrapper is strictly header-only per ADR-0001. A C++ `Track` shares page
+ownership across moves and eviction. Adopting a page incurs a shared-owner
+allocation. Reading a field borrows the page's storage without copying it.
+Raw string views still require a live owner. `Track::SameSnapshot()` compares retained
 page and row identity for any consumer, without friendship to native playback
 classes. It does not compare track IDs or metadata values. The result-window contract checks both shared and
 distinct storage. View-producing page accessors reject temporary owners. `Values`
@@ -583,11 +621,8 @@ future adapters remain optional and header-only.
 
 ## Test infrastructure
 
-The organization/tooling decision is in
-[testing design](testing-design.md#test-directory-layout), following
-[ADR-0004](../adr/0004-test-the-public-boundary-first.md).
-This is the implementation checklist; there is no separate application-testing
-proposal to reconcile.
+Follow the [test directory layout](testing-design.md#test-directory-layout)
+and [framework choices](testing-design.md#test-frameworks).
 
 - [x] **TINF-001** Move tests by level and boundary into the top-level `tests/`
   tree, with shared native helpers in `support/`, runners in `scripts/`, and UI

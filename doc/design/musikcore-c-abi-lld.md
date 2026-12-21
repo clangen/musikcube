@@ -84,7 +84,7 @@ See [library, result, and playback semantics](musikcore-c-abi-lld-foundation.md#
 ### Track predicate queries and smart playlists
 
 See the [predicate query contract](musikcore-track-predicates-and-smart-playlists.md)
-and [ADR-0021](../adr/0021-track-predicate-queries-and-smart-playlists.md). The
+and [ADR-0015](../adr/0015-track-predicate-queries-and-smart-playlists.md). The
 following checks cover the experimental Windows x64 build.
 
 - [x] Verify five new exports with `musikcore.abi.inventory` and the updated

@@ -26,7 +26,7 @@
   [migration guide](../musikcore-sdk-migration.md) covers the coordinated rebuild.
   Native release platform acceptance remains open below.
 
-- [x] Apply [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) to the
+- [x] Apply [ADR-0011](../adr/0011-abi-layout-and-event-payloads.md) to the
   experimental headers, native callers and bindings. The [SDK migration guide](../musikcore-sdk-migration.md)
   covers the coordinated rebuild. Check the event offsets, initializers and
   exports with `musikcore.abi.header` and `musikcore.abi.inventory`.
@@ -81,7 +81,7 @@ and signatures without parameter names. The
 [application export list](../../src/musikcore/api-impl/exports.txt) remains
 authoritative for symbols. Keep one symbol per line in strict ASCII order.
 
-Under [ADR-0015](../adr/0015-abi-layout-and-event-payloads.md), a sized
+Under [ADR-0011](../adr/0011-abi-layout-and-event-payloads.md), a sized
 record may gain optional fields starting at or beyond its old size. Reusing
 tail padding, moving a field or changing alignment fails the check. The
 generator records the full size as the required prefix unless a shorter
@@ -109,7 +109,7 @@ needs its own measurements and currently skips `musikcore.abi.layout`.
 
 ### Isolated read/write contexts
 
-[ADR-0016](../adr/0016-library-context-ownership.md) defines resource ownership.
+[ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) defines resource ownership.
 See the [multi-library handoff](multi-library-handoff.md) for the agreed phases.
 One context can dispatch requests for multiple libraries. Applications may
 also keep one configured engine for plugins, indexing and local playback.
@@ -129,13 +129,13 @@ also keep one configured engine for plugins, indexing and local playback.
   ratings for the same track ID on two servers. It holds a server reply
   across closing another local context and reconnecting a second server.
   Retained results work again after reconnecting to the same database.
-- [x] [ADR-0017](../adr/0017-library-status-and-observers.md) covers status and
+- [x] [ADR-0012](../adr/0012-library-status-and-observers.md) covers status and
   playlist subscriptions. Check aliases, read-only rejection and background
   delivery to 80 listeners in `musikcore.integration.api.isolated_contexts`.
   Check indexer capabilities in `musikcore.integration.api.managed_runtime`
   and status after database replacement in `musikcore.integration.api.isolated_remote_contexts`.
   `musikcore.abi.dispatch` checks selection changes and listener replacement.
-- [x] [ADR-0018](../adr/0018-playback-session-identity.md) separates browsing
+- [x] [ADR-0013](../adr/0013-playback-session-identity.md) separates browsing
   from playback. `musikcore.integration.api.isolated_contexts` covers source
   retention, cross-library rejection and deferred session restore after reopen.
   `musikcore.integration.api.isolated_remote_contexts` checks UUID stability
@@ -148,7 +148,7 @@ also keep one configured engine for plugins, indexing and local playback.
   append, stop and shutdown during metadata lookup, buffering and writer release.
   The egui loopback check selects remote rows while browsing the local
   database and verifies the original connection survives multi-row Play.
-- [x] [ADR-0019](../adr/0019-remote-library-reconnection.md) preserves filters
+- [x] [ADR-0014](../adr/0014-remote-library-reconnection.md) preserves filters
   when the database stays the same and retires views after a UUID change.
   `musikcore.integration.api.remote_reconnect` checks automatic retries
   after a failed handshake and a dropped connection, one connect completion,
@@ -160,7 +160,7 @@ also keep one configured engine for plugins, indexing and local playback.
   and results. An interrupted write reports `MC_ERROR_OUTCOME_UNKNOWN` when the
   server commits before the connection drops and its reply is lost.
   Rust `runtime_contracts` and .NET `CheckRemote` exercise reconnects.
-- [x] [ADR-0020](../adr/0020-explicit-engine-operations.md) requires the owning
+- [x] [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) requires the owning
   context for live plugin operations. `musikcore.integration.api.managed_runtime`
   checks rejection on a request-only context and delivery on the owner.
   `musikcore.integration.api.remote_audio` exercises output and equalizer
@@ -443,10 +443,9 @@ When completing a task:
 
 1. Check its box in this document in the same commit as the implementation.
 2. Add or update the named contract/unit/integration test.
-3. Record meaningful architectural decisions as individual ADRs in `doc/adr/`,
-   linked from the HLD, with status,
-   context, rationale, and consequences; link the affected task. Do not add a
-   progress diary or duplicate an existing decision record.
+3. Follow the [repository ADR rules](../../AGENTS.md#testing-review-and-decisions).
+   Amend the relevant decision when the tradeoff changes. Link a new decision
+   from the HLD and the affected task.
 4. Do not check a gate until its acceptance statement passes on every named
    platform or the document explicitly records a temporary exception.
 

@@ -1,88 +1,54 @@
-# ADR-0001: use a C ABI and migrate the core application API first
+# ADR-0001. A C interface for apps and plugins
 
-Status: accepted
+**Status** Accepted · 2026-11-20
 
-Date: 2026-11-20
+**Keep the engine in C++ and use C for the interfaces that apps and plugins
+share with it.** This gives separately compiled programs a common set of rules
+for calling each other. Those rules form the application binary interface (ABI).
 
-## Context
+For example, a Rust app can call musikcore without using the C++ compiler
+and standard library that built the engine.
 
-The goal is to make musikcore usable outside musikcube: as a shared library,
-from different languages and runtimes, and eventually through plugins that do
-not require a compatible C++ toolchain. The immediate deliverable is a complete
-core application API that musikcube itself uses.
+## What crosses the boundary?
 
-The existing C++ implementation is valuable and need not be rewritten. The
-problem is its boundary. A consumer coupled to private C++ classes inherits
-compiler and standard-library ABI requirements, allocation conventions, and
-internal implementation changes. Plugin entry points with C linkage still
-return C++ interfaces, so their names alone do not make the SDK usable from C.
+Apps call functions for tasks such as searching a library.
+They receive handles to objects whose internals stay private. The library
+that creates an object also provides the function to release it. This keeps
+one module from freeing memory allocated by another.
 
-The previous C API demonstrated embedding, but largely projected the C++ object
-model. Ownership, errors, callback context, and threading were inconsistent,
-and it did not expose the async query/cache behavior the app needed. Keeping
-that previous API compatible is not required. That gives us room to design a coherent
-replacement instead of accumulating exceptions around the old interface.
+C callers and language bindings share the same rules for errors, callbacks,
+[record layouts](0011-abi-layout-and-event-payloads.md) and ownership. The
+C++ wrapper lives entirely in headers and calls that same public API.
 
-A shared library alone would not solve this. In particular, converting the
-private core directly into a Windows DLL would expose C++/CRT compatibility
-problems before a usable public contract existed. The new build foundation
-makes it possible to validate a separate experimental artifact while keeping
-the production app working.
+## Why migrate the app first?
 
-## Decision and rationale
+An app calls musikcore. For a plugin, the direction reverses and musikcore
+calls the plugin. Changing both interfaces together would multiply the work
+before we knew whether either interface served a real caller.
 
-Use a versioned C ABI as the native interoperability boundary, keep C++ inside
-musikcore, and expose domain operations rather than an internal class hierarchy.
-C is the common calling interface supported by the intended native language
-bindings; it lets those bindings share one ownership, error, and async model.
-It does not require applications or the implementation to be written in C.
+Use musikcube and musikcubed to prove the application API first. Both use
+the production engine through the public interface. A shortcut into private
+C++ code could hide an operation that every other frontend needs.
 
-Opaque handles, fixed values, [extensible records](0015-abi-layout-and-event-payloads.md), explicit destroy functions,
-string views, status codes, and callbacks with user data make the contract
-expressible without C++ types or cross-module allocation. Platform calling
-conventions and exports remain deliberate and testable. C is not automatically
-safe: the hardening and executable contracts are part of this decision.
+## Why the alternatives fell short
 
-The application API and provider SDK are separate contracts with opposite call
-directions. Prove the application contract with musikcube before implementing and
-migrating provider families. Otherwise we would multiply the surface under
-change before either side had a complete production consumer.
+- **Export C++ classes.** Even a function with a C name can return a C++
+  object whose layout depends on the compiler and standard library.
+- **Extend the old C wrappers.** They exposed the internal object model,
+  lacked asynchronous queries and left ownership and threading inconsistent.
+- **Require a separate server.** Every embedded app would have to deploy a
+  service and exchange messages just to call the engine.
+- **Rewrite the engine in C.** That adds risk without helping callers.
 
-Frontends, including musikcube and musikcubed, consume the production runtime
-through the public C ABI and header-only wrapper. Private core dependencies would
-let the primary consumers bypass the contract they are intended to prove. Use
-one production runtime rather than a second narrow implementation for frontends.
+## What this costs
 
-## Alternatives considered
+Compile consumers separately and check their imports. Source conventions
+alone cannot catch accidental dependencies on private symbols. Verify each
+platform's loader and calling conventions independently.
 
-- Keep the public C++ interfaces and add bindings per language. This leaves
-  compiler/toolchain coupling at the shared boundary and requires each binding
-  to adapt the same private lifetimes and async behavior.
-- Extend the previous C wrappers compatibly. Their missing async operations and
-  inconsistent contracts would remain constraints even though compatibility
-  with that API is not a requirement.
-- Put all access behind a process/service protocol first. This can be useful
-  later, but introduces deployment, transport, and serialization work before
-  solving native embedding. Such a service can consume the C API afterward.
-- Enforce the boundary only through source conventions. Transitive includes and
-  implicit binary dependencies can bypass that convention; separately compiled
-  consumers and import checks make the boundary executable.
-- Rewrite the implementation in C. This adds risk without being necessary to
-  expose a C ABI or remove C++ types from the public boundary.
+The experimental ABI uses version negotiation without a separate fingerprint.
+Until the ABI is frozen, rebuild consumers and libraries together even when
+the version number stays the same.
 
-## Consequences
-
-The internals remain C++, while consumers depend on explicit C contracts instead
-of their implementation hierarchy. The shared library and individual bindings
-still need platform-specific validation; adopting C does not establish Windows
-or Linux correctness by itself. The LLD records temporary adapters, build routes,
-and migration gates rather than making them part of this boundary.
-
-ABI0 remains experimental. ABI version negotiation is sufficient; a separate
-contract fingerprint is not retained. Same-version development consumers and
-libraries must be rebuilt together. Final compatibility commitments follow
-consumer validation, rather than preventing useful design corrections now.
-
-The [HLD](../design/musikcore-c-abi-hld.md) describes the architecture. The
-[LLD](../design/musikcore-c-abi-lld.md#active-next-steps) owns current tasks,
-foundation acceptance, and migration status; this ADR does not duplicate them.
+See the [architecture](../design/musikcore-c-abi-hld.md) and
+[migration plan](../design/musikcore-c-abi-lld.md#active-next-steps).

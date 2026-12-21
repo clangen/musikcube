@@ -4,22 +4,20 @@ Status: active foundation; provider and package validation remain planned
 
 ## Summary
 
-musikcube tests start at the public musikcore C API boundary, then fan inward
-toward focused units and outward through production integration and the TUI.
-Apply the same approach to the C SDK after the core API is integrated into the
-app; provider implementation remains deferred by the HLD/LLD sequence.
+Start with separately compiled C consumers of the public musikcore ABI and
+pure C fixture providers for the plugin SDK. Add focused unit tests and
+exercise production integration and UI flows as described in the
+[testing strategy](#strategy-start-at-the-boundary-and-fan-out).
 
-The rationale, alternatives, and scope of that choice are recorded in
-[ADR-0004](../adr/0004-test-the-public-boundary-first.md). This document
-specifies the harness and test layers; it does not maintain a second decision
-record.
+Internal tests can miss broken exports, allocator mismatches and callback
+lifetime errors. App-only tests make those failures hard to isolate. Exercise
+the actual shared library, database and network boundaries with deterministic
+fixtures. Run loader and calling convention checks on each supported platform.
 
-This document complements the
-[high-level architecture](musikcore-c-abi-hld.md),
-[low-level task plan](musikcore-c-abi-lld.md), and
-[detailed C API/SDK design](musikcore-c-abi-design.md). The proposed C API and
-SDK should be developed contract-first: externally observable behavior is
-expressed as an executable test before or with its implementation.
+The [high-level architecture](musikcore-c-abi-hld.md) and
+[detailed C API and SDK design](musikcore-c-abi-design.md) define the contracts.
+The [low-level task plan](musikcore-c-abi-lld.md) tracks acceptance gates,
+platform results and exceptions.
 
 ## Starting point
 
@@ -147,9 +145,6 @@ from a different host's results.
 
 ## Test directory layout
 
-The boundary-first rationale is in
-[ADR-0004](../adr/0004-test-the-public-boundary-first.md). This section owns
-the test organization.
 Tests live at the monorepo root under `tests/unit/`, `tests/integration/`, and
 `tests/ui/`; unit directories identify their owning project. Shared native
 fixtures and `check.h` live in `tests/support/`. Runners and build checks live

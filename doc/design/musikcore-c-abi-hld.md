@@ -119,7 +119,7 @@ Only C declarations, opaque handles, fixed-layout value structures, and C
 function tables cross module boundaries. C++ exceptions, classes, references,
 STL objects, RTTI, and compiler-defined layouts remain private.
 
-[ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) defines which records
+[ADR-0011](../adr/0011-abi-layout-and-event-payloads.md) defines which records
 carry a byte count and how listeners interpret tagged payloads.
 
 Language-specific APIs are wrappers over the C ABI. The initial official
@@ -162,12 +162,10 @@ runtimes without requiring a common heap.
 Database queries, metadata loading, indexing, and other potentially blocking
 work do not become synchronous merely because they cross a C API.
 
-Each accepted request has one terminal callback delivered by dispatch on a
-host-selected thread. Request IDs support cancellation and waiting for callback
-delivery. Hosts can run a nonblocking pass after a wakeup or wait for work and
-dispatch it directly. Unsolicited
-notifications use a separate queue. Shutdown settles outstanding callbacks
-before the host releases its state.
+The host chooses the dispatcher thread that delivers request completions.
+[ADR-0002](../adr/0002-dispatch-cancellation-and-shutdown.md) explains how
+dispatch, cancellation and shutdown work together. Other callbacks, including
+wakeup hooks and source filter notifications, have their own threading rules.
 
 ### Tests define observable behavior
 
@@ -292,20 +290,18 @@ Standalone library reads run against SQLite without starting an engine.
 Plugin services keep their own ABI and can use the captured view to validate
 the origin of a result.
 
-[ADR-0012](../adr/0012-library-view-and-query-execution.md) records the
-responsibilities of the view and the query submission code.
+[ADR-0003](../adr/0003-origin-bound-results-and-paged-metadata.md) explains
+why typed queries belong to operations and results retain their view.
 
-[ADR-0016](../adr/0016-library-context-ownership.md) describes independent
-library contexts. Each owns its selection, dispatch, cancellation and shutdown.
-Explicit local libraries and their tracks can use any request context.
-[ADR-0017](../adr/0017-library-status-and-observers.md) defines view identity,
+[ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) explains how
+request contexts share independent libraries and which operations require
+the engine context.
+[ADR-0012](../adr/0012-library-status-and-observers.md) defines view identity,
 capabilities and the choice of which library to observe.
-[ADR-0018](../adr/0018-playback-session-identity.md) describes how a queue
+[ADR-0013](../adr/0013-playback-session-identity.md) describes how a queue
 retains its source across browsing changes and matches it after restart.
-[ADR-0019](../adr/0019-remote-library-reconnection.md) defines when a remote
+[ADR-0014](../adr/0014-remote-library-reconnection.md) defines when a remote
 view resumes and why interrupted requests are never replayed.
-[ADR-0020](../adr/0020-explicit-engine-operations.md) defines which operations
-require the engine context and how playback plugins access audio controls.
 The [multi-library handoff](multi-library-handoff.md) records the agreed phases.
 A separate default engine owns the configured library and local playback.
 The [release checklist](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
@@ -366,12 +362,12 @@ of Library, Plugins, Indexer, and Playback services at creation; prerequisite
 expansion starts Library and Plugins for either Indexer or Playback. Playback
 does not require indexing. An explicit empty set retains request processing
 for caller-owned libraries/sessions. See [the lifecycle contract](musikcore-c-abi-design.md#context-and-runtime-lifecycle)
-and [ADR-0005](../adr/0005-context-owned-production-runtime.md).
+and [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md).
 
 Explicit URI player resources can be constructed within a Plugins-only context,
 without Library or Indexer. Their transport lifetime ends at explicit destruction
 or context shutdown; library playback remains a separate origin-bound contract.
-See [ADR-0006](../adr/0006-explicit-uri-player-resources.md).
+See [ADR-0005](../adr/0005-media-services-and-resource-ownership.md).
 
 ### Plugin loading and ownership
 
@@ -396,7 +392,7 @@ services are ready. Stop integrations, interrupt I/O, drain scoped host callback
 join workers, and destroy instances before final registry teardown. Private C++
 wrappers may simplify calls internally, but do not implement the former SDK as a
 compatibility layer. See
-[ADR-0007](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md).
+[ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md).
 
 ### C++ wrappers
 
@@ -541,20 +537,37 @@ The modernization is complete when:
 
 ## Architectural decision records
 
-ADRs record durable choices and their alternatives. Operation contracts live in
-the detailed design and public headers; tasks, migration status, and acceptance
-evidence live in the LLD. A bug fix, rename, or additional operation does not by
-itself require another ADR.
+Each record explains one choice, the alternatives we considered and what
+the choice means for callers. Start with the question closest to yours.
 
-- [ADR-0001: use a C ABI and migrate the core application API first](../adr/0001-c-abi-and-core-first-refactor.md)
-- [ADR-0002: deliver async completions through host-controlled dispatch](../adr/0002-host-dispatch-and-request-lifetime.md)
-- [ADR-0003: separate origin-bound result membership from paged metadata](../adr/0003-origin-bound-results-and-paged-metadata.md)
-- [ADR-0004: test contracts at the public boundary](../adr/0004-test-the-public-boundary-first.md)
-- [ADR-0005: let the context own the runtime and its selected services](../adr/0005-context-owned-production-runtime.md)
-- [ADR-0006: own media resources independently of libraries](../adr/0006-explicit-uri-player-resources.md)
-- [ADR-0007: use a C plugin boundary with session-owned lifetime](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md)
-- [ADR-0014: skip disabled plugin filenames before loading](../adr/0014-disabled-plugin-discovery.md)
-- [ADR-0008: own playback workers within their sessions](../adr/0008-playback-threading-model.md)
-- [ADR-0009: share media services across playback and transcoding](../adr/0009-shared-media-services-for-playback-and-transcoding.md)
-- [ADR-0010: give source-scoped indexing stable identity and durable checkpoints](../adr/0010-indexer-source-identity-and-checkpoints.md)
-- [ADR-0011: bind library scope and query intent to the library instance](../adr/0011-library-scope-query-lifetime.md)
+### Application and plugin interfaces
+
+- [0001 · Why do apps and plugins use C when the engine uses C++?](../adr/0001-c-abi-and-core-first-refactor.md)
+- [0002 · Will my callback still run if I cancel the request?](../adr/0002-dispatch-cancellation-and-shutdown.md)
+- [0004 · Who owns services, library views and requests?](../adr/0004-runtime-ownership-and-resource-lifetimes.md)
+- [0006 · When is it safe to load or unload a plugin?](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md)
+- [0011 · Can I add a field without breaking existing callers?](../adr/0011-abi-layout-and-event-payloads.md)
+
+### Libraries, search and editing
+
+- [0003 · Which parts of a search result can change after an edit?](../adr/0003-origin-bound-results-and-paged-metadata.md)
+- [0008 · What happens if an index scan stops halfway through?](../adr/0008-indexer-source-identity-and-checkpoints.md)
+- [0009 · What happens to a running query when the filters change?](../adr/0009-library-scope-query-lifetime.md)
+- [0012 · How does a background tab know when to refresh?](../adr/0012-library-status-and-observers.md)
+- [0014 · What survives a disconnect, and what gets retried?](../adr/0014-remote-library-reconnection.md)
+- [0015 · When does a smart playlist update its contents?](../adr/0015-track-predicate-queries-and-smart-playlists.md)
+
+### Playback and media
+
+- [0005 · How do apps, playback and transcoding share streams and decoders?](../adr/0005-media-services-and-resource-ownership.md)
+- [0007 · Who stops a worker after playback moves on?](../adr/0007-playback-threading-model.md)
+- [0010 · Which device receives a playback command?](../adr/0010-playback-destination.md)
+- [0013 · How does the app restore the right queue after a restart?](../adr/0013-playback-session-identity.md)
+
+### Updating a decision
+
+Follow the [repository ADR rules](../../AGENTS.md#testing-review-and-decisions).
+Lead with the technical decision, then show a small example. Explain what
+a caller will notice and why the alternatives fell short. Use the
+[testing design](testing-design.md) for test strategy and the
+[task plan](musikcore-c-abi-lld.md) for progress and verification.

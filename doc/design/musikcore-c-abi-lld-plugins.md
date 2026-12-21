@@ -74,7 +74,7 @@ calls the retired C++ `GetPlugin()` entry point.
      initializes them, and publishes capabilities transactionally. `PluginModule` owns
      one library's tables/state. Remove `CProviderFiles` and all dependence
      on `PluginFactory`. Catalog disabled candidates by filename before opening their native libraries
-     ([ADR-0014](../adr/0014-disabled-plugin-discovery.md)). Preserve existing lifecycle, duplicate-image/ID,
+     ([ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md)). Preserve existing lifecycle, duplicate-image/ID,
      rollback, owner-thread, and installed-C fixture regressions; adapt lifetime
      checks to session ownership and worker quiescence before shutdown;
      add direct discovery coverage (`plugins.discovery`).
@@ -188,7 +188,7 @@ calls the retired C++ `GetPlugin()` entry point.
 
 #### Output integration mechanics
 
-Each transport owns its joinable track jobs ([ADR-0008: Playback threading model](../adr/0008-playback-threading-model.md)).
+Each transport owns its joinable track jobs ([ADR-0007. Playback worker lifetime](../adr/0007-playback-threading-model.md)).
 The track worker opens and reads the decoder, applies gain and owns the fixed PCM
 pool. The transport reads duration and capabilities from snapshots. Closing the
 session interrupts active, prepared and retired jobs before joining any one of
@@ -366,7 +366,7 @@ The per-session-state regression failed with the initial global-host fixture:
 closing one host affected the other's callbacks. Returning state from initialize
 removes that coupling without changing the application runtime's existing
 process-wide ownership policy. See
-[ADR-0007](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md).
+[ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md).
 
 The missing-entry fixture has no instrumented globals. It exposed a link failure
 in the AppleClang 21 unload helper, which now supplies a hidden weak zero flag
@@ -528,7 +528,7 @@ cutover gate is complete.
 - [x] **IDX-001** Define indexer source, writer, cancellation, and
   commit/rollback tables.
   The C source, source-scoped writer, rescan notification, and timestamp
-  lookup contracts are implemented; [ADR-0010](../adr/0010-indexer-source-identity-and-checkpoints.md)
+  lookup contracts are implemented; [ADR-0008](../adr/0008-indexer-source-identity-and-checkpoints.md)
   records the identity and checkpoint decisions. Source info now requires an
   independent UTF-8 display name; experimental indexer plugins must rebuild and
   supply it. `plugins.indexer_gme` and `plugins.indexer_openmpt` verify published
@@ -818,7 +818,8 @@ cutover gate is complete.
   role, including safe worker shutdown where needed. The C factory and event
   tables are declared and malformed registrations are rejected by the registry.
   The optional trailing `library_changed` callback accepts a borrowed typed
-  event as described in [ADR-0017](../adr/0017-library-status-and-observers.md).
+  event. See the [notification contract](musikcore-c-abi-design.md#notifications)
+  and [subscription rationale](../adr/0012-library-status-and-observers.md).
   On macOS arm64, `musikcore.abi.layout`, `plugins.playback_remote_adapter`
   and `plugins.playback_remote_start_throws` cover the revised layout, event
   validation and the original table prefix. `musikcore.abi.remote_query_transport`
@@ -947,7 +948,7 @@ was moved from the core migration LLD because it builds on provider services.
     retained handles and teardown through an independently built C consumer;
     update public header, export, ABI-only, and installed-consumer checks.
   Implemented in `media.h` / `media.hpp` and the context-owned `MediaSession`;
-  [ADR-0006](../adr/0006-explicit-uri-player-resources.md) records ownership;
+  [ADR-0005](../adr/0005-media-services-and-resource-ownership.md) records ownership;
   the [media contract](musikcore-c-abi-design.md#advanced-audio-api) defines
   cancellation, PCM copies and explicit encoder finish. Creation consumes an
   opened input/output only on success. Retained handles cannot reach provider
@@ -984,7 +985,7 @@ replaces stopping and joining workers before unload.
 Output and visualizer enumeration now walk the loaded modules once and copy
 only matching descriptions. Media startup collects each module's capabilities
 together. Settings reads and writes resolve the filename and configuration
-in one lookup. [ADR-0014](../adr/0014-disabled-plugin-discovery.md)
+in one lookup. [ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md)
 explains why disabled filenames still appear without loading the binary.
 
 **Validation cost.** Sharing the UTF-8 validator removed a second implementation

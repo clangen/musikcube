@@ -193,7 +193,7 @@ application version.
 
 Check the runtime with `mc_abi_version()`. The version selects the contract.
 A size prefix describes the bytes available for an individual call. Follow
-[ADR-0015](../adr/0015-abi-layout-and-event-payloads.md) when changing a layout.
+[ADR-0011](../adr/0011-abi-layout-and-event-payloads.md) when changing a layout.
 
 - Freeze plain values, array elements, embedded records, views, snapshots and
   instance handles for the major version. Use a new operation for a larger type.
@@ -402,10 +402,27 @@ latest state. Unregistering the listener, destroying the session or shutting
 down the context discards queued delivery. The session may safely outlive
 its observing context.
 
-`mc_library_open_local()` creates a view independently of a context. Use
-`MC_LIBRARY_READ_ONLY` for inspection or `MC_LIBRARY_READ_WRITE` to allow
-creation and migration. Repeated writable opens share one writer and worker.
-Pass the view to requests on any context. Each open has independent filters.
+`mc_library_open_local()` creates a view independently of a context. Each
+open has independent filters. Pass the view to requests on any context.
+Both access modes can run on a worker thread.
+
+- `MC_LIBRARY_READ_ONLY` defers file access until the first read.
+- `MC_LIBRARY_READ_WRITE` can create or migrate the database before returning.
+  Repeated writable opens share one writer and worker. The engine reserves
+  its own configured writer.
+
+Resolve file aliases when opening the database so the reader and writer
+use the same file. Reject writable opens on files with multiple hard links.
+SQLite could otherwise use separate journals for the same database. Check
+the schema before changing persistent settings. A rejected open preserves
+the schema and data, though SQLite may checkpoint a journal on close.
+Keep the file in place while open. Ordinary queries do not recheck file
+identity.
+
+The dispatcher releases a completed request's library reference after the
+worker finishes using it. If that was the last reference, the dispatcher
+can safely wait for the worker to exit.
+
 Use `mc_context_set_library()` to select a view for implicit requests.
 With `MC_SERVICE_LIBRARY`, use `mc_context_select_library()` for a configured
 library. The managed runtime also accepts writable views and connected
@@ -422,21 +439,22 @@ An older sized prefix that omits `services` selects all, just as null options do
 The experimental `MC_CONTEXT_MANAGED_RUNTIME` flag is removed; rebuild consumers
 against these headers. The experimental ABI version remains unchanged.
 
-Creation with services binds the calling thread as dispatcher. With no services,
-the first dispatch or shutdown binds the thread. A library open does not bind it. Engine creation is transactional:
-a failure publishes no context and rolls back started services. Shutdown stops
+Creation with services binds the calling thread as dispatcher. Without services,
+the host can bind explicitly or let the first dispatch, valid wait or shutdown
+bind the thread. Opening a library and registering an observer leave it unbound.
+Engine creation rolls back started services on failure. Shutdown stops
 producers, settles accepted requests, and invalidates playback handles. Service
 selection never authorizes concurrent lifecycle calls: dispatch/shutdown/destruction
 still run on the dispatcher thread. Multiple request-only contexts can coexist
 with one default engine. A second default engine or a conflict with its reserved
-database returns `MC_ERROR_BUSY`. See [ADR-0016](../adr/0016-library-context-ownership.md)
+database returns `MC_ERROR_BUSY`. See [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md)
 and the [release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts).
 The ABI-only test library supports `MC_SERVICE_NONE`; engine requests there return
 `MC_ERROR_UNSUPPORTED` rather than silently degrading.
 
-Startup restores local playback settings and the saved queue before exposing
-the context, so a later dispatch cannot overwrite newly submitted commands.
-Remote restoration is asynchronous because its transport requires host dispatch.
+At startup, restore playback settings and the saved queue for the configured
+local database. Other sources wait for a matching view. See the
+[session restoration rules](multi-library-handoff.md#phase-3-handoff).
 Provider caches retire after their users stop, including when visualizers acquired
 providers without the Playback service. Concurrent factory use retains a synchronized
 cache snapshot. Shutdown drains callbacks and joins workers before provider
@@ -515,8 +533,17 @@ MC_API mc_result MC_CALL mc_context_dispatch(mc_context *context);
 MC_API mc_result MC_CALL mc_context_shutdown(mc_context *context);
 ```
 
-`mc_context_dispatch` never waits for work to become ready. Engine creation binds
-the dispatcher thread; with no services, first dispatch or shutdown binds it.
+`mc_context_dispatch()` never waits for work to become ready. Use
+`mc_context_wait_and_dispatch()` to wait for one pass or `mc_request_wait()`
+to dispatch until a specific callback has returned. A successful wait indicates
+delivery. Read the operation result in the callback. Both waits service other
+work, including workers waiting for a synchronous call. A failed wait leaves
+callback data under the same lifetime rules.
+
+`mc_context_post_async()` always queues an accepted callback.
+`mc_context_post_sync()` runs inline on the owner thread. Workers wait for
+the owner to run it, so the host must keep dispatching. See the
+[context lifecycle](#context-and-runtime-lifecycle) for binding rules.
 Dispatch invokes ready completion callbacks inline. Worker threads enqueue results.
 Callbacks run outside internal locks and may submit or cancel requests.
 Nested dispatch returns `MC_ERROR_BUSY`; dispatch from another thread returns
@@ -557,22 +584,27 @@ Disconnect waits for admitted callbacks when called outside delivery.
 Disconnect during delivery only closes admission so callbacks on different
 threads can disconnect each other without waiting in a cycle.
 
-The context queues unsolicited playback, library, and indexer notifications.
-The dispatcher thread polls them separately from per-request completions:
+Playback, library and indexer listeners share the dispatcher wakeup with
+request completions. Dispatch collects ready requests, runs due messages and
+delivers the collected completions. A local write publishes its change after
+commit and before marking its request ready. A registered observer therefore
+sees the change before the write completion. A failed commit publishes nothing.
+Observers can unregister during delivery. An already committed change must
+survive a full ordinary post queue.
 
-```c
-MC_API mc_result MC_CALL mc_context_poll_event(mc_context *context, mc_event **out_event);
-MC_API mc_event_type MC_CALL mc_event_get_type(const mc_event *event);
-MC_API void MC_CALL mc_event_destroy(mc_event **event);
-```
+Use `mc_playlist_register_listener()` with a library to pin it or with a
+null library to follow the context selection. Capture listeners at publication
+or on receipt of a remote event. Unregistering skips pending deliveries.
+The context owns selection changes, the configured indexer owns scan progress
+and the remote session owns connection events.
 
-An empty queue returns `MC_OK` with a null event. A delivered event is owned
-by the caller. Destroying it releases any payload the caller has not taken.
-Ordered playback transitions and terminal indexer outcomes are lossless.
-Current-state remote notifications and documented progress or invalidation
-notifications may be coalesced. A mutation is
-committed before either its completion or its change notification is
-published. The two queues have no shared delivery order.
+A remote view advertises `MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS` when the server
+announces `playlist_events` at login. Reopen the view to pick up capability
+changes. The server copies the playlist ID and change type from the borrowed
+`library_changed` event before broadcasting to authenticated clients. See
+[ADR-0012](../adr/0012-library-status-and-observers.md) for subscription identity
+and the [wire contract](musikcore-track-predicates-and-smart-playlists.md#automatic-refresh-is-a-second-contract)
+for remote delivery.
 
 ### Library queries and metadata snapshots
 
@@ -586,9 +618,19 @@ and receive the connect completion through context dispatch. The session
 opens the same type of handle used by local callers. On reconnect to the
 same database, existing handles, filters, track lists and references remain
 usable. A different UUID permanently retires them. The transport never
-replays interrupted requests. See [ADR-0019](../adr/0019-remote-library-reconnection.md).
+replays interrupted requests. See [ADR-0014](../adr/0014-remote-library-reconnection.md).
 The public C example `src/examples/core-remote.c` connects and runs an
 ordered track search.
+
+The initial connect request completes once. Observe later changes through
+session listeners. The session retries network failures with a one-second
+delay that doubles up to 30 seconds. Authentication success resets the delay.
+Bad credentials and incompatible versions require explicit retry. Disconnect
+or destroy the session to stop retries. A changed database requires opening
+a new view in an explicit session. The configured server creates one automatically.
+A lost WebSocket write reply can yield `MC_ERROR_OUTCOME_UNKNOWN`. Check the
+server before retrying. An independent HTTP artwork read can finish across
+a reconnect to the same database.
 
 The context retains its active library. A query can use that selection or an
 explicit library handle. Both capture the library identity at submission.
@@ -717,6 +759,25 @@ Consumers have no raw database or SQL extension, including a separately unstable
 one. They use typed local/remote operations as established in
 [ADR-0003](../adr/0003-origin-bound-results-and-paged-metadata.md).
 
+#### Reading after a write
+
+If a read depends on a change, wait for the write to complete successfully.
+For example, after saving a rating, request a fresh page from the completion
+callback. A cached page can still contain the previous rating.
+
+Local views that share a writer use the same worker for
+[track reads](../../src/musikcore/api-impl/sdk/async-library-read.h)
+and [managed queries](../../src/musikcore/api-impl/sdk/managed-query-submit.cpp).
+Other libraries can make progress independently. The context delivers
+callbacks separately from the database work.
+
+The [track reader](../../src/musikcore/library/query/SqliteTrackReader.cpp)
+serializes access to its own read-only connection. SQLite's progress and
+lock-wait callbacks affect a whole connection. A cancellation handler must
+therefore run only while that query has exclusive use of the connection.
+[Scoped cancellation](../../src/musikcore/db/ScopedQueryCancellation.h)
+removes the progress callback and restores the busy timeout on exit.
+
 ### Track lists and UI cache windows
 
 Persistent track lists represent ordered track identities. Metadata loading is
@@ -748,10 +809,16 @@ Playback operations are command-oriented:
 - Read a coherent playback state.
 - Edit or replace the queue in batches.
 
-Playback state changes, playing-track changes, position discontinuities, queue
-changes, and failures are delivered through the event queue. Frequently polled
-position can be read synchronously as a small value; it does not require an
-event for every timer tick.
+Playback listeners run on the context dispatcher. A worker posts a change
+for later delivery. If the [destination](../../src/musikcore/audio/PlaybackDestination.cpp)
+is already processing the change on that thread, it can deliver it in the
+same pass. A late update from a previously selected server is discarded.
+
+[Playback events](../../src/musikcore/api-impl/sdk/playback-events.cpp) combine
+repeated pending changes of the same kind for one listener. Removing a listener
+suppresses pending delivery. Registering a replacement cannot transfer the old
+listener's pending events to it. The app can read position synchronously
+without receiving an event on every tick.
 
 A playback state groups related fields so wrappers do not observe a state,
 track, duration, and queue index from different transitions.
@@ -775,8 +842,16 @@ a delayed owner-queue message retires the continuation without blocking audio.
 A late successful preparation can start a successor after a short track ends.
 
 During a crossfade, one device plays both tracks. Pause and Resume apply to
-the mixed stream. Fade gains advance with rendered frames. A failed outgoing
-decoder loses its remaining tail. A failed device interrupts the selected
+the mixed stream. Each input holds one copied block. The mixer exchanges the
+active block for an empty one from its four-buffer pool. Device completion
+returns the submitted block to that pool. Equal-power gains follow rendered
+frames while the output clock reports audible position. Wait for a late tail
+only while buffered audio leaves time. Mix the available samples when the
+block is due and let the tail rejoin on the next block. Finish the outgoing
+track before an automatic format change.
+
+A failed outgoing decoder loses its remaining tail. Failure of the selected
+player stops the device. A failed device interrupts the selected
 source so the playback worker can report failure even during a blocked read.
 An explicit Stop immediately interrupts the reader and device.
 A manual skip to a source that is still opening lets the
@@ -830,7 +905,7 @@ Applications use opaque `mc_media_stream`, `mc_media_decoder`, `mc_media_encoder
 and `mc_media_pcm` handles. They are context-owned session children with public C
 operations and header-only C++ owners; plugin service tables and plugin PCM types
 remain separate. Only the Plugins service is required. See
-[ADR-0006](../adr/0006-explicit-uri-player-resources.md) for the ownership rationale.
+[ADR-0005](../adr/0005-media-services-and-resource-ownership.md) for the ownership rationale.
 
 Stream creation selects a provider without blocking I/O on the context owner.
 Opening is a separate worker operation so the caller can publish the handle before
@@ -976,14 +1051,19 @@ the host ABI, required callbacks and table capacity. After success, assign
 `MC_PLUGIN_API_DEFAULT`. When the plugin is built with `MC_BUILDING_PLUGIN`
 and `MC_USING_SHARED`, the initializer records the required application
 ABI and the address of the linked `mc_abi_version()`. Plugins using only
-host tables leave both fields empty. The host checks both fields before
-initialization as described in [ADR-0007](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md).
+host tables leave both fields empty. Before initialization, the host checks
+the plugin and application ABI requirements independently and compares the
+linked function address with its own. Package linked plugins with the host's
+shared runtime. See [ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md).
 Fill in the metadata and hooks after assigning the initializer.
 
 The host loads each plugin in this order.
 
-1. Discover a candidate shared library.
-2. Load it and resolve `mc_plugin_get_api`.
+1. Check the discovered filename against the saved enablement preference.
+   For a disabled candidate, report its filename with empty descriptor fields
+   and skip the remaining steps. Display the filename when the name is empty.
+   Use that filename to re-enable the plugin for the next session.
+2. Load an enabled candidate and resolve `mc_plugin_get_api`.
 3. Exchange ABI versions and sized function tables.
 4. Validate identity, ABI requirements, and required lifecycle callbacks.
 5. Call plugin initialization, during which the plugin registers factories
@@ -1046,7 +1126,7 @@ before further fallible work. Shutdown receives that context (possibly null).
 This allows provider-owned allocation without an entry-time allocation or a
 mutable global host pointer. Failed registrations are never published. Shutdown must join provider workers before
 returning, because the host context and native image may then be released.
-See [ADR-0007](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md).
+See [ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md).
 
 A sidecar manifest may be added for discovery without executing plugin code.
 The entry point remains authoritative for ABI validation.
@@ -2133,7 +2213,7 @@ evolve independently; only the generated C function tables are ABI stable.
 ## Events versus callbacks
 
 The public API delivers request completions through per-request callbacks on
-the host dispatcher. The notification queue carries unsolicited changes.
+the host dispatcher. [Typed listeners](#notifications) receive unsolicited changes.
 
 The plugin SDK uses function tables because the core must invoke provider
 implementations directly, including in performance-sensitive paths. Provider
@@ -2263,6 +2343,12 @@ and tests rather than forwarding function count.
 
 ## Open questions
 
+- Before freezing the ABI, should reads at arbitrary positions in large
+  results use an asynchronous range request? Today the client retains the
+  ordered IDs and album boundaries. It can read an ID immediately and request
+  only the visible metadata with `mc_track_list_read_async()`. Compare the
+  memory cost of retaining all IDs with the cost of fetching distant ranges.
+  Preserve the original order, grouping and positions of deleted items.
 - Which non-C++ languages should be used to validate the first release?
 - Which event-loop integration is needed beyond blocking/nonblocking event
   retrieval?

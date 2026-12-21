@@ -157,5 +157,5 @@ and `set_volume_async()` for volume. Use
 `event->payload.track` for `MC_PLAYBACK_CHANGED_TRACK`. The playback snapshot
 is available in `event->playback` for every change.
 
-See [ADR-0015](adr/0015-abi-layout-and-event-payloads.md) for the rules on
+See [ADR-0011](adr/0011-abi-layout-and-event-payloads.md) for the rules on
 extending these layouts.

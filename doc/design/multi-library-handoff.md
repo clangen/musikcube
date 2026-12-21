@@ -8,7 +8,7 @@ Use branch `clangen/4.0.0-multi-local-library` in both `musikcube` and
 Read both repositories' AGENTS.md files. The maintainer prefers small public
 interfaces, named enums including flag groups, no unnecessary friendships and
 short, sequential design discussions. This document tracks the agreed plan.
-[ADR-0016](../adr/0016-library-context-ownership.md) records ownership.
+[ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) records ownership.
 [Release checks](musikcore-c-abi-lld-release.md#isolated-readwrite-contexts)
 track the remaining platform work.
 
@@ -119,7 +119,7 @@ read-only views directly to queries or select them on a request-only context.
 
 ## Phase 2 handoff
 
-[ADR-0017](../adr/0017-library-status-and-observers.md) records identity and
+[ADR-0012](../adr/0012-library-status-and-observers.md) records identity and
 observer semantics. See the [migration guide](../musikcore-sdk-migration.md)
 for the changed ABI and binding calls. Phase 2 is `d8cecca3d` in musikcube
 and `2a63a01` in the bindings.
@@ -138,7 +138,7 @@ and `2a63a01` in the bindings.
 
 Phase 3 is `074fed3d7` in musikcube and `62fe2f1` in the bindings.
 
-[ADR-0018](../adr/0018-playback-session-identity.md) records the queue and
+[ADR-0013](../adr/0013-playback-session-identity.md) records the queue and
 restart contract. Persistent UUIDs moved ahead of session restore. Schema
 15 creates the UUID on writable open. Protocol 23 requires it during
 authentication. There is no fallback for older servers or saved queues.
@@ -149,12 +149,23 @@ Browsing changes leave the queue alone. Playback owns a private
 applies verified explicit local rows on a later dispatch pass. The app must
 reopen and select explicit sources. A pending restore never initiates a
 connection. Closing the app during metadata lookup or buffering preserves
-the saved row and position. Explicit Stop cancels the restore.
+the saved row and position. Stop, Clear or starting a new queue cancels
+the restore. An empty insertion or failed verification leaves it pending.
+
+Write the session file atomically at shutdown. Restore the configured local
+source at startup and wait for authentication for a configured remote.
+Verify explicit local IDs on the library worker, skip deleted rows and resume
+only if the saved occurrence survives. The dispatcher installs the result
+only while that restore is current. The queue retains its originating view
+and metadata cache across snapshot replacement and same-library appends.
+An empty stopped queue can adopt a source on insertion. A stopped queue can
+also be replaced. Reject mixed sources or attempts to retarget active playback
+with `MC_ERROR_LIBRARY_MISMATCH`.
 Do not use the persistent UUID as a replacement for live ID checks.
 
 ## Phase 4 handoff
 
-[ADR-0019](../adr/0019-remote-library-reconnection.md) records the reconnect
+[ADR-0014](../adr/0014-remote-library-reconnection.md) records the reconnect
 contract. Keep the original browsing view and its aliases when the same
 session authenticates the same database. A changed UUID retires those views
 permanently, even if the original UUID returns. An explicit session needs a
@@ -189,12 +200,14 @@ Settings stores and saved playback preferences are shared within the
 process. Logging also has one process-wide destination. The engine
 that starts logging receives its callbacks on its dispatcher.
 
-[ADR-0020](../adr/0020-explicit-engine-operations.md) resolves a case where a
+[ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) resolves a case where a
 request-only context changed another context's equalizer but received no
 events. All 21 live plugin, output, equalizer and visualizer operations now
 take the owning context. Equalizer listener registration requires the same
-plugin service. The server uses seven playback service operations and never
-receives the application context.
+plugin service. Reject calls without `MC_SERVICE_PLUGINS` with
+`MC_ERROR_UNSUPPORTED` before dispatch or listener registration. The server
+uses seven operations on `mc_plugin_playback_service` for equalizer settings,
+output selection and reload. The host supplies the owning context internally.
 
 The managed runtime, Rust and .NET tests exercise the engine alongside a
 request-only context. Check that rejected calls leave the engine unchanged,

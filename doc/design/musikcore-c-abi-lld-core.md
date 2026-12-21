@@ -21,17 +21,18 @@ such, and application media API work continues in the plugin LLD.
   library name. `musikcore.abi.shared_c` and `musikcore.abi.exports` verify it.
 - [x] **DEC-003** Decide whether initial multiple-context creation returns
   `MC_ERROR_BUSY` or supports isolated contexts.
-  [ADR-0016](../adr/0016-library-context-ownership.md) reserves only the default engine and individual writers.
+  [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md) reserves only the default engine and individual writers.
 - [x] **DEC-004** Use one host-selected dispatcher per context.
   Request completions use callbacks. Unsolicited-notification polling is not
   in the current scope and is not implemented by the current headers.
 - [x] **DEC-005** Version the application and plugin ABIs independently.
   Changes to one boundary do not by themselves advance the other; see
-  [ADR-0007](../adr/0007-c-provider-bootstrap-and-unload-lifetime.md).
+  [ADR-0006](../adr/0006-c-provider-bootstrap-and-unload-lifetime.md).
   Both versions remain experimental until their respective freeze gates.
 - [x] **DEC-006** Retain CTest, existing named native harnesses, shared C11
-  diagnostics, and Node's test runner. ADR-0004 records why a new C++ framework
-  is not necessary now; any future framework must be pinned and test-only.
+  diagnostics, and Node's test runner. The
+  [testing design](testing-design.md#test-frameworks) explains the framework
+  choice and the requirements for any future test dependency.
 - [x] **DEC-007** Keep raw database handles and SQL out of the public API.
   Typed library operations abstract local and remote storage, allowing database
   implementation and public API to evolve independently. See
@@ -335,7 +336,7 @@ This completed pilot is not a second migration backlog.
 
 ### Phase 6: decoder SDK vertical slice
 
-[ADR-0009](../adr/0009-shared-media-services-for-playback-and-transcoding.md)
+[ADR-0005](../adr/0005-media-services-and-resource-ownership.md)
 records why playback, server transcoding, and nested sources share one media
 service. Plugins use the C provider ABI and are built with the same release.
 
@@ -664,8 +665,8 @@ The open **PUB-008** media-consumer API work is tracked in the
   rediscovery after context destruction.
 
 Selection is immutable for the context lifetime; ordinary scan and playback
-commands remain available. The dependency graph and rationale are in
-[ADR-0005](../adr/0005-context-owned-production-runtime.md). Validation for
+commands remain available. See the [service dependencies](musikcore-c-abi-design.md#context-and-runtime-lifecycle)
+and [ADR-0004](../adr/0004-runtime-ownership-and-resource-lifetimes.md). Validation for
 this slice targets native macOS; Linux/Windows parity remains deferred by the
 maintainer. No plugin C SDK work is included.
 
@@ -687,7 +688,7 @@ restoration. Logs are under `build/services-*.log`.
 Maintainer-approved core API slice: provide manually constructed URI players
 without libraries/indexing, using native macOS validation while platform parity
 remains deferred. This does not begin the new plugin C SDK. See
-[ADR-0006](../adr/0006-explicit-uri-player-resources.md).
+[ADR-0005](../adr/0005-media-services-and-resource-ownership.md).
 
 - [x] **API-URI-001** Add the public `mc_player` ownership, control, snapshot, and
   dispatch callback contract, plus a strictly header-only movable C++ wrapper.

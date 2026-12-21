@@ -28,7 +28,7 @@ function compare(baseline, current) {
             continue;
         }
 
-        /* ADR-0015 permits optional tails on sized records. even an extra
+        /* ADR-0011 permits optional tails on sized records. even an extra
         field that fits in the old padding would read uninitialized bytes. */
         const { size, ...layout } = record;
         check(name, layout, actual);
