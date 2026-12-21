@@ -419,8 +419,8 @@ void LibraryLayout::ProcessMessage(musik::core::runtime::IMessage& message) {
     LayoutBase::ProcessMessage(message);
 }
 
-void LibraryLayout::OnPlaylistChanged(mc_playlist_event_type event, int64_t playlistId) {
-    this->browseLayout->OnPlaylistChanged(event, playlistId);
+void LibraryLayout::OnPlaylistChanged() {
+    this->browseLayout->OnPlaylistChanged();
 }
 
 void LibraryLayout::OnIndexerEvent(mc_indexer_event_type event, int updates) {

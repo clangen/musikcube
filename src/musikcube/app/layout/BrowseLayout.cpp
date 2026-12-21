@@ -261,17 +261,11 @@ void BrowseLayout::OnIndexerProgress(int count) {
     this->Post(message::IndexerProgress);
 }
 
-void BrowseLayout::OnPlaylistChanged(mc_playlist_event_type event, int64_t playlistId) {
-    if (!this->IsPlaylist()) {
-        return;
-    }
-
-    const auto selectedId = this->categoryList->GetSelectedId();
-    if (event != MC_PLAYLIST_CONTENTS_CHANGED) {
-        this->categoryList->Requery(this->categoryList->GetFilter(), selectedId);
-    }
-    else if (selectedId == playlistId) {
-        this->RequeryTrackList(this->categoryList.get(), true);
+void BrowseLayout::OnPlaylistChanged() {
+    /* a rule edit can rename a playlist in the same write. refreshing the
+    category list also refreshes the selected tracks after restoring the ID. */
+    if (this->IsPlaylist()) {
+        this->categoryList->Requery(this->categoryList->GetSelectedId());
     }
 }
 
