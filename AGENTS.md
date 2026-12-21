@@ -20,6 +20,12 @@
   plans in `doc/design/`, architectural decision records in `doc/adr/`, and build
   guides, migration history, and other documentation in the `doc/` root. Update
   links and references when moving documents.
+- When finishing a design, migration, or audit, check whether its document still
+  serves a reader. Preserve lasting decisions in ADRs, current behavior in the
+  relevant design, and open work, acceptance evidence, and exceptions in the
+  low-level design (LLD). Once those details have a home, remove superseded
+  proposals, completed handoffs, and one-time audits and update their links.
+  Git history retains the original investigation.
 
 ## Formatting
 
@@ -75,7 +81,10 @@
 - Keep test orchestration, fixture generation, build checks, and benchmarks in `tests/scripts/`; TUI scenarios in `tests/ui/scenarios/` and reusable drivers in `tests/ui/support/`. Keep test binaries and fixtures in shared, gitignored build-output directories. Follow [the testing design](doc/design/testing-design.md).
 - Run independent objective reviews only when the maintainer requests one or agrees after it is suggested. For a major C/C++ refactor, suggest one at a natural checkpoint without blocking other authorized work. Require concrete pros/cons, before-and-after examples, meaningful measurements where available, and remaining risks/verification gaps. Challenge incidental or accidental complexity explicitly, especially new nested bookkeeping objects collected in containers, their checks, and associated locks: trace it to its root cause, assess the system as a whole, and propose simpler designs and their tradeoffs instead of accumulating local fixes. Pair substantive criticisms with practical improvements and tradeoffs; a verdict alone is insufficient.
 - When an unusual failure would require substantial recovery machinery, bring the user a simpler safe policy and its observable tradeoff before implementing it. Record agreed architectural tradeoffs in the relevant ADR and test the promised behavior. Review against that decision and reopen it when new evidence changes the tradeoff.
-- Capture meaningful architectural decisions when completing backlog sections as individual numbered Markdown ADRs under `doc/adr/`, linked from the relevant design. Include status, context, alternatives, rationale, and architectural consequences. Keep each decision cohesive and avoid duplication. Put tasks, progress, transitional implementation routes, temporary workarounds, build/artifact wiring, and validation exceptions in the LLD. Update accepted ADRs when decisions change, not whenever implementation advances.
+- Before adding an ADR, ask whether a future maintainer could reasonably revisit the choice and would need to understand why the alternatives were rejected. Reserve ADRs for architectural decisions that pass that test.
+- When completing a backlog section, check for an existing ADR first. Amend it if the work changes or extends the same decision. If the work only implements an accepted decision, leave the ADR alone. Give each independent decision its own numbered Markdown file under `doc/adr/` and link it from the relevant design. Include status, context, decision, alternatives, rationale, and architectural consequences.
+- Give each shared architectural decision one authoritative ADR. Link to it from subsystem ADRs and explain only the additional decisions, constraints or exceptions that apply there.
+- Keep operation contracts in the detailed design and public headers. Put tasks, progress, transitional implementation routes, temporary workarounds, build/artifact wiring, and validation exceptions in the LLD. Link to those details instead of copying them into ADRs.
 
 ## Build scripts
 
