@@ -226,10 +226,7 @@ std::string CategoryTrackListQuery::SerializeResult() {
 }
 
 void CategoryTrackListQuery::DeserializeResult(const std::string& data) {
-    this->SetStatus(IQuery::Failed);
-    nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DecodeResult(result);
-    this->SetStatus(IQuery::Finished);
+    this->DecodeTrackListReply(data, this->type == Type::Playlist ? RowSource::Playlist : RowSource::Tracks);
 }
 
 std::shared_ptr<CategoryTrackListQuery> CategoryTrackListQuery::DeserializeQuery(

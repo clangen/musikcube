@@ -2,6 +2,7 @@
 
 #include "ScopeWire.h"
 #include "util/SourcePredicate.h"
+#include <musikcore/common/LibraryQueryJson.h>
 #include <musikcore/db/Statement.h>
 #include <musikcore/library.h>
 #include <musikcore/library/QueryBase.h>
@@ -51,7 +52,7 @@ namespace musik { namespace core { namespace library { namespace query {
 
         void DeserializeResult(const std::string& data) override {
             this->SetStatus(db::IQuery::Failed);
-            const auto response = nlohmann::json::parse(data);
+            const auto response = ParseLibraryQueryJson(data);
             const auto& result = response.at("result").get_ref<const nlohmann::json::array_t&>();
             std::vector<Entry> rows;
             rows.reserve(result.size());

@@ -147,10 +147,7 @@ std::string DirectoryTrackListQuery::SerializeResult() {
 }
 
 void DirectoryTrackListQuery::DeserializeResult(const std::string& data) {
-    this->SetStatus(IQuery::Failed);
-    nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DecodeResult(result);
-    this->SetStatus(IQuery::Finished);
+    this->DecodeTrackListReply(data, RowSource::Tracks);
 }
 
 std::shared_ptr<DirectoryTrackListQuery> DirectoryTrackListQuery::DeserializeQuery(const nlohmann::json& request)

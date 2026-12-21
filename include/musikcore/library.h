@@ -955,6 +955,7 @@ typedef void (MC_CALL *mc_smart_playlist_definition_fn)(
 
 /**
  * Discover query rules in the browsing scope (NULL owner) or for a proposed playlist owner.
+ * Pass NULL for library to use the context selection. Changing that selection cancels the read.
  * Keep user_data alive through completion for every accepted request.
  * @lifetime_call{Owner}
  * @thread_any
@@ -964,9 +965,9 @@ MC_API mc_result MC_CALL mc_library_get_track_predicate_query_schema_async(
     mc_track_predicate_query_schema_fn completion, void* user_data, mc_request_id* out_request);
 
 /**
- * Open matching tracks without saving. Pass NULL for the current browsing
- * scope or the same owner used for schema discovery to query all sources
- * or one specific source independently of browsing changes.
+ * Open matching tracks without saving. Pass NULL for library to use the context selection.
+ * Changing that selection cancels the read. Pass NULL for owner to use the browsing scope,
+ * or the same owner used for schema discovery to query independently of the source filter.
  * @lifetime_call{Owner, query and referenced data}
  * @owner_caller{Track list delivered to completion, release with mc_track_list_destroy()}
  * @thread_any
@@ -977,7 +978,8 @@ MC_API mc_result MC_CALL mc_library_open_track_predicate_query_async(
     void* user_data, mc_request_id* out_request);
 
 /**
- * Save the query at revision one. Success returns a positive library-scoped playlist ID.
+ * Save the query at revision one. Supply an explicit library.
+ * Success returns a positive library-scoped playlist ID.
  * @lifetime_call{Options, query and referenced data}
  * @thread_any
  */
@@ -988,6 +990,7 @@ MC_API mc_result MC_CALL mc_library_create_smart_playlist_async(
 
 /**
  * Read the saved rules and revision for editing. Manual playlists return MC_ERROR_UNSUPPORTED.
+ * Pass NULL for library to use the context selection. Changing that selection cancels the read.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_read_smart_playlist_definition_async(
@@ -996,7 +999,8 @@ MC_API mc_result MC_CALL mc_library_read_smart_playlist_definition_async(
 
 /**
  * Replace the name, ownership, rules, order and limit in one transaction.
- * Supply the revision from definition readback. Renaming also advances this revision.
+ * Supply an explicit library and the revision from definition readback.
+ * Renaming also advances this revision.
  * MC_ERROR_STALE_SNAPSHOT leaves the newer playlist intact.
  * @lifetime_call{Options, query and referenced data}
  * @thread_any

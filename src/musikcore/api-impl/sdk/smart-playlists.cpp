@@ -10,6 +10,7 @@ namespace {
     using namespace musik::core::ffi;
     using Command = query::SmartPlaylistQuery;
     using Operation = Command::Operation;
+    using detail::RequestEffect;
 
     bool validOwner(const mc_playlist_owner& owner) {
         return (owner.ownership == MC_PLAYLIST_GLOBAL && owner.source_id == 0) ||
@@ -32,14 +33,15 @@ namespace {
         mc_track_predicate_query query = MC_TRACK_PREDICATE_QUERY_DEFAULT;
     };
 
-    template<typename Callback, typename Submit>
+    template<RequestEffect effect, typename Callback, typename Submit>
     mc_result submit(
-        mc_context* context, const mc_library* library, Callback callback, mc_request_id* request, Submit start) {
+        mc_context* context, const mc_library* library, Callback callback, mc_request_id* request, Submit start)
+    {
         if (!request) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         *request = 0;
-        if (!context || !library || !callback) {
+        if (!context || !callback || (effect == RequestEffect::Mutation && !library)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return exception_barrier(nullptr, [&]() -> mc_result {
@@ -134,7 +136,7 @@ namespace {
 mc_result MC_CALL mc_library_get_track_predicate_query_schema_async(mc_context* context, const mc_library* library,
     const mc_playlist_owner* owner, mc_track_predicate_query_schema_fn callback, void* data, mc_request_id* request)
 {
-    return submit(context, library, callback, request, [&](const LibraryRequestContext& view) -> mc_result {
+    return submit<RequestEffect::Read>(context, library, callback, request, [&](const auto& view) -> mc_result {
         if (owner && !validOwner(*owner)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
@@ -165,7 +167,7 @@ mc_result MC_CALL mc_library_open_track_predicate_query_async(mc_context* contex
     const mc_playlist_owner* owner, const mc_track_predicate_query* predicateQuery, mc_track_search_completion_fn callback,
     void* data, mc_request_id* request)
 {
-    return submit(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Read>(context, library, callback, request, [&](const LibraryRequestContext& view) {
         return openPredicateQuery(view, owner, predicateQuery, callback, data, request);
     });
 }
@@ -174,7 +176,7 @@ mc_result MC_CALL mc_library_create_smart_playlist_async(mc_context* context, co
     const mc_playlist_create_options* options, const mc_track_predicate_query* predicateQuery,
     mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
 {
-    return submit(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Mutation>(context, library, callback, request, [&](const LibraryRequestContext& view) {
         query::SmartPlaylist playlist;
         return writePredicateQuery(view, std::move(playlist), options, predicateQuery, callback, data, request);
     });
@@ -184,7 +186,7 @@ mc_result MC_CALL mc_library_update_smart_playlist_async(mc_context* context, co
     uint64_t expectedRevision, const mc_playlist_create_options* options, const mc_track_predicate_query* predicateQuery,
     mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
 {
-    return submit(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Mutation>(context, library, callback, request, [&](const LibraryRequestContext& view) {
         if (id <= 0 || !expectedRevision || expectedRevision > INT64_MAX) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
@@ -198,7 +200,7 @@ mc_result MC_CALL mc_library_update_smart_playlist_async(mc_context* context, co
 mc_result MC_CALL mc_library_read_smart_playlist_definition_async(mc_context* context, const mc_library* library,
     int64_t id, mc_smart_playlist_definition_fn callback, void* data, mc_request_id* request)
 {
-    return submit(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Read>(context, library, callback, request, [&](const LibraryRequestContext& view) {
         if (id <= 0) {
             return MC_ERROR_INVALID_ARGUMENT;
         }

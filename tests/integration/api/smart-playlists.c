@@ -163,6 +163,38 @@ static void MC_CALL read_definition(mc_result status, const mc_playlist_entry* e
     revision = version;
 }
 
+static void check_selected_library(mc_context* context, mc_library* library,
+    const mc_playlist_create_options* create, const mc_track_predicate_query* query)
+{
+    REQUIRE(mc_context_set_library(context, library) == MC_OK);
+    RUN(MC_OK, mc_library_get_track_predicate_query_schema_async(context, NULL, NULL, schema_done, NULL, &request));
+    REQUIRE(!discovered);
+    RUN(MC_OK, mc_library_open_track_predicate_query_async(context, NULL, NULL, query, searched, NULL, &request));
+    check_tracks(2, 101, 103);
+    RUN(MC_OK, mc_library_read_smart_playlist_definition_async(
+        context, NULL, smart_id, read_definition, "Smart", &request));
+    REQUIRE(revision == 1);
+
+    /* even with a selection, writes must name their target explicitly. */
+    request = 99;
+    REQUIRE(mc_library_create_smart_playlist_async(context, NULL, create, query, wrote, NULL, &request) ==
+        MC_ERROR_INVALID_ARGUMENT);
+    REQUIRE(!request && !calls);
+    request = 99;
+    REQUIRE(mc_library_update_smart_playlist_async(context, NULL, smart_id, revision, create, query, wrote, NULL,
+        &request) == MC_ERROR_INVALID_ARGUMENT);
+    REQUIRE(!request && !calls);
+
+    /* a global owner overrides the source filter but still follows the selected library. */
+    REQUIRE(mc_library_open_track_predicate_query_async(context, NULL, &global, query, searched, NULL, &request) ==
+        MC_OK);
+    REQUIRE(mc_context_set_library(context, NULL) == MC_OK);
+    REQUIRE(wait_for_completion(context) == MC_ERROR_CANCELLED);
+    REQUIRE(mc_library_read_smart_playlist_definition_async(
+        context, NULL, smart_id, read_definition, NULL, &request) == MC_ERROR_NOT_FOUND);
+    REQUIRE(!request && !calls);
+}
+
 static void check_guards(mc_context* context, mc_library* library) {
     const int64_t id = 101;
     const size_t row = 0;
@@ -290,6 +322,7 @@ int main(int argc, char** argv) {
     smart_id = written;
     nodes[1].number = 4;
     value[0] = 'c';
+    check_selected_library(context, library, &create, &query);
     REQUIRE(mc_library_clear_scope(library) == MC_OK);
     RUN(MC_OK, mc_library_list_playlists_async(context, library, listed, NULL, &request));
     RUN(MC_OK, mc_library_read_smart_playlist_definition_async(

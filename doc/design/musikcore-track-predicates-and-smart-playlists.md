@@ -376,6 +376,10 @@ per-field tests and lookup by field and operator. All evaluation stays in musikc
   database decode and server ingress. Allow 2 MiB for the stored JSON definition
   to accommodate escaped text. Bound serialized requests independently before
   parsing. Use the existing request and result budgets as additional limits.
+- Schema discovery, predicate evaluation and definition reads accept a
+  `NULL` library to follow the context selection. Changing the selection
+  cancels these reads, even with an explicit playlist owner. Writes require
+  an explicit library.
 - Require a valid library, a supported order, valid ownership and a nonnegative
   source ID. Require zero in the unused global source field. Reject invalid
   inputs with `MC_ERROR_INVALID_ARGUMENT` and exceeded limits with
@@ -533,12 +537,15 @@ remote server. Register typed commands in the [query registry](../../src/musikco
 Carry them through the existing [plugin library service](../../src/musikcore/api-impl/plugin/PluginLibraryService.cpp)
 and [WebSocket library handlers](../../src/plugins/server/WebSocketServerLibrary.cpp).
 Validate on the server even when the client validated first. Keep SQL private.
-Reject duplicate object keys before decoding a query or saved definition.
+Reject duplicate object keys in queries, saved definitions, playlist
+listings, track lists and row edit replies. Track and occurrence IDs must
+be positive integers. A predicate preview has no saved occurrences.
+
 Preserve typed failures on the wire so clients can distinguish a rejected
-write from a lost reply. A smart playlist write reply with a fractional,
-out-of-range or repeated status leaves the outcome unknown. At the same
-instant, local and remote evaluation of
-the same data must return the same ordered track IDs.
+write from a lost reply. A fractional, out-of-range or repeated status in
+a smart playlist write or row edit leaves the outcome unknown. At the same
+instant, local and remote evaluation of the same data must return the same
+ordered track IDs.
 
 Follow [remote reconnection rules](../adr/0019-remote-library-reconnection.md).
 Cancel superseded queries. After reconnect, reopen the displayed playlist. Never replay a write automatically. If the

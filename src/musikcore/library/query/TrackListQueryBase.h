@@ -34,6 +34,7 @@
 
 #pragma once
 
+#include <musikcore/common/LibraryQueryJson.h>
 #include <musikcore/library/QueryBase.h>
 #include "TrackReadQueries.h"
 #include <musikcore/library.h>
@@ -75,6 +76,8 @@ namespace musik { namespace core { namespace library { namespace query {
             }
 
         protected:
+            enum class RowSource { Tracks, Playlist };
+
             int GetLimit() const noexcept { return this->limit; }
             int GetOffset() const noexcept { return this->offset; }
 
@@ -118,7 +121,13 @@ namespace musik { namespace core { namespace library { namespace query {
                 } } };
             }
 
-            void DecodeResult(const nlohmann::json& input) {
+            void DecodeTrackListReply(const std::string& data, RowSource source) {
+                this->SetStatus(db::IQuery::Failed);
+                this->DecodeResult(ParseLibraryQueryJson(data).at("result"), source);
+                this->SetStatus(db::IQuery::Finished);
+            }
+
+            void DecodeResult(const nlohmann::json& input, RowSource source) {
                 if (const auto failure = input.find("failure"); failure != input.end()) {
                     this->resultCode = serialization::DecodeResultCode(*failure);
                     if (this->resultCode == MC_OK) {
@@ -128,7 +137,7 @@ namespace musik { namespace core { namespace library { namespace query {
                     return;
                 }
                 this->resultCode = MC_OK;
-                auto ids = input.at("trackList").get<std::vector<int64_t>>();
+                auto ids = DecodeIds(input.at("trackList"));
                 std::vector<bool> albumStarts(ids.size());
                 std::map<size_t, uint64_t> albumDurations;
                 /* older remote playlists can omit grouping and durations. */
@@ -144,9 +153,14 @@ namespace musik { namespace core { namespace library { namespace query {
                 if (const auto durations = input.find("durations"); durations != input.end()) {
                     serialization::JsonMapToDuration(*durations, albumDurations);
                 }
-                auto playlistTrackIds = input.value("playlistTrackIds", std::vector<int64_t> {});
-                if (!playlistTrackIds.empty() && playlistTrackIds.size() != ids.size()) {
-                    throw std::invalid_argument("invalid playlist occurrence count");
+                /* only a saved playlist can supply occurrence IDs. older servers
+                and computed results may omit them or send an empty array. */
+                std::vector<int64_t> playlistTrackIds;
+                if (const auto entries = input.find("playlistTrackIds"); entries != input.end()) {
+                    if (!entries->empty() && (source != RowSource::Playlist || entries->size() != ids.size())) {
+                        throw std::invalid_argument("unexpected playlist occurrences");
+                    }
+                    playlistTrackIds = DecodeIds(*entries);
                 }
                 this->result = std::make_shared<TrackListData>(std::move(ids), nullptr, std::move(albumStarts),
                     std::move(albumDurations), std::move(playlistTrackIds));
@@ -156,6 +170,20 @@ namespace musik { namespace core { namespace library { namespace query {
             std::shared_ptr<const TrackListData> result;
 
         private:
+            static std::vector<int64_t> DecodeIds(const nlohmann::json& input) {
+                const auto& values = input.get_ref<const nlohmann::json::array_t&>();
+                std::vector<int64_t> ids;
+                ids.reserve(values.size());
+                for (const auto& value : values) {
+                    /* implicit numeric conversion can turn a fraction into a different track. */
+                    if (!value.is_number_integer() || value.get<uint64_t>() > INT64_MAX || value == 0) {
+                        throw std::invalid_argument("invalid track or playlist occurrence ID");
+                    }
+                    ids.push_back(value.get<int64_t>());
+                }
+                return ids;
+            }
+
             int limit, offset;
 
     };

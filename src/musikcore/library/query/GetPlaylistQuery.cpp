@@ -132,10 +132,7 @@ std::string GetPlaylistQuery::SerializeResult() {
 }
 
 void GetPlaylistQuery::DeserializeResult(const std::string& data) {
-    this->SetStatus(IQuery::Failed);
-    nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DecodeResult(result);
-    this->SetStatus(IQuery::Finished);
+    this->DecodeTrackListReply(data, RowSource::Playlist);
 }
 
 std::shared_ptr<GetPlaylistQuery> GetPlaylistQuery::DeserializeQuery(const nlohmann::json& request)

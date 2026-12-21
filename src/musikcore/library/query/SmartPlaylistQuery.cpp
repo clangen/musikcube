@@ -262,7 +262,7 @@ namespace musik { namespace core { namespace library { namespace query {
                     this->playlist.definition = reply.at("schema");
                     break;
                 case Operation::Select:
-                    this->DecodeResult(reply.at("tracks"));
+                    this->DecodeResult(reply.at("tracks"), RowSource::Tracks);
                     break;
                 case Operation::Read: {
                     auto received = decodePlaylist(reply.at("playlist"));

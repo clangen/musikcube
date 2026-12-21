@@ -19,6 +19,8 @@
 #include <cstdio>
 #include <mutex>
 #include <thread>
+#include <type_traits>
+#include <utility>
 
 namespace {
     using Json = nlohmann::json;
@@ -510,10 +512,13 @@ namespace {
                 else if (request.at("name") != "ping") {
                     const auto query = Json::parse(request.at("options").at("raw_query_data").get<std::string>());
                     ++this->commands;
-                    if (query.at("name") == "SmartPlaylistQuery") {
-                        /* the test name supplies the raw status so duplicate keys survive. */
-                        const auto status = query.at("options").at("playlist").at("name").get<std::string>();
-                        reply["options"]["raw_query_data"] = R"({"result":{"status":)" + status + R"(,"id":5}})";
+                    std::string raw;
+                    {
+                        std::lock_guard lock(this->mutex);
+                        raw.swap(this->nextReply);
+                    }
+                    if (!raw.empty()) {
+                        reply["options"]["raw_query_data"] = std::move(raw);
                         this->Send(connection, reply);
                         return;
                     }
@@ -599,6 +604,12 @@ namespace {
         /* expose the assigned loopback port without reserving a fixed system port. */
         unsigned short Port() const { return this->port; }
 
+        /* preserve repeated keys and numeric types through the real socket. */
+        void ReplyWith(std::string raw) {
+            std::lock_guard lock(this->mutex);
+            this->nextReply = std::move(raw);
+        }
+
         /* hold the next category reply to establish a cancellation or reconnect race. */
         void Hold() {
             std::lock_guard<std::mutex> lock(this->mutex);
@@ -640,6 +651,7 @@ namespace {
         unsigned short port = 0;
         std::thread worker;
         std::mutex mutex;
+        std::string nextReply;
         std::condition_variable changed;
         bool hold = false;
         std::function<void()> held;
@@ -652,8 +664,105 @@ namespace {
         std::vector<int64_t> ids;
     };
 
-    /* count terminal callbacks and copy category identity for exact-once and routing assertions. */
+    template<typename Wait>
+    bool checkPlaylistReplies(Server& server, musik::core::api::Context& context,
+        const musik::core::api::Library& library, const Wait& wait)
+    {
+        using namespace musik::core::api;
+        TrackPredicateQuery rules;
+        rules.predicate = Predicate::MatchAll();
+        bool outcomes = true;
+        const auto checkWrite = [&](std::string raw, mc_result expected, auto submitWrite) {
+            server.ReplyWith(raw);
+            std::optional<mc_result> result;
+            int64_t saved = 0;
+            submitWrite([&](mc_result status, int64_t id, std::string_view) {
+                result = status;
+                saved = id;
+            });
+            if (!wait([&] {
+                    return result.has_value();
+                }))
+            {
+                std::abort();
+            }
+            if (result != expected || saved != (expected == MC_OK ? 5 : 0)) {
+                std::fprintf(stderr, "unexpected result for write reply %s: %d\n", raw.c_str(), (int) *result);
+                outcomes = false;
+            }
+        };
 
+        const auto createSmart = [&](PlaylistWriteCompletion done) {
+            auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
+            create.name = "Smart";
+            library.CreateSmartPlaylist(context, create, rules, std::move(done));
+        };
+        for (const std::string invalid : { "0.5", "4294967296", "99", R"(3,"status":0)" }) {
+            checkWrite(R"({"result":{"status":)" + invalid + R"(,"id":5}})", MC_ERROR_OUTCOME_UNKNOWN, createSmart);
+        }
+
+        const auto move = [&](PlaylistWriteCompletion done) {
+            library.MovePlaylistRows(context, 5, { 0 }, 2, std::move(done));
+        };
+        const auto remove = [&](PlaylistWriteCompletion done) {
+            library.RemovePlaylistRows(context, 5, { 0 }, std::move(done));
+        };
+        for (const auto* reply : { R"({"result":0.5})", R"({"result":4294967296})", R"({"result":3,"result":0})" }) {
+            checkWrite(reply, MC_ERROR_OUTCOME_UNKNOWN, move);
+            checkWrite(reply, MC_ERROR_OUTCOME_UNKNOWN, remove);
+        }
+        for (const auto expected : { MC_OK, MC_ERROR_UNSUPPORTED, MC_ERROR_NOT_FOUND, MC_ERROR_INVALID_ARGUMENT }) {
+            const auto reply = Json { { "result", expected } }.dump();
+            checkWrite(reply, expected, move);
+            checkWrite(reply, expected, remove);
+        }
+
+        const auto checkRead = [&](const char* raw, auto submitRead) {
+            server.ReplyWith(raw);
+            std::optional<mc_result> result;
+            bool empty = false;
+            submitRead([&](mc_result status, auto rows, std::string_view) {
+                result = status;
+                if constexpr (std::is_same_v<decltype(rows), TrackList>) {
+                    empty = !rows;
+                }
+                else {
+                    empty = rows.empty();
+                }
+            });
+            if (!wait([&] {
+                    return result.has_value();
+                }))
+            {
+                std::abort();
+            }
+            if (result != MC_ERROR_IO || !empty) {
+                std::fprintf(stderr, "malformed read reply %s reported as %d\n", raw, (int) *result);
+                outcomes = false;
+            }
+        };
+        checkRead(R"({"result":[{"id":5,"kind":1,"kind":0,"source_id":null,"name":"Smart"}]})",
+            [&](PlaylistListCompletion done) {
+                library.ListPlaylists(context, std::move(done));
+            });
+        for (const auto* reply :
+            { R"({"result":{"trackList":[2.5,4]}})", R"({"result":{"trackList":[42],"playlistTrackIds":[7.5]}})",
+                R"({"result":{"trackList":[42],"playlistTrackIds":[0]}})",
+                R"({"result":{"trackList":[42],"trackList":[17]}})" })
+        {
+            checkRead(reply, [&](TrackSearchCompletion done) {
+                library.OpenPlaylist(context, 5, std::move(done));
+            });
+        }
+        for (const auto* reply : { R"({"result":{"status":0,"tracks":{"trackList":[3.8]}}})",
+                 R"({"result":{"status":0,"tracks":{"trackList":[42],"playlistTrackIds":[7]}}})" })
+        {
+            checkRead(reply, [&](TrackSearchCompletion done) {
+                library.OpenTrackPredicateQuery(context, nullptr, rules, std::move(done));
+            });
+        }
+        return outcomes;
+    }
 }
 
 /* exercise category queries, cancellation, failure and reconnects through the public API. */
@@ -904,25 +1013,6 @@ int main(int argc, char** argv) {
     {
         return 1;
     }
-    TrackPredicateQuery rules;
-    rules.predicate = Predicate::MatchAll();
-    bool outcomes = true;
-    for (const char* invalid : { "0.5", "4294967296", "99", R"(3,"status":0)" }) {
-        auto create = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
-        create.name = invalid;
-        std::optional<mc_result> result;
-        int64_t saved = 0;
-        library.CreateSmartPlaylist(context, create, rules, [&](mc_result status, int64_t id, std::string_view) {
-            result = status;
-            saved = id;
-        });
-        if (!wait([&] { return result.has_value(); })) {
-            std::abort();
-        }
-        if (result != MC_ERROR_OUTCOME_UNKNOWN || saved != 0) {
-            std::fprintf(stderr, "malformed write status %s reported as %d\n", invalid, (int) *result);
-            outcomes = false;
-        }
-    }
+    const bool outcomes = checkPlaylistReplies(server, context, library, wait);
     return context.Shutdown() == MC_OK && copies && uniqueKeys && outcomes ? 0 : 1;
 }

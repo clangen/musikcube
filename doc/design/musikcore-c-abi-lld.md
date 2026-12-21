@@ -107,6 +107,11 @@ following checks cover the experimental Windows x64 build.
   keys and malformed remote results in `musikcore.integration.api.remote_categories`.
   Repeat the smart playlist, typed track query, metadata rescan and remote
   audio checks above on macOS arm64.
+- [x] On macOS arm64, verify that reads can follow the selected library,
+  switching libraries cancels those reads and writes require an explicit
+  target in `musikcore.integration.api.smart_playlists`. Check malformed
+  row edit replies, duplicate playlist kinds, invalid IDs and unexpected
+  preview occurrence IDs in `musikcore.integration.api.remote_categories`.
 - [ ] Repeat the integration suite on the other supported platforms.
 - [ ] Benchmark large libraries and evaluate automatic refresh separately.
 

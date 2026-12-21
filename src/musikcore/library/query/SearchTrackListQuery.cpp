@@ -99,10 +99,7 @@ std::string SearchTrackListQuery::SerializeResult() {
 }
 
 void SearchTrackListQuery::DeserializeResult(const std::string& data) {
-    this->SetStatus(IQuery::Failed);
-    nlohmann::json result = nlohmann::json::parse(data)["result"];
-    this->DecodeResult(result);
-    this->SetStatus(IQuery::Finished);
+    this->DecodeTrackListReply(data, RowSource::Tracks);
 }
 
 std::shared_ptr<SearchTrackListQuery> SearchTrackListQuery::DeserializeQuery(const nlohmann::json& request) {

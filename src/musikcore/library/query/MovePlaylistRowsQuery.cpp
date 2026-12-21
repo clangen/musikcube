@@ -47,6 +47,8 @@ using namespace musik::core::library::query;
 
 #include "MovePlaylistRowsQuery.h"
 #include "util/PlaylistKind.h"
+#include "util/Serialization.h"
+#include <musikcore/common/LibraryQueryJson.h>
 
 const std::string MovePlaylistRowsQuery::kQueryName = "MovePlaylistRowsQuery";
 
@@ -169,14 +171,16 @@ std::string MovePlaylistRowsQuery::SerializeResult() {
 }
 
 void MovePlaylistRowsQuery::DeserializeResult(const std::string& data) {
-    result = nlohmann::json::parse(data).at("result").get<mc_result>();
-    if (result == MC_OK) {
-        library->Broadcast(
-            musik::core::runtime::Message::Create(nullptr, musik::core::message::PlaylistModified, playlistId));
+    this->SetStatus(IQuery::Failed);
+    this->result = serialization::DecodeResultCode(ParseLibraryQueryJson(data).at("result"));
+    if (this->result == MC_OK) {
+        this->library->Broadcast(runtime::Message::Create(nullptr, message::PlaylistModified, this->playlistId));
     }
-    const bool processed = result == MC_OK || result == MC_ERROR_UNSUPPORTED ||
-        result == MC_ERROR_INVALID_ARGUMENT || result == MC_ERROR_NOT_FOUND;
-    this->SetStatus(processed ? IQuery::Finished : IQuery::Failed);
+    if (this->result == MC_OK || this->result == MC_ERROR_UNSUPPORTED ||
+        this->result == MC_ERROR_INVALID_ARGUMENT || this->result == MC_ERROR_NOT_FOUND)
+    {
+        this->SetStatus(IQuery::Finished);
+    }
 }
 
 std::shared_ptr<MovePlaylistRowsQuery> MovePlaylistRowsQuery::DeserializeQuery(
