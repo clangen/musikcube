@@ -44,7 +44,6 @@
 #pragma warning(pop, 0)
 
 #include <mutex>
-#include <condition_variable>
 #include <thread>
 #include <optional>
 
@@ -55,7 +54,6 @@ class WebSocketServer {
 
         bool Start();
         bool Stop();
-        void Wait();
 
         void PostPlaybackChanged(bool queue) noexcept;
         void PostPlaylistChanged(const mc_playlist_event& event) noexcept;
@@ -132,11 +130,8 @@ class WebSocketServer {
         ReadWriteLock connectionLock;
         std::shared_ptr<server> wss;
         std::mutex serverMutex;
-        std::shared_ptr<std::thread> thread;
-        std::mutex exitMutex;
-        std::condition_variable exitCondition;
+        std::thread thread;
         Snapshots snapshots;
-        volatile bool running;
 
         std::string lastPlaybackOverview;
 

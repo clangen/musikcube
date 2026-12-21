@@ -2128,23 +2128,42 @@ namespace {
 #endif
                 occupied.bind({ Tcp::v4(), 0 });
                 occupied.listen();
-                auto unavailable = *original;
-                unavailable.audioPort = occupied.local_endpoint().port();
-                const auto failedReload = ConfigureServer(context, unavailable);
-                if (failedReload != MC_ERROR_PLUGIN) {
-                    std::fprintf(stderr, "Expected failed server restart, got %d\n", failedReload);
-                    return false;
+                const auto loopback = asio::ip::address_v4::loopback();
+                for (bool blockWebSocket : { false, true }) {
+                    auto unavailable = *original;
+                    auto& port = blockWebSocket ? unavailable.metadataPort : unavailable.audioPort;
+                    port = occupied.local_endpoint().port();
+                    const auto failedReload = ConfigureServer(context, unavailable);
+                    if (failedReload != MC_ERROR_PLUGIN) {
+                        std::fprintf(stderr, "Expected server restart to fail on occupied %s port, got %d\n",
+                            blockWebSocket ? "WebSocket" : "HTTP", failedReload);
+                        return false;
+                    }
+                    const auto saved = ReadServerConfiguration(context);
+                    if (!saved || saved->audioPort != unavailable.audioPort ||
+                        saved->metadataPort != unavailable.metadataPort)
+                    {
+                        std::fputs("Failed server restart did not retain its settings\n", stderr);
+                        return false;
+                    }
+                    /* a failed WebSocket bind must also release the HTTP listener started first. */
+                    Tcp::socket probe(sockets);
+                    asio::error_code error;
+                    probe.connect({ loopback, original->audioPort }, error);
+                    if (error != asio::error::connection_refused) {
+                        std::fputs("Failed server restart left HTTP listening\n", stderr);
+                        return false;
+                    }
+                    if (ConfigureServer(context, *original) != MC_OK) {
+                        std::fputs("Could not restart the server after a bind failure\n", stderr);
+                        return false;
+                    }
                 }
-                const auto saved = ReadServerConfiguration(context);
-                if (!saved || saved->audioPort != unavailable.audioPort) {
-                    std::fputs("Failed server restart did not retain its settings\n", stderr);
-                    return false;
-                }
-                Tcp::socket previous(sockets);
+                Tcp::socket client(sockets);
                 asio::error_code error;
-                previous.connect({ asio::ip::address_v4::loopback(), original->audioPort }, error);
-                if (error != asio::error::connection_refused || ConfigureServer(context, *original) != MC_OK) {
-                    std::fputs("Failed server restart did not stop or recover the listener\n", stderr);
+                client.connect({ loopback, original->metadataPort }, error);
+                if (error) {
+                    std::fprintf(stderr, "WebSocket listener unavailable after restart: %s\n", error.message().c_str());
                     return false;
                 }
             }

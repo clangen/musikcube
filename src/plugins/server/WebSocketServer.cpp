@@ -67,52 +67,27 @@ static json getEnvironment(Context& context) {
 
 /* IMPLEMENTATION */
 
-WebSocketServer::WebSocketServer(Context& context)
-: context(context)
-, running(false) {
-
-}
+WebSocketServer::WebSocketServer(Context& context) : context(context) {}
 
 WebSocketServer::~WebSocketServer() {
     this->Stop();
 }
 
-void WebSocketServer::Wait() {
-    std::unique_lock<std::mutex> lock(this->exitMutex);
-    while (this->running) {
-        this->exitCondition.wait(lock);
-    }
-}
-
 bool WebSocketServer::Start() {
     this->Stop();
-    this->running = true;
-    this->thread.reset(new std::thread(std::bind(&WebSocketServer::ThreadProc, this)));
-
-    return true;
-}
-
-void WebSocketServer::ThreadProc() {
     try {
-        auto created = std::make_shared<server>();
-        created->init_asio();
-        {
-            std::lock_guard lock(this->serverMutex);
-            this->wss = created;
-        }
-        if (this->context.stopping.load()) {
-            created->stop();
-        }
+        auto listener = std::make_shared<server>();
+        listener->init_asio();
 
         if (context.settings.Boolean("debug")) {
-            wss->get_alog().set_ostream(&std::cerr);
-            wss->get_elog().set_ostream(&std::cerr);
-            wss->set_access_channels(websocketpp::log::alevel::all);
-            wss->clear_access_channels(websocketpp::log::alevel::frame_payload);
+            listener->get_alog().set_ostream(&std::cerr);
+            listener->get_elog().set_ostream(&std::cerr);
+            listener->set_access_channels(websocketpp::log::alevel::all);
+            listener->clear_access_channels(websocketpp::log::alevel::frame_payload);
         }
         else {
-            wss->set_access_channels(websocketpp::log::alevel::none);
-            wss->clear_access_channels(websocketpp::log::alevel::none);
+            listener->set_access_channels(websocketpp::log::alevel::none);
+            listener->clear_access_channels(websocketpp::log::alevel::none);
         }
 
         using namespace websocketpp::lib::asio::ip;
@@ -123,38 +98,48 @@ void WebSocketServer::ThreadProc() {
         const bool ipv6 = context.settings.Boolean(
             serverprefs::UseIpv6.c_str(), defaults::use_ipv6);
 
-        wss->set_reuse_addr(true);
-        wss->set_message_handler(std::bind(&WebSocketServer::OnMessage, this, wss.get(), ::_1, ::_2));
-        wss->set_open_handler(std::bind(&WebSocketServer::OnOpen, this, ::_1));
-        wss->set_close_handler(std::bind(&WebSocketServer::OnClose, this, ::_1));
-        wss->listen(ipv6 ? tcp::v6() : tcp::v4(), port);
-        wss->start_accept();
+        listener->set_reuse_addr(true);
+        listener->set_message_handler(std::bind(&WebSocketServer::OnMessage, this, listener.get(), ::_1, ::_2));
+        listener->set_open_handler(std::bind(&WebSocketServer::OnOpen, this, ::_1));
+        listener->set_close_handler(std::bind(&WebSocketServer::OnClose, this, ::_1));
 
-        wss->run();
+        /* clients can connect as soon as applying the settings returns. */
+        listener->listen(ipv6 ? tcp::v6() : tcp::v4(), port);
+        listener->start_accept();
+
+        std::lock_guard lock(this->serverMutex);
+        this->wss = std::move(listener);
+        this->thread = std::thread(&WebSocketServer::ThreadProc, this);
+        return true;
     }
-    catch (websocketpp::exception const & e) {
-        this->context.Log(MC_LOG_ERROR, TAG, str::Format("[ThreadProc] websocketpp::exception: %s", e.what()).c_str());
+    catch (const std::exception& error) {
+        this->context.Log(MC_LOG_ERROR, TAG, str::Format("could not start WebSocket listener: %s", error.what()));
     }
-    catch (std::exception& e) {
-        this->context.Log(MC_LOG_ERROR, TAG, str::Format("[ThreadProc] sttd::exception: %s", e.what()).c_str());
+    std::lock_guard lock(this->serverMutex);
+    this->wss.reset();
+    return false;
+}
+
+void WebSocketServer::ThreadProc() {
+    try {
+        this->wss->run();
+    }
+    catch (const std::exception& error) {
+        this->context.Log(MC_LOG_ERROR, TAG, str::Format("WebSocket worker failed: %s", error.what()));
     }
     catch (...) {
-        this->context.Log(MC_LOG_ERROR, TAG, "[ThreadProc] unknown/unexpected exception");
-
+        this->context.Log(MC_LOG_ERROR, TAG, "unexpected WebSocket worker failure");
     }
 
     {
         std::lock_guard lock(this->serverMutex);
         this->wss.reset();
     }
-    this->running = false;
     this->snapshots.Reset();
-
-    this->exitCondition.notify_all();
 }
 
 bool WebSocketServer::Stop() {
-    if (this->thread) {
+    if (this->thread.joinable()) {
         std::shared_ptr<server> current;
         {
             std::lock_guard lock(this->serverMutex);
@@ -164,13 +149,8 @@ bool WebSocketServer::Stop() {
             current->stop();
         }
 
-        this->thread->join();
-        this->thread.reset();
+        this->thread.join();
     }
-
-    this->running = false;
-    this->exitCondition.notify_all();
-
     return true;
 }
 
