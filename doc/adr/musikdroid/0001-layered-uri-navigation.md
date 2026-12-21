@@ -1,19 +1,40 @@
-# 0001. Route layered navigation through destination URIs
+# ADR-0001. Layered navigation and destination URIs
 
-**Status** — Accepted.
+**Status** Accepted for the Compose client
 
-## Context
+**One router owns navigation. Each screen has a stable address, and each
+visit remembers how the user got there.** Back returns to the previous
+screen with its state intact.
 
-Browse and search can both open the same album. Opening playback from that album must retain the path back to the originating list. Home is the base anchor.
+For example, you can open the same item from Browse or Search. Its address
+is the same either way. Pressing Back from the item returns you to the
+original list and scroll position.
 
-## Decision
+## What does Back do?
 
-Host Compose in one Activity. Give one router ownership of navigation events and address destinations by canonical URI. Navigation 3 displays the router’s entries. Keep four layers in order: base, detail, playback, and overlays. Browse categories are selections within the base. Back from Browse returns directly to Home regardless of category changes. Back from detail or playback first reveals the underlying entry. Dismissible overlays handle Back before the page beneath them.
+The app uses one Activity. Navigation 3 displays the router's entries.
+The router checks the visible layers from top to bottom.
 
-## Alternatives and rationale
+| Visible layer | Back action |
+| --- | --- |
+| Dismissible overlay | Close it before changing the screen underneath |
+| Queue | Reveal the exact screen that opened Queue |
+| Detail | Return to the previous entry in that visit's history |
+| Base | Return from any Browse category directly to Home |
 
-An Activity per destination distributes history across Android tasks and fragment managers. A single linear history that pushes every selection makes Back replay category changes. Separate layer state lets the router retain the origin of each visit while giving the album one address.
+Toolbar Back and system Back use the same operation. Predictive Back can
+preview the destination. Only a completed gesture changes the history.
 
-## Consequences
+## Why keep separate layers?
 
-Restore the base selection and detail history independently of playback visibility. Route system and toolbar Back through the same operation. Predictive Back may preview a return path and commits it only on completion.
+Putting every selection on one stack would make Back replay each category
+change. An Activity per screen would spread history across Android tasks.
+The router can restore the base selection and detail history independently
+of whether Queue is visible.
+
+Queue is the only full-screen playback destination. A separate Now Playing
+screen duplicated Home and added another Back step. The old Now Playing URI
+opens Queue. The shared playback controls add no history entry.
+
+See [controls and motion](../../design/android-compose-hld.md#design-tenets)
+and [library identity](0002-library-identity-in-saved-destinations.md).

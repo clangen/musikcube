@@ -1,10 +1,10 @@
-# 0003. Scope library destinations to the authenticated endpoint
+# ADR-0002. Library identity in saved Android destinations
 
-**Status** — Accepted for the Compose client.
+**Status** Reopened for review. The Compose client still uses the server address.
 
 ## Context
 
-Album, artist, and playlist IDs are local to a server. Android can restore a detail screen after process death, and the user can change connections while a detail screen is open. The server handshake exposes no persistent library UUID.
+Album, artist, and playlist IDs are local to a server. Android can restore a detail screen after process death, and the user can change connections while a detail screen is open. Protocol 23 now returns a database UUID at login.
 
 ## Decision
 

@@ -141,7 +141,7 @@ Use the established `mc_track_list_read_async()` paging path for accessible libr
   The [earlier platform run](https://github.com/clangen/musikcube/actions/runs/50538713293)
   passed the previous tests at `ca7dfd223`. The expanded checks passed on macOS arm64.
 
-Android version gating is tracked in its [separate LLD](android-remote-playback-lld.md).
+See [Android compatibility and protocol tests](android-compose-lld.md#remote-playback-compatibility).
 
 ### Implementation and verification
 
@@ -225,5 +225,3 @@ First prove ordinary controls, now playing and same-origin play-result in both m
 ## Queue SDK contract follow-up
 
 A display-only queue stores a logical size and a metadata page reader. `mc_play_queue_get_count()` counts all entries. `mc_play_queue_get_ids()` returns null and an ID count of zero when no usable IDs exist. Indexed metadata and positional edits still use the logical size. Remote commands carrying more than 100,000 track IDs return `MC_ERROR_REQUEST_TOO_LARGE`. The C++ explicit-server destination overload takes the server library alone. These contracts are exercised by `musikcore.integration.api.playback_mode_transport` and `musikcore.integration.api.controller_selection`.
-
-Android compatibility and acceptance are tracked in the [Android remote playback LLD](android-remote-playback-lld.md).

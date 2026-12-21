@@ -6,7 +6,7 @@
 
 - [x] Enable Compose, Material 3, Navigation 3, and serialization in the Android app module. Build and launch Home in the single Compose host with system light and dark themes and rotation enabled.
 - [x] Implement the URI router and restorable layer state. Unit-test URI round trips, library-scoped album IDs, rejection before mutation, and repeated visits to one destination. Send UI, system, and predictive Back through the same router.
-- [x] Implement Home and Browse with direct category shortcuts. Switch categories several times and verify that one Back from the visible Browse page reaches Home. [Base and playback controls](../adr/musikdroid/0002-base-and-playback-controls.md)
+- [x] Implement Home and Browse with direct category shortcuts. Switch categories several times and verify that one Back from the visible Browse page reaches Home. [Layered URI navigation](../adr/musikdroid/0001-layered-uri-navigation.md)
 - [x] Open an album from Browse with a real scoped library request. Verify rotation retains the request, entry removal cancels pending work, and returning to Browse restores the selected category and scroll position.
 - [x] Open playback above album detail. Bind Queue to the selected playback service and exercise a dismissible overlay. Verify Back dismisses the overlay, then playback, then album detail, then Browse. Confirm the same return path after reopening Queue.
 - [ ] Wire page-specific forward and reverse transitions with shared Material defaults. Check outgoing and incoming pages at each layer boundary, canceled predictive Back, and disabled animations. Trace the album-to-playback transition on a hardware-accelerated device and check that transform-only frames avoid repeated page composition and measurement.
@@ -25,13 +25,38 @@
 - [ ] Remove superseded Activities, fragments, task runners, mixins, and unused dependencies as their final callers move. Verify the merged manifest, build and lint the app, and run the navigation and playback flows on API 27 and the current target.
 
 
+## Remote playback compatibility
+
+**Remote control requires an authenticated WebSocket connection with API
+version 22 or later.** The [Android WebSocket service](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/service/websocket/WebSocketService.kt)
+clears the version on disconnect and checks it again after login. This applies
+both when the user selects Remote and when the app restores that choice.
+
+Version 22 supplies `queue_version` for reads and edits. Version 21 introduced
+`playback_state` in the overview, replacing version 20's `state`. Older Android
+clients that expect the old field need an app update. If the version is missing,
+invalid or too old, explain why remote control is unavailable. Browsing and
+streaming can still work independently.
+
+The [remote player](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/service/playback/impl/remote/RemotePlaybackService.kt)
+reads `playback_state` separately from `stream_state` on the initial reply and
+later broadcasts. A successful command reply alone leaves the display unchanged.
+
+The [loopback instrumentation test](../../src/musikdroid/app/src/androidTest/java/io/casey/musikcube/remote/RemotePlaybackProtocolTest.kt)
+checks absolute commands, overview replies and broadcasts. It exercises version
+22, versions 21 and 20, missing and malformed versions, and a reconnect to an
+incompatible server. Only the compatible connection sends playback commands.
+The live-device checks above remain separate.
+
+See the [native wire protocol](musikcore-remote-playback-lld.md#observation-reads-and-the-wire-protocol).
+
 ## Verification notes
 
 - Router JVM tests cover the Home anchor, browse category selection, URI rejection, search escaping, repeated album visits, and duplicate notification delivery. Browse-model tests cover endpoint identity, stale replies, and release of subscriptions and request ownership.
 - `ComposeNavigationTest` runs the launcher against a controlled WebSocket server. It holds an album request across Activity recreation, then checks return paths through playback, system search, a notification intent, and the connection overlay. `PlaybackQueueScreenTest` covers selection after a same-size queue reorder.
 - On API 27, the queue survived landscape rotation, a live system theme change, and a background process kill followed by launch from the existing task. Back returned to Browse, then Home. On API 34, a real edge gesture revealed the underlying page during predictive Back. Reversing the gesture retained the queue. Completing it returned to Browse. Cold launch in dark landscape also displayed Home.
 - `BrowseOfflinePlaybackTest` exposed a foreground-service timeout when a short track stopped before the notification debounce elapsed. The service now posts its initial foreground notification at startup. The API 27 regression played a cached FLAC and verified that evicting its file produced a local failure with zero media-origin HTTP requests.
-- Client cancellation releases the pending WebSocket callback when the last subscriber leaves. The wire protocol does not cancel work already executing on the server. The device regression first failed on the old callback lifetime. [Endpoint identity decision](../adr/musikdroid/0003-scope-library-destinations-to-the-authenticated-endpoint.md)
+- Client cancellation releases the pending WebSocket callback when the last subscriber leaves. The wire protocol does not cancel work already executing on the server. The device regression first failed on the old callback lifetime. [Endpoint identity decision](../adr/musikdroid/0002-library-identity-in-saved-destinations.md)
 - The checkpoint debug APK builds. All 10 JVM tests passed. Eight focused device tests passed on each of API 27 and API 34. They include retaining the scrolled album list, playing the second occurrence of a playlist track, rejecting a failed playback handoff, hardware volume keys, and releasing the last WebSocket subscriber. The API 27 run also exercised disabled animations.
 - The other seven existing device tests passed on API 27 with their required animation settings. Two legacy slide tests specifically require motion to be enabled. Explicitly restoring the system animator scale to 1 made both pass after the disabled-animation run.
 - An isolated API 34 emulator trace of album detail → Queue recorded 16 frame callbacks, 13 render-thread draw frames, two owner measurements, and 11 Compose recomposition sections. This shows that the layout avoided a measurement per frame. The trace does not attribute recompositions to individual pages. Keep physical-device performance review open. A separate check opened and dismissed the server overlay in landscape with a font scale of 1.35.

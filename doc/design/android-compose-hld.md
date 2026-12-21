@@ -15,14 +15,14 @@
 - Give every page forward and reverse enter and exit animations.
 - Use text transport controls and the original Back and menu icons in the toolbar. Tap compact track metadata to open Queue.
 - Preload adjacent Browse categories and let users swipe or tap between them.
-- Flip between Home and Queue. From other screens, Queue slides up on entry and down on dismissal.
-- Keep one persistent transport in the topmost app overlay. Animate between Home and compact controls. Show the seek bar on Home.
+- Flip Home and Queue around a shared vertical axis, swapping faces edge-on. From other screens, Queue slides up on entry and down on dismissal.
+- Keep one persistent transport in the topmost app overlay. Animate between Home and compact controls. Show seek and playback modes on Home. Reserve the measured transport height so the last row stays reachable.
 - Show the server connection as status text. Edit connections in Settings.
 - Group Home transport controls on one surface. Use the same outer margin and row spacing for its neighbors.
 - Present Play, Pause, and Resume as actions. Reserve selected styling for modes.
 - Put the resource name in each detail toolbar, with the album artist beneath the album title.
 - Give long lists a draggable fast scroller. Coalesce page requests during both thumb drags and ordinary scrolling.
-- Select Streaming or Remote with a segmented control in the Home toolbar. Keep that choice separate from queue transfer.
+- Select Streaming or Remote with a segmented control in the Home toolbar. Move and Copy are explicit queue operations.
 - Use compact library rows and give each track number a subtle rounded-square badge.
 - Tap anywhere in the Home artwork area to open Queue. Size the square cover to the available space and retain it while browsing. Anchor the connection status above the cover and track metadata below it, each with an 8 dp gap.
 - Place compact track metadata beneath the transport buttons with a small gap.
@@ -38,11 +38,15 @@
 
 ## Implementation and decisions
 
-Follow the [implementation task list](android-compose-lld.md). Record musikdroid architectural decisions in their own numbered ADR series. [Layered URI navigation](../adr/musikdroid/0001-layered-uri-navigation.md) · [Proposed base and playback controls](../adr/musikdroid/0002-base-and-playback-controls.md) · [Endpoint identity](../adr/musikdroid/0003-scope-library-destinations-to-the-authenticated-endpoint.md)
+Use the [task list](android-compose-lld.md) to check implementation progress.
+The Compose client has its own series of architectural decisions.
+
+- [0001 · What should Back do when the same screen has several entry points?](../adr/musikdroid/0001-layered-uri-navigation.md)
+- [0002 · How does Android know which library a saved screen belongs to?](../adr/musikdroid/0002-library-identity-in-saved-destinations.md) Reopened for review now that the server supplies a database ID.
 
 ## Scope
 
-Move musikdroid to one `MainActivity` hosting a Jetpack Compose UI. Jetpack Navigation 3 will own the display of destinations within the app’s layered navigation model. Design the phone, remote-control, and offline experiences around the four layers and URI router. Use the existing UI as the visual and functional reference. Screen boundaries, Intent extras, saved navigation formats, and interaction quirks may all change. Evaluate each flow against the behavior specified here. The dependency upgrade and playback protocol have their own plans. [Android upgrade HLD](android-upgrade-hld.md) · [Android remote playback LLD](android-remote-playback-lld.md)
+Move musikdroid to one `MainActivity` hosting a Jetpack Compose UI. Jetpack Navigation 3 will own the display of destinations within the app’s layered navigation model. Design the phone, remote-control, and offline experiences around the four layers and URI router. Use the existing UI as the visual and functional reference. Screen boundaries, Intent extras, saved navigation formats, and interaction quirks may all change. Evaluate each flow against the behavior specified here. See [Android remote playback compatibility](android-compose-lld.md#remote-playback-compatibility) for the server versions the client supports.
 
 ## Why change the screen model?
 
@@ -73,7 +77,7 @@ Use Android’s normal configuration-change handling, including Activity recreat
 
 For example, select Albums on the base, scroll to an album, open its tracks, then open the queue. Back from the queue reveals the album’s tracks. Back from the album reveals Albums at its previous position. Opening the same album from search returns to the same query and results. The album screen needs only its album inputs. The underlying layer remembers where the user came from.
 
-Home anchors the base. Back from Browse returns directly to Home, even after visiting several categories. Home offers direct category shortcuts. Browse offers swipeable category tabs.
+Home anchors the base. Back from Browse returns directly to Home, even after visiting several categories. Home groups Artists, Albums, Tracks and Playlists shortcuts with the transport. Browse offers swipeable category tabs.
 
 ## Central router and destination URIs
 
@@ -108,7 +112,7 @@ Use a serializable Navigation 3 `NavKey` carrying the canonical URI. Preserve ea
 
 ## Tasks, state, and lifecycle
 
-Design each migrated feature around who starts its work, how long the result matters, and who cancels it. Today `RunnerMixin` attaches a task runner to an Activity and forwards pause, resume, save, and detach calls. `ViewModelMixin` restores a custom model by ID and forwards lifecycle events. Retire those mechanisms as their callers migrate. A new abstraction should solve a concrete problem in the Compose app. [RunnerMixin](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/ui/shared/mixin/RunnerMixin.kt) · [ViewModelMixin](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/ui/shared/mixin/ViewModelMixin.kt)
+Design each migrated feature around who starts its work, how long the result matters, and who cancels it. The old Activity mixins forwarded lifecycle events to task runners and restored models by ID. In Compose, give each request to the screen or service that needs its result. See [library requests](../../src/musikdroid/app/src/main/java/io/casey/musikcube/remote/ui/metadata/MetadataQuery.kt).
 
 - **Screen work.** For a scoped album lookup, an entry-scoped AndroidX ViewModel can launch a coroutine, expose the result as screen state, and cancel the request when the entry is removed. Rotation reattaches the UI to the same model. After process death, use the restored route inputs to load fresh data.
 - **Playback.** The service owns playback and queue progression. Screens observe its current state while visible and send commands on user action. A screen leaving composition releases its observation. A progress tick updates the position indicator independently of browse results.
