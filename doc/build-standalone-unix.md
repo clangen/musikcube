@@ -170,7 +170,9 @@ CI imports the identity into a temporary runner keychain and signs the staged
 executables and libraries before signing the Carbon bundle. Once Apple accepts
 both ZIPs, CI staples the ticket to the app, repackages it and verifies the
 extracted download. The terminal executables use Apple's online notarization
-ticket. GitHub publishes the two ZIPs as separate artifacts.
+ticket. GitHub publishes the two ZIPs as separate artifacts named
+`musikcube_<version>_macos_arm64-<commit>.zip` and
+`musikcube_<version>_macos_carbon_arm64-<commit>.zip`.
 
 For a local release with an existing keychain identity and notarytool
 profile, run `script/notarize-macos.sh <version> <identity> <profile>` after

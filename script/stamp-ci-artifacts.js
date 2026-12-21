@@ -26,9 +26,22 @@ try {
       throw new Error(`No ${extension} artifacts in ${directory}`);
     }
     return matches.map(file => {
-      const stem = file.slice(0, -extension.length);
-      const suffix = platform === 'windows' ? `-${version}-${commit}` : `-${commit}`;
-      return [file, stem.endsWith(suffix) ? file : stem + suffix + extension];
+      let stem = file.slice(0, -extension.length);
+      if (stem.endsWith(`-${commit}`)) {
+        return [file, file];
+      }
+      if (platform === 'macos') {
+        stem = stem.replace(`musikcube-carbon_${version}_macos_`, `musikcube_${version}_macos_carbon_`);
+      } else if (platform === 'windows') {
+        const match = stem.match(/^musikcube-(.+)-windows-(\w+)$/);
+        if (!match) {
+          throw new Error(`Unexpected Windows archive: ${file}`);
+        }
+        const [, app, arch] = match;
+        const variant = app === 'tui' ? '' : `_${app}`;
+        stem = `musikcube_${version}_windows${variant}_${arch}`;
+      }
+      return [file, `${stem}-${commit}${extension}`];
     });
   });
   for (const [from, to] of renames) {

@@ -123,8 +123,12 @@ The standard Windows download includes `musikcube.exe`, `musikcube-cmd.exe` and
 plugins. Extract the entire ZIP to keep `resources/tui` and `resources/wtl` beside
 the executables.
 
-The Windows workflow publishes this package under both the `musikcube-tui` and
-`musikcube-tui-wtl` names. The separate `musikcube-wtl` download remains available.
+The Windows workflow publishes the standard package as
+`musikcube_<version>_windows_x64-<commit>.zip`. It also publishes the same
+package under the `tui-wtl` name. Named downloads use
+`musikcube_<version>_windows_<app>_x64-<commit>.zip`, where `<app>` is
+`tui-wtl`, `wtl`, `egui`, `ratatui` or `dotnet` (WinUI).
+
 The local release script creates `musikcube_<version>_win64.zip`. Its first
 packaging run downloads the bindings revision pinned in
 `.github/actions/test-bindings/revision` and its WTL submodule. It builds the

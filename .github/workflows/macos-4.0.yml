@@ -126,7 +126,7 @@ jobs:
       - name: Upload macOS Carbon app
         uses: actions/upload-artifact@v7
         with:
-          path: dist/*/musikcube-carbon_*_macos_arm64-*.zip
+          path: dist/*/musikcube_*_macos_carbon_arm64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

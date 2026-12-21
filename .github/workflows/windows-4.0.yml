@@ -131,7 +131,7 @@ jobs:
       - name: Upload the standard musikcube archive with TUI and WTL
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-tui-windows-x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -139,7 +139,7 @@ jobs:
       - name: Upload the egui archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-egui-windows-x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_egui_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -147,7 +147,7 @@ jobs:
       - name: Upload the Ratatui archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-ratatui-windows-x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_ratatui_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -155,15 +155,15 @@ jobs:
       - name: Upload the WTL archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-wtl-windows-x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_wtl_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload the same archive under the existing combined download name
+      - name: Upload the same archive under the combined TUI and WTL name
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-tui-wtl-windows-x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_tui-wtl_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -171,7 +171,7 @@ jobs:
       - name: Upload the .NET / WinUI archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube-dotnet-windows-x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_dotnet_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
