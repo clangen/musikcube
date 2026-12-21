@@ -34,6 +34,8 @@
 
 #pragma once
 
+#include <musikcore/library.h>
+
 #include <nlohmann/json.hpp>
 #include <musikcore/library/QueryBase.h>
 #include <vector>
@@ -53,6 +55,8 @@ namespace musik { namespace core { namespace library { namespace query {
                 const int64_t playlistId,
                 std::vector<int64_t> tracks,
                 const int offset = -1) noexcept;
+
+            mc_result ResultCode() const { return this->result ? MC_OK : this->failure; }
 
             /* IQuery */
             std::string Name() override { return kQueryName; }
@@ -76,6 +80,7 @@ namespace musik { namespace core { namespace library { namespace query {
             int64_t playlistId;
             int offset;
             bool result{ false };
+            mc_result failure = MC_ERROR_IO;
     };
 
 } } } }

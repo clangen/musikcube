@@ -1,6 +1,7 @@
 #pragma once
 
 #include <musikcore/library/query/TrackListQueryBase.h>
+#include "util/PlaylistKind.h"
 #include <musikcore/library/QueryBase.h>
 #include <musikcore/db/ScopedTransaction.h>
 #include <musikcore/db/Statement.h>
@@ -89,12 +90,27 @@ class RemoveFromPlaylistQuery : public QueryBase {
             return this->updated;
         }
 
+        mc_result ResultCode() const { return this->resultCode; }
+
     protected:
         bool OnRun(musik::core::db::Connection& db) override {
             this->updated = 0;
             size_t removed = 0;
 
             db::ScopedTransaction transaction(db);
+            /* the plugin removal operation also cleans up orphaned rows.
+            a missing parent still permits that cleanup. */
+            mc_playlist_kind kind;
+            const auto playlistStatus = GetPlaylistKind(db, this->playlistId, kind);
+            if (playlistStatus != MC_OK && playlistStatus != MC_ERROR_NOT_FOUND) {
+                this->resultCode = playlistStatus;
+                return playlistStatus != MC_ERROR_IO;
+            }
+            if (playlistStatus == MC_OK && kind == MC_PLAYLIST_SMART) {
+                this->resultCode = MC_ERROR_UNSUPPORTED;
+                return true;
+            }
+            this->resultCode = MC_OK;
 
             {
                 db::Statement deleteStmt(
@@ -169,6 +185,7 @@ class RemoveFromPlaylistQuery : public QueryBase {
         std::vector<std::string> externalIds;
         std::vector<int> sortOrders;
         size_t updated;
+        mc_result resultCode = MC_ERROR_IO;
 };
 
 } } } }

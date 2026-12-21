@@ -16,6 +16,7 @@ namespace {
         std::mutex mutex;
         std::condition_variable changed;
         bool interrupted = false;
+        unsigned scanNumber = 0;
     };
 
     std::string_view testMode() {
@@ -68,7 +69,7 @@ namespace {
     }
 
     /* each record has enough metadata to be visible through the real library. */
-    mc_result save(const mc_indexer_writer& writer, const char* id, bool addArtwork = false) {
+    mc_result save(const mc_indexer_writer& writer, const char* id, bool addArtwork = false, bool addMood = false) {
         mc_indexer_track_metadata* record = nullptr;
         auto result = writer.create_record(writer.context, &record);
         if (result != MC_OK) {
@@ -90,6 +91,15 @@ namespace {
             }
             if (result == MC_OK) {
                 result = metadata.set_value(metadata.context, { "fixture_b", 9 }, { "shared", 6 });
+            }
+            if (result == MC_OK && addMood) {
+                result = metadata.set_value(metadata.context, { "mood", 4 }, { "calm", 4 });
+                if (result == MC_OK) {
+                    result = metadata.set_value(metadata.context, { "mood", 4 }, { "bright", 6 });
+                }
+                if (result == MC_OK) {
+                    result = metadata.set_value(metadata.context, { "play_count", 10 }, { "often", 5 });
+                }
             }
             if (result == MC_OK) {
                 mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
@@ -121,6 +131,11 @@ namespace {
         mc_indexer_scan_decision* decision, mc_error**)
     {
         auto& source = *static_cast<Source*>(instance);
+        if (testMode() == "metadata-rescan") {
+            /* a fresh record with the same source and external ID drops its tags on the second scan. */
+            *decision = MC_INDEXER_SCAN_COMMIT;
+            return save(*writer, "rescan", false, ++source.scanNumber != 2);
+        }
         /* A worker created by the source cannot use its scan's library connection. */
         mc_indexer_track_metadata* record = nullptr;
         if (writer->create_record(writer->context, &record) != MC_OK) {

@@ -12,6 +12,7 @@
 #include <map>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 struct sqlite3;
@@ -34,6 +35,14 @@ namespace musik { namespace core { namespace library { namespace query {
         return result;
     }
 
+    struct TrackPredicateSql {
+        using Value = std::variant<int64_t, std::string>;
+        std::string Bind(Value value);
+
+        std::string expression;
+        std::vector<Value> values;
+    };
+
     struct TrackSearchQuery {
         TrackSearchQuery(
             const std::string& filter, TrackMatchMode matchMode, TrackSortType order, int limit = -1, int offset = 0)
@@ -53,7 +62,7 @@ namespace musik { namespace core { namespace library { namespace query {
         std::vector<CategorySelection> selections;
 
         bool Run(sqlite3 *database, std::shared_ptr<const TrackListData>& result,
-            std::shared_ptr<const Library> origin = {}) const;
+            std::shared_ptr<const Library> origin = {}, const TrackPredicateSql* predicate = nullptr) const;
     };
 
     struct ProjectedTrackPage {

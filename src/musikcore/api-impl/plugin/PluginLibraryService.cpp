@@ -735,7 +735,7 @@ mc_result MC_CALL PluginLibraryService::AppendPlaylistHost(
         }
         auto query = std::make_shared<AppendPlaylistQuery>(self.instance->Service(), playlistId, std::move(tracks), offset);
         return self.instance->Service()->EnqueueAndWait(query) && query->GetStatus() == IQuery::Finished
-            ? MC_OK
+            ? query->ResultCode()
             : MC_ERROR_IO;
     });
 }
@@ -774,6 +774,6 @@ mc_result MC_CALL PluginLibraryService::RemovePlaylistEntries(
             return MC_ERROR_IO;
         }
         *removed = query->GetResult();
-        return MC_OK;
+        return query->ResultCode();
     });
 }

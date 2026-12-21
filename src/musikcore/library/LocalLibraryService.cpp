@@ -69,7 +69,7 @@ using namespace musik::core::library;
 using namespace musik::core::runtime;
 using namespace std::chrono;
 
-#define DATABASE_VERSION 15
+#define DATABASE_VERSION 16
 #define MESSAGE_QUERY_COMPLETED 5000
 
 class LocalResourceLocator: public LibraryService::IResourceLocator {
@@ -638,6 +638,17 @@ static void createSchema(db::Connection& db) {
             "name TEXT default '',"
             "user_id INTEGER default 0"
             ")");
+
+    /* manual playlists have no definition. delete the associated rules even
+    when the parent is removed outside the normal playlist query. */
+    executeSchema(db,
+        "CREATE TABLE IF NOT EXISTS smart_playlists ("
+        "playlist_id INTEGER PRIMARY KEY,"
+        "definition TEXT NOT NULL,"
+        "revision INTEGER NOT NULL CHECK(revision>0))");
+    executeSchema(db,
+        "CREATE TRIGGER IF NOT EXISTS delete_smart_playlist AFTER DELETE ON playlists BEGIN "
+        "DELETE FROM smart_playlists WHERE playlist_id=OLD.id; END");
 
     /* playlist tracks */
     executeSchema(db,

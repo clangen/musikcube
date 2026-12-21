@@ -785,12 +785,13 @@
     },
     "mc_playlist_entry": {
       "kind": "struct",
-      "size": 32, "alignment": 8,
+      "size": 40, "alignment": 8,
       "fields": {
         "id": { "offset": 0, "size": 8, "type": "int64_t" },
         "name": { "offset": 8, "size": 16, "type": "mc_string_view" },
         "ownership": { "offset": 24, "size": 4, "type": "mc_playlist_ownership" },
-        "source_id": { "offset": 28, "size": 4, "type": "int32_t" }
+        "source_id": { "offset": 28, "size": 4, "type": "int32_t" },
+        "kind": { "offset": 32, "size": 4, "type": "mc_playlist_kind" }
       }
     },
     "mc_playlist_event": {
@@ -808,6 +809,14 @@
       "size": 8, "alignment": 8,
       "fields": {
         "playlist_id": { "offset": 0, "size": 8, "type": "int64_t" }
+      }
+    },
+    "mc_playlist_owner": {
+      "kind": "struct",
+      "size": 8, "alignment": 4,
+      "fields": {
+        "ownership": { "offset": 0, "size": 4, "type": "mc_playlist_ownership" },
+        "source_id": { "offset": 4, "size": 4, "type": "int32_t" }
       }
     },
     "mc_plugin_api": {
@@ -1052,6 +1061,36 @@
         "write_spectrum": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, const float*, size_t, uint32_t)" }
       }
     },
+    "mc_predicate_field": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "key": { "offset": 0, "size": 8, "type": "const char*" },
+        "type": { "offset": 8, "size": 4, "type": "mc_predicate_field_type" }
+      }
+    },
+    "mc_predicate_node": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "op": { "offset": 0, "size": 4, "type": "mc_predicate_op" },
+        "child_count": { "offset": 4, "size": 4, "type": "uint32_t" },
+        "field": { "offset": 8, "size": 8, "type": "const char*" },
+        "text": { "offset": 16, "size": 8, "type": "const char*" },
+        "number": { "offset": 24, "size": 8, "type": "int64_t" }
+      }
+    },
+    "mc_predicate_test": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "fields": {
+        "type": { "offset": 0, "size": 4, "type": "mc_predicate_field_type" },
+        "op": { "offset": 4, "size": 4, "type": "mc_predicate_op" },
+        "operand": { "offset": 8, "size": 4, "type": "mc_predicate_operand_kind" },
+        "minimum": { "offset": 16, "size": 8, "type": "int64_t" },
+        "maximum": { "offset": 24, "size": 8, "type": "int64_t" }
+      }
+    },
     "mc_related_categories_query": {
       "kind": "struct",
       "size": 80, "alignment": 8,
@@ -1234,6 +1273,14 @@
         "default_value": { "offset": 8, "size": 8, "type": "const char*" }
       }
     },
+    "mc_track_predicate": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "fields": {
+        "nodes": { "offset": 0, "size": 8, "type": "const mc_predicate_node*" },
+        "node_count": { "offset": 8, "size": 8, "type": "size_t" }
+      }
+    },
     "mc_track_query": {
       "kind": "struct",
       "size": 80, "alignment": 8,
@@ -1267,6 +1314,30 @@
         "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
         "filter": { "offset": 8, "size": 32, "type": "mc_library_filter" },
         "order": { "offset": 40, "size": 4, "type": "mc_track_search_order" }
+      }
+    },
+    "mc_track_predicate_query": {
+      "kind": "struct",
+      "size": 32, "alignment": 8,
+      "required_prefix": 32,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "predicate": { "offset": 8, "size": 16, "type": "mc_track_predicate" },
+        "order": { "offset": 24, "size": 4, "type": "mc_track_search_order" },
+        "max_tracks": { "offset": 28, "size": 4, "type": "uint32_t" }
+      }
+    },
+    "mc_track_predicate_query_schema": {
+      "kind": "struct",
+      "size": 56, "alignment": 8,
+      "fields": {
+        "fields": { "offset": 0, "size": 8, "type": "const mc_predicate_field*" },
+        "field_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "custom_tag_type": { "offset": 16, "size": 4, "type": "mc_predicate_field_type" },
+        "tests": { "offset": 24, "size": 8, "type": "const mc_predicate_test*" },
+        "test_count": { "offset": 32, "size": 8, "type": "size_t" },
+        "orders": { "offset": 40, "size": 8, "type": "const mc_track_search_order*" },
+        "order_count": { "offset": 48, "size": 8, "type": "size_t" }
       }
     },
     "mc_visualizer_factory": {
@@ -1343,7 +1414,9 @@
         "MC_LIBRARY_CAPABILITY_READ": 1,
         "MC_LIBRARY_CAPABILITY_WRITE": 2,
         "MC_LIBRARY_CAPABILITY_INDEX": 4,
-        "MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS": 8
+        "MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS": 8,
+        "MC_LIBRARY_CAPABILITY_TRACK_PREDICATES": 16,
+        "MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS": 32
       }
     },
     "mc_library_connection_error": {
@@ -1529,11 +1602,61 @@
         "MC_PLAYLIST_DELETED": 3
       }
     },
+    "mc_playlist_kind": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLAYLIST_MANUAL": 0,
+        "MC_PLAYLIST_SMART": 1
+      }
+    },
     "mc_playlist_ownership": {
       "size": 4, "alignment": 4,
       "values": {
         "MC_PLAYLIST_GLOBAL": 0,
         "MC_PLAYLIST_SOURCE": 1
+      }
+    },
+    "mc_predicate_field_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PRED_FIELD_TEXT": 0,
+        "MC_PRED_FIELD_RATING": 1,
+        "MC_PRED_FIELD_COUNT": 2,
+        "MC_PRED_FIELD_DURATION": 3,
+        "MC_PRED_FIELD_TIMESTAMP": 4
+      }
+    },
+    "mc_predicate_op": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PRED_ALL": 0,
+        "MC_PRED_ANY": 1,
+        "MC_PRED_NOT": 2,
+        "MC_PRED_MATCH_ALL": 3,
+        "MC_PRED_EQ": 4,
+        "MC_PRED_CONTAINS": 5,
+        "MC_PRED_STARTS_WITH": 6,
+        "MC_PRED_IS_MISSING": 7,
+        "MC_PRED_LT": 8,
+        "MC_PRED_LE": 9,
+        "MC_PRED_GT": 10,
+        "MC_PRED_GE": 11,
+        "MC_PRED_BEFORE": 12,
+        "MC_PRED_ON_OR_AFTER": 13,
+        "MC_PRED_IN_LAST_DAYS": 14,
+        "MC_PRED_OLDER_THAN_DAYS": 15
+      }
+    },
+    "mc_predicate_operand_kind": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_OPERAND_NONE": 0,
+        "MC_OPERAND_TEXT": 1,
+        "MC_OPERAND_INTEGER": 2,
+        "MC_OPERAND_RATING": 3,
+        "MC_OPERAND_SECONDS": 4,
+        "MC_OPERAND_UTC_SECONDS": 5,
+        "MC_OPERAND_DAYS": 6
       }
     },
     "mc_read_state": {
@@ -1757,10 +1880,12 @@
     "mc_setting_key_fn": "void MC_CALL(void*, const char*)",
     "mc_setting_read_fn": "void MC_CALL(void*, const mc_setting_value*)",
     "mc_setting_text_fn": "void MC_CALL(void*, mc_string_view)",
+    "mc_smart_playlist_definition_fn": "void MC_CALL(mc_result, const mc_playlist_entry*, const mc_track_predicate_query*, uint64_t, const mc_error*, void*)",
     "mc_subscription_delivery_fn": "void MC_CALL(void*)",
     "mc_thumbnail_completion_fn": "void MC_CALL(mc_result, mc_byte_view, const mc_error*, void*)",
     "mc_track_query_completion_fn": "void MC_CALL(mc_result, mc_track_page*, const mc_error*, void*)",
     "mc_track_search_completion_fn": "void MC_CALL(mc_result, mc_track_list*, const mc_error*, void*)",
+    "mc_track_predicate_query_schema_fn": "void MC_CALL(mc_result, const mc_track_predicate_query_schema*, const mc_error*, void*)",
     "mc_visualizer_list_fn": "void MC_CALL(void*, const mc_string_view*, size_t)",
     "mc_wakeup_fn": "void MC_CALL(void*)"
   },
@@ -1808,11 +1933,13 @@
     "mc_library_append_tracks_to_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, const mc_track_list*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
     "mc_library_clear_scope": "mc_result MC_CALL(mc_library*)",
     "mc_library_create_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_create_options*, const int64_t*, size_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
+    "mc_library_create_smart_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_create_options*, const mc_track_predicate_query*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
     "mc_library_delete_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_playlist_write_completion_fn, void*, mc_request_id*)",
     "mc_library_destroy": "void MC_CALL(mc_library**)",
     "mc_library_filter_categories_by_name_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_category_name_query*, mc_category_page_completion_fn, void*, mc_request_id*)",
     "mc_library_get_related_categories_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_related_categories_query*, mc_category_page_completion_fn, void*, mc_request_id*)",
     "mc_library_get_scope": "mc_result MC_CALL(const mc_library*, mc_library_scope_snapshot**)",
+    "mc_library_get_track_predicate_query_schema_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_owner*, mc_track_predicate_query_schema_fn, void*, mc_request_id*)",
     "mc_library_is_same": "bool MC_CALL(const mc_library*, const mc_library*)",
     "mc_library_list_albums_async": "mc_result MC_CALL(mc_context*, const mc_library*, const char*, mc_album_list_completion_fn, void*, mc_request_id*)",
     "mc_library_list_category_fields_async": "mc_result MC_CALL(mc_context*, const mc_library*, mc_category_fields_completion_fn, void*, mc_request_id*)",
@@ -1825,7 +1952,9 @@
     "mc_library_open_local": "mc_result MC_CALL(const char*, mc_library_access, mc_library**)",
     "mc_library_open_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_track_search_completion_fn, void*, mc_request_id*)",
     "mc_library_open_track_search_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_search*, mc_track_search_completion_fn, void*, mc_request_id*)",
+    "mc_library_open_track_predicate_query_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_playlist_owner*, const mc_track_predicate_query*, mc_track_search_completion_fn, void*, mc_request_id*)",
     "mc_library_query_tracks_async": "mc_result MC_CALL(mc_context*, const mc_library*, const mc_track_query*, mc_track_query_completion_fn, void*, mc_request_id*)",
+    "mc_library_read_smart_playlist_definition_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_smart_playlist_definition_fn, void*, mc_request_id*)",
     "mc_library_read_status": "mc_result MC_CALL(const mc_library*, mc_library_status_fn, void*)",
     "mc_library_read_thumbnail_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, mc_thumbnail_completion_fn, void*, mc_request_id*)",
     "mc_library_register_listener": "mc_result MC_CALL(mc_context*, mc_library_changed_fn, void*, mc_subscription**)",
@@ -1837,6 +1966,7 @@
     "mc_library_scope_read": "const mc_library_scope* MC_CALL(const mc_library_scope_snapshot*)",
     "mc_library_set_scope": "mc_result MC_CALL(mc_library*, const mc_library_scope*)",
     "mc_library_subscribe_scope": "mc_result MC_CALL(const mc_library*, mc_event_fn, void*, mc_subscription**)",
+    "mc_library_update_smart_playlist_async": "mc_result MC_CALL(mc_context*, const mc_library*, int64_t, uint64_t, const mc_playlist_create_options*, const mc_track_predicate_query*, mc_playlist_write_completion_fn, void*, mc_request_id*)",
     "mc_locale_list": "mc_result MC_CALL(mc_locale_text_fn, void*)",
     "mc_locale_load": "mc_result MC_CALL(const char*)",
     "mc_locale_read_integer": "mc_result MC_CALL(const char*, int32_t*)",

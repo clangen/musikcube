@@ -538,8 +538,9 @@ MC_API mc_result MC_CALL mc_library_open_track_search_async(
     void *user_data, mc_request_id *out_request);
 
 /**
- * Read the saved playlist in queue order, preserving duplicates. Uses the track-list completion
- * contract. Returns MC_ERROR_UNSUPPORTED when the library has no playlist backend.
+ * Read a manual playlist in queue order, preserving duplicates, or evaluate a smart playlist
+ * using its saved owner, rules, order and limit. The returned list is a stable snapshot.
+ * Returns MC_ERROR_UNSUPPORTED when the library has no playlist backend.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_open_playlist_async(
@@ -578,7 +579,7 @@ typedef enum mc_playlist_ownership MC_ENUM_BASE {
 } mc_playlist_ownership;
 MC_CHECK_ENUM(mc_playlist_ownership);
 
-/** Explicit ownership for creating a playlist; existing entries are never filtered. */
+/** Name and ownership for playlist creation and smart playlist edits. */
 typedef struct mc_playlist_create_options {
     /** Nonempty UTF-8 name, copied on submission. */
     const char* name;
@@ -590,6 +591,13 @@ typedef struct mc_playlist_create_options {
 
 #define MC_PLAYLIST_CREATE_OPTIONS_DEFAULT { NULL, MC_PLAYLIST_GLOBAL, 0 }
 
+/** How a playlist determines which tracks to play. */
+typedef enum mc_playlist_kind MC_ENUM_BASE {
+    MC_PLAYLIST_MANUAL = 0, /**< A saved sequence of track occurrences. */
+    MC_PLAYLIST_SMART = 1 /**< A saved selection evaluated each time the playlist opens. */
+} mc_playlist_kind;
+MC_CHECK_ENUM(mc_playlist_kind);
+
 /** One saved playlist and its owning source, if any. */
 typedef struct mc_playlist_entry {
     /** ID scoped to the library used for the request. */
@@ -600,6 +608,8 @@ typedef struct mc_playlist_entry {
     mc_playlist_ownership ownership;
     /** Owning library source ID when ownership is SOURCE; otherwise zero. */
     int32_t source_id;
+    /** Only manual playlists support direct edits to their track sequence. */
+    mc_playlist_kind kind;
 } mc_playlist_entry;
 
 /** The kind of change made to a saved playlist. */
@@ -807,12 +817,194 @@ typedef void (MC_CALL *mc_playlist_write_completion_fn)(
     mc_result result, int64_t playlist_id, const mc_error *error, void *user_data);
 
 /**
- * List the saved playlists in the library.
+ * List manual and smart playlists in the library.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_library_list_playlists_async(
     mc_context *context, const mc_library *library, mc_playlist_list_completion_fn completion,
     void *user_data, mc_request_id *out_request);
+
+/** A Boolean group, explicit match or field comparison in a track predicate query. */
+typedef enum mc_predicate_op MC_ENUM_BASE {
+    MC_PRED_ALL = 0, /**< Every child matches. Requires at least one child. */
+    MC_PRED_ANY = 1, /**< At least one child matches. Requires at least one child. */
+    MC_PRED_NOT = 2, /**< Negate the result of exactly one child. */
+    MC_PRED_MATCH_ALL = 3, /**< Match every track in scope. */
+    MC_PRED_EQ = 4, /**< Equal to the operand. */
+    MC_PRED_CONTAINS = 5, /**< Contains the literal text. */
+    MC_PRED_STARTS_WITH = 6, /**< Starts with the literal text. */
+    MC_PRED_IS_MISSING = 7, /**< No nonempty value, known duration or timestamp. */
+    MC_PRED_LT = 8, /**< Less than the number. */
+    MC_PRED_LE = 9, /**< Less than or equal to the number. */
+    MC_PRED_GT = 10, /**< Greater than the number. */
+    MC_PRED_GE = 11, /**< Greater than or equal to the number. */
+    MC_PRED_BEFORE = 12, /**< Strictly before the given UTC timestamp. */
+    MC_PRED_ON_OR_AFTER = 13, /**< At or after the given UTC timestamp. */
+    MC_PRED_IN_LAST_DAYS = 14, /**< Between N days ago and now, inclusive. */
+    MC_PRED_OLDER_THAN_DAYS = 15 /**< Strictly before N days ago. */
+} mc_predicate_op;
+MC_CHECK_ENUM(mc_predicate_op);
+
+/** Which input a field comparison requires. Numeric operands use mc_predicate_node::number. */
+typedef enum mc_predicate_operand_kind MC_ENUM_BASE {
+    MC_OPERAND_NONE = 0, /**< No input. */
+    MC_OPERAND_TEXT = 1, /**< Nonempty UTF-8 text. */
+    MC_OPERAND_INTEGER = 2, /**< Whole number. */
+    MC_OPERAND_RATING = 3, /**< Stars from zero (unrated) through five. */
+    MC_OPERAND_SECONDS = 4, /**< Duration in whole seconds. */
+    MC_OPERAND_UTC_SECONDS = 5, /**< Whole seconds since the Unix epoch in UTC. */
+    MC_OPERAND_DAYS = 6 /**< Positive count of 86,400-second days relative to evaluation time. */
+} mc_predicate_operand_kind;
+MC_CHECK_ENUM(mc_predicate_operand_kind);
+
+/** The set of comparisons available to fields of the same type. */
+typedef enum mc_predicate_field_type MC_ENUM_BASE {
+    MC_PRED_FIELD_TEXT = 0, /**< One or more text values. */
+    MC_PRED_FIELD_RATING = 1, /**< Rating, including zero for unrated tracks. */
+    MC_PRED_FIELD_COUNT = 2, /**< Nonnegative count, including zero. */
+    MC_PRED_FIELD_DURATION = 3, /**< Track length in seconds. */
+    MC_PRED_FIELD_TIMESTAMP = 4 /**< Date and time in UTC. */
+} mc_predicate_field_type;
+MC_CHECK_ENUM(mc_predicate_field_type);
+
+/** A field available when building a query in this library view. */
+typedef struct mc_predicate_field {
+    const char* key; /**< Core-owned UTF-8 key valid during schema completion. */
+    mc_predicate_field_type type; /**< Use tests with this type. */
+} mc_predicate_field;
+
+/** Choose which sources a playlist can match independently of the browsing scope. */
+typedef struct mc_playlist_owner {
+    mc_playlist_ownership ownership; /**< Global or source-owned. */
+    int32_t source_id; /**< Zero for global. For a source, a nonnegative ID with zero meaning Files. */
+} mc_playlist_owner;
+
+/** One comparison supported by a field type, including its required input. */
+typedef struct mc_predicate_test {
+    mc_predicate_field_type type; /**< Type of field being tested. */
+    mc_predicate_op op; /**< Leaf comparison. */
+    mc_predicate_operand_kind operand; /**< Required input and unit. */
+    int64_t minimum; /**< Inclusive numeric minimum, otherwise zero. */
+    int64_t maximum; /**< Inclusive numeric maximum, otherwise zero. */
+} mc_predicate_test;
+
+/**
+ * Discover fields, valid tests and sort orders before building a query.
+ * @lifetime_callback{Schema and all arrays and strings it references}
+ */
+typedef struct mc_track_predicate_query_schema {
+    const mc_predicate_field* fields; /**< Built-ins and visible custom tags. */
+    size_t field_count; /**< Number of fields. */
+    mc_predicate_field_type custom_tag_type; /**< Also applies to saved tags absent from fields. */
+    const mc_predicate_test* tests; /**< Unique pairs of field type and comparison. */
+    size_t test_count; /**< Number of pairs. */
+    const mc_track_search_order* orders; /**< Supported sort orders, default first. */
+    size_t order_count; /**< Number of orders. */
+} mc_track_predicate_query_schema;
+
+/**
+ * Receive the available choices on the context dispatcher. Schema is NULL on failure.
+ * @lifetime_callback{Schema and error}
+ */
+typedef void (MC_CALL *mc_track_predicate_query_schema_fn)(
+    mc_result result, const mc_track_predicate_query_schema* schema, const mc_error* error, void* user_data);
+
+/**
+ * One group or test. Zero unused values. Text comparisons match any value, ignoring ASCII case
+ * and comparing other UTF-8 characters literally. Comparisons on missing values are false
+ * except for MC_PRED_IS_MISSING. Negation applies to that result.
+ */
+typedef struct mc_predicate_node {
+    mc_predicate_op op; /**< Group or comparison. */
+    uint32_t child_count; /**< Immediate children only. Zero for leaves. */
+    const char* field; /**< UTF-8 built-in key or tag: followed by the exact key. NULL for groups and MATCH_ALL. */
+    const char* text; /**< NUL-terminated UTF-8 text operand, otherwise NULL. */
+    int64_t number; /**< Numeric operand in the units specified by the test, otherwise zero. */
+} mc_predicate_node;
+
+/** A single tree in preorder. Each child and all its descendants precede the next sibling. */
+typedef struct mc_track_predicate {
+    const mc_predicate_node* nodes; /**< Contiguous array owned by the caller on input and core during readback. */
+    size_t node_count; /**< Total records including the required root. */
+} mc_track_predicate;
+
+/**
+ * Select tracks for search, preview or a saved playlist. The caller keeps the tree and strings
+ * alive through submission. Core owns them during definition readback.
+ * Oversized or deeply nested queries return MC_ERROR_REQUEST_TOO_LARGE.
+ */
+typedef struct mc_track_predicate_query {
+    uint32_t struct_size; /**< Size in bytes. Initialize with MC_TRACK_PREDICATE_QUERY_DEFAULT. */
+    mc_track_predicate predicate; /**< Required tree. Use MC_PRED_MATCH_ALL to select the whole scope. */
+    mc_track_search_order order; /**< Order before limiting, defaulting to album order. */
+    uint32_t max_tracks; /**< Maximum tracks after sorting, up to INT32_MAX. Zero disables the limit. */
+} mc_track_predicate_query;
+
+/** Initial values for mc_track_predicate_query. Supply a predicate before submission. */
+#define MC_TRACK_PREDICATE_QUERY_DEFAULT \
+    { sizeof(mc_track_predicate_query), { NULL, 0 }, MC_TRACK_SEARCH_ALBUM, 0 }
+
+/**
+ * Receive a smart playlist and its positive revision on the context dispatcher.
+ * Failure yields NULL entry and query and a zero revision.
+ * @lifetime_callback{Entry, query, all referenced data and error}
+ */
+typedef void (MC_CALL *mc_smart_playlist_definition_fn)(
+    mc_result result, const mc_playlist_entry* entry, const mc_track_predicate_query* query,
+    uint64_t revision, const mc_error* error, void* user_data);
+
+/**
+ * Discover query rules in the browsing scope (NULL owner) or for a proposed playlist owner.
+ * Keep user_data alive through completion for every accepted request.
+ * @lifetime_call{Owner}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_library_get_track_predicate_query_schema_async(
+    mc_context* context, const mc_library* library, const mc_playlist_owner* owner,
+    mc_track_predicate_query_schema_fn completion, void* user_data, mc_request_id* out_request);
+
+/**
+ * Open matching tracks without saving. Pass NULL for the current browsing
+ * scope or the same owner used for schema discovery to query all sources
+ * or one specific source independently of browsing changes.
+ * @lifetime_call{Owner, query and referenced data}
+ * @owner_caller{Track list delivered to completion, release with mc_track_list_destroy()}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_library_open_track_predicate_query_async(
+    mc_context* context, const mc_library* library, const mc_playlist_owner* owner,
+    const mc_track_predicate_query* query, mc_track_search_completion_fn completion,
+    void* user_data, mc_request_id* out_request);
+
+/**
+ * Save the query at revision one. Success returns a positive library-scoped playlist ID.
+ * @lifetime_call{Options, query and referenced data}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_library_create_smart_playlist_async(
+    mc_context* context, const mc_library* library, const mc_playlist_create_options* options,
+    const mc_track_predicate_query* query, mc_playlist_write_completion_fn completion,
+    void* user_data, mc_request_id* out_request);
+
+/**
+ * Read the saved rules and revision for editing. Manual playlists return MC_ERROR_UNSUPPORTED.
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_library_read_smart_playlist_definition_async(
+    mc_context* context, const mc_library* library, int64_t playlist_id,
+    mc_smart_playlist_definition_fn completion, void* user_data, mc_request_id* out_request);
+
+/**
+ * Replace the name, ownership, rules, order and limit in one transaction.
+ * Supply the revision from definition readback. Renaming also advances this revision.
+ * MC_ERROR_STALE_SNAPSHOT leaves the newer playlist intact.
+ * @lifetime_call{Options, query and referenced data}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_library_update_smart_playlist_async(
+    mc_context* context, const mc_library* library, int64_t playlist_id, uint64_t expected_revision,
+    const mc_playlist_create_options* options, const mc_track_predicate_query* query,
+    mc_playlist_write_completion_fn completion, void* user_data, mc_request_id* out_request);
 
 /**
  * Create with explicit ownership. Source-owned playlists reject missing or mismatched tracks
@@ -914,9 +1106,9 @@ MC_API size_t MC_CALL mc_track_list_get_count(const mc_track_list *tracks);
 MC_API int64_t MC_CALL mc_track_list_get_id(const mc_track_list *tracks, size_t track_index);
 
 /**
- * Stable ID of this entry when the tracks came from opening a playlist. Zero for other results, an
- * invalid index, or a remote server that does not provide entry IDs. Replacing a playlist removes
- * its existing entries and creates new IDs.
+ * Stable ID of this entry when the tracks came from opening a manual playlist. Zero for smart
+ * playlists, other results, an invalid index, or a remote server that does not provide entry IDs.
+ * Replacing a manual playlist removes its existing entries and creates new IDs.
  * @thread_any
  */
 MC_API int64_t MC_CALL mc_track_list_get_playlist_track_id(const mc_track_list *tracks, size_t track_index);

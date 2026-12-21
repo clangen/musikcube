@@ -49,6 +49,8 @@
 #include <musikcore/library/query/LyricsQuery.h>
 #include <musikcore/library/query/MarkTrackPlayedQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
+#include <musikcore/library/query/SmartPlaylistQuery.h>
+#include <musikcore/library/query/ListPlaylistsQuery.h>
 #include <musikcore/library/query/SearchTrackListQuery.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
 #include <musikcore/library/query/MovePlaylistRowsQuery.h>
@@ -65,6 +67,12 @@ namespace musik { namespace core { namespace library { namespace QueryRegistry {
         const std::string& data, LibraryService::Shared library) {
         const auto parsed = nlohmann::json::parse(data);
         const auto& name = parsed.at("name").get_ref<const std::string&>();
+        if (name == ListPlaylistsQuery::kQueryName) {
+            return ListPlaylistsQuery::DeserializeQuery(parsed);
+        }
+        if (name == SmartPlaylistQuery::kQueryName) {
+            return SmartPlaylistQuery::DeserializeQuery(std::move(library), parsed);
+        }
         if (name == SourceListQuery::kQueryName) {
             return SourceListQuery::DeserializeQuery(parsed, library);
         }

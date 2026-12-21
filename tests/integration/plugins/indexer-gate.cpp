@@ -3,6 +3,7 @@
 #include "../../support/host-wakeup.h"
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,80 @@ namespace {
             }
         }
     }
+
+    void checkMetadataRescan(Context& context, Indexer& indexer, Events& events, test_host_event& event) {
+        const auto library = context.GetLibrary();
+        require(library.has_value(), "get indexed library");
+        const auto scan = [&](bool withMood) {
+            events = {};
+            require(indexer.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK, "schedule metadata scan");
+            wait(context, event, [&] {
+                return events.terminal;
+            });
+            bool done = false;
+            library->GetTrackPredicateQuerySchema(
+                context, nullptr, [&](mc_result result, TrackPredicateQuerySchema schema, std::string_view) {
+                    require(result == MC_OK, "read indexed fields");
+                    const auto count =
+                        std::count_if(schema.fields.begin(), schema.fields.end(), [](const PredicateField& field) {
+                            return field.key == "tag:mood";
+                        });
+                    require(count == (withMood ? 1 : 0), "rescan replaces prior tag links");
+                    require(schema.FindTest("tag:mood", MC_PRED_EQ) != nullptr, "absent tag stays editable");
+                    done = true;
+                });
+            wait(context, event, [&] {
+                return done;
+            });
+        };
+        const auto check = [&](Predicate rule, size_t expected) {
+            bool done = false;
+            library->OpenTrackPredicateQuery(
+                context, nullptr, { .predicate = std::move(rule) }, [&](mc_result result, TrackList tracks, std::string_view) {
+                    require(result == MC_OK && tracks.Size() == expected, "match indexed values once per track");
+                    done = true;
+                });
+            wait(context, event, [&] {
+                return done;
+            });
+        };
+
+        scan(true);
+        const auto calm = Predicate::Equals("tag:mood", "calm");
+        check(calm, 1);
+        check(Predicate::Equals("tag:mood", "bright"), 1);
+        check(Predicate::Not(calm), 0);
+        check(Predicate::Equals("tag:play_count", "often"), 1);
+        check(Predicate::AtLeast(MC_TRACK_FIELD_PLAY_COUNT, 1), 0);
+
+        int64_t playlistId = 0;
+        mc_playlist_create_options options = MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
+        options.name = "Calm";
+        library->CreateSmartPlaylist(
+            context, options, { .predicate = calm }, [&](mc_result result, int64_t id, std::string_view) {
+                require(result == MC_OK && id > 0, "save indexed tag by name");
+                playlistId = id;
+            });
+        wait(context, event, [&] {
+            return playlistId > 0;
+        });
+        const auto reopen = [&](size_t expected) {
+            bool done = false;
+            library->OpenPlaylist(context, playlistId, [&](mc_result result, TrackList tracks, std::string_view) {
+                require(result == MC_OK && tracks.Size() == expected, "saved rule follows rescans");
+                done = true;
+            });
+            wait(context, event, [&] {
+                return done;
+            });
+        };
+
+        scan(false);
+        check(Predicate::IsMissing("tag:mood"), 1);
+        reopen(0);
+        scan(true);
+        reopen(1);
+    }
 }
 
 /* only checkpointed tracks survive a cancelled or failed C-provider scan. */
@@ -107,6 +182,11 @@ int main(int argc, char** argv) {
     auto listener = indexer.RegisterListener([&](const mc_indexer_event& notification) {
         Events::Index(&events, notification.type, notification.payload.updates);
     });
+    if (mode == "metadata-rescan") {
+        checkMetadataRescan(context, indexer, events, *event);
+        require(context.Close() == MC_OK, "close after rescanning");
+        return 0;
+    }
     require(indexer.Schedule(MC_INDEXER_SCAN_ALL) == MC_OK, "schedule gated scan");
     const bool playlist = mode == "playlist" || mode == "playlist-validation";
     if (playlist) {

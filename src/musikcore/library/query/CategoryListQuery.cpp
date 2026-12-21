@@ -148,7 +148,9 @@ int CategoryListQuery::GetIndexOf(int64_t id) {
 
 void CategoryListQuery::QueryPlaylist(musik::core::db::Connection& db) {
     category::ArgumentList args;
-    std::string query = "SELECT id,name,source_id FROM playlists WHERE 1";
+    std::string query = this->paged
+        ? "SELECT id,name,name,source_id FROM playlists WHERE 1"
+        : "SELECT id,name,source_id FROM playlists WHERE 1";
     if (!this->filter.empty()) {
         query += " AND LOWER(name) " + getMatchType(this->matchType) + " ?";
         if (this->matchType == MatchType::Substring) query += " ESCAPE '\\'";
@@ -157,7 +159,6 @@ void CategoryListQuery::QueryPlaylist(musik::core::db::Connection& db) {
     query += category::SourcePredicate(this->scope, "source_id", args, true);
     query += " ORDER BY name,id";
     if (this->paged) {
-        query.replace(0, std::string("SELECT id,name,source_id").size(), "SELECT id,name,name,source_id");
         this->QueryPage(db, std::move(query), std::move(args));
         return;
     }

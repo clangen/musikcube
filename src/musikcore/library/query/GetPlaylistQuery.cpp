@@ -34,6 +34,8 @@
 
 #include "pch.hpp"
 #include "GetPlaylistQuery.h"
+#include "SmartPlaylistQuery.h"
+#include "TrackPredicateQuery.h"
 
 #include <musikcore/library/LocalLibraryConstants.h>
 #include <musikcore/library/query/util/Serialization.h>
@@ -64,6 +66,27 @@ GetPlaylistQuery::GetPlaylistQuery(int64_t playlistId) {
 }
 
 bool GetPlaylistQuery::OnRun(Connection& db) {
+    /* keep this statement active through evaluation so the definition,
+    owner and track rows all come from one SQLite read snapshot. */
+    Statement rules(
+        "SELECT p.source_id,s.definition FROM smart_playlists s "
+        "JOIN playlists p ON p.id=s.playlist_id WHERE s.playlist_id=?", db);
+    rules.BindInt64(0, this->playlistId);
+    const auto status = rules.Step();
+    if (status == Row) {
+        nlohmann::json definition;
+        this->resultCode = ParseStoredPredicateQuery(rules.ColumnTextView(1), definition);
+        if (this->resultCode == MC_OK) {
+            const auto owner = rules.IsNull(0)
+                ? LibraryQueryScope {}
+                : LibraryQueryScope::ForSources({ rules.ColumnInt32(0) });
+            this->resultCode = EvaluatePredicateQuery(db, definition, owner, this->GetLimit(), this->GetOffset(), this->result);
+        }
+        return true;
+    }
+    if (status != Done) {
+        return false;
+    }
     std::vector<int64_t> ids, playlistTrackIds;
 
     std::string query =
@@ -76,9 +99,14 @@ bool GetPlaylistQuery::OnRun(Connection& db) {
     Statement trackQuery(query.c_str(), db);
     trackQuery.BindInt64(0, this->playlistId);
 
-    while (trackQuery.Step() == Row) {
+    auto step = trackQuery.Step();
+    while (step == Row) {
         ids.push_back(trackQuery.ColumnInt64(0));
         playlistTrackIds.push_back(trackQuery.ColumnInt64(1));
+        step = trackQuery.Step();
+    }
+    if (step != Done) {
+        return false;
     }
 
     std::vector<bool> albumStarts(ids.size());

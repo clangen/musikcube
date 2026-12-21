@@ -10,7 +10,7 @@
 #include <musikcore/library/query/GetPlaylistQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
 #include <musikcore/library/query/DirectoryTrackListQuery.h>
-#include <musikcore/library/query/CategoryListQuery.h>
+#include <musikcore/library/query/ListPlaylistsQuery.h>
 #include <musikcore/library/query/AllCategoriesQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
@@ -218,9 +218,10 @@ namespace {
                             reply["options"]["raw_query_data"] =
                                 R"({"result":{"headers":[0,2],"durations":{"0":10,"2":4},"trackList":[42,17,42]}})";
                         }
-                        else if (query.at("name") == musik::core::library::query::CategoryListQuery::kQueryName) {
+                        else if (query.at("name") == musik::core::library::query::ListPlaylistsQuery::kQueryName) {
                             reply["options"]["raw_query_data"] = nlohmann::json {
-                                { "result", { { { "id", kPlaylistId }, { "value", "Loopback Playlist" }, { "type", "playlists" } } } }
+                                { "result", { { { "id", kPlaylistId }, { "name", "Loopback Playlist" },
+                                    { "source_id", nullptr }, { "kind", MC_PLAYLIST_MANUAL } } } }
                             }.dump();
                         }
                         else if (query.at("name") == musik::core::library::query::AllCategoriesQuery::kQueryName) {
@@ -809,10 +810,17 @@ namespace {
             return failure(__LINE__);
         }
 
+        // A 4.0 server needs no feature-specific handshake to run selections.
+        constexpr auto selectionFlags = MC_LIBRARY_CAPABILITY_TRACK_PREDICATES | MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS;
+        if ((reconnected->GetStatus().capabilities & selectionFlags) != selectionFlags) {
+            return failure(__LINE__);
+        }
+
         bool listed = false;
         reconnected->ListPlaylists(context, [&](mc_result result, auto playlists, std::string_view) {
             listed = result == MC_OK && playlists.size() == 1 &&
-                playlists.front().id == kPlaylistId && playlists.front().name == "Loopback Playlist";
+                playlists.front().id == kPlaylistId && playlists.front().name == "Loopback Playlist" &&
+                playlists.front().kind == MC_PLAYLIST_MANUAL;
             ++calls;
         });
         if (!server.ReleaseHeld(false) || !dispatch(8) || !listed) {
@@ -3104,6 +3112,7 @@ namespace {
         const std::string invalid[] {
             R"({"name":"AllCategoriesQuery","options":[]})",
             R"({"name":"SourceListQuery","options":null})",
+            R"({"name":"ListPlaylistsQuery","options":{}})",
             "SELECT * FROM tracks",
             R"({"name":"SQL","options":{"sql":"SELECT * FROM tracks"}})",
             R"({"name":"CategoryTrackListQuery","options":{"filter":"","sortType":999,"regularPredicateList":[],"extendedPredicateList":[]}})",

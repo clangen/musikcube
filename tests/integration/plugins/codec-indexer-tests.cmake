@@ -81,7 +81,7 @@ if(WIN32)
 endif()
 add_dependencies(musikcore_indexer_gate_test musikcore_indexer_gate musikcore_runtime_tag)
 add_dependencies(musikcube_integration_tests musikcore_indexer_gate_test)
-foreach(mode IN ITEMS cancel fail database ignore playlist playlist-validation validation-fail validation-cancel)
+foreach(mode IN ITEMS cancel fail database ignore metadata-rescan playlist playlist-validation validation-fail validation-cancel)
   add_test(NAME musikcore.integration.plugins.indexer_${mode}
     COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_indexer_gate_test>" --stage
     --plugin "$<TARGET_FILE:musikcore_indexer_gate>" "${mode}")

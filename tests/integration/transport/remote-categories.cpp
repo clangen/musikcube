@@ -5,6 +5,7 @@
 #include <musikcore/library/query/CategoryListQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
 #include <musikcore/library/query/GetPlaylistQuery.h>
+#include <musikcore/library/query/ListPlaylistsQuery.h>
 #include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/db/Connection.h>
 #include <websocketpp/config/asio_no_tls.hpp>
@@ -124,10 +125,21 @@ namespace {
         {
             return false;
         }
+        if (db.Execute("CREATE TABLE playlists(id INTEGER PRIMARY KEY,source_id INTEGER,name TEXT DEFAULT '')") != db::Okay ||
+            db.Execute("CREATE TABLE smart_playlists(playlist_id INTEGER PRIMARY KEY,definition TEXT)") != db::Okay)
+        {
+            return false;
+        }
         query::GetPlaylistQuery playlist(5);
         if (!playlist.Run(db) || playlist.GetResult().ids != std::vector<int64_t>{ 42, 42 } ||
             playlist.GetResult().playlistTrackIds != std::vector<int64_t>{ 101, 102 })
         {
+            return false;
+        }
+        query::CategoryTrackListQuery playlistPage("playlists", 5, "", query::TrackSortType::Album);
+        playlistPage.SetLimitAndOffset(1, 1);
+        if (!playlistPage.Run(db) || playlistPage.GetResult().playlistTrackIds != std::vector<int64_t> { 102 }) {
+            std::fprintf(stderr, "playlist category did not return just the second occurrence\n");
             return false;
         }
         query::GetPlaylistQuery received(5);
@@ -137,9 +149,61 @@ namespace {
         {
             return false;
         }
+        /* a future or broken definition must never open as a successful empty playlist. */
+        if (db.Execute("INSERT INTO playlists(id) VALUES(8),(9),(10)") != db::Okay ||
+            db.Execute(R"(INSERT INTO smart_playlists VALUES
+                (8,'{"version":2}'),
+                (9,'invalid'),
+                (10,'{"version":1,"where":{"op":"match_all"},"order":"title","max_tracks":1,"max_tracks":0}'))") != db::Okay)
+        {
+            return false;
+        }
+        /* listing needs the kind even when the definition cannot be opened. */
+        query::ListPlaylistsQuery listing;
+        if (!listing.Run(db) || listing.GetResult().size() != 3 ||
+            listing.GetResult().front().kind != MC_PLAYLIST_SMART)
+        {
+            return false;
+        }
+        for (bool missing : { true, false }) {
+            auto response = Json::parse(listing.SerializeResult());
+            auto& row = response["result"].back();
+            if (missing) {
+                row.erase("kind");
+            }
+            else {
+                row["kind"] = 99;
+            }
+            query::ListPlaylistsQuery remote;
+            try {
+                remote.DeserializeResult(response.dump());
+                return false;
+            }
+            catch (const std::exception&) {
+                if (remote.GetStatus() != db::IQuery::Failed || !remote.GetResult().empty()) {
+                    return false;
+                }
+            }
+        }
+
+        for (int64_t id : { 8, 9, 10 }) {
+            const auto expected = id == 8 ? MC_ERROR_UNSUPPORTED : MC_ERROR_IO;
+            query::CategoryTrackListQuery category("playlists", id, "", query::TrackSortType::Album);
+            query::GetPlaylistQuery direct(id);
+            if (!category.Run(db) || category.ResultCode() != expected ||
+                !direct.Run(db) || direct.ResultCode() != expected)
+            {
+                std::fprintf(stderr, "playlist definition failure lost for ID %d\n", (int) id);
+                return false;
+            }
+            query::GetPlaylistQuery response(id);
+            response.DeserializeResult(direct.SerializeResult());
+            if (response.ResultCode() != expected) {
+                return false;
+            }
+        }
         /* equal keys and repeated tracks are repaired by occurrence, without touching other playlists. */
-        if (db.Execute("CREATE TABLE playlists(id INTEGER PRIMARY KEY)") != db::Okay ||
-            db.Execute("INSERT INTO playlists VALUES(5),(6)") != db::Okay ||
+        if (db.Execute("INSERT INTO playlists(id) VALUES(5),(6)") != db::Okay ||
             db.Execute("UPDATE playlist_tracks SET sort_order=2 WHERE playlist_id=5") != db::Okay ||
             db.Execute("INSERT INTO playlist_tracks VALUES(201,'a',1,6,0),(202,'b',1,6,1),"
                 "(203,'same',1,6,2),(301,'same',1,7,2)") != db::Okay ||

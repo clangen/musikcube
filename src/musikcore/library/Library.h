@@ -45,7 +45,8 @@ namespace musik { namespace core { namespace library {
             if (!this->service) {
                 return MC_LIBRARY_CAPABILITY_READ;
             }
-            mc_library_capabilities flags = MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE;
+            mc_library_capabilities flags = MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE |
+                MC_LIBRARY_CAPABILITY_TRACK_PREDICATES | MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS;
             if (this->kind == LibraryService::Type::Local) {
                 flags |= MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS;
                 if (this->hasIndexer) {

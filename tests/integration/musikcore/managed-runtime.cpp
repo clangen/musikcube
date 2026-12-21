@@ -1430,6 +1430,148 @@ namespace {
         return false;
     }
 
+    bool checkRemoteSmartPlaylist(Context& context, Host& host, Library& library) {
+        if (!(library.GetStatus().capabilities & MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS)) {
+            std::fputs("remote library missing smart playlist capability\n", stderr);
+            return false;
+        }
+        std::optional<mc_result> outcome;
+        const auto completed = [&](mc_result expected = MC_OK) {
+            if (!waitFor(context, host, [&] { return outcome.has_value(); })) {
+                /* pending callbacks borrow the test's stack. */
+                std::abort();
+            }
+            const bool ok = *outcome == expected;
+            if (!ok) {
+                std::fprintf(stderr, "remote smart playlist returned %d, expected %d\n", *outcome, expected);
+            }
+            outcome.reset();
+            return ok;
+        };
+
+        const mc_playlist_owner owner { .ownership = MC_PLAYLIST_GLOBAL, .source_id = 0 };
+        bool text = false;
+        library.GetTrackPredicateQuerySchema(context, &owner,
+            [&](mc_result status, TrackPredicateQuerySchema schema, std::string_view) {
+                text = schema.FindTest("tag:absent", MC_PRED_CONTAINS) && schema.FindTest("title", MC_PRED_EQ);
+                outcome = status;
+            });
+        if (!completed() || !text) {
+            return false;
+        }
+
+        TrackPredicateQuery query;
+        query.predicate = Predicate::AnyOf({
+            Predicate::Equals("title", "Morning Light"),
+            Predicate::IsMissing("tag:absent"),
+        });
+        query.order = MC_TRACK_SEARCH_LAST_PLAYED_ASC;
+        query.maxTracks = 2;
+        TrackList preview;
+        library.OpenTrackPredicateQuery(context, &owner, query,
+            [&](mc_result status, TrackList tracks, std::string_view) {
+                preview = std::move(tracks);
+                outcome = status;
+            });
+        if (!completed() || preview.Size() != 2) {
+            return false;
+        }
+
+        int64_t id = 0;
+        auto options = mc_playlist_create_options MC_PLAYLIST_CREATE_OPTIONS_DEFAULT;
+        options.name = "Remote smart playlist";
+        library.CreateSmartPlaylist(context, options, query, [&](mc_result status, int64_t created, std::string_view) {
+            id = created;
+            outcome = status;
+        });
+        if (!completed() || id <= 0) {
+            return false;
+        }
+
+        bool smart = false;
+        library.ListPlaylists(context, [&](mc_result status, std::vector<PlaylistEntry> entries, std::string_view) {
+            smart = std::ranges::any_of(entries, [&](const auto& entry) {
+                return entry.id == id && entry.kind == MC_PLAYLIST_SMART;
+            });
+            outcome = status;
+        });
+        if (!completed() || !smart) {
+            return false;
+        }
+
+        uint64_t revision = 0;
+        library.ReadSmartPlaylistDefinition(context, id,
+            [&](mc_result status, SmartPlaylistDefinition definition, std::string_view) {
+                revision = definition.revision;
+                outcome = status;
+            });
+        if (!completed() || revision != 1) {
+            return false;
+        }
+        const auto written = [&](mc_result status, int64_t, std::string_view) {
+            outcome = status;
+        };
+        library.AppendTracksToPlaylist(context, id, preview, written);
+        if (!completed(MC_ERROR_UNSUPPORTED)) {
+            return false;
+        }
+        query.maxTracks = 1;
+        options.name = "Edited remotely";
+        library.UpdateSmartPlaylist(context, id, revision, options, query, written);
+        if (!completed()) {
+            return false;
+        }
+        bool renamed = false;
+        library.ReadSmartPlaylistDefinition(context, id,
+            [&](mc_result status, SmartPlaylistDefinition definition, std::string_view) {
+                renamed = definition.entry.name == options.name && definition.revision == revision + 1;
+                outcome = status;
+            });
+        if (!completed() || !renamed) {
+            return false;
+        }
+        library.UpdateSmartPlaylist(context, id, revision, options, query, written);
+        if (!completed(MC_ERROR_STALE_SNAPSHOT)) {
+            return false;
+        }
+        bool opened = false;
+        library.OpenPlaylist(context, id, [&](mc_result status, TrackList tracks, std::string_view) {
+            opened = tracks.Size() == 1 && tracks.Id(0) == preview.Id(0);
+            outcome = status;
+        });
+        if (!completed() || !opened) {
+            return false;
+        }
+
+        /* fill the combined key and text budget. each control byte takes six
+        bytes in JSON, so this also exercises storage and transport after escaping. */
+        constexpr size_t bytesPerRule = 8 * 1024;
+        constexpr size_t ruleCount = 256 * 1024 / bytesPerRule;
+        const std::string key = "title";
+        const std::string value(bytesPerRule - key.size(), '\x01');
+        query.predicate = Predicate::AnyOf(std::vector<Predicate>(ruleCount, Predicate::Equals(key, value)));
+        library.UpdateSmartPlaylist(context, id, revision + 1, options, query, written);
+        if (!completed()) {
+            return false;
+        }
+
+        bool intact = false;
+        library.ReadSmartPlaylistDefinition(context, id,
+            [&](mc_result status, SmartPlaylistDefinition definition, std::string_view) {
+                const auto& rules = definition.query.predicate.children;
+                intact = rules.size() == ruleCount && std::ranges::all_of(rules, [&](const auto& rule) {
+                    return rule.field == key && rule.text == value;
+                });
+                outcome = status;
+            });
+        if (!completed() || !intact) {
+            return false;
+        }
+
+        library.DeletePlaylist(context, id, written);
+        return completed();
+    }
+
     bool checkRemoteAudio(Context& context, Host& host, Playback& playback, const NullOutputWrites& output,
         std::string_view format, bool rangeFallback)
     {
@@ -1640,6 +1782,10 @@ namespace {
                 [&](mc_result status, int64_t, std::string_view) { deleted = status; });
             if (!waitFor(context, host, [&] { return deleted.has_value(); }) || deleted != MC_OK) {
                 std::fputs("Remote playlist deletion failed\n", stderr);
+                return false;
+            }
+            if (!checkRemoteSmartPlaylist(context, host, *library)) {
+                std::fputs("Remote smart playlist round trip failed\n", stderr);
                 return false;
             }
         }

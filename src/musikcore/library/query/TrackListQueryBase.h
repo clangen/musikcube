@@ -36,6 +36,7 @@
 
 #include <musikcore/library/QueryBase.h>
 #include "TrackReadQueries.h"
+#include <musikcore/library.h>
 #include <musikcore/db/Connection.h>
 #include <vector>
 #include <musikcore/library/query/util/Serialization.h>
@@ -65,6 +66,8 @@ namespace musik { namespace core { namespace library { namespace query {
                 static const TrackListData empty(std::vector<int64_t> {}, nullptr);
                 return this->result ? *this->result : empty;
             }
+
+            mc_result ResultCode() const noexcept { return this->resultCode; }
 
             virtual void SetLimitAndOffset(int limit, int offset = 0) noexcept {
                 this->limit = limit;
@@ -97,6 +100,9 @@ namespace musik { namespace core { namespace library { namespace query {
             }
 
             nlohmann::json EncodeResult() const {
+                if (this->resultCode != MC_OK) {
+                    return { { "result", { { "failure", this->resultCode } } } };
+                }
                 const auto& rows = this->GetResult();
                 std::vector<size_t> headers;
                 for (size_t i = 0; i < rows.albumStarts.size(); ++i) {
@@ -113,6 +119,11 @@ namespace musik { namespace core { namespace library { namespace query {
             }
 
             void DecodeResult(const nlohmann::json& input) {
+                this->resultCode = input.value("failure", MC_OK);
+                if (this->resultCode != MC_OK) {
+                    this->result.reset();
+                    return;
+                }
                 auto ids = input.at("trackList").get<std::vector<int64_t>>();
                 std::vector<bool> albumStarts(ids.size());
                 std::map<size_t, uint64_t> albumDurations;
@@ -137,6 +148,7 @@ namespace musik { namespace core { namespace library { namespace query {
                     std::move(albumDurations), std::move(playlistTrackIds));
             }
 
+            mc_result resultCode = MC_OK;
             std::shared_ptr<const TrackListData> result;
 
         private:

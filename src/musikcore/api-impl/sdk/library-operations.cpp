@@ -7,13 +7,12 @@
 #include <musikcore/library/query/RemovePlaylistRowsQuery.h>
 #include <musikcore/library/query/CategoryTrackListQuery.h>
 #include <musikcore/library/query/DirectoryTrackListQuery.h>
-#include <musikcore/library/query/CategoryListQuery.h>
+#include <musikcore/library/query/ListPlaylistsQuery.h>
 #include <musikcore/library/query/AlbumListQuery.h>
 #include <musikcore/library/query/SourceListQuery.h>
 #include <musikcore/library/query/SavePlaylistQuery.h>
 #include <musikcore/library/query/DeletePlaylistQuery.h>
 #include <musikcore/library/query/SetTrackRatingQuery.h>
-#include <musikcore/library/LocalLibraryConstants.h>
 
 namespace query = musik::core::library::query;
 using namespace musik::core;
@@ -87,24 +86,19 @@ namespace {
         return command.ResultCode();
     }
 
-    auto listPlaylistsCommand() {
-        return std::make_shared<query::CategoryListQuery>(
-            query::CategoryListQuery::MatchType::Substring, musik::core::library::constants::Playlists::TABLE_NAME);
-    }
-
-    mc_result collectPlaylists(query::CategoryListQuery& command, std::unique_ptr<PlaylistEntries>& output) {
+    mc_result collectPlaylists(query::ListPlaylistsQuery& command, std::unique_ptr<PlaylistEntries>& output) {
         auto list = std::make_unique<PlaylistEntries>();
-        const auto result = command.GetResult();
-        list->names.reserve(result->size());
-        list->entries.reserve(result->size());
-        for (size_t i = 0; i < result->size(); ++i) {
-            const auto& entry = result->at(i);
-            const auto& name = list->names.emplace_back(entry.value);
+        const auto& rows = command.GetResult();
+        list->names.reserve(rows.size());
+        list->entries.reserve(rows.size());
+        for (const auto& entry : rows) {
+            const auto& name = list->names.emplace_back(entry.name);
             list->entries.push_back({
                 .id = entry.id,
                 .name = { .data = name.data(), .length = name.size() },
                 .ownership = entry.sourceId ? MC_PLAYLIST_SOURCE : MC_PLAYLIST_GLOBAL,
                 .source_id = entry.sourceId.value_or(0),
+                .kind = entry.kind,
             });
         }
         output = std::move(list);
@@ -168,6 +162,9 @@ namespace musik { namespace core { namespace ffi { namespace detail {
     mc_result MakeOrderedResult(query::TrackListQueryBase& command, const library::Library::Shared& instance,
         std::unique_ptr<mc_track_list>& output)
     {
+        if (command.ResultCode() != MC_OK) {
+            return command.ResultCode();
+        }
         const auto& rows = command.GetResult();
         if (!valid_ids(rows.ids.data(), rows.ids.size()) || rows.albumStarts.size() != rows.ids.size() ||
             (!rows.playlistTrackIds.empty() && rows.playlistTrackIds.size() != rows.ids.size())) {
@@ -233,10 +230,11 @@ namespace musik { namespace core { namespace library {
     mc_result ListPlaylists(const LibraryRequestContext& requestContext, mc_playlist_list_completion_fn callback,
         void* data, mc_request_id* request)
     {
-        auto command = listPlaylistsCommand();
+        auto command = std::make_shared<query::ListPlaylistsQuery>();
         auto completion = ffi::detail::libraryCompletion("List playlists", entriesCallback<PlaylistEntries>(callback), data);
 
-        return ffi::detail::readQuery<PlaylistEntries>(requestContext.WithSourceFilter(), command, collectPlaylists, completion, request);
+        return ffi::detail::readQuery<PlaylistEntries>(
+            requestContext.WithSourceFilter(), command, collectPlaylists, completion, request);
     }
 
     mc_result SavePlaylist(const LibraryRequestContext& requestContext, int64_t id, std::string name,

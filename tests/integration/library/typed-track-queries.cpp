@@ -1,7 +1,10 @@
+#include "../../support/check.h"
+#include <musikcore/db/Connection.h>
 #include <musikcore/db/SqliteExtensions.h>
 #include <musikcore/db/ScopedQueryCancellation.h>
 #include <musikcore/library.h>
 #include <musikcore/library/query/TrackReadQueries.h>
+#include <musikcore/library/query/TrackPredicateQuery.h>
 
 #include <sqlite3.h>
 
@@ -10,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 namespace {
     using namespace musik::core::library::query;
@@ -160,6 +164,226 @@ namespace {
             rows->albumDurations == std::map<size_t, uint64_t> { { 0, 2 }, { 1, 3 } };
     }
 
+    bool checkPredicateQuerySchema(musik::core::db::Connection& db) {
+        nlohmann::json schema;
+        std::vector<mc_predicate_field> fields;
+        std::vector<mc_predicate_test> tests;
+        std::vector<mc_track_search_order> orders;
+        mc_track_predicate_query_schema view {};
+        if (!TEST_CHECK(DescribePredicateQuery(db, {}, schema) == MC_OK) ||
+            !TEST_CHECK(DecodeSchema(schema, fields, tests, orders, view) == MC_OK) ||
+            !TEST_CHECK(!fields.empty() && !tests.empty() && !orders.empty()))
+        {
+            return false;
+        }
+        mc_predicate_node leaf {};
+        mc_track_predicate_query query = MC_TRACK_PREDICATE_QUERY_DEFAULT;
+        query.predicate = {
+            .nodes = &leaf,
+            .node_count = 1,
+        };
+        nlohmann::json document;
+        std::vector<mc_predicate_node> decoded;
+        mc_track_predicate_query readback;
+        const auto accepts = [&](int64_t value) {
+            leaf.number = value;
+            return EncodePredicateQuery(query, document) == MC_OK &&
+                DecodePredicateQuery(document, decoded, readback) == MC_OK && decoded.size() == 1 &&
+                decoded.front().number == value && decoded.front().op == leaf.op;
+        };
+        for (const auto& test : tests) {
+            const auto field = std::find_if(fields.begin(), fields.end(), [&](const auto& field) {
+                return field.type == test.type;
+            });
+            if (!TEST_CHECK(field != fields.end())) {
+                return false;
+            }
+            leaf.op = test.op;
+            leaf.field = field->key;
+            leaf.text = test.operand == MC_OPERAND_TEXT ? "abc" : nullptr;
+            if (!TEST_CHECK(accepts(test.minimum)) || !TEST_CHECK(accepts(test.maximum)) ||
+                (test.minimum != INT64_MIN && !TEST_CHECK(!accepts(test.minimum - 1))) ||
+                (test.maximum != INT64_MAX && !TEST_CHECK(!accepts(test.maximum + 1))))
+            {
+                return false;
+            }
+        }
+
+        leaf.op = MC_PRED_EQ;
+        leaf.field = "tag:unseen";
+        constexpr size_t maxOperandBytes = 8 * 1024;
+        std::string text(maxOperandBytes, 'x');
+        leaf.text = text.c_str();
+        if (!TEST_CHECK(accepts(0))) {
+            return false;
+        }
+
+        /* exercise the largest case-folded GLOB against actual rows. */
+        auto search = document;
+        search["where"] = { { "field", "title" }, { "op", "contains" }, { "text", text } };
+        std::shared_ptr<const TrackListData> matches;
+        if (!TEST_CHECK(EvaluatePredicateQuery(db, search, {}, -1, 0, matches) == MC_OK && matches->ids.empty())) {
+            return false;
+        }
+
+        const auto rejects = [&](const nlohmann::json& predicate) {
+            auto oversized = document;
+            oversized["where"] = predicate;
+            return DecodePredicateQuery(oversized, decoded, readback) == MC_ERROR_REQUEST_TOO_LARGE;
+        };
+
+        /* each copy spends its share on both the field key and its value.
+        a single extra byte exceeds the total while each value still fits. */
+        constexpr size_t totalBytes = 256 * 1024;
+        auto operand = document.at("where");
+        const auto value = text.substr(0, maxOperandBytes - std::string_view(leaf.field).size());
+        operand["text"] = value;
+        std::vector<nlohmann::json> group(totalBytes / maxOperandBytes, operand);
+        auto full = document;
+        full["where"] = { { "any", group } };
+        if (!TEST_CHECK(DecodePredicateQuery(full, decoded, readback) == MC_OK)) {
+            return false;
+        }
+        group.back()["text"] = value + "x";
+        if (!TEST_CHECK(rejects({ { "any", group } }))) {
+            return false;
+        }
+
+        const nlohmann::json matchAll { { "op", "match_all" } };
+        auto deep = matchAll;
+        for (int i = 0; i < 16; ++i) {
+            deep = { { "not", deep } };
+        }
+        if (!TEST_CHECK(rejects(deep)) ||
+            !TEST_CHECK(rejects({ { "all", std::vector<nlohmann::json>(256, matchAll) } })))
+        {
+            return false;
+        }
+
+        text += 'x';
+        leaf.text = text.c_str();
+        if (!TEST_CHECK(EncodePredicateQuery(query, document) == MC_ERROR_REQUEST_TOO_LARGE)) {
+            return false;
+        }
+        leaf.text = "\xff";
+        if (!TEST_CHECK(EncodePredicateQuery(query, document) == MC_ERROR_INVALID_ARGUMENT)) {
+            return false;
+        }
+        leaf.field = "tag:";
+        leaf.text = "x";
+        if (!TEST_CHECK(EncodePredicateQuery(query, document) == MC_ERROR_INVALID_ARGUMENT)) {
+            return false;
+        }
+
+        /* narrowing the remote schema must preserve its supported subset. */
+        schema["orders"] = { "title", "future_order" };
+        for (auto& row : schema["tests"]) {
+            if (row.at("type") == MC_PRED_FIELD_RATING) {
+                row["minimum"] = 1;
+                row["maximum"] = 10;
+            }
+        }
+        if (!TEST_CHECK(DecodeSchema(schema, fields, tests, orders, view) == MC_OK) ||
+            !TEST_CHECK(orders.size() == 1 && orders.front() == MC_TRACK_SEARCH_TITLE))
+        {
+            return false;
+        }
+        return TEST_CHECK(std::any_of(tests.begin(), tests.end(), [](const auto& test) {
+            return test.type == MC_PRED_FIELD_RATING && test.minimum == 1 && test.maximum == 5;
+        }));
+    }
+
+    bool checkPredicateQueries() {
+        musik::core::db::Connection db;
+        constexpr int64_t now = 1711929601; /* 2024-04-01 00:00:01 UTC */
+        constexpr auto tracks =
+            "DELETE FROM tracks;"
+            "ALTER TABLE tracks ADD COLUMN last_played REAL;"
+            "ALTER TABLE tracks ADD COLUMN date_added REAL;"
+            "ALTER TABLE tracks ADD COLUMN rating INTEGER;"
+            "INSERT INTO genres VALUES(3,'Rock'),(4,'Alternative'),(5,'Rock, Alternative');"
+            "INSERT INTO track_genres VALUES(101,3),(101,4),(103,1),(103,4);"
+            "INSERT INTO artists VALUES(2,'Guest'),(3,'Fixture Artist, Guest');"
+            "CREATE TABLE track_artists(track_id INTEGER, artist_id INTEGER);"
+            "INSERT INTO track_artists VALUES(101,1),(101,2);"
+            "INSERT INTO tracks(id,source_id,visible,visual_genre_id,rating,last_played,title) VALUES"
+            "(101,0,1,5,4,NULL,'A%_?[*]'),"
+            "(102,0,1,3,5,julianday('2024-01-02 00:00:01'),'B'),"
+            "(103,0,1,1,5,julianday('2024-01-01 00:00:01'),'C'),"
+            "(104,7,1,3,4,julianday('2023-12-23 00:00:01'),'D'),"
+            "(105,7,1,4,3,NULL,'E'),(106,0,0,3,5,NULL,'F'),"
+            "(107,0,1,3,5,julianday('2024-04-01 00:00:02'),'G');"
+            "UPDATE tracks SET visual_artist_id=3 WHERE id=101;"
+            "UPDATE tracks SET date_added=julianday('2024-01-02 00:00:01') WHERE id<>103;"
+            "UPDATE tracks SET date_added=julianday('2024-01-02 00:00:00') WHERE id=103;";
+        if (db.Open(":memory:") != musik::core::db::Okay ||
+            sqlite3_exec(db.NativeHandle(), fixture, nullptr, nullptr, nullptr) != SQLITE_OK ||
+            sqlite3_exec(db.NativeHandle(), tracks, nullptr, nullptr, nullptr) != SQLITE_OK)
+        {
+            return false;
+        }
+        if (!TEST_CHECK(checkPredicateQuerySchema(db))) {
+            return false;
+        }
+        auto definition = nlohmann::json::parse(R"({
+            "version": 1, "order": "last_played_asc", "max_tracks": 0,
+            "where": {"all": [
+                {"field": "rating", "op": "ge", "number": 4},
+                {"any": [
+                    {"field": "genre", "op": "eq", "text": "rock"},
+                    {"field": "genre", "op": "eq", "text": "Alternative"}
+                ]},
+                {"any": [
+                    {"field": "last_played", "op": "is_missing"},
+                    {"field": "last_played", "op": "older_than_days", "number": 90}
+                ]}
+            ]}
+        })");
+        const auto matches = [&](std::vector<int64_t> expected, int64_t instant, LibraryQueryScope scope = {},
+            int limit = -1, int offset = 0)
+        {
+            std::shared_ptr<const TrackListData> rows;
+            return EvaluatePredicateQuery(db, definition, scope, limit, offset, rows, instant) == MC_OK &&
+                rows->ids == expected && rows->albumStarts.size() == rows->ids.size();
+        };
+        const auto files = LibraryQueryScope::ForSources({ 0 });
+        if (!TEST_CHECK(matches({ 101, 103 }, now, files)) ||
+            !TEST_CHECK(matches({ 101, 104, 103 }, now)) ||
+            !TEST_CHECK(matches({ 101, 104, 103, 102 }, now + 1)))
+        {
+            return false;
+        }
+
+        definition["max_tracks"] = 2;
+        if (!TEST_CHECK(matches({ 104 }, now, {}, 2, 1)) || !TEST_CHECK(matches({}, now, {}, 2, 2))) {
+            return false;
+        }
+        definition["where"] = { { "field", "last_played" }, { "op", "in_last_days" }, { "number", 90 } };
+        if (!TEST_CHECK(matches({ 102 }, now)) || !TEST_CHECK(matches({ 107 }, now + 1))) {
+            return false;
+        }
+        definition["where"] = { { "field", "title" }, { "op", "contains" }, { "text", "a%_?[*]" } };
+        if (!TEST_CHECK(matches({ 101 }, now))) {
+            return false;
+        }
+        /* comma-joined display labels must not become extra predicate values. */
+        definition["where"] = { { "field", "genre" }, { "op", "eq" }, { "text", "Rock, Alternative" } };
+        if (!TEST_CHECK(matches({}, now))) {
+            return false;
+        }
+        definition["where"] = { { "field", "artist" }, { "op", "eq" }, { "text", "Fixture Artist, Guest" } };
+        if (!TEST_CHECK(matches({}, now))) {
+            return false;
+        }
+        definition["where"]["text"] = "Guest";
+        if (!TEST_CHECK(matches({ 101 }, now))) {
+            return false;
+        }
+        definition["where"] = { { "op", "match_all" } };
+        definition["order"] = "date_added_asc";
+        return TEST_CHECK(matches({ 103, 101 }, now));
+    }
+
     /* a canceled read must interrupt CPU work and stop waiting for a writer. */
     bool checkQueryCancellation(sqlite3* database) {
         std::stop_source cancel;
@@ -246,6 +470,9 @@ namespace {
 
 /* Initialize an in-memory SQLite library and exercise the typed query implementation directly. */
 int main() {
+    if (!TEST_CHECK(checkPredicateQueries())) {
+        return 1;
+    }
     sqlite3* raw = nullptr;
     const auto opened = sqlite3_open(":memory:", &raw);
     const auto database = std::unique_ptr<sqlite3, decltype(&sqlite3_close)>(raw, sqlite3_close);

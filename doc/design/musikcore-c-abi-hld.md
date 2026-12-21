@@ -325,6 +325,10 @@ other library views. The remote routing proposal describes the data flow
 and compatibility rules.
 [Remote library routing proposal](musikcore-remote-library-proposal.md)
 
+The [track predicates and smart playlists proposal](musikcore-track-predicates-and-smart-playlists.md)
+describes how advanced search and saved rules could share the same evaluator
+and return stable track lists.
+
 ### Stage D: final topology
 
 After musikcube and in-tree plugins migrate:

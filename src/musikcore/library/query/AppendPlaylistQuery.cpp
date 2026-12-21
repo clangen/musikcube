@@ -34,6 +34,7 @@
 
 #include "pch.hpp"
 #include "AppendPlaylistQuery.h"
+#include "util/PlaylistKind.h"
 #include <musikcore/library/query/util/Serialization.h>
 #include <musikcore/library/query/util/PlaylistOrder.h>
 #include <musikcore/library/LocalLibraryConstants.h>
@@ -81,23 +82,28 @@ AppendPlaylistQuery::AppendPlaylistQuery(
 bool AppendPlaylistQuery::OnRun(musik::core::db::Connection &db) {
     this->result = false;
 
-    if (tracks.empty() || playlistId == 0) {
-        this->result = true;
-        return true;
-    }
-
     if (tracks.size() > static_cast<size_t>(INT32_MAX)) {
         return false;
     }
 
     ScopedTransaction transaction(db);
 
-    Statement playlist("SELECT source_id FROM playlists WHERE id=?", db);
-    playlist.BindInt64(0, playlistId);
-    if (playlist.Step() != db::Row) {
-        return false;
+    std::optional<int32_t> owner;
+    mc_playlist_kind kind;
+    const auto status = GetPlaylistKind(db, this->playlistId, kind, &owner);
+    if (status != MC_OK) {
+        this->failure = status;
+        return status != MC_ERROR_IO;
     }
-    const auto owner = playlist.IsNull(0) ? std::optional<int32_t>() : playlist.ColumnInt32(0);
+    if (kind == MC_PLAYLIST_SMART) {
+        this->failure = MC_ERROR_UNSUPPORTED;
+        return true;
+    }
+
+    if (tracks.empty()) {
+        this->result = true;
+        return true;
+    }
     const auto first = ReservePlaylistPositions(db, playlistId, this->offset, tracks.size());
     if (!first) {
         return false;
@@ -154,14 +160,16 @@ std::string AppendPlaylistQuery::SerializeQuery() {
 }
 
 std::string AppendPlaylistQuery::SerializeResult() {
-    nlohmann::json output = { { "result", this->result } };
+    nlohmann::json output = { { "result", this->result }, { "failure", this->failure } };
     return output.dump();
 }
 
 void AppendPlaylistQuery::DeserializeResult(const std::string& data) {
     auto input = nlohmann::json::parse(data);
     this->result = input["result"].get<bool>();
-    this->SetStatus(result ? IQuery::Finished : IQuery::Failed);
+    this->failure = input.value("failure", MC_ERROR_IO);
+    this->SetStatus(result || this->failure == MC_ERROR_UNSUPPORTED || this->failure == MC_ERROR_NOT_FOUND
+        ? IQuery::Finished : IQuery::Failed);
     if (result) {
         SendPlaylistMutationBroadcast();
     }

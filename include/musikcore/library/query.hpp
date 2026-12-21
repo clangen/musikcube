@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace musik { namespace core { namespace api {
@@ -87,7 +88,142 @@ namespace musik { namespace core { namespace api {
         std::string name;
         /** No owner means global; zero means ordinary files. */
         std::optional<int32_t> sourceId;
+        /** Smart playlists compute their tracks each time they open. */
+        mc_playlist_kind kind = MC_PLAYLIST_MANUAL;
     };
+
+    /**
+     * A group or field comparison. Copies own independent strings and subtrees. Moves transfer
+     * their storage. An empty group is incomplete. Use MatchAll() to select the entire scope.
+     */
+    struct Predicate {
+        /** Require every rule in a nonempty group. */
+        static Predicate AllOf(std::vector<Predicate> rules) {
+            return { MC_PRED_ALL, {}, {}, 0, std::move(rules) };
+        }
+
+        /** Require at least one rule in a nonempty group. */
+        static Predicate AnyOf(std::vector<Predicate> rules) {
+            return { MC_PRED_ANY, {}, {}, 0, std::move(rules) };
+        }
+
+        /** Negate a group or a single comparison. */
+        static Predicate Not(Predicate rule) {
+            Predicate result;
+            result.op = MC_PRED_NOT;
+            result.children.push_back(std::move(rule));
+            return result;
+        }
+
+        /** Match the entire scope. */
+        static Predicate MatchAll() {
+            return { MC_PRED_MATCH_ALL, {}, {}, 0, {} };
+        }
+
+        /** Match any value of a text field. */
+        static Predicate Equals(std::string key, std::string value) {
+            return { MC_PRED_EQ, std::move(key), std::move(value), 0, {} };
+        }
+
+        /** Compare a numeric field in the units specified by the schema. */
+        static Predicate AtLeast(std::string key, int64_t value) {
+            return { MC_PRED_GE, std::move(key), {}, value, {} };
+        }
+
+        /** Match when a field has no value. */
+        static Predicate IsMissing(std::string key) {
+            return { MC_PRED_IS_MISSING, std::move(key), {}, 0, {} };
+        }
+
+        /** Require a timestamp strictly before the rolling cutoff. */
+        static Predicate OlderThanDays(std::string key, int64_t days) {
+            return { MC_PRED_OLDER_THAN_DAYS, std::move(key), {}, days, {} };
+        }
+
+        mc_predicate_op op = MC_PRED_ALL; /**< Group or comparison. */
+        std::string field; /**< Built-in key or tag: followed by the exact custom key. */
+        std::string text; /**< UTF-8 text operand, otherwise empty. */
+        int64_t number = 0; /**< Numeric operand in the test's units, otherwise zero. */
+        std::vector<Predicate> children; /**< Immediate children in order. Empty for leaves. */
+    };
+
+    /** A reusable query. Copies duplicate the tree. Moves transfer it. */
+    struct TrackPredicateQuery {
+        Predicate predicate; /**< Required root. */
+        mc_track_search_order order = MC_TRACK_SEARCH_ALBUM; /**< Order before limiting. */
+        uint32_t maxTracks = 0; /**< Maximum tracks, or zero for no limit. */
+    };
+
+    /** A field with an owned, copyable UTF-8 key. */
+    struct PredicateField {
+        std::string key; /**< Stable field key. */
+        mc_predicate_field_type type; /**< Identifies the applicable comparisons. */
+    };
+
+    /**
+     * Available rules for a library view. Copies retain independent fields, tests and orders.
+     * Moves transfer them. An absent custom key still uses the custom tag type.
+     */
+    struct TrackPredicateQuerySchema {
+        /** Return the available comparisons for a field or an empty list for an unknown key. */
+        std::vector<mc_predicate_test> TestsFor(std::string_view field) const {
+            const auto type = this->TypeOf(field);
+            std::vector<mc_predicate_test> result;
+            for (const auto& test : this->tests) {
+                if (test.type == type) {
+                    result.push_back(test);
+                }
+            }
+            return result;
+        }
+
+        /** Return a pointer into tests, valid until the vector changes, or nullptr if unavailable. */
+        const mc_predicate_test* FindTest(std::string_view field, mc_predicate_op op) const noexcept {
+            const auto type = this->TypeOf(field);
+            for (const auto& test : this->tests) {
+                if (test.type == type && test.op == op) {
+                    return &test;
+                }
+            }
+            return nullptr;
+        }
+
+        std::vector<PredicateField> fields; /**< Built-ins and visible custom tags. */
+        mc_predicate_field_type customTagType = MC_PRED_FIELD_TEXT; /**< Type of custom tags. */
+        std::vector<mc_predicate_test> tests; /**< Supported leaf comparisons. */
+        std::vector<mc_track_search_order> orders; /**< Default order first. */
+
+    private:
+        std::optional<mc_predicate_field_type> TypeOf(std::string_view key) const noexcept {
+            constexpr std::string_view prefix = "tag:";
+            if (key.size() > prefix.size() && key.substr(0, prefix.size()) == prefix &&
+                key.find('\0') == std::string_view::npos)
+            {
+                return this->customTagType;
+            }
+            for (const auto& field : this->fields) {
+                if (field.key == key) {
+                    return field.type;
+                }
+            }
+            return std::nullopt;
+        }
+    };
+
+    /** Owned snapshot for editing. Copies duplicate the name and tree. Moves transfer them. */
+    struct SmartPlaylistDefinition {
+        PlaylistEntry entry {}; /**< Playlist identity, name and owner. */
+        TrackPredicateQuery query; /**< Saved query. */
+        uint64_t revision = 0; /**< Positive revision to pass to UpdateSmartPlaylist(). */
+    };
+
+    /** Receives the owned schema. The diagnostic is valid only during the callback. */
+    using TrackPredicateQuerySchemaCompletion =
+        std::function<void(mc_result status, TrackPredicateQuerySchema schema, std::string_view diagnostic)>;
+
+    /** Receives the owned definition. The diagnostic is valid only during the callback. */
+    using SmartPlaylistDefinitionCompletion =
+        std::function<void(mc_result status, SmartPlaylistDefinition definition, std::string_view diagnostic)>;
 
     /**
      * List callbacks receive owned names/entries; write callbacks receive an ID. Both report

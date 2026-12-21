@@ -187,8 +187,77 @@ namespace musik { namespace core { namespace api {
         }
 
         /**
-         * Open a saved playlist as a stable result in playlist order, including repeated tracks. Use
-         * for display, metadata paging, or queue replacement.
+         * Discover rules for the browsing scope (nullptr) or a proposed playlist owner.
+         * @thread_any
+         */
+        mc_request_id GetTrackPredicateQuerySchema(
+            Context& context, const mc_playlist_owner* owner, TrackPredicateQuerySchemaCompletion completion) const
+        {
+            return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
+                return mc_library_get_track_predicate_query_schema_async(
+                    context.Get(), this->Get(), owner, detail::completePredicateQuerySchema, state, request);
+            });
+        }
+
+        /**
+         * Open an ordered query for the browsing scope (nullptr) or a playlist owner.
+         * Use TrackList::Size() to count matches without loading track metadata.
+         * @thread_any
+         */
+        mc_request_id OpenTrackPredicateQuery(Context& context, const mc_playlist_owner* owner,
+            const TrackPredicateQuery& query, TrackSearchCompletion completion) const
+        {
+            return detail::submitPredicateQuery(query, std::move(completion),
+                [&](const mc_track_predicate_query* options, void* state, mc_request_id* request) {
+                    return mc_library_open_track_predicate_query_async(context.Get(), this->Get(), owner, options,
+                        detail::completeLibraryRequest<mc_track_list, TrackList, TrackSearchCompletion>, state, request);
+                });
+        }
+
+        /**
+         * Save a reusable query at revision one. Core copies the name and rules on submission.
+         * @thread_any
+         */
+        mc_request_id CreateSmartPlaylist(Context& context, const mc_playlist_create_options& options,
+            const TrackPredicateQuery& query, PlaylistWriteCompletion completion) const
+        {
+            return detail::submitPredicateQuery(query, std::move(completion),
+                [&](const mc_track_predicate_query* draft, void* state, mc_request_id* request) {
+                    return mc_library_create_smart_playlist_async(context.Get(), this->Get(), &options, draft,
+                        detail::completePlaylistWrite, state, request);
+                });
+        }
+
+        /**
+         * Read an owned definition including the revision needed to save edits.
+         * @thread_any
+         */
+        mc_request_id ReadSmartPlaylistDefinition(
+            Context& context, int64_t playlistId, SmartPlaylistDefinitionCompletion completion) const
+        {
+            return detail::submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
+                return mc_library_read_smart_playlist_definition_async(context.Get(), this->Get(), playlistId,
+                    detail::completeSmartPlaylistDefinition, state, request);
+            });
+        }
+
+        /**
+         * Save name, ownership and query together at the revision read by the editor.
+         * @thread_any
+         */
+        mc_request_id UpdateSmartPlaylist(Context& context, int64_t playlistId, uint64_t expectedRevision,
+            const mc_playlist_create_options& options, const TrackPredicateQuery& query,
+            PlaylistWriteCompletion completion) const
+        {
+            return detail::submitPredicateQuery(query, std::move(completion),
+                [&](const mc_track_predicate_query* draft, void* state, mc_request_id* request) {
+                    return mc_library_update_smart_playlist_async(context.Get(), this->Get(), playlistId,
+                        expectedRevision, &options, draft, detail::completePlaylistWrite, state, request);
+                });
+        }
+
+        /**
+         * Open a stable snapshot of a manual sequence or evaluate a smart playlist in its saved scope.
          * @thread_any
          */
         mc_request_id OpenPlaylist(Context& context, int64_t playlistId, TrackSearchCompletion completion) const {

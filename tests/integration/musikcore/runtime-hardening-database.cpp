@@ -75,7 +75,7 @@ namespace runtime_tests {
                 return false;
             }
         }
-        return TEST_CHECK(readMigrationValue("SELECT version FROM version") == 15) &&
+        return TEST_CHECK(readMigrationValue("SELECT version FROM version") == 16) &&
             TEST_CHECK(readMigrationValue("SELECT track_gain=-6 AND track_peak IS NULL FROM replay_gain WHERE track_id=575757") == 1) &&
             TEST_CHECK(readMigrationValue("SELECT count(*) FROM pending_migration_scan") == 1);
     }

@@ -31,6 +31,7 @@ function(musikcore_add_api_impl target remote_session_source)
       "${core}/library/Library.cpp"
       "${core}/api-impl/sdk/library-handles.cpp"
       "${core}/api-impl/sdk/library-operations.cpp"
+      "${core}/api-impl/sdk/smart-playlists.cpp"
       "${core}/api-impl/sdk/remote-track-reads.cpp"
       "${core}/api-impl/sdk/managed-query-submit.cpp"
       "${core}/api-impl/sdk/library-thumbnail.cpp"

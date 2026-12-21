@@ -84,7 +84,9 @@ typedef enum mc_library_capability MC_ENUM_BASE {
     MC_LIBRARY_CAPABILITY_READ = 1u << 0, /**< Read tracks and metadata. */
     MC_LIBRARY_CAPABILITY_WRITE = 1u << 1, /**< Submit edits to ratings and playlists. */
     MC_LIBRARY_CAPABILITY_INDEX = 1u << 2, /**< Manage local scans through the owning context. */
-    MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS = 1u << 3 /**< Observe playlist edits made through this library. */
+    MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS = 1u << 3, /**< Observe playlist edits made through this library. */
+    MC_LIBRARY_CAPABILITY_TRACK_PREDICATES = 1u << 4, /**< Discover selection rules and search by predicate. */
+    MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS = 1u << 5 /**< Read smart playlist definitions. Edits also require WRITE. */
 } mc_library_capability;
 MC_CHECK_ENUM(mc_library_capability);
 

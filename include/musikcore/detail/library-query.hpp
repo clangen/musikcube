@@ -52,7 +52,100 @@ namespace musik { namespace core { namespace api {
             const auto source = playlist.ownership == MC_PLAYLIST_SOURCE
                 ? std::optional<int32_t>(playlist.source_id)
                 : std::nullopt;
-            return { playlist.id, std::string(AsStringView(playlist.name)), source };
+            return { playlist.id, std::string(AsStringView(playlist.name)), source, playlist.kind };
+        }
+
+        inline void MC_CALL completePredicateQuerySchema(
+            mc_result status, const mc_track_predicate_query_schema* schema, const mc_error* error, void* data)
+        {
+            std::unique_ptr<TrackPredicateQuerySchemaCompletion> callback(static_cast<TrackPredicateQuerySchemaCompletion*>(data));
+            TrackPredicateQuerySchema result;
+            try {
+                if (schema) {
+                    result.fields.reserve(schema->field_count);
+                    for (size_t i = 0; i < schema->field_count; ++i) {
+                        result.fields.push_back({ schema->fields[i].key, schema->fields[i].type });
+                    }
+                    result.customTagType = schema->custom_tag_type;
+                    if (schema->test_count) {
+                        result.tests.assign(schema->tests, schema->tests + schema->test_count);
+                    }
+                    if (schema->order_count) {
+                        result.orders.assign(schema->orders, schema->orders + schema->order_count);
+                    }
+                }
+            }
+            catch (const std::bad_alloc&) {
+                (*callback)(MC_ERROR_INTERNAL, {}, "Could not retain track predicate query schema");
+                return;
+            }
+            (*callback)(status, std::move(result), AsStringView(mc_error_get_message(error)));
+        }
+
+        /* core delivers one validated, depth-limited tree in preorder. */
+        inline Predicate copyPredicate(const mc_predicate_node*& next) {
+            const auto& node = *next++;
+            Predicate result;
+            result.op = node.op;
+            result.field = node.field ? node.field : "";
+            result.text = node.text ? node.text : "";
+            result.number = node.number;
+            result.children.reserve(node.child_count);
+            for (uint32_t i = 0; i < node.child_count; ++i) {
+                result.children.push_back(copyPredicate(next));
+            }
+            return result;
+        }
+
+        inline void MC_CALL completeSmartPlaylistDefinition(mc_result status, const mc_playlist_entry* entry,
+            const mc_track_predicate_query* query, uint64_t revision, const mc_error* error, void* data)
+        {
+            std::unique_ptr<SmartPlaylistDefinitionCompletion> callback(
+                static_cast<SmartPlaylistDefinitionCompletion*>(data));
+            SmartPlaylistDefinition result;
+            try {
+                if (entry && query) {
+                    const auto* next = query->predicate.nodes;
+                    result.entry = copyEntry(*entry);
+                    result.query.predicate = copyPredicate(next);
+                    result.query.order = query->order;
+                    result.query.maxTracks = query->max_tracks;
+                    result.revision = revision;
+                }
+            }
+            catch (const std::bad_alloc&) {
+                (*callback)(MC_ERROR_INTERNAL, {}, "Could not retain smart playlist definition");
+                return;
+            }
+            (*callback)(status, std::move(result), AsStringView(mc_error_get_message(error)));
+        }
+
+        template<typename Completion, typename Start>
+        inline mc_request_id submitPredicateQuery(const TrackPredicateQuery& query, Completion completion, Start start) {
+            /* the draft has no depth guarantee until core validates it. avoid recursive traversal. */
+            std::vector<mc_predicate_node> nodes;
+            std::vector<const Predicate*> pending { &query.predicate };
+            while (!pending.empty()) {
+                const auto& rule = *pending.back();
+                pending.pop_back();
+                if (hasEmbeddedNull(rule.field) || hasEmbeddedNull(rule.text)) {
+                    throw Error(MC_ERROR_INVALID_ARGUMENT);
+                }
+                if (rule.children.size() > UINT32_MAX) {
+                    throw Error(MC_ERROR_REQUEST_TOO_LARGE);
+                }
+                nodes.push_back({ rule.op, static_cast<uint32_t>(rule.children.size()),
+                    rule.field.empty() ? nullptr : rule.field.c_str(),
+                    rule.text.empty() ? nullptr : rule.text.c_str(), rule.number });
+                for (auto it = rule.children.rbegin(); it != rule.children.rend(); ++it) {
+                    pending.push_back(&*it);
+                }
+            }
+            const mc_track_predicate_query options { sizeof(mc_track_predicate_query), { nodes.data(), nodes.size() },
+                query.order, query.maxTracks };
+            return submitRequest(std::move(completion), [&](void* state, mc_request_id* request) {
+                return start(&options, state, request);
+            });
         }
 
         template<typename Entry, typename NativeEntry>

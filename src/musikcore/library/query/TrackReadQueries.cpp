@@ -57,13 +57,14 @@ namespace musik { namespace core { namespace library { namespace query {
             }
             const auto column = category::PREDICATE_TO_COLUMN_MAP.find(fieldName);
             if (column != category::PREDICATE_TO_COLUMN_MAP.end()) {
-                return " AND " + std::string(alias) + "." + column->second +
-                    " IN (SELECT value FROM json_each(" + values + "))";
+                return " AND " + std::string(alias) + "." + column->second + " IN (SELECT value FROM json_each(" +
+                    values + "))";
             }
             const auto field = "?" + std::to_string(first + index * 2);
             return " AND EXISTS (SELECT 1 FROM track_meta tm JOIN meta_values mv ON mv.id=tm.meta_value_id "
-                "JOIN meta_keys mk ON mk.id=mv.meta_key_id WHERE tm.track_id=" + std::string(alias) +
-                ".id AND mk.name=" + field + " AND mv.id IN (SELECT value FROM json_each(" + values + ")))";
+                   "JOIN meta_keys mk ON mk.id=mv.meta_key_id WHERE tm.track_id=" +
+                std::string(alias) + ".id AND mk.name=" + field + " AND mv.id IN (SELECT value FROM json_each(" +
+                values + ")))";
         }
 
         bool bindSelections(sqlite3_stmt* statement, const category::PredicateGroups& groups, size_t first) {
@@ -71,12 +72,14 @@ namespace musik { namespace core { namespace library { namespace query {
             for (const auto& [field, keys] : groups) {
                 const auto values = category::SelectionArray(keys);
                 if (sqlite3_bind_text64(statement, static_cast<int>(first + index * 2 + 1), values.c_str(),
-                        values.size(), SQLITE_TRANSIENT, SQLITE_UTF8) != SQLITE_OK) {
+                        values.size(), SQLITE_TRANSIENT, SQLITE_UTF8) != SQLITE_OK)
+                {
                     return false;
                 }
                 if (category::PREDICATE_TO_COLUMN_MAP.find(field) == category::PREDICATE_TO_COLUMN_MAP.end() &&
-                    sqlite3_bind_text64(statement, static_cast<int>(first + index * 2), field.c_str(),
-                        field.size(), SQLITE_TRANSIENT, SQLITE_UTF8) != SQLITE_OK) {
+                    sqlite3_bind_text64(statement, static_cast<int>(first + index * 2), field.c_str(), field.size(),
+                        SQLITE_TRANSIENT, SQLITE_UTF8) != SQLITE_OK)
+                {
                     return false;
                 }
                 ++index;
@@ -201,9 +204,14 @@ namespace musik { namespace core { namespace library { namespace query {
         };
     }
 
+    std::string TrackPredicateSql::Bind(Value value) {
+        const auto index = firstSourceParameter + this->values.size();
+        this->values.push_back(std::move(value));
+        return "?" + std::to_string(index);
+    }
+
     bool TrackSearchQuery::Run(sqlite3* database, std::shared_ptr<const TrackListData>& result,
-        std::shared_ptr<const Library> origin) const
-    {
+        std::shared_ptr<const Library> origin, const TrackPredicateSql* predicate) const {
         /* Both library backends use the same matching, ordering and grouping rules. */
         const auto sort = kTrackListSortOrderBy.find(order);
         if (sort == kTrackListSortOrderBy.end()) {
@@ -221,11 +229,15 @@ namespace musik { namespace core { namespace library { namespace query {
         if (!filter.empty()) {
             sql += matchMode == TrackMatchMode::Regex
                 ? " AND (tracks.title REGEXP ?1 OR al.name REGEXP ?1 OR ar.name REGEXP ?1 OR gn.name REGEXP ?1)"
-                : " AND (tracks.title LIKE ?1 ESCAPE '\\' OR al.name LIKE ?1 ESCAPE '\\' OR ar.name LIKE ?1 ESCAPE '\\' OR gn.name LIKE ?1 ESCAPE '\\')";
+                : " AND (tracks.title LIKE ?1 ESCAPE '\\' OR al.name LIKE ?1 ESCAPE '\\' OR ar.name LIKE ?1 ESCAPE "
+                  "'\\' OR gn.name LIKE ?1 ESCAPE '\\')";
         }
+        if (predicate) {
+            sql += " AND (" + predicate->expression + ")";
+        }
+        const size_t firstSource = firstSourceParameter + (predicate ? predicate->values.size() : 0);
         const auto selectionGroups = groupSelections(selections);
-        const size_t firstSelection =
-            firstSourceParameter + (this->scope.SourceIds() ? this->scope.SourceIds()->size() : 0);
+        const size_t firstSelection = firstSource + (this->scope.SourceIds() ? this->scope.SourceIds()->size() : 0);
         size_t selectionIndex = 0;
         for (const auto& [field, keys] : selectionGroups) {
             sql += selectionPredicate(field, "tracks", selectionIndex++, firstSelection);
@@ -237,12 +249,25 @@ namespace musik { namespace core { namespace library { namespace query {
                 if (i != 0) {
                     sql += ",";
                 }
-                sql += "?" + std::to_string(firstSourceParameter + i);
+                sql += "?" + std::to_string(firstSource + i);
             }
             sql += ")";
         }
-        sql += " ORDER BY " + sort->second + ", tracks.id";
-        const bool paged = limit > 0 && offset >= 0;
+        /* selections sort by the full timestamp and break equal timestamps by track ID.
+        ordinary browsing keeps its existing day and album grouping. */
+        static const std::map<TrackSortType, std::string> timestampOrders = {
+            { TrackSortType::DateAddedAsc, "tracks.date_added ASC" },
+            { TrackSortType::DateAddedDesc, "tracks.date_added DESC" },
+            { TrackSortType::DateUpdatedAsc, "tracks.date_updated ASC" },
+            { TrackSortType::DateUpdatedDesc, "tracks.date_updated DESC" },
+            { TrackSortType::LastPlayedAsc, "tracks.last_played ASC" },
+            { TrackSortType::LastPlayedDesc, "tracks.last_played DESC" },
+        };
+
+        const auto precise = timestampOrders.find(this->order);
+        const auto& ordering = predicate && precise != timestampOrders.end() ? precise->second : sort->second;
+        sql += " ORDER BY " + ordering + ", tracks.id";
+        const bool paged = predicate || (limit > 0 && offset >= 0);
         if (paged) {
             sql += " LIMIT ?2 OFFSET ?3";
         }
@@ -264,9 +289,22 @@ namespace musik { namespace core { namespace library { namespace query {
             return false;
         }
 
+        if (predicate) {
+            int index = firstSourceParameter;
+            for (const auto& value : predicate->values) {
+                const auto* text = std::get_if<std::string>(&value);
+                const int rc = text ? bindString(statement.get(), index, *text)
+                                    : sqlite3_bind_int64(statement.get(), index, std::get<int64_t>(value));
+                if (rc != SQLITE_OK) {
+                    return false;
+                }
+                ++index;
+            }
+        }
+
         if (sourceIds) {
             for (size_t i = 0; i < sourceIds->size(); ++i) {
-                if (sqlite3_bind_int64(statement.get(), static_cast<int>(firstSourceParameter + i), (*sourceIds)[i]) !=
+                if (sqlite3_bind_int64(statement.get(), static_cast<int>(firstSource + i), (*sourceIds)[i]) !=
                     SQLITE_OK)
                 {
                     return false;
@@ -274,9 +312,7 @@ namespace musik { namespace core { namespace library { namespace query {
             }
         }
 
-        if (!bindSelections(statement.get(), selectionGroups,
-                firstSourceParameter + (this->scope.SourceIds() ? this->scope.SourceIds()->size() : 0)))
-        {
+        if (!bindSelections(statement.get(), selectionGroups, firstSelection)) {
             return false;
         }
 
@@ -301,12 +337,16 @@ namespace musik { namespace core { namespace library { namespace query {
                     currentAlbum->second += static_cast<uint64_t>(seconds);
                 }
             }
+            else if (predicate) {
+                albumStarts.push_back(false);
+            }
             ids.push_back(sqlite3_column_int64(statement.get(), trackIdColumn));
         }
         if (status != SQLITE_DONE) {
             return false;
         }
-        result = std::make_shared<TrackListData>(std::move(ids), std::move(origin), std::move(albumStarts), std::move(albumDurations));
+        result = std::make_shared<TrackListData>(
+            std::move(ids), std::move(origin), std::move(albumStarts), std::move(albumDurations));
         return true;
     }
 
@@ -345,9 +385,11 @@ namespace musik { namespace core { namespace library { namespace query {
         const auto gainColumn = firstCoreColumn + static_cast<int>(columns.size());
         /* a path-only read can open an unmigrated library. SQLite evaluates this uncorrelated
         schema lookup once per statement and only when a row contains a unity value. */
-        sql += ", rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak,"
+        sql +=
+            ", rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak,"
             "CASE WHEN 1.0 IN (rg.track_gain,rg.track_peak,rg.album_gain,rg.album_peak) "
-            "THEN (SELECT CAST(dflt_value AS REAL)=1.0 FROM pragma_table_info('replay_gain') WHERE name='track_gain') ELSE 0 END";
+            "THEN (SELECT CAST(dflt_value AS REAL)=1.0 FROM pragma_table_info('replay_gain') WHERE name='track_gain') "
+            "ELSE 0 END";
         if (ids) {
             sql += " FROM tracks t";
             sql += gainJoin;
@@ -358,13 +400,14 @@ namespace musik { namespace core { namespace library { namespace query {
             const std::string op = matchMode == TrackMatchMode::Regex ? "REGEXP" : "LIKE";
             const std::string escape = matchMode == TrackMatchMode::Regex ? "" : " ESCAPE '\\'";
             std::string matching = "SELECT t.id FROM tracks t WHERE t.visible = 1 AND (?1 = '' OR (t.title " + op +
-                " ?1" + escape + " OR "
+                " ?1" + escape +
+                " OR "
                 "(SELECT name FROM albums WHERE id=t.album_id) " +
-                op +
-                " ?1" + escape + " OR "
+                op + " ?1" + escape +
+                " OR "
                 "(SELECT name FROM artists WHERE id=t.visual_artist_id) " +
-                op +
-                " ?1" + escape + " OR "
+                op + " ?1" + escape +
+                " OR "
                 "(SELECT name FROM genres WHERE id=t.visual_genre_id) " +
                 op + " ?1" + escape + "))";
             const size_t firstSelection =
@@ -390,7 +433,8 @@ namespace musik { namespace core { namespace library { namespace query {
                 sql = "WITH matching AS MATERIALIZED (" + matching + ") " + sql +
                     ", totals.count FROM (SELECT count(*) AS count FROM matching) totals "
                     "LEFT JOIN (SELECT id FROM matching ORDER BY id LIMIT ?2 OFFSET ?3) selected ON 1 "
-                    "LEFT JOIN tracks t ON t.id=selected.id" + gainJoin + "ORDER BY selected.id";
+                    "LEFT JOIN tracks t ON t.id=selected.id" +
+                    gainJoin + "ORDER BY selected.id";
             }
             else {
                 sql += " FROM tracks t";
@@ -399,7 +443,8 @@ namespace musik { namespace core { namespace library { namespace query {
             }
         }
 
-        const std::string pattern = search.empty() || matchMode == TrackMatchMode::Regex ? search : category::SubstringPattern(search);
+        const std::string pattern =
+            search.empty() || matchMode == TrackMatchMode::Regex ? search : category::SubstringPattern(search);
         auto statement = prepare(database, sql);
         if (!statement) {
             return false;
@@ -449,8 +494,8 @@ namespace musik { namespace core { namespace library { namespace query {
             const bool legacyUnity = sqlite3_column_int(statement.get(), gainColumn + 4) != 0;
             const auto readGain = [&](int column) -> mc_replay_gain_value {
                 const auto value = static_cast<float>(sqlite3_column_double(statement.get(), column));
-                const bool present = sqlite3_column_type(statement.get(), column) != SQLITE_NULL &&
-                    !(legacyUnity && value == 1.0f);
+                const bool present =
+                    sqlite3_column_type(statement.get(), column) != SQLITE_NULL && !(legacyUnity && value == 1.0f);
                 return { value, present };
             };
             mc_replay_gain_values gain = MC_REPLAY_GAIN_VALUES_DEFAULT;
@@ -511,4 +556,4 @@ namespace musik { namespace core { namespace library { namespace query {
         return true;
     }
 
-} } } }
+}}}}

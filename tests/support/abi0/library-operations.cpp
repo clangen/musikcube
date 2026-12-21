@@ -15,6 +15,49 @@ mc_result musik::core::ffi::OpenWritableLibrary(const char*, mc_library**) {
     return MC_ERROR_UNSUPPORTED;
 }
 
+static mc_result rejectPredicateQuery(mc_request_id* request, bool valid) {
+    if (request) {
+        *request = 0;
+    }
+    return valid && request ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_library_get_track_predicate_query_schema_async(
+    mc_context* context, const mc_library* library, const mc_playlist_owner*,
+    mc_track_predicate_query_schema_fn completion, void*, mc_request_id* request)
+{
+    return rejectPredicateQuery(request, context && library && completion);
+}
+
+mc_result MC_CALL mc_library_open_track_predicate_query_async(
+    mc_context* context, const mc_library* library, const mc_playlist_owner*,
+    const mc_track_predicate_query* query, mc_track_search_completion_fn completion, void*, mc_request_id* request)
+{
+    return rejectPredicateQuery(request, context && library && query && completion);
+}
+
+mc_result MC_CALL mc_library_create_smart_playlist_async(
+    mc_context* context, const mc_library* library, const mc_playlist_create_options* options,
+    const mc_track_predicate_query* query, mc_playlist_write_completion_fn completion, void*, mc_request_id* request)
+{
+    return rejectPredicateQuery(request, context && library && options && query && completion);
+}
+
+mc_result MC_CALL mc_library_read_smart_playlist_definition_async(
+    mc_context* context, const mc_library* library, int64_t id,
+    mc_smart_playlist_definition_fn completion, void*, mc_request_id* request)
+{
+    return rejectPredicateQuery(request, context && library && id > 0 && completion);
+}
+
+mc_result MC_CALL mc_library_update_smart_playlist_async(
+    mc_context* context, const mc_library* library, int64_t id, uint64_t revision,
+    const mc_playlist_create_options* options, const mc_track_predicate_query* query,
+    mc_playlist_write_completion_fn completion, void*, mc_request_id* request)
+{
+    return rejectPredicateQuery(request, context && library && id > 0 && revision && options && query && completion);
+}
+
 namespace musik { namespace core { namespace library {
     bool Library::Matches(const LibraryService*) const {
         return false;

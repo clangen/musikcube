@@ -85,6 +85,26 @@ See [runtime component design](musikcore-c-abi-lld-foundation.md#runtime-compone
 
 See [library, result, and playback semantics](musikcore-c-abi-lld-foundation.md#library-result-and-playback-semantics).
 
+### Track predicate queries and smart playlists
+
+See the [predicate query contract](musikcore-track-predicates-and-smart-playlists.md)
+and [ADR-0021](../adr/0021-track-predicate-queries-and-smart-playlists.md). The
+following checks cover the experimental Windows x64 build.
+
+- [x] Verify five new exports with `musikcore.abi.inventory` and the updated
+  playlist array layout with the 64-bit ABI baseline. Rebuild consumers.
+- [x] Exercise predicate query bounds, discovery, time cutoffs, literal matching,
+  ownership and saved limits with `musikcore.abi.typed_track_queries`.
+- [x] Exercise revisions, migration, cancellation, snapshots and write guards
+  with `musikcore.integration.api.smart_playlists` and owned C++ callbacks
+  with `musikcore.unit.list_completion`.
+- [x] Verify metadata replacement with
+  `musikcore.integration.plugins.indexer_metadata-rescan`.
+- [x] Verify pagination and errors with `musikcore.integration.api.remote_categories`
+  and the server round trip with `musikcore.integration.api.remote_audio`.
+- [ ] Repeat the integration suite on the other supported platforms.
+- [ ] Benchmark large libraries and evaluate automatic refresh separately.
+
 ## Approved execution order
 
 See [plugin execution order](musikcore-c-abi-lld-plugins.md#approved-execution-order),

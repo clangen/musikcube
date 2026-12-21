@@ -102,12 +102,19 @@ void CategoryTrackListQuery::ScanPredicateListsForQueryType() {
     }
 }
 
-void CategoryTrackListQuery::PlaylistQuery(musik::core::db::Connection &db) {
+bool CategoryTrackListQuery::PlaylistQuery(musik::core::db::Connection& db) {
     /* playlists are a special case. we already have a query for this, so
     delegate to that. */
     GetPlaylistQuery query(this->extended.at(0).second);
-    query.Run(db);
-    this->result = std::make_shared<TrackListData>(query.GetResult());
+    query.SetLimitAndOffset(this->GetLimit(), this->GetOffset());
+    if (!query.Run(db)) {
+        return false;
+    }
+    this->resultCode = query.ResultCode();
+    if (this->resultCode == MC_OK) {
+        this->result = std::make_shared<TrackListData>(query.GetResult());
+    }
+    return true;
 }
 
 void CategoryTrackListQuery::RegularQuery(musik::core::db::Connection &db) {
@@ -191,7 +198,7 @@ bool CategoryTrackListQuery::OnRun(Connection& db) {
     }
 
     switch (this->type) {
-        case Type::Playlist: this->PlaylistQuery(db); break;
+        case Type::Playlist: return this->PlaylistQuery(db);
         case Type::Regular: this->RegularQuery(db); break;
     }
 

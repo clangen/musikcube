@@ -93,7 +93,8 @@ namespace {
         auto alias = context.GetLibrary();
         require(alias->SameLibrary(original) && original.SameLibrary(other), "shared library identity lost");
         require(original.GetStatus().capabilities ==
-            (MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE | MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS),
+            (MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE | MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS |
+                MC_LIBRARY_CAPABILITY_TRACK_PREDICATES | MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS),
             "explicit writer advertised the wrong capabilities");
         alias->ClearScope();
         require(!original.GetScope().Get()->sources, "alias did not clear the selected view's filter");

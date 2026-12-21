@@ -46,6 +46,7 @@ using namespace musik::core::db;
 using namespace musik::core::library::query;
 
 #include "MovePlaylistRowsQuery.h"
+#include "util/PlaylistKind.h"
 
 const std::string MovePlaylistRowsQuery::kQueryName = "MovePlaylistRowsQuery";
 
@@ -60,16 +61,17 @@ MovePlaylistRowsQuery::MovePlaylistRowsQuery(
 bool MovePlaylistRowsQuery::OnRun(Connection& db) {
     result = MC_ERROR_IO;
     ScopedTransaction transaction(db);
-    Statement playlist("SELECT id FROM playlists WHERE id=?", db);
-    playlist.BindInt64(0, playlistId);
-    const auto playlistStatus = playlist.Step();
-    if (playlistStatus != Row) {
-        if (playlistStatus == Done) {
-            result = MC_ERROR_NOT_FOUND;
-            return true;
-        }
-        return false;
+    mc_playlist_kind kind;
+    const auto playlistStatus = GetPlaylistKind(db, this->playlistId, kind);
+    if (playlistStatus != MC_OK) {
+        this->result = playlistStatus;
+        return playlistStatus != MC_ERROR_IO;
     }
+    if (kind == MC_PLAYLIST_SMART) {
+        this->result = MC_ERROR_UNSUPPORTED;
+        return true;
+    }
+
     std::vector<int64_t> visible;
     Statement displayed(
         "SELECT playlist_tracks.id FROM tracks,playlist_tracks "
@@ -172,8 +174,9 @@ void MovePlaylistRowsQuery::DeserializeResult(const std::string& data) {
         library->Broadcast(
             musik::core::runtime::Message::Create(nullptr, musik::core::message::PlaylistModified, playlistId));
     }
-    SetStatus(result == MC_OK || result == MC_ERROR_INVALID_ARGUMENT || result == MC_ERROR_NOT_FOUND ? IQuery::Finished
-                                                                                                     : IQuery::Failed);
+    const bool processed = result == MC_OK || result == MC_ERROR_UNSUPPORTED ||
+        result == MC_ERROR_INVALID_ARGUMENT || result == MC_ERROR_NOT_FOUND;
+    this->SetStatus(processed ? IQuery::Finished : IQuery::Failed);
 }
 
 std::shared_ptr<MovePlaylistRowsQuery> MovePlaylistRowsQuery::DeserializeQuery(

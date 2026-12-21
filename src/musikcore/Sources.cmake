@@ -50,6 +50,8 @@ set(musikcore_sources
   library/query/MarkTrackPlayedQuery.cpp
   library/query/PersistedPlayQueueQuery.cpp
   library/query/SavePlaylistQuery.cpp
+  library/query/SmartPlaylistQuery.cpp
+  library/query/TrackPredicateQuery.cpp
   library/query/SearchTrackListQuery.cpp
   library/query/MovePlaylistRowsQuery.cpp
   library/query/RemovePlaylistRowsQuery.cpp

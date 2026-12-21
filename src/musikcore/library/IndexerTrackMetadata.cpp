@@ -184,28 +184,7 @@ static int stringToInt(const std::string& str, const int defaultValue) {
 }
 
 int64_t mc_indexer_track_metadata::WriteToTracksTable(db::Connection& dbConnection) {
-    std::string externalId = this->GetString("external_id");
-    int64_t id = this->trackId;
-
-    if (externalId.size() == 0) {
-        return 0;
-    }
-
-    const int sourceId = this->GetInt32("source_id", 0);
-
-    /* if there's no ID specified, but we have an external ID, let's
-    see if we can find the corresponding ID. this can happen when
-    IInputSource plugins are reading/writing track data. */
-    if (id == 0) {
-        db::Statement stmt("SELECT id FROM tracks WHERE source_id=? AND external_id=?", dbConnection);
-        stmt.BindInt32(0, sourceId);
-        stmt.BindText(1, externalId);
-        if (stmt.Step() == db::Row) {
-            id = stmt.ColumnInt64(0);
-            this->trackId = id;
-        }
-    }
-
+    const int64_t id = this->trackId;
     std::string query;
 
     if (id != 0) {
@@ -609,7 +588,21 @@ bool mc_indexer_track_metadata::Save(db::Connection& dbConnection, const std::st
         this->SetValue("external_id", createTrackExternalId(*this).c_str());
     }
 
-    /* remove existing relations -- we're going to update them with fresh data */
+    /* a source can submit a fresh record on every scan. resolve its existing row
+    before clearing links or the track keeps tags removed by the source. */
+    const int sourceId = this->GetInt32("source_id", 0);
+    if (!this->trackId) {
+        db::Statement lookup("SELECT id FROM tracks WHERE source_id=? AND external_id=?", dbConnection);
+        lookup.BindInt32(0, sourceId);
+        lookup.BindText(1, this->GetString("external_id"));
+        const auto status = lookup.Step();
+        if (status == db::Row) {
+            this->trackId = lookup.ColumnInt64(0);
+        }
+        else if (status != db::Done) {
+            return false;
+        }
+    }
 
     if (this->trackId != 0) {
         removeRelation(dbConnection, "track_genres", this->trackId);
@@ -630,19 +623,6 @@ bool mc_indexer_track_metadata::Save(db::Connection& dbConnection, const std::st
     const int64_t genreId = this->SaveGenre(dbConnection);
     const int64_t artistId = this->SaveArtist(dbConnection);
     int64_t albumArtistId = this->SaveSingleValueField(dbConnection, "album_artist", "artists");
-
-    /* ensure we have a correct source id */
-    int sourceId = 0;
-
-    try {
-        std::string source = this->GetString("source_id");
-        if (source.size()) {
-            sourceId = std::stoi(source.c_str());
-        }
-    }
-    catch (...) {
-        /* shouldn't happen... */
-    }
 
     /* update all of the track foreign keys */
 

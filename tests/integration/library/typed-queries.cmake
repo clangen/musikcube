@@ -1,7 +1,10 @@
 add_executable(musikcore_typed_track_queries_test
   integration/library/typed-track-queries.cpp
+  "${PROJECT_SOURCE_DIR}/src/musikcore/db/Connection.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/db/Statement.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/db/SqliteExtensions.cpp"
   "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/TrackReadQueries.cpp"
+  "${PROJECT_SOURCE_DIR}/src/musikcore/library/query/TrackPredicateQuery.cpp"
 )
 target_include_directories(musikcore_typed_track_queries_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include"

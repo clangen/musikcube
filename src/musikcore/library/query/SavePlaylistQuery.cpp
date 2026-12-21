@@ -34,6 +34,7 @@
 
 #include "pch.hpp"
 #include "SavePlaylistQuery.h"
+#include "util/PlaylistKind.h"
 #include "CategoryTrackListQuery.h"
 
 #include <musikcore/library/query/util/Serialization.h>
@@ -269,7 +270,15 @@ bool SavePlaylistQuery::RenamePlaylist(Connection& db) {
     Statement renamePlaylist(RENAME_PLAYLIST_QUERY.c_str(), db);
     renamePlaylist.BindText(0, this->playlistName);
     renamePlaylist.BindInt64(1, this->playlistId);
-    return renamePlaylist.Step() == db::Done;
+    if (renamePlaylist.Step() != db::Done) {
+        return false;
+    }
+
+    // A full smart playlist edit includes the name. Invalidate drafts opened
+    // before a sidebar rename so they cannot silently restore the old name.
+    Statement revision("UPDATE smart_playlists SET revision=revision+1 WHERE playlist_id=?", db);
+    revision.BindInt64(0, this->playlistId);
+    return revision.Step() == db::Done;
 }
 
 bool SavePlaylistQuery::ReplacePlaylist(Connection& db) {
@@ -295,18 +304,22 @@ std::shared_ptr<SavePlaylistQuery> SavePlaylistQuery::CreateOwned(LibraryService
 bool SavePlaylistQuery::ValidateMembership(Connection& db) {
     auto owner = this->ownerSource;
     if (this->op != Operation::Create) {
-        Statement playlist("SELECT source_id FROM playlists WHERE id=?", db);
-        playlist.BindInt64(0, this->playlistId);
-        const auto status = playlist.Step();
-        if (status != Row) {
-            this->failure = status == Done ? MC_ERROR_NOT_FOUND : MC_ERROR_IO;
+        mc_playlist_kind kind;
+        const auto status = GetPlaylistKind(db, this->playlistId, kind, &owner);
+        if (status != MC_OK) {
+            this->failure = status;
             return false;
         }
-        if (!playlist.IsNull(0)) {
-            owner = playlist.ColumnInt32(0);
+        if (this->op == Operation::Rename) {
+            return true;
+        }
+        if (kind == MC_PLAYLIST_SMART) {
+            this->failure = MC_ERROR_UNSUPPORTED;
+            return false;
         }
     }
-    if (!owner || this->op == Operation::Rename) {
+
+    if (!owner) {
         return true;
     }
     /* source-owned writes use explicit track identities; validate the entire
@@ -332,7 +345,7 @@ bool SavePlaylistQuery::OnRun(Connection& db) {
     this->failure = MC_ERROR_IO;
     ScopedTransaction transaction(db);
     if (!this->ValidateMembership(db)) {
-        return this->failure == MC_ERROR_INVALID_ARGUMENT || this->failure == MC_ERROR_NOT_FOUND;
+        return this->failure != MC_ERROR_IO;
     }
 
     bool written = false;
@@ -410,7 +423,8 @@ void SavePlaylistQuery::DeserializeResult(const std::string& data) {
     this->result = input["result"].get<bool>();
     this->failure = input.value("failure", MC_ERROR_IO);
     this->playlistId = input.value("playlistId", this->playlistId);
-    const bool processed = result || this->failure == MC_ERROR_INVALID_ARGUMENT || this->failure == MC_ERROR_NOT_FOUND;
+    const bool processed = result || this->failure == MC_ERROR_INVALID_ARGUMENT ||
+        this->failure == MC_ERROR_NOT_FOUND || this->failure == MC_ERROR_UNSUPPORTED;
     this->SetStatus(processed ? IQuery::Finished : IQuery::Failed);
     if (result) {
         SendPlaylistMutationBroadcast();
