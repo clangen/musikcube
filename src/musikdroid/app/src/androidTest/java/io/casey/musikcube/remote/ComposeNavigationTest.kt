@@ -519,7 +519,11 @@ class ComposeNavigationTest {
                     } else if (options.optString("category") == "playlists") {
                         values.put(JSONObject().put("id", 71).put("value", "Road music"))
                     }
-                    reply(page(values).put("anchor_index", -1))
+                    val anchorId = options.optLong("anchor_id", -1L)
+                    val anchorIndex = (0 until values.length()).indexOfFirst {
+                        values.getJSONObject(it).getLong("id") == anchorId
+                    }
+                    reply(page(values).put("anchor_index", anchorIndex))
                 }
                 "query_tracks" -> {
                     if (options.optBoolean("count_only")) {
