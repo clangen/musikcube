@@ -20,6 +20,25 @@ namespace musik { namespace cube {
         }
     };
 
+    struct PlaylistTracks {
+        int64_t id;
+        mc_playlist_kind kind;
+
+        bool operator==(const PlaylistTracks&) const = default;
+
+        int64_t SelectionId(const core::api::TrackList& tracks, size_t index) const noexcept {
+            /* a regular playlist can contain the same track twice. smart results
+            have no stored occurrences, so the track itself identifies the row. */
+            return this->kind == MC_PLAYLIST_SMART ? tracks.Id(index) : tracks.PlaylistTrackId(index);
+        }
+
+        mc_request_id Open(core::api::Context& context, const core::api::Library& library,
+            core::api::TrackSearchCompletion completion) const
+        {
+            return library.OpenPlaylist(context, this->id, std::move(completion));
+        }
+    };
+
     struct DirectoryTracks {
         std::string path;
 
@@ -32,5 +51,5 @@ namespace musik { namespace cube {
         }
     };
 
-    using TrackSource = std::variant<CategoryTracks, DirectoryTracks>;
+    using TrackSource = std::variant<CategoryTracks, DirectoryTracks, PlaylistTracks>;
 } }

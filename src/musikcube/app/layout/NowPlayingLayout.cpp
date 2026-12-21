@@ -37,6 +37,7 @@
 
 #include <cursespp/Colors.h>
 #include <app/util/Hotkeys.h>
+#include <app/overlay/PlaylistOverlays.h>
 #include <app/overlay/PlayQueueOverlays.h>
 #include "NowPlayingLayout.h"
 
@@ -254,8 +255,11 @@ void NowPlayingLayout::ShowPlaylistPicker(PlaylistAction action) {
             return;
         }
         auto playlistLibrary = std::make_shared<api::Library>(std::move(*library));
-        PlayQueueOverlays::ShowPlaylistPicker(this->musikcore, *playlistLibrary, _TSTR(title),
-            action == PlaylistAction::Save, token, [this, action, token, playlistLibrary](const api::PlaylistEntry& playlist) {
+        using Purpose = PlaylistOverlays::PickerPurpose;
+        const auto purpose = action == PlaylistAction::Save ? Purpose::WriteTracks
+            : action == PlaylistAction::Load ? Purpose::Load : Purpose::Manage;
+        PlaylistOverlays::ShowPlaylistPicker(this->musikcore, *playlistLibrary, _TSTR(title),
+            purpose, token, [this, action, token, playlistLibrary](const api::PlaylistEntry& playlist) {
                 switch (action) {
                     case PlaylistAction::Load:
                         this->OnPlaylistSelected(*playlistLibrary, playlist.id);
@@ -264,10 +268,10 @@ void NowPlayingLayout::ShowPlaylistPicker(PlaylistAction action) {
                         this->SaveQueueToPlaylist(playlistLibrary, playlist);
                         break;
                     case PlaylistAction::Rename:
-                        PlayQueueOverlays::ShowRenamePlaylistOverlay(this->musikcore, playlistLibrary, token, playlist);
+                        PlaylistOverlays::ShowRenamePlaylistOverlay(this->musikcore, playlistLibrary, token, playlist);
                         break;
                     case PlaylistAction::Delete:
-                        PlayQueueOverlays::ShowDeletePlaylistOverlay(this->musikcore, playlistLibrary, token, playlist);
+                        PlaylistOverlays::ShowDeletePlaylistOverlay(this->musikcore, playlistLibrary, token, playlist);
                         break;
                 }
             });
@@ -288,7 +292,7 @@ void NowPlayingLayout::SaveQueueToPlaylist(std::shared_ptr<const api::Library> l
     if (!tracks && !snapshot->Size()) {
         tracks = library->MakeTrackList(nullptr, 0);
     }
-    PlayQueueOverlays::ShowSavePlaylistOverlay(this->musikcore, library,
+    PlaylistOverlays::ShowSavePlaylistOverlay(this->musikcore, library,
         this->playlistWork.CurrentToken(), playlist, std::move(tracks));
 }
 

@@ -34,201 +34,184 @@
 
 #pragma once
 
-#include <chrono>
-#include <variant>
-
-#include <cursespp/curses_config.h>
-#include <cursespp/Colors.h>
-#include <cursespp/ScrollAdapterBase.h>
-#include <cursespp/IKeyHandler.h>
-#include <cursespp/ListWindow.h>
-#include <cursespp/SingleLineEntry.h>
-
-
-#include <musikcore/message.hpp>
-
-#include <app/util/TrackRowRenderers.h>
+#include "AlbumHeaders.h"
 #include <app/util/AsyncCallbackScope.h>
 #include <app/util/LatestRequest.h>
+#include <app/util/TrackRowRenderers.h>
 #include <app/util/TrackSource.h>
-#include <musikcore/track-list-window.hpp>
+#include <cursespp/Colors.h>
+#include <cursespp/ListWindow.h>
+#include <cursespp/ScrollAdapterBase.h>
+#include <musikcore/message.hpp>
 #include <musikcore/playback.hpp>
-#include <map>
-#include <set>
+#include <musikcore/track-list-window.hpp>
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
 
-namespace musik {
-    namespace cube {
-        class TrackListView:
-            public cursespp::ListWindow,
-            public sigslot::has_slots<>
-        {
-            enum MessageType {
-                ScrollToPlayingMessage = 1003,
-                LoadTrackPageMessage = 1004,
-                RetryTrackRequestMessage = 1005,
-                ShowTrackSkeletonMessage = 1006
-            };
+namespace musik { namespace cube {
+    class TrackListView : public cursespp::ListWindow {
+    public:
+        using AddToPlaylist = std::function<void(core::api::TrackList)>;
+        using RowDecorator = std::function<cursespp::Color(size_t)>;
+        using ListWindow::Show;
 
-            public:
-                /* types */
-                using RowDecorator = std::function<cursespp::Color(size_t)>;
-                using Headers = std::shared_ptr<std::set<size_t>>;
-                using Durations = std::shared_ptr<std::map<size_t, size_t>>;
-                using ListWindow::Show;
+        /* implemented by TrackListView.cpp */
+        TrackListView(core::api::Context& context, RowDecorator decorator = {});
+        ~TrackListView() override;
 
-                /* ctor, dtor */
-                TrackListView(
-                    musik::core::api::Context& context,
-                    RowDecorator decorator = RowDecorator());
-                ~TrackListView() override;
-                void OnParentVisibilityChanged(bool visible) override;
+        void OnParentVisibilityChanged(bool visible) override;
+        void ProcessMessage(core::runtime::IMessage& message) override;
+        bool KeyPress(const std::string& key) override;
+        size_t GetSelectedTrackIndex();
 
-                /* IWindow */
-                void ProcessMessage(musik::core::runtime::IMessage &message) override;
-                bool KeyPress(const std::string& key) override;
+        /* implemented by TrackListViewActions.cpp */
+        bool PlayRow(size_t row);
 
-                /* regular methods */
-                std::vector<int64_t> TrackIds() const;
-                const musik::core::api::TrackList* Tracks() const noexcept {
-                    return this->resultWindow ? &this->resultWindow->Result() : nullptr;
-                }
-                using AddToPlaylist = std::function<void(musik::core::api::TrackList)>;
-                void SetAddToPlaylistCallback(AddToPlaylist callback) {
-                    this->addToPlaylist = std::move(callback);
-                }
-                void SetQueueActivationCallback(std::function<void(size_t)> callback) {
-                    this->activateQueueRow = std::move(callback);
-                }
-                size_t GetSelectedTrackIndex();
-                size_t TrackIndexToAdapterIndex(size_t index);
-                size_t TrackCount() noexcept;
-                size_t EntryCount();
-                void InvalidateData();
+        /* implemented by TrackListViewResults.cpp */
+        void CancelTrackRequests();
+        bool HasPlaylist(int64_t id) const;
+        void Show(TrackSource source);
+        void Refresh(TrackSource source);
+        void SetEditedTrackIds(const std::vector<int64_t>& ids, size_t selectedTrack);
+        void SetTrackList(core::api::TrackList result);
+        void SetSearchResult(core::api::TrackList result, std::string filter);
+        std::vector<int64_t> TrackIds() const;
+        void Reset();
+        size_t TrackCount() const noexcept;
 
-                void SetTrackNumType(TrackRowRenderers::TrackNumType type);
-                void SetRowRenderer(TrackRowRenderers::Renderer renderer);
+        /* implemented by TrackListViewRows.cpp */
+        void SetTrackNumType(TrackRowRenderers::TrackNumType type);
+        void SetRowRenderer(TrackRowRenderers::Renderer renderer);
 
-                void Reset();
-                void Show(TrackSource source);
-                void Refresh(TrackSource source);
-                void SetTrackList(musik::core::api::TrackList result);
-                void SetSearchResult(musik::core::api::TrackList result, std::string filter);
-                void SetEditedTrackIds(const std::vector<int64_t>& ids);
-                void CancelTrackRequests();
-                bool PlayRow(size_t row);
+        /* inline */
+        void SetAddToPlaylistCallback(AddToPlaylist callback) {
+            this->addToPlaylist = std::move(callback);
+        }
+        void SetQueueActivationCallback(std::function<void(size_t)> callback) {
+            this->activateQueueRow = std::move(callback);
+        }
+        const core::api::TrackList* Tracks() const noexcept {
+            return this->resultWindow ? &this->resultWindow->Result() : nullptr;
+        }
 
-            protected:
-                /* IScrollableWindow */
-                cursespp::IScrollAdapter& GetScrollAdapter() noexcept override;
-                bool OnEntryActivated(size_t index) override;
-                bool OnEntryContextMenu(size_t index) override;
-                void ShowContextMenu();
-                void ShowRatingOverlay();
-                void OnSelectionChanged(size_t newIndex, size_t oldIndex) override;
-                void OnFocusChanged(bool focused) override;
-                void OnVisibilityChanged(bool visible) override;
+        /* a prompt can outlive the displayed result, even when the playlist ID
+        stays the same. check this token before acting on the borrowed list. */
+        AsyncCallbackScope::Token ResultToken() const { return this->resultActionWork.CurrentToken(); }
 
-                /* this view has headers and track entry types */
-                enum class RowType : char { Track = 't', Separator = 's' };
+        sigslot::signal0<> FocusChanged;
 
-                /* our special type of list entry */
-                class TrackListEntry : public cursespp::SingleLineEntry {
-                    public:
-                        TrackListEntry(const std::string& str, int index, RowType type)
-                            : cursespp::SingleLineEntry(str), index(index), type(type) { }
+    protected:
+        /* implemented by TrackListView.cpp */
+        void OnVisibilityChanged(bool visible) override;
+        void OnSelectionChanged(size_t newIndex, size_t oldIndex) override;
+        void OnFocusChanged(bool focused) override;
 
-                        RowType GetType() noexcept { return type; }
-                        int GetIndex() noexcept { return index; }
+        /* implemented by TrackListViewActions.cpp */
+        bool OnEntryActivated(size_t index) override;
+        bool OnEntryContextMenu(size_t index) override;
 
-                    private:
-                        RowType type;
-                        int index;
-                };
+        /* implemented by TrackListViewRows.cpp */
+        cursespp::IScrollAdapter& GetScrollAdapter() noexcept override;
 
-                /* our adapter */
-                class Adapter : public cursespp::ScrollAdapterBase {
-                    public:
-                        Adapter(TrackListView &parent);
-                        size_t GetEntryCount() noexcept override;
-                        EntryPtr GetEntry(cursespp::ScrollableWindow* window, size_t index) override;
-                        void DrawPage(cursespp::ScrollableWindow* window, size_t index, ScrollPosition& result) override;
-
-                    private:
-                        TrackListView &parent;
-                        IScrollAdapter::ScrollPosition spos;
-                };
-
-            private:
-                using QueryKey = std::variant<std::monostate, TrackSource, std::string>;
-
-                struct TrackQuery {
-                    TrackSource source;
-                    musik::core::api::Library library;
-
-                    mc_request_id Open(musik::core::api::Context& context,
-                        musik::core::api::TrackSearchCompletion completion) const;
-                };
-
-                void InstallTrackList(musik::core::api::TrackList result, QueryKey key);
-                void ApplyQueryResult(Headers headers, Durations durations, QueryKey key, bool hadTracks);
-                size_t RowIndex(size_t adapterIndex);
-                void LoadTrackPage();
-                void DelayRemoteSkeleton();
-                void UpdatePagePolling(bool pending);
-                void HandlePageStatus(mc_result status);
-                void CancelTrackRequest();
-                musik::core::api::Context& musikcore;
-                musik::core::api::Listener queueListener;
-                std::unique_ptr<musik::core::api::TrackListWindow> resultWindow;
-                LatestRequest<TrackQuery, musik::core::api::TrackList> trackQuery;
-                AsyncCallbackScope resultActionWork;
-                AsyncCallbackScope albumActionWork;
-                AsyncCallbackScope ratingDialogWork;
-                size_t skeletonScrollIndex = 0;
-                int skeletonViewportHeight = 0;
-                bool remoteRows = false;
-                std::chrono::steady_clock::time_point skeletonAfter {};
-                AddToPlaylist addToPlaylist;
-                std::function<void(size_t)> activateQueueRow;
-                /* class to help with header offset calculation. this thing is really gross and
-                should probably be refactored at some point. */
-                class HeaderCalculator {
-                    public:
-                        static const size_t NO_INDEX = (size_t) -1;
-
-                        void Set(Headers rawOffsets, Durations durations);
-                        void Reset() noexcept;
-                        bool HeaderAt(size_t index);
-                        size_t AdapterToTrackListIndex(size_t index);
-                        size_t TrackListToAdapterIndex(size_t index);
-                        size_t DurationFromAdapterIndex(size_t index);
-                        size_t NextHeaderIndex(size_t selectedIndex) noexcept;
-                        size_t PrevHeaderIndex(size_t selectedIndex) noexcept;
-                        size_t Count() noexcept;
-
-                    private:
-                        size_t ApplyHeaderOffset(size_t index, Headers offsets, int delta);
-
-                        Headers absoluteOffsets;
-                        Headers rawOffsets;
-                        Durations durations;
-                };
-
-                std::optional<int64_t> PlayingId() const;
-                void RefreshPlayingTrack();
-
-                void ScrollToPlaying();
-                void SelectFirstTrack();
-
-                HeaderCalculator headers;
-                std::unique_ptr<Adapter> adapter;
-                musik::core::api::Playback apiPlayback;
-                std::optional<int64_t> playingId;
-                QueryKey lastQuery {};
-                RowDecorator decorator;
-                TrackRowRenderers::Renderer renderer;
-                std::chrono::milliseconds lastChanged;
-                TrackRowRenderers::TrackNumType trackNumType;
+    private:
+        enum MessageType {
+            ScrollToPlayingMessage = 1003,
+            LoadTrackPageMessage = 1004,
+            RetryTrackRequestMessage = 1005,
+            ShowTrackSkeletonMessage = 1006
         };
-    }
-}
+
+        using QueryKey = std::variant<std::monostate, TrackSource, std::string>;
+
+        struct TrackQuery {
+            TrackSource source;
+            core::api::Library library;
+
+            /* implemented by TrackListViewResults.cpp */
+            mc_request_id Open(core::api::Context& context, core::api::TrackSearchCompletion completion) const;
+        };
+
+        class Adapter : public cursespp::ScrollAdapterBase {
+        public:
+            explicit Adapter(TrackListView& parent) : parent(parent) {}
+
+            /* implemented by TrackListViewRows.cpp */
+            size_t GetEntryCount() noexcept override;
+            void DrawPage(cursespp::ScrollableWindow* window, size_t index, ScrollPosition& result) override;
+            EntryPtr GetEntry(cursespp::ScrollableWindow* window, size_t index) override;
+
+        private:
+            /* implemented by TrackListViewRows.cpp */
+            EntryPtr AlbumRow(size_t track, bool selected, bool showSkeleton);
+            cursespp::Color TrackColor(size_t track, int64_t id, bool selected) const;
+            EntryPtr TrackRow(size_t row, size_t track, bool selected, bool showSkeleton);
+
+            TrackListView& parent;
+        };
+
+        /* implemented by TrackListView.cpp */
+        void UpdateVisibility(bool visible);
+        void SelectTrack(size_t index);
+        void SelectRow(size_t row);
+        void ScrollToPlaying();
+        std::optional<int64_t> PlayingId() const;
+        void RefreshPlayingTrack();
+
+        /* implemented by TrackListViewActions.cpp */
+        bool HandleShortcut(const std::string& key);
+        void HotSwapQueue();
+        void ShowContextMenu();
+        void ShowRatingOverlay();
+        void SaveRating(const core::api::TrackRef& track, uint32_t value);
+
+        /* implemented by TrackListViewResults.cpp */
+        void OnQueryResult(const TrackQuery& query, mc_result status, core::api::TrackList result,
+            std::string_view error);
+        void CancelTrackRequest();
+        const PlaylistTracks* CurrentPlaylist() const;
+        int64_t FindPlaylistSelection(const PlaylistTracks& playlist);
+        void InstallTrackList(core::api::TrackList result, QueryKey key,
+            std::optional<size_t> selectedTrack = std::nullopt);
+        void ReplaceResultWindow(core::api::TrackList result);
+        void InvalidateData();
+        void SetViewport(size_t firstRow, size_t count);
+        void UpdatePagePolling(bool pending);
+        void HandlePageStatus(mc_result status);
+        void DelayRemoteSkeleton();
+        void LoadTrackPage();
+
+        static constexpr int kTrackPageRetryMs = 25;
+
+        core::api::Context& musikcore;
+        core::api::Playback apiPlayback;
+        core::api::Listener queueListener;
+        std::optional<int64_t> playingId;
+        std::chrono::steady_clock::time_point lastChanged;
+
+        std::unique_ptr<core::api::TrackListWindow> resultWindow;
+        LatestRequest<TrackQuery, core::api::TrackList> trackQuery;
+        QueryKey lastQuery {};
+        AlbumHeaders headers;
+        Adapter adapter;
+        RowDecorator decorator;
+        TrackRowRenderers::Renderer renderer;
+        TrackRowRenderers::TrackNumType trackNumType { TrackRowRenderers::TrackNumType::Metadata };
+        size_t skeletonScrollIndex = 0;
+        int skeletonViewportHeight = 0;
+        bool remoteRows = false;
+        std::chrono::steady_clock::time_point skeletonAfter {};
+
+        AddToPlaylist addToPlaylist;
+        std::function<void(size_t)> activateQueueRow;
+        AsyncCallbackScope resultActionWork;
+        AsyncCallbackScope albumActionWork;
+        AsyncCallbackScope ratingDialogWork;
+    };
+} }

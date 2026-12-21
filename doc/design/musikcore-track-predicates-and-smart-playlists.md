@@ -585,7 +585,7 @@ each play or rewrite a running queue.
 | 1. Local predicates | Schema discovery, owner-aware queries, validator, query compiler, C and header-only C++ APIs | Verify each advertised test against the validator, including bounds. Run the example on an isolated library. Test invalid trees, secondary tags, missing data, cutoff boundaries, stable ties, source isolation, literal wildcards, cancellation and input lifetime. |
 | 2. Saved playlists | Migration, kind in playlist entries, revisioned reads and edits, common open path, manual write guards | Reopen a pre-migration library. List mixed kinds in one callback and verify every row in C and C++. Keep ordinary duplicates and ordering. Test concurrent editors, failed transactions, read-only access, every mutation path, result paging and an unchanged playing queue. |
 | 3. Remote parity | Typed requests and errors, server evaluation | Run the same fixtures locally and remotely. Cover a server with fewer tests or orders, invalid playlist kinds, reconnects, library replacement and an interrupted write. |
-| 4. First editor and live views | Inline group editor, match count, edit rules, save a fixed copy, visible-view refresh | Exercise query cancellation while typing, selection retention, no feedback loop on refresh and time-only expiry with a controlled clock. |
+| 4. First editor and live views | Inline group editor, match count, edit rules, save as regular playlist, visible-view refresh | Exercise query cancellation while typing, selection retention, no feedback loop on refresh and time-only expiry with a controlled clock. |
 
 For each SDK step, document ownership and units, update the [ABI checklist](musikcore-c-abi-lld.md),
 export inventory and ABI baselines, and test installed C and C++ consumers.

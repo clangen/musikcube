@@ -19,6 +19,15 @@ add_dependencies(musikcube_unit_tests musikcube_transport_format_test)
 add_test(NAME musikcube.unit.transport_format COMMAND musikcube_transport_format_test)
 set_tests_properties(musikcube.unit.transport_format PROPERTIES LABELS "unit;musikcube;transport" TIMEOUT 10)
 
+add_executable(musikcube_album_headers_test unit/musikcube/album-headers.cpp)
+target_include_directories(musikcube_album_headers_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube")
+set_target_properties(musikcube_album_headers_test PROPERTIES
+  CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+add_dependencies(musikcube_unit_tests musikcube_album_headers_test)
+add_test(NAME musikcube.unit.album_headers COMMAND musikcube_album_headers_test)
+set_tests_properties(musikcube.unit.album_headers PROPERTIES LABELS "unit;musikcube;browse" TIMEOUT 10)
+
 set(smart_rules_dir "${PROJECT_SOURCE_DIR}/src/musikcube/app/model")
 add_executable(musikcube_smart_rules_test
   unit/musikcube/smart-playlists/rules.cpp "${smart_rules_dir}/SmartPlaylistRules.cpp")

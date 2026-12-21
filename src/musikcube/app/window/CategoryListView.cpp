@@ -33,50 +33,45 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include <stdafx.h>
-#include <musikcore/log.hpp>
-
-#include <musikcore/library.h>
-#include <cursespp/Colors.h>
-
-#include <cursespp/SingleLineEntry.h>
-#include <cursespp/MultiLineEntry.h>
-#include <cursespp/Text.h>
-
-#include <musikcore/message.hpp>
-
-#include <app/util/Hotkeys.h>
-#include <app/overlay/PlayQueueOverlays.h>
-
 #include "CategoryListView.h"
+#include <app/model/Playlists.h>
+#include <app/overlay/PlayQueueOverlays.h>
+#include <app/util/Hotkeys.h>
+#include <cursespp/Colors.h>
+#include <cursespp/SingleLineEntry.h>
+#include <cursespp/Text.h>
+#include <musikcore/common/String.h>
+#include <musikcore/log.hpp>
+#include <algorithm>
+#include <charconv>
+#include <iterator>
+#include <map>
 
 using namespace musik::core;
-using namespace musik::core::runtime;
 using namespace musik::cube;
 using namespace cursespp;
 
-static std::map<std::string, std::string> FIELD_TO_ID_MAP = {
-    { MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_ALBUM_ID },
-    { MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_VISUAL_ARTIST_ID },
-    { MC_TRACK_FIELD_ALBUM_ARTIST, MC_TRACK_FIELD_ALBUM_ARTIST_ID },
-    { MC_TRACK_FIELD_GENRE,  MC_TRACK_FIELD_VISUAL_GENRE_ID }
-};
-
-static std::string getFieldIdColumn(const std::string& fieldId) {
-    auto id = FIELD_TO_ID_MAP.find(fieldId);
-    return id == FIELD_TO_ID_MAP.end() ? "" : id->second;
+namespace {
+    std::string getFieldIdColumn(const std::string& field) {
+        static const std::map<std::string, std::string> columns {
+            { MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_ALBUM_ID },
+            { MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_VISUAL_ARTIST_ID },
+            { MC_TRACK_FIELD_ALBUM_ARTIST, MC_TRACK_FIELD_ALBUM_ARTIST_ID },
+            { MC_TRACK_FIELD_GENRE, MC_TRACK_FIELD_VISUAL_GENRE_ID },
+        };
+        const auto it = columns.find(field);
+        return it == columns.end() ? "" : it->second;
+    }
 }
 
-CategoryListView::CategoryListView(
-    api::Context& musikcore,
-    const std::string& fieldName)
+CategoryListView::CategoryListView(api::Context& musikcore, const std::string& fieldName)
 : ListWindow(nullptr)
 , musikcore(musikcore)
 , playback(musikcore.GetPlayback())
+, adapter(*this)
+, fieldName(fieldName)
+, fieldIdColumn(getFieldIdColumn(fieldName))
 {
-    this->selectAfterQuery = -1LL;
-    this->fieldName = fieldName;
-    this->fieldIdColumn = getFieldIdColumn(fieldName);
-    this->adapter = new Adapter(*this);
     this->queueListener = this->playback.RegisterQueueListener([this](const mc_play_queue_event&) {
         this->RefreshPlayingCategory();
     });
@@ -86,18 +81,14 @@ CategoryListView::CategoryListView(
 CategoryListView::~CategoryListView() {
     this->queueListener.UnregisterListener();
     this->CancelQuery();
-    this->playingWork.Invalidate();
-    if (this->playingQuery) {
-        this->musikcore.Cancel(this->playingQuery);
-    }
-    delete adapter;
+    this->ClearPlayingCategory();
 }
 
 void CategoryListView::OnVisibilityChanged(bool visible) {
     ListWindow::OnVisibilityChanged(visible);
 
     this->RefreshPlayingCategory();
-    if (visible && !this->activeQuery) {
+    if (visible && !this->activeQuery && !this->ShowingPlaylists()) {
         this->Requery(this->GetSelectedId());
     }
 }
@@ -107,22 +98,72 @@ void CategoryListView::OnParentVisibilityChanged(bool visible) {
     this->RefreshPlayingCategory();
 }
 
+void CategoryListView::SetFieldName(const std::string& fieldName) {
+    if (fieldName != this->fieldName) {
+        this->RequeryWithField(fieldName, this->filter);
+    }
+}
+
 void CategoryListView::RequeryWithField(
-    mc_track_search_mode matchType,
     const std::string& fieldName,
     const std::string& filter,
-    const int64_t selectAfterQuery)
+    int64_t selectAfterQuery)
 {
-    this->CancelQuery();
+    this->RequeryWithField(this->matchType, fieldName, filter, selectAfterQuery);
+}
 
-    this->matchType = matchType;
-    if (this->fieldName != fieldName) {
+void CategoryListView::Requery(mc_track_search_mode matchType, const std::string& filter, int64_t selectAfterQuery) {
+    this->RequeryWithField(matchType, this->fieldName, filter, selectAfterQuery);
+}
+
+void CategoryListView::Requery(const std::string& filter, int64_t selectAfterQuery) {
+    this->RequeryWithField(this->matchType, this->fieldName, filter, selectAfterQuery);
+}
+
+void CategoryListView::Requery(int64_t selectAfterQuery) {
+    this->RequeryWithField(this->matchType, this->fieldName, this->filter, selectAfterQuery);
+}
+
+void CategoryListView::CancelQuery() {
+    this->categoryWork.Invalidate();
+    if (this->activeQuery) {
+        this->musikcore.Cancel(std::exchange(this->activeQuery, 0));
+    }
+}
+
+void CategoryListView::Reset() {
+    this->CancelQuery();
+    this->ClearPlayingCategory();
+    this->selectAfterQuery = -1;
+    this->metadata.clear();
+    this->playlists.clear();
+    this->visiblePlaylists.clear();
+    this->listingFailed = false;
+    this->OnAdapterChanged();
+}
+
+void CategoryListView::RequeryWithField(mc_track_search_mode matchType, const std::string& fieldName,
+    const std::string& filter, int64_t selectAfterQuery)
+{
+    /* a refresh keeps the existing rows visible. switching fields invalidates
+    the rows and any pending lookup of the playing track's category. */
+    if (fieldName == this->fieldName) {
+        this->CancelQuery();
+    }
+    else {
         this->fieldName = fieldName;
         this->fieldIdColumn = getFieldIdColumn(fieldName);
-        this->RefreshPlayingCategory();
+        this->Reset();
     }
+
+    this->matchType = matchType;
     this->selectAfterQuery = selectAfterQuery;
     this->filter = filter;
+    if (this->ShowingPlaylists()) {
+        this->ReadPlaylists();
+        return;
+    }
+
     try {
         this->ReadCategoryPage(std::make_shared<std::vector<api::CategoryEntry>>());
     }
@@ -134,12 +175,13 @@ void CategoryListView::RequeryWithField(
 }
 
 void CategoryListView::ReadCategoryPage(std::shared_ptr<std::vector<api::CategoryEntry>> categories) {
-    api::CategoryNameQuery query;
-    query.field = this->fieldName;
-    query.nameFilter = this->filter;
-    query.nameMatchMode = this->matchType;
-    query.offset = categories->size();
-    query.limit = MC_CATEGORY_QUERY_MAX_LIMIT;
+    const api::CategoryNameQuery query {
+        .field = this->fieldName,
+        .nameFilter = this->filter,
+        .nameMatchMode = this->matchType,
+        .offset = categories->size(),
+        .limit = MC_CATEGORY_QUERY_MAX_LIMIT,
+    };
     this->activeQuery = this->musikcore.FilterCategoriesByName(query,
         this->categoryWork.Wrap([this, categories](mc_result status, api::CategoryPage result, std::string_view) {
             auto& page = result.entries;
@@ -165,41 +207,27 @@ void CategoryListView::ReadCategoryPage(std::shared_ptr<std::vector<api::Categor
         }));
 }
 
-void CategoryListView::RequeryWithField(
-    const std::string& fieldName,
-    const std::string& filter,
-    const int64_t selectAfterQuery)
-{
-    this->RequeryWithField(this->matchType, fieldName, filter, selectAfterQuery);
-}
-
-void CategoryListView::Requery(
-    mc_track_search_mode matchType,
-    const std::string& filter,
-    const int64_t selectAfterQuery)
-{
-    this->RequeryWithField(matchType, this->fieldName, filter, selectAfterQuery);
-}
-
-void CategoryListView::Requery(const std::string& filter, const int64_t selectAfterQuery) {
-    this->RequeryWithField(this->matchType, this->fieldName, filter, selectAfterQuery);
-}
-
-void CategoryListView::Requery(const int64_t selectAfterQuery) {
-    this->RequeryWithField(this->matchType, this->fieldName, this->filter, selectAfterQuery);
-}
-
-void CategoryListView::Requery() {
-    this->RequeryWithField(this->matchType, this->fieldName, this->filter, -1LL);
-}
-
-void CategoryListView::Reset() {
-    this->CancelQuery();
-    this->metadata.clear();
+void CategoryListView::ApplyCategories(std::vector<api::CategoryEntry> categories) {
+    this->metadata = std::move(categories);
+    if (this->selectAfterQuery != -1LL) {
+        const auto selected = std::find_if(this->metadata.begin(), this->metadata.end(), [this](const auto& entry) {
+            return entry.key == this->selectAfterQuery;
+        });
+        const auto index = selected == this->metadata.end() ? 0 : std::distance(this->metadata.begin(), selected);
+        this->SetSelectedIndex(index);
+        if (!this->IsEntryVisible(index)) {
+            this->ScrollTo(index == 0 ? 0 : index - 1);
+        }
+    }
     this->OnAdapterChanged();
+    this->OnInvalidated();
 }
 
 int64_t CategoryListView::GetSelectedId() {
+    if (this->ShowingPlaylists()) {
+        const auto* entry = this->SelectedPlaylist();
+        return entry ? entry->id : -1;
+    }
     size_t index = this->GetSelectedIndex();
     if (index != NO_SELECTION && index < this->metadata.size()) {
         return this->metadata[index].key;
@@ -208,6 +236,9 @@ int64_t CategoryListView::GetSelectedId() {
 }
 
 std::string CategoryListView::GetSelectedValue() {
+    if (const auto* entry = this->SelectedPlaylist()) {
+        return entry->name;
+    }
     size_t index = this->GetSelectedIndex();
     if (index != NO_SELECTION && index < this->metadata.size()) {
         return this->metadata[index].value;
@@ -215,29 +246,29 @@ std::string CategoryListView::GetSelectedValue() {
     return "";
 }
 
-std::string CategoryListView::GetFieldName() {
-    return this->fieldName;
-}
-
-std::string CategoryListView::GetFilter() {
-    return this->filter;
-}
-
-void CategoryListView::RefreshPlayingCategory() {
+void CategoryListView::ClearPlayingCategory() {
     this->playingWork.Invalidate();
     if (this->playingQuery) {
         this->musikcore.Cancel(std::exchange(this->playingQuery, 0));
     }
     this->playingCategoryId.reset();
     this->playingCategoryName.clear();
+}
+
+void CategoryListView::RefreshPlayingCategory() {
+    this->ClearPlayingCategory();
     this->OnAdapterChanged();
+
+    if (this->ShowingPlaylists()) {
+        return;
+    }
 
     /* category IDs are local to the library being browsed. */
     try {
         const auto track = this->playback.CurrentTrack();
         const auto library = this->musikcore.GetLibrary();
-        if (!track || !library || !track->Origin().SameLibrary(*library) ||
-            !this->IsVisible() || !this->IsParentVisible())
+        if (!track || !library || !track->Origin().SameLibrary(*library) || !this->IsVisible() ||
+            !this->IsParentVisible())
         {
             return;
         }
@@ -260,7 +291,7 @@ void CategoryListView::RefreshPlayingCategory() {
                         int64_t id = 0;
                         const auto end = value.data() + value.size();
                         const auto parsed = std::from_chars(value.data(), end, id);
-                        if (parsed.ec == std::errc{} && parsed.ptr == end) {
+                        if (parsed.ec == std::errc {} && parsed.ptr == end) {
                             this->playingCategoryId = id;
                         }
                     }
@@ -274,26 +305,15 @@ void CategoryListView::RefreshPlayingCategory() {
 }
 
 bool CategoryListView::IsPlayingCategory(const api::CategoryEntry& entry) const {
-    return this->fieldIdColumn.empty() ? !this->playingCategoryName.empty() && entry.value == this->playingCategoryName
-                                       : this->playingCategoryId == entry.key;
-}
-
-void CategoryListView::SetFieldName(const std::string& fieldName) {
-    if (this->fieldName != fieldName) {
-        this->selectAfterQuery = -1LL;
-        this->fieldName = fieldName;
-        this->SetSelectedIndex(0);
-        this->ScrollToTop();
-
-        this->metadata.clear();
-
-        this->Requery(this->matchType, this->filter);
-    }
+    return this->fieldIdColumn.empty()
+        ? !this->playingCategoryName.empty() && entry.value == this->playingCategoryName
+        : this->playingCategoryId == entry.key;
 }
 
 void CategoryListView::ScrollToPlaying() {
-    const auto playing = std::find_if(this->metadata.begin(), this->metadata.end(),
-        [this](const auto& entry) { return this->IsPlayingCategory(entry); });
+    const auto playing = std::find_if(this->metadata.begin(), this->metadata.end(), [this](const auto& entry) {
+        return this->IsPlayingCategory(entry);
+    });
     if (playing != this->metadata.end()) {
         const auto selected = static_cast<size_t>(playing - this->metadata.begin());
         this->SetSelectedIndex(selected);
@@ -324,73 +344,35 @@ void CategoryListView::ShowContextMenu() {
     int64_t id = this->GetSelectedId();
 
     if (id != -1LL) {
-        PlayQueueOverlays::ShowAddCategoryOverlay(
-            this->musikcore,
-            this->categoryWork.CurrentToken(),
-            this->fieldName,
-            this->GetSelectedValue(),
-            id, this->addToPlaylist);
+        PlayQueueOverlays::ShowAddCategoryOverlay(this->musikcore, this->categoryWork.CurrentToken(), this->fieldName,
+            this->GetSelectedValue(), id, this->addToPlaylist);
     }
-}
-
-void CategoryListView::CancelQuery() {
-    this->categoryWork.Invalidate();
-    if (this->activeQuery) {
-        this->musikcore.Cancel(std::exchange(this->activeQuery, 0));
-    }
-}
-
-void CategoryListView::ApplyCategories(std::vector<api::CategoryEntry> categories) {
-    this->metadata = std::move(categories);
-    if (this->selectAfterQuery != -1LL) {
-        const auto selected = std::find_if(this->metadata.begin(), this->metadata.end(), [this](const auto& entry) {
-            return entry.key == this->selectAfterQuery;
-        });
-        const auto index = selected == this->metadata.end() ? 0 : std::distance(this->metadata.begin(), selected);
-        this->SetSelectedIndex(index);
-        if (!this->IsEntryVisible(index)) {
-            this->ScrollTo(index == 0 ? 0 : index - 1);
-        }
-    }
-    this->OnAdapterChanged();
-    this->OnInvalidated();
 }
 
 IScrollAdapter& CategoryListView::GetScrollAdapter() {
-    return *adapter;
-}
-
-CategoryListView::Adapter::Adapter(CategoryListView &parent)
-    : parent(parent) {
+    return this->adapter;
 }
 
 size_t CategoryListView::Adapter::GetEntryCount() {
-    return parent.metadata.size();
+    return this->parent.ShowingPlaylists() ? this->parent.visiblePlaylists.size() : this->parent.metadata.size();
 }
 
-IScrollAdapter::EntryPtr CategoryListView::Adapter::GetEntry(cursespp::ScrollableWindow* window, size_t index) {
-    std::string value = parent.metadata[index].value;
-    if (musik::core::sdk::str::Trim(value).empty()) {
+IScrollAdapter::EntryPtr CategoryListView::Adapter::GetEntry(cursespp::ScrollableWindow*, size_t index) {
+    const bool playlist = this->parent.ShowingPlaylists();
+    std::string value = playlist
+        ? PlaylistRowLabel(this->parent.playlists, this->parent.visiblePlaylists[index])
+        : this->parent.metadata[index].value;
+    if (sdk::str::Trim(value).empty()) {
         value = "(unknown)";
     }
 
-    const bool playing = parent.IsPlayingCategory(parent.metadata[index]);
-
-    bool selected = (index == parent.GetSelectedIndex());
-    Color attrs = selected ? Color::ListItemHighlighted : Color::Default;
-
-    if (playing) {
-        if (selected) {
-            attrs = Color::ListItemHighlightedSelected;
-        }
-        else {
-            attrs = Color::ListItemSelected;
-        }
+    const bool selected = index == this->parent.GetSelectedIndex();
+    auto entry = std::make_shared<SingleLineEntry>(text::Ellipsize(value, this->GetWidth()));
+    if (!playlist && this->parent.IsPlayingCategory(this->parent.metadata[index])) {
+        entry->SetAttrs(selected ? Color::ListItemHighlightedSelected : Color::ListItemSelected);
     }
-
-    value = text::Ellipsize(value, this->GetWidth());
-
-    std::shared_ptr<SingleLineEntry> entry(new SingleLineEntry(value));
-    entry->SetAttrs(attrs);
+    else {
+        entry->SetAttrs(selected ? Color::ListItemHighlighted : Color::Default);
+    }
     return entry;
 }

@@ -49,61 +49,24 @@ namespace musik { namespace cube {
     };
 
     class PlayQueueOverlays {
-        public:
-            using AddToPlaylistCallback = TrackListView::AddToPlaylist;
-            using PlaylistPickedCallback = std::function<void(const musik::core::api::PlaylistEntry&)>;
+    public:
+        using AddToPlaylistCallback = TrackListView::AddToPlaylist;
 
-            static void ShowQueueError(mc_result status);
+        static void ShowQueueError(mc_result status);
 
-            static void ShowAddTrackOverlay(
-                musik::core::runtime::IMessageQueue& messageQueue,
-                musik::core::api::Context& musikcore,
-                AsyncCallbackScope::Token token,
-                musik::core::api::TrackRef track,
-                bool allowPlayNow,
-                AddToPlaylistCallback addToPlaylist = {});
+        static void ShowAddTrackOverlay(musik::core::runtime::IMessageQueue& messageQueue,
+            musik::core::api::Context& musikcore, AsyncCallbackScope::Token token, musik::core::api::TrackRef track,
+            bool allowPlayNow, AddToPlaylistCallback addToPlaylist = {});
 
-            static void ShowAddCategoryOverlay(
-                musik::core::api::Context& musikcore,
-                AsyncCallbackScope::Token token,
-                const std::string& fieldColumn,
-                const std::string& fieldValue,
-                int64_t fieldId,
-                AddToPlaylistCallback addToPlaylist = {});
+        static void ShowAddCategoryOverlay(musik::core::api::Context& musikcore, AsyncCallbackScope::Token token,
+            const std::string& fieldColumn, const std::string& fieldValue, int64_t fieldId,
+            AddToPlaylistCallback addToPlaylist = {});
 
-            static void ShowAlbumDividerOverlay(
-                musik::core::runtime::IMessageQueue& messageQueue,
-                musik::core::api::Context& musikcore,
-                AsyncCallbackScope::Token token,
-                musik::core::api::TrackRef firstTrack,
-                AddToPlaylistCallback addToPlaylist = {});
+        static void ShowAlbumDividerOverlay(musik::core::runtime::IMessageQueue& messageQueue,
+            musik::core::api::Context& musikcore, AsyncCallbackScope::Token token,
+            musik::core::api::TrackRef firstTrack, AddToPlaylistCallback addToPlaylist = {});
 
-            static void ShowPlaylistPicker(musik::core::api::Context& musikcore, const musik::core::api::Library& library,
-                const std::string& title, bool allowCreate,
-                AsyncCallbackScope::Token token, PlaylistPickedCallback picked, int64_t preferredId = 0);
-            static void ShowSavePlaylistOverlay(musik::core::api::Context& musikcore,
-                std::shared_ptr<const musik::core::api::Library> library,
-                AsyncCallbackScope::Token token, const musik::core::api::PlaylistEntry& playlist,
-                musik::core::api::TrackList tracks, std::function<void(int64_t)> saved = {});
-            static void ShowRenamePlaylistOverlay(musik::core::api::Context& musikcore,
-                std::shared_ptr<const musik::core::api::Library> library,
-                AsyncCallbackScope::Token token, const musik::core::api::PlaylistEntry& playlist,
-                std::function<void(int64_t)> renamed = {});
-            static void ShowDeletePlaylistOverlay(musik::core::api::Context& musikcore,
-                std::shared_ptr<const musik::core::api::Library> library,
-                AsyncCallbackScope::Token token, const musik::core::api::PlaylistEntry& playlist,
-                std::function<void(int64_t)> deleted = {});
-
-            static void ShowAddToPlaylistPicker(musik::core::api::Context& musikcore,
-                AsyncCallbackScope::Token token,
-                musik::core::api::TrackList tracks);
-
-        private:
-            PlayQueueOverlays() noexcept;
-
-            static void ShowPlaylistNameOverlay(const std::string& title, const std::string& name,
-                std::function<void(const std::string&)> accepted);
-            static void ShowPlaylistConfirmation(const std::string& messageKey, const std::string& name,
-                std::function<void()> accepted);
+    private:
+        PlayQueueOverlays() = delete;
     };
 } }

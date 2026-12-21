@@ -213,7 +213,7 @@ void MainLayout::Start() {
     });
     this->playlistListener = this->musikcore.RegisterPlaylistListener([this](const mc_playlist_event& notification) {
         if (this->libraryLayout && notification.type <= MC_PLAYLIST_DELETED) {
-            this->libraryLayout->OnPlaylistChanged();
+            this->libraryLayout->OnPlaylistChanged(notification);
         }
     });
     this->playbackListener = this->playback.RegisterListener([this](const mc_playback_event& notification) {

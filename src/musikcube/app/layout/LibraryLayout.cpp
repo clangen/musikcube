@@ -48,6 +48,8 @@
 
 #include <app/util/LibraryMode.h>
 #include <app/overlay/BrowseOverlays.h>
+#include <app/overlay/SmartPlaylistOverlay.h>
+#include <app/overlay/PlaylistOverlays.h>
 #include <app/overlay/PlayQueueOverlays.h>
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>
@@ -216,7 +218,7 @@ void LibraryLayout::InitializeWindows(musik::core::api::Context& musikcore) {
     this->trackSearchLayout = std::make_shared<TrackSearchLayout>(
         std::move(searchRows), musikcore);
     const auto addTracks = [this, &musikcore](api::TrackList tracks) {
-        PlayQueueOverlays::ShowAddToPlaylistPicker(musikcore, this->playlistWork.CurrentToken(), std::move(tracks));
+        PlaylistOverlays::ShowAddToPlaylistPicker(musikcore, this->playlistWork.CurrentToken(), std::move(tracks));
     };
     this->browseLayout->SetAddToPlaylistCallback(addTracks);
     this->trackSearchLayout->SetAddToPlaylistCallback(addTracks);
@@ -392,6 +394,16 @@ bool LibraryLayout::SetFocus(cursespp::IWindowPtr window) {
 
 void LibraryLayout::ProcessMessage(musik::core::runtime::IMessage& message) {
     switch (message.Type()) {
+        case message::JumpToPlaylist: {
+            const auto library = this->musikcore.GetLibrary();
+            const auto& saved = static_cast<const PlaylistSaved&>(message);
+            if (library && saved.library.SameLibrary(*library)) {
+                this->ShowBrowse();
+                this->browseLayout->JumpToPlaylist(message.UserData1());
+            }
+        }
+        break;
+
         case message::JumpToCategory: {
             const auto library = this->musikcore.GetLibrary();
             const auto& jump = static_cast<const CategoryJump&>(message);
@@ -419,8 +431,8 @@ void LibraryLayout::ProcessMessage(musik::core::runtime::IMessage& message) {
     LayoutBase::ProcessMessage(message);
 }
 
-void LibraryLayout::OnPlaylistChanged() {
-    this->browseLayout->OnPlaylistChanged();
+void LibraryLayout::OnPlaylistChanged(const mc_playlist_event& event) {
+    this->browseLayout->OnPlaylistChanged(&event);
 }
 
 void LibraryLayout::OnIndexerEvent(mc_indexer_event_type event, int updates) {

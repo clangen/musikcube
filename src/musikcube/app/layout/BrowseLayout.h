@@ -39,6 +39,7 @@
 #include <cursespp/TextInput.h>
 
 #include <app/window/CategoryListView.h>
+#include <app/util/Hotkeys.h>
 #include <app/window/TrackListView.h>
 #include <musikcore/settings.hpp>
 
@@ -57,12 +58,26 @@ namespace musik {
 
                 using HeaderClickHandler = std::function<void()>;
 
-                BrowseLayout(
-                    musik::core::api::Context& context);
-
+                /* implemented by BrowseLayout.cpp */
+                BrowseLayout(musik::core::api::Context& context);
                 virtual ~BrowseLayout();
+
+                void LoadLastSession();
                 void OnIndexerProgress(int count);
-                void OnPlaylistChanged();
+                void ProcessMessage(musik::core::runtime::IMessage& message) override;
+                void PlayFromTop();
+                void SetOnHeaderClicked(HeaderClickHandler handler);
+                bool KeyPress(const std::string& key) override;
+
+                /* implemented by BrowseLayoutNavigation.cpp */
+                void SwitchCategory(const std::string& fieldName);
+                void ScrollTo(const std::string& fieldType, int64_t fieldId);
+
+                /* implemented by BrowseLayoutPlaylists.cpp */
+                void OnPlaylistChanged(const mc_playlist_event* event = nullptr);
+                void JumpToPlaylist(int64_t id);
+
+                /* inline */
                 void CancelTrackRequests() {
                     this->playlistWork.Invalidate();
                     this->categoryList->CancelQuery();
@@ -73,51 +88,50 @@ namespace musik {
                     this->trackList->SetAddToPlaylistCallback(std::move(callback));
                 }
 
-                /* IWindow */
-                bool KeyPress(const std::string& key) override;
-                void ProcessMessage(musik::core::runtime::IMessage &message) override;
-
-                void ScrollTo(const std::string& fieldType, int64_t fieldId);
-                void SwitchCategory(const std::string& fieldName);
-                void PlayFromTop();
-
-                void SetOnHeaderClicked(HeaderClickHandler handler);
-
-                void LoadLastSession();
-
             protected:
-                /* LayoutBase */
+                /* implemented by BrowseLayout.cpp */
                 void OnLayout() override;
 
             private:
+                enum class ManualEdit { Clean, Modified, Conflict, Saving };
+
+                /* implemented by BrowseLayout.cpp */
                 void InitializeWindows();
                 void SaveSession();
-
-                void RequeryTrackList(cursespp::ListWindow *view, bool refresh = false);
-
-                void OnCategoryViewSelectionChanged(
-                    cursespp::ListWindow *view, size_t newIndex, size_t oldIndex);
-
-                void OnCategoryViewInvalidated(
-                    cursespp::ListWindow *view, size_t selectedIndex);
-
-                void OnCategoryFilterChanged(
-                    cursespp::TextInput* sender, std::string value);
-
-                void OnCategoryFilterEnterPressed(cursespp::TextInput* sender);
-
                 void OnWindowMouseEvent(
                     cursespp::Window* window, const cursespp::IMouseHandler::Event* mouseEvent);
 
-                void UpdateTrackTitle();
-
-                bool IsPlaylist();
-                bool ProcessEditOperation(const std::string& key);
-                bool ProcessPlaylistOperation(const std::string& key);
-                void ShowModifiedLabel(bool show);
+                /* implemented by BrowseLayoutNavigation.cpp */
+                void UpdateCategoryTitle();
+                void RefreshCategories();
+                void ToggleCategoryFilter();
+                void OnCategoryFilterChanged(cursespp::TextInput* sender, std::string value);
+                void OnCategoryFilterEnterPressed(cursespp::TextInput* sender);
+                void ApplyCategoryFilter();
+                void OnCategoryViewSelectionChanged(cursespp::ListWindow* view, size_t newIndex, size_t oldIndex);
+                void OnCategoryViewInvalidated(cursespp::ListWindow* view, size_t selectedIndex);
+                void RequeryTrackList(bool refresh = false);
                 void ShowTrackSortOverlay();
 
-                bool playlistModified{ false };
+                /* implemented by BrowseLayoutPlaylists.cpp */
+                bool IsPlaylist();
+                bool CanEditTracks() const;
+                void SetManualEdit(ManualEdit state);
+                void UpdatePlaylistHint();
+                bool CanSelectPlaylist(int64_t id);
+                bool ProcessPlaylistOperation(const std::string& key);
+                void ShowPlaylistActions();
+                void PlaylistCommand(Hotkeys::Id command);
+                void CopyPlaylist(int64_t id, std::shared_ptr<const core::api::Library> target);
+                bool ProcessEditOperation(const std::string& key);
+                void ConfirmLeave(std::function<void()> next);
+                void FinishManualEdit(const std::function<void()>& next);
+                void SaveManual(std::function<void()> next);
+
+                /* inline */
+                bool PlaylistModified() const { return this->manualEdit != ManualEdit::Clean; }
+
+                ManualEdit manualEdit { ManualEdit::Clean };
                 bool showCategoryListFilter{ false };
                 std::string currentFilter;
                 musik::core::api::Context& musikcore;

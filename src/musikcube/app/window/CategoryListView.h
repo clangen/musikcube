@@ -34,122 +34,124 @@
 
 #pragma once
 
-#include <musikcore/library.hpp>
 #include <app/util/AsyncCallbackScope.h>
-
-#include <sigslot/sigslot.h>
-
 #include <cursespp/ListWindow.h>
 #include <cursespp/ScrollAdapterBase.h>
-
-
+#include <musikcore/context.hpp>
+#include <musikcore/library.hpp>
 #include <musikcore/playback.hpp>
-#include <musikcore/message.hpp>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
-#include <mutex>
+namespace musik { namespace cube {
+    class CategoryListView : public cursespp::ListWindow {
+    public:
+        using AddToPlaylist = std::function<void(core::api::TrackList)>;
+        using PlaylistSelectionGuard = std::function<bool(int64_t)>;
 
-namespace musik {
-    namespace cube {
-        class CategoryListView:
-            public cursespp::ListWindow,
-            public sigslot::has_slots<>
-        {
-            public:
-                using AddToPlaylist = std::function<void(musik::core::api::TrackList)>;
-                void SetAddToPlaylistCallback(AddToPlaylist callback) {
-                    this->addToPlaylist = std::move(callback);
-                }
+        /* implemented by CategoryListView.cpp */
+        CategoryListView(core::api::Context& musikcore, const std::string& fieldName);
+        ~CategoryListView() override;
 
-                CategoryListView(
-                    musik::core::api::Context& musikcore,
-                    const std::string& fieldName);
+        void OnVisibilityChanged(bool visible) override;
+        void OnParentVisibilityChanged(bool visible) override;
+        void SetFieldName(const std::string& fieldName);
+        void RequeryWithField(const std::string& fieldName, const std::string& filter = "",
+            int64_t selectAfterQuery = -1);
+        void Requery(mc_track_search_mode matchType, const std::string& filter = "", int64_t selectAfterQuery = -1);
+        void Requery(const std::string& filter, int64_t selectAfterQuery = -1);
+        void Requery(int64_t selectAfterQuery = -1);
+        void CancelQuery();
+        void Reset();
+        int64_t GetSelectedId();
+        bool KeyPress(const std::string& key) override;
 
-                virtual ~CategoryListView();
+        /* implemented by CategoryListViewPlaylists.cpp */
+        void RefreshPlaylists();
+        bool SetSelectedIndex(size_t index) override;
+        void FilterPlaylists(const std::string& filter);
+        const core::api::PlaylistEntry* SelectedPlaylist();
 
-                void RequeryWithField(
-                    mc_track_search_mode matchType,
-                    const std::string& fieldName,
-                    const std::string& filter = "",
-                    const int64_t selectAfterQuery = -1LL);
+        /* inline */
+        std::string GetFieldName() const { return this->fieldName; }
+        bool Loading() const { return this->activeQuery != 0; }
+        bool ListingFailed() const { return this->listingFailed; }
 
-                void RequeryWithField(
-                    const std::string& fieldName,
-                    const std::string& filter = "",
-                    const int64_t selectAfterQuery = -1LL);
+        void SetAddToPlaylistCallback(AddToPlaylist callback) {
+            this->addToPlaylist = std::move(callback);
+        }
+        void SetPlaylistSelectionGuard(PlaylistSelectionGuard guard) {
+            this->selectionGuard = std::move(guard);
+        }
 
-                void Requery(
-                    mc_track_search_mode matchType,
-                    const std::string& filter = "",
-                    const int64_t selectAfterQuery = -1LL);
+    protected:
+        /* implemented by CategoryListView.cpp */
+        bool OnEntryContextMenu(size_t index) override;
+        cursespp::IScrollAdapter& GetScrollAdapter() override;
 
-                void Requery(
-                    const std::string& filter,
-                    const int64_t selectAfterQuery = -1LL);
+        /* implemented by CategoryListViewPlaylists.cpp */
+        void OnSelectionChanged(size_t newIndex, size_t oldIndex) override;
 
-                void Requery(const int64_t selectAfterQuery);
+    private:
+        class Adapter : public cursespp::ScrollAdapterBase {
+        public:
+            explicit Adapter(CategoryListView& parent) : parent(parent) {}
 
-                void Requery();
+            /* implemented by CategoryListView.cpp */
+            size_t GetEntryCount() override;
+            EntryPtr GetEntry(cursespp::ScrollableWindow* window, size_t index) override;
 
-                void Reset();
-                void CancelQuery();
-
-                int64_t GetSelectedId();
-                std::string GetSelectedValue();
-                std::string GetFilter();
-                std::string GetFieldName();
-                void SetFieldName(const std::string& fieldName);
-
-                /* IWindow */
-                bool KeyPress(const std::string& key) override;
-                void OnVisibilityChanged(bool visible) override;
-                void OnParentVisibilityChanged(bool visible) override;
-
-            protected:
-                /* IListWindow */
-                cursespp::IScrollAdapter& GetScrollAdapter() override;
-                bool OnEntryContextMenu(size_t index) override;
-
-                void ApplyCategories(std::vector<musik::core::api::CategoryEntry> categories);
-                void ReadCategoryPage(std::shared_ptr<std::vector<musik::core::api::CategoryEntry>> categories);
-                void ShowContextMenu();
-                class Adapter : public cursespp::ScrollAdapterBase {
-                public:
-                    Adapter(CategoryListView &parent);
-
-                    size_t GetEntryCount() override;
-
-                    cursespp::IScrollAdapter::EntryPtr
-                        GetEntry(cursespp::ScrollableWindow* window, size_t index) override;
-
-                private:
-                    CategoryListView &parent;
-                    cursespp::IScrollAdapter::ScrollPosition spos;
-                };
-
-            private:
-                AddToPlaylist addToPlaylist;
-                void RefreshPlayingCategory();
-                bool IsPlayingCategory(const musik::core::api::CategoryEntry& entry) const;
-                void ScrollToPlaying();
-
-                Adapter *adapter;
-
-                musik::core::api::Context& musikcore;
-                musik::core::api::Listener queueListener;
-                musik::core::api::Playback playback;
-                AsyncCallbackScope categoryWork;
-                AsyncCallbackScope playingWork;
-                mc_request_id activeQuery = 0;
-
-                mc_request_id playingQuery = 0;
-                std::optional<int64_t> playingCategoryId;
-                std::string playingCategoryName;
-
-                std::string fieldName, fieldIdColumn;
-                std::string filter;
-                mc_track_search_mode matchType{ MC_TRACK_SEARCH_SUBSTRING };
-                int64_t selectAfterQuery;
-                std::vector<musik::core::api::CategoryEntry> metadata;
+        private:
+            CategoryListView& parent;
         };
-    }
-}
+
+        /* implemented by CategoryListView.cpp */
+        void RequeryWithField(mc_track_search_mode matchType, const std::string& fieldName,
+            const std::string& filter, int64_t selectAfterQuery);
+        void ReadCategoryPage(std::shared_ptr<std::vector<core::api::CategoryEntry>> categories);
+        void ApplyCategories(std::vector<core::api::CategoryEntry> categories);
+        std::string GetSelectedValue();
+        void ClearPlayingCategory();
+        void RefreshPlayingCategory();
+        bool IsPlayingCategory(const core::api::CategoryEntry& entry) const;
+        void ScrollToPlaying();
+        void ShowContextMenu();
+
+        /* implemented by CategoryListViewPlaylists.cpp */
+        void ReadPlaylists();
+        void UpdateVisiblePlaylists();
+        const core::api::PlaylistEntry* PlaylistAt(size_t index) const;
+
+        /* inline */
+        bool ShowingPlaylists() const { return this->fieldName == MC_LIBRARY_CATEGORY_PLAYLISTS; }
+
+        core::api::Context& musikcore;
+        core::api::Playback playback;
+        core::api::Listener queueListener;
+        Adapter adapter;
+        AddToPlaylist addToPlaylist;
+
+        AsyncCallbackScope categoryWork;
+        mc_request_id activeQuery = 0;
+        std::string fieldName;
+        std::string fieldIdColumn;
+        std::string filter;
+        mc_track_search_mode matchType { MC_TRACK_SEARCH_SUBSTRING };
+        int64_t selectAfterQuery = -1;
+        std::vector<core::api::CategoryEntry> metadata;
+
+        AsyncCallbackScope playingWork;
+        mc_request_id playingQuery = 0;
+        std::optional<int64_t> playingCategoryId;
+        std::string playingCategoryName;
+
+        PlaylistSelectionGuard selectionGuard;
+        std::vector<core::api::PlaylistEntry> playlists;
+        std::vector<size_t> visiblePlaylists;
+        bool listingFailed = false;
+    };
+} }

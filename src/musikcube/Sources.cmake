@@ -1,6 +1,8 @@
 set(musikcube_sources
   Main.cpp
   app/layout/BrowseLayout.cpp
+  app/layout/BrowseLayoutNavigation.cpp
+  app/layout/BrowseLayoutPlaylists.cpp
   app/layout/CategorySearchLayout.cpp
   app/layout/ConsoleLayout.cpp
   app/layout/DirectoryLayout.cpp
@@ -45,7 +47,11 @@ set(musikcube_sources
   app/util/UpdateCheck.cpp
   app/util/WindowUtil.cpp
   app/window/CategoryListView.cpp
+  app/window/CategoryListViewPlaylists.cpp
   app/window/TrackListView.cpp
+  app/window/TrackListViewActions.cpp
+  app/window/TrackListViewResults.cpp
+  app/window/TrackListViewRows.cpp
   app/window/TransportWindow.cpp
   cursespp/App.cpp
   cursespp/AppLayout.cpp
