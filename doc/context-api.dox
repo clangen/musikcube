@@ -28,7 +28,9 @@
  * Pass a view to mc_playlist_register_listener() to receive its playlist
  * changes while another tab is selected. Pass NULL to follow the selection.
  * Explicit subscriptions require MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS.
- * Release them with mc_unregister_listener() when the tab closes.
+ * A remote library can report edits made by the server or other clients.
+ * Reload playlists after reconnecting to pick up missed changes.
+ * Release the subscription with mc_unregister_listener() when the tab closes.
  *
  * Switching tabs keeps the play queue and its source. Play now can adopt
  * a different source. Inserting tracks from a different library into a

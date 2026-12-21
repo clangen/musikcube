@@ -7,6 +7,7 @@
  */
 
 #include <musikcore/playback.h>
+#include <musikcore/library.h>
 #include <musikcore/equalizer.h>
 #include <musikcore/output.h>
 #include <musikcore/indexer.h>
@@ -188,6 +189,37 @@ typedef struct mc_plugin_playback_event {
 #define MC_PLUGIN_PLAYBACK_EVENT_DEFAULT \
     { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_STATE_DEFAULT, { NULL } }
 
+/** Identifies the local library change sent to a playback remote. */
+typedef enum mc_plugin_library_event_type MC_ENUM_BASE {
+    MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED = 0 /**< A saved playlist changed. */
+} mc_plugin_library_event_type;
+MC_CHECK_ENUM(mc_plugin_library_event_type);
+
+/** Read the field selected by mc_plugin_library_event.type. */
+typedef union mc_plugin_library_event_payload {
+    /** For MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED, the host owns the change until the callback returns. */
+    const mc_playlist_event* playlist;
+
+    /** Reserved for future event types. */
+    uint64_t reserved;
+} mc_plugin_library_event_payload;
+
+/** One change in the local library served by the remote. Ignore unknown types. */
+typedef struct mc_plugin_library_event {
+    /** Size in bytes. Initialize with MC_PLUGIN_LIBRARY_EVENT_DEFAULT. */
+    uint32_t struct_size;
+
+    /** Kind of change. Defaults to MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED. */
+    mc_plugin_library_event_type type;
+
+    /** Data for this change. The host owns all pointers until the callback returns. */
+    mc_plugin_library_event_payload payload;
+} mc_plugin_library_event;
+
+/** Initial values for a library event. */
+#define MC_PLUGIN_LIBRARY_EVENT_DEFAULT \
+    { sizeof(mc_plugin_library_event), MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED, { NULL } }
+
 /**
  * Functions a remote implements to receive playback changes, for example to
  * handle media keys or serve requests from a remote app. The host stops and
@@ -247,10 +279,20 @@ typedef struct mc_playback_remote_vtable {
      * @thread_dispatcher
      */
     mc_result (MC_CALL* join)(void* instance, mc_error** error);
+
+    /**
+     * Optionally receive committed changes to the local library, even when the application
+     * selects another library. Ignore unknown event types. Do not block the dispatcher.
+     *
+     * @lifetime_callback{Event and its payload}
+     *
+     * @thread_dispatcher
+     */
+    void (MC_CALL* library_changed)(void* instance, const mc_plugin_library_event* event);
 } mc_playback_remote_vtable;
 
 /** Initial values for the remote function table. */
-#define MC_PLAYBACK_REMOTE_VTABLE_DEFAULT { sizeof(mc_playback_remote_vtable), NULL, NULL, NULL, NULL, NULL, NULL }
+#define MC_PLAYBACK_REMOTE_VTABLE_DEFAULT { sizeof(mc_playback_remote_vtable), NULL, NULL, NULL, NULL, NULL, NULL, NULL }
 
 /** A plugin registers this table during initialization. When playback is ready,
  * musikcore calls `create()` to make the controller that handles commands from the plugin's

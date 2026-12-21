@@ -78,6 +78,16 @@ namespace musik { namespace core { namespace plugin {
                         return created;
                     }
                     musik::contract::Assert(this->instance, "playback remote factory returned no instance");
+                    const auto& methods = *api.instance_api;
+                    constexpr auto libraryChangedSize =
+                        offsetof(mc_playback_remote_vtable, library_changed) + sizeof(methods.library_changed);
+                    if (methods.struct_size >= libraryChangedSize && methods.library_changed) {
+                        const auto watch =
+                            this->libraryService.WatchPlaylists(PlaylistChanged, this, &this->playlistListener);
+                        if (watch != MC_OK) {
+                            return watch;
+                        }
+                    }
                     this->dispatch.Open();
                     this->started = true;
                     try {
@@ -113,6 +123,7 @@ namespace musik { namespace core { namespace plugin {
 
             mc_unregister_listener(&this->playbackListener);
             mc_unregister_listener(&this->queueListener);
+            mc_unregister_listener(&this->playlistListener);
             mc_playback_destroy(&this->playback);
             if (this->started) {
                 this->factory.InvokeCallback("playback remote stop threw", [&](const auto& api) {
@@ -265,6 +276,20 @@ namespace musik { namespace core { namespace plugin {
             });
         }
 
+        static void MC_CALL PlaylistChanged(void* context, const mc_playlist_event* change) {
+            auto& self = *static_cast<Remote*>(context);
+            const mc_plugin_library_event event {
+                .struct_size = sizeof(mc_plugin_library_event),
+                .type = MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED,
+                .payload = {
+                    .playlist = change,
+                },
+            };
+            self.factory.InvokeCallback("playback remote library notification threw", [&](const auto& api) {
+                api.instance_api->library_changed(self.instance, &event);
+            });
+        }
+
         static void MC_CALL QueueChanged(void* context, const mc_play_queue_event*) {
             auto& self = *static_cast<Remote*>(context);
             self.factory.InvokeCallback("playback remote queue notification threw", [&](const auto& api) {
@@ -287,6 +312,7 @@ namespace musik { namespace core { namespace plugin {
         mc_playback* playback = nullptr;
         mc_subscription* playbackListener = nullptr;
         mc_subscription* queueListener = nullptr;
+        mc_subscription* playlistListener = nullptr;
         void* instance = nullptr;
         bool started = false;
     };

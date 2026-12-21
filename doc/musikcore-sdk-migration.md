@@ -85,6 +85,9 @@ not guarantee matching layouts.
   `library.RegisterPlaylistListener(context, callback)` in C++,
   `library.playlist_events(&context)` in Rust or
   `context.RegisterPlaylistListener(callback, library)` in .NET.
+  To receive remote edits, update the server core and server plugin together
+  and reopen the remote view. Older plugins can keep using the original
+  playback remote table without the optional `library_changed` callback.
 - Use `mc_library_is_same()` before passing IDs between views. Rust scoped
   IDs now accept aliases and retain their library until dropped. This can
   keep a writer open after you release the original library handle.

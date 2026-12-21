@@ -118,6 +118,7 @@ namespace musik { namespace core { namespace net {
             StateVersion connectionVersion;
             StateVersion libraryVersion;
             int64_t apiVersion;
+            bool playlistEvents;
             std::string libraryUuid;
         };
 
@@ -151,6 +152,7 @@ namespace musik { namespace core { namespace net {
         const std::string deviceId;
         std::string authId;
         int64_t apiVersion = 0;
+        bool playlistEvents = false;
 
         struct SocketContext {
             explicit SocketContext(StateVersion version)

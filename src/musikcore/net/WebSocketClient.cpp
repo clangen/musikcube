@@ -159,6 +159,8 @@ void WebSocketClient::CreateSocket() {
                     environment[wire::field::api_version].is_number_integer()
                     ? environment[wire::field::api_version].get<int64_t>()
                     : 0;
+                this->playlistEvents = environment.contains(wire::field::playlist_events) &&
+                    environment.at(wire::field::playlist_events) == true;
                 this->serverVersion = environment[wire::field::app_version].get<std::string>();
                 if (!this->ignoreVersionMismatch && !isVersionCompatible(this->serverVersion)) {
                     lock.unlock();
@@ -438,6 +440,7 @@ WebSocketClient::ConnectionInfo WebSocketClient::GetConnectionInfo() const {
         .connectionVersion = this->socket ? this->socket->version : StateVersion{},
         .libraryVersion = this->libraryVersion,
         .apiVersion = this->apiVersion,
+        .playlistEvents = this->playlistEvents,
         .libraryUuid = this->state == State::Connected ? this->libraryUuid : std::string{},
     };
 }

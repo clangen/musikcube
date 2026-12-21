@@ -58,6 +58,7 @@ class WebSocketServer {
         void Wait();
 
         void PostPlaybackChanged(bool queue) noexcept;
+        void PostPlaylistChanged(const mc_playlist_event& event) noexcept;
 
     private:
         /* our special server config that supports gzip */

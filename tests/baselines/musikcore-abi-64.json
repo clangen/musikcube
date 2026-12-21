@@ -711,7 +711,7 @@
     },
     "mc_playback_remote_vtable": {
       "kind": "struct",
-      "size": 56, "alignment": 8,
+      "size": 64, "alignment": 8,
       "required_prefix": 56,
       "fields": {
         "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
@@ -720,7 +720,8 @@
         "queue_changed": { "offset": 24, "size": 8, "type": "void MC_CALL(void*)" },
         "start": { "offset": 32, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" },
         "request_stop": { "offset": 40, "size": 8, "type": "void MC_CALL(void*)" },
-        "join": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" }
+        "join": { "offset": 48, "size": 8, "type": "mc_result MC_CALL(void*, mc_error**)" },
+        "library_changed": { "offset": 56, "size": 8, "type": "void MC_CALL(void*, const mc_plugin_library_event*)" }
       }
     },
     "mc_playback_state": {
@@ -920,6 +921,24 @@
         "version": { "offset": 16, "size": 8, "type": "const char*" },
         "filename": { "offset": 24, "size": 8, "type": "const char*" },
         "enabled": { "offset": 32, "size": 1, "type": "bool" }
+      }
+    },
+    "mc_plugin_library_event": {
+      "kind": "struct",
+      "size": 16, "alignment": 8,
+      "required_prefix": 16,
+      "fields": {
+        "struct_size": { "offset": 0, "size": 4, "type": "uint32_t" },
+        "type": { "offset": 4, "size": 4, "type": "mc_plugin_library_event_type" },
+        "payload": { "offset": 8, "size": 8, "type": "mc_plugin_library_event_payload" }
+      }
+    },
+    "mc_plugin_library_event_payload": {
+      "kind": "union",
+      "size": 8, "alignment": 8,
+      "fields": {
+        "playlist": { "offset": 0, "size": 8, "type": "const mc_playlist_event*" },
+        "reserved": { "offset": 0, "size": 8, "type": "uint64_t" }
       }
     },
     "mc_plugin_library_service": {
@@ -1614,6 +1633,12 @@
       "values": {
         "MC_PLAYLIST_GLOBAL": 0,
         "MC_PLAYLIST_SOURCE": 1
+      }
+    },
+    "mc_plugin_library_event_type": {
+      "size": 4, "alignment": 4,
+      "values": {
+        "MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED": 0
       }
     },
     "mc_predicate_field_type": {

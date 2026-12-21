@@ -59,10 +59,6 @@ mc_result MC_CALL mc_library_update_smart_playlist_async(
 }
 
 namespace musik { namespace core { namespace library {
-    bool Library::Matches(const LibraryService*) const {
-        return false;
-    }
-
     mc_result OpenPlaylist(const ffi::LibraryRequestContext&, int64_t, mc_track_search_completion_fn,
         void*, mc_request_id*)
     {

@@ -58,6 +58,7 @@ static json getEnvironment(Context& context) {
         { serverprefs::AudioEnabled, context.settings.Boolean(serverprefs::AudioEnabled.c_str()) },
         { serverprefs::AudioPort, context.settings.Integer(serverprefs::AudioPort.c_str()) },
         { wire::field::library_uuid, context.library->library_uuid },
+        { wire::field::playlist_events, true },
         { wire::field::sdk_version, wire::ClientSdkVersion },
         { wire::field::app_version, MUSIKCUBE_VERSION },
         { wire::field::api_version, wire::ApiVersion }
@@ -442,6 +443,22 @@ void WebSocketServer::HandleRequest(connection_hdl connection, json& request) {
     this->RespondWithInvalidRequest(connection, name, id);
 }
 
+void WebSocketServer::PostPlaylistChanged(const mc_playlist_event& event) noexcept {
+    try {
+        this->PostToIo([this, type = event.type, id = event.payload.playlist_id] {
+            json options = {
+                { wire::field::type, wire::value::playlist },
+                { wire::field::change, type },
+                { wire::field::playlist_id, id },
+            };
+            this->Broadcast(wire::broadcast::library_changed, options);
+        });
+    }
+    catch (...) {
+        this->context.Log(MC_LOG_ERROR, TAG, "could not queue playlist notification");
+    }
+}
+
 void WebSocketServer::Broadcast(const std::string& name, json& options) {
     json msg;
     msg[wire::field::name] = name;
@@ -459,7 +476,7 @@ void WebSocketServer::Broadcast(const std::string& name, json& options) {
                     websocketpp::lib::error_code error;
                     wss->send(keyValue.first, str, websocketpp::frame::opcode::text, error);
                     if (error) {
-                        this->context.Log(MC_LOG_WARNING, TAG, "could not deliver playback broadcast");
+                        this->context.Log(MC_LOG_WARNING, TAG, "could not deliver broadcast");
                     }
                 }
             }

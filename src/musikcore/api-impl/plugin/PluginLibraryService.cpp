@@ -151,6 +151,16 @@ mc_result MC_CALL PluginLibraryService::GetTrackIds(void* context, const mc_trac
     return MC_OK;
 }
 
+mc_result PluginLibraryService::WatchPlaylists(
+    mc_playlist_changed_fn callback, void* data, mc_subscription** out) const
+{
+    /* keep serving local edits even when the application selects a remote tab. */
+    const mc_library local {
+        .instance = this->instance,
+    };
+    return mc_playlist_register_listener(&this->context, &local, callback, data, out);
+}
+
 void PluginLibraryService::CancelReads() noexcept {
     this->context.mainDispatcher->CancelOwned(this->cancelled);
 }

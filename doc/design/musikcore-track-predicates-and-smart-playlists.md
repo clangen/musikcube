@@ -549,10 +549,16 @@ invalidates the prior editor's target.
 
 ### Automatic refresh is a second contract
 
-Reopening is sufficient for v1. For live views, publish a **possible membership
-change** after committed scans, metadata edits, ratings, play history and
-rule edits. Existing [playlist subscriptions](../adr/0017-library-status-and-observers.md)
-cover playlist mutations. [Rating writes](../../src/musikcore/library/query/SetTrackRatingQuery.cpp)
+[Playlist subscriptions](../adr/0017-library-status-and-observers.md) cover
+committed creates, renames, edits and deletes. A server advertising
+`playlist_events` sends a `library_changed` broadcast with `type` set to
+`playlist`, `change` set to the `mc_playlist_event_type` value and a positive
+`playlist_id`. Refresh the listing and reopen an affected result on a contents
+change, including a rule edit. Keep the running play queue intact.
+
+Live views would also need a **possible membership change** after committed
+scans, metadata edits, ratings and play history updates.
+[Rating writes](../../src/musikcore/library/query/SetTrackRatingQuery.cpp)
 and [play-history writes](../../src/musikcore/library/query/MarkTrackPlayedQuery.cpp)
 can change membership without a playlist mutation.
 

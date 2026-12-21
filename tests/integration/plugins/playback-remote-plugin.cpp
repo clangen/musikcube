@@ -2,6 +2,7 @@
 #include <musikcore/plugin/library.h>
 #include <musikcore/plugin/indexer.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -454,15 +455,17 @@ namespace {
             return MC_ERROR_PLUGIN;
         }
         if (std::getenv("MUSIKCORE_TEST_REMOTE_THROW") || std::getenv("MUSIKCORE_TEST_REMOTE_THROW_START")) {
-            /* a broken plugin publishes an uncertain instance and throws across C. */
+            /* simulate a plugin built before library notifications. it must reach
+            the failing factory or start call, even with the shorter table. */
             static const mc_playback_remote_vtable methods {
-                sizeof(mc_playback_remote_vtable),
+                offsetof(mc_playback_remote_vtable, library_changed),
                 [](void*) { std::fputs("unsafe-destroy\n", stderr); },
                 [](void*, const mc_plugin_playback_event*) {},
                 [](void*) {},
                 [](void*, mc_error**) -> mc_result { throw std::runtime_error("foreign start threw"); },
                 [](void*) { std::fputs("unsafe-stop\n", stderr); },
                 [](void*, mc_error**) -> mc_result { return MC_OK; },
+                nullptr,
             };
             static const mc_playback_remote_factory factory {
                 sizeof(mc_playback_remote_factory), nullptr, &methods,

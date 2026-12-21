@@ -133,6 +133,7 @@ namespace {
                         }
                         if (playbackScript) {
                             reply["options"]["environment"]["api_version"] = 23;
+                            reply["options"]["environment"]["playlist_events"] = true;
                         }
                         reply["options"]["environment"]["app_version"] = version.empty()
                             ? std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." +
@@ -813,6 +814,15 @@ namespace {
         // A 4.0 server needs no feature-specific handshake to run selections.
         constexpr auto selectionFlags = MC_LIBRARY_CAPABILITY_TRACK_PREDICATES | MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS;
         if ((reconnected->GetStatus().capabilities & selectionFlags) != selectionFlags) {
+            return failure(__LINE__);
+        }
+
+        /* an older server offers playlist queries without notifications. */
+        mc_subscription* unavailable = nullptr;
+        if ((reconnected->GetStatus().capabilities & MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS) ||
+            mc_playlist_register_listener(context.Get(), reconnected->Get(), [](void*, const mc_playlist_event*) {},
+                nullptr, &unavailable) != MC_ERROR_UNSUPPORTED || unavailable)
+        {
             return failure(__LINE__);
         }
 
@@ -3511,6 +3521,67 @@ namespace {
         return a.Wait(next) == MC_OK && available && calls == 1;
     }
 
+    /* a fresh UUID on the same socket endpoint must retire both selected
+    and pinned observers of the old database, even for identical IDs. */
+    bool checkPlaylistNotifications() {
+        using namespace musik::core;
+        using namespace musik::core::api;
+        using Json = nlohmann::json;
+
+        Server server(Server::PlaybackScript(
+            [](const Json&, Json reply, const Server::Reply& send, const Server::Reply&) {
+                const auto notify = [&](Json change, Json id) {
+                    send({ { "id", "event" }, { "type", "broadcast" }, { "name", "library_changed" },
+                        { "options", { { "type", "playlist" }, { "change", change }, { "playlist_id", id } } } });
+                };
+                notify(MC_PLAYLIST_DELETED, -1);
+                notify(MC_PLAYLIST_RENAMED, "7");
+                notify(99, kPlaylistId);
+                notify(MC_PLAYLIST_RENAMED, uint64_t { UINT64_MAX });
+                notify(MC_PLAYLIST_CREATED, kPlaylistId);
+                reply["options"]["raw_query_data"] = R"({"result":[]})";
+                send(reply);
+            }));
+        runtime::MessageQueue host;
+        Context context(TestHostOptions(host));
+        auto endpoint = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        endpoint.host = "127.0.0.1";
+        endpoint.websocket_port = server.Port();
+        RemoteSession session(endpoint);
+        const auto connect = [&] {
+            std::optional<mc_result> status;
+            session.Connect(context, [&](mc_result result, mc_remote_state, std::string_view) { status = result; });
+            if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && status.has_value(); })) {
+                std::abort();
+            }
+            return status == MC_OK;
+        };
+        if (!connect()) {
+            return failure(__LINE__);
+        }
+        auto old = session.OpenLibrary();
+        context.SetLibrary(old);
+        unsigned stale = 0;
+        auto selected = context.RegisterPlaylistListener([&](const mc_playlist_event&) { ++stale; });
+        auto pinned = old.RegisterPlaylistListener(context, [&](const mc_playlist_event&) { ++stale; });
+        server.UseTestUuid(true);
+        if (session.Disconnect() != MC_OK || !connect()) {
+            return failure(__LINE__);
+        }
+        auto fresh = session.OpenLibrary();
+        std::vector<int64_t> created;
+        auto watching = fresh.RegisterPlaylistListener(context, [&](const mc_playlist_event& event) {
+            created.push_back(event.type == MC_PLAYLIST_CREATED ? event.payload.playlist_id : -1);
+        });
+        std::optional<mc_result> result;
+        fresh.ListPlaylists(context, [&](mc_result status, auto, std::string_view) { result = status; });
+        if (!AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && result.has_value(); })) {
+            std::abort();
+        }
+        return context.Dispatch() == MC_OK && result == MC_OK && !stale &&
+            created == std::vector<int64_t> { kPlaylistId };
+    }
+
     bool checkPlaybackTraffic() {
         using namespace musik::core;
         using Remote = library::RemoteLibraryService;
@@ -4481,7 +4552,7 @@ int main(int argc, char** argv) {
         if (!listener.Matches("malformed", "unanswered")) {
             return 1;
         }
-        if (checkRemoteAbi()) {
+        if (checkRemoteAbi() && checkPlaylistNotifications()) {
             return 0;
         }
         std::fputs("Remote library ABI contract failed\n", stderr);

@@ -27,7 +27,8 @@ namespace musik { namespace core { namespace library {
         {}
 
         explicit Library(const std::shared_ptr<LocalLibraryService>& local);
-        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion libraryVersion, std::string uuid);
+        Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion libraryVersion,
+            std::string uuid, bool playlistEvents);
         Library(const Library&) = delete;
         Library& operator=(const Library&) = delete;
 
@@ -47,11 +48,11 @@ namespace musik { namespace core { namespace library {
             }
             mc_library_capabilities flags = MC_LIBRARY_CAPABILITY_READ | MC_LIBRARY_CAPABILITY_WRITE |
                 MC_LIBRARY_CAPABILITY_TRACK_PREDICATES | MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS;
-            if (this->kind == LibraryService::Type::Local) {
+            if (this->playlistEvents) {
                 flags |= MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS;
-                if (this->hasIndexer) {
-                    flags |= MC_LIBRARY_CAPABILITY_INDEX;
-                }
+            }
+            if (this->hasIndexer) {
+                flags |= MC_LIBRARY_CAPABILITY_INDEX;
             }
             return flags;
         }
@@ -74,6 +75,7 @@ namespace musik { namespace core { namespace library {
         const std::shared_ptr<const query::SqliteTrackReader> reader;
         const std::shared_ptr<runtime::Dispatcher> dispatcher;
         const bool hasIndexer = false;
+        const bool playlistEvents = false;
         const StateVersion libraryVersion = {};
         const std::shared_ptr<LibraryScopeState> scope = std::make_shared<LibraryScopeState>();
     };

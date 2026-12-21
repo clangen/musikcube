@@ -35,6 +35,8 @@
 #include "pch.hpp"
 #include <future>
 #include <musikcore/net/RemotePlaybackService.h>
+#include <musikcore/net/ServerWebSocketProtocol.h>
+#include <musikcore/support/Messages.h>
 
 #include <musikcore/library/RemoteLibraryService.h>
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
@@ -68,6 +70,7 @@ using namespace musik::core::library;
 using namespace musik::core::net;
 using namespace musik::core::runtime;
 using namespace std::chrono;
+namespace wire = musik::core::net::server_websocket;
 
 #define MESSAGE_QUERY_COMPLETED 5000
 #define MESSAGE_UPDATE_CONNECTION_STATE 5002
@@ -218,9 +221,53 @@ void RemoteLibraryService::OnClientStateChanged(Client* client, State newState, 
 }
 
 void RemoteLibraryService::OnClientMessage(const nlohmann::json& message) {
-    if (RemotePlaybackService::IsPlaybackMessage(message)) {
+    if (IsLibraryChanged(message)) {
+        this->NotifyLibrary(message);
+    }
+    else if (RemotePlaybackService::IsPlaybackMessage(message)) {
         this->NotifyPlayback(&message);
     }
+}
+
+bool RemoteLibraryService::IsLibraryChanged(const nlohmann::json& message) {
+    return message.at(wire::field::type) == wire::type::broadcast &&
+        message.at(wire::field::name) == wire::broadcast::library_changed;
+}
+
+void RemoteLibraryService::NotifyLibrary(const nlohmann::json& message) {
+    const auto info = this->wsc.GetConnectionInfo();
+    const auto options = message.find(wire::field::options);
+    if (info.state != State::Connected || !info.playlistEvents || options == message.end() ||
+        !options->is_object() || !options->contains(wire::field::type) ||
+        options->at(wire::field::type) != wire::value::playlist)
+    {
+        return;
+    }
+    const auto change = options->find(wire::field::change);
+    const auto id = options->find(wire::field::playlist_id);
+    if (change == options->end() || !change->is_number_integer() || id == options->end() ||
+        !id->is_number_integer() || id->get<int64_t>() <= 0)
+    {
+        return;
+    }
+    int type;
+    switch (change->get<int64_t>()) {
+        case MC_PLAYLIST_CONTENTS_CHANGED:
+            type = message::PlaylistModified;
+            break;
+        case MC_PLAYLIST_CREATED:
+            type = message::PlaylistCreated;
+            break;
+        case MC_PLAYLIST_RENAMED:
+            type = message::PlaylistRenamed;
+            break;
+        case MC_PLAYLIST_DELETED:
+            type = message::PlaylistDeleted;
+            break;
+        default:
+            return;
+    }
+    this->LibraryChanged.Publish(type, id->get<int64_t>());
 }
 
 void RemoteLibraryService::OnClientKeepAliveTick() {

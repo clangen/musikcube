@@ -69,6 +69,7 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
     }
 
     namespace broadcast {
+        inline constexpr char library_changed[] = "library_changed";
         inline constexpr char library_scope_changed[] = "library_scope_changed";
         inline constexpr char play_queue_changed[] = "play_queue_changed";
         inline constexpr char playback_overview_changed[] = "playback_overview_changed";
@@ -90,6 +91,7 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char authenticated[] = "authenticated";
         inline constexpr char bands[] = "bands";
         inline constexpr char category[] = "category";
+        inline constexpr char change[] = "change";
         inline constexpr char category_id[] = "category_id";
         inline constexpr char count[] = "count";
         inline constexpr char count_only[] = "count_only";
@@ -129,6 +131,7 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char playing_current_time[] = "playing_current_time";
         inline constexpr char playing_duration[] = "playing_duration";
         inline constexpr char playing_track[] = "playing_track";
+        inline constexpr char playlist_events[] = "playlist_events";
         inline constexpr char playlist_id[] = "playlist_id";
         inline constexpr char playlist_name[] = "playlist_name";
         inline constexpr char position[] = "position";
@@ -176,6 +179,7 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char down[] = "down";
         inline constexpr char invalid[] = "invalid";
         inline constexpr char live[] = "live";
+        inline constexpr char playlist[] = "playlist";
         inline constexpr char rebuild[] = "rebuild";
         inline constexpr char reindex[] = "reindex";
         inline constexpr char snapshot[] = "snapshot";

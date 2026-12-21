@@ -201,6 +201,7 @@ int main(void) {
     const mc_playback_remote_factory remote = MC_PLAYBACK_REMOTE_FACTORY_DEFAULT;
     const mc_playback_remote_vtable remote_methods = MC_PLAYBACK_REMOTE_VTABLE_DEFAULT;
     const mc_plugin_playback_event remote_event = MC_PLUGIN_PLAYBACK_EVENT_DEFAULT;
+    const mc_plugin_library_event library_event = MC_PLUGIN_LIBRARY_EVENT_DEFAULT;
 
     /* unset cancellation and PCM expose no implicit resource lifetime. */
     require(cancel.struct_size == sizeof(cancel) && !cancel.context && !cancel.is_cancelled, "cancel");
@@ -254,7 +255,9 @@ int main(void) {
     /* an empty remote cannot start a worker or claim runtime services. */
     require(remote.struct_size == sizeof(remote) && !remote.create, "remote factory");
     require(remote_methods.struct_size == sizeof(remote_methods) && !remote_methods.start &&
-        !remote_methods.request_stop && !remote_methods.join, "remote lifecycle");
+        !remote_methods.request_stop && !remote_methods.join && !remote_methods.library_changed, "remote lifecycle");
+    require(library_event.struct_size == sizeof(library_event) && !library_event.payload.playlist,
+        "empty library notification");
     require(!remote_event.payload.track,
         "remote event");
     return 0;

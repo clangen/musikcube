@@ -26,11 +26,8 @@ namespace {
             }
 
             if (context.library.view != library) {
-                const auto& current = context.library.view;
-                if (!current || !library || current->Service() != library->Service()) {
-                    changes = musik::core::ffi::observe_playlists(context, library);
-                    std::swap(context.playlists.changes, changes);
-                }
+                changes = musik::core::ffi::observe_playlists(context, library);
+                std::swap(context.playlists.changes, changes);
                 previousSelection = std::exchange(context.library.selectionChangedStop, std::stop_source{});
             }
             /* Release the previous identity after dropping the context lock. */

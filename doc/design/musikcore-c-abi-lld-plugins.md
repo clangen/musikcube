@@ -794,6 +794,13 @@ cutover gate is complete.
   local integration or a network server. Design its C contract around that
   role, including safe worker shutdown where needed. The C factory and event
   tables are declared and malformed registrations are rejected by the registry.
+  The optional trailing `library_changed` callback accepts a borrowed typed
+  event as described in [ADR-0017](../adr/0017-library-status-and-observers.md).
+  On macOS arm64, `musikcore.abi.layout`, `plugins.playback_remote_adapter`
+  and `plugins.playback_remote_start_throws` cover the revised layout, event
+  validation and the original table prefix. `musikcore.abi.remote_query_transport`
+  and `musikcore.integration.api.remote_audio` check capability negotiation,
+  replacement databases and delivery across clients and reconnects.
   `plugins.playback_remote_adapter` checks the header-only C++ helper; it does
   not prove engine lifecycle order. `plugins.playback_remote_lifecycle` covers
   activation, playback events, failed start cleanup, and ordinary shutdown

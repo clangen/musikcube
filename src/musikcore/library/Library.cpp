@@ -11,12 +11,15 @@ namespace musik { namespace core { namespace library {
     , reader(local->Reader())
     , dispatcher(local, &local->Dispatcher())
     , hasIndexer(local->Indexer() != nullptr)
+    , playlistEvents(true)
     {}
 
-    Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion libraryVersion, std::string uuid)
+    Library::Library(const std::shared_ptr<RemoteLibraryService>& remote, StateVersion libraryVersion,
+        std::string uuid, bool playlistEvents)
     : uuid(std::move(uuid))
     , kind(LibraryService::Type::Remote)
     , service(remote)
+    , playlistEvents(playlistEvents)
     , libraryVersion(libraryVersion) {}
 
     StateVersion Library::ConnectionVersion() const {

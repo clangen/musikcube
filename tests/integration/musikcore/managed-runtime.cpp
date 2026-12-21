@@ -1430,11 +1430,53 @@ namespace {
         return false;
     }
 
-    bool checkRemoteSmartPlaylist(Context& context, Host& host, Library& library) {
+    bool checkRemoteSmartPlaylist(Context& context, Host& host, Library& library, const Library& local) {
         if (!(library.GetStatus().capabilities & MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS)) {
             std::fputs("remote library missing smart playlist capability\n", stderr);
             return false;
         }
+        if (!(library.GetStatus().capabilities & MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS)) {
+            std::fputs("server did not advertise remote playlist notifications\n", stderr);
+            return false;
+        }
+        /* a second connection watches the same database while the host's
+        selected library points back at its own server. */
+        const auto configuration = ReadServerConfiguration(context);
+        if (!configuration) {
+            return false;
+        }
+        auto endpoint = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        endpoint.host = "127.0.0.1";
+        endpoint.websocket_port = configuration->metadataPort;
+        endpoint.password = fixturePassword;
+        RemoteSession peer(endpoint);
+        const auto connect = [&] {
+            std::optional<mc_result> connected;
+            peer.Connect(context, [&](mc_result status, mc_remote_state, std::string_view) { connected = status; });
+            if (!waitFor(context, host, [&] { return connected.has_value(); })) {
+                std::abort();
+            }
+            return connected == MC_OK;
+        };
+        if (!connect()) {
+            return false;
+        }
+        auto background = peer.OpenLibrary();
+        using Changes = std::vector<std::pair<mc_playlist_event_type, int64_t>>;
+        Changes selected, pinned;
+        auto following = context.RegisterPlaylistListener([&](const mc_playlist_event& event) {
+            selected.emplace_back(event.type, event.payload.playlist_id);
+        });
+        auto watching = background.RegisterPlaylistListener(context, [&](const mc_playlist_event& event) {
+            pinned.emplace_back(event.type, event.payload.playlist_id);
+        });
+        Changes expected;
+        const auto observed = [&](mc_playlist_event_type type, int64_t id) {
+            expected.emplace_back(type, id);
+            return waitFor(context, host, [&] {
+                return selected.size() >= expected.size() && pinned.size() >= expected.size();
+            }) && selected == expected && pinned == expected;
+        };
         std::optional<mc_result> outcome;
         const auto completed = [&](mc_result expected = MC_OK) {
             if (!waitFor(context, host, [&] { return outcome.has_value(); })) {
@@ -1484,7 +1526,7 @@ namespace {
             id = created;
             outcome = status;
         });
-        if (!completed() || id <= 0) {
+        if (!completed() || id <= 0 || !observed(MC_PLAYLIST_CREATED, id)) {
             return false;
         }
 
@@ -1518,7 +1560,7 @@ namespace {
         query.maxTracks = 1;
         options.name = "Edited remotely";
         library.UpdateSmartPlaylist(context, id, revision, options, query, written);
-        if (!completed()) {
+        if (!completed() || !observed(MC_PLAYLIST_CONTENTS_CHANGED, id)) {
             return false;
         }
         bool renamed = false;
@@ -1551,7 +1593,7 @@ namespace {
         const std::string value(bytesPerRule - key.size(), '\x01');
         query.predicate = Predicate::AnyOf(std::vector<Predicate>(ruleCount, Predicate::Equals(key, value)));
         library.UpdateSmartPlaylist(context, id, revision + 1, options, query, written);
-        if (!completed()) {
+        if (!completed() || !observed(MC_PLAYLIST_CONTENTS_CHANGED, id)) {
             return false;
         }
 
@@ -1568,8 +1610,17 @@ namespace {
             return false;
         }
 
-        library.DeletePlaylist(context, id, written);
-        return completed();
+        /* reconnect the pinned view to the same UUID, then mutate from the
+        server's local handle and from the second authenticated client. */
+        if (peer.Disconnect() != MC_OK || !connect()) {
+            return false;
+        }
+        local.RenamePlaylist(context, id, "Server rename", written);
+        if (!completed() || !observed(MC_PLAYLIST_RENAMED, id)) {
+            return false;
+        }
+        background.DeletePlaylist(context, id, written);
+        return completed() && observed(MC_PLAYLIST_DELETED, id);
     }
 
     bool checkRemoteAudio(Context& context, Host& host, Playback& playback, const NullOutputWrites& output,
@@ -1784,7 +1835,7 @@ namespace {
                 std::fputs("Remote playlist deletion failed\n", stderr);
                 return false;
             }
-            if (!checkRemoteSmartPlaylist(context, host, *library)) {
+            if (!checkRemoteSmartPlaylist(context, host, *library, *localLibrary)) {
                 std::fputs("Remote smart playlist round trip failed\n", stderr);
                 return false;
             }

@@ -121,6 +121,12 @@ namespace {
             this->webSocketServer.PostPlaybackChanged(true);
         }
 
+        void LibraryChanged(const mc_plugin_library_event& event) noexcept {
+            if (event.type == MC_PLUGIN_LIBRARY_PLAYLIST_CHANGED) {
+                this->webSocketServer.PostPlaylistChanged(*event.payload.playlist);
+            }
+        }
+
         mc_result Start() {
             const auto* library = this->context.library;
             if (!library || library->struct_size < sizeof(mc_plugin_library_service) ||

@@ -12,7 +12,12 @@
 
 #include <musikcore/api-impl/common/primitives.h>
 #include <musikcore/api-impl/sdk/request.h>
+#include <musikcore/library/Library.h>
 #include <musikcore/api-impl/sdk/settings-shape.h>
+
+bool musik::core::library::Library::Matches(const LibraryService*) const {
+    return false;
+}
 
 std::unique_ptr<musik::core::ffi::ContextRuntime> musik::core::ffi::make_context_runtime() {
     return {};

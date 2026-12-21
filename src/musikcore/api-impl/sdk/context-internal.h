@@ -100,6 +100,6 @@ struct mc_context {
 
 namespace musik { namespace core { namespace ffi {
     decltype(mc_context::playlists.changes) observe_playlists(mc_context& context, const library::Library::Shared& library);
-    void publish_playlist_event(mc_context& context, const LibraryService* source, mc_playlist_event_type event,
+    void publish_playlist_event(mc_context& context, const library::Library* source, mc_playlist_event_type event,
         int64_t playlistId, mc_context::PlaylistState::Subscribers::Delivery listeners);
 } } }

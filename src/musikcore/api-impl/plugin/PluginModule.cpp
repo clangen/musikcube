@@ -71,6 +71,8 @@ namespace musik { namespace core { namespace ffi {
         }
 
         template<typename Methods> constexpr size_t requiredMethodsSize = sizeof(Methods);
+        template<> constexpr size_t requiredMethodsSize<mc_playback_remote_vtable> =
+            offsetof(mc_playback_remote_vtable, library_changed);
         template<> constexpr size_t requiredMethodsSize<mc_output_vtable> = offsetof(mc_output_vtable, flush);
         template<> constexpr size_t requiredMethodsSize<mc_decoder_vtable> = offsetof(mc_decoder_vtable, get_format);
         template<> constexpr size_t requiredMethodsSize<mc_stream_vtable> = offsetof(mc_stream_vtable, set_seek_pending);

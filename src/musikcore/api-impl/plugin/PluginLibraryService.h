@@ -53,6 +53,8 @@ namespace musik { namespace core { namespace plugin {
 
         const mc_plugin_library_service& Api() const { return this->api; }
 
+        mc_result WatchPlaylists(mc_playlist_changed_fn callback, void* data, mc_subscription** out) const;
+
         /* wake remote reads before the owning plugin joins its workers. */
         void CancelReads() noexcept;
 

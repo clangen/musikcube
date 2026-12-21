@@ -35,14 +35,14 @@ namespace {
 decltype(mc_context::playlists.changes) musik::core::ffi::observe_playlists(
     mc_context& context, const library::Library::Shared& library)
 {
-    if (!library || library->Kind() != LibraryService::Type::Local || !library->Service()) {
+    if (!library || !(library->Capabilities() & MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS)) {
         return {};
     }
 
-    /* capture listeners on the writer thread. only the dispatcher may use
-    the context, and shutdown discards pending tasks before freeing it. */
+    /* capture listeners on the writer or socket thread. a session may
+    reconnect to another database before the dispatcher handles the change. */
     auto dispatcher = std::weak_ptr(context.mainDispatcher);
-    auto source = std::weak_ptr(library->Service());
+    auto source = std::weak_ptr(library);
     return library->Service()->LibraryChanged.Subscribe(
         [dispatcher, source, subscribers = context.playlists.subscribers, &context](int type, int64_t id) {
             const auto change = playlistChange(type);
@@ -52,22 +52,23 @@ decltype(mc_context::playlists.changes) musik::core::ffi::observe_playlists(
             }
             if (auto listeners = subscribers->Capture()) {
                 owner->Notify([source, &context, event = *change, id, listeners] {
-                    if (auto service = source.lock()) {
-                        publish_playlist_event(context, service.get(), event, id, listeners);
+                    if (auto view = source.lock()) {
+                        publish_playlist_event(context, view.get(), event, id, listeners);
                     }
                 });
             }
         });
 }
 
-void musik::core::ffi::publish_playlist_event(mc_context& context, const LibraryService* source,
+void musik::core::ffi::publish_playlist_event(mc_context& context, const library::Library* source,
     mc_playlist_event_type event, int64_t playlistId, mc_context::PlaylistState::Subscribers::Delivery listeners)
 {
     {
         std::lock_guard<std::mutex> lock(context.mutex);
         const auto& selected = context.library.view;
-        if (context.mainDispatcher->IsStopping() || !listeners || context.library.status.kind != MC_LIBRARY_LOCAL ||
-            (selected ? selected->Service().get() : nullptr) != source)
+        if (context.mainDispatcher->IsStopping() || !listeners || selected.get() != source ||
+            (!source && context.library.status.kind != MC_LIBRARY_LOCAL) ||
+            (source && !source->Matches(source->Service().get())))
         {
             return;
         }
@@ -110,12 +111,15 @@ mc_result MC_CALL mc_playlist_register_listener(
             }, std::this_thread::get_id());
             auto dispatcher = std::weak_ptr(context->mainDispatcher);
             auto changes = view->Service()->LibraryChanged.Subscribe(
-                [dispatcher, deliver = listeners.Capture()](int type, int64_t id) {
+                [dispatcher, source = std::weak_ptr(view), deliver = listeners.Capture()](int type, int64_t id) {
                     const auto change = playlistChange(type);
                     auto owner = dispatcher.lock();
                     if (change && owner) {
-                        owner->Notify([dispatcher, deliver, event = playlistEvent(*change, id)] {
-                            if (auto target = dispatcher.lock(); target && !target->IsStopping()) {
+                        owner->Notify([dispatcher, source, deliver, event = playlistEvent(*change, id)] {
+                            const auto view = source.lock();
+                            if (auto target = dispatcher.lock(); target && !target->IsStopping() && view &&
+                                view->Matches(view->Service().get()))
+                            {
                                 deliver(&event);
                             }
                         });

@@ -139,6 +139,8 @@ namespace musik { namespace core { namespace library {
 
             void OnClientKeepAliveTick() override;
             void OnClientMessage(const nlohmann::json& message) override;
+            static bool IsLibraryChanged(const nlohmann::json& message);
+            void NotifyLibrary(const nlohmann::json& message);
             void NotifyPlayback(const nlohmann::json* message = nullptr);
 
             ConnectionOptions MediaOptions() const;
