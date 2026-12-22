@@ -626,7 +626,9 @@ process:
 #ifdef WIN32
                 if (nc_getmouse(&rawMouseEvent) == 0) {
 #else
-                if (getmouse(&rawMouseEvent) == 0) {
+                /* ncurses can queue a release and the next press under one KEY_MOUSE.
+                   leaving the press queued makes the next click appear to do nothing. */
+                while (getmouse(&rawMouseEvent) == 0) {
 #endif
                     auto active = this->state.ActiveLayout();
                     if (active) {

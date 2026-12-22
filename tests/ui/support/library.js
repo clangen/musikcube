@@ -90,9 +90,10 @@ async function activateShortcut(terminal, label, key, destination) {
   const y = rows.findIndex(row => row.includes(label));
   const x = rows[y].indexOf(label) + Math.floor(label.length / 2);
   const click = '\x1b[<0;' + (x + 1) + ';' + (y + 1);
-  terminal.send(click + 'M');
+  /* Send both reports together so ncurses can queue them under one KEY_MOUSE.
+     A release left in the queue can hide the next shortcut press. */
+  terminal.send(click + 'M' + click + 'm');
   await reached();
-  terminal.send(click + 'm');
 }
 
 module.exports = {
