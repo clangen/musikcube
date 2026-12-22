@@ -42,6 +42,7 @@ class RemotePlaybackService : IPlaybackService {
     private val listeners = HashSet<() -> Unit>()
     private var reportedSeconds = 0.0
     private var reportedAt = 0L
+    private var pendingTimeRequest: String? = null
 
     override var state = PlaybackTransportState.Stopped
         private set
@@ -74,6 +75,8 @@ class RemotePlaybackService : IPlaybackService {
         private set
     var queueUsesServerLibrary = false
         private set
+    internal val canCopyQueueToPhone: Boolean
+        get() = queueUsesServerLibrary && queueVersion != null && currentQueueIndex in 0 until queueCount
 
     override var queuePosition: Int = 0
         private set
@@ -225,6 +228,7 @@ class RemotePlaybackService : IPlaybackService {
         if (listeners.size == 0) {
             wss.removeClient(client)
             metadataProxy.detach()
+            pendingTimeRequest = null
             handler.removeCallbacks(syncTimeRunnable)
         }
     }
@@ -252,6 +256,7 @@ class RemotePlaybackService : IPlaybackService {
         get() = RemoteTrack(track)
 
     private fun reset() {
+        pendingTimeRequest = null
         state = PlaybackTransportState.Stopped
         repeatMode = RepeatMode.None
         muted = false
@@ -288,6 +293,9 @@ class RemotePlaybackService : IPlaybackService {
             throw IllegalArgumentException("invalid message!")
         }
 
+        /* Every overview supplies a fresh position. Two successive tracks can
+           share an ID, and every foreign track reports zero. */
+        pendingTimeRequest = null
         state = PlaybackTransportState.from(message.getStringOption(Key.PLAYBACK_STATE))
 
         if (state == PlaybackTransportState.Playing && message.getIntOption("stream_state") == STREAM_BUFFERING) {
@@ -330,11 +338,13 @@ class RemotePlaybackService : IPlaybackService {
         }
     }
 
-    private val syncTimeRunnable = object: Runnable {
+    private val syncTimeRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (wss.hasClient(client)) {
-                send(SocketMessage.Builder
-                    .request(Messages.Request.GetCurrentTime).build())
+            if (wss.hasClient(client) && state == PlaybackTransportState.Playing) {
+                val request = SocketMessage.Builder.request(Messages.Request.GetCurrentTime).build()
+                pendingTimeRequest = request.id
+                send(request)
+                scheduleTimeSyncMessage()
             }
         }
     }
@@ -370,15 +380,21 @@ class RemotePlaybackService : IPlaybackService {
             }
             else if (Messages.Broadcast.PlayQueueChanged.matches(message.name)) {
                 /* the queue notification omits its new version and count. */
+                handler.removeCallbacks(syncTimeRunnable)
+                pendingTimeRequest = null
+                queueUsesServerLibrary = false
                 send(SocketMessage.Builder.request(Messages.Request.GetPlaybackOverview).build())
             }
-            else if (Messages.Request.GetCurrentTime.matches(message.name)) {
-                if (state == PlaybackTransportState.Playing &&
-                    message.getLongOption(Messages.Key.ID, -1) == track.optLong(Metadata.Track.ID, -1)) {
-                    reportedSeconds = message.getDoubleOption(Messages.Key.PLAYING_CURRENT_TIME).coerceAtLeast(0.0)
+            else if (Messages.Request.GetCurrentTime.matches(message.name) && message.id == pendingTimeRequest) {
+                pendingTimeRequest = null
+                val id = message.getLongOption(Messages.Key.ID, -1)
+                val seconds = message.getDoubleOption(Messages.Key.PLAYING_CURRENT_TIME, Double.NaN)
+                val knownPosition = queueVersion != null && currentQueueIndex in 0 until queueCount
+                if (state == PlaybackTransportState.Playing && seconds.isFinite() &&
+                    (id > 0 || (id == 0L && knownPosition)) && id == track.optLong(Metadata.Track.ID, -1)) {
+                    reportedSeconds = seconds.coerceAtLeast(0.0)
                     reportedAt = System.nanoTime()
                 }
-                scheduleTimeSyncMessage()
             }
         }
 

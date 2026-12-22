@@ -16,7 +16,7 @@ internal class PlaybackState(service: IPlaybackService) {
     val queueCount = service.queueCount
     val queuePosition = (service as? RemotePlaybackService)?.currentQueueIndex ?: service.queuePosition
     val queueIdentity = service.queueIdentity()
-    private val canUseLibraryArt = service !is RemotePlaybackService || service.queueUsesServerLibrary
+    private val canUseLibraryArt = service !is RemotePlaybackService || (service.queueUsesServerLibrary && track.id > 0)
 
     fun artUrl(size: Size): String? = if (canUseLibraryArt) {
         AlbumArtLookup.getUrl(track, size)

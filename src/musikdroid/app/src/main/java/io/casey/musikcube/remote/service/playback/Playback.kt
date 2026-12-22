@@ -54,7 +54,7 @@ internal object Playback {
         }
 
         if (source.queueCount == 0 ||
-            (toPhone && (!server.queueUsesServerLibrary || server.currentQueueIndex < 0)) ||
+            (toPhone && !server.canCopyQueueToPhone) ||
             (!toPhone && !canSendQueue(phone, server))) {
             complete(SwitchResult.QueueUnavailable)
             return

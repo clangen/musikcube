@@ -210,13 +210,16 @@ class StreamingPlaybackService(context: Context) : IPlaybackService {
     }
 
     internal suspend fun copyQueueFrom(server: RemotePlaybackService): Boolean {
+        if (!server.canCopyQueueToPhone) {
+            return false
+        }
         val index = server.currentQueueIndex
         val version = server.queueVersion ?: return false
         val endpoint = server.wss.connectedEndpoint
         val offsetMs = (server.currentTime * 1000).toInt()
         return metadataProxy.snapshotPlayQueue().let { accepted ->
-            if (!accepted || index < 0 || version != server.queueVersion ||
-                endpoint != server.wss.connectedEndpoint) {
+            if (!accepted || !server.canCopyQueueToPhone || index != server.currentQueueIndex ||
+                version != server.queueVersion || endpoint != server.wss.connectedEndpoint) {
                 false
             } else {
                 resetPlayContextAndQueryFactory()

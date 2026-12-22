@@ -13,6 +13,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.casey.musikcube.remote.service.playback.PlaybackServiceFactory
+import io.casey.musikcube.remote.service.websocket.SocketMessage
+import io.casey.musikcube.remote.service.websocket.WebSocketService
 import io.casey.musikcube.remote.ui.home.activity.MainActivity
 import io.casey.musikcube.remote.ui.settings.constants.Prefs
 import okhttp3.WebSocket
@@ -58,6 +61,64 @@ class PlaybackQueueScreenTest {
         awaitText("C")
         compose.onNodeWithText("B").performClick()
         assertEquals(0 to 2L, server.plays.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun mixedQueueCanPlayByPositionButCannotMoveToThePhone() = withPlaybackServer { server, prefs ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val move = context.getString(R.string.playback_transfer_move_from_server)
+        awaitText(move).performClick()
+        val reply = requireNotNull(server.snapshotReplies.poll(5, TimeUnit.SECONDS))
+        val socket = requireNotNull(server.sockets.poll(5, TimeUnit.SECONDS))
+        server.queueVersion.set(2)
+        server.foreignOverview(socket, 0)
+        awaitText("C")
+        reply(true)
+        awaitText(context.getString(R.string.playback_transfer_failed))
+
+        awaitText(move).performClick()
+        awaitText(context.getString(R.string.playback_queue_not_portable))
+        assertTrue(server.snapshotReplies.isEmpty())
+        assertFalse(prefs.getBoolean(Prefs.Key.STREAMING_PLAYBACK, false))
+        assertEquals(0, server.pauses.get())
+        compose.onNodeWithText("C").performClick()
+        assertEquals(1 to 2L, server.plays.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun lateTimeSampleCannotSeekAnotherZeroIdTrack() = withPlaybackServer { server, _ ->
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        awaitText("A")
+        val playback = PlaybackServiceFactory.remote(instrumentation.targetContext)
+        val socket = requireNotNull(server.sockets.poll(5, TimeUnit.SECONDS))
+        val delivered = LinkedBlockingQueue<String>()
+        val observer = object : WebSocketService.Client {
+            override fun onStateChanged(newState: WebSocketService.State, oldState: WebSocketService.State) {}
+            override fun onInvalidPassword() {}
+            override fun onMessageReceived(message: SocketMessage) {
+                if (message.name == "get_current_time") {
+                    delivered.offer(message.id)
+                }
+            }
+        }
+        instrumentation.runOnMainSync { playback.wss.addClient(observer) }
+        try {
+            server.foreignOverview(socket, 0)
+            val old = requireNotNull(server.timeReplies.poll(12, TimeUnit.SECONDS))
+            server.foreignOverview(socket, 1)
+            val fresh = requireNotNull(server.timeReplies.poll(12, TimeUnit.SECONDS))
+            old(200)
+            requireNotNull(delivered.poll(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync {
+                assertEquals(1, playback.currentQueueIndex)
+                assertTrue(playback.currentTime < 60)
+            }
+            fresh(90)
+            requireNotNull(delivered.poll(5, TimeUnit.SECONDS))
+            instrumentation.runOnMainSync { assertTrue(playback.currentTime in 90.0..110.0) }
+        } finally {
+            instrumentation.runOnMainSync { playback.wss.removeClient(observer) }
+        }
     }
 
     @Test
@@ -137,6 +198,16 @@ class PlaybackQueueScreenTest {
         val pauses = AtomicInteger()
         val volume = LinkedBlockingQueue<String>()
         val snapshotReplies = LinkedBlockingQueue<(Boolean) -> Unit>()
+        val timeReplies = LinkedBlockingQueue<(Int) -> Unit>()
+
+        fun foreignOverview(socket: WebSocket, index: Int) {
+            val overview = JSONObject().put("playback_state", "playing").put("repeat_mode", "none")
+                .put("playing_track", JSONObject().put("id", 0)).put("playing_current_time", 3.0)
+                .put("current_queue_index", index).put("queue_uses_server_library", false)
+                .put("track_count", 2).put("queue_version", queueVersion.get())
+            socket.send(JSONObject().put("id", "-1").put("type", "broadcast")
+                .put("name", "playback_overview_changed").put("options", overview).toString())
+        }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(code, reason)
@@ -172,6 +243,7 @@ class PlaybackQueueScreenTest {
                     reply(JSONObject().put("success", true))
                 }
                 "snapshot_play_queue" -> snapshotReplies.offer { reply(JSONObject().put("success", it)) }
+                "get_current_time" -> timeReplies.offer { reply(JSONObject().put("id", 0).put("playing_current_time", it)) }
                 "set_volume" -> {
                     volume.offer(options.getString("relative"))
                     reply(JSONObject().put("success", true))
