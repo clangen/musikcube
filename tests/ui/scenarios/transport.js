@@ -62,6 +62,29 @@ async function openOutputGate() {
   };
 }
 
+async function checkVolumeKeys(terminal) {
+  const volumeColor = () => {
+    const { cells, styles } = terminal.screen;
+    const row = cells.findIndex(line => line.join('').includes(' vol '));
+    return row < 0 ? undefined : styles[row][cells[row].indexOf('v')]?.[0];
+  };
+  const inactive = volumeColor();
+  terminal.send('\t');
+  await terminal.waitFor(() => volumeColor() && volumeColor() !== inactive, 'highlighted volume slider');
+  for (const [key, percent] of [['5', 50], ['1', 10], ['9', 90], ['`', 0], ['0', 100]]) {
+    terminal.send(key);
+    await terminal.expect(' ' + percent + '%', { timeoutMs: 1500 });
+  }
+
+  terminal.send('\t');
+  await terminal.waitFor(() => volumeColor() === inactive, 'focus moved off volume');
+  terminal.send('b');
+  await terminal.expect('tracks (sorted by');
+  terminal.send('5');
+  await terminal.expect('no playlists', { timeoutMs: 1500 });
+  await terminal.expect(' 100%');
+}
+
 async function checkTransport(terminal, queuedTrack, gate) {
   const startup = [];
   let state;
@@ -113,6 +136,7 @@ async function checkTransport(terminal, queuedTrack, gate) {
     terminal.send('\r');
     await expect('dismiss the busy output warning', () => !busy() && state === 'playing');
     await command('stop', '\x18', 'stopped');
+    await checkVolumeKeys(terminal);
   } catch (error) {
     throw new Error(error.message + '\nTransport events: ' + gate.history.join(' -> '));
   } finally {

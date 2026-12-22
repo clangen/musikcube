@@ -389,6 +389,14 @@ TransportWindow::FocusTarget TransportWindow::GetFocus() const {
 
 bool TransportWindow::KeyPress(const std::string& kn) {
     if (this->focus == FocusVolume) {
+        if (kn == "`" || kn == "0") {
+            this->apiPlayback.SetVolume(kn == "`" ? 0.0 : 1.0);
+            return true;
+        }
+        if (kn.size() == 1 && kn[0] >= '1' && kn[0] <= '9') {
+            this->apiPlayback.SetVolume((kn[0] - '0') / 10.0);
+            return true;
+        }
         if (inc(kn)) {
             this->apiPlayback.Control(MC_PLAYBACK_VOLUME_UP);
             return true;
