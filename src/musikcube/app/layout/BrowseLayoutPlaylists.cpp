@@ -57,7 +57,7 @@ void BrowseLayout::UpdatePlaylistHint() {
     const bool modified = this->PlaylistModified();
     const bool editing = this->trackList->IsFocused() && this->CanEditTracks();
     const auto width = static_cast<size_t>(std::max(0, row.GetContentWidth()));
-    const auto actions = Hotkeys::Label(Hotkeys::BrowsePlaylistActions);
+    const auto actions = Hotkeys::Get(Hotkeys::BrowsePlaylistActions);
     const auto full = _TSTR("playlist_actions");
     const bool compact =
         !entry || smart || editing || modified || ShortcutsWindow::ShortcutWidth(actions, full) > width;
@@ -67,14 +67,14 @@ void BrowseLayout::UpdatePlaylistHint() {
     auto used = ShortcutsWindow::ShortcutWidth(actions, description);
     if (editing || modified) {
         /* keep the save key reachable even when there's no room for track controls. */
-        const auto save = Hotkeys::Label(Hotkeys::BrowsePlaylistsSave);
+        const auto save = Hotkeys::Get(Hotkeys::BrowsePlaylistsSave);
         const auto label = _TSTR("button_save");
         used += ShortcutsWindow::ShortcutWidth(save, label);
         const auto count = this->trackList->TrackCount();
         if (editing && count) {
-            const auto up = Hotkeys::Label(Hotkeys::PlayQueueMoveUp);
-            const auto down = Hotkeys::Label(Hotkeys::PlayQueueMoveDown);
-            const auto remove = Hotkeys::Label(Hotkeys::PlayQueueDelete);
+            const auto up = Hotkeys::Get(Hotkeys::PlayQueueMoveUp);
+            const auto down = Hotkeys::Get(Hotkeys::PlayQueueMoveDown);
+            const auto remove = Hotkeys::Get(Hotkeys::PlayQueueDelete);
             const auto moveUp = _TSTR("playlist_move_up");
             const auto moveDown = _TSTR("playlist_move_down");
             const auto erase = _TSTR("smart_remove");
@@ -104,7 +104,7 @@ void BrowseLayout::UpdatePlaylistHint() {
     else if (smart) {
         const auto caps = this->musikcore.GetLibraryStatus().capabilities;
         const auto add = [&](Hotkeys::Id command, const char* label) {
-            const auto key = Hotkeys::Label(command);
+            const auto key = Hotkeys::Get(command);
             const auto value = _TSTR(label);
             const auto cells = ShortcutsWindow::ShortcutWidth(key, value);
             if (used + cells <= width) {

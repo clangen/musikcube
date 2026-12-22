@@ -357,27 +357,6 @@ std::string Hotkeys::Get(Id id) {
     return kn.size() ? kn : Default(id);
 }
 
-std::string Hotkeys::Label(Id id) {
-    const auto key = Get(id);
-    if (key == "CTL_UP") {
-        return "Ctrl+Up";
-    }
-    if (key == "CTL_DOWN") {
-        return "Ctrl+Down";
-    }
-    if (key == "KEY_BACKSPACE") {
-        return "Backspace";
-    }
-    if (key == "KEY_DC") {
-        return "Del";
-    }
-    constexpr std::string_view prefix = "KEY_F(";
-    if (key.starts_with(prefix) && key.ends_with(")")) {
-        return "F" + key.substr(prefix.size(), key.size() - prefix.size() - 1);
-    }
-    return key;
-}
-
 void Hotkeys::Set(Id id, const std::string& kn) {
     customIdToKey[id] = kn;
     saveSettings();

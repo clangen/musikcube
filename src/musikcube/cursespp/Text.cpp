@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <string_view>
 
 #define PAD(str, count) for (size_t i = 0; i < count; i++) { str += " "; }
 
@@ -320,6 +321,31 @@ namespace cursespp {
         std::string Normalize(const std::string& kn) {
             auto it = KEY_MAPPING.find(kn);
             return (it != KEY_MAPPING.end()) ? it->second : kn;
+        }
+
+        /* keep the normalized key for bindings and callbacks. shorten it only for display. */
+        std::string Label(const std::string& key) {
+            constexpr std::string_view prefix = "KEY_F(";
+            if (key.starts_with(prefix) && key.ends_with(")")) {
+                return "F" + key.substr(prefix.size(), key.size() - prefix.size() - 1);
+            }
+
+            static const std::unordered_map<std::string, std::string> labels = {
+                { "KEY_UP", "Up" },
+                { "KEY_DOWN", "Down" },
+                { "KEY_LEFT", "Left" },
+                { "KEY_RIGHT", "Right" },
+                { "KEY_PPAGE", "PageUp" },
+                { "KEY_NPAGE", "PageDown" },
+                { "KEY_HOME", "Home" },
+                { "KEY_END", "End" },
+                { "CTL_UP", "Ctrl+Up" },
+                { "CTL_DOWN", "Ctrl+Down" },
+                { "KEY_BACKSPACE", "Backspace" },
+                { "KEY_DC", "Del" },
+            };
+            const auto it = labels.find(key);
+            return it == labels.end() ? key : it->second;
         }
 
 #ifndef WIN32

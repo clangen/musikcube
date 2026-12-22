@@ -104,6 +104,9 @@ async function checkWorkflow(runtime, database, screenshots,
   settings.SyncOnStartup = false;
   settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
+  if (scenario === 'term') {
+    settings.AppQuitKey = 'KEY_F(10)';
+  }
   if (scenario === 'lyrics' && !isWindows) {
     settings.DisableWindowTitleUpdates = false;
   }
@@ -258,7 +261,19 @@ async function checkWorkflow(runtime, database, screenshots,
 
     /* The driver must observe a clean application exit, not just a screen that
        happened to match before a shutdown crash. */
-    terminal.send('\x04');
+    if (scenario === 'term') {
+      await terminal.expect('F10  quit', { absent: 'KEY_F(10)', timeoutMs: 1500 });
+      if (termValue === 'xterm-256color') {
+        const rows = terminal.screen.text().split('\n');
+        const y = rows.findIndex(line => line.includes('F10  quit'));
+        const click = '\x1b[<0;' + (rows[y].indexOf('F10  quit') + 1) + ';' + (y + 1);
+        terminal.send(click + 'M' + click + 'm');
+      } else {
+        terminal.send('\x1b[21~');
+      }
+    } else {
+      terminal.send('\x04');
+    }
     await terminal.expectExit();
     return result;
   } catch (error) {

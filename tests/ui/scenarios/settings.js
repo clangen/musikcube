@@ -22,12 +22,36 @@ async function startLastFmFixture(env) {
   return server;
 }
 
-async function checkSuperBinding(terminal) {
+async function checkKeyBindings(terminal) {
   terminal.send('?');
   await terminal.expect('navigate_library ');
-  const row = terminal.screen.text().split('\n').findIndex(line => line.includes('navigate_library '));
-  terminal.send(HOME + DOWN.repeat(row - 1) + '\r');
-  await terminal.expect('reassign key binding');
+  terminal.send('\x1b[6~');
+  await terminal.waitFor(() => /view_refresh +F5 /.test(terminal.screen.text()),
+    'F5 in the key bindings list', 1500);
+  terminal.send(HOME);
+  await terminal.expect('navigate_library ', { absent: 'view_refresh' });
+
+  async function editLibraryBinding() {
+    const row = terminal.screen.text().split('\n').findIndex(line => line.includes('navigate_library '));
+    terminal.send(HOME + DOWN.repeat(row - 1) + '\r');
+    await terminal.expect('reassign key binding');
+  }
+
+  await editLibraryBinding();
+  const f5 = '\x1b[15~';
+  terminal.send(f5);
+  await terminal.expect('F5', { absent: 'KEY_F(5)', timeoutMs: 1500 });
+  terminal.send('\r');
+  await terminal.expect("conflict with 'view_refresh'", { absent: 'KEY_F(5)', timeoutMs: 1500 });
+  terminal.send('\r');
+  await terminal.waitFor(() => /navigate_library +F5 /.test(terminal.screen.text()),
+    'saved F5 binding', 1500);
+  terminal.send(f5);
+  await terminal.expect('b  browse', { absent: 'navigate_library ' });
+
+  terminal.send('?');
+  await terminal.expect('navigate_library ');
+  await editLibraryBinding();
   terminal.send('\x1b[');
   await terminal.expect('M-[', { timeoutMs: 1500 });
   terminal.send('\x1b[1;9A');
@@ -45,7 +69,7 @@ async function checkSuperBinding(terminal) {
 
 async function checkSettings(terminal, { staged, hasServer }) {
   if (!terminal.isConpty) {
-    await checkSuperBinding(terminal);
+    await checkKeyBindings(terminal);
   }
   if (staged.some(name => /^(?:lib)?supereqdsp\./.test(name))) {
     terminal.send('\x05');

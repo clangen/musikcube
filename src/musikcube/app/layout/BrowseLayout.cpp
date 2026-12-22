@@ -132,15 +132,7 @@ void BrowseLayout::InitializeWindows() {
         if (this->GetFocus() == this->categoryListFilter) {
             this->SetFocus(this->categoryList);
         }
-        for (auto command : { Hotkeys::BrowsePlaylistActions, Hotkeys::BrowsePlaylistsEditRules,
-                 Hotkeys::BrowsePlaylistsFixedCopy, Hotkeys::BrowsePlaylistsSave, Hotkeys::PlayQueueMoveUp,
-                 Hotkeys::PlayQueueMoveDown, Hotkeys::PlayQueueDelete })
-        {
-            if (key == Hotkeys::Label(command)) {
-                this->KeyPress(Hotkeys::Get(command));
-                return;
-            }
-        }
+        this->KeyPress(key);
     });
     this->playlistShortcuts->Hide();
 

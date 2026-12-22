@@ -37,6 +37,7 @@
 
 #include <cursespp/Screen.h>
 #include <cursespp/Colors.h>
+#include <cursespp/Text.h>
 #include <cursespp/TextInput.h>
 
 using namespace cursespp;
@@ -89,17 +90,14 @@ void TextInput::OnRedraw() {
     WINDOW* c = this->GetContent();
     werase(c);
 
-    std::string trimmed;
-    const int contentWidth = GetContentWidth();
-    const size_t columns = u8cols(buffer);
+    const bool raw = this->inputMode == InputRaw;
+    std::string trimmed = raw ? key::Label(this->buffer) : this->buffer;
+    const int contentWidth = this->GetContentWidth();
+    const size_t columns = u8cols(trimmed);
+    const int cursor = raw ? bounded_int(columns) : this->position;
 
-    /* if the string is larger than our width, we gotta trim it for
-    display purposes... */
-    if (position > contentWidth) {
-        trimmed = u8substr(this->buffer, position - contentWidth, INT_MAX);
-    }
-    else {
-        trimmed = buffer;
+    if (cursor > contentWidth) {
+        trimmed = u8substr(trimmed, cursor - contentWidth, INT_MAX);
     }
 
     if (!columns && hintText.size()) {
@@ -136,6 +134,10 @@ size_t TextInput::Length() noexcept {
 }
 
 size_t TextInput::Position() {
+    if (this->inputMode == InputRaw) {
+        return u8cols(key::Label(this->buffer));
+    }
+
     /* note we return the COLUMN offset, not the physical or logical
     character offset! */
     return u8cols(u8substr(this->buffer, 0, this->position));

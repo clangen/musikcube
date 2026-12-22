@@ -57,7 +57,7 @@ size_t HotkeysAdapter::GetEntryCount() {
 Entry HotkeysAdapter::GetEntry(ScrollableWindow* window, size_t index) {
     auto id = static_cast<Hotkeys::Id>(index);
     auto name = Hotkeys::Name(id);
-    auto key = Hotkeys::Get(id);
+    const auto key = cursespp::key::Label(Hotkeys::Get(id));
 
     int width = window->GetContentWidth();
     int avail = std::max(0, width - int(u8cols(name)) - 1 - 1);

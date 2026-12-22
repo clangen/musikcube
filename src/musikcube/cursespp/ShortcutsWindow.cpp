@@ -88,7 +88,7 @@ void ShortcutsWindow::SetActive(const std::string& key) {
 
 size_t ShortcutsWindow::ShortcutWidth(const std::string& key, const std::string& description) {
     /* one leading cell and a space on either side of each label. */
-    return u8cols(key) + u8cols(description) + 5;
+    return u8cols(key::Label(key)) + u8cols(description) + 5;
 }
 
 size_t ShortcutsWindow::CalculateLeftPadding() {
@@ -222,7 +222,7 @@ void ShortcutsWindow::OnRedraw() {
             continue;
         }
 
-        std::string key = " " + e->key + " ";
+        std::string key = " " + key::Label(e->key) + " ";
         std::string value = " " + e->description + " ";
 
         /* calculate the offset and width, this is used for mouse

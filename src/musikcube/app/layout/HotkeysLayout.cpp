@@ -42,6 +42,7 @@
 #include <cursespp/App.h>
 #include <cursespp/Colors.h>
 #include <cursespp/DialogOverlay.h>
+#include <cursespp/Text.h>
 #include <app/util/Hotkeys.h>
 #include <app/model/HotkeysAdapter.h>
 #include <app/overlay/ReassignHotkeyOverlay.h>
@@ -105,7 +106,7 @@ static void checkConflictAndSave(Hotkeys::Id id, const std::string& key, Callbac
         auto dialog = std::make_shared<DialogOverlay>();
 
         std::string message = _TSTR("hotkeys_conflict_message");
-        str::ReplaceAll(message, "{{hotkey}}", key.c_str());
+        str::ReplaceAll(message, "{{hotkey}}", cursespp::key::Label(key).c_str());
         str::ReplaceAll(message, "{{existing}}", existing.c_str());
 
         (*dialog)
@@ -170,7 +171,7 @@ static void showDeleteOverlay(Hotkeys::Id id, Callback cb) {
 
     std::string message = _TSTR("hotkeys_delete_binding_message");
     str::ReplaceAll(message, "{{key}}", Hotkeys::Name(id).c_str());
-    str::ReplaceAll(message, "{{default}}", Hotkeys::Default(id).c_str());
+    str::ReplaceAll(message, "{{default}}", cursespp::key::Label(Hotkeys::Default(id)).c_str());
 
     (*dialog)
         .SetTitle(_TSTR("hotkeys_delete_binding_title"))

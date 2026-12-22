@@ -53,6 +53,7 @@ namespace cursespp {
 
     namespace key {
         std::string Normalize(const std::string& keyname);
+        std::string Label(const std::string& key);
         std::string Read(int64_t ch);
     }
 }

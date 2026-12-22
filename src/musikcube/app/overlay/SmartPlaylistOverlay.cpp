@@ -64,12 +64,6 @@ SmartPlaylistOverlay::SmartPlaylistOverlay(api::Context& context, api::Library l
         if (key == "ENTER") {
             this->list->KeyPress("KEY_ENTER");
         }
-        else if (key == Hotkeys::Label(Hotkeys::BrowsePlaylistActions)) {
-            this->KeyPress(Hotkeys::Get(Hotkeys::BrowsePlaylistActions));
-        }
-        else if (key == Hotkeys::Label(Hotkeys::BrowsePlaylistsSave)) {
-            this->KeyPress(Hotkeys::Get(Hotkeys::BrowsePlaylistsSave));
-        }
         else {
             this->KeyPress(key);
         }
@@ -141,8 +135,8 @@ void SmartPlaylistOverlay::UpdateShortcuts() {
         this->shortcuts->AddShortcut("ESC", _TSTR("button_cancel"));
         return;
     }
-    const auto actions = Hotkeys::Label(Hotkeys::BrowsePlaylistActions);
-    const auto save = Hotkeys::Label(Hotkeys::BrowsePlaylistsSave);
+    const auto actions = Hotkeys::Get(Hotkeys::BrowsePlaylistActions);
+    const auto save = Hotkeys::Get(Hotkeys::BrowsePlaylistsSave);
     const bool edit = this->CanEdit();
     const bool canSave = this->CanSave();
     const auto width = static_cast<size_t>(std::max(0, this->GetContentWidth()));
