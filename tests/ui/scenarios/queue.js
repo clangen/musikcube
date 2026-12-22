@@ -29,8 +29,27 @@ async function checkQueue(terminal, queuedTrack) {
   terminal.send(HOME + DOWN);
 
   await checkReorderContinuity(terminal, FIRST_TRACK, SECOND_TRACK, 'Queue');
+
+  const shuffleColor = () => {
+    const { cells, styles } = terminal.screen;
+    const row = cells.findIndex(line => line.join('').trimEnd().endsWith('shuffle'));
+    return row < 0 ? undefined : styles[row][cells[row].join('').indexOf('shuffle')]?.[0];
+  };
+  const off = shuffleColor();
+  terminal.send(',');
+  await terminal.waitFor(() => shuffleColor() && shuffleColor() !== off, 'shuffle enabled');
+
+  const text = terminal.screen.text();
+  terminal.send(text.indexOf(queuedTrack) < text.indexOf(SECOND_TRACK) ? HOME : END);
+  await expectSelectedSearchTrack(terminal, queuedTrack);
+  terminal.send(process.platform === 'darwin' ? '\x7f' : '\x1b[3~');
+  await terminal.expect(SECOND_TRACK, { absent: queuedTrack, timeoutMs: 1500 });
+  terminal.send(',');
+  await terminal.waitFor(() => shuffleColor() === off, 'shuffle disabled');
+  await terminal.expect(SECOND_TRACK, { absent: queuedTrack });
+
   terminal.send('X');
-  await terminal.expect(QUEUE_TITLE, { absent: queuedTrack });
+  await terminal.expect(QUEUE_TITLE, { absent: SECOND_TRACK });
 }
 
 module.exports = { appendToQueue, checkQueue };

@@ -41,14 +41,11 @@
 #include <app/overlay/PlayQueueOverlays.h>
 #include "NowPlayingLayout.h"
 
-#include <set>
 #include <algorithm>
 
 using namespace musik::core;
 using namespace musik::cube;
 using namespace cursespp;
-
-static std::set<std::string> kEditKeys;
 
 NowPlayingLayout::NowPlayingLayout(
     musik::core::api::Context& musikcore)
@@ -68,12 +65,6 @@ NowPlayingLayout::NowPlayingLayout(
 
     this->trackListView->SetRowRenderer(
         TrackRowRenderers::Get(TrackRowRenderers::Type::NowPlaying));
-
-    kEditKeys = {
-        Hotkeys::Get(Hotkeys::PlayQueueMoveUp),
-        Hotkeys::Get(Hotkeys::PlayQueueMoveDown),
-        Hotkeys::Get(Hotkeys::PlayQueueDelete)
-    };
 }
 
 NowPlayingLayout::~NowPlayingLayout() {
@@ -325,39 +316,43 @@ bool NowPlayingLayout::KeyPress(const std::string& key) {
 }
 
 bool NowPlayingLayout::ProcessEditOperation(const std::string& key) {
-    if (kEditKeys.find(key) != kEditKeys.end()) {
-        if (this->queue && !this->queue->IsShuffled()) {
-            const size_t selected = this->trackListView->GetSelectedIndex();
-            this->reselectIndex = -1;
-
-            const auto count = this->queue->Size();
-            if (selected >= count) {
-                return true;
-            }
-
-            size_t target = selected;
-            mc_result status;
-            if (Hotkeys::Is(Hotkeys::PlayQueueDelete, key)) {
-                status = this->apiPlayback.Remove(*this->queue, selected);
-            }
-            else {
-                const bool up = Hotkeys::Is(Hotkeys::PlayQueueMoveUp, key);
-                if ((up && selected == 0) || (!up && selected + 1 == count)) {
-                    return true;
-                }
-                target = up ? selected - 1 : selected + 1;
-                status = this->apiPlayback.Move(*this->queue, selected, target);
-            }
-
-            if (status == MC_OK) {
-                this->reselectIndex = narrow_cast<int>(target);
-            }
-            if (status == MC_OK || status == MC_ERROR_STALE_SNAPSHOT) {
-                this->RequeryTrackList();
-            }
-            return true;
-        }
+    if (!this->queue) {
+        return false;
     }
 
-    return false;
+    const bool remove = Hotkeys::Is(Hotkeys::PlayQueueDelete, key);
+    const bool up = Hotkeys::Is(Hotkeys::PlayQueueMoveUp, key);
+    const bool move = up || Hotkeys::Is(Hotkeys::PlayQueueMoveDown, key);
+    if (!remove && (!move || this->queue->IsShuffled())) {
+        return false;
+    }
+
+    const size_t selected = this->trackListView->GetSelectedIndex();
+    this->reselectIndex = -1;
+
+    const auto count = this->queue->Size();
+    if (selected >= count) {
+        return true;
+    }
+
+    size_t target = selected;
+    mc_result status;
+    if (remove) {
+        status = this->apiPlayback.Remove(*this->queue, selected);
+    }
+    else {
+        if ((up && selected == 0) || (!up && selected + 1 == count)) {
+            return true;
+        }
+        target = up ? selected - 1 : selected + 1;
+        status = this->apiPlayback.Move(*this->queue, selected, target);
+    }
+
+    if (status == MC_OK) {
+        this->reselectIndex = narrow_cast<int>(target);
+    }
+    if (status == MC_OK || status == MC_ERROR_STALE_SNAPSHOT) {
+        this->RequeryTrackList();
+    }
+    return true;
 }
