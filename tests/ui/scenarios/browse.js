@@ -1,7 +1,7 @@
 /* Exercise library navigation and actions on tracks, albums, and playlists. */
 const {
   QUEUE_TITLE, SEARCH_INPUT, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, DOWN, UP, END, HOME,
-  focusFirstSearchTrack, openFirstAlbumActions,
+  activateShortcut, focusFirstSearchTrack, openFirstAlbumActions,
 } = require('../support/library');
 
 async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
@@ -88,11 +88,23 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
   await terminal.expect('Browse fixture revised', { absent: 'new playlist name' });
 
   if (openSearch === 'T') {
-    await terminal.expect('F3 playlist actions');
+    await terminal.expect('F3  playlist actions');
     terminal.send('\x1bOR');
     await terminal.expect('new smart playlist');
     terminal.send('\x1b');
     await terminal.expect('Browse fixture revised', { absent: 'new smart playlist' });
+
+    /* the sync banner occupies the same row as the playlist shortcuts until the scan finishes. */
+    if (!terminal.isConpty) {
+      terminal.send('\x12');
+      await terminal.expect('scan for changes');
+      terminal.send('\r');
+      await terminal.expect('syncing metadata');
+      await terminal.expect('F3  playlist actions', { absent: 'syncing metadata' });
+      await activateShortcut(terminal, 'F3  playlist actions', '\x1bOR', 'new smart playlist');
+      terminal.send('\x1b');
+      await terminal.expect('Browse fixture revised', { absent: 'new smart playlist' });
+    }
   }
 
 }

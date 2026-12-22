@@ -67,8 +67,15 @@ void ShortcutsWindow::AddShortcut(
     this->Redraw();
 }
 
+void ShortcutsWindow::SetStatus(const std::string& text, Color color) {
+    this->status = text;
+    this->statusColor = color;
+    this->Redraw();
+}
+
 void ShortcutsWindow::RemoveAll() {
     this->entries.clear();
+    this->status.clear();
     this->activeKey = this->originalKey = "";
     this->Redraw();
 }
@@ -89,22 +96,14 @@ size_t ShortcutsWindow::CalculateLeftPadding() {
         return 0;
     }
 
-    int padding = this->GetContentWidth();
-
-    for (size_t i = 0; i < this->entries.size(); i++) {
-        auto e = this->entries[i];
-        padding -= std::min(padding, bounded_int(ShortcutWidth(e->key, e->description)));
+    int padding = this->GetContentWidth() - bounded_int(u8cols(this->status));
+    for (const auto& entry : this->entries) {
+        padding -= bounded_int(ShortcutWidth(entry->key, entry->description));
     }
-
-    if (padding < 0) {
+    if (padding <= 0) {
         return 0;
     }
-
-    if (this->alignment == text::AlignRight) {
-        return padding;
-    }
-
-    return (padding / 2); /* text::AlignCenter */
+    return this->alignment == text::AlignRight ? padding : padding / 2;
 }
 
 void ShortcutsWindow::SetChangedCallback(ChangedCallback callback) {
@@ -209,7 +208,7 @@ void ShortcutsWindow::OnRedraw() {
     wmove(c, 0, bounded_int(leftPadding));
 
     size_t currentX = leftPadding;
-    size_t remaining = this->GetContentWidth();
+    size_t remaining = this->GetContentWidth() - leftPadding;
     for (size_t i = 0; i < this->entries.size() && remaining > 0; i++) {
         auto e = this->entries[i];
 
@@ -259,5 +258,12 @@ void ShortcutsWindow::OnRedraw() {
 
         checked_wprintw(c, "%s", value.c_str());
         remaining -= len;
+    }
+
+    if (remaining && !this->status.empty()) {
+        const auto label = remaining == 1 && u8cols(this->status) > 1 ? "." : text::Ellipsize(this->status, remaining);
+        wattron(c, this->statusColor);
+        checked_wprintw(c, "%s", label.c_str());
+        wattroff(c, this->statusColor);
     }
 }

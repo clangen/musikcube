@@ -35,7 +35,7 @@
 #pragma once
 
 #include <cursespp/LayoutBase.h>
-#include <cursespp/TextLabel.h>
+#include <cursespp/ShortcutsWindow.h>
 #include <cursespp/TextInput.h>
 
 #include <app/window/CategoryListView.h>
@@ -143,7 +143,7 @@ namespace musik {
                 std::shared_ptr<CategoryListView> categoryList;
                 std::shared_ptr<cursespp::TextInput> categoryListFilter;
                 std::shared_ptr<TrackListView> trackList;
-                std::shared_ptr<cursespp::TextLabel> modifiedLabel;
+                std::shared_ptr<cursespp::ShortcutsWindow> playlistShortcuts;
                 HeaderClickHandler categoryListHeaderClickHandler;
         };
     }

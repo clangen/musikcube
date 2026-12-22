@@ -67,7 +67,36 @@ async function openFirstAlbumActions(terminal) {
   await terminal.expect('album actions', { timeoutMs: 2000 });
 }
 
+/* check the save key against another key in the same theme. */
+function expectModifiedPlaylist(terminal, absent) {
+  return terminal.waitFor(() => {
+    const row = terminal.screen.cells[0].join('');
+    const styles = terminal.screen.styles[0];
+    const actions = styles[row.indexOf('F2  actions')];
+    const save = styles[row.indexOf('M-s  save')];
+    return actions && save && save[1] !== actions[1] && (!absent || !terminal.screen.text().includes(absent));
+  }, 'highlighted playlist save key');
+}
+
+async function activateShortcut(terminal, label, key, destination) {
+  await terminal.expect(label);
+  const reached = () => typeof destination === 'function' ? destination() : terminal.expect(destination);
+  if (terminal.isConpty) {
+    terminal.send(key);
+    await reached();
+    return;
+  }
+  const rows = terminal.screen.text().split('\n');
+  const y = rows.findIndex(row => row.includes(label));
+  const x = rows[y].indexOf(label) + Math.floor(label.length / 2);
+  const click = '\x1b[<0;' + (x + 1) + ';' + (y + 1);
+  terminal.send(click + 'M');
+  await reached();
+  terminal.send(click + 'm');
+}
+
 module.exports = {
+  activateShortcut, expectModifiedPlaylist,
   QUEUE_TITLE, SEARCH_INPUT, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
   FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,
   FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE,

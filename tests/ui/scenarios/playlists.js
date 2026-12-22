@@ -1,5 +1,7 @@
 /* Save, extend, reload, rename, and delete a playlist. */
-const { QUEUE_TITLE, focusFirstSearchTrack, FIRST_TRACK, DOWN, END, HOME } = require('../support/library');
+const {
+  activateShortcut, expectModifiedPlaylist, QUEUE_TITLE, focusFirstSearchTrack, FIRST_TRACK, DOWN, END, HOME,
+} = require('../support/library');
 
 const { checkReorderContinuity } = require('../support/reorder');
 
@@ -50,20 +52,51 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send('\r');
   await terminal.expect('move', { absent: 'edit tracks' });
   await terminal.expect('remove');
-  /* the save shortcut also exits an unchanged edit session. */
+  /* saving an unchanged list must return focus to the playlist names. */
   terminal.send('\x1bs');
-  await terminal.expect('F2 playlist actions', { absent: 'remove' });
+  await terminal.expect('F2  playlist actions', { absent: 'remove' });
   terminal.send('\x1bOQ');
   await terminal.expect('edit tracks');
+  terminal.send('\r');
+  await terminal.expect('move up', { absent: 'edit tracks' });
+
+  /* highlighting save must not shift the mouse targets. */
+  const cleanBar = terminal.screen.text().split('\n')[0];
+  await activateShortcut(terminal, 'Ctrl+Down  move down', '\x1b[1;5B', () => expectModifiedPlaylist(terminal));
+  await terminal.waitFor(() => {
+    const text = terminal.screen.text();
+    return text.includes(FIRST_TRACK) && text.indexOf(queuedTrack) > text.indexOf(FIRST_TRACK) &&
+      text.split('\n')[0] === cleanBar;
+  }, 'first track moved down');
+  /* the mouse action must leave the track list focused for keyboard editing. */
+  terminal.send('\x1b[1;5A');
+  await terminal.waitFor(() => {
+    const text = terminal.screen.text();
+    return text.includes(queuedTrack) && text.indexOf(FIRST_TRACK) > text.indexOf(queuedTrack);
+  }, 'original order after moving up');
+  await terminal.resize(18, 54);
+  await terminal.waitFor(() => {
+    const row = terminal.screen.cells[0].join('');
+    const bar = row.slice(row.indexOf('┐') + 1);
+    return bar.trim() === 'F2  actions   M-s  save' && Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1;
+  }, 'centered actions and save shortcuts at 54 columns');
+  await expectModifiedPlaylist(terminal);
+  await activateShortcut(terminal, 'M-s  save', '\x1bs', 'F2  playlist actions');
+  await terminal.resize(18, 140);
+  await terminal.waitFor(() => {
+    const row = terminal.screen.text().split('\n')[0];
+    return row.indexOf('F2  playlist actions') > 54 && terminal.screen.text().includes(queuedTrack);
+  }, 'playlist actions restored at 140 columns');
+  await activateShortcut(terminal, 'F2  playlist actions', '\x1bOQ', 'edit tracks');
   terminal.send('\r');
   await terminal.expect('move', { absent: 'edit tracks' });
   await checkReorderContinuity(terminal, queuedTrack, FIRST_TRACK, 'Playlist');
   /* saving from the actions popup returns focus to the playlist names. */
-  await terminal.expect('playlist modified');
+  await expectModifiedPlaylist(terminal);
   terminal.send('\x1bOQ');
   await terminal.expect('rename playlist', { absent: 'finish editing' });
   terminal.send('\r');
-  await terminal.expect('F2 playlist actions', { absent: 'rename playlist' });
+  await terminal.expect('F2  playlist actions', { absent: 'rename playlist' });
   terminal.send('\x1bOQ');
   await terminal.expect('edit tracks');
   terminal.send('\r');
@@ -71,7 +104,7 @@ async function checkPlaylists(terminal, queuedTrack) {
   /* discarding the reorder must still open the requested action on this playlist. */
   for (const [steps, title] of [[1, 'new playlist name'], [2, 'are you sure you want to delete']]) {
     terminal.send(END + '\x1b[1;5A');
-    await terminal.expect('playlist modified');
+    await expectModifiedPlaylist(terminal);
     terminal.send('\x1bOQ');
     await terminal.expect('rename playlist');
     terminal.send(HOME + DOWN.repeat(steps) + '\r');
@@ -103,19 +136,18 @@ async function checkPlaylists(terminal, queuedTrack) {
   terminal.send(END + '\r');
   await terminal.waitFor(() => terminal.screen.text().split(FIRST_TRACK).length === 3, 'three saved occurrences');
   terminal.send('b');
-  await terminal.expect('playlist modified');
+  await expectModifiedPlaylist(terminal);
   terminal.send('\x1bs');
   await terminal.expect('playlist changed elsewhere', { timeoutMs: 1500 });
   await terminal.expect('save as new');
   terminal.send('\r');
-  await terminal.expect('playlist modified', { absent: 'save as new' });
+  await expectModifiedPlaylist(terminal, 'save as new');
 
   /* switching categories must not silently replace unsaved manual edits. */
-  await terminal.expect('playlist modified');
   terminal.send('1');
   await terminal.expect('unsaved playlist changes');
   terminal.send('\r');
-  await terminal.expect('playlist modified', { absent: 'unsaved playlist changes' });
+  await expectModifiedPlaylist(terminal, 'unsaved playlist changes');
   terminal.send('1');
   await terminal.expect('unsaved playlist changes');
   terminal.send(HOME + DOWN + '\r');

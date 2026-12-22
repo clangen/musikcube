@@ -5,7 +5,7 @@ const { readFileSync, renameSync } = require('node:fs');
 const { join } = require('node:path');
 const { createConnection, createServer } = require('node:net');
 const { promisify } = require('node:util');
-const { DOWN, UP, HOME, END } = require('../support/library');
+const { activateShortcut, DOWN, UP, HOME, END } = require('../support/library');
 
 async function daemonPorts() {
   const servers = [createServer(), createServer()];
@@ -80,10 +80,11 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   terminal.send('Remote favorites\r');
   await terminal.expect('edit rules (matches 20 tracks)');
   terminal.send('\x1bs');
-  await terminal.expect('Remote favorites', { absent: 'edit rules' });
+  await terminal.expect('Remote favorites', { absent: 'edit rules (matches' });
   await terminal.expect('playlist order');
-  terminal.send('\x1be');
-  await terminal.expect('edit rules (matches 20 tracks)');
+  /* the connection banner shifts the playlist shortcuts down one row. */
+  await terminal.expect('M-c  save copy');
+  await activateShortcut(terminal, 'M-e  edit rules', '\x1be', 'edit rules (matches 20 tracks)');
 
   /* losing a live connection must not retarget the open draft. */
   terminal.send(HOME + DOWN.repeat(3) + '\r');
@@ -97,7 +98,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await daemon('--start');
   await terminal.expect('edit rules (matches 4 tracks)', { absent: 'offline' });
   terminal.send('\x1bs');
-  await terminal.expect('playlist order', { absent: 'edit rules' });
+  await terminal.expect('playlist order', { absent: 'edit rules (matches' });
 
   /* a concurrent rename advances the revision without replacing this client's draft. */
   terminal.send('\x1be');
@@ -131,7 +132,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
     await terminal.expect('Remote favorites revised', { absent: 'unsaved' });
     await terminal.expect('edit rules (matches 4 tracks)');
     terminal.send('\x1b');
-    await terminal.expect('playlist order', { absent: 'edit rules' });
+    await terminal.expect('playlist order', { absent: 'edit rules (matches' });
     /* a copy prompt must not silently switch to a replacement result with the same ID. */
     await terminal.expect('Album 01 - Track 04', { absent: 'Track 05' });
     terminal.send('\x1bc');
@@ -148,7 +149,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
     peer.send(END + '0\r');
     await peer.expect('edit rules (matches 20 tracks)');
     peer.send('\x1bs');
-    await peer.expect('Album 01 - Track 05', { absent: 'edit rules' });
+    await peer.expect('Album 01 - Track 05', { absent: 'edit rules (matches' });
     await terminal.expect('Album 01 - Track 09');
     terminal.send('Stale copy\r');
     await terminal.expect('playlist changed · try again');

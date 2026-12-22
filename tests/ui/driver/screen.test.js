@@ -63,6 +63,17 @@ test('line and screen erase remove stale visible text', () => {
   assert.equal(screen.text(), 'fresh\n\n');
 });
 
+test('deleting cells shifts shortcut text and colors without moving the cursor', () => {
+  const screen = new Screen(2, 16);
+  feedChunks(screen, 'F2  remove\x1b[43msave\x1b[0m');
+  const save = screen.styles[0][10];
+  feedChunks(screen, '\x1b[5G\x1b[6P');
+  assert.equal(screen.text(), 'F2  save\n');
+  assert.equal(screen.column, 4);
+  assert.deepEqual(screen.styles[0][4], save);
+  assert.deepEqual(screen.styles[0][10], screen.style);
+});
+
 /* A write to the continuation half must not leave an orphaned CJK glyph. */
 test('overwriting and erasing a wide glyph clears both halves', () => {
   const screen = new Screen(2, 8);

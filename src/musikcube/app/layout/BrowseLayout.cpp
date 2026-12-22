@@ -38,7 +38,6 @@
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
 #include <app/util/WindowUtil.h>
-#include <cursespp/Colors.h>
 
 using namespace musik::core;
 using namespace musik::cube;
@@ -93,14 +92,14 @@ void BrowseLayout::OnLayout() {
     }
 
     if (this->IsPlaylist()) {
+        this->playlistShortcuts->MoveAndResize(x + categoryWidth, y, cx - categoryWidth, 1);
         this->UpdatePlaylistHint();
-        this->modifiedLabel->Show();
-        this->modifiedLabel->MoveAndResize(x + categoryWidth, y, cx - categoryWidth, 1);
+        this->playlistShortcuts->Show();
         ++y;
         --cy;
     }
     else {
-        this->modifiedLabel->Hide();
+        this->playlistShortcuts->Hide();
     }
 
     this->trackList->MoveAndResize(x + categoryWidth, y, cx - categoryWidth, cy);
@@ -127,14 +126,28 @@ void BrowseLayout::InitializeWindows() {
     this->trackList->FocusChanged.connect(this, &BrowseLayout::UpdatePlaylistHint);
     this->trackList->MouseEvent.connect(this, &BrowseLayout::OnWindowMouseEvent);
 
-    this->modifiedLabel = std::make_shared<TextLabel>();
-    this->modifiedLabel->SetContentColor(Color::Banner);
-    this->modifiedLabel->Hide();
+    this->playlistShortcuts = std::make_shared<ShortcutsWindow>();
+    this->playlistShortcuts->SetChangedCallback([this](const std::string& key) {
+        this->playlistShortcuts->SetActive("");
+        if (this->GetFocus() == this->categoryListFilter) {
+            this->SetFocus(this->categoryList);
+        }
+        for (auto command : { Hotkeys::BrowsePlaylistActions, Hotkeys::BrowsePlaylistsEditRules,
+                 Hotkeys::BrowsePlaylistsFixedCopy, Hotkeys::BrowsePlaylistsSave, Hotkeys::PlayQueueMoveUp,
+                 Hotkeys::PlayQueueMoveDown, Hotkeys::PlayQueueDelete })
+        {
+            if (key == Hotkeys::Label(command)) {
+                this->KeyPress(Hotkeys::Get(command));
+                return;
+            }
+        }
+    });
+    this->playlistShortcuts->Hide();
 
     this->AddWindow(this->categoryList);
     this->AddWindow(this->categoryListFilter);
     this->AddWindow(this->trackList);
-    this->AddWindow(this->modifiedLabel);
+    this->AddWindow(this->playlistShortcuts);
 
     this->categoryList->SelectionChanged.connect(this, &BrowseLayout::OnCategoryViewSelectionChanged);
 

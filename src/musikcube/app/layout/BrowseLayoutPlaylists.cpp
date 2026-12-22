@@ -19,15 +19,6 @@ namespace {
     bool editable(mc_library_capabilities capabilities) {
         return (capabilities & editorCapabilities) == editorCapabilities;
     }
-
-    std::string getModifiedText() {
-        try {
-            return u8fmt(_TSTR("browse_playlist_modified"), Hotkeys::Get(Hotkeys::BrowsePlaylistsSave).c_str());
-        }
-        catch (...) {
-            return _TSTR("browse_playlist_modified");
-        }
-    }
 }
 
 bool BrowseLayout::IsPlaylist() {
@@ -52,32 +43,82 @@ void BrowseLayout::UpdatePlaylistHint() {
     if (!this->IsPlaylist()) {
         return;
     }
-    auto hint = Hotkeys::Label(Hotkeys::BrowsePlaylistActions);
-    hint += " " + _TSTR("playlist_actions");
-    if (this->manualEdit == ManualEdit::Saving) {
-        hint = _TSTR("smart_saving");
+
+    auto& row = *this->playlistShortcuts;
+    row.RemoveAll();
+    if (this->manualEdit == ManualEdit::Saving || this->pendingPlaylistActions) {
+        const auto key = this->manualEdit == ManualEdit::Saving ? "smart_saving" : "playlist_loading";
+        row.SetStatus(_TSTR(key), Color::ShortcutRowDefault);
+        return;
     }
-    else if (this->pendingPlaylistActions) {
-        hint = _TSTR("playlist_loading");
-    }
-    else if (this->PlaylistModified()) {
-        hint = getModifiedText();
+
+    const auto* entry = this->categoryList->SelectedPlaylist();
+    const bool smart = entry && entry->kind == MC_PLAYLIST_SMART;
+    const bool modified = this->PlaylistModified();
+    const bool editing = this->trackList->IsFocused() && this->CanEditTracks();
+    const auto width = static_cast<size_t>(std::max(0, row.GetContentWidth()));
+    const auto actions = Hotkeys::Label(Hotkeys::BrowsePlaylistActions);
+    const auto full = _TSTR("playlist_actions");
+    const bool compact =
+        !entry || smart || editing || modified || ShortcutsWindow::ShortcutWidth(actions, full) > width;
+    const auto description = compact ? _TSTR("smart_actions") : full;
+    row.AddShortcut(actions, description);
+
+    auto used = ShortcutsWindow::ShortcutWidth(actions, description);
+    if (editing || modified) {
+        /* keep the save key reachable even when there's no room for track controls. */
+        const auto save = Hotkeys::Label(Hotkeys::BrowsePlaylistsSave);
+        const auto label = _TSTR("button_save");
+        used += ShortcutsWindow::ShortcutWidth(save, label);
+        const auto count = this->trackList->TrackCount();
+        if (editing && count) {
+            const auto up = Hotkeys::Label(Hotkeys::PlayQueueMoveUp);
+            const auto down = Hotkeys::Label(Hotkeys::PlayQueueMoveDown);
+            const auto remove = Hotkeys::Label(Hotkeys::PlayQueueDelete);
+            const auto moveUp = _TSTR("playlist_move_up");
+            const auto moveDown = _TSTR("playlist_move_down");
+            const auto erase = _TSTR("smart_remove");
+            const auto moves =
+                ShortcutsWindow::ShortcutWidth(up, moveUp) + ShortcutsWindow::ShortcutWidth(down, moveDown);
+            const auto deletion = ShortcutsWindow::ShortcutWidth(remove, erase);
+
+            if (used + deletion <= width) {
+                if (count > 1 && used + deletion + moves <= width) {
+                    row.AddShortcut(up, moveUp);
+                    row.AddShortcut(down, moveDown);
+                }
+                row.AddShortcut(remove, erase);
+            }
+        }
+        row.AddShortcut(save, label, Color(modified ? Color::Banner : Color::ButtonDefault));
     }
     else if (this->categoryList->ListingFailed()) {
-        hint += "   " + _TSTR("playlist_open_failed");
+        row.SetStatus(_TSTR("playlist_open_failed"), Color::TextError);
     }
-    else if (!this->categoryList->SelectedPlaylist()) {
+    else if (!entry) {
         const auto key = this->categoryList->Loading()
             ? "playlist_loading"
             : this->currentFilter.empty() ? "playlist_empty" : "playlist_no_names";
-        hint += "   " + _TSTR(key);
+        row.SetStatus(_TSTR(key), Color::ShortcutRowDefault);
     }
-    else if (this->trackList->IsFocused() && this->CanEditTracks()) {
-        hint += "   " + Hotkeys::Label(Hotkeys::PlayQueueMoveUp) + "/" + Hotkeys::Label(Hotkeys::PlayQueueMoveDown) +
-            " " + _TSTR("playlist_move") + "   " + Hotkeys::Label(Hotkeys::PlayQueueDelete) + " " +
-            _TSTR("smart_remove") + "   " + Hotkeys::Label(Hotkeys::BrowsePlaylistsSave) + " " + _TSTR("button_save");
+    else if (smart) {
+        const auto caps = this->musikcore.GetLibraryStatus().capabilities;
+        const auto add = [&](Hotkeys::Id command, const char* label) {
+            const auto key = Hotkeys::Label(command);
+            const auto value = _TSTR(label);
+            const auto cells = ShortcutsWindow::ShortcutWidth(key, value);
+            if (used + cells <= width) {
+                row.AddShortcut(key, value);
+                used += cells;
+            }
+        };
+        if (caps & MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS) {
+            add(Hotkeys::BrowsePlaylistsEditRules, editable(caps) ? "smart_edit" : "smart_view");
+        }
+        if ((caps & MC_LIBRARY_CAPABILITY_WRITE) && this->trackList->HasPlaylist(entry->id)) {
+            add(Hotkeys::BrowsePlaylistsFixedCopy, "playlist_fixed_copy");
+        }
     }
-    this->modifiedLabel->SetText(hint, text::AlignCenter);
 }
 
 void BrowseLayout::OnPlaylistChanged(const mc_playlist_event* event) {

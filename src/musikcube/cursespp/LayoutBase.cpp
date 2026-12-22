@@ -505,6 +505,10 @@ bool LayoutBase::KeyPress(const std::string& key) {
 
 bool LayoutBase::ProcessMouseEvent(const IMouseHandler::Event& mouseEvent) {
     for (auto window : this->children) {
+        /* hidden windows retain their bounds and can cover a visible control. */
+        if (!window->IsVisible()) {
+            continue;
+        }
         auto x = window->GetX();
         auto y = window->GetY();
         auto cx = window->GetWidth();

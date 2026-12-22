@@ -304,6 +304,15 @@ class Screen {
         if (first === 1) this.erase(this.row, 0, this.column + 1);
         if (first === 2) this.erase(this.row);
         break;
+      case 'P': {
+        /* ncurses can delete cells when a shortcut row shrinks. clear any split wide glyph first. */
+        const end = Math.min(this.columns, this.column + count);
+        this.erase(this.row, this.column, end);
+        const tail = this.columns - (end - this.column);
+        this.cells[this.row].copyWithin(this.column, end).fill(' ', tail);
+        this.styles[this.row].copyWithin(this.column, end).fill(this.style, tail);
+        break;
+      }
       case 'X':
         this.erase(this.row, this.column, this.column + count);
         break;

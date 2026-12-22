@@ -59,6 +59,7 @@ namespace cursespp {
                 const std::string& description,
                 int64_t attrs = -1);
 
+            void SetStatus(const std::string& text, Color color);
             void SetChangedCallback(ChangedCallback callback);
 
             void RemoveAll();
@@ -96,6 +97,8 @@ namespace cursespp {
 
             ChangedCallback changedCallback;
             EntryList entries;
+            std::string status;
+            Color statusColor;
             std::string activeKey, originalKey;
             text::TextAlign alignment;
     };
