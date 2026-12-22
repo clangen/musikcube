@@ -195,6 +195,18 @@ async function checkSettings(terminal, { staged, hasServer }) {
 
     terminal.send('\t\r');
     await terminal.expect('AutoHideCommandBar');
+    await terminal.waitFor(() => /CrossfadeDurationMs +1500 /.test(terminal.screen.text()),
+      'default crossfade duration', 1500);
+    if (!terminal.isConpty) {
+      const rows = terminal.screen.text().split('\n');
+      const first = rows.findIndex(line => line.includes('advanced settings')) + 2;
+      const duration = rows.findIndex(line => line.includes('CrossfadeDurationMs'));
+      terminal.send(HOME + DOWN.repeat(duration - first) + '\r');
+      await terminal.expect('CrossfadeDurationMs (1 - 65535)');
+      terminal.send(END + '\x7f'.repeat(4) + '750\r');
+      await terminal.waitFor(() => /CrossfadeDurationMs +750 /.test(terminal.screen.text()),
+        'saved crossfade duration', 1500);
+    }
     if (process.platform !== 'win32') {
       const path = '/tmp/musikcubed override';
       terminal.send(END);

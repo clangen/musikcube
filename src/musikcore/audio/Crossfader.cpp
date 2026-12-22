@@ -34,6 +34,8 @@
 
 #include "pch.hpp"
 #include <musikcore/audio/Crossfader.h>
+#include <musikcore/support/SettingKeys.h>
+#include <musikcore/support/Settings.h>
 #include <cmath>
 #include <numbers>
 
@@ -302,7 +304,7 @@ namespace musik { namespace core { namespace audio {
             const size_t count = tail ? std::min(frames - pos, size_t(tail->Samples() / tail->Channels())) : frames - pos;
             const bool fadingIn = this->fade == Fade::In;
             for (size_t i = 0; i < count; ++i, ++pos) {
-                const double angle = std::min(1.0, this->fadeElapsed / Duration) * std::numbers::pi / 2;
+                const double angle = std::min(1.0, this->fadeElapsed / this->durationSeconds) * std::numbers::pi / 2;
                 this->fadeElapsed += frameSeconds;
                 const float out = this->initialGain * std::cos(angle);
                 const float gain = fadingIn ? std::sin(angle) : out;
@@ -325,7 +327,7 @@ namespace musik { namespace core { namespace audio {
                     this->Wake();
                 }
             }
-            if (this->fadeElapsed >= Duration) {
+            if (this->fadeElapsed >= this->durationSeconds) {
                 if (this->outgoing) {
                     this->outgoing->Finish(MC_ERROR_CANCELLED);
                 }
@@ -380,6 +382,17 @@ namespace musik { namespace core { namespace audio {
         return std::make_unique<Input>(this->shared_from_this(), player);
     }
 
+    void Crossfader::LoadDuration() {
+        const int ms = Settings::ForComponent(prefs::components::Settings)->GetInt(
+            MC_SETTING_KEY_CROSSFADE_DURATION_MS, prefs::DefaultCrossfadeDurationMs);
+        std::lock_guard lock(this->mutex);
+        this->durationSeconds = prefs::CrossfadeDurationMs(ms) / 1000.0;
+    }
+
+    double Crossfader::DurationSeconds() const noexcept {
+        return this->durationSeconds;
+    }
+
     void Crossfader::StartTransition(Player& outgoing, Player& incoming) {
         std::lock_guard lock(this->mutex);
         auto& tail = this->Port(outgoing);
@@ -409,7 +422,7 @@ namespace musik { namespace core { namespace audio {
     }
 
     float Crossfader::CurrentGain() const {
-        const auto angle = std::min(1.0, this->fadeElapsed / Duration) * std::numbers::pi / 2;
+        const auto angle = std::min(1.0, this->fadeElapsed / this->durationSeconds) * std::numbers::pi / 2;
         switch (this->fade) {
             case Fade::None: return 1;
             case Fade::In: return std::sin(angle);

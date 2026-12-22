@@ -11,6 +11,7 @@
 #include <musikcore/audio/Stream.h>
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/output.hpp>
+#include <musikcore/settings.hpp>
 #include <musikcore/player.hpp>
 
 #include <algorithm>
@@ -226,7 +227,7 @@ namespace {
         return true;
     }
 
-    bool checkCrossfade(const std::vector<CapturedFrame>& frames) {
+    bool checkCrossfade(const std::vector<CapturedFrame>& frames, double seconds) {
         const float fullLevel = static_cast<float>(signalLevel) / pcmScale;
         const float audible = fullLevel * 0.08f;
 
@@ -246,7 +247,10 @@ namespace {
         thresholds used to identify the audible overlap. */
         const auto start = static_cast<double>(overlapStart - frames.begin()) / sampleRate;
         const auto duration = static_cast<double>(overlapEnd - overlapStart) / sampleRate;
-        if (start < 6.3 || start > 6.9 || duration < 1.05 || duration > 1.5) {
+        const double expectedStart = static_cast<double>(crossfadeLength) / sampleRate - seconds;
+        if (start < expectedStart - 0.2 || start > expectedStart + 0.4 ||
+            duration < seconds * 0.7 || duration > seconds)
+        {
             std::fprintf(stderr, "Crossfade overlap started at %.3fs and lasted %.3fs\n", start, duration);
             return false;
         }
@@ -1170,7 +1174,7 @@ namespace {
         transport.Start(first.string(), {}, ITransport::StartMode::Immediate);
         /* let the initial fade-in finish so any later decrease comes from
         retiring this track. count real PCM, excluding device underruns. */
-        if (!waitAudible(static_cast<size_t>(Crossfader::Duration * sampleRate) + 1)) {
+        if (!waitAudible(static_cast<size_t>(prefs::DefaultCrossfadeDurationMs * sampleRate / 1000) + 1)) {
             std::fputs("Outgoing track never completed its fade-in\n", stderr);
             return false;
         }
@@ -1400,7 +1404,9 @@ int main(int argc, char** argv) {
 
     const std::string_view mode(argv[1]);
     const bool formatChange = mode == "crossfade_format_change";
-    const bool crossfade = mode == "crossfade" || formatChange;
+    const bool customFade = mode == "crossfade_custom";
+    const bool invalidFade = mode == "crossfade_invalid";
+    const bool crossfade = mode == "crossfade" || customFade || invalidFade || formatChange;
     const bool stress = mode == "teardown" || mode == "seek" || mode == "completion" ||
         mode == "replace_next";
     const bool benchmark = mode == "benchmark";
@@ -1445,7 +1451,7 @@ int main(int argc, char** argv) {
     if (!window) {
         return 1;
     }
-    if (pausedReplacement || pausedSeek || retiredFade || mode == "crossfade") {
+    if (pausedReplacement || pausedSeek || retiredFade || (crossfade && !formatChange)) {
         window(2, outgoingSignal);
     }
     else if (pausedFade) {
@@ -1661,6 +1667,10 @@ int main(int argc, char** argv) {
     bool played;
     if (crossfade) {
         BufferedCrossfadeTransport transport(second, formatChange ? nullptr : window, nullptr);
+        if (customFade || invalidFade) {
+            api::Settings settings { MC_SETTINGS_APPLICATION };
+            settings.SetInt(MC_SETTING_KEY_CROSSFADE_DURATION_MS, customFade ? 750 : 0);
+        }
         played = play(transport, first, second, read, [&] {
             if (!formatChange) {
                 const auto signal = moduleSymbol<WaitCaptureSignal>(module.get(), "WaitPcmCaptureSignal");
@@ -1723,5 +1733,5 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    return (crossfade ? checkCrossfade(frames) : checkGapless(frames)) ? 0 : 1;
+    return (crossfade ? checkCrossfade(frames, customFade ? 0.75 : 1.5) : checkGapless(frames)) ? 0 : 1;
 }

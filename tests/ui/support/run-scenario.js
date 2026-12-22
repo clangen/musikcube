@@ -119,6 +119,9 @@ async function checkWorkflow(runtime, database, screenshots,
   if (scenario === 'untitled-tracks') {
     delete settings.ShowFilenameForUntitledTracks;
   }
+  if (scenario === 'settings' || scenario === 'all') {
+    delete settings.CrossfadeDurationMs;
+  }
   delete settings.TrackSearchSortOrder;
   fs.writeFileSync(settingsPath, JSON.stringify(settings));
   if (scenario === 'transport') {

@@ -35,6 +35,7 @@
 #pragma once
 
 #include <musikcore/audio/Player.h>
+#include <musikcore/common/InternalSettingKeys.h>
 #include <condition_variable>
 #include <thread>
 #include <array>
@@ -55,7 +56,8 @@ namespace musik { namespace core { namespace audio {
         void FadeIn(Player* player);
         void FadeOut(Player& player);
         void Clear();
-        static constexpr double Duration = 1.5;
+        void LoadDuration();
+        double DurationSeconds() const noexcept;
 
     private:
         class Input;
@@ -79,6 +81,7 @@ namespace musik { namespace core { namespace audio {
         Input* deviceInput = nullptr;
         enum class Fade { None, In, Out };
         Fade fade = Fade::None;
+        double durationSeconds = prefs::DefaultCrossfadeDurationMs / 1000.0;
         double fadeElapsed = 0;
         float initialGain = 1;
         std::array<std::unique_ptr<Buffer>, 4> buffers;

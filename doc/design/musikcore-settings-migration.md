@@ -31,6 +31,7 @@ One indexer options struct could cover these settings. Install the initial optio
 
 | Setting | Current use and proposed change |
 | --- | --- |
+| `CrossfadeDurationMs` | The playback service reads the duration when opening the first track after a stop. The TUI accepts 1–65,535 ms in Advanced Settings. Missing or invalid values use 1,500 ms. Keep the same duration for the mix point, gain changes and outgoing track timeout. |
 | `PlaybackTrackQueryTimeoutMs` | The queue uses it when waiting for track metadata. Let the host supply an override. The TUI displays 5 seconds, but the queue defaults to 30 seconds when the key is absent. Decide which default to show before migrating. |
 | `SaveSessionOnExit` | Despite the name, it gates both queue restoration at startup and saving at shutdown. Supply the policy before initializing local playback. Local-daemon mode could then suppress saving for its process without temporarily rewriting the shared preference. |
 | `ResumePlaybackOnStartup` | When a queue is restored, this determines whether the selected track starts immediately or waits. Keep queue serialization and restoration in core. |

@@ -259,10 +259,11 @@ void CrossfadeTransport::OnPlayerBuffered(Player* player) {
         }
 
         const auto duration = player->GetDuration();
+        const auto fadeSeconds = this->crossfader->DurationSeconds();
         const bool canFade = player->HasCapability(Capability::Prebuffer) &&
-            duration > Crossfader::Duration * 4;
+            duration > fadeSeconds * 4;
         if (canFade) {
-            player->AddMixPoint(END_OF_TRACK_MIXPOINT, duration - Crossfader::Duration, Player::MixPointPosition::Decoded);
+            player->AddMixPoint(END_OF_TRACK_MIXPOINT, duration - fadeSeconds, Player::MixPointPosition::Decoded);
         }
 
         if (player == this->active.player.get()) {
@@ -361,7 +362,8 @@ void CrossfadeTransport::FadeWhileOpening(Player::Shared track) {
     this->crossfader->FadeOut(*track);
     /* a decoder read or device write may block before another frame is mixed.
     interrupt both at the deadline even if playback has made no progress. */
-    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(Crossfader::Duration);
+    const auto end = std::chrono::steady_clock::now() +
+        std::chrono::duration<double>(this->crossfader->DurationSeconds());
     this->retirementDeadline = std::jthread([track = std::move(track), device = this->output, end](std::stop_token cancel) {
         std::mutex mutex;
         std::unique_lock lock(mutex);
@@ -453,6 +455,11 @@ void CrossfadeTransport::PlayerContext::Reset(
 
     this->canFade = this->started = false;
     if (!url.empty()) {
+        /* keep the same duration for both decks until playback stops. a buffered
+        player already has a mix point scheduled using that duration. */
+        if (!this->transport.active.player && !this->transport.next.player && this->transport.retiring.expired()) {
+            this->transport.crossfader->LoadDuration();
+        }
         this->player = this->transport.playbackWorkers.Start(std::make_unique<Player>(
             url, this->transport.output, Player::Drain::Yes, static_cast<Player::EventListener&>(this->transport),
             gain, this->transport.crossfader.get()));

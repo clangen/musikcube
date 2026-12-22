@@ -47,7 +47,8 @@ if(TARGET ffmpegdecoder)
     endforeach()
   endif()
   foreach(mode IN ITEMS
-      replace_playing_gapless replace_paused_gapless gapless crossfade crossfade_format_change teardown seek seek_eof seek_tail completion replace_next
+      replace_playing_gapless replace_paused_gapless gapless crossfade crossfade_custom crossfade_invalid crossfade_format_change
+      teardown seek seek_eof seek_tail completion replace_next
       paused_crossfade paused_runtime paused_short_runtime retired_crossfade failed_next_crossfade slow_skip
       late_outgoing failed_outgoing replaced_write overlapping_write outgoing_seek
       replace_paused_crossfade replace_stopped_crossfade replace_failed_crossfade seek_paused_crossfade
