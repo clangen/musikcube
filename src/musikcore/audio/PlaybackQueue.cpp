@@ -213,12 +213,16 @@ void PlaybackQueue::ToggleShuffle() {
         this->originalIndices.resize(this->trackIds.size());
         std::iota(this->originalIndices.begin(), this->originalIndices.end(), size_t { 0 });
         std::mt19937 random(std::random_device {}());
-        std::shuffle(this->originalIndices.begin(), this->originalIndices.end(), random);
+        auto first = this->originalIndices.begin();
+        if (this->currentIndex < this->trackIds.size()) {
+            /* move the playing occurrence, even if the same track appears elsewhere. */
+            std::swap(*first, this->originalIndices[this->currentIndex]);
+            this->currentIndex = 0;
+            ++first;
+        }
+        std::shuffle(first, this->originalIndices.end(), random);
         for (size_t i = 0; i < this->trackIds.size(); ++i) {
             reordered[i] = this->trackIds[this->originalIndices[i]];
-        }
-        if (this->currentIndex < this->trackIds.size()) {
-            this->currentIndex = std::find(this->originalIndices.begin(), this->originalIndices.end(), this->currentIndex) - this->originalIndices.begin();
         }
     }
     else {

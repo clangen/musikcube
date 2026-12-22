@@ -670,12 +670,20 @@ namespace wrapper_tests {
             if (!shuffled || shuffled->SameEntries(*captured) || !shuffled->IsShuffled() || shuffled->Size() != expected.size()) return playbackFailure(__LINE__);
             size_t shuffledCount = 0;
             const auto shuffledIds = shuffled->Ids(shuffledCount);
+            /* the second occurrence of the same track must lead the shuffle and
+            return to its original position when shuffle is disabled. */
+            if (service.Queue().CurrentIndex() != 0 || shuffledIds[0] != expected[2]) {
+                return playbackFailure(__LINE__);
+            }
             std::vector<int64_t> sortedActual(shuffledIds, shuffledIds + shuffledCount);
             std::vector<int64_t> sortedExpected(expected.begin(), expected.end());
             std::sort(sortedActual.begin(), sortedActual.end());
             std::sort(sortedExpected.begin(), sortedExpected.end());
             if (sortedActual != sortedExpected || playback->Control(MC_PLAYBACK_TOGGLE_SHUFFLE) != MC_OK) return playbackFailure(__LINE__);
             auto restored = playback->Queue();
+            if (service.Queue().CurrentIndex() != 2) {
+                return playbackFailure(__LINE__);
+            }
             if (!restored || restored->IsShuffled() || playback->PlayQueueEntry(*restored, 2) != MC_OK ||
                 !captureMatches()) return playbackFailure(__LINE__);
             size_t restoredCount = 0;
