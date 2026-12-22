@@ -117,7 +117,7 @@ void BrowseLayout::InitializeWindows() {
     this->categoryList->MouseEvent.connect(this, &BrowseLayout::OnWindowMouseEvent);
     this->UpdateCategoryTitle();
 
-    this->categoryListFilter = std::make_shared<TextInput>(TextInput::StyleBox);
+    this->categoryListFilter = std::make_shared<TextInput>(TextInput::InputSearch);
     this->categoryListFilter->TextChanged.connect(this, &BrowseLayout::OnCategoryFilterChanged);
     this->categoryListFilter->EnterPressed.connect(this, &BrowseLayout::OnCategoryFilterEnterPressed);
     this->categoryListFilter->SetHint(_TSTR("search_filter_hint"));

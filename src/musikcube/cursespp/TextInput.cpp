@@ -144,6 +144,27 @@ size_t TextInput::Position() {
 }
 
 bool TextInput::Write(const std::string& key) {
+    /* search fields get first use of editing keys before global shortcuts
+    such as Ctrl+E for the equalizer. */
+    if (this->inputMode == InputSearch) {
+        if (key == "^A") {
+            return this->KeyPress("KEY_HOME");
+        }
+        if (key == "^E") {
+            return this->KeyPress("KEY_END");
+        }
+        if (key == "^U") {
+            if (this->position > 0) {
+                this->buffer.erase(0, u8offset(this->buffer, this->position));
+                this->bufferLength -= this->position;
+                this->position = 0;
+                this->TextChanged(this, this->buffer);
+                this->Redraw();
+            }
+            return true;
+        }
+    }
+
     /* one character at a time. if it's more than one character, we're
     dealing with an escape sequence and should not print it unless
     the input mode allows for modifiers */

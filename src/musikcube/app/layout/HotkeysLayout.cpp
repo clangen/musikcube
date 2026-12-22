@@ -208,7 +208,7 @@ HotkeysLayout::HotkeysLayout() {
     this->listWindow->SetFocusOrder(0);
     this->AddWindow(this->listWindow);
 
-    this->filter = std::make_shared<TextInput>();
+    this->filter = std::make_shared<TextInput>(TextInput::InputSearch);
     this->filter->SetHint(_TSTR("search_filter_hint"));
     this->filter->SetFocusOrder(1);
     this->filter->SetEnterEnabled(false);

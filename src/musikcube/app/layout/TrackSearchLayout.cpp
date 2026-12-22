@@ -138,7 +138,7 @@ void TrackSearchLayout::OnIndexerFinished(int totalUrisScanned) {
 }
 
 void TrackSearchLayout::InitializeWindows() {
-    this->input = std::make_shared<TextInput>();
+    this->input = std::make_shared<TextInput>(TextInput::InputSearch);
     this->input->TextChanged.connect(this, &TrackSearchLayout::OnInputChanged);
     this->input->EnterPressed.connect(this, &TrackSearchLayout::OnEnterPressed);
     this->input->SetFocusOrder(0);

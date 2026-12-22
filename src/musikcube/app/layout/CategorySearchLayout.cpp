@@ -137,7 +137,7 @@ void CategorySearchLayout::CreateCategoryView(
 }
 
 void CategorySearchLayout::InitializeWindows() {
-    this->input = std::make_shared<TextInput>();
+    this->input = std::make_shared<TextInput>(TextInput::InputSearch);
     this->input->TextChanged.connect(this, &CategorySearchLayout::OnInputChanged);
     this->input->EnterPressed.connect(this, &CategorySearchLayout::OnEnterPressed);
     this->input->SetFocusOrder(0);

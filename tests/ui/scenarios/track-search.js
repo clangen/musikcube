@@ -3,6 +3,22 @@ const { performance } = require('node:perf_hooks');
 const { SEARCH_INPUT, FILTER, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, FILTERED_LAST, FIRST_WINDOW_MISS,
   DISTANT_TRACK, DOWN, UP, END, HOME, PAGE_DOWN, DISTANT_PAGE } = require('../support/library');
 
+async function checkEditingKeys(terminal) {
+  const expectInput = text => terminal.waitFor(
+    () => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === text,
+    'track search input to show ' + text, 1500);
+  terminal.send('ist\x01Art');
+  await expectInput('Artist');
+  terminal.send('\x05 001');
+  await expectInput('Artist 001');
+  terminal.send('\x01é');
+  await expectInput('éArtist 001');
+  terminal.send('\x15');
+  await expectInput('Artist 001');
+  terminal.send('\x05\x15');
+  await expectInput('search');
+}
+
 async function checkSearch(terminal, { pilot, windows, cache, openSearch, capture }) {
   const ready = terminal.processStats();
   let started = performance.now();
@@ -12,6 +28,8 @@ async function checkSearch(terminal, { pilot, windows, cache, openSearch, captur
   const openMs = performance.now() - started;
   if (!pilot) await terminal.expect(`${FIRST_ALBUM} - 0:10`);
   await capture('01-search', `${FIRST_ALBUM} - Track 08`);
+
+  if (!pilot) await checkEditingKeys(terminal);
 
   /* Filter to a different album and scroll beyond the first viewport. */
   started = performance.now();

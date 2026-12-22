@@ -40,7 +40,8 @@ namespace cursespp {
             enum InputMode {
                 InputRaw,
                 InputNormal,
-                InputPassword
+                InputPassword,
+                InputSearch
             };
 
             virtual ~IInput() { }
