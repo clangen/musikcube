@@ -109,6 +109,17 @@ async function checkPlaylists(terminal, queuedTrack) {
     await terminal.expect('rename playlist');
     terminal.send(HOME + DOWN.repeat(steps) + '\r');
     await terminal.expect('unsaved playlist changes');
+    await terminal.waitFor(() => {
+      const rows = terminal.screen.text().split('\n');
+      const footer = rows.findIndex(row => row.includes('ENTER  select'));
+      if (footer < 2) {
+        return false;
+      }
+      const bar = rows[footer].split(/[│|]/).find(part => part.includes('ENTER  select'));
+      const left = rows[footer].indexOf(bar);
+      const content = row => row.slice(left, left + bar.length).trim();
+      return content(rows[footer - 2]) === 'cancel' && content(rows[footer - 1]) === '';
+    }, 'a blank line between cancel and the unsaved playlist shortcuts', 1500);
     terminal.send(HOME + DOWN + '\r');
     await terminal.expect(title, { absent: 'unsaved playlist changes', timeoutMs: 1500 });
     terminal.send('\x1b');

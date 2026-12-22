@@ -167,7 +167,8 @@ void ListOverlay::Layout() {
 }
 
 int ListOverlay::ListHeight() const {
-    return this->height - 4 - (this->shortcuts ? 1 : 0);
+    const int available = this->height - 4 - (this->shortcuts ? 1 : 0);
+    return std::min(available, (int) this->listWindow->EntryCount());
 }
 
 bool ListOverlay::ScrollbarVisible() {
@@ -311,7 +312,8 @@ void ListOverlay::RecalculateSize() {
         this->width = this->setWidth > 0 ? this->setWidth : DEFAULT_WIDTH;
     }
 
-    this->height = 4 + (this->shortcuts ? 1 : 0); /* frame, title, space and optional buttons */
+    /* leave a blank row above the shortcuts when all entries fit. */
+    this->height = 4 + (this->shortcuts ? 2 : 0);
     const int maxHeight = Screen::GetHeight() - 4;
 
     if (this->adapter) {
