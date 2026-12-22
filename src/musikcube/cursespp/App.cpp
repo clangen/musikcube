@@ -429,13 +429,13 @@ void App::SetTitle(const std::string& title) {
     const char* term = getenv("TERM");
     if (term) {
         if (!strcmp(term, "screen")) {
-            std::cout << "\033_" << this->appTitle.c_str() << "\033\\";
+            std::cout << "\033_" << this->appTitle << "\033\\" << std::flush;
         }
         else if (!strncmp(term, "xterm", 5) ||
                  !strncmp(term, "rxvt", 4) ||
                  !strcmp(term, "Eterm"))
         {
-            std::cout << "\033]0;" << this->appTitle.c_str() << "\007";
+            std::cout << "\033]0;" << this->appTitle << "\007" << std::flush;
         }
     }
     Window::InvalidateScreen();

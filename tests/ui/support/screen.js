@@ -90,6 +90,8 @@ class Screen {
 
       if (operation && /^[\d;]*$/.test(params)) {
         this.control(operation, params.split(';').map(Number));
+      } else if (token.startsWith('\x1b]0;')) {
+        this.title = token.slice(4, token.endsWith('\x07') ? -1 : -2);
       } else if (token === '\x1b[?1049h') {
         this.clear();
       } else if (token === '\x1b7') {

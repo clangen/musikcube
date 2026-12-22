@@ -104,6 +104,9 @@ async function checkWorkflow(runtime, database, screenshots,
   settings.SyncOnStartup = false;
   settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
+  if (scenario === 'lyrics' && !isWindows) {
+    settings.DisableWindowTitleUpdates = false;
+  }
   if (remotePort) {
     settings.RemoteLibraryHostname = '127.0.0.1';
     settings.RemoteLibraryWssPort = remotePort;
