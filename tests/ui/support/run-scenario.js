@@ -106,6 +106,8 @@ async function checkWorkflow(runtime, database, screenshots,
   settings.AutoUpdateCheck = false;
   if (scenario === 'term') {
     settings.AppQuitKey = 'KEY_F(10)';
+    settings.ColorTheme = 'nord';
+    settings.UsePaletteColors = true;
   }
   if (scenario === 'lyrics' && !isWindows) {
     settings.DisableWindowTitleUpdates = false;
@@ -269,6 +271,10 @@ async function checkWorkflow(runtime, database, screenshots,
       if (termValue === 'xterm-256color') {
         const rows = terminal.screen.text().split('\n');
         const y = rows.findIndex(line => line.includes('F10  quit'));
+        const [foreground, background] = terminal.screen.styles[y][rows[y].indexOf('F10  quit')];
+        if (foreground !== 'rgb(48,48,48)' || background !== 'rgb(135,175,215)') {
+          throw new Error('Expected Nord shortcut colors, got ' + foreground + ' on ' + background);
+        }
         const click = '\x1b[<0;' + (rows[y].indexOf('F10  quit') + 1) + ';' + (y + 1);
         terminal.send(click + 'M' + click + 'm');
       } else {
