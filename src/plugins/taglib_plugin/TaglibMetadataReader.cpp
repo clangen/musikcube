@@ -49,6 +49,7 @@
 #include <taglib/id3v2frame.h>
 #include <taglib/attachedpictureframe.h>
 #include <taglib/commentsframe.h>
+#include <taglib/popularimeterframe.h>
 #include <taglib/mp4file.h>
 #include <taglib/oggfile.h>
 #include <taglib/opusfile.h>
@@ -799,34 +800,27 @@ void TaglibMetadataReader::SetAudioProperties(
     }
 }
 
-int TaglibMetadataReader::ExtractRatingFromPopularimeter(const TagLib::ID3v2::FrameList& frame) {
-    /* the value of this tag is: 'some_str_identifier rating=[0-255] counter=[n]' */
-    if (!frame.isEmpty()) {
-        TagLib::ID3v2::FrameList::ConstIterator it = frame.begin();
-        for (; it != frame.end(); ++it) {
-            const TagLib::String rawTagValue = (*it)->toString();
-            if (!rawTagValue.isEmpty()) {
-                std::string utf8TagValue(rawTagValue.to8Bit(true));
-                const auto utf8TagValueParts = str::Split(utf8TagValue, " ");
-                if (utf8TagValueParts.size() > 2 && utf8TagValueParts.at(1).find_first_of("rating=") == 0) {
-                    const auto ratingParts = str::Split(utf8TagValueParts.at(1), "=");
-                    if (ratingParts.size() == 2) {
-                        const auto utf8Rating = ratingParts.at(1);
-                        try {
-                            const auto intRating = std::atoi(utf8Rating.c_str());
-                            if (intRating > 205) { return 5; }
-                            if (intRating > 154) { return 4; }
-                            if (intRating > 103) { return 3; }
-                            if (intRating > 52) { return 5; }
-                            if (intRating > 1) { return 1; }
-                        }
-                        catch (...) {
-                            /* invalid rating, couldn't be parsed as an int. */
-                        }
-                    }
-                }
-            }
+int TaglibMetadataReader::ExtractRatingFromPopularimeter(const TagLib::ID3v2::FrameList& frames) {
+    for (const auto* frame : frames) {
+        const auto* popularity = dynamic_cast<const TagLib::ID3v2::PopularimeterFrame*>(frame);
+        if (!popularity) {
+            continue;
         }
+
+        const int rating = popularity->rating();
+        if (rating > 205) {
+            return 5;
+        }
+        if (rating > 154) {
+            return 4;
+        }
+        if (rating > 103) {
+            return 3;
+        }
+        if (rating > 52) {
+            return 2;
+        }
+        return rating > 0 ? 1 : 0;
     }
     return 0;
 }

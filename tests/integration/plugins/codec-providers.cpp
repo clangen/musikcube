@@ -113,7 +113,7 @@ namespace {
     }
 
     /* a RIFF INFO chunk keeps this fixture independent of external encoders. */
-    void addWaveTags(const fs::path& path) {
+    void addWaveTags(const fs::path& path, uint8_t rating) {
         std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
         file.seekp(0, std::ios::end);
         const auto writeWord = [&](uint32_t value) {
@@ -145,6 +145,11 @@ namespace {
         gain.push_back('\0');
         gain += "+1.0 dB";
         frame("TXXX", gain);
+        std::string popularimeter = "listener@example.com";
+        popularimeter.push_back('\0');
+        popularimeter.push_back(static_cast<char>(rating));
+        popularimeter.append(4, '\0');
+        frame("POPM", popularimeter);
         frame("TCON", std::string(1, '\0') + "Drone;  Ambient;;");
         std::string picture(1, '\0');
         picture.append("image/png", 9);
@@ -594,7 +599,7 @@ int main(int argc, char** argv) {
         }) == MC_OK, "tag reader settings");
         /* exercise the shipped plugin with actual tags, not a fake reader. */
         writeWave(file);
-        addWaveTags(file);
+        addWaveTags(file, 64);
         CapturedTags tags;
         mc_metadata_writer writer = MC_METADATA_WRITER_DEFAULT;
         writer.context = &tags;
@@ -623,6 +628,7 @@ int main(int argc, char** argv) {
             return status;
         };
         check(factory.Invoke(readTags) == MC_OK, "read WAV tags");
+        check(tags.values["rating"] == "2", "import a two-star ID3 rating");
         check(tags.genres == std::set<std::string> { "Drone;  Ambient;;" }, "preserve original genre by default");
         prefs.read_boolean = [](void*, const char* key, bool fallback, bool* value) -> mc_result {
             check(std::string_view(key) == "split_genres_on_semicolon" && !fallback, "genre setting");
@@ -637,6 +643,15 @@ int main(int argc, char** argv) {
         check(tags.gain.track_gain.present && tags.gain.track_gain.value == 1.0f &&
             !tags.gain.track_peak.present && !tags.gain.album_gain.present && !tags.gain.album_peak.present,
             "preserve an explicit unity replay gain and absent tags");
+
+        for (const auto& [rating, stars] :
+            std::map<uint8_t, std::string> { { 0, "0" }, { 1, "1" }, { 128, "3" }, { 196, "4" }, { 255, "5" } })
+        {
+            writeWave(file);
+            addWaveTags(file, rating);
+            tags = {};
+            check(factory.Invoke(readTags) == MC_OK && tags.values["rating"] == stars, "read ID3 rating");
+        }
 
         /* a failed host write must make the whole read fail so indexing does
         not treat partially written tags as a successful result. */
