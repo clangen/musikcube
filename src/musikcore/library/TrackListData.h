@@ -77,7 +77,6 @@ struct TrackListData {
     from another library makes it unsafe to send all ids to one library. */
     bool IsMixedLibrary() const;
     bool BelongsTo(const musik::core::library::Library& library) const;
-    LibraryPtr CacheLibraryAt(size_t index) const;
     std::shared_ptr<const TrackListData> CopyRows(std::span<const size_t> indices) const;
 
     const std::vector<int64_t> ids;

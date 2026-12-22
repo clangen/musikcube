@@ -2220,6 +2220,99 @@ namespace {
             settings->SetBool(prefs::keys::ResumePlaybackOnStartup, false);
             settings->SetBool(prefs::keys::SaveSessionOnExit, false);
         }
+        /* Verification can remove the saved row. A seek can also announce
+           Playing before the decoder rejects a file. In both cases the next
+           occurrence starts at the beginning, even when its ID is identical. */
+        for (const bool deleted : { true, false }) {
+            const auto source = library::DefaultLocalService();
+            const auto id = startupIds[0];
+            std::ofstream(sessionFile) << nlohmann::json {
+                { "version", 2 }, { "sources", { ffi::CreateLibrary(source)->Uuid() } },
+                { "tracks", { { 0, deleted ? INT64_MAX : id }, { 0, id } } },
+                { "index", 0 }, { "position", 12.5 },
+            };
+            settings->SetBool(prefs::keys::ResumePlaybackOnStartup, true);
+            settings->SetBool(prefs::keys::SaveSessionOnExit, true);
+            auto output = std::make_shared<TestTransport>();
+            output->Stop();
+            audio::LocalPlaybackService player(playbackMessages, source, output);
+            player.Initialize();
+            if (!host.Await([&] { return output->starts == 1; })) {
+                return failure(__LINE__);
+            }
+            if (!deleted) {
+                if (output->position != 12.5) {
+                    return failure(__LINE__);
+                }
+                const auto first = output->activeStreamId;
+                output->PlaybackEvent.Publish(audio::PlaybackState::Playing, first);
+                output->Stop();
+                output->position = 0;
+                output->StreamEvent.Publish(audio::StreamState::OpenFailed, output->Uri(), first);
+                output->PlaybackEvent.Publish(audio::PlaybackState::Stopped, first);
+                if (!host.Await([&] { return output->starts == 2; })) {
+                    return failure(__LINE__);
+                }
+            }
+            if (player.Queue().Count() != (deleted ? 1u : 2u) ||
+                player.Queue().CurrentIndex() != (deleted ? 0u : 1u) || output->position != 0)
+            {
+                return failure(__LINE__);
+            }
+            settings->SetBool(prefs::keys::ResumePlaybackOnStartup, false);
+            settings->SetBool(prefs::keys::SaveSessionOnExit, false);
+        }
+        /* A gapless transport can promote the next player while it is still
+           buffering. Skip a broken file, but don't try every song on a broken device. */
+        for (const auto reason : { audio::StreamState::OpenFailed, audio::StreamState::OutputFailed }) {
+            const auto source = library::DefaultLocalService();
+            const auto id = startupIds[0];
+            auto output = std::make_shared<TestTransport>();
+            output->Stop();
+            audio::LocalPlaybackService player(playbackMessages, source, output);
+            const TrackListData tracks({ id, id, id }, ffi::CreateLibrary(source));
+            if (player.Play(tracks, 0) != MC_OK || !host.Await([&] { return output->starts == 1; })) {
+                return failure(__LINE__);
+            }
+            output->StreamEvent.Publish(audio::StreamState::Playing, output->Uri(), output->activeStreamId);
+            if (!host.Await([&] { return !!output->nextStreamId; })) {
+                return failure(__LINE__);
+            }
+            const auto next = output->nextStreamId;
+            output->StreamEvent.Publish(audio::StreamState::Buffering, output->Uri(), next);
+            output->Stop();
+            output->StreamEvent.Publish(reason, output->Uri(), next);
+            output->PlaybackEvent.Publish(audio::PlaybackState::Stopped, next);
+            host.Dispatch();
+            host.Dispatch();
+            const auto skip = reason == audio::StreamState::OpenFailed;
+            if (output->starts != (skip ? 2u : 1u) || player.Queue().CurrentIndex() != (skip ? 2u : 1u)) {
+                return failure(__LINE__);
+            }
+        }
+        /* The host can receive Playing and Stopped in a single dispatch.
+           A cached successor may be ready before the failure event arrives. */
+        for (const bool deviceFailed : { false, true }) {
+            const auto source = library::DefaultLocalService();
+            auto output = std::make_shared<TestTransport>();
+            output->Stop();
+            audio::LocalPlaybackService player(playbackMessages, source, output);
+            const TrackListData tracks({ startupIds[0], startupIds[0] }, ffi::CreateLibrary(source));
+            if (player.Play(tracks, 0) != MC_OK || !host.Await([&] { return output->starts == 1; })) {
+                return failure(__LINE__);
+            }
+            const auto first = output->activeStreamId;
+            output->StreamEvent.Publish(audio::StreamState::Playing, output->Uri(), first);
+            output->Stop();
+            const auto end = deviceFailed ? audio::StreamState::OutputFailed : audio::StreamState::Finished;
+            output->StreamEvent.Publish(end, output->Uri(), first);
+            output->PlaybackEvent.Publish(audio::PlaybackState::Stopped, first);
+            host.Dispatch();
+            host.Dispatch();
+            if (output->starts != (deviceFailed ? 1u : 2u) || output->nextStreamId) {
+                return failure(__LINE__);
+            }
+        }
         /* a new start can precede publication of its stream event. the same
         numeric id in the previous library still requires a fresh lookup. */
         {
@@ -2448,6 +2541,43 @@ namespace {
         host.Dispatch();
         host.Dispatch();
 
+        /* The local track ends before the remote metadata arrives. Natural
+           completion should start the waiting track. Stop must cancel it. */
+        for (const bool stop : { false, true }) {
+            const auto source = library::DefaultLocalService();
+            auto output = std::make_shared<TestTransport>();
+            output->Stop();
+            audio::LocalPlaybackService player(playbackMessages, source, output);
+            const TrackListData tracks({ startupIds[0], startupIds[1] }, { ffi::CreateLibrary(source), connected });
+            if (player.Play(tracks, 0) != MC_OK || !host.Await([&] { return output->starts == 1; })) {
+                return failure(__LINE__);
+            }
+            server.HoldMetadata(startupIds[1]);
+            output->StreamEvent.Publish(audio::StreamState::Playing, output->Uri(), output->activeStreamId);
+            host.Dispatch();
+            if (!server.WaitForHeldReply()) {
+                return failure(__LINE__);
+            }
+            output->Stop();
+            output->PlaybackEvent.Publish(audio::PlaybackState::Stopped, output->activeStreamId);
+            host.Dispatch();
+            if (stop) {
+                player.Stop();
+            }
+            bool delivered = false;
+            auto listener = appRemote->QueryCompleted.Subscribe([&](db::IQuery* query) {
+                if (dynamic_cast<library::query::TrackMetadataQuery*>(query)) {
+                    delivered = true;
+                }
+            });
+            if (!server.ReleaseHeld(false) || !host.Await([&] { return delivered; })) {
+                return failure(__LINE__);
+            }
+            host.Dispatch();
+            if (output->starts != (stop ? 1u : 2u) || player.Queue().CurrentIndex() != (stop ? 0u : 1u)) {
+                return failure(__LINE__);
+            }
+        }
         /* stopping, replacement, and the deadline must retire the continuation,
         even though the network can still deliver the cancelled request's reply. */
         bool lateMetadata = false;
@@ -2492,7 +2622,8 @@ namespace {
                 playbackMessages.Post(runtime::Message::Create(&marker, 0), 100);
                 const bool expired = host.Await([&] { return marker.delivered; });
                 playbackMessages.Unregister(&marker);
-                if (!expired) {
+                mc_playback_state state {};
+                if (!expired || service.GetState(state) != MC_OK || state.stream != MC_PLAYBACK_STREAM_OPEN_FAILED) {
                     return failure(__LINE__);
                 }
             }
@@ -2737,6 +2868,7 @@ namespace {
         auto endpoint = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
         endpoint.host = "127.0.0.1";
         endpoint.websocket_port = first.Port();
+        endpoint.max_pending_queries = 1;
         RemoteSession session(endpoint);
         std::optional<mc_result> result;
         const auto connected = [&](mc_result status, mc_remote_state, std::string_view) { result = status; };
@@ -2765,20 +2897,30 @@ namespace {
             return failure(__LINE__);
         }
 
-        const auto tracks = displayed->Tracks();
+        /* One more handle shares the first server's only query slot. Reading
+           the page must fill both caches without issuing concurrent requests. */
+        const int64_t id = 42;
+        const auto additional = session.OpenLibrary().MakeTrackList(&id, 1);
+        if (playback.InsertResult(additional, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
+            return failure(__LINE__);
+        }
+        const auto tracks = playback.Queue()->Tracks();
         if (!tracks.Ref(0).GetLibrary().SameLibrary(session.OpenLibrary()) ||
             !tracks.Ref(1).GetLibrary().SameLibrary(retry.OpenLibrary()))
         {
             return failure(__LINE__);
         }
         result.reset();
-        tracks.Read(context, { 0, 3, { MC_TRACK_FIELD_TITLE } },
+        tracks.Read(context, { 0, 4, { MC_TRACK_FIELD_TITLE } },
             [&](mc_result status, TrackPage page, std::string_view) {
-                const bool readable = status == MC_OK && page.Size() == 3 && page.Track(0).Title() == "Origin" &&
-                    page.Track(1).Title() == "Origin" && page.Track(2).Title() == "Origin";
+                bool readable = status == MC_OK && page.Size() == 4;
+                for (size_t i = 0; readable && i < page.Size(); ++i) {
+                    readable = page.Track(i).Title() == "Origin";
+                }
                 result = readable ? MC_OK : MC_ERROR_INTERNAL;
             });
-        if (!wait([&] { return result.has_value(); }) || result != MC_OK) {
+        if (!wait([&] { return result.has_value(); }) || result != MC_OK ||
+            !additional.CachedTrack(0, { MC_TRACK_FIELD_TITLE }) || !tracks.CachedTrack(0, { MC_TRACK_FIELD_TITLE })) {
             return failure(__LINE__);
         }
 
@@ -2791,6 +2933,10 @@ namespace {
             return failure(__LINE__);
         }
         const auto offline = playback.Queue();
+        const auto cached = tracks.CachedTrack(1, { MC_TRACK_FIELD_TITLE });
+        if (!cached || cached->Title() != "Origin") {
+            return failure(__LINE__);
+        }
         accept = false;
         result.reset();
         retry.Connect(context, connected);

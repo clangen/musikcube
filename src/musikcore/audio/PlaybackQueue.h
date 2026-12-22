@@ -7,8 +7,8 @@
 #include <functional>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct TrackListData;
@@ -31,9 +31,13 @@ namespace musik { namespace core { namespace audio {
         };
 
         struct Change {
-            enum Kind { Order, Membership, Shuffle, Reset, Replace };
+            enum Kind { Order, Membership, Availability, Shuffle, Reset, Replace };
             Kind kind;
             bool shuffleChanged;
+
+            static bool SourcesChanged(Kind kind) {
+                return kind == Membership || kind == Reset || kind == Replace;
+            }
         };
 
         PlaybackQueue(std::weak_ptr<PlaybackEvents> session, std::function<void(Change)> changed);
@@ -61,7 +65,8 @@ namespace musik { namespace core { namespace audio {
         void ToggleShuffle();
 
         void RestoreEntries(std::vector<Entry> entries);
-        bool BindSaved(const library::Library::Shared& library, std::optional<std::span<const int64_t>> ids = {});
+        bool BindSaved(const library::Library::Shared& library,
+            const std::unordered_set<int64_t>* visible = nullptr, uint64_t* resume = nullptr);
         void RefreshAvailability();
 
         size_t NextIndexFrom(size_t index, RepeatMode repeat) const;
@@ -80,7 +85,7 @@ namespace musik { namespace core { namespace audio {
         size_t Find(uint64_t token, size_t hint) const;
         void Install(std::vector<Entry> rows, size_t current = NoPosition);
         StateVersion Commit(std::unique_lock<std::mutex>& lock, Change::Kind kind);
-        void UpdateSaved(const library::Library::Shared& library, std::optional<std::span<const int64_t>> ids);
+        void Compact(const std::function<bool(const Entry&)>& remove, uint64_t* resume = nullptr);
 
         const std::weak_ptr<PlaybackEvents> session;
         const std::function<void(Change)> changed;

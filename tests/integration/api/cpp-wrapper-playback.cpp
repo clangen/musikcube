@@ -205,6 +205,19 @@ namespace wrapper_tests {
                 if (!detached || !detached->GetLibrary().SameLibrary(library) || playback.Queue()->CurrentIndex() != SIZE_MAX) {
                     return playbackFailure(__LINE__);
                 }
+                /* An output change must restart the detached stream, even
+                   though every row in the new queue belongs to another library. */
+                const auto uri = output->Uri();
+                output->holdStartup = false;
+                output->state = audio::PlaybackState::Paused;
+                output->position = 7.5;
+                if (api::ReloadOutput(host.Engine()) != MC_OK ||
+                    !host.Await([&] { return output->starts == 2; }) || output->Uri() != uri ||
+                    output->state != audio::PlaybackState::Paused || output->position != 7.5 ||
+                    playback.Queue()->CurrentIndex() != SIZE_MAX)
+                {
+                    return playbackFailure(__LINE__);
+                }
                 service.Stop();
                 output->StreamEvent.Publish(audio::StreamState::Destroyed, output->Uri(), output->activeStreamId);
                 playback.ClearQueue();
@@ -220,7 +233,7 @@ namespace wrapper_tests {
                 }
                 host.Dispatch();
             }
-            if (output->starts != 1 || !writer.expired()) {
+            if (output->starts != 2 || !writer.expired()) {
                 return playbackFailure(__LINE__);
             }
         }

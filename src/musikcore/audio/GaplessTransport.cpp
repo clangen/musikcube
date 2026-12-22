@@ -144,7 +144,7 @@ void GaplessTransport::StartWithPlayer(Player::Shared newPlayer, StartMode mode)
 
             this->SetNextCanStart(false);
             if (this->output && this->output->Resume() != MC_OK) {
-                this->OnPlayerOpenFailed(newPlayer.get());
+                this->OnPlayerFailed(newPlayer.get(), StreamState::OutputFailed);
                 return;
             }
 
@@ -398,19 +398,19 @@ void GaplessTransport::OnPlayerFinished(Player* player) {
     }
 }
 
-void GaplessTransport::OnPlayerOpenFailed(Player* player) {
+void GaplessTransport::OnPlayerFailed(Player* player, StreamState failure) {
     LockT lock(this->stateMutex);
     if (player == this->activePlayer.get()) {
         /* publish failure while this stream is still selected. serialize its
         stop event with replacement Start so it cannot stop the new URI. */
-        this->RaiseStreamEvent(StreamState::OpenFailed, player);
+        this->RaiseStreamEvent(failure, player);
         this->ResetActivePlayer();
         this->ResetNextPlayer();
         this->SetPlaybackState(PlaybackState::Stopped);
     }
     else if (player == this->nextPlayer.get()) {
         if (this->nextStreamId) {
-            this->StreamEvent.Publish(StreamState::OpenFailed, player->GetUrl(), this->nextStreamId);
+            this->StreamEvent.Publish(failure, player->GetUrl(), this->nextStreamId);
         }
         this->ResetNextPlayer();
     }

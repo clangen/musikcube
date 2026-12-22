@@ -45,7 +45,7 @@ namespace {
             this->finished = true;
             this->changed.notify_all();
         }
-        void OnPlayerOpenFailed(Player*) override {
+        void OnPlayerFailed(Player*, musik::core::audio::StreamState) override {
             std::lock_guard lock(this->mutex);
             this->failed = true;
             this->changed.notify_all();

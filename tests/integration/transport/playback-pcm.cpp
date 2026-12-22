@@ -518,7 +518,7 @@ namespace {
         bool finished = false;
         auto connection = transport.StreamEvent.Subscribe([&](auto state, const std::string&, auto) {
             std::lock_guard lock(mutex);
-            failures += state == musik::core::audio::StreamState::OpenFailed;
+            failures += state == musik::core::audio::StreamState::OutputFailed;
             finished |= state == musik::core::audio::StreamState::Finished;
             changed.notify_all();
         });
@@ -906,7 +906,7 @@ namespace {
             if (state == StreamState::Destroyed) {
                 destroyed = true;
             }
-            if (state == StreamState::OpenFailed) {
+            if (state == StreamState::OutputFailed) {
                 failed = true;
             }
         });

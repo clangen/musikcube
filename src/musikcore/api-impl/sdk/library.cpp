@@ -36,17 +36,6 @@ bool TrackListData::BelongsTo(const musik::core::library::Library& library) cons
     return !this->libraries.empty() && !this->IsMixedLibrary() && this->libraries.front()->SameLibrary(library);
 }
 
-TrackListData::LibraryPtr TrackListData::CacheLibraryAt(size_t index) const {
-    auto library = this->LibraryAt(index);
-    /* a result with one handle can show its cached tracks while offline.
-    with multiple handles, match the empty rows returned by `ReadPage()`
-    for disconnected libraries. */
-    if (this->multipleHandles && library && library->Service() && !library->Matches(library->Service().get())) {
-        return {};
-    }
-    return library;
-}
-
 std::shared_ptr<const TrackListData> TrackListData::CopyRows(std::span<const size_t> indices) const {
     /* copy each id with its handle in the order requested, including repeats.
     an invalid index or missing handle fails the entire copy. */
@@ -873,7 +862,7 @@ mc_result MC_CALL mc_track_list_get_cached_track(const mc_track_list* tracks, si
         if (!copyFields(fields, field_count, MC_TRACK_QUERY_MAX_FIELDS, names)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        const auto library = tracks->data->CacheLibraryAt(trackIndex);
+        const auto library = tracks->data->LibraryAt(trackIndex);
         if (!library) {
             return MC_ERROR_NOT_FOUND;
         }

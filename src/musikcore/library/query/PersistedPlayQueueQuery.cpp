@@ -35,7 +35,6 @@
 #include "pch.hpp"
 #include "PersistedPlayQueueQuery.h"
 #include <musikcore/db/Statement.h>
-#include <unordered_set>
 
 using namespace musik::core;
 using namespace musik::core::library::query;
@@ -44,25 +43,9 @@ bool PersistedPlayQueueQuery::OnRun(db::Connection& db) {
     /* one read snapshot for the whole queue, including repeated occurrences. */
     db::Statement visible("SELECT id FROM tracks WHERE visible = 1 AND id IN (SELECT value FROM json_each(?))", db);
     visible.BindText(0, nlohmann::json(this->tracks).dump());
-    std::unordered_set<int64_t> available;
     int result;
     while ((result = visible.Step()) == db::Row) {
-        available.insert(visible.ColumnInt64(0));
+        this->visibleIds.insert(visible.ColumnInt64(0));
     }
-    if (result != db::Done) {
-        return false;
-    }
-    size_t kept = 0;
-    const auto saved = this->index;
-    this->index = SIZE_MAX;
-    for (size_t i = 0; i < this->tracks.size(); ++i) {
-        if (available.contains(this->tracks[i])) {
-            if (i == saved) {
-                this->index = kept;
-            }
-            this->tracks[kept++] = this->tracks[i];
-        }
-    }
-    this->tracks.resize(kept);
-    return true;
+    return result == db::Done;
 }

@@ -21,12 +21,14 @@ StateVersion PlaybackQueue::Commit(std::unique_lock<std::mutex>& lock, Change::K
     if (reset) {
         this->originalIndices.clear();
     }
-    if (kind != Change::Order && kind != Change::Shuffle) {
+    if (Change::SourcesChanged(kind)) {
         this->sources.clear();
-        std::unordered_set<LibraryService*> seen;
+        /* During a database switch the old and new handles can share a
+        service. Keep both until the retired database has been removed. */
         for (const auto& row : this->entries) {
-            if (row.library && (this->sources.empty() || this->sources.back().library != row.library) &&
-                seen.insert(row.library->Service().get()).second)
+            if (row.library && std::none_of(this->sources.begin(), this->sources.end(), [&](const Source& source) {
+                    return source.library->SameLibrary(*row.library);
+                }))
             {
                 this->sources.push_back({
                     .library = row.library,
@@ -433,62 +435,83 @@ size_t PlaybackQueue::PreviousIndex(RepeatMode repeat) const {
     return NoPosition;
 }
 
-bool PlaybackQueue::BindSaved(const library::Library::Shared& source, std::optional<std::span<const int64_t>> ids) {
+bool PlaybackQueue::BindSaved(const library::Library::Shared& source,
+    const std::unordered_set<int64_t>* visible, uint64_t* resume)
+{
     if (!source->Matches(source->Service().get())) {
         return false;
     }
-    this->UpdateSaved(source, ids);
+    std::unique_lock lock(this->mutex);
+    bool bound = false;
+    bool missing = false;
+    for (auto& row : this->entries) {
+        if (!row.library && row.uuid == source->Uuid()) {
+            if (visible && !visible->contains(row.id)) {
+                missing = true;
+                continue;
+            }
+            row.library = source;
+            row.uuid.clear();
+            bound = true;
+        }
+    }
+    if (missing) {
+        this->Compact([&](const Entry& row) {
+            return !row.library && row.uuid == source->Uuid();
+        }, resume);
+    }
+    if (bound || missing) {
+        this->Commit(lock, Change::Membership);
+    }
     return true;
 }
 
 void PlaybackQueue::RefreshAvailability() {
-    this->UpdateSaved({}, {});
+    std::unique_lock lock(this->mutex);
+    bool changed = false;
+    std::vector<library::Library::Shared> retired;
+    /* A normal reconnect changes availability for a whole library. Only a
+    different database behind the same connection requires removing rows. */
+    for (auto& source : this->sources) {
+        const auto connection = source.library->ConnectionVersion();
+        if (source.library->IsRetired()) {
+            retired.push_back(source.library);
+        }
+        else if (source.connection != connection) {
+            source.connection = connection;
+            changed = true;
+        }
+    }
+    if (!retired.empty()) {
+        this->Compact([&](const Entry& row) {
+            return row.library && std::any_of(retired.begin(), retired.end(), [&](const auto& library) {
+                return row.library->SameLibrary(*library);
+            });
+        });
+        this->Commit(lock, Change::Membership);
+    }
+    else if (changed) {
+        this->Commit(lock, Change::Availability);
+    }
 }
 
-void PlaybackQueue::UpdateSaved(const library::Library::Shared& source, std::optional<std::span<const int64_t>> ids) {
-    std::unordered_set<int64_t> verified;
-    if (ids) {
-        verified.insert(ids->begin(), ids->end());
-    }
-    std::unique_lock lock(this->mutex);
-    /* retries can report several states while a library is offline. keep the
-    queue revision and the UI's loaded pages until a connection changes or
-    the server switches databases. */
-    if (!source && std::none_of(this->sources.begin(), this->sources.end(), [](const Source& item) {
-            return item.library->ConnectionVersion() != item.connection || item.library->IsRetired();
-        }))
-    {
-        return;
-    }
-    /* Compact once when a whole database disappears. Remap the unshuffled
-    positions too, so deleting several occurrences doesn't require repeated scans. */
+/* Remove rows in one pass, keeping the cursor and the unshuffled order
+attached to the surviving occurrences. The caller holds the queue lock. */
+void PlaybackQueue::Compact(const std::function<bool(const Entry&)>& remove, uint64_t* resume) {
+    size_t successor = NoPosition;
     std::vector<size_t> ranks(this->originalIndices.size());
     size_t kept = 0;
-    bool changed = false;
     auto current = this->currentIndex;
     for (size_t i = 0; i < this->entries.size(); ++i) {
         auto& row = this->entries[i];
-        bool remove = false;
-        if (source) {
-            if (!row.library && row.uuid == source->Uuid()) {
-                changed = true;
-                if (!ids || verified.contains(row.id)) {
-                    row.library = source;
-                    row.uuid.clear();
-                }
-                else {
-                    remove = true;
-                }
-            }
-        }
-        else {
-            remove = row.library && row.library->IsRetired();
-        }
+        const bool drop = remove(row);
         if (i == this->currentIndex) {
-            current = remove ? NoPosition : kept;
+            current = drop ? NoPosition : kept;
         }
-        if (remove) {
-            changed = true;
+        if (drop) {
+            if (resume && row.token == *resume) {
+                successor = kept;
+            }
             continue;
         }
         if (!ranks.empty()) {
@@ -501,10 +524,10 @@ void PlaybackQueue::UpdateSaved(const library::Library::Shared& source, std::opt
         }
         ++kept;
     }
-    if (!changed && source) {
-        return;
-    }
     this->entries.resize(kept);
+    if (successor != NoPosition) {
+        *resume = successor < kept ? this->entries[successor].token : 0;
+    }
     if (kept && !ranks.empty()) {
         this->originalIndices.resize(kept);
         std::partial_sum(ranks.begin(), ranks.end(), ranks.begin());
@@ -513,7 +536,6 @@ void PlaybackQueue::UpdateSaved(const library::Library::Shared& source, std::opt
         }
     }
     this->currentIndex = current;
-    this->Commit(lock, Change::Membership);
 }
 
 mc_result PlaybackQueue::ValidateIndex(const mc_play_queue& snapshot, size_t index) const {

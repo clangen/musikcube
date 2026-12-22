@@ -417,7 +417,26 @@ namespace {
         config.flags = MC_CONTEXT_START_LOCAL;
         {
             Context context(config);
+            require(context.GetPlayback().UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK,
+                "could not seed the saved queue");
+        }
+        {
+            Context context(config);
             auto playback = context.GetPlayback();
+            const auto restored = playback.Queue();
+            require(restored && restored->Size() == 1 && !restored->Tracks().Id(0),
+                "expected a pending local track");
+            /* Exit before dispatching the verification reply. Both rows belong
+               to the same library, but only the newly appended one has a handle. */
+            require(playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK,
+                "could not append during verification");
+        }
+        {
+            Context context(config);
+            auto playback = context.GetPlayback();
+            const auto saved = playback.Queue();
+            require(saved && saved->Size() == 2 && playback.ClearQueue() == MC_OK,
+                "quick shutdown lost the saved queue");
             const auto local = track(context);
             context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
             const auto other = track(context);

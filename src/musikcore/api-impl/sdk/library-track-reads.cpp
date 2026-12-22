@@ -20,6 +20,7 @@ namespace {
             Library::Shared library;
             std::vector<size_t> positions;
             mc_request_id request = 0;
+            size_t nextOnConnection = SIZE_MAX;
         };
 
         /* each accepted read keeps the page alive until its callback runs.
@@ -35,7 +36,7 @@ namespace {
         musik::core::runtime::Dispatcher::Completion finish;
         std::unique_ptr<mc_track_page> output = std::make_unique<mc_track_page>();
         std::vector<Batch> batches;
-        size_t next = 0;
+        std::vector<size_t> ready;
         size_t active = 0;
 
         /* cancel outstanding reads when the page fails or the caller cancels it.
@@ -79,6 +80,9 @@ namespace {
                     }
                 }
             }
+            if (status == MC_OK && batch.nextOnConnection != SIZE_MAX) {
+                read.ready.push_back(batch.nextOnConnection);
+            }
             read.Pump(status);
         }
 
@@ -88,9 +92,10 @@ namespace {
         void Pump(mc_result status) {
             constexpr size_t maxConcurrentReads = 4;
             while (status == MC_OK && !this->cancelled.stop_requested() &&
-                this->active < maxConcurrentReads && this->next < this->batches.size())
+                this->active < maxConcurrentReads && !this->ready.empty())
             {
-                auto& batch = this->batches[this->next++];
+                auto& batch = this->batches[this->ready.back()];
+                this->ready.pop_back();
                 status = exception_barrier(nullptr, [&] {
                     std::vector<int64_t> ids;
                     ids.reserve(batch.positions.size());
@@ -220,6 +225,24 @@ namespace musik { namespace core { namespace library {
                 read->batches.push_back({ .library = std::move(library), .positions = {} });
             }
             read->batches[group->second].positions.push_back(i);
+        }
+
+        /* Two handles can share a socket with a one-query limit. Chain their
+        batches, but let unrelated connections and local reads run in parallel.
+        Each completion frees a slot before it makes the next batch ready. */
+        std::map<const LibraryService*, size_t> tails;
+        read->ready.reserve(read->batches.size());
+        for (size_t i = 0; i < read->batches.size(); ++i) {
+            const auto& batch = read->batches[i];
+            if (batch.library->Kind() == LibraryService::Type::Remote) {
+                auto [it, first] = tails.try_emplace(batch.library->Service().get(), i);
+                if (!first) {
+                    read->batches[it->second].nextOnConnection = i;
+                    it->second = i;
+                    continue;
+                }
+            }
+            read->ready.push_back(i);
         }
 
         auto start = [read](auto finish, std::stop_token stop) {

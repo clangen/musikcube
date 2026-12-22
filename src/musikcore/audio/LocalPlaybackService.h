@@ -161,7 +161,12 @@ namespace musik { namespace core { namespace audio {
             size_t index;
             library::Library::Shared library;
             api::Track track;
+            bool automatic = false;
             bool credited = false;
+
+            PlaybackQueue::Entry Entry() const {
+                return { .id = this->track.Id(), .library = this->library, .uuid = {}, .token = this->token };
+            }
         };
 
         struct Start {
@@ -185,16 +190,15 @@ namespace musik { namespace core { namespace audio {
         void QueueChanged(PlaybackQueue::Change change);
         void ResolveTrack(Lookup request);
         void TrackReady(Lookup request, const api::Track& track);
-        void LookupFailed();
+        void LookupFailed(const Lookup& request, const char* reason);
         void CancelLookup();
         bool Starting() const;
-        void Skip(size_t index);
+        void Skip(uint64_t token);
         void Promote();
         void CancelPendingSeek();
         void InvalidateDisconnectedLibrary();
         void ObserveSources();
         void TryResume();
-        void ResumeFailed(uint64_t token);
         mc_result Replace(const TrackListData& tracks, std::optional<size_t> hint);
 
         bool SelectConfiguredTransport();
@@ -208,7 +212,7 @@ namespace musik { namespace core { namespace audio {
 
         void SavePlaybackContext();
         void FadeOutOnShutdown();
-        void PrepareNextTrack(std::optional<size_t> after = {});
+        void PrepareNextTrack(uint64_t failed = 0);
         void ReconcileNext();
         void MarkTrackAsPlayed(int64_t trackId);
 
@@ -231,6 +235,7 @@ namespace musik { namespace core { namespace audio {
         api::Subscriptions<>::Connection outputReload;
 
         bool stopped = false;
+        bool lookupFailed = false;
         std::mutex playingTrackMutex;
         std::shared_ptr<PlaybackEvents> apiEvents;
         PlaybackQueue playQueue;

@@ -284,6 +284,8 @@ void LocalPlaybackService::QueueChanged(PlaybackQueue::Change change) {
 
     if (change.kind == Change::Reset || change.kind == Change::Replace) {
         this->recentTracks.clear();
+        this->messageQueue.Remove(this, MESSAGE_PREPARE_NEXT_TRACK);
+        this->skipped.clear();
         this->pendingRestore.reset();
         this->unresolved.clear();
         const auto index = this->playQueue.CurrentIndex();
@@ -306,7 +308,7 @@ void LocalPlaybackService::QueueChanged(PlaybackQueue::Change change) {
         this->CancelLookup();
     }
 
-    if (change.kind != Change::Order && change.kind != Change::Shuffle) {
+    if (Change::SourcesChanged(change.kind)) {
         this->ObserveSources();
     }
     if (change.shuffleChanged) {
@@ -373,7 +375,7 @@ void LocalPlaybackService::RestoreSession(const library::Library::Shared& source
     /* only restored entries have a UUID without a library. edits can
     move or remove them, but cannot create another unresolved entry. */
     const auto& ids = this->unresolved.at(source->Uuid());
-    auto query = std::make_shared<PersistedPlayQueueQuery>(ids, PlaybackQueue::NoPosition);
+    auto query = std::make_shared<PersistedPlayQueueQuery>(ids);
     /* keep the writer on the owner thread. a worker cannot shut itself
     down if the last tab closes while the query is running. */
     this->verifying.emplace(source->Uuid(), source);
@@ -382,13 +384,27 @@ void LocalPlaybackService::RestoreSession(const library::Library::Shared& source
         if (verifiedLibrary.empty() || !this->unresolved.contains(uuid)) {
             return;
         }
+        auto token = this->pendingRestore ? this->pendingRestore->token : 0;
         if (query->GetStatus() != db::IQuery::Finished ||
-            !this->playQueue.BindSaved(verifiedLibrary.mapped(), query->Tracks()))
+            !this->playQueue.BindSaved(verifiedLibrary.mapped(), &query->VisibleIds(), &token))
         {
             musik::debug::warning("LocalPlaybackService", "Could not verify the saved queue");
             return;
         }
         this->unresolved.erase(uuid);
+        if (this->pendingRestore && this->pendingRestore->token != token) {
+            /* Only a database deletion moves the resume point. A user removal
+            cancels it, and a different occurrence never inherits a seek. */
+            this->pendingRestore.reset();
+            if (this->appPrefs->GetBool(keys::ResumePlaybackOnStartup, false)) {
+                if (!token && this->repeatMode == RepeatMode::List) {
+                    token = this->playQueue.TokenAt(0);
+                }
+                if (token) {
+                    this->pendingRestore = ResumePoint { token, 0.0 };
+                }
+            }
+        }
         this->TryResume();
     };
     if (!source->Enqueue(query,
@@ -431,27 +447,6 @@ void LocalPlaybackService::TryResume() {
     });
 }
 
-void LocalPlaybackService::ResumeFailed(uint64_t token) {
-    if (!this->pendingRestore || this->pendingRestore->token != token) {
-        return;
-    }
-    this->pendingRestore.reset();
-    if (!this->appPrefs->GetBool(keys::ResumePlaybackOnStartup, false)) {
-        return;
-    }
-
-    /* A retry may fail synchronously. Post it so a long list of missing
-       tracks cannot exhaust the stack or block the dispatcher. */
-    this->skipped.insert(token);
-    const auto index = this->playQueue.IndexOf(token);
-    const auto repeat = this->repeatMode == RepeatMode::List ? RepeatMode::List : RepeatMode::None;
-    const auto next = this->playQueue.TokenAt(this->playQueue.NextIndexFrom(index, repeat));
-    if (next && !this->skipped.contains(next)) {
-        this->pendingRestore = ResumePoint { next, 0.0 };
-        this->apiEvents->Post([this] { this->TryResume(); });
-    }
-}
-
 static nlohmann::json savedQueue(const std::vector<PlaybackQueue::Entry>& entries) {
     std::vector<std::string> sources;
     std::vector<library::Library::Shared> libraries;
@@ -467,8 +462,13 @@ static nlohmann::json savedQueue(const std::vector<PlaybackQueue::Entry>& entrie
             libraries.push_back(entry.library);
         }
         else {
-            const auto& previous = libraries[it->second];
-            if (previous != entry.library && (!previous || !entry.library || !previous->SameLibrary(*entry.library))) {
+            /* A new entry can already have a live handle while restored rows
+            from the same library are still waiting for verification. */
+            auto& previous = libraries[it->second];
+            if (!previous) {
+                previous = entry.library;
+            }
+            else if (entry.library && !previous->SameLibrary(*entry.library)) {
                 musik::debug::warning("LocalPlaybackService", "Cannot save different libraries with the same UUID");
                 return {};
             }
@@ -572,13 +572,21 @@ void LocalPlaybackService::FadeOutOnShutdown() {
 }
 
 void LocalPlaybackService::Stop() {
+    this->lookupFailed = false;
+    this->skipped.clear();
     this->pendingRestore.reset();
     this->CancelLookup();
     this->CancelPendingSeek();
     this->messageQueue.Remove(this, MESSAGE_PREPARE_NEXT_TRACK);
     this->next.reset();
+    /* A replacement can stop before publishing its first event. Its final
+    event won't match the previously published stream, so release that now. */
+    const bool stale = this->published && this->published != this->active;
     this->active.reset();
     this->transport->Stop();
+    if (stale) {
+        this->PublishTrack();
+    }
 }
 
 bool LocalPlaybackService::Starting() const {
@@ -592,16 +600,25 @@ void LocalPlaybackService::CancelLookup() {
     }
 }
 
-void LocalPlaybackService::LookupFailed() {
-    auto request = this->pending;
-    this->CancelLookup();
-    if (request->start) {
+void LocalPlaybackService::LookupFailed(const Lookup& request, const char* reason) {
+    musik::debug::warning("LocalPlaybackService", "Could not play track " +
+        std::to_string(request.entry.id) + ": " + reason);
+    if (request.start) {
+        this->lookupFailed = true;
+        if (!this->active && this->published) {
+            this->PublishTrack();
+        }
         this->ObserveSources();
-        this->ResumeFailed(request->entry.token);
+        this->apiEvents->Notify(MC_PLAYBACK_CHANGED_STREAM);
+        if (!this->pendingRestore) {
+            return;
+        }
+        this->pendingRestore.reset();
+        if (request.start->mode != ITransport::StartMode::Immediate) {
+            return;
+        }
     }
-    else {
-        this->Skip(this->playQueue.IndexOf(request->entry.token, request->index));
-    }
+    this->Skip(request.entry.token);
 }
 
 void LocalPlaybackService::ResolveTrack(Lookup request) {
@@ -642,7 +659,8 @@ void LocalPlaybackService::ResolveTrack(Lookup request) {
         if (!track || track->Id() != request->entry.id || !library->Matches(library->Service().get()) ||
             library->ConnectionVersion() != connection)
         {
-            this->LookupFailed();
+            this->CancelLookup();
+            this->LookupFailed(*request, "the library could not load the track.");
             return;
         }
         this->CancelLookup();
@@ -663,7 +681,9 @@ void LocalPlaybackService::ResolveTrack(Lookup request) {
                 }
             }))
     {
-        this->LookupFailed();
+        auto failed = this->pending;
+        this->CancelLookup();
+        this->LookupFailed(*failed, "the library could not start the track lookup.");
     }
 }
 
@@ -671,46 +691,63 @@ void LocalPlaybackService::TrackReady(Lookup request, const api::Track& track) {
     const auto& entry = request.entry;
     const auto uri =
         entry.library->Service()->GetResourceLocator().GetTrackUri(entry.id, std::string(track.Filename()));
+    if (uri.empty()) {
+        this->LookupFailed(request, "the library returned no audio location.");
+        return;
+    }
     auto stream = std::make_shared<Stream>(Stream {
         .id = {},
         .token = entry.token,
         .index = request.index,
         .library = entry.library,
         .track = track,
+        .automatic = !request.start || (this->pendingRestore && request.start->mode == ITransport::StartMode::Immediate),
     });
-    if (request.start) {
-        const auto& command = *request.start;
-        auto start = [&] {
-            this->requestedStartMode = command.mode;
-            this->next.reset();
-            stream->id = this->transport->Start(uri, this->GainForTrack(track), command.mode);
-            this->active = std::move(stream);
-            if (command.position > 0.0) {
-                this->transport->SetPosition(command.position);
-            }
-        };
-        if (uri.empty() || !this->playQueue.Start(entry.token, request.index, start)) {
-            this->ResumeFailed(entry.token);
+    const auto gain = this->GainForTrack(track);
+    if (!request.start) {
+        if (this->playQueue.IndexOf(entry.token, request.index) == PlaybackQueue::NoPosition) {
             return;
         }
-        if (command.started) {
-            command.started();
+        /* The worker can already be stopped while its failure or end-of-track
+        event waits for dispatch. Let that event decide whether to advance. */
+        if (this->active) {
+            stream->id = this->transport->PrepareNextTrack(uri, gain);
+            if (!stream->id) {
+                this->Skip(entry.token);
+            }
+            else {
+                this->next = std::move(stream);
+            }
+            return;
+        }
+        /* The previous track ended while we were waiting on the library.
+        An explicit Stop cancels the lookup, so only natural completion gets here. */
+        request.start = Start { ITransport::StartMode::Immediate, 0.0, {} };
+    }
+
+    const auto& command = *request.start;
+    auto start = [&] {
+        this->lookupFailed = false;
+        this->requestedStartMode = command.mode;
+        this->next.reset();
+        stream->id = this->transport->Start(uri, gain, command.mode);
+        this->active = std::move(stream);
+        if (command.position > 0.0) {
+            this->transport->SetPosition(command.position);
+        }
+    };
+    if (!this->playQueue.Start(entry.token, request.index, start)) {
+        if (stream->automatic) {
+            this->pendingRestore.reset();
+            this->Skip(entry.token);
+        }
+        else {
+            this->LookupFailed(request, "the track is no longer available.");
         }
         return;
     }
-
-    const auto index = this->playQueue.IndexOf(entry.token, request.index);
-    if (index == PlaybackQueue::NoPosition) {
-        return;
-    }
-    if (!uri.empty()) {
-        stream->id = this->transport->PrepareNextTrack(uri, this->GainForTrack(track));
-    }
-    if (stream->id) {
-        this->next = std::move(stream);
-    }
-    else {
-        this->Skip(index);
+    if (command.started) {
+        command.started();
     }
 }
 
@@ -759,25 +796,25 @@ void LocalPlaybackService::ReconcileNext() {
     this->messageQueue.Debounce(Message::Create(this, MESSAGE_PREPARE_NEXT_TRACK));
 }
 
-void LocalPlaybackService::Skip(size_t index) {
-    if (index == PlaybackQueue::NoPosition) {
+void LocalPlaybackService::Skip(uint64_t token) {
+    if (!token || !this->skipped.insert(token).second) {
         return;
     }
-    /* even a cache hit can fail immediately. give the dispatcher a turn
-    before trying another track, and visit each occurrence at most once. */
-    this->skipped.insert(this->playQueue.TokenAt(index));
-    this->messageQueue.Debounce(Message::Create(this, MESSAGE_PREPARE_NEXT_TRACK, index + 1));
+    /* A cache hit can fail synchronously. Yield between attempts and follow
+    the failed occurrence through edits instead of saving its old position. */
+    this->messageQueue.Debounce(Message::Create(this, MESSAGE_PREPARE_NEXT_TRACK, token));
 }
 
-void LocalPlaybackService::PrepareNextTrack(std::optional<size_t> after) {
-    if (!this->active || this->pending || this->next) {
+void LocalPlaybackService::PrepareNextTrack(uint64_t failed) {
+    if ((!this->active && !failed) || this->pending || this->next) {
         return;
     }
-    if (!after) {
-        this->skipped.clear();
+    const auto after = failed ? this->playQueue.IndexOf(failed) : this->playQueue.CurrentIndex();
+    if (failed && after == PlaybackQueue::NoPosition) {
+        return;
     }
-    const auto repeat = after && this->repeatMode == RepeatMode::Track ? RepeatMode::None : this->repeatMode;
-    const auto index = this->playQueue.NextIndexFrom(after.value_or(this->playQueue.CurrentIndex()), repeat);
+    const auto repeat = failed && this->repeatMode == RepeatMode::Track ? RepeatMode::None : this->repeatMode;
+    const auto index = this->playQueue.NextIndexFrom(after, repeat);
     auto entry = this->playQueue.EntryAt(index);
     if (entry && !this->skipped.contains(entry->token)) {
         this->ResolveTrack(Lookup {
@@ -829,10 +866,18 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
         const auto state = static_cast<StreamState>(message.UserData1());
         const bool opening =
             state == StreamState::Playing || state == StreamState::Buffering || state == StreamState::Buffered;
+        const bool failed = state == StreamState::OpenFailed || state == StreamState::OutputFailed;
         if (this->next && this->next->id == streamId) {
-            if (state == StreamState::OpenFailed) {
-                this->Skip(this->playQueue.IndexOf(this->next->token, this->next->index));
+            if (failed) {
+                if (state == StreamState::OpenFailed) {
+                    this->Skip(this->next->token);
+                }
                 this->next.reset();
+                if (this->transport->GetPlaybackState() == PlaybackState::Stopped) {
+                    this->active.reset();
+                    this->PublishTrack();
+                }
+                this->apiEvents->Notify(MC_PLAYBACK_CHANGED_STREAM);
                 return;
             }
             if (!opening) {
@@ -840,8 +885,7 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
             }
             this->Promote();
         }
-        const bool terminal =
-            state == StreamState::Stopped || state == StreamState::Destroyed || state == StreamState::OpenFailed;
+        const bool terminal = failed || state == StreamState::Stopped || state == StreamState::Destroyed;
         /* stop can cancel buffering before playback ever changes state.
         accept the final event for the last published stream in that case. */
         const auto stream = this->active ? this->active : this->published;
@@ -849,13 +893,29 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
             return;
         }
         if (opening) {
+            if (state == StreamState::Playing) {
+                /* A seek can change the transport state before the decoder opens.
+                Only the stream can confirm that audio actually started. */
+                this->pendingRestore.reset();
+                this->active->automatic = false;
+                this->skipped.clear();
+            }
             this->PublishTrack(state == StreamState::Playing);
             if (state == StreamState::Playing) {
                 this->PrepareNextTrack();
             }
         }
-        if (state == StreamState::OpenFailed) {
-            this->ResumeFailed(stream->token);
+        if (this->active && failed) {
+            this->pendingRestore.reset();
+            this->CancelLookup();
+            if (this->next) {
+                this->transport->CancelNextTrack(this->next->id);
+                this->next.reset();
+            }
+            this->messageQueue.Remove(this, MESSAGE_PREPARE_NEXT_TRACK);
+            if (state == StreamState::OpenFailed && stream->automatic) {
+                this->Skip(stream->token);
+            }
         }
         if (terminal && this->transport->GetPlaybackState() == PlaybackState::Stopped) {
             this->active.reset();
@@ -871,25 +931,28 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
         if (eventType == PlaybackState::Stopped) {
             this->active.reset();
             this->PublishTrack();
-        }
-        else {
-            this->pendingRestore.reset();
-            if (eventType == PlaybackState::Prepared) {
-                this->PublishTrack();
+            /* The worker finished before it could use our prepared track.
+            Only start it here if the worker hasn't taken it. Explicit Stop
+            and output failures have already cancelled any pending handoff. */
+            if (this->next && this->transport->CancelNextTrack(this->next->id)) {
+                auto late = std::move(this->next);
+                this->TrackReady(Lookup { late->Entry(), late->index, {} }, late->track);
             }
+        }
+        else if (eventType == PlaybackState::Prepared) {
+            this->pendingRestore.reset();
+            this->PublishTrack();
         }
         this->PlaybackStateChanged.Publish(eventType);
         this->apiEvents->Notify(MC_PLAYBACK_CHANGED_STATE);
     }
     else if (type == MESSAGE_PREPARE_NEXT_TRACK) {
-        if (this->transport->GetPlaybackState() != PlaybackState::Stopped) {
-            const size_t resume = message.UserData1();
-            this->PrepareNextTrack(resume ? std::optional<size_t>(resume - 1) : std::nullopt);
-        }
+        this->PrepareNextTrack(message.UserData1());
     }
     else if (type == MESSAGE_METADATA_TIMEOUT && this->pending) {
-        this->LookupFailed();
-        musik::debug::warning("LocalPlaybackService", "playback metadata request timed out");
+        auto failed = this->pending;
+        this->CancelLookup();
+        this->LookupFailed(*failed, "the library took too long to respond.");
     }
     else if (type == MESSAGE_VOLUME_CHANGED) {
         this->apiEvents->Notify(MC_PLAYBACK_CHANGED_VOLUME);
@@ -927,6 +990,7 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
                 : ITransport::StartMode::Immediate;
         }
 
+        const auto current = this->active;
         const bool switched = this->SelectConfiguredTransport();
         const bool restart = state != PlaybackState::Stopped || pendingStart;
         if (restart) {
@@ -935,22 +999,31 @@ void LocalPlaybackService::ProcessMessage(IMessage& message) {
         if (!switched) {
             this->transport->ReloadOutput();
         }
-        if (restart) {
-            if (index != PlaybackQueue::NoPosition) {
-                this->PlayAt(index, startMode, time, [this, startMode] {
-                    if (startMode != ITransport::StartMode::Wait) {
-                        return;
-                    }
-                    const auto result = this->transport->Pause();
-                    if (result != MC_OK) {
-                        /* the old session was paused. if its replacement cannot
-                        pause, stop it before it can start playing unexpectedly. */
-                        musik::debug::warning(
-                            "LocalPlaybackService", "could not restore paused output: " + std::to_string(result));
-                        this->Stop();
-                    }
-                });
+        if (restart && current && current->library->Matches(current->library->Service().get())) {
+            /* A queue replacement can leave the current stream playing outside
+               the queue. Reload that same track without selecting a new row. */
+            auto started = [this, startMode] {
+                if (startMode != ITransport::StartMode::Wait) {
+                    return;
+                }
+                const auto result = this->transport->Pause();
+                if (result != MC_OK) {
+                    /* the old session was paused. if its replacement cannot
+                    pause, stop it before it can start playing unexpectedly. */
+                    musik::debug::warning(
+                        "LocalPlaybackService", "could not restore paused output: " + std::to_string(result));
+                    this->Stop();
+                }
+            };
+            auto entry = current->Entry();
+            if (index == PlaybackQueue::NoPosition) {
+                entry.token = 0;
             }
+            this->TrackReady(Lookup {
+                .entry = std::move(entry),
+                .index = index,
+                .start = Start { startMode, time, std::move(started) },
+            }, current->track);
         }
     }
 }
@@ -1052,6 +1125,8 @@ void LocalPlaybackService::PlayAt(size_t index, ITransport::StartMode mode, doub
         return;
     }
     this->CancelPendingSeek();
+    this->lookupFailed = false;
+    this->skipped.clear();
     this->messageQueue.Remove(this, MESSAGE_PREPARE_NEXT_TRACK);
     this->ResolveTrack(Lookup {
         .entry = std::move(*entry),
@@ -1304,7 +1379,7 @@ mc_result LocalPlaybackService::Control(mc_playback_command command) {
 }
 
 mc_result LocalPlaybackService::GetState(mc_playback_state& playbackState) {
-    const auto stream = this->GetStreamState();
+    const auto stream = this->lookupFailed ? StreamState::OpenFailed : this->GetStreamState();
     switch (this->GetPlaybackState()) {
         case PlaybackState::Stopped:
             playbackState.transport_state = MC_PLAYBACK_STOPPED;
@@ -1360,6 +1435,7 @@ mc_result LocalPlaybackService::GetState(mc_playback_state& playbackState) {
         case StreamState::Destroyed:
             playbackState.stream = MC_PLAYBACK_STREAM_DESTROYED;
             break;
+        case StreamState::OutputFailed:
         case StreamState::OpenFailed:
             playbackState.stream = MC_PLAYBACK_STREAM_OPEN_FAILED;
             break;
@@ -1434,11 +1510,7 @@ mc_result LocalPlaybackService::Replace(const TrackListData& tracks, std::option
         return this->playQueue.Replace(tracks, &this->pending->entry, hint);
     }
     if (this->active) {
-        const PlaybackQueue::Entry playing {
-            .id = this->active->track.Id(),
-            .library = this->active->library,
-            .uuid = {},
-        };
+        const auto playing = this->active->Entry();
         return this->playQueue.Replace(tracks, &playing, hint);
     }
     return this->playQueue.Replace(tracks, nullptr, hint);

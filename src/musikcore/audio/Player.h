@@ -74,7 +74,7 @@ namespace musik { namespace core { namespace audio {
             virtual void OnPlayerStarted(Player*) {}
             virtual void OnPlayerStreamEof(Player*) {}
             virtual void OnPlayerFinished(Player*) {}
-            virtual void OnPlayerOpenFailed(Player*) {}
+            virtual void OnPlayerFailed(Player*, StreamState) {}
             virtual void OnPlayerStopped(Player*) {}
             virtual void OnPlayerMixPoint(Player*, int, double) {}
         };
@@ -124,7 +124,7 @@ namespace musik { namespace core { namespace audio {
         void ReturnUnusedBuffer(Buffer* buffer);
         void CompleteBuffer(Buffer* buffer, mc_result outcome) override;
         void OnOutputProgress();
-        void FailPlayback(mc_result status, const char* operation = "output");
+        void FailPlayback(mc_result status, const char* operation = "output", StreamState failure = StreamState::OutputFailed);
         bool Exited() const { return this->state.load() == State::Quit; }
 
         const std::shared_ptr<Output> output;

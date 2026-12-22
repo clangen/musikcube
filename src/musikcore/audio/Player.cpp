@@ -217,7 +217,7 @@ void Player::Run() {
         }
         if (!this->Exited() && !this->playbackFailed) {
             this->streamState = StreamState::OpenFailed;
-            this->listener.OnPlayerOpenFailed(this);
+            this->listener.OnPlayerFailed(this, StreamState::OpenFailed);
         }
     }
 
@@ -292,7 +292,7 @@ void Player::WriteTrack() {
                     continue;
                 }
                 if (status != MC_OK) {
-                    this->FailPlayback(status, "audio processing");
+                    this->FailPlayback(status, "audio processing", StreamState::OpenFailed);
                     break;
                 }
                 if (this->stream->Eof()) {
@@ -353,7 +353,7 @@ void Player::CompleteBuffer(Buffer* buffer, mc_result outcome) {
 
 /* a decoder or output failure ends playback once. stop returns any
 remaining tokens before the worker waits, and prevents false EOF/auto-advance. */
-void Player::FailPlayback(mc_result status, const char* operation) {
+void Player::FailPlayback(mc_result status, const char* operation, StreamState failure) {
     if (this->playbackFailed) {
         return;
     }
@@ -361,8 +361,8 @@ void Player::FailPlayback(mc_result status, const char* operation) {
     const auto stopped = this->writer->StopAfterFailure();
     if (stopped != MC_ERROR_CANCELLED && !this->Exited()) {
         musik::debug::error(TAG, std::string(operation) + " failed (" + std::to_string(status) + ")");
-        this->streamState = StreamState::OpenFailed;
-        this->listener.OnPlayerOpenFailed(this);
+        this->streamState = failure;
+        this->listener.OnPlayerFailed(this, failure);
     }
 }
 

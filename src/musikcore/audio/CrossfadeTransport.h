@@ -125,7 +125,7 @@ namespace musik { namespace core { namespace audio {
 
             void OnPlayerStarted(Player* player) override;
             void OnPlayerFinished(Player* player) override;
-            void OnPlayerOpenFailed(Player* player) override;
+            void OnPlayerFailed(Player* player, StreamState failure) override;
             void OnPlayerMixPoint(Player* player, int id, double time) override;
             void OnPlayerStopped(Player* player) override;
 

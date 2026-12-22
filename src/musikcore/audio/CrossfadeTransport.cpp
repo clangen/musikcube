@@ -313,18 +313,18 @@ void CrossfadeTransport::OnPlayerFinished(Player* player) {
     }
 }
 
-void CrossfadeTransport::OnPlayerOpenFailed(Player* player) {
+void CrossfadeTransport::OnPlayerFailed(Player* player, StreamState failure) {
     Lock lock(this->stateMutex);
     if (player == this->active.player.get()) {
         /* publish failure while this player is still selected, and stop it
         before a replacement Start can publish a different active player. */
-        this->RaiseStreamEvent(StreamState::OpenFailed, player);
+        this->RaiseStreamEvent(failure, player);
         this->Stop();
     }
     else if (player == this->next.player.get()) {
         /* failure prebuffering the next source must not stop audible audio. */
         if (this->nextStreamId) {
-            this->StreamEvent.Publish(StreamState::OpenFailed, player->GetUrl(), this->nextStreamId);
+            this->StreamEvent.Publish(failure, player->GetUrl(), this->nextStreamId);
         }
         this->next.Reset();
     }
@@ -484,7 +484,7 @@ void CrossfadeTransport::PlayerContext::Start() {
         /* join an expired stop before reopening the shared device. */
         this->transport.retirementDeadline = {};
         if (this->transport.output->Resume() != MC_OK) {
-            this->transport.OnPlayerOpenFailed(this->player.get());
+            this->transport.OnPlayerFailed(this->player.get(), StreamState::OutputFailed);
             return;
         }
         this->Play();

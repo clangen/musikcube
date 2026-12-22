@@ -32,7 +32,7 @@ namespace musik { namespace core { namespace ffi {
         void OnPlayerBuffered(audio::Player* sender) override;
         void OnPlayerStarted(audio::Player* sender) override;
         void OnPlayerFinished(audio::Player* sender) override;
-        void OnPlayerOpenFailed(audio::Player* sender) override;
+        void OnPlayerFailed(audio::Player* sender, audio::StreamState) override;
         void Finish(audio::Player* sender, mc_player_state terminal);
         void Notify();
 

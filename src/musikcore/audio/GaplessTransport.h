@@ -100,7 +100,7 @@ namespace musik { namespace core { namespace audio {
             void OnPlayerBuffered(Player* player) override;
             void OnPlayerStreamEof(Player* player) override;
             void OnPlayerFinished(Player* player) override;
-            void OnPlayerOpenFailed(Player* player) override;
+            void OnPlayerFailed(Player* player, StreamState failure) override;
             void OnPlayerStopped(Player* player) override;
 
             void ResetActivePlayer();

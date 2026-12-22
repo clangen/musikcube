@@ -17,7 +17,8 @@ namespace musik { namespace core { namespace audio {
         Finished = 5,
         Stopped = 6,
         Destroyed = 7,
-        OpenFailed = -1
+        OpenFailed = -1,
+        OutputFailed = -2
     };
 
     enum class RepeatMode: int {

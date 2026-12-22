@@ -35,19 +35,19 @@
 #pragma once
 
 #include <musikcore/library/QueryBase.h>
+#include <unordered_set>
 #include <vector>
 
 namespace musik { namespace core { namespace library { namespace query {
 
-    /* preserve duplicate rows and the exact resume occurrence when tracks disappear. */
+    /* The queue owns occurrence order. The database only decides which IDs still exist. */
     class PersistedPlayQueueQuery final : public QueryBase {
     public:
-        PersistedPlayQueueQuery(std::vector<int64_t> ids, size_t index)
-        : tracks(std::move(ids)), index(index)
+        explicit PersistedPlayQueueQuery(std::vector<int64_t> ids)
+        : tracks(std::move(ids))
         {}
 
-        const std::vector<int64_t>& Tracks() const { return this->tracks; }
-        size_t RestoredIndex() const { return this->index; }
+        const std::unordered_set<int64_t>& VisibleIds() const { return this->visibleIds; }
         std::string Name() override { return "PersistedPlayQueueQuery"; }
 
     protected:
@@ -55,6 +55,6 @@ namespace musik { namespace core { namespace library { namespace query {
 
     private:
         std::vector<int64_t> tracks;
-        size_t index;
+        std::unordered_set<int64_t> visibleIds;
     };
 } } } }

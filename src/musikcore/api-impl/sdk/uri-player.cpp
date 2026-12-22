@@ -239,7 +239,7 @@ namespace musik { namespace core { namespace ffi {
         this->Finish(sender, MC_PLAYER_FINISHED);
     }
 
-    void UriPlayer::OnPlayerOpenFailed(audio::Player* sender) {
+    void UriPlayer::OnPlayerFailed(audio::Player* sender, audio::StreamState) {
         this->Finish(sender, MC_PLAYER_FAILED);
     }
 
