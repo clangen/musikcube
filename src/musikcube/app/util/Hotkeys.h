@@ -135,6 +135,7 @@ namespace musik {
                     /* hotkeys */
                     HotkeysResetToDefault,
                     HotkeysBackup,
+                    HotkeysFilter,
 
                     /* general */
                     ContextMenu,

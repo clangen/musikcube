@@ -44,6 +44,7 @@
 #include <cursespp/DialogOverlay.h>
 #include <cursespp/Text.h>
 #include <app/util/Hotkeys.h>
+#include <algorithm>
 #include <app/model/HotkeysAdapter.h>
 #include <app/overlay/ReassignHotkeyOverlay.h>
 #include <app/util/Messages.h>
@@ -190,9 +191,9 @@ static void showDeleteOverlay(Hotkeys::Id id, Callback cb) {
 }
 
 HotkeysLayout::HotkeysLayout() {
-    auto adapter = std::make_shared<HotkeysAdapter>();
+    this->adapter = std::make_shared<HotkeysAdapter>();
 
-    adapter->SetItemDecorator([this](ScrollableWindow*, size_t index, size_t, Entry) -> Color {
+    this->adapter->SetItemDecorator([this](ScrollableWindow*, size_t index, size_t, Entry) -> Color {
         if (this->listWindow->GetSelectedIndex() == index) {
             return Color::ListItemHighlighted;
         }
@@ -201,20 +202,39 @@ HotkeysLayout::HotkeysLayout() {
 
     this->listWindow = std::make_shared<ListWindow>();
     this->listWindow->SetFrameVisible(true);
-    this->listWindow->SetAdapter(adapter);
+    this->listWindow->SetAdapter(this->adapter);
     this->listWindow->SetFrameTitle(_TSTR("hotkeys_title"));
     this->listWindow->EntryActivated.connect(this, &HotkeysLayout::OnEntryActivated);
-    this->AddWindow(this->listWindow);
     this->listWindow->SetFocusOrder(0);
+    this->AddWindow(this->listWindow);
+
+    this->filter = std::make_shared<TextInput>();
+    this->filter->SetHint(_TSTR("search_filter_hint"));
+    this->filter->SetFocusOrder(1);
+    this->filter->SetEnterEnabled(false);
+    this->filter->TextChanged.connect(this, &HotkeysLayout::OnFilterChanged);
+    this->AddWindow(this->filter);
 }
 
-void HotkeysLayout::OnEntryActivated(cursespp::ListWindow* list, size_t index) {
-    const Hotkeys::Id id = static_cast<Hotkeys::Id>(index);
+void HotkeysLayout::OnFilterChanged(TextInput*, std::string text) {
+    this->adapter->Filter(text);
+    this->listWindow->OnAdapterChanged();
+    this->listWindow->ScrollToTop();
+    this->listWindow->SetSelectedIndex(this->adapter->GetEntryCount() ? 0 : ListWindow::NO_SELECTION);
+}
 
-    ReassignHotkeyOverlay::Show(id, [this, list, id](std::string key) {
-        checkConflictAndSave(id, key, [this, list]() {
-            list->OnAdapterChanged();
-            this->SetShortcutsWindow(this->shortcuts);
+void HotkeysLayout::RefreshBindings() {
+    /* a new key can stop matching the current filter. */
+    this->adapter->Filter(this->filter->GetText());
+    this->listWindow->OnAdapterChanged();
+    this->SetShortcutsWindow(this->shortcuts);
+}
+
+void HotkeysLayout::OnEntryActivated(cursespp::ListWindow*, size_t index) {
+    const auto id = this->adapter->IdAt(index);
+    ReassignHotkeyOverlay::Show(id, [this, id](std::string key) {
+        checkConflictAndSave(id, key, [this]() {
+            this->RefreshBindings();
         });
     });
 }
@@ -224,6 +244,7 @@ void HotkeysLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
 
     if (shortcuts) {
         shortcuts->RemoveAll();
+        shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::HotkeysFilter), _TSTR("shortcuts_filter"));
 
         shortcuts->AddShortcut(
             Hotkeys::Get(Hotkeys::HotkeysResetToDefault),
@@ -250,15 +271,29 @@ void HotkeysLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
 }
 
 bool HotkeysLayout::KeyPress(const std::string& kn) {
-    const auto refresh = [this]() {
-        this->listWindow->OnAdapterChanged();
-        this->SetShortcutsWindow(this->shortcuts);
-    };
+    if (Hotkeys::Is(Hotkeys::HotkeysFilter, kn)) {
+        this->SetFocus(this->filter);
+        return true;
+    }
+    if (kn == "^[" || kn == "ESC") {
+        this->filter->SetText("");
+        this->SetFocus(this->listWindow);
+        return true;
+    }
+    if (this->filter->IsFocused() && (kn == "KEY_ENTER" || Hotkeys::Is(Hotkeys::Down, kn))) {
+        if (this->adapter->GetEntryCount()) {
+            this->SetFocus(this->listWindow);
+        }
+        return true;
+    }
 
-    if (kn == "KEY_DC") {
+    const auto refresh = [this]() {
+        this->RefreshBindings();
+    };
+    if (kn == "KEY_DC" && this->listWindow->IsFocused()) {
         const auto index = this->listWindow->GetSelectedIndex();
         if (index != ListWindow::NO_SELECTION) {
-            showDeleteOverlay(static_cast<Hotkeys::Id>(index), refresh);
+            showDeleteOverlay(this->adapter->IdAt(index), refresh);
             return true;
         }
     }
@@ -283,6 +318,9 @@ bool HotkeysLayout::KeyPress(const std::string& kn) {
 }
 
 void HotkeysLayout::OnLayout() {
-    this->listWindow->MoveAndResize(
-        0, 0, this->GetWidth(), this->GetHeight());
+    constexpr int filterHeight = 3;
+    const int width = this->GetWidth();
+    const int listHeight = std::max(0, this->GetHeight() - filterHeight);
+    this->listWindow->MoveAndResize(0, 0, width, listHeight);
+    this->filter->MoveAndResize(width / 4, listHeight, width / 2, filterHeight);
 }

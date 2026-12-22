@@ -25,10 +25,45 @@ async function startLastFmFixture(env) {
 async function checkKeyBindings(terminal) {
   terminal.send('?');
   await terminal.expect('navigate_library ');
-  terminal.send('\x1b[6~');
+  await terminal.expect('/  filter', { timeoutMs: 1500 });
+  const listColor = terminal.screen.styles[0][0][0];
+  async function filterBy(text) {
+    terminal.send('/');
+    await terminal.waitFor(() => {
+      const { cells, styles } = terminal.screen;
+      const row = cells.findIndex(line => line.join('').includes('│search'));
+      return row > 0 && styles[row][cells[row].indexOf('│')]?.[0] === listColor;
+    }, 'key binding filter focused', 1500);
+    terminal.send(text);
+  }
+  async function focusResults() {
+    terminal.send('\r');
+    await terminal.waitFor(() => terminal.screen.styles[0][0][0] === listColor,
+      'key binding list focused', 1500);
+  }
+
+  await filterBy('f5');
+  await terminal.waitFor(() => /view_refresh +F5 /.test(terminal.screen.text()) &&
+    !terminal.screen.text().includes('navigate_library '), 'filter by displayed key', 1500);
+  await focusResults();
+  terminal.send('\r');
+  await terminal.expect('reassign key binding');
+  terminal.send('\x1b[19~');
+  await terminal.expect('F8');
+  terminal.send('\r');
+  await terminal.expect('│f5', { absent: 'view_refresh' });
+  terminal.send('\x1b');
+  await terminal.expect('navigate_library ', { absent: '│f5' });
+  await filterBy('View Refresh');
+  await terminal.waitFor(() => /view_refresh +F8 /.test(terminal.screen.text()),
+    'find reassigned action by name', 1500);
+  await focusResults();
+  terminal.send('\x1b[3~');
+  await terminal.expect("reset the key binding for 'view_refresh'");
+  terminal.send('\r');
   await terminal.waitFor(() => /view_refresh +F5 /.test(terminal.screen.text()),
-    'F5 in the key bindings list', 1500);
-  terminal.send(HOME);
+    'reset the filtered binding', 1500);
+  terminal.send('\x1b');
   await terminal.expect('navigate_library ', { absent: 'view_refresh' });
 
   async function editLibraryBinding() {

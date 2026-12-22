@@ -143,6 +143,7 @@ static std::unordered_map<std::string, Id> NAME_TO_ID = {
 
     { "hotkeys_reset_to_default", Id::HotkeysResetToDefault },
     { "hotkeys_backup", Id::HotkeysBackup },
+    { "hotkeys_filter", Id::HotkeysFilter },
 
     { "context_menu", Id::ContextMenu }
 };
@@ -242,6 +243,7 @@ static std::unordered_map<Id, std::string, EnumHasher> ID_TO_DEFAULT = {
 
     { Id::HotkeysResetToDefault, "M-r" },
     { Id::HotkeysBackup, "M-b" },
+    { Id::HotkeysFilter, "/" },
 
     { Id::ContextMenu, "M-enter" }
 };

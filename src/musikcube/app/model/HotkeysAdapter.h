@@ -37,18 +37,20 @@
 #include <cursespp/ScrollAdapterBase.h>
 #include <cursespp/ScrollableWindow.h>
 
-namespace musik {
-    namespace cube {
-        class HotkeysAdapter : public cursespp::ScrollAdapterBase {
-            public:
-                static const size_t NO_INDEX = (size_t)-1;
+#include <app/util/Hotkeys.h>
+#include <vector>
 
-                HotkeysAdapter();
-                virtual ~HotkeysAdapter();
+namespace musik { namespace cube {
+    class HotkeysAdapter : public cursespp::ScrollAdapterBase {
+    public:
+        HotkeysAdapter();
 
-                /* ScrollAdapterBase */
-                size_t GetEntryCount() override;
-                EntryPtr GetEntry(cursespp::ScrollableWindow* window, size_t index) override;
-        };
-    }
-}
+        void Filter(const std::string& text);
+        Hotkeys::Id IdAt(size_t index) const;
+        size_t GetEntryCount() override;
+        EntryPtr GetEntry(cursespp::ScrollableWindow* window, size_t index) override;
+
+    private:
+        std::vector<Hotkeys::Id> matches;
+    };
+} }

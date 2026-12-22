@@ -34,7 +34,8 @@
 
 #include <stdafx.h>
 #include "HotkeysAdapter.h"
-#include <app/util/Hotkeys.h>
+#include <musikcore/common/String.h>
+#include <algorithm>
 #include <cursespp/Colors.h>
 #include <cursespp/SingleLineEntry.h>
 #include <cursespp/Text.h>
@@ -45,17 +46,35 @@ using namespace musik::cube;
 using Entry = IScrollAdapter::EntryPtr;
 
 HotkeysAdapter::HotkeysAdapter() {
+    this->Filter("");
 }
 
-HotkeysAdapter::~HotkeysAdapter() {
+void HotkeysAdapter::Filter(const std::string& text) {
+    using musik::core::sdk::str::ToLowerCopy;
+    auto term = ToLowerCopy(text);
+    std::replace(term.begin(), term.end(), ' ', '_');
+
+    this->matches.clear();
+    for (size_t i = 0; i < Hotkeys::COUNT; ++i) {
+        const auto id = static_cast<Hotkeys::Id>(i);
+        if (term.empty() || Hotkeys::Name(id).find(term) != std::string::npos ||
+            ToLowerCopy(key::Label(Hotkeys::Get(id))).find(term) != std::string::npos)
+        {
+            this->matches.push_back(id);
+        }
+    }
+}
+
+Hotkeys::Id HotkeysAdapter::IdAt(size_t index) const {
+    return this->matches.at(index);
 }
 
 size_t HotkeysAdapter::GetEntryCount() {
-    return Hotkeys::COUNT;
+    return this->matches.size();
 }
 
 Entry HotkeysAdapter::GetEntry(ScrollableWindow* window, size_t index) {
-    auto id = static_cast<Hotkeys::Id>(index);
+    const auto id = this->IdAt(index);
     auto name = Hotkeys::Name(id);
     const auto key = cursespp::key::Label(Hotkeys::Get(id));
 

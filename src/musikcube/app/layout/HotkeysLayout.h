@@ -38,33 +38,33 @@
 #include <cursespp/ListWindow.h>
 #include <cursespp/ShortcutsWindow.h>
 #include <cursespp/ITopLevelLayout.h>
-#include <vector>
+#include <cursespp/TextInput.h>
 
-namespace musik {
-    namespace cube {
-        class HotkeysLayout :
-            public cursespp::LayoutBase,
-            public cursespp::ITopLevelLayout,
-            public sigslot::has_slots<>
-        {
-            public:
-                DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(HotkeysLayout)
+namespace musik { namespace cube {
+    class HotkeysAdapter;
 
-                HotkeysLayout();
+    class HotkeysLayout :
+        public cursespp::LayoutBase,
+        public cursespp::ITopLevelLayout,
+        public sigslot::has_slots<>
+    {
+    public:
+        DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(HotkeysLayout)
 
-                /* ITopLevelLayout */
-                void SetShortcutsWindow(
-                    cursespp::ShortcutsWindow* shortcuts) override;
+        HotkeysLayout();
 
-                /* IWindow */
-                bool KeyPress(const std::string& kn) override;
-                void OnLayout() override;
+        void SetShortcutsWindow(cursespp::ShortcutsWindow* shortcuts) override;
+        bool KeyPress(const std::string& kn) override;
+        void OnLayout() override;
 
-            private:
-                void OnEntryActivated(cursespp::ListWindow* w, size_t index);
+    private:
+        void OnEntryActivated(cursespp::ListWindow*, size_t index);
+        void OnFilterChanged(cursespp::TextInput*, std::string text);
+        void RefreshBindings();
 
-                std::shared_ptr<cursespp::ListWindow> listWindow;
-                cursespp::ShortcutsWindow* shortcuts;
-        };
-    }
-}
+        std::shared_ptr<HotkeysAdapter> adapter;
+        std::shared_ptr<cursespp::ListWindow> listWindow;
+        std::shared_ptr<cursespp::TextInput> filter;
+        cursespp::ShortcutsWindow* shortcuts = nullptr;
+    };
+} }
