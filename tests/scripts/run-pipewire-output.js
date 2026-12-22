@@ -63,7 +63,7 @@ async function waitForServer(command, args) {
   }
 }
 
-async function publishedSink() {
+async function* publishedNodes() {
   /* monitor emits an initial registry snapshot and subsequent change arrays. */
   const monitor = spawn('pw-dump', ['--monitor', '--no-colors'], {
     env, stdio: ['ignore', 'pipe', logs], signal: services.signal,
@@ -79,13 +79,13 @@ async function publishedSink() {
       while ((end = /^\]\s*$/m.exec(pending))) {
         const objects = JSON.parse(pending.slice(0, end.index + 1));
         pending = pending.slice(end.index + end[0].length);
-        const sink = objects.find(item => item.type === 'PipeWire:Interface:Node' &&
-          item.info?.props?.['node.name'] === 'musikcube_plugin_test');
-        if (sink) return String(sink.id);
+        for (const item of objects) {
+          if (item.type === 'PipeWire:Interface:Node' && item.info?.props) yield item;
+        }
       }
     }
     services.signal.throwIfAborted();
-    throw new Error('pw-dump exited before publishing the null sink');
+    throw new Error('pw-dump exited while waiting for an audio node');
   } finally {
     monitor.kill('SIGKILL');
     await closed;
@@ -94,7 +94,6 @@ async function publishedSink() {
 
 async function main() {
   const timeout = setTimeout(() => services.abort(new Error('PipeWire startup deadline expired')), 10000);
-  let id;
   try {
     start('pipewire');
     await waitForServer('pw-cli', ['info', '0']);
@@ -107,12 +106,36 @@ async function main() {
       await run('pw-cli', ['create-node', 'adapter',
         '{ factory.name = support.null-audio-sink node.name = musikcube_plugin_test media.class = Audio/Sink object.linger = true audio.position = [ FL FR ] }']);
     }
-    id = await publishedSink();
+    /* subscribe before launching the client so even a short stream is visible.
+    only the native PipeWire plugin test checks the stream name. */
+    let output;
+    for await (const node of publishedNodes()) {
+      const props = node.info.props;
+      if (!output) {
+        if (props['node.name'] !== 'musikcube_plugin_test') continue;
+        output = runOutput(String(node.id));
+        if (!driver && !fixture) {
+          output.catch(error => services.abort(error));
+          continue;
+        }
+      } else {
+        if (props['media.class'] !== 'Stream/Output/Audio') continue;
+        if (props['node.name'] !== 'musikcube') {
+          throw new Error(`Expected playback node.name musikcube, got ${props['node.name']}`);
+        }
+      }
+      clearTimeout(timeout);
+      return await output;
+    }
   } catch (error) {
+    services.abort(error);
     throw services.signal.reason || error;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function runOutput(id) {
   let command = executable;
   let args = fixture ? [plugin, fixture] : [plugin];
   if (driver) {

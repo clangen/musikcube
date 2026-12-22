@@ -281,9 +281,17 @@ mc_result PipeWireOut::Prepare(const mc_output_options& options, const mc_output
     }
     this->loopStarted = true;
 
+    /* older PipeWire clients only set media.name from the stream name.
+    effects processors use node.name to identify the playback stream. */
+    static constexpr char streamName[] = "musikcube";
     pw_thread_loop_lock(this->loop);
-    this->stream = pw_stream_new_simple(pw_thread_loop_get_loop(this->loop), "musikcube",
-        pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Music", nullptr),
+    this->stream = pw_stream_new_simple(pw_thread_loop_get_loop(this->loop), streamName,
+        pw_properties_new(
+            PW_KEY_NODE_NAME, streamName,
+            PW_KEY_MEDIA_TYPE, "Audio",
+            PW_KEY_MEDIA_CATEGORY, "Playback",
+            PW_KEY_MEDIA_ROLE, "Music",
+            nullptr),
         &this->events, this);
     if (!this->stream) {
         pw_thread_loop_unlock(this->loop);
