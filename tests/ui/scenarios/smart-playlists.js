@@ -42,6 +42,16 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
     const gap = rows[y - 1].slice(rows[y].indexOf(bar), rows[y].indexOf(bar) + bar.length);
     return !gap.trim() && Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1;
   }, 'centered editor shortcuts below a blank row');
+  const resizeEditor = async (rows, columns) => {
+    await terminal.resize(rows, columns);
+    if (!terminal.isConpty) return;
+    /* ConPTY can reflow the previous frame before the app handles the resize.
+       At these heights the editor fills the space between the header and footer. */
+    await terminal.waitFor(() => {
+      const lines = terminal.screen.text().split('\n');
+      return lines[1].includes('edit rules') && lines[rows - 3].includes('M-s  save');
+    }, `editor title and save shortcut at ${columns}x${rows}`);
+  };
   await terminal.expect(`edit rules (matches ${tracks} tracks)`, { absent: 'playlist name' });
   await send(HOME + DOWN + '\r', 'files');
   await send(DOWN + '\r', `edit rules (matches ${tracks} tracks)`, 'all sources');
@@ -74,13 +84,13 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
     /^.{0,9}edit rules \(matches 3 tracks\)/.test(row)), 'editor at 80 columns');
   await expectShortcutBar();
   await capture('smart-playlist-editor', 'title contains Track 01');
-  await terminal.resize(12, 54);
+  await resizeEditor(12, 54);
   await terminal.expect('edit rules (matches 3 tracks)', { absent: 'ENTER  edit' });
   if (!terminal.isConpty) {
     await terminal.resize(12, 40);
     await terminal.expect('terminal too small');
   }
-  await terminal.resize(18, 140);
+  await resizeEditor(18, 140);
   await terminal.expect('ENTER  edit');
   await activate('M-s  save', '\x1bs', FIRST_TRACK);
   await terminal.expect(FIRST_TRACK, { absent: 'edit rules' });
@@ -149,7 +159,7 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
     await send('rule-' + i + '\r', 'title contains rule-' + i);
   }
   await terminal.expect('edit rules (matches 0 tracks)');
-  await terminal.resize(12, 54);
+  await resizeEditor(12, 54);
   await terminal.expect('title contains rule-12', { absent: 'ENTER  edit' });
   await terminal.expect('match all');
   await expectShortcutBar();
@@ -157,7 +167,7 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await send('\r', 'change value');
   await terminal.expect('title contains rule-12');
   await send('\x1b', 'edit rules (matches 0 tracks)', 'change value');
-  await terminal.resize(18, 140);
+  await resizeEditor(18, 140);
   await terminal.expect('ENTER  edit');
   await send('\x1b', 'discard unsaved changes');
   await send('\r', 'no matching tracks', 'discard unsaved changes');
