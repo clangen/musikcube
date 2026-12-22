@@ -1,5 +1,5 @@
 stage_source(pdcurses git https://github.com/clangen/PDCurses.git
-  02f094758f35a1229b4386b19b1f9fbb8c072e7b)
+  57fba3be99399fa8ba18cf9384050fddabc4bf67)
 
 # MSVC links the staged vendor .lib files and places runnable targets in a
 # configuration-specific directory. component directories create the targets.
