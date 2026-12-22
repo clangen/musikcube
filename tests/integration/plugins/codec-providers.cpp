@@ -175,6 +175,23 @@ namespace {
         writeWord(static_cast<uint32_t>(end) - 8);
     }
 
+    /* a FLAC stream header and a Vorbis comment exercise the reader without an encoder. */
+    void writeFlacTags(const fs::path& path) {
+        std::ofstream file(path, std::ios::binary);
+        file.write("fLaC\x00\x00\x00\x22", 8);
+        file.write("\x10\x00\x10\x00\x00\x00\x00\x00\x00\x00", 10);
+        file.write("\x0a\xc4\x40\xf0\x00\x00\xac\x44", 8);
+        file << std::string(16, '\0');
+
+        constexpr std::string_view lyrics = "LYRICS=first line\nsecond line";
+        file.write("\x84\x00\x00", 3);
+        file.put(static_cast<char>(12 + lyrics.size()));
+        file.write("\x00\x00\x00\x00\x01\x00\x00\x00", 8);
+        file.put(static_cast<char>(lyrics.size()));
+        file.write("\x00\x00\x00", 3);
+        file << lyrics;
+    }
+
     /* observe the actual destination granted to FFmpeg by host scratch. the
     fixture decodes on one worker, keeping the real host context unchanged. */
     struct ScratchWrites {
@@ -618,16 +635,19 @@ int main(int argc, char** argv) {
             return MC_OK;
         };
         const auto factory = registry.Find<mc_tag_reader_factory>(plugin);
-        const auto readTags = [&](const auto& api) {
+        const auto readTags = [&](const auto& api, const char* extension, const std::string& source) {
             uint32_t supported = 0;
-            check(api.can_read(api.context, "wav", &supported) == MC_OK && supported, "accept WAV tags");
+            check(api.can_read(api.context, extension, &supported) == MC_OK && supported, "accept tagged file");
             void* instance = nullptr;
             check(api.create(api.context, &services, &instance, nullptr) == MC_OK, "create tag reader");
-            const auto status = api.instance_api->read(instance, path.c_str(), &writer, nullptr);
+            const auto status = api.instance_api->read(instance, source.c_str(), &writer, nullptr);
             api.instance_api->destroy(instance);
             return status;
         };
-        check(factory.Invoke(readTags) == MC_OK, "read WAV tags");
+        const auto readWave = [&](const auto& api) {
+            return readTags(api, "wav", path);
+        };
+        check(factory.Invoke(readWave) == MC_OK, "read WAV tags");
         check(tags.values["rating"] == "2", "import a two-star ID3 rating");
         check(tags.genres == std::set<std::string> { "Drone;  Ambient;;" }, "preserve original genre by default");
         prefs.read_boolean = [](void*, const char* key, bool fallback, bool* value) -> mc_result {
@@ -636,7 +656,7 @@ int main(int argc, char** argv) {
             return MC_OK;
         };
         tags = {};
-        check(factory.Invoke(readTags) == MC_OK && tags.genres == std::set<std::string> { "Drone", "Ambient" },
+        check(factory.Invoke(readWave) == MC_OK && tags.genres == std::set<std::string> { "Drone", "Ambient" },
             "index each nonempty genre");
         check(tags.values["title"] == "Test title" && tags.values["artist"] == "Artist", "preserve title and artist");
         check(std::string(tags.artwork.begin(), tags.artwork.end()) == std::string(40, 'a'), "preserve cover art");
@@ -650,19 +670,23 @@ int main(int argc, char** argv) {
             writeWave(file);
             addWaveTags(file, rating);
             tags = {};
-            check(factory.Invoke(readTags) == MC_OK && tags.values["rating"] == stars, "read ID3 rating");
+            check(factory.Invoke(readWave) == MC_OK && tags.values["rating"] == stars, "read ID3 rating");
         }
+
+        const auto flac = file.parent_path() / "lyrics.flac";
+        writeFlacTags(flac);
+        tags = {};
+        const auto flacPath = flac.u8string();
+        check(factory.Invoke([&](const auto& api) {
+            return readTags(api, "flac", std::string(flacPath.begin(), flacPath.end()));
+        }) == MC_OK &&
+                tags.values["lyrics"] == "first line\nsecond line",
+            "read embedded Vorbis lyrics");
 
         /* a failed host write must make the whole read fail so indexing does
         not treat partially written tags as a successful result. */
         writer.set_value = [](void*, mc_string_view, mc_string_view) -> mc_result { return MC_ERROR_IO; };
-        check(factory.Invoke([&](const auto& api) {
-            void* instance = nullptr;
-            check(api.create(api.context, &services, &instance, nullptr) == MC_OK, "create reader for failure");
-            const auto result = api.instance_api->read(instance, path.c_str(), &writer, nullptr);
-            api.instance_api->destroy(instance);
-            return result;
-        }) == MC_ERROR_IO, "report metadata write failure");
+        check(factory.Invoke(readWave) == MC_ERROR_IO, "report metadata write failure");
     }
     else if (ffmpeg) {
         if (streaming) {

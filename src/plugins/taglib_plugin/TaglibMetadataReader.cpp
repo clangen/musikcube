@@ -283,11 +283,16 @@ bool TaglibMetadataReader::ReadGeneric(
 
         /* taglib hides certain properties (like album artist) in the XiphComment's
         field list. if we're dealing with a straight-up Xiph tag, process it now */
+        const auto readXiph = [this, target](const TagLib::Ogg::XiphComment& comment) {
+            const auto& fields = comment.fieldListMap();
+            this->ReadFromMap(fields, target);
+            this->ExtractValueForKey(fields, "LYRICS", "lyrics", target);
+            this->ExtractReplayGain(fields, target);
+        };
         const auto xiphTag = dynamic_cast<TagLib::Ogg::XiphComment*>(tag);
         if (xiphTag) {
             processAlbumArt(xiphTag->pictureList(), target);
-            this->ReadFromMap(xiphTag->fieldListMap(), target);
-            this->ExtractReplayGain(xiphTag->fieldListMap(), target);
+            readXiph(*xiphTag);
         }
 
         /* if this isn't a xiph tag, the file format may have some other custom
@@ -301,8 +306,7 @@ bool TaglibMetadataReader::ReadGeneric(
             if (flacFile) {
                 processAlbumArt(flacFile->pictureList(), target);
                 if (flacFile->hasXiphComment()) {
-                    this->ReadFromMap(flacFile->xiphComment()->fieldListMap(), target);
-                    this->ExtractReplayGain(flacFile->xiphComment()->fieldListMap(), target);
+                    readXiph(*flacFile->xiphComment());
                     handled = true;
                 }
             }
