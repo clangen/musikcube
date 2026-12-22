@@ -230,7 +230,20 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   /* fill more than a page so Home would scroll the edited row out of view. */
   for (let i = 0; i < 14; ++i) {
     await send('\x1bn', 'playlist name');
-    await send('Extra ' + i + '\r', 'Extra ' + i, 'playlist name');
+    const name = 'Extra ' + i;
+    terminal.send(name + '\r');
+    /* ConPTY can erase the dialog title before echoing the name at the old
+    cursor position. wait for the saved playlist to become the selection. */
+    await terminal.waitFor(() => {
+      const { cells, styles } = terminal.screen;
+      const y = cells.findIndex(row => row.join('').split(/[│|]/)[1]?.trim() === name);
+      if (y < 0) {
+        return false;
+      }
+      const border = styles[y][0];
+      const label = styles[y][cells[y].join('').indexOf(name)];
+      return border && label && label[1] !== border[1];
+    }, 'selected playlist ' + name);
   }
   await send(END, 'Album 02 - Track 01');
   await terminal.expect('Frozen', { absent: 'Road 7!+' });
