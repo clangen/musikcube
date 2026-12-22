@@ -37,7 +37,7 @@ namespace {
         "CREATE TABLE track_genres(track_id INTEGER, genre_id INTEGER);"
         "INSERT INTO track_genres VALUES (30,2),(4,2);"
         "INSERT INTO tracks VALUES (30,'Ocean',1,7,1,1,1,1,1,0),(12,'Harbor',1,3,1,1,1,1,2,7),"
-        "(50,'Forest',1,11,2,1,1,1,1,7),(4,'Hidden',0,4,2,1,1,1,2,7);"
+        "(50,'forest',1,11,2,1,1,1,1,7),(4,'Hidden',0,4,2,1,1,1,2,7);"
         "INSERT INTO meta_keys VALUES (1,'composer'),(2,'empty');"
         "INSERT INTO meta_values VALUES (1,1,20,'Second'),(2,1,10,'First'),(3,2,1,'');"
         "INSERT INTO track_meta VALUES (30,1),(30,2),(30,3);";
@@ -57,7 +57,7 @@ namespace {
             rows->albumDurations != std::map<size_t, uint64_t>{ { 0, 10 }, { 2, 11 } }) return false;
 
         /* Regex title sort has no album boundaries. Empty-search pagination still binds the range. */
-        const TrackSearchQuery regex("Ocean|Forest", TrackMatchMode::Regex, TrackSortType::Title);
+        const TrackSearchQuery regex("Ocean|forest", TrackMatchMode::Regex, TrackSortType::Title);
         if (!regex.Run(database, rows) || rows->ids != std::vector<int64_t>{ thirdTrack, firstTrack } ||
             !rows->albumStarts.empty() || !rows->albumDurations.empty()) return false;
 

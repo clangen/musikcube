@@ -59,7 +59,7 @@ namespace musik { namespace core { namespace library { namespace query {
     };
 
     static const std::map<TrackSortType, std::string> kTrackListSortOrderBy = {
-        { TrackSortType::Title, "tracks.title, ar.name, al.name" },
+        { TrackSortType::Title, "tracks.title COLLATE NOCASE, ar.name, al.name" },
         { TrackSortType::Album, "al.name, tracks.album_id, disc, track, ar.name" },
         { TrackSortType::Artist, "ar.name, al.name, tracks.album_id, disc, track" },
         { TrackSortType::DateAddedAsc, "date(tracks.date_added) ASC, al.name, tracks.album_id, disc, track, ar.name" },
