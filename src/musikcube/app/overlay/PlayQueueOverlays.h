@@ -41,18 +41,18 @@
 namespace musik { namespace cube {
     class CategoryJump final : public core::runtime::Message {
     public:
-        CategoryJump(core::api::Library origin, int64_t category, int64_t id)
+        CategoryJump(core::api::Library library, int64_t category, int64_t id)
         : Message(nullptr, message::JumpToCategory, category, id)
-        , origin(std::move(origin)) {}
+        , library(std::move(library)) {}
 
-        const core::api::Library origin;
+        const core::api::Library library;
     };
 
     class PlayQueueOverlays {
     public:
         using AddToPlaylistCallback = TrackListView::AddToPlaylist;
 
-        static void ShowQueueError(mc_result status);
+        static void ShowQueueError(const core::api::Playback& playback, mc_result status);
 
         static void ShowAddTrackOverlay(musik::core::runtime::IMessageQueue& messageQueue,
             musik::core::api::Context& musikcore, AsyncCallbackScope::Token token, musik::core::api::TrackRef track,

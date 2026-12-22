@@ -46,7 +46,7 @@ namespace {
     constexpr auto autoScrollCooldown = milliseconds(minutes(1));
 }
 
-TrackListView::TrackListView(api::Context& context, RowDecorator decorator)
+TrackListView::TrackListView(api::Context& context, PlayingIndex playingIndex)
 : ListWindow(nullptr)
 , musikcore(context)
 , apiPlayback(context.GetPlayback())
@@ -57,12 +57,16 @@ TrackListView::TrackListView(api::Context& context, RowDecorator decorator)
         this->OnQueryResult(query, status, std::move(result), error);
     })
 , adapter(*this)
-, decorator(std::move(decorator))
+, playingIndex(std::move(playingIndex))
 , renderer(TrackRowRenderers::Get(TrackRowRenderers::Type::AlbumSort))
 {
-    this->queueListener = this->apiPlayback.RegisterQueueListener([this](const mc_play_queue_event&) {
-        this->RefreshPlayingTrack();
-    });
+    /* now playing observes the queue in its layout. let it update the
+    displayed snapshot before we read the playing index. */
+    if (!this->playingIndex) {
+        this->queueListener = this->apiPlayback.RegisterQueueListener([this](const mc_play_queue_event&) {
+            this->RefreshPlayingTrack();
+        });
+    }
 }
 
 TrackListView::~TrackListView() {
@@ -155,6 +159,13 @@ void TrackListView::SelectRow(size_t row) {
 }
 
 void TrackListView::ScrollToPlaying() {
+    if (this->playingIndex) {
+        const auto index = this->playingIndex();
+        if (index < this->TrackCount()) {
+            this->SelectTrack(index);
+        }
+        return;
+    }
     const auto* tracks = this->Tracks();
     if (!this->playingId || !tracks) {
         return;
@@ -169,12 +180,12 @@ void TrackListView::ScrollToPlaying() {
 }
 
 std::optional<int64_t> TrackListView::PlayingId() const {
-    if (!this->resultWindow || !this->resultWindow->Result().Size()) {
+    if (this->playingIndex || !this->resultWindow || !this->resultWindow->Result().Size()) {
         return {};
     }
     try {
         const auto track = this->apiPlayback.CurrentTrack();
-        if (track && track->Origin().SameLibrary(this->resultWindow->Result().Ref(0).Origin())) {
+        if (track && track->GetLibrary().SameLibrary(this->resultWindow->Result().Ref(0).GetLibrary())) {
             return track->Id();
         }
     }
@@ -188,12 +199,17 @@ std::optional<int64_t> TrackListView::PlayingId() const {
 }
 
 void TrackListView::RefreshPlayingTrack() {
-    const auto id = this->PlayingId();
-    if (id == this->playingId) {
-        return;
+    if (this->playingIndex) {
+        this->Redraw();
     }
-    this->playingId = id;
-    this->OnAdapterChanged();
+    else {
+        const auto id = this->PlayingId();
+        if (id == this->playingId) {
+            return;
+        }
+        this->playingId = id;
+        this->OnAdapterChanged();
+    }
 
     if (steady_clock::now() - this->lastChanged >= autoScrollCooldown) {
         this->ScrollToPlaying();

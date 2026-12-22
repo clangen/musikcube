@@ -118,10 +118,10 @@ IScrollAdapter::EntryPtr TrackListView::Adapter::AlbumRow(size_t index, bool sel
 }
 
 Color TrackListView::Adapter::TrackColor(size_t index, int64_t id, bool selected) const {
-    if (this->parent.decorator) {
-        return this->parent.decorator(index);
-    }
-    if (this->parent.playingId == id) {
+    const bool playing = this->parent.playingIndex
+        ? index == this->parent.playingIndex()
+        : this->parent.playingId == id;
+    if (playing) {
         return selected ? Color::ListItemHighlightedSelected : Color::ListItemSelected;
     }
     return selected ? Color::ListItemHighlighted : Color::Default;
@@ -133,11 +133,16 @@ IScrollAdapter::EntryPtr TrackListView::Adapter::TrackRow(size_t row, size_t ind
     /* a row from a third library has display metadata but no usable track ID. */
     const bool loaded = track && (id == 0 || track->Value(MC_TRACK_FIELD_ID).data());
     std::string label;
-    if (loaded || showSkeleton) {
+    const bool unavailable = this->parent.activateQueueRow && track && !track->Title().data() &&
+        !track->Artist().data() && !track->Album().data() && !track->Value(MC_TRACK_FIELD_DURATION).data();
+    if (unavailable) {
+        label = std::to_string(index + 1) + "   " + _TSTR("playqueue_unavailable");
+    }
+    else if (loaded || showSkeleton) {
         label = this->parent.renderer(loaded ? &*track : nullptr, id, row, this->GetWidth(), this->parent.trackNumType);
     }
 
     auto entry = std::make_shared<SingleLineEntry>(label);
-    entry->SetAttrs(loaded ? this->TrackColor(index, id, selected) : Color::TextDisabled);
+    entry->SetAttrs((loaded || selected) ? this->TrackColor(index, id, selected) : Color::TextDisabled);
     return entry;
 }

@@ -96,7 +96,7 @@ void TrackListView::HotSwapQueue() {
         const auto row = this->IsFocused() ? this->GetSelectedTrackIndex() : 0;
         const auto status = this->apiPlayback.HotSwapQueue(this->resultWindow->Result(), row);
         if (status != MC_OK) {
-            PlayQueueOverlays::ShowQueueError(status);
+            PlayQueueOverlays::ShowQueueError(this->apiPlayback, status);
             return;
         }
     }
@@ -133,7 +133,11 @@ bool TrackListView::OnEntryContextMenu(size_t index) {
 void TrackListView::ShowContextMenu() {
     this->ratingDialogWork.Invalidate();
     const auto row = this->GetSelectedTrackIndex();
-    if (row == ListWindow::NO_SELECTION || !this->resultWindow->Result().Id(row)) {
+    if (row == ListWindow::NO_SELECTION) {
+        return;
+    }
+    if (!this->resultWindow->Result().Id(row)) {
+        ToastOverlay::Show(_TSTR("playqueue_no_library"), queueNoticeMs);
         return;
     }
     if (this->headers.IsHeader(this->GetSelectedIndex())) {
@@ -150,7 +154,11 @@ void TrackListView::ShowContextMenu() {
 void TrackListView::ShowRatingOverlay() {
     const auto selected = this->GetSelectedIndex();
     const auto row = this->GetSelectedTrackIndex();
-    if (row == ListWindow::NO_SELECTION || this->headers.IsHeader(selected) || !this->Tracks()->Id(row)) {
+    if (row == ListWindow::NO_SELECTION || this->headers.IsHeader(selected)) {
+        return;
+    }
+    if (!this->Tracks()->Id(row)) {
+        ToastOverlay::Show(_TSTR("playqueue_no_library"), queueNoticeMs);
         return;
     }
 

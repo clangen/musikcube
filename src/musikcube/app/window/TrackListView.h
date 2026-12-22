@@ -59,17 +59,18 @@ namespace musik { namespace cube {
     class TrackListView : public cursespp::ListWindow {
     public:
         using AddToPlaylist = std::function<void(core::api::TrackList)>;
-        using RowDecorator = std::function<cursespp::Color(size_t)>;
+        using PlayingIndex = std::function<size_t()>;
         using ListWindow::Show;
 
         /* implemented by TrackListView.cpp */
-        TrackListView(core::api::Context& context, RowDecorator decorator = {});
+        TrackListView(core::api::Context& context, PlayingIndex playingIndex = {});
         ~TrackListView() override;
 
         void OnParentVisibilityChanged(bool visible) override;
         void ProcessMessage(core::runtime::IMessage& message) override;
         bool KeyPress(const std::string& key) override;
         size_t GetSelectedTrackIndex();
+        void RefreshPlayingTrack();
 
         /* implemented by TrackListViewActions.cpp */
         bool PlayRow(size_t row);
@@ -163,7 +164,6 @@ namespace musik { namespace cube {
         void SelectRow(size_t row);
         void ScrollToPlaying();
         std::optional<int64_t> PlayingId() const;
-        void RefreshPlayingTrack();
 
         /* implemented by TrackListViewActions.cpp */
         bool HandleShortcut(const std::string& key);
@@ -201,7 +201,7 @@ namespace musik { namespace cube {
         QueryKey lastQuery {};
         AlbumHeaders headers;
         Adapter adapter;
-        RowDecorator decorator;
+        PlayingIndex playingIndex;
         TrackRowRenderers::Renderer renderer;
         TrackRowRenderers::TrackNumType trackNumType { TrackRowRenderers::TrackNumType::Metadata };
         size_t skeletonScrollIndex = 0;

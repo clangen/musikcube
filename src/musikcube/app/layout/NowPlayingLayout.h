@@ -75,11 +75,8 @@ namespace musik { namespace cube {
             bool ProcessEditOperation(const std::string& key);
 
             /* callbacks */
-            cursespp::Color RowDecorator(size_t index);
             void OnPlaylistSelected(const musik::core::api::Library& library, int64_t playlistId);
             void ShowPlaylistPicker(PlaylistAction action);
-            void SaveQueueToPlaylist(std::shared_ptr<const musik::core::api::Library> library,
-                const musik::core::api::PlaylistEntry& playlist);
 
             musik::core::api::Playback apiPlayback;
             std::shared_ptr<TrackListView> trackListView;

@@ -1,7 +1,8 @@
 const { createServer } = require('node:net');
 const { performance } = require('node:perf_hooks');
 const { once, EventEmitter } = require('node:events');
-const { QUEUE_TITLE } = require('../support/library');
+const { QUEUE_TITLE, HOME, END, focusFirstSearchTrack, expectSelectedSearchTrack } = require('../support/library');
+const { appendToQueue } = require('./queue');
 
 /* the device connects after accepting one buffer and rejecting the next. wait until the
 terminal has actually drawn buffering, then let the device complete it. */
@@ -87,6 +88,25 @@ async function checkVolumeKeys(terminal) {
 }
 
 async function checkTransport(terminal, queuedTrack, gate) {
+  /* play the second copy. looking up the track by id would jump to the first. */
+  terminal.send('t');
+  await focusFirstSearchTrack(terminal);
+  await appendToQueue(terminal, queuedTrack);
+  const copyBackgrounds = () => {
+    const { cells, styles } = terminal.screen;
+    return cells.flatMap((line, row) => {
+      const text = line.join('');
+      const column = text.indexOf(queuedTrack);
+      return text.startsWith('\u2502') && column > 0 ? [styles[row][column]?.[1]] : [];
+    });
+  };
+  await terminal.waitFor(() => copyBackgrounds().length >= 2, 'duplicate queue rows');
+  terminal.send(HOME);
+  await expectSelectedSearchTrack(terminal, queuedTrack);
+  const [highlight] = copyBackgrounds();
+  terminal.send(END);
+  await terminal.waitFor(() => copyBackgrounds().at(-1) === highlight, 'last copy selected before playback');
+
   const startup = [];
   let state;
   let leaking = false;
@@ -130,6 +150,21 @@ async function checkTransport(terminal, queuedTrack, gate) {
       throw new Error('Unexpected startup sequence ' + startup.join(' -> '));
     }
     await command('pause', '\x10', 'paused');
+    /* both the playing row and the cursor have a background. wait for the
+    cursor to leave the first copy and return to the highlighted playing row. */
+    const [normal] = copyBackgrounds();
+    const playing = copyBackgrounds().at(-1);
+    terminal.send(HOME);
+    await terminal.waitFor(() => {
+      const colors = copyBackgrounds();
+      return colors[0] !== normal && colors.at(-1) !== playing;
+    }, 'browse away from the playing row');
+    const backOnPlayingRow = () => {
+      const colors = copyBackgrounds();
+      return colors[0] === normal && colors.at(-1) === playing;
+    };
+    terminal.send('x');
+    await terminal.waitFor(backOnPlayingRow, 'jump to the playing copy');
     await command('resume', ' ', 'playing');
     terminal.send('\x10');
     const busy = () => terminal.screen.text().includes('Audio output is busy');

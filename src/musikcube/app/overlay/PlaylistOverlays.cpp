@@ -206,6 +206,16 @@ void PlaylistOverlays::ShowAddToPlaylistPicker(
     if (!selectedLibrary || !token.IsCurrent() || !tracks.Size()) {
         return;
     }
+    try {
+        if (!tracks.Ref(0).GetLibrary().SameLibrary(*selectedLibrary)) {
+            windowutil::ShowMessage(_TSTR("playqueue_overlay_cannot_save_tracks"));
+            return;
+        }
+    }
+    catch (const api::Error& error) {
+        showTrackWriteError(error);
+        return;
+    }
     auto target = std::make_shared<api::Library>(std::move(*selectedLibrary));
     auto write = [&musikcore, target, token, tracks = std::make_shared<api::TrackList>(std::move(tracks))](
         int64_t id, const std::string& name) {

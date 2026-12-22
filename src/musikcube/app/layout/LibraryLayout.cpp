@@ -407,7 +407,7 @@ void LibraryLayout::ProcessMessage(musik::core::runtime::IMessage& message) {
         case message::JumpToCategory: {
             const auto library = this->musikcore.GetLibrary();
             const auto& jump = static_cast<const CategoryJump&>(message);
-            if (!library || !jump.origin.SameLibrary(*library)) {
+            if (!library || !jump.library.SameLibrary(*library)) {
                 ToastOverlay::Show(_TSTR("playqueue_switch_library"), 2000);
                 break;
             }

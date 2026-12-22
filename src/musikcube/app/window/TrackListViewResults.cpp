@@ -151,9 +151,9 @@ void TrackListView::SetEditedTrackIds(const std::vector<int64_t>& ids, size_t se
         this->Reset();
         return;
     }
-    const auto origin = this->resultWindow->Result().Ref(0).Origin();
+    const auto trackLibrary = this->resultWindow->Result().Ref(0).GetLibrary();
     /* a draft has no occurrence IDs. the editor knows where the selected row moved. */
-    this->InstallTrackList(origin.MakeTrackList(ids.data(), ids.size()), this->lastQuery, selectedTrack);
+    this->InstallTrackList(trackLibrary.MakeTrackList(ids.data(), ids.size()), this->lastQuery, selectedTrack);
 }
 
 void TrackListView::SetTrackList(api::TrackList result) {
