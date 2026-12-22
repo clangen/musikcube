@@ -75,6 +75,7 @@ namespace musik {
                     /* views */
                     ViewRefresh,
                     ToggleVisualizer,
+                    ToggleLastVisualizer,
                     ShowEqualizer,
 
                     /* playback */

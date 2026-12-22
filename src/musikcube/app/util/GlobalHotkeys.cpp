@@ -114,9 +114,12 @@ bool GlobalHotkeys::Handle(const std::string& kn) {
         BrowseOverlays::ShowIndexer(this->musikcore);
         return true;
     }
-    else if (Hotkeys::Is(Hotkeys::ToggleVisualizer, kn)) {
+    else if (Hotkeys::Is(Hotkeys::ToggleVisualizer, kn) || Hotkeys::Is(Hotkeys::ToggleLastVisualizer, kn)) {
         if (api::HideVisualizer(this->musikcore) == MC_ERROR_NOT_FOUND) {
-            VisualizerOverlay::Show(this->musikcore);
+            const auto mode = Hotkeys::Is(Hotkeys::ToggleLastVisualizer, kn)
+                ? VisualizerOverlay::Mode::LastUsed
+                : VisualizerOverlay::Mode::Choose;
+            VisualizerOverlay::Show(this->musikcore, mode);
         }
         return true;
     }

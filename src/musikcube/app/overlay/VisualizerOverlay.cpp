@@ -36,6 +36,9 @@
 
 #include "VisualizerOverlay.h"
 
+#include <algorithm>
+#include <app/util/SettingKeys.h>
+#include <musikcore/settings.hpp>
 #include <musikcore/visualizer.hpp>
 
 #include <cursespp/App.h>
@@ -61,13 +64,18 @@ static void showNoVisualizersMessage() {
     App::Overlays().Push(dialog);
 }
 
-VisualizerOverlay::VisualizerOverlay() {
-}
-
-void VisualizerOverlay::Show(api::Context& musikcore) {
+void VisualizerOverlay::Show(api::Context& musikcore, Mode mode) {
     const auto visualizers = api::ListVisualizers(musikcore);
     if (visualizers.empty()) {
         showNoVisualizersMessage();
+        return;
+    }
+
+    auto settings = api::Settings { MC_SETTINGS_APPLICATION };
+    const auto last = settings.GetString(prefs::keys::LastVisualizer);
+    const auto found = std::find(visualizers.begin(), visualizers.end(), last);
+    const size_t selected = found == visualizers.end() ? 0 : static_cast<size_t>(found - visualizers.begin());
+    if (mode == Mode::LastUsed && found != visualizers.end() && api::ShowVisualizer(musikcore, selected) == MC_OK) {
         return;
     }
 
@@ -86,9 +94,12 @@ void VisualizerOverlay::Show(api::Context& musikcore) {
 
     dialog->SetAdapter(adapter)
         .SetTitle(_TSTR("visualizer_overlay_title"))
+        .SetSelectedIndex(selected)
         .SetItemSelectedCallback(
-            [&musikcore](ListOverlay*, IScrollAdapterPtr, size_t index) {
-                api::ShowVisualizer(musikcore, index);
+            [&musikcore, adapter, settings](ListOverlay*, IScrollAdapterPtr, size_t index) mutable {
+                if (api::ShowVisualizer(musikcore, index) == MC_OK) {
+                    settings.SetString(prefs::keys::LastVisualizer, adapter->StringAt(index));
+                }
             });
 
     cursespp::App::Overlays().Push(dialog);

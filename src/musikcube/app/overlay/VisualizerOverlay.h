@@ -36,14 +36,14 @@
 
 #include <musikcore/context.hpp>
 
-namespace musik {
-    namespace cube {
-        class VisualizerOverlay {
-            public:
-                static void Show(core::api::Context& musikcore);
+namespace musik { namespace cube {
+    class VisualizerOverlay {
+    public:
+        enum class Mode { Choose, LastUsed };
 
-            private:
-                VisualizerOverlay();
-        };
-    }
-}
+        static void Show(core::api::Context& musikcore, Mode mode);
+
+    private:
+        VisualizerOverlay() = delete;
+    };
+} }

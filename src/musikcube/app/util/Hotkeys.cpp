@@ -136,6 +136,7 @@ static std::unordered_map<std::string, Id> NAME_TO_ID = {
     { "view_refresh", Id::ViewRefresh },
 
     { "toggle_visualizer", Id::ToggleVisualizer },
+    { "toggle_last_visualizer", Id::ToggleLastVisualizer },
 
     { "show_equalizer", Id::ShowEqualizer },
 
@@ -236,6 +237,7 @@ static std::unordered_map<Id, std::string, EnumHasher> ID_TO_DEFAULT = {
     { Id::ViewRefresh, "KEY_F(5)" },
 
     { Id::ToggleVisualizer, "v" },
+    { Id::ToggleLastVisualizer, "V" },
 
     { Id::ShowEqualizer, "^E" },
 

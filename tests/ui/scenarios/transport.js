@@ -1,6 +1,7 @@
 const { createServer } = require('node:net');
 const { performance } = require('node:perf_hooks');
 const { once, EventEmitter } = require('node:events');
+const { QUEUE_TITLE } = require('../support/library');
 
 /* the device connects after accepting one buffer and rejecting the next. wait until the
 terminal has actually drawn buffering, then let the device complete it. */
@@ -145,6 +146,26 @@ async function checkTransport(terminal, queuedTrack, gate) {
   }
 }
 
-module.exports = { checkTransport, openOutputGate };
+async function checkVisualizer(terminal, restart) {
+  /* the saved plugin is missing. choose the capture plugin instead. */
+  terminal.send('V');
+  await terminal.expect('Capture spectrum', { timeoutMs: 1500 });
+  terminal.send('\r');
+  await terminal.expect('no playlists', { absent: 'Capture spectrum' });
+
+  terminal = await restart();
+  await terminal.expect('playback is stopped');
+  terminal.send('v');
+  await terminal.expect('Capture spectrum', { timeoutMs: 1500 });
+  terminal.send('\x1b');
+  await terminal.expect('playback is stopped', { absent: 'Capture spectrum' });
+
+  /* V should reopen the saved choice and v should hide it. a picker
+  from either key would intercept navigation to the queue. */
+  terminal.send('Vvn');
+  await terminal.expect(QUEUE_TITLE, { absent: 'Capture spectrum', timeoutMs: 1500 });
+}
+
+module.exports = { checkTransport, checkVisualizer, openOutputGate };
 
 if (require.main === module) require('../support/run-scenario').run('transport');

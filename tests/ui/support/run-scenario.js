@@ -22,7 +22,7 @@ const { checkSearch, checkSortOrder } = require('../scenarios/track-search');
 const { stageLocale, checkLocale } = require('../scenarios/locale');
 const { checkLyrics } = require('../scenarios/lyrics');
 const { appendToQueue, checkQueue } = require('../scenarios/queue');
-const { checkTransport, openOutputGate } = require('../scenarios/transport');
+const { checkTransport, checkVisualizer, openOutputGate } = require('../scenarios/transport');
 const { checkPlaylists } = require('../scenarios/playlists');
 const { checkBrowse } = require('../scenarios/browse');
 const { checkSettings, startLastFmFixture } = require('../scenarios/settings');
@@ -137,6 +137,7 @@ async function checkWorkflow(runtime, database, screenshots,
     delete settings.CrossfadeDurationMs;
   }
   delete settings.TrackSearchSortOrder;
+  if (scenario === 'transport') settings.LastVisualizer = 'Missing plugin';
   fs.writeFileSync(settingsPath, JSON.stringify(settings));
   if (scenario === 'transport') {
     const transport = playbackMode === 'crossfade' ? 1 : 0;
@@ -261,6 +262,9 @@ async function checkWorkflow(runtime, database, screenshots,
       terminal = launch();
       return terminal;
     };
+    if (!pilot && scenario === 'transport') {
+      await checkVisualizer(terminal, restart);
+    }
     if (!pilot && scenario === 'playback-mode') {
       await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, restart);
     }
