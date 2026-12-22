@@ -68,12 +68,15 @@ async function checkPlaylists(terminal, queuedTrack) {
     return text.includes(FIRST_TRACK) && text.indexOf(queuedTrack) > text.indexOf(FIRST_TRACK) &&
       text.split('\n')[0] === cleanBar;
   }, 'first track moved down');
-  /* the mouse action must leave the track list focused for keyboard editing. */
-  terminal.send('\x1b[1;5A');
+  /* kitty's Super+s must leave the edited playlist focused for Ctrl+Up.
+  treating the digits as browse commands opens the unsaved changes dialog. */
+  const superS = terminal.isConpty ? '' : '\x1b[115;9u';
+  terminal.send(superS + '\x1b[1;5A');
   await terminal.waitFor(() => {
     const text = terminal.screen.text();
-    return text.includes(queuedTrack) && text.indexOf(FIRST_TRACK) > text.indexOf(queuedTrack);
-  }, 'original order after moving up');
+    return !text.includes('unsaved playlist changes') && text.includes(queuedTrack) &&
+      text.indexOf(FIRST_TRACK) > text.indexOf(queuedTrack);
+  }, 'original order after moving up', 1500);
   await terminal.resize(18, 54);
   await terminal.waitFor(() => {
     const row = terminal.screen.cells[0].join('');

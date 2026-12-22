@@ -40,6 +40,8 @@
 
 #include <unordered_map>
 #include <algorithm>
+#include <array>
+#include <iterator>
 
 #define PAD(str, count) for (size_t i = 0; i < count; i++) { str += " "; }
 
@@ -320,12 +322,130 @@ namespace cursespp {
             return (it != KEY_MAPPING.end()) ? it->second : kn;
         }
 
+#ifndef WIN32
+        static std::string superKeyName(int code, int modifiers, int suffix) {
+            constexpr int shift = 1;
+            constexpr int alt = 2;
+            constexpr int ctrl = 4;
+            constexpr int super = 8;
+            if (!(modifiers & super) || (modifiers & ~(shift | alt | ctrl | super))) {
+                return {};
+            }
+
+            std::string name = "Super+";
+            if (modifiers & ctrl) {
+                name += "Ctrl+";
+            }
+            if (modifiers & alt) {
+                name += "Alt+";
+            }
+            if (modifiers & shift) {
+                name += "Shift+";
+            }
+
+            if (suffix == 'u') {
+                if (code == ' ') {
+                    return name + "Space";
+                }
+                if (code < 0x21 || (code >= 0x7f && code < 0xa0) || (code >= 0xd800 && code <= 0xdfff) ||
+                    code > 0x10ffff)
+                {
+                    return {};
+                }
+                utf8::append(code, std::back_inserter(name));
+                return name;
+            }
+
+            /* kitty keeps the traditional CSI endings for navigation and function keys. */
+            static const std::unordered_map<int, std::string> navigation {
+                { 'A', "Up" },
+                { 'B', "Down" },
+                { 'C', "Right" },
+                { 'D', "Left" },
+                { 'F', "End" },
+                { 'H', "Home" },
+                { 'P', "F1" },
+                { 'Q', "F2" },
+                { 'R', "F3" },
+                { 'S', "F4" },
+            };
+            static const std::unordered_map<int, std::string> numbered {
+                { 2, "Insert" },
+                { 3, "Delete" },
+                { 5, "PageUp" },
+                { 6, "PageDown" },
+                { 13, "F3" },
+                { 15, "F5" },
+                { 17, "F6" },
+                { 18, "F7" },
+                { 19, "F8" },
+                { 20, "F9" },
+                { 21, "F10" },
+                { 23, "F11" },
+                { 24, "F12" },
+            };
+            const auto& keys = suffix == '~' ? numbered : navigation;
+            const auto it = keys.find(suffix == '~' ? code : suffix);
+            if (it != keys.end() && (suffix == '~' || code == 1)) {
+                return name + it->second;
+            }
+            return {};
+        }
+
+        static std::string readSuperKey() {
+            /* ncurses already handled the keys in terminfo. after ESC [ look for
+            a key code, a semicolon, a one-based modifier mask and a final byte.
+            otherwise the digits in e.g. ESC [ 115 ; 9 u can trigger navigation. */
+            constexpr int keyDigits = 7;
+            constexpr int modifierDigits = 3;
+            std::array<int, keyDigits + modifierDigits + 2> pending;
+            size_t count = 0;
+            const auto readParameter = [&](int& value, int maxDigits) {
+                for (int i = 0; i <= maxDigits; ++i) {
+                    const int ch = getch();
+                    if (ch == ERR) {
+                        return ERR;
+                    }
+                    pending[count++] = ch;
+                    if (ch < '0' || ch > '9') {
+                        return i > 0 ? ch : ERR;
+                    }
+                    value = value * 10 + ch - '0';
+                }
+                return ERR;
+            };
+
+            int code = 0;
+            int modifier = 0;
+            if (readParameter(code, keyDigits) == ';') {
+                const int suffix = readParameter(modifier, modifierDigits);
+                if (suffix != ERR && modifier > 0) {
+                    auto name = superKeyName(code, modifier - 1, suffix);
+                    if (!name.empty()) {
+                        return name;
+                    }
+                }
+            }
+
+            /* a literal Alt+[ can be followed by ordinary input. */
+            while (count > 0) {
+                ungetch(pending[--count]);
+            }
+            return "M-[";
+        }
+#endif
+
         std::string Read(int64_t ch) {
             std::string kn = keyname((int)ch);
 
             /* convert +ESC to M- sequences */
             if (kn == "^[") {
                 int64_t next = getch();
+#ifndef WIN32
+                if (next == '[') {
+                    return readSuperKey();
+                }
+#endif
                 if (next != -1) {
                     kn = std::string("M-") + std::string(keyname((int)next));
                 }

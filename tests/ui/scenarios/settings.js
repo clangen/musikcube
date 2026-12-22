@@ -1,7 +1,31 @@
 /* Exercise playback and plugin settings independently of library navigation. */
 const { DOWN, RIGHT, HOME, END } = require('../support/library');
 
+async function checkSuperBinding(terminal) {
+  terminal.send('?');
+  await terminal.expect('navigate_library ');
+  const row = terminal.screen.text().split('\n').findIndex(line => line.includes('navigate_library '));
+  terminal.send(HOME + DOWN.repeat(row - 1) + '\r');
+  await terminal.expect('reassign key binding');
+  terminal.send('\x1b[');
+  await terminal.expect('M-[', { timeoutMs: 1500 });
+  terminal.send('\x1b[1;9A');
+  await terminal.expect('Super+Up', { timeoutMs: 1500 });
+  terminal.send('\x1b[115;10u');
+  await terminal.expect('Super+Shift+s', { timeoutMs: 1500 });
+  const superS = '\x1b[115;9u';
+  terminal.send(superS);
+  await terminal.expect('Super+s', { timeoutMs: 1500 });
+  terminal.send('\r');
+  await terminal.expect('Super+s', { absent: 'reassign key binding' });
+  terminal.send(superS);
+  await terminal.expect('b  browse', { absent: 'navigate_library ' });
+}
+
 async function checkSettings(terminal, { staged, hasServer }) {
+  if (!terminal.isConpty) {
+    await checkSuperBinding(terminal);
+  }
   if (staged.some(name => /^(?:lib)?supereqdsp\./.test(name))) {
     terminal.send('\x05');
     await terminal.expect('frequency bands');
