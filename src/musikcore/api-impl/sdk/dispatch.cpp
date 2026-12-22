@@ -12,7 +12,7 @@ namespace {
     struct ServiceEvents {
         decltype(mc_context::indexer.events) indexer;
         decltype(mc_context::playlists.events) playlists;
-        decltype(mc_context::library.events) library;
+        decltype(mc_context::libraryState.events) library;
         decltype(mc_context::equalizer.pending) equalizer;
 
         void Collect(mc_context& context) {
@@ -21,7 +21,7 @@ namespace {
             notifications.splice(notifications.end(), context.notifications);
             indexer.swap(context.indexer.events);
             playlists.swap(context.playlists.events);
-            library.swap(context.library.events);
+            library.swap(context.libraryState.events);
             equalizer = std::exchange(context.equalizer.pending, {});
             context.playlists.deliverBatch = !playlists.empty();
         }

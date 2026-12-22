@@ -241,7 +241,7 @@ namespace musik { namespace core { namespace api {
          * Get a handle to the library this track came from.
          * @thread_any
          */
-        Library Origin() const;
+        Library GetLibrary() const;
         const mc_track_ref* Get() const noexcept { return identity.get(); }
 
         /**
@@ -316,6 +316,15 @@ namespace musik { namespace core { namespace api {
         const mc_track_list* Get() const noexcept { return tracks.get(); }
         size_t Size() const noexcept { return mc_track_list_get_count(Get()); }
         int64_t Id(size_t trackIndex) const noexcept { return mc_track_list_get_id(Get(), trackIndex); }
+        /** Copy rows in the supplied order, keeping duplicates and each track's library. */
+        TrackList CopyRows(const size_t* indices, size_t count) const {
+            mc_track_list* result = nullptr;
+            const auto status = mc_track_list_copy_rows(Get(), indices, count, &result);
+            if (status != MC_OK) {
+                throw Error(status);
+            }
+            return TrackList(result);
+        }
         /** Zero when this result has no playlist-entry ID for this entry. */
         int64_t PlaylistTrackId(size_t trackIndex) const noexcept { return mc_track_list_get_playlist_track_id(Get(), trackIndex); }
         bool StartsAlbum(size_t trackIndex) const noexcept { return mc_track_list_starts_album(Get(), trackIndex); }

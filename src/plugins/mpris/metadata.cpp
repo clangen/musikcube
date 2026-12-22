@@ -122,7 +122,7 @@ void MPRISRemote::LoadMetadata(mc_playback* playback, uint64_t serial, int64_t t
                 musik::core::api::TrackRef track(rawTrack);
                 if (trackStatus == MC_OK && track && track.Id() == trackId) {
                     try {
-                        library = std::make_shared<musik::core::api::Library>(track.Origin());
+                        library = std::make_shared<musik::core::api::Library>(track.GetLibrary());
                     }
                     catch (const musik::core::api::Error&) {
                         /* metadata remains useful if the originating library is unavailable. */

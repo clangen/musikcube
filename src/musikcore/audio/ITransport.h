@@ -37,6 +37,7 @@
 #include <musikcore/config.h>
 #include <musikcore/audio/PlaybackTypes.h>
 #include <musikcore/audio/Player.h>
+#include <musikcore/audio/StreamId.h>
 #include <musikcore/subscriptions.hpp>
 
 namespace musik { namespace core { namespace audio {
@@ -49,8 +50,8 @@ namespace musik { namespace core { namespace audio {
                 Immediate = 0, Wait = 1
             };
 
-            api::Subscriptions<musik::core::audio::StreamState, std::string> StreamEvent;
-            api::Subscriptions<musik::core::audio::PlaybackState> PlaybackEvent;
+            api::Subscriptions<musik::core::audio::StreamState, std::string, StreamId> StreamEvent;
+            api::Subscriptions<musik::core::audio::PlaybackState, StreamId> PlaybackEvent;
             api::Subscriptions<> VolumeChanged;
             api::Subscriptions<double> TimeChanged;
 
@@ -61,15 +62,21 @@ namespace musik { namespace core { namespace audio {
                 decltype(TimeChanged)::Connection time;
             };
 
-            virtual ~ITransport() { }
+            virtual ~ITransport() = default;
 
-            virtual void Start(const std::string& uri, Gain gain, StartMode mode) = 0;
-            virtual void PrepareNextTrack(const std::string& uri, Gain gain) = 0;
+            /* events carry the returned stream ID, even when consecutive
+            tracks have identical URIs. clearing the next track returns an empty ID. */
+            virtual StreamId Start(const std::string& uri, Gain gain, StartMode mode) = 0;
+            virtual StreamId PrepareNextTrack(const std::string& uri, Gain gain) = 0;
+
+            /* return false if the worker already promoted this stream.
+            check and cancel under the same lock as the handoff. */
+            virtual bool CancelNextTrack(StreamId stream) = 0;
 
             virtual std::string Uri() = 0;
 
             virtual void Stop() = 0;
-            virtual void StopForReplacement() { this->Stop(); }
+            virtual void StopForReplacement() = 0;
             virtual void Destroy() = 0;
             virtual mc_result Pause() = 0;
             virtual mc_result Resume() = 0;

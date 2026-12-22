@@ -2,46 +2,52 @@
 
 **Status** Accepted
 
-**The local playback service owns one queue and remembers which database
-supplied it.** Browsing another library or changing the
-[playback destination](0010-playback-destination.md) leaves that queue alone.
+**Local playback owns one queue. Each entry identifies its own library.**
+Browsing another library or changing the
+[playback destination](0010-playback-destination.md) leaves the queue alone.
 
-For example, two databases can both contain a track numbered 42. If you
-restart the app while the original database is offline, the queue waits
-for that database. Playing track 42 from whichever library opens first
-could start something entirely different.
+Two databases can both contain a track numbered 42. If you replace the
+queue while A's track 42 is playing, B's track 42 must never take its place.
+The original track can finish even if the new queue contains only B's tracks.
 
-## How do we match a queue to a database?
+## What identifies a track during playback?
 
-**While the app is running**, validate edits against the
-[live library](0012-library-status-and-observers.md). Starting a new queue
-adopts its source. An empty stopped queue can also adopt a source on the
-first insertion. Reject edits that mix sources or redirect active playback.
+Use the [live library](0012-library-status-and-observers.md) and track ID
+together. Assign each occurrence its own token so moving one copy of a
+track leaves other copies alone. Queue revisions let callers detect edits
+made after they took a snapshot.
 
-**Across restarts**, use a permanent identifier stored in the database,
-called a UUID. Remote servers must supply it when the client signs in.
-A path or server address can stay the same after the database changes.
+The playback service keeps the track and library with each stream.
+Starting the same occurrence twice produces two stream IDs. This lets the
+service ignore a late event from the first start even if both streams use
+the same URI. Looking up the track again by position or URI could attach
+the wrong metadata after an edit.
+
+## What survives a restart?
+
+Save each database's permanent identifier (UUID), the ordered entries,
+the resume index and the position together in one private file. Replace
+it atomically at shutdown. A path or server address can stay the same
+after the database changes. Remote servers supply the UUID at sign-in.
 
 A copied database carries the original UUID. Restore treats the two as the
 same database. Give independently edited copies different identities before
 using them with the same profile.
 
-## Where is the session saved?
-
-When saving is enabled, replace one private file atomically at shutdown.
-It holds the UUID, ordered IDs, current row and position together. The row
-distinguishes repeated occurrences of the same track.
-
 Saving in the library would require write access and put private state in
 shared data. Splitting the queue across app settings and the database let
-the UI and daemon overwrite parts of each other's state. Old queues without
-a source UUID cannot be restored safely.
+the UI and daemon overwrite parts of each other's state.
 
 ## When does restore run?
 
-Wait for a matching source. Restore never opens a saved path, stores
-credentials or starts a connection. Stopping, clearing or starting a new
-queue cancels a pending restore.
+Show the saved queue immediately. Entries stay unavailable until their
+libraries open. Waiting for every library would let one offline server
+delay the whole queue. Playback skips unavailable entries and the service
+notifies listeners when more entries become available.
 
-See [restore behavior](../design/multi-library-handoff.md#phase-3-handoff)
+Restore never opens a saved path, stores credentials or starts a connection.
+Stopping cancels automatic resume. Clearing or replacing the queue also
+prevents a late library reply from restoring old entries.
+
+See [queue operations and restore](../design/mixed-library-play-queue.md)
 and [reconnecting during a session](0014-remote-library-reconnection.md).

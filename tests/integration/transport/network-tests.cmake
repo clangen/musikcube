@@ -115,6 +115,11 @@ add_test(NAME musikcore.integration.api.remote_reconnect COMMAND ${isolated_test
 set_tests_properties(musikcore.integration.api.remote_reconnect PROPERTIES
   LABELS "integration;musikcore;api;transport;contract" TIMEOUT 20)
 
+add_test(NAME musikcore.integration.api.background_queue_restore COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --background-queue)
+set_tests_properties(musikcore.integration.api.background_queue_restore PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" TIMEOUT 25)
+
 # category paging uses the remote category protocol without client composition.
 add_executable(musikcore_remote_categories_test "${CMAKE_CURRENT_LIST_DIR}/remote-categories.cpp")
 target_include_directories(musikcore_remote_categories_test PRIVATE

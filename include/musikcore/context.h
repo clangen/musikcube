@@ -79,7 +79,7 @@ MC_CHECK_ENUM(mc_library_connection_error);
 /** Operations a library supports. Combine the bits from mc_library_capability. */
 typedef uint32_t mc_library_capabilities;
 
-/** Capabilities of a library view, independent of its current connection. */
+/** Capabilities of a library handle, independent of its current connection. */
 typedef enum mc_library_capability MC_ENUM_BASE {
     MC_LIBRARY_CAPABILITY_READ = 1u << 0, /**< Read tracks and metadata. */
     MC_LIBRARY_CAPABILITY_WRITE = 1u << 1, /**< Submit edits to ratings and playlists. */
@@ -90,7 +90,7 @@ typedef enum mc_library_capability MC_ENUM_BASE {
 } mc_library_capability;
 MC_CHECK_ENUM(mc_library_capability);
 
-/** Describes a library view or the selection on a context. */
+/** Describes a library handle or the selection on a context. */
 typedef struct mc_library_status {
     /** Library kind, including while disconnected. */
     mc_library_kind kind;
@@ -105,11 +105,11 @@ typedef struct mc_library_status {
     const char *endpoint;
     /** NUL-terminated UTF-8 server version, valid during the callback. Always non-null. Empty when unavailable. */
     const char *server_version;
-    /** Supported operations on the view. Zero when the context has no open view.
+    /** Supported operations on the library. Zero when no library is open.
      * Check state separately for connectivity. Ignore unknown bits. */
     mc_library_capabilities capabilities;
     /** Persistent UUID of the database, valid during the callback. Empty for a lazy
-     * read-only view or an unavailable selection. Copies of a database share its UUID.
+     * read-only handle or an unavailable selection. Copies of a database share its UUID.
      * Use mc_library_is_same() to check whether live handles can exchange IDs. */
     const char* uuid;
 } mc_library_status;

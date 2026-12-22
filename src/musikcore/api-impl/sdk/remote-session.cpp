@@ -106,9 +106,18 @@ struct mc_remote_session {
 
     void Complete(mc_result status, mc_remote_state state, std::string message = {}) {
         std::function<void(mc_result, mc_remote_state, std::string)> finish;
+        std::function<void()> restore;
         {
             std::lock_guard<std::mutex> lock(this->mutex);
             finish = std::move(this->pending);
+            if (state == MC_REMOTE_CONNECTED) {
+                restore = this->restorePlayback;
+            }
+        }
+        /* automatic retries have no pending connect callback. the queue
+        still needs the authenticated source, even for a background session. */
+        if (restore) {
+            restore();
         }
         if (finish) {
             finish(status, state, std::move(message));
@@ -118,6 +127,7 @@ struct mc_remote_session {
     const std::shared_ptr<RemoteLibraryService> library;
     std::mutex mutex;
     std::function<void(mc_result, mc_remote_state, std::string)> pending;
+    std::function<void()> restorePlayback;
     const std::shared_ptr<std::atomic<mc_remote_state>> observedState =
         std::make_shared<std::atomic<mc_remote_state>>(MC_REMOTE_DISCONNECTED);
     std::vector<std::weak_ptr<musik::core::ffi::ContextNotification>> listeners;
@@ -234,6 +244,21 @@ mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc_remote
         if (session->pending) return MC_ERROR_BUSY;
 
         auto start = [&](auto finish, std::stop_token) -> mc_result {
+            session->restorePlayback = {};
+            if (context->services & MC_SERVICE_PLAYBACK) {
+                /* the session can outlive its host. only the host dispatcher
+                may touch the runtime or resolve a saved queue entry. */
+                session->restorePlayback = [context, dispatcher = std::weak_ptr(context->mainDispatcher),
+                    source = std::weak_ptr(session->library)] {
+                    if (auto owner = dispatcher.lock()) {
+                        owner->Notify([context, source] {
+                            if (auto library = source.lock()) {
+                                context->runtime->RestorePlaybackSource(library);
+                            }
+                        });
+                    }
+                };
+            }
             session->pending = [outcome, finish = std::move(finish)](mc_result status, mc_remote_state connected,
                 std::string message) {
                 outcome->message = std::move(message);

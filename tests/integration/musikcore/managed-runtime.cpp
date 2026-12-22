@@ -581,21 +581,35 @@ namespace {
 
     /* the live queue can contain tracks whose metadata comes from this same
     server. its network worker must stay available to answer that nested read. */
-    bool checkSelfRemoteQueue(Context& context, Host& host, Playback& playback, const TrackList& tracks) {
+    bool checkSelfRemoteQueue(Context& context, Host& host, Playback& playback, const TrackList& tracks,
+        const Library& local)
+    {
         auto library = context.GetLibrary();
         if (!library) {
             std::fputs("Remote library unavailable before queue paging\n", stderr);
             return false;
         }
 
-        /* cross the 1,000-row page boundary in one edit. individual appends
-        send 1,000 queue notifications back to the client under test. */
+        /* The first 1,000 rows stream from the server. Row 1,001 belongs to
+           the server's own library and has the same numeric ID. Neither side
+           of the page boundary may expose an actionable ID to a controller. */
         const auto expectedId = tracks.Id(0);
-        const std::vector<int64_t> ids(1000, expectedId);
+        const std::vector<int64_t> ids(999, expectedId);
         const auto duplicates = library->MakeTrackList(ids.data(), ids.size());
         const auto inserted = playback.InsertResult(duplicates, MC_PLAYBACK_TRACK_APPEND);
         if (inserted != MC_OK) {
             std::fprintf(stderr, "Could not append remote queue page (%d)\n", inserted);
+            return false;
+        }
+        if (playback.InsertResult(local.MakeTrackList(&expectedId, 1), MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
+            std::fputs("Could not append the server's own library row\n", stderr);
+            return false;
+        }
+        const auto mixed = playback.Queue()->Tracks();
+        if (mixed.Size() != 1001 || !mixed.Ref(999).GetLibrary().SameLibrary(*library) ||
+            !mixed.Ref(1000).GetLibrary().SameLibrary(local))
+        {
+            std::fputs("Mixed queue did not retain its two origins\n", stderr);
             return false;
         }
 
@@ -822,6 +836,29 @@ namespace {
                                 finish(false);
                                 return;
                             }
+                            send(connection, "snapshot_play_queue", "reject-snapshot", json::object());
+                        }
+                        else if (id == "reject-snapshot") {
+                            if (response.at("options").at("error_code") != MC_ERROR_LIBRARY_MISMATCH) {
+                                finish(false);
+                                return;
+                            }
+                            /* A refused snapshot must not trigger the missing-snapshot
+                               fallback that stops playback and clears the live queue. */
+                            send(connection, "play_snapshot_tracks", "reject-replay", json::object());
+                        }
+                        else if (id == "reject-replay") {
+                            if (response.at("options").at("error_code") != MC_ERROR_LIBRARY_MISMATCH) {
+                                finish(false);
+                                return;
+                            }
+                            send(connection, "play_at_index", "unversioned-play", { { "index", 0 } });
+                        }
+                        else if (id == "unversioned-play") {
+                            if (response.at("options").at("error_code") != MC_ERROR_STALE_SNAPSHOT) {
+                                finish(false);
+                                return;
+                            }
                             send(connection, "query_play_queue_track_ids", "last-ids",
                                 { { "queue_version", revision }, { "offset", 1000 }, { "limit", 10 } });
                         }
@@ -830,23 +867,32 @@ namespace {
                                 finish(false);
                                 return;
                             }
+                            send(connection, "query_play_queue_tracks", "external-ids",
+                                { { "queue_version", revision }, { "ids_only", true }, { "limit", 1 } });
+                        }
+                        else if (id == "external-ids") {
+                            if (response.at("options").value("success", true) || response.at("options").contains("data")) {
+                                finish(false);
+                                return;
+                            }
                             send(connection, "query_play_queue_tracks", "display-entries", {
                                 { "queue_version", revision }, { "offset", 999 }, { "limit", 2 },
-                                { "fields", { "title", "album_id" } },
+                                { "fields", { "title", "album_id", "filename", "source_id" } },
                             });
                         }
                         else if (id == "display-entries") {
                             const auto& page = response.at("options");
                             if (page.at("offset") != 999 || page.at("total") != 1001 ||
                                 page.at("queue_version") != revision || page.at("data").size() != 2 ||
-                                page.at("fields") != json::array({ "title", "album_id" }))
+                                page.at("fields") != json::array({ "title", "album_id", "filename", "source_id" }))
                             {
                                 finish(false);
                                 return;
                             }
                             for (const auto& row : page.at("data")) {
                                 if (row.at("id") != 0 || row.at("values").at(0) != json::array({ "Morning Light" }) ||
-                                    row.at("values").at(1) != json::array())
+                                    row.at("values").at(1) != json::array() || row.at("values").at(2) != json::array() ||
+                                    row.at("values").at(3) != json::array())
                                 {
                                     finish(false);
                                     return;
@@ -1316,7 +1362,7 @@ namespace {
                 return false;
             }
         }
-        /* the controller can display the server's third-library queue through the
+        /* the controller can display the server's mixed queue through the
         same paged SDK read as a local queue, without acquiring actionable IDs. */
         TrackList display;
         if (context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_REMOTE) != MC_OK ||
@@ -1333,9 +1379,18 @@ namespace {
             std::fputs("could not materialize the display-only queue\n", stderr);
             return false;
         }
+        if (playback.InsertResult(mixed, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_LIBRARY_MISMATCH) {
+            std::fputs("Remote controller accepted mixed IDs\n", stderr);
+            return false;
+        }
         mc_track_ref* ref = nullptr;
-        if (display.Id(999) != 0 || mc_track_list_get_ref(display.Get(), 999, &ref) != MC_ERROR_NOT_FOUND) {
+        mc_track_list* selected = nullptr;
+        const size_t row = 999;
+        if (display.Id(row) != 0 || mc_track_list_get_ref(display.Get(), row, &ref) != MC_ERROR_NOT_FOUND ||
+            mc_track_list_copy_rows(display.Get(), &row, 1, &selected) != MC_ERROR_NOT_FOUND || selected)
+        {
             mc_track_ref_destroy(&ref);
+            mc_track_list_destroy(&selected);
             std::fputs("display-only result exposed a library identity\n", stderr);
             return false;
         }
@@ -1697,14 +1752,15 @@ namespace {
                 std::fputs("could not play a browsed track on the embedded server\n", stderr);
                 return false;
             }
-            /* returning to streaming keeps the server's local queue. only an
-            explicit play can replace it with tracks from the remote result. */
+            /* the embedded server and the streaming client see the same numeric ID. */
             const auto queue = playback.Queue();
             if (!queue || queue->Size() != 1 || queue->Tracks().Id(0) != remoteTrack.Id(0) ||
-                playback.InsertResult(remoteTrack, MC_PLAYBACK_TRACK_APPEND) != MC_ERROR_LIBRARY_MISMATCH ||
-                !playback.Queue()->SameEntries(*queue))
+                playback.InsertResult(remoteTrack, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
+                playback.Queue()->Size() != 2 ||
+                playback.Queue()->Tracks().Ref(0).GetLibrary().SameLibrary(remoteTrack.Ref(0).GetLibrary()) ||
+                !playback.Queue()->Tracks().Ref(1).GetLibrary().SameLibrary(remoteTrack.Ref(0).GetLibrary()))
             {
-                std::fputs("returning to streaming mixed tracks from two libraries\n", stderr);
+                std::fputs("mixed streaming queue lost the local or remote source\n", stderr);
                 return false;
             }
         }
@@ -1749,7 +1805,7 @@ namespace {
             before paging so the later server reload must leave it prepared. */
             if (!checkLocalControl(host, playback, output, "pause remote track before queue paging",
                     MC_PLAYBACK_PAUSE, MC_PLAYBACK_PAUSED) ||
-                !checkSelfRemoteQueue(context, host, playback, remoteTrack))
+                !localLibrary || !checkSelfRemoteQueue(context, host, playback, remoteTrack, *localLibrary))
             {
                 return false;
             }

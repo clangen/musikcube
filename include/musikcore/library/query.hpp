@@ -165,7 +165,7 @@ namespace musik { namespace core { namespace api {
     };
 
     /**
-     * Available rules for a library view. Copies retain independent fields, tests and orders.
+     * Available rules for a library. Copies retain independent fields, tests and orders.
      * Moves transfer them. An absent custom key still uses the custom tag type.
      */
     struct TrackPredicateQuerySchema {

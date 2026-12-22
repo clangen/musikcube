@@ -22,6 +22,6 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         std::vector<std::string> fields, bool keepMissing, mc_track_query_completion_fn completion, void* data,
         mc_request_id* request, size_t total);
 
-    mc_result MakeOrderedResult(library::query::TrackListQueryBase& command, const library::Library::Shared& view,
+    mc_result MakeOrderedResult(library::query::TrackListQueryBase& command, const library::Library::Shared& library,
         std::unique_ptr<mc_track_list>& output);
 } } } }

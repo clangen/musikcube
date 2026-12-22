@@ -55,12 +55,14 @@ namespace musik { namespace core { namespace audio {
             CrossfadeTransport();
             virtual ~CrossfadeTransport();
 
-            void Start(const std::string& uri, Gain gain, StartMode mode) override;
-            void PrepareNextTrack(const std::string& uri, Gain gain) override;
+            StreamId Start(const std::string& uri, Gain gain, StartMode mode) override;
+            StreamId PrepareNextTrack(const std::string& uri, Gain gain) override;
+            bool CancelNextTrack(StreamId stream) override;
 
             std::string Uri() override;
 
             void Stop() override;
+            void StopForReplacement() override { this->Stop(); }
             void Destroy() override;
             mc_result Pause() override;
             mc_result Resume() override;
@@ -131,6 +133,8 @@ namespace musik { namespace core { namespace audio {
             musik::core::audio::PlaybackState playbackState;
             musik::core::audio::StreamState activePlayerState { musik::core::audio::StreamState::Stopped };
             std::recursive_mutex stateMutex;
+            StreamId activeStreamId;
+            StreamId nextStreamId;
             OutputPtr output;
             std::shared_ptr<Crossfader> crossfader;
             std::weak_ptr<Player> retiring;

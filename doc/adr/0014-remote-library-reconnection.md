@@ -18,9 +18,11 @@ After a successful login the server supplies the database's
 | --- | --- |
 | The connection drops or login fails | Existing views and the local queue remain visible. Audio can stop. |
 | The same session signs in to the same database | Views, filters, IDs, track references, results and the local queue remain usable. |
-| The same session signs in to a different database | The old views, results and queue become invalid. Open a fresh view, even if the original database returns later. |
+| The same session signs in to a different database | The old library handles, results and queue become invalid. Open a new handle, even if the original database returns later. |
 
 Separate sessions stay independent even when they report the same UUID.
+In the [mixed-library prototype](../design/mixed-library-play-queue.md#when-a-source-goes-offline),
+these rules apply to the affected rows. Playback skips offline sources.
 A retained result keeps its original rows. Read the details again to see
 edits or repeat the search to see new matches.
 

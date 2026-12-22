@@ -21,6 +21,50 @@
 
 namespace query = musik::core::library::query;
 
+bool TrackListData::IsMixedLibrary() const {
+    const auto libraries = this->Libraries();
+    if (libraries.empty()) {
+        return false;
+    }
+    const auto& first = libraries.front();
+    return !first || std::any_of(libraries.begin() + 1, libraries.end(), [&](const auto& library) {
+        return !library || !first->SameLibrary(*library);
+    });
+}
+
+bool TrackListData::BelongsTo(const musik::core::library::Library& library) const {
+    return !this->libraries.empty() && !this->IsMixedLibrary() && this->libraries.front()->SameLibrary(library);
+}
+
+TrackListData::LibraryPtr TrackListData::CacheLibraryAt(size_t index) const {
+    auto library = this->LibraryAt(index);
+    /* a result with one handle can show its cached tracks while offline.
+    with multiple handles, match the empty rows returned by `ReadPage()`
+    for disconnected libraries. */
+    if (this->multipleHandles && library && library->Service() && !library->Matches(library->Service().get())) {
+        return {};
+    }
+    return library;
+}
+
+std::shared_ptr<const TrackListData> TrackListData::CopyRows(std::span<const size_t> indices) const {
+    /* copy each id with its handle in the order requested, including repeats.
+    an invalid index or missing handle fails the entire copy. */
+    std::vector<int64_t> ids;
+    std::vector<LibraryPtr> libraries;
+    ids.reserve(indices.size());
+    libraries.reserve(indices.size());
+    for (const auto index : indices) {
+        auto library = this->LibraryAt(index);
+        if (!library) {
+            return {};
+        }
+        ids.push_back(this->ids[index]);
+        libraries.push_back(std::move(library));
+    }
+    return std::make_shared<TrackListData>(std::move(ids), std::move(libraries));
+}
+
 struct musik::core::ffi::LibraryRequestContext::LibraryChangeSubscription {
     struct Cancel {
         std::weak_ptr<runtime::Dispatcher> mainDispatcher;
@@ -45,9 +89,9 @@ musik::core::ffi::LibraryRequestContext::LibraryRequestContext(mc_context* conte
     }
     else {
         std::lock_guard lock(context->mutex);
-        this->library = context->library.view;
+        this->library = context->libraryState.library;
         this->libraryChangeSubscription =
-            std::make_shared<LibraryChangeSubscription>(context->library.selectionChangedStop.get_token());
+            std::make_shared<LibraryChangeSubscription>(context->libraryState.selectionChangedStop.get_token());
     }
 }
 
@@ -108,7 +152,7 @@ bool musik::core::ffi::LibraryRequestContext::IsCurrent() const {
     if (!this->libraryChangeSubscription) {
         return true;
     }
-    /* Two views of the same library can have different source filters. */
+    /* two handles to the same library can have different source filters. */
     return !this->libraryChangeSubscription->changed.stop_requested() && this->library == context_library(*this->context);
 }
 
@@ -164,21 +208,21 @@ void MC_CALL mc_library_destroy(mc_library** library) {
 }
 
 namespace {
-    musik::core::ffi::LibraryStatus viewStatus(const musik::core::library::Library::Shared& view) {
+    musik::core::ffi::LibraryStatus libraryStatus(const musik::core::library::Library::Shared& library) {
         using namespace musik::core;
         ffi::LibraryStatus status;
         status.configured = true;
-        if (view->Kind() == LibraryService::Type::Local) {
+        if (library->Kind() == LibraryService::Type::Local) {
             status.kind = MC_LIBRARY_LOCAL;
-            status.state = view->Dispatcher().IsStopping() ? MC_LIBRARY_DISCONNECTED : MC_LIBRARY_CONNECTED;
+            status.state = library->Dispatcher().IsStopping() ? MC_LIBRARY_DISCONNECTED : MC_LIBRARY_CONNECTED;
         }
         else {
             status.kind = MC_LIBRARY_REMOTE;
-            const auto& service = view->Service();
-            if (view->Matches(service.get())) {
+            const auto& service = library->Service();
+            if (library->Matches(service.get())) {
                 auto connected = ffi::CaptureLibraryStatus(service, true);
                 /* the session can reconnect while copying its endpoint. */
-                if (view->Matches(service.get())) {
+                if (library->Matches(service.get())) {
                     status = std::move(connected);
                 }
             }
@@ -187,7 +231,7 @@ namespace {
     }
 
     void readStatus(const musik::core::ffi::LibraryStatus& status,
-        const musik::core::library::Library::Shared& view, mc_library_status_fn read, void* data)
+        const musik::core::library::Library::Shared& library, mc_library_status_fn read, void* data)
     {
         const mc_library_status snapshot {
             .kind = status.kind,
@@ -196,8 +240,8 @@ namespace {
             .configured = status.configured,
             .endpoint = status.endpoint.c_str(),
             .server_version = status.serverVersion.c_str(),
-            .capabilities = view ? view->Capabilities() : 0u,
-            .uuid = view ? view->Uuid().c_str() : "",
+            .capabilities = library ? library->Capabilities() : 0u,
+            .uuid = library ? library->Uuid().c_str() : "",
         };
         read(data, &snapshot);
     }
@@ -209,17 +253,17 @@ mc_result MC_CALL mc_context_read_library_status(const mc_context* context, mc_l
     }
     return musik::core::ffi::exception_barrier(nullptr, [&] {
         musik::core::ffi::LibraryStatus status;
-        musik::core::library::Library::Shared view;
+        musik::core::library::Library::Shared library;
         {
             std::lock_guard lock(context->mutex);
-            view = context->library.view;
-            status = context->library.status;
+            library = context->libraryState.library;
+            status = context->libraryState.status;
         }
         /* request-only contexts have no observer for remote connection changes. */
-        if (view && !(context->services & MC_SERVICE_LIBRARY)) {
-            status = viewStatus(view);
+        if (library && !(context->services & MC_SERVICE_LIBRARY)) {
+            status = libraryStatus(library);
         }
-        readStatus(status, view, read, userData);
+        readStatus(status, library, read, userData);
         return MC_OK;
     });
 }
@@ -231,9 +275,8 @@ mc_result MC_CALL mc_library_read_status(const mc_library* library, mc_library_s
 
     using namespace musik::core;
     return ffi::exception_barrier(nullptr, [&] {
-        const auto view = library->instance;
-        const auto status = viewStatus(view);
-        readStatus(status, view, read, data);
+        const auto status = libraryStatus(library->instance);
+        readStatus(status, library->instance, read, data);
         return MC_OK;
     });
 }
@@ -384,7 +427,7 @@ mc_result MC_CALL mc_library_make_track_list(
         if (!out_result || *out_result) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (!library || !valid_ids(ids, count)) {
+        if (!library || !mc_track_list::ValidCount(count) || !valid_ids(ids, count)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         std::vector<int64_t> trackIds;
@@ -570,7 +613,7 @@ static mc_result writePlaylistTracks(mc_context* context, const mc_library* libr
     if (!context || !library || !tracks || !completion) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    if (!tracks->data || !tracks->data->library || !tracks->data->library->SameLibrary(*library->instance)) {
+    if (!tracks->data || !tracks->data->BelongsTo(*library->instance)) {
         return MC_ERROR_NOT_FOUND;
     }
     const auto& ids = tracks->data->ids;
@@ -743,6 +786,22 @@ int64_t MC_CALL mc_track_list_get_id(const mc_track_list* tracks, size_t trackIn
     return tracks && trackIndex < tracks->data->ids.size() ? tracks->data->ids[trackIndex] : 0;
 }
 
+mc_result MC_CALL mc_track_list_copy_rows(
+    const mc_track_list* source, const size_t* indices, size_t count, mc_track_list** out_tracks)
+{
+    if (!source || !indices || !count || !out_tracks || *out_tracks || !mc_track_list::ValidCount(count)) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    return exception_barrier(nullptr, [&]() -> mc_result {
+        auto result = source->data->CopyRows({ indices, count });
+        if (!result) {
+            return MC_ERROR_NOT_FOUND;
+        }
+        *out_tracks = new mc_track_list { std::move(result) };
+        return MC_OK;
+    });
+}
+
 int64_t MC_CALL mc_track_list_get_playlist_track_id(const mc_track_list* tracks, size_t trackIndex) {
     return tracks && tracks->data && trackIndex < tracks->data->playlistTrackIds.size()
         ? tracks->data->playlistTrackIds[trackIndex] : 0;
@@ -792,23 +851,8 @@ mc_result musik::core::ffi::read_track_list_scoped(mc_context* context, const mc
         const auto data = tracks->data;
         const auto start = std::min(offset, data->Size());
         const auto size = std::min(limit ? limit : limits.default_limit, data->Size() - start);
-        if (data->readDisplayPage) {
-            auto output = std::make_shared<std::unique_ptr<mc_track_page>>(std::make_unique<mc_track_page>());
-            auto page = std::shared_ptr<mc_track_page>(output, output->get());
-            page->names = std::move(names);
-            auto read = [data, start, size, page](auto finish, std::stop_token stop) {
-                return data->readDisplayPage(start, size, page, stop, std::move(finish));
-            };
-
-            auto completion = [output, callback, user_data](mc_result status) {
-                const CompletionError error(status, "Read queue metadata");
-                callback(status, status == MC_OK ? output->release() : nullptr, error.Get(), user_data);
-            };
-
-            return context->mainDispatcher->Read(read, completion, out_request, owner);
-        }
-        return musik::core::library::ReadPage({ context, data->library, owner }, { data->ids.begin() + start, data->ids.begin() + start + size },
-            std::move(names), true, callback, user_data, out_request, data->ids.size());
+        return musik::core::library::ReadPage(
+            context, data, start, size, std::move(names), callback, user_data, out_request, owner);
     });
 }
 
@@ -829,8 +873,8 @@ mc_result MC_CALL mc_track_list_get_cached_track(const mc_track_list* tracks, si
         if (!copyFields(fields, field_count, MC_TRACK_QUERY_MAX_FIELDS, names)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        const auto& library = tracks->data->library;
-        if (!library || trackIndex >= tracks->data->ids.size()) {
+        const auto library = tracks->data->CacheLibraryAt(trackIndex);
+        if (!library) {
             return MC_ERROR_NOT_FOUND;
         }
         auto page = std::make_unique<mc_track_page>();
@@ -855,10 +899,11 @@ mc_result MC_CALL mc_track_list_get_ref(const mc_track_list* tracks, size_t trac
         if (!out_track || *out_track || !tracks) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (!tracks->data->library || trackIndex >= tracks->data->ids.size()) {
+        auto library = tracks->data->LibraryAt(trackIndex);
+        if (!library) {
             return MC_ERROR_NOT_FOUND;
         }
-        *out_track = new mc_track_ref { tracks->data->library, tracks->data->ids[trackIndex] };
+        *out_track = new mc_track_ref { std::move(library), tracks->data->ids[trackIndex] };
         return MC_OK;
     });
 }
@@ -1007,8 +1052,8 @@ mc_result MC_CALL mc_library_get_scope(const mc_library* library, mc_library_sco
     });
 }
 
-const mc_library_scope* MC_CALL mc_library_scope_read(const mc_library_scope_snapshot* scope) {
-    return scope ? &scope->view : nullptr;
+const mc_library_scope* MC_CALL mc_library_scope_read(const mc_library_scope_snapshot* snapshot) {
+    return snapshot ? &snapshot->scope : nullptr;
 }
 
 void MC_CALL mc_library_scope_destroy(mc_library_scope_snapshot** scope) {
@@ -1024,10 +1069,10 @@ mc_result MC_CALL mc_library_subscribe_scope(
         if (!library || !callback || !out || *out) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        const auto view = library->instance;
+        const auto selectedLibrary = library->instance;
         return make_subscription(out, [&] {
-            return view->GetScopeState()->SubscribeChanges([origin = view->weak_from_this(), callback, data] {
-                if (auto retained = origin.lock()) {
+            return selectedLibrary->GetScopeState()->SubscribeChanges([weakLibrary = selectedLibrary->weak_from_this(), callback, data] {
+                if (auto retained = weakLibrary.lock()) {
                     const mc_library handle { std::move(retained) };
                     const mc_library_scope_change event { &handle };
                     callback(data, &event);

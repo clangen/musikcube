@@ -8,7 +8,7 @@
 #include <unordered_map>
 
 namespace musik { namespace core { namespace library {
-    /* retain recently read metadata across reordered results from one library view.
+    /* retain recently read metadata across reordered results from one library handle.
     this is display data, not a replacement for reading current values from the library. */
     class TrackMetadataCache final {
     public:

@@ -8,22 +8,22 @@
 namespace musik { namespace core { namespace library {
 
     mc_result ReadThumbnail(
-        const Library& view, int64_t id, std::vector<uint8_t>& bytes, std::stop_token canceled)
+        const Library& library, int64_t id, std::vector<uint8_t>& bytes, std::stop_token canceled)
     {
-        if (!view.Service()) {
+        if (!library.Service()) {
             return MC_ERROR_UNSUPPORTED;
         }
         constexpr size_t MaxThumbnailBytes = 8 * 1024 * 1024;
-        if (view.Kind() == musik::core::LibraryService::Type::Remote) {
-            const auto remote = std::static_pointer_cast<RemoteLibraryService>(view.Service());
-            if (!view.Matches(remote.get()) || !remote->ReadThumbnail(id, bytes, MaxThumbnailBytes, canceled) ||
-                !view.Matches(remote.get()))
+        if (library.Kind() == musik::core::LibraryService::Type::Remote) {
+            const auto remote = std::static_pointer_cast<RemoteLibraryService>(library.Service());
+            if (!library.Matches(remote.get()) || !remote->ReadThumbnail(id, bytes, MaxThumbnailBytes, canceled) ||
+                !library.Matches(remote.get()))
             {
                 return MC_ERROR_IO;
             }
             return bytes.empty() ? MC_ERROR_NOT_FOUND : MC_OK;
         }
-        const auto file = sdk::fs::pathFromUtf8(view.Locator()) / "thumbs" / (std::to_string(id) + ".jpg");
+        const auto file = sdk::fs::pathFromUtf8(library.Locator()) / "thumbs" / (std::to_string(id) + ".jpg");
         std::ifstream stream(file, std::ios::binary | std::ios::ate);
         if (!stream) {
             return MC_ERROR_NOT_FOUND;

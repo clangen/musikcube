@@ -45,32 +45,32 @@ namespace {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         return exception_barrier(nullptr, [&]() -> mc_result {
-            const LibraryRequestContext view(context, library);
-            if (!view.library) {
+            const LibraryRequestContext requestContext(context, library);
+            if (!requestContext.library) {
                 return MC_ERROR_NOT_FOUND;
             }
-            return start(view);
+            return start(requestContext);
         });
     }
 
-    bool supports(const LibraryRequestContext& view, mc_library_capability feature) {
-        return (view.library->Capabilities() & feature) != 0;
+    bool supports(const LibraryRequestContext& requestContext, mc_library_capability feature) {
+        return (requestContext.library->Capabilities() & feature) != 0;
     }
 
     /* only browsing queries inherit scope changes and cancellation. explicit
-    global ownership means every source, even when the view is filtered. */
+    global ownership means every source, even when the library is filtered. */
     LibraryRequestContext applyOwner(
-        const LibraryRequestContext& view, Command& command, const mc_playlist_owner* owner) {
+        const LibraryRequestContext& requestContext, Command& command, const mc_playlist_owner* owner) {
         if (!owner) {
-            return view.WithSourceFilter();
+            return requestContext.WithSourceFilter();
         }
         if (owner->ownership == MC_PLAYLIST_SOURCE) {
             command.SetScope(query::LibraryQueryScope::ForSources({ owner->source_id }));
         }
-        return view;
+        return requestContext;
     }
 
-    mc_result openPredicateQuery(const LibraryRequestContext& view, const mc_playlist_owner* owner,
+    mc_result openPredicateQuery(const LibraryRequestContext& requestContext, const mc_playlist_owner* owner,
         const mc_track_predicate_query* predicateQuery, mc_track_search_completion_fn callback, void* data,
         mc_request_id* request) {
         if (!predicateQuery || (owner && !validOwner(*owner))) {
@@ -81,19 +81,19 @@ namespace {
         if (status != MC_OK) {
             return status;
         }
-        if (!supports(view, owner ? MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS : MC_LIBRARY_CAPABILITY_TRACK_PREDICATES)) {
+        if (!supports(requestContext, owner ? MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS : MC_LIBRARY_CAPABILITY_TRACK_PREDICATES)) {
             return MC_ERROR_UNSUPPORTED;
         }
-        auto command = std::make_shared<Command>(view.library->Service(), Operation::Select, std::move(playlist));
-        const auto scoped = applyOwner(view, *command, owner);
-        auto collect = [instance = view.library](Command& command, auto& result) {
+        auto command = std::make_shared<Command>(requestContext.library->Service(), Operation::Select, std::move(playlist));
+        const auto scoped = applyOwner(requestContext, *command, owner);
+        auto collect = [instance = requestContext.library](Command& command, auto& result) {
             return detail::MakeOrderedResult(command, instance, result);
         };
         auto done = detail::libraryCompletion("Evaluate track predicate query", callback, data);
         return detail::readQuery<mc_track_list>(scoped, command, collect, done, request);
     }
 
-    mc_result writePredicateQuery(const LibraryRequestContext& view, query::SmartPlaylist playlist,
+    mc_result writePredicateQuery(const LibraryRequestContext& requestContext, query::SmartPlaylist playlist,
         const mc_playlist_create_options* options, const mc_track_predicate_query* predicateQuery,
         mc_playlist_write_completion_fn callback, void* data, mc_request_id* request) {
         if (!options || !options->name || !*options->name ||
@@ -115,11 +115,11 @@ namespace {
         if (status != MC_OK) {
             return status;
         }
-        if (!supports(view, MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS) || !supports(view, MC_LIBRARY_CAPABILITY_WRITE)) {
+        if (!supports(requestContext, MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS) || !supports(requestContext, MC_LIBRARY_CAPABILITY_WRITE)) {
             return MC_ERROR_UNSUPPORTED;
         }
         const auto operation = playlist.id ? Operation::Update : Operation::Create;
-        auto command = std::make_shared<Command>(view.library->Service(), operation, std::move(playlist));
+        auto command = std::make_shared<Command>(requestContext.library->Service(), operation, std::move(playlist));
         auto collect = [](Command& query, auto& result) {
             *result = query.Playlist().id;
             return query.ResultCode();
@@ -129,22 +129,22 @@ namespace {
             callback(status, id ? *id : 0, error, data);
         };
         auto done = detail::libraryCompletion("Save smart playlist", receive, data);
-        return detail::writeQuery<int64_t>(view, command, collect, done, request);
+        return detail::writeQuery<int64_t>(requestContext, command, collect, done, request);
     }
 }
 
 mc_result MC_CALL mc_library_get_track_predicate_query_schema_async(mc_context* context, const mc_library* library,
     const mc_playlist_owner* owner, mc_track_predicate_query_schema_fn callback, void* data, mc_request_id* request)
 {
-    return submit<RequestEffect::Read>(context, library, callback, request, [&](const auto& view) -> mc_result {
+    return submit<RequestEffect::Read>(context, library, callback, request, [&](const auto& requestContext) -> mc_result {
         if (owner && !validOwner(*owner)) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (!supports(view, MC_LIBRARY_CAPABILITY_TRACK_PREDICATES)) {
+        if (!supports(requestContext, MC_LIBRARY_CAPABILITY_TRACK_PREDICATES)) {
             return MC_ERROR_UNSUPPORTED;
         }
-        auto command = std::make_shared<Command>(view.library->Service(), Operation::Schema, query::SmartPlaylist {});
-        const auto scoped = applyOwner(view, *command, owner);
+        auto command = std::make_shared<Command>(requestContext.library->Service(), Operation::Schema, query::SmartPlaylist {});
+        const auto scoped = applyOwner(requestContext, *command, owner);
         auto collect = [command](Command& query, auto& result) {
             if (query.ResultCode() != MC_OK) {
                 return query.ResultCode();
@@ -167,8 +167,8 @@ mc_result MC_CALL mc_library_open_track_predicate_query_async(mc_context* contex
     const mc_playlist_owner* owner, const mc_track_predicate_query* predicateQuery, mc_track_search_completion_fn callback,
     void* data, mc_request_id* request)
 {
-    return submit<RequestEffect::Read>(context, library, callback, request, [&](const LibraryRequestContext& view) {
-        return openPredicateQuery(view, owner, predicateQuery, callback, data, request);
+    return submit<RequestEffect::Read>(context, library, callback, request, [&](const LibraryRequestContext& requestContext) {
+        return openPredicateQuery(requestContext, owner, predicateQuery, callback, data, request);
     });
 }
 
@@ -176,9 +176,9 @@ mc_result MC_CALL mc_library_create_smart_playlist_async(mc_context* context, co
     const mc_playlist_create_options* options, const mc_track_predicate_query* predicateQuery,
     mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
 {
-    return submit<RequestEffect::Mutation>(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Mutation>(context, library, callback, request, [&](const LibraryRequestContext& requestContext) {
         query::SmartPlaylist playlist;
-        return writePredicateQuery(view, std::move(playlist), options, predicateQuery, callback, data, request);
+        return writePredicateQuery(requestContext, std::move(playlist), options, predicateQuery, callback, data, request);
     });
 }
 
@@ -186,30 +186,30 @@ mc_result MC_CALL mc_library_update_smart_playlist_async(mc_context* context, co
     uint64_t expectedRevision, const mc_playlist_create_options* options, const mc_track_predicate_query* predicateQuery,
     mc_playlist_write_completion_fn callback, void* data, mc_request_id* request)
 {
-    return submit<RequestEffect::Mutation>(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Mutation>(context, library, callback, request, [&](const LibraryRequestContext& requestContext) {
         if (id <= 0 || !expectedRevision || expectedRevision > INT64_MAX) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
         query::SmartPlaylist playlist;
         playlist.id = id;
         playlist.revision = expectedRevision;
-        return writePredicateQuery(view, std::move(playlist), options, predicateQuery, callback, data, request);
+        return writePredicateQuery(requestContext, std::move(playlist), options, predicateQuery, callback, data, request);
     });
 }
 
 mc_result MC_CALL mc_library_read_smart_playlist_definition_async(mc_context* context, const mc_library* library,
     int64_t id, mc_smart_playlist_definition_fn callback, void* data, mc_request_id* request)
 {
-    return submit<RequestEffect::Read>(context, library, callback, request, [&](const LibraryRequestContext& view) {
+    return submit<RequestEffect::Read>(context, library, callback, request, [&](const LibraryRequestContext& requestContext) {
         if (id <= 0) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (!supports(view, MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS)) {
+        if (!supports(requestContext, MC_LIBRARY_CAPABILITY_SMART_PLAYLISTS)) {
             return MC_ERROR_UNSUPPORTED;
         }
         query::SmartPlaylist target;
         target.id = id;
-        auto command = std::make_shared<Command>(view.library->Service(), Operation::Read, std::move(target));
+        auto command = std::make_shared<Command>(requestContext.library->Service(), Operation::Read, std::move(target));
         auto collect = [command](Command& query, auto& result) {
             if (query.ResultCode() != MC_OK) {
                 return query.ResultCode();
@@ -235,6 +235,6 @@ mc_result MC_CALL mc_library_read_smart_playlist_definition_async(mc_context* co
             callback(status, &entry, &response->query, playlist.revision, error, data);
         };
         auto done = detail::libraryCompletion("Read smart playlist definition", receive, data);
-        return detail::readQuery<DefinitionResponse>(view, command, collect, done, request);
+        return detail::readQuery<DefinitionResponse>(requestContext, command, collect, done, request);
     });
 }

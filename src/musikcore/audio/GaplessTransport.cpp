@@ -79,10 +79,11 @@ StreamState GaplessTransport::GetStreamState() {
     return this->activePlayerState;
 }
 
-void GaplessTransport::PrepareNextTrack(const std::string& uri, Gain gain) {
+StreamId GaplessTransport::PrepareNextTrack(const std::string& uri, Gain gain) {
     LockT lock(this->stateMutex);
 
     this->ResetNextPlayer();
+    this->nextStreamId = uri.empty() ? StreamId {} : StreamId::New();
 
     if (uri.size()) {
         musik::contract::Assert(!this->destroyed.load(), "preparing a destroyed transport");
@@ -92,9 +93,22 @@ void GaplessTransport::PrepareNextTrack(const std::string& uri, Gain gain) {
             this->StartWithPlayer(this->nextPlayer);
         }
     }
+    return this->nextStreamId;
 }
 
-void GaplessTransport::Start(const std::string& uri, Gain gain, StartMode mode) {
+bool GaplessTransport::CancelNextTrack(StreamId stream) {
+    LockT lock(this->stateMutex);
+    if (this->activeStreamId == stream) {
+        return false;
+    }
+    if (this->nextStreamId == stream) {
+        this->ResetNextPlayer();
+        this->nextStreamId = {};
+    }
+    return true;
+}
+
+StreamId GaplessTransport::Start(const std::string& uri, Gain gain, StartMode mode) {
     /* publish activePlayer before a fast open failure can destroy the worker. */
     LockT lock(this->stateMutex);
     musik::contract::Assert(!this->destroyed.load(), "starting a destroyed transport");
@@ -102,7 +116,9 @@ void GaplessTransport::Start(const std::string& uri, Gain gain, StartMode mode) 
     this->RetireForReplacement();
     auto newPlayer = this->playbackWorkers.Start(std::make_unique<Player>(
             uri, this->output, Player::Drain::No, static_cast<Player::EventListener&>(*this), gain));
+    this->activeStreamId = StreamId::New();
     this->StartWithPlayer(newPlayer, mode);
+    return this->activeStreamId;
 }
 
 void GaplessTransport::StartWithPlayer(Player::Shared newPlayer, StartMode mode) {
@@ -110,11 +126,13 @@ void GaplessTransport::StartWithPlayer(Player::Shared newPlayer, StartMode mode)
         {
             LockT lock(this->stateMutex);
 
+            this->ResetActivePlayer();
             if (newPlayer != nextPlayer) {
                 this->ResetNextPlayer();
             }
-
-            this->ResetActivePlayer();
+            else {
+                this->activeStreamId = this->nextStreamId;
+            }
 
             this->nextPlayer = nullptr;
             this->activePlayer = newPlayer;
@@ -391,6 +409,9 @@ void GaplessTransport::OnPlayerOpenFailed(Player* player) {
         this->SetPlaybackState(PlaybackState::Stopped);
     }
     else if (player == this->nextPlayer.get()) {
+        if (this->nextStreamId) {
+            this->StreamEvent.Publish(StreamState::OpenFailed, player->GetUrl(), this->nextStreamId);
+        }
         this->ResetNextPlayer();
     }
 }
@@ -406,22 +427,26 @@ void GaplessTransport::OnPlayerStopped(Player *player) {
 
 void GaplessTransport::SetPlaybackState(PlaybackState state) {
     bool changed = false;
+    StreamId streamId;
 
     {
         LockT lock(this->stateMutex);
+        streamId = this->activeStreamId;
         changed = (this->playbackState != state);
         this->playbackState = static_cast<PlaybackState>(state);
     }
 
     if (changed) {
-        this->PlaybackEvent.Publish(state);
+        this->PlaybackEvent.Publish(state, streamId);
     }
 }
 
 void GaplessTransport::RaiseStreamEvent(StreamState type, Player const* player) {
     bool eventIsFromActivePlayer = false;
+    StreamId streamId;
     {
         LockT lock(this->stateMutex);
+        streamId = this->activeStreamId;
         eventIsFromActivePlayer = (player == activePlayer.get());
         if (eventIsFromActivePlayer) {
             this->activePlayerState = static_cast<StreamState>(type);
@@ -429,7 +454,7 @@ void GaplessTransport::RaiseStreamEvent(StreamState type, Player const* player) 
     }
 
     if (eventIsFromActivePlayer) {
-        this->StreamEvent.Publish(type, player->GetUrl());
+        this->StreamEvent.Publish(type, player->GetUrl(), streamId);
     }
 }
 

@@ -211,14 +211,14 @@ namespace musik { namespace core { namespace library { namespace query {
     }
 
     bool TrackSearchQuery::Run(sqlite3* database, std::shared_ptr<const TrackListData>& result,
-        std::shared_ptr<const Library> origin, const TrackPredicateSql* predicate) const {
+        std::shared_ptr<const Library> library, const TrackPredicateSql* predicate) const {
         /* Both library backends use the same matching, ordering and grouping rules. */
         const auto sort = kTrackListSortOrderBy.find(order);
         if (sort == kTrackListSortOrderBy.end()) {
             return false;
         }
         if (this->scope.MatchesNoTracks()) {
-            result = std::make_shared<TrackListData>(std::vector<int64_t> {}, std::move(origin));
+            result = std::make_shared<TrackListData>(std::vector<int64_t> {}, std::move(library));
             return true;
         }
         std::string sql =
@@ -346,7 +346,7 @@ namespace musik { namespace core { namespace library { namespace query {
             return false;
         }
         result = std::make_shared<TrackListData>(
-            std::move(ids), std::move(origin), std::move(albumStarts), std::move(albumDurations));
+            std::move(ids), std::move(library), std::move(albumStarts), std::move(albumDurations));
         return true;
     }
 

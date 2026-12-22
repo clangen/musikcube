@@ -284,6 +284,43 @@ namespace {
         require(b.Close() == MC_OK, "second context failed to close");
     }
 
+    void readMixedRows(Context& context, const TrackList& tracks, const Library& local) {
+        /* Both fixtures have track 1. Their different ratings make it visible
+           if a page or cache lookup uses the selected tab for every row. */
+        const size_t positions[] = { 1, 0, 1 };
+        const auto selected = tracks.CopyRows(positions, 3);
+        require(selected.Size() == 3 && selected.Ref(0).GetLibrary().SameLibrary(*context.GetLibrary()) &&
+            selected.Ref(1).GetLibrary().SameLibrary(local) && selected.Ref(2).GetLibrary().SameLibrary(*context.GetLibrary()),
+            "selection lost its order, duplicates or track libraries");
+
+        const TrackRange range { 0, 3, { MC_TRACK_FIELD_RATING } };
+        unsigned calls = 0;
+        bool cancelled = false;
+        const auto pending = selected.Read(context, range, [&](mc_result status, TrackPage page, std::string_view) {
+            ++calls;
+            cancelled = status == MC_ERROR_CANCELLED && !page;
+        });
+        require(context.Cancel(pending) == MC_OK && context.Wait(pending) == MC_OK && calls == 1 && cancelled,
+            "cancelled mixed read returned a page or missed its completion");
+
+        bool merged = false;
+        const auto request = selected.Read(context, range, [&](mc_result status, TrackPage page, std::string_view) {
+            ++calls;
+            merged = status == MC_OK && page.Total() == 3 && page.Size() == 3 &&
+                page.Track(0).Rating() == 4 && page.Track(1).Rating() == 2 && page.Track(2).Rating() == 4;
+        });
+        require(context.Wait(request) == MC_OK && calls == 2 && merged, "mixed metadata did not follow row order");
+        const auto left = tracks.CachedTrack(0, range.fields);
+        const auto right = tracks.CachedTrack(1, range.fields);
+        require(left && right && left->Rating() == 2 && right->Rating() == 4, "mixed cache lookup crossed libraries");
+
+        mc_request_id rejected = 1;
+        const auto ignore = [](mc_result, int64_t, const mc_error*, void*) {};
+        require(mc_library_save_playlist_from_tracks_async(context.Get(), context.GetLibrary()->Get(), 0,
+            "mixed", selected.Get(), ignore, nullptr, &rejected) == MC_ERROR_NOT_FOUND && !rejected,
+            "selected library accepted a mixed playlist");
+    }
+
     void playbackAcrossTabs(const char* second) {
         auto config = options();
         config.services = MC_SERVICE_PLAYBACK;
@@ -301,9 +338,19 @@ namespace {
             const auto after = playback.Queue();
             require(before && after && after->SameEntries(*before) && after->Size() == 1,
                 "switching tabs discarded the queue");
-            require(after->Tracks().Ref(0).Origin().SameLibrary(*local), "queue adopted the browsing library");
-            require(playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_ERROR_LIBRARY_MISMATCH &&
-                playback.Queue()->SameEntries(*before), "mixed two libraries in one queue");
+            require(after->Tracks().Ref(0).GetLibrary().SameLibrary(*local), "queue adopted the browsing library");
+            require(playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK, "could not mix libraries");
+            const auto mixed = playback.Queue();
+            size_t count = 1;
+            require(mixed && mixed->Size() == 2 && !mixed->Ids(count) && count == 0 &&
+                mixed->Tracks().Id(0) == trackId && mixed->Tracks().Id(1) == trackId &&
+                mixed->Tracks().Ref(0).GetLibrary().SameLibrary(*local) &&
+                mixed->Tracks().Ref(1).GetLibrary().SameLibrary(*context.GetLibrary()),
+                "equal IDs lost their distinct origins");
+            readMixedRows(context, mixed->Tracks(), *local);
+            require(before->Size() == 1 && playback.Remove(*before, 0) != MC_OK &&
+                playback.Move(*mixed, 1, 0) == MC_OK && playback.Queue()->Tracks().Ref(1).GetLibrary().SameLibrary(*local),
+                "moving a mixed row changed its library or accepted an old snapshot");
             require(playback.ClearQueue() == MC_OK &&
                 playback.UseTrack(track(context), MC_PLAYBACK_TRACK_APPEND) == MC_OK &&
                 context.SelectLibrary(MC_LIBRARY_LOCAL) == MC_OK, "could not hand the queue to the second tab");
@@ -315,7 +362,21 @@ namespace {
         {
             Context context(config);
             auto playback = context.GetPlayback();
-            require(playback.Queue()->Size() == 0, "restored the queue into a different library");
+            const auto waiting = playback.Queue();
+            require(waiting && waiting->Size() == 1 && !waiting->Tracks().Id(0) &&
+                playback.PlayQueueEntry(*waiting, 0) == MC_ERROR_NOT_FOUND, "an unavailable row became playable");
+            const auto unresolved = waiting->Tracks();
+            const size_t position = 0;
+            mc_track_list* selected = nullptr;
+            require(mc_track_list_copy_rows(unresolved.Get(), &position, 1, &selected) == MC_ERROR_NOT_FOUND &&
+                !selected && !unresolved.CachedTrack(0, { MC_TRACK_FIELD_TITLE }), "an unavailable row gained an identity");
+            bool placeholder = false;
+            const auto read = unresolved.Read(context, { 0, 1, { MC_TRACK_FIELD_TITLE } },
+                [&](mc_result status, TrackPage page, std::string_view) {
+                    placeholder = status == MC_OK && page.Total() == 1 && page.Size() == 1 && !page.Id(0) &&
+                        !page.Value(0, 0).data() && !page.Track(0).ReplayGain();
+                });
+            require(context.Wait(read) == MC_OK && placeholder, "unresolved row did not preserve its empty slot");
             const auto empty = context.GetLibrary()->MakeTrackList(nullptr, 0);
             require(playback.InsertResult(empty, MC_PLAYBACK_TRACK_APPEND) == MC_OK, "empty append failed");
         }
@@ -326,11 +387,11 @@ namespace {
             require(reopened.GetStatus().uuid == savedUuid, "database UUID changed on reopen");
             context.SetLibrary(reopened);
             auto playback = context.GetPlayback();
-            while (playback.Queue()->Size() == 0) {
+            while (!playback.Queue()->Tracks().Id(0)) {
                 require(context.WaitAndDispatch() == MC_OK, "restore dispatch failed");
             }
             const auto restored = playback.Queue();
-            require(restored && restored->Size() == 1 && restored->Tracks().Ref(0).Origin().SameLibrary(reopened),
+            require(restored && restored->Size() == 1 && restored->Tracks().Ref(0).GetLibrary().SameLibrary(reopened),
                 "the matching library did not recover its queue");
             require(playback.ClearQueue() == MC_OK, "could not clear restored queue");
 
@@ -338,13 +399,64 @@ namespace {
             const auto original = configured->MakeTrackList(&trackId, 1);
             require(playback.Play(original, 0) == MC_OK, "could not start the configured library");
             const auto other = reopened.MakeTrackList(&trackId, 1);
-            const auto starting = playback.Queue();
-            require(playback.ReplaceQueue(other) == MC_ERROR_LIBRARY_MISMATCH &&
-                playback.HotSwapQueue(other, 0) == MC_ERROR_LIBRARY_MISMATCH &&
-                playback.Queue()->SameEntries(*starting), "cross-library replacement interrupted startup");
+            require(playback.ReplaceQueue(reopened.MakeTrackList(nullptr, 0)) == MC_OK &&
+                playback.ReplaceQueue(other) == MC_OK && playback.HotSwapQueue(other, 0) == MC_OK &&
+                playback.Queue()->Tracks().Ref(0).GetLibrary().SameLibrary(reopened) &&
+                playback.Queue()->CurrentIndex() == SIZE_MAX, "replacement attached a pending start to a different library");
+            require(playback.ReplaceQueue(configured->MakeTrackList(nullptr, 0)) == MC_OK && playback.Queue()->Size() == 0,
+                "empty result lost the playing library or added a phantom track");
             require(playback.Control(MC_PLAYBACK_STOP) == MC_OK && playback.ReplaceQueue(other) == MC_OK,
                 "stopped queue did not accept a replacement");
             require(playback.ClearQueue() == MC_OK, "could not clear replacement");
+        }
+    }
+
+    void mixedSession(const char* second) {
+        auto config = options();
+        config.services = MC_SERVICE_PLAYBACK;
+        config.flags = MC_CONTEXT_START_LOCAL;
+        {
+            Context context(config);
+            auto playback = context.GetPlayback();
+            const auto local = track(context);
+            context.SetLibrary(Library::OpenLocal(second, LibraryAccess::ReadWrite));
+            const auto other = track(context);
+            for (const auto* row : { &local, &other, &local, &other }) {
+                require(playback.UseTrack(*row, MC_PLAYBACK_TRACK_APPEND) == MC_OK, "could not build a mixed session");
+            }
+        }
+        {
+            Context context(config);
+            auto playback = context.GetPlayback();
+            const auto queue = playback.Queue();
+            require(queue && queue->Size() == 4 && !queue->Tracks().Id(1) && !queue->Tracks().Id(3),
+                "restart omitted or misdirected saved rows");
+            require(playback.Move(*queue, 1, 0) == MC_OK && playback.Remove(*playback.Queue(), 3) == MC_OK,
+                "could not edit unresolved occurrences");
+            while (!playback.Queue()->Tracks().Id(1)) {
+                require(context.WaitAndDispatch() == MC_OK, "could not verify local rows");
+            }
+            const auto ready = playback.Queue();
+            require(ready->Size() == 3 && !ready->Tracks().Id(0) &&
+                ready->Tracks().Ref(1).GetLibrary().SameLibrary(*context.GetLibrary()) &&
+                ready->Tracks().Ref(2).GetLibrary().SameLibrary(*context.GetLibrary()),
+                "local verification overwrote edits to unavailable rows");
+        }
+        {
+            Context context(config);
+            auto playback = context.GetPlayback();
+            const auto local = context.GetLibrary();
+            const auto other = Library::OpenLocal(second, LibraryAccess::ReadWrite);
+            context.SetLibrary(other);
+            while (!playback.Queue()->Tracks().Id(0) || !playback.Queue()->Tracks().Id(1)) {
+                require(context.WaitAndDispatch() == MC_OK, "could not resume mixed library verification");
+            }
+            const auto restored = playback.Queue();
+            require(restored->Size() == 3 && restored->Tracks().Ref(0).GetLibrary().SameLibrary(other) &&
+                restored->Tracks().Ref(1).GetLibrary().SameLibrary(*local) &&
+                restored->Tracks().Ref(2).GetLibrary().SameLibrary(*local),
+                "late restore lost the edited order or resurrected a deleted row");
+            require(playback.ClearQueue() == MC_OK, "could not clear mixed session");
         }
     }
 
@@ -403,6 +515,7 @@ int main(int argc, char** argv) {
         verify(argv[2], 3, "right");
         configuredEngine(argv[1], argv[2]);
         playbackAcrossTabs(argv[2]);
+        mixedSession(argv[2]);
         sharedWriter(root);
         rejectDatabase(root / "future",
             "PRAGMA journal_mode=WAL; CREATE TABLE version(version INTEGER); INSERT INTO version VALUES(999);"

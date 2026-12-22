@@ -3,7 +3,7 @@
 
 std::shared_ptr<const musik::core::library::Library> musik::core::ffi::context_library(const mc_context& context) {
     std::lock_guard<std::mutex> lock(context.mutex);
-    return context.library.view;
+    return context.libraryState.library;
 }
 
 namespace {
@@ -21,24 +21,24 @@ namespace {
             if (!managed && (context.services & MC_SERVICE_LIBRARY)) {
                 return MC_ERROR_UNSUPPORTED;
             }
-            if (!managed && context.library.view == library) {
+            if (!managed && context.libraryState.library == library) {
                 return MC_OK;
             }
 
-            if (context.library.view != library) {
+            if (context.libraryState.library != library) {
                 changes = musik::core::ffi::observe_playlists(context, library);
                 std::swap(context.playlists.changes, changes);
-                previousSelection = std::exchange(context.library.selectionChangedStop, std::stop_source{});
+                previousSelection = std::exchange(context.libraryState.selectionChangedStop, std::stop_source{});
             }
             /* Release the previous identity after dropping the context lock. */
-            context.library.view.swap(library);
-            context.library.status = std::move(status);
+            context.libraryState.library.swap(library);
+            context.libraryState.status = std::move(status);
             if (selectionChanged) {
                 context.playlists.deliverBatch = false;
                 context.playlists.events.clear();
             }
-            if (auto listeners = context.library.subscribers.Capture()) {
-                auto& events = context.library.events;
+            if (auto listeners = context.libraryState.subscribers.Capture()) {
+                auto& events = context.libraryState.events;
                 if (!events.empty() && events.back().first == listeners) {
                     events.back().second.payload.selection_changed |= selectionChanged;
                 }
@@ -114,6 +114,6 @@ mc_result MC_CALL mc_library_register_listener(
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return context->mainDispatcher->Call([&] {
-        return register_listener(context->library.subscribers, callback, data, out);
+        return register_listener(context->libraryState.subscribers, callback, data, out);
     });
 }

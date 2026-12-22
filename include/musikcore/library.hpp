@@ -44,9 +44,9 @@ namespace musik { namespace core { namespace api {
     class Library {
     public:
         /**
-         * Open an independent view for use with any context. Read-only views
+         * Open a library handle for use with any context. Read-only handles
          * open on first read. Read-write opens may create or migrate the database
-         * synchronously and share a writer with other views of the same file.
+         * synchronously and share a writer with other handles of the same file.
          * @thread_any
          */
         static Library OpenLocal(std::string_view directory, LibraryAccess access) {
@@ -71,17 +71,17 @@ namespace musik { namespace core { namespace api {
         /** Wrapper-owned handle. Do not destroy it; valid until this wrapper releases it. */
         const mc_library* Get() const noexcept { return library.get(); }
 
-        /** Read this view's connection and supported operations. @thread_any */
+        /** Read this library's connection and supported operations. @thread_any */
         LibraryStatus GetStatus() const {
             return detail::readLibraryStatus(this->Get(), mc_library_read_status);
         }
 
-        /** Check whether the views share library IDs, regardless of filters. @thread_any */
+        /** Check whether the handles share library IDs, regardless of filters. @thread_any */
         bool SameLibrary(const Library& other) const noexcept {
             return mc_library_is_same(this->Get(), other.Get());
         }
 
-        /** Watch this library even when another view is selected. Keep the listener alive. @thread_any */
+        /** Watch this library even when another library is selected. Keep the listener alive. @thread_any */
         [[nodiscard]] Listener RegisterPlaylistListener(
             Context& context, std::function<void(const mc_playlist_event&)> callback) const
         {
@@ -448,7 +448,7 @@ namespace musik { namespace core { namespace api {
 
     /** @} */
 
-    inline Library TrackRef::Origin() const {
+    inline Library TrackRef::GetLibrary() const {
         mc_library* library = nullptr;
         const auto status = mc_track_ref_get_library(this->Get(), &library);
         if (status != MC_OK) {

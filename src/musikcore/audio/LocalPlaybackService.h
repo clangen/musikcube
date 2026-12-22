@@ -45,6 +45,10 @@
 #include <musikcore/message.hpp>
 #include "IPlaybackService.h"
 
+#include <atomic>
+#include <deque>
+#include <map>
+#include <set>
 #include <mutex>
 #include <span>
 #include <thread>
@@ -63,19 +67,16 @@ namespace musik { namespace core { namespace audio {
             MESSAGE_VOLUME_CHANGED = 1003,
             MESSAGE_TIME_CHANGED = 1004,
             MESSAGE_MODE_CHANGED = 1005,
-            MESSAGE_SHUFFLED = 1006,
             MESSAGE_NOTIFY_EDITED = 1007,
-            MESSAGE_NOTIFY_RESET = 1008,
             MESSAGE_SEEK = 1009,
             MESSAGE_RELOAD_OUTPUT = 1010,
             MESSAGE_LOAD_PLAYBACK_CONTEXT = 1011,
             MESSAGE_MARK_TRACK_PLAYED = 1012,
-            MESSAGE_NEXT_TRACK_EDITED = 1013,
             MESSAGE_MARK_TRACK_PLAYING = 1014,
             MESSAGE_SOURCE_CHANGED,
+            MESSAGE_METADATA_TIMEOUT,
         };
 
-        class StreamMessage;
 
     public:
         mc_playback_status GetStatus() const override;
@@ -134,7 +135,6 @@ namespace musik { namespace core { namespace audio {
         double GetPosition();
         mc_result SetPosition(double seconds) override;
         double GetDuration();
-        std::optional<api::Track> GetTrack(size_t index);
         musik::core::audio::TimeChangeMode GetTimeChangeMode() noexcept;
         void SetTimeChangeMode(musik::core::audio::TimeChangeMode) noexcept;
 
@@ -149,51 +149,85 @@ namespace musik { namespace core { namespace audio {
         musik::core::audio::StreamState GetStreamState() { return this->transport->GetStreamState(); }
 
     private:
-        enum class TrackOperation { Play, Insert, Replace };
-
-        struct SavedSession {
-            std::string uuid;
-            std::vector<int64_t> tracks;
-            size_t index;
+        struct ResumePoint {
+            uint64_t token;
             double position;
-            library::Library::Shared verifying;
+            bool starting = false;
         };
 
+        struct Stream {
+            StreamId id;
+            uint64_t token;
+            size_t index;
+            library::Library::Shared library;
+            api::Track track;
+            bool credited = false;
+        };
+
+        struct Start {
+            ITransport::StartMode mode;
+            double position;
+            std::function<void()> started;
+        };
+
+        struct Lookup {
+            PlaybackQueue::Entry entry;
+            size_t index;
+            /* a prefetch has no playback command to run. */
+            std::optional<Start> start;
+        };
+
+        struct CachedTrack {
+            api::Track track;
+            std::weak_ptr<const library::Library> library;
+        };
+
+        void QueueChanged(PlaybackQueue::Change change);
+        void ResolveTrack(Lookup request);
+        void TrackReady(Lookup request, const api::Track& track);
+        void LookupFailed();
+        void CancelLookup();
+        bool Starting() const;
+        void Skip(size_t index);
+        void Promote();
         void CancelPendingSeek();
         void InvalidateDisconnectedLibrary();
+        void ObserveSources();
+        void TryResume();
+        void ResumeFailed(uint64_t token);
+        mc_result Replace(const TrackListData& tracks, std::optional<size_t> hint);
 
-        mc_result PrepareTrackLibrary(const library::Library::Shared& library, TrackOperation operation);
         bool SelectConfiguredTransport();
         void BindTransportEvents();
 
-        void OnStreamEvent(musik::core::audio::StreamState eventType, std::string uri);
-        void OnPlaybackEvent(musik::core::audio::PlaybackState eventType);
-        void OnTrackChanged(size_t pos, std::optional<api::Track> track);
+        void OnStreamEvent(StreamState eventType, StreamId streamId);
+        void OnPlaybackEvent(musik::core::audio::PlaybackState eventType, StreamId streamId);
+        void PublishTrack(bool playing = false);
         void OnVolumeChanged();
         void OnTimeChanged(double time);
 
-        void ObserveSource(const LibraryService::Shared& source);
-        void ResetPlaybackSource();
-        void InstallSession(const library::Library::Shared& source, std::span<const int64_t> ids, size_t index);
         void SavePlaybackContext();
         void FadeOutOnShutdown();
-        void PrepareNextTrack();
-        void PrepareTrack(size_t index);
+        void PrepareNextTrack(std::optional<size_t> after = {});
+        void ReconcileNext();
         void MarkTrackAsPlayed(int64_t trackId);
 
         void PlayAt(size_t index, ITransport::StartMode mode, double position = 0, std::function<void()> started = {},
             std::optional<StateVersion> queueVersion = {});
 
-        std::string UriForTrack(const api::Track& track);
-
-        std::string UriAtIndex(size_t index);
         musik::core::audio::ITransport::Gain GainForTrack(const api::Track& track);
 
         ITransport::Connections transportConnections;
         lastfm::PlaybackReports lastFm;
 
-        api::Subscriptions<LibraryService::ConnectionState>::Connection sourceChanged;
-        api::Subscriptions<PlaybackQueue::Change>::Connection queueChanges;
+        struct LibraryEvents {
+            api::Subscriptions<LibraryService::ConnectionState>::Connection connection;
+            api::Subscriptions<int>::Connection indexed;
+            api::Subscriptions<int>::Connection cancelled;
+        };
+
+        std::map<LibraryService::Shared, LibraryEvents> sourceChanges;
+        std::atomic<bool> metadataInvalidated { false };
         api::Subscriptions<>::Connection outputReload;
 
         bool stopped = false;
@@ -201,12 +235,20 @@ namespace musik { namespace core { namespace audio {
         std::shared_ptr<PlaybackEvents> apiEvents;
         PlaybackQueue playQueue;
         std::weak_ptr<LibraryService> configuredLibrary;
-        std::optional<SavedSession> pendingRestore;
-        library::Library::Shared playingTrackLibrary;
+        std::optional<ResumePoint> pendingRestore;
+        std::map<std::string, std::vector<int64_t>> unresolved;
+        std::map<std::string, library::Library::Shared> verifying;
+        std::set<uint64_t> skipped;
+        std::deque<CachedTrack> recentTracks;
+        std::shared_ptr<Lookup> pending;
+        std::shared_ptr<Stream> active;
+        std::shared_ptr<Stream> next;
+        /* the last stream confirmed by the transport can differ from
+        the one we just asked it to open. */
+        std::shared_ptr<const Stream> published;
 
         std::shared_ptr<musik::core::Settings> playbackPrefs;
         std::shared_ptr<musik::core::Settings> appPrefs;
-        std::optional<api::Track> playingTrack;
 
         std::shared_ptr<musik::core::audio::ITransport> transport;
         std::optional<TransportType> configuredTransport;

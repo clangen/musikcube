@@ -53,8 +53,9 @@ namespace musik { namespace core { namespace audio {
             GaplessTransport();
             virtual ~GaplessTransport();
 
-            void Start(const std::string& uri, Gain gain, StartMode mode) override;
-            void PrepareNextTrack(const std::string& uri, Gain gain) override;
+            StreamId Start(const std::string& uri, Gain gain, StartMode mode) override;
+            StreamId PrepareNextTrack(const std::string& uri, Gain gain) override;
+            bool CancelNextTrack(StreamId stream) override;
 
             std::string Uri() override;
 
@@ -109,6 +110,8 @@ namespace musik { namespace core { namespace audio {
             musik::core::audio::StreamState activePlayerState { musik::core::audio::StreamState::Stopped };
             StartMode activeStartMode { StartMode::Immediate };
             std::recursive_mutex stateMutex;
+            StreamId activeStreamId;
+            StreamId nextStreamId;
             std::shared_ptr<musik::core::audio::Output> output;
             Player::Shared activePlayer;
             Player::Shared nextPlayer;

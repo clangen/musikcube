@@ -45,6 +45,10 @@ class Snapshots {
 public:
     /* valid until this device's snapshot is replaced, removed, or pruned. */
     const mc_play_queue* Get(const std::string& key);
+    /* A refused handoff must not replay the previous queue or trigger the
+       legacy "no snapshot" operation that clears playback. */
+    void Reject(const std::string& key);
+    bool Rejected(const std::string& key) const;
 
     /* consumes the owned queue and clears the caller's pointer. */
     void Put(const std::string& key, mc_play_queue** queue);

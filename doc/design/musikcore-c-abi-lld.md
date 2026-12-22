@@ -25,6 +25,12 @@ records the replacements, test results and platform exceptions.
   source filtering and its required acceptance before application ABI v1 freeze.
 - [Remote playback acceptance](musikcore-remote-playback-lld.md) covers the
   context's playback selector, local and remote controls, and platform verification.
+- [Mixed-library play queue](mixed-library-play-queue.md) describes the
+  experimental local queue, its per-row library references and progressive
+  session restore. Remote playback still accepts only the server's own IDs.
+  Local replacement can leave a playing or starting track outside the new
+  queue. The Windows acceptance cases are `production.playback_commands`,
+  `isolated_contexts` and `backend_parity` under `musikcore.integration.api`.
 - [Release and cleanup gates](musikcore-c-abi-lld-release.md): phases 9–10,
   historical next steps, and progress reporting rules.
 

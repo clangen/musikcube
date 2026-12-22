@@ -37,15 +37,11 @@ can also use several contexts for separate callback loops.
    capability mask with named enum constants for read, write and indexing.
    Review Rust identifier ownership across aliases. Do not expose internal
    service identifiers as track IDs.
-3. **Playback.** Selecting a browsing view should only change the default
-   target for queries. Retain the source library in the queue, including
-   after closing its tab. Play now may replace the queue and adopt the
-   incoming selection's library. Appending to a populated queue from a
-   different library should fail with a distinct library mismatch result.
-   Different views of the same library are compatible. Keep one source
-   library per queue. Keep the playback destination independent. Define
-   persistence and restore behavior for nondefault libraries before shipping.
-   Suggest an independent API/ABI review at this checkpoint.
+3. **Playback.** Browsing changes the default target for queries.
+   Each local queue entry retains its library, even after the tab closes.
+   Appending or replacing entries from another library leaves active audio
+   running. Remote destinations accept only their own tracks. See
+   [ADR-0013](../adr/0013-playback-session-identity.md) for session restore.
 4. **Remote reconnection.** Keep the view, filters, track references, results
    and local playback queue when the same session authenticates the same
    database UUID. Retire the view if the UUID changes. Never replay an
@@ -143,25 +139,11 @@ restart contract. Persistent UUIDs moved ahead of session restore. Schema
 15 creates the UUID on writable open. Protocol 23 requires it during
 authentication. There is no fallback for older servers or saved queues.
 
-The local playback service owns its source and observes disconnections.
-Browsing changes leave the queue alone. Playback owns a private
-`playback-session.json` containing the UUID, IDs, row and time. The dispatcher
-applies verified explicit local rows on a later dispatch pass. The app must
-reopen and select explicit sources. A pending restore never initiates a
-connection. Closing the app during metadata lookup or buffering preserves
-the saved row and position. Stop, Clear or starting a new queue cancels
-the restore. An empty insertion or failed verification leaves it pending.
-
-Write the session file atomically at shutdown. Restore the configured local
-source at startup and wait for authentication for a configured remote.
-Verify explicit local IDs on the library worker, skip deleted rows and resume
-only if the saved occurrence survives. The dispatcher installs the result
-only while that restore is current. The queue retains its originating view
-and metadata cache across snapshot replacement and same-library appends.
-An empty stopped queue can adopt a source on insertion. A stopped queue can
-also be replaced. Reject mixed sources or attempts to retarget active playback
-with `MC_ERROR_LIBRARY_MISMATCH`.
-Do not use the persistent UUID as a replacement for live ID checks.
+Local playback retains each entry's library across edits and observes
+disconnections. A replacement can omit the playing library. The current
+stream keeps its original track until it finishes. See the
+[mixed-library queue design](mixed-library-play-queue.md) for the matching
+rules, session format and asynchronous restore behavior.
 
 ## Phase 4 handoff
 

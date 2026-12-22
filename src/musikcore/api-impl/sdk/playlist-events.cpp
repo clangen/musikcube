@@ -52,8 +52,8 @@ decltype(mc_context::playlists.changes) musik::core::ffi::observe_playlists(
             }
             if (auto listeners = subscribers->Capture()) {
                 owner->Notify([source, &context, event = *change, id, listeners] {
-                    if (auto view = source.lock()) {
-                        publish_playlist_event(context, view.get(), event, id, listeners);
+                    if (auto playlistLibrary = source.lock()) {
+                        publish_playlist_event(context, playlistLibrary.get(), event, id, listeners);
                     }
                 });
             }
@@ -65,9 +65,9 @@ void musik::core::ffi::publish_playlist_event(mc_context& context, const library
 {
     {
         std::lock_guard<std::mutex> lock(context.mutex);
-        const auto& selected = context.library.view;
+        const auto& selected = context.libraryState.library;
         if (context.mainDispatcher->IsStopping() || !listeners || selected.get() != source ||
-            (!source && context.library.status.kind != MC_LIBRARY_LOCAL) ||
+            (!source && context.libraryState.status.kind != MC_LIBRARY_LOCAL) ||
             (source && !source->Matches(source->Service().get())))
         {
             return;
@@ -90,11 +90,11 @@ mc_result MC_CALL mc_playlist_register_listener(
             return register_listener(*context->playlists.subscribers, callback, data, out);
         });
     }
-    const auto& view = library->instance;
-    if (!ffi::ContextRuntime::Accepts(*context->mainDispatcher, *view)) {
+    const auto& playlistLibrary = library->instance;
+    if (!ffi::ContextRuntime::Accepts(*context->mainDispatcher, *playlistLibrary)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
-    if (!(view->Capabilities() & MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS)) {
+    if (!(playlistLibrary->Capabilities() & MC_LIBRARY_CAPABILITY_PLAYLIST_EVENTS)) {
         return MC_ERROR_UNSUPPORTED;
     }
 
@@ -110,22 +110,22 @@ mc_result MC_CALL mc_playlist_register_listener(
                 });
             }, std::this_thread::get_id());
             auto dispatcher = std::weak_ptr(context->mainDispatcher);
-            auto changes = view->Service()->LibraryChanged.Subscribe(
-                [dispatcher, source = std::weak_ptr(view), deliver = listeners.Capture()](int type, int64_t id) {
+            auto changes = playlistLibrary->Service()->LibraryChanged.Subscribe(
+                [dispatcher, source = std::weak_ptr(playlistLibrary), deliver = listeners.Capture()](int type, int64_t id) {
                     const auto change = playlistChange(type);
                     auto owner = dispatcher.lock();
                     if (change && owner) {
                         owner->Notify([dispatcher, source, deliver, event = playlistEvent(*change, id)] {
-                            const auto view = source.lock();
-                            if (auto target = dispatcher.lock(); target && !target->IsStopping() && view &&
-                                view->Matches(view->Service().get()))
+                            const auto playlistLibrary = source.lock();
+                            if (auto target = dispatcher.lock(); target && !target->IsStopping() && playlistLibrary &&
+                                playlistLibrary->Matches(playlistLibrary->Service().get()))
                             {
                                 deliver(&event);
                             }
                         });
                     }
                 });
-            return std::make_tuple(view, std::move(listener), std::move(changes));
+            return std::make_tuple(playlistLibrary, std::move(listener), std::move(changes));
         });
     });
 }

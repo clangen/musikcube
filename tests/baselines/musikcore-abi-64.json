@@ -2105,6 +2105,7 @@
     "mc_subscription_deliver": "void MC_CALL(mc_subscription_delivery_fn, void*)",
     "mc_subscription_delivery_active": "int MC_CALL(void)",
     "mc_subscription_destroy": "void MC_CALL(mc_subscription**)",
+    "mc_track_list_copy_rows": "mc_result MC_CALL(const mc_track_list*, const size_t*, size_t, mc_track_list**)",
     "mc_track_list_destroy": "void MC_CALL(mc_track_list**)",
     "mc_track_list_get_album_duration": "uint64_t MC_CALL(const mc_track_list*, size_t)",
     "mc_track_list_get_cached_track": "mc_result MC_CALL(const mc_track_list*, size_t, const char*const*, size_t, mc_track_page**)",

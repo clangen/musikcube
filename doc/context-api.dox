@@ -32,11 +32,11 @@
  * Reload playlists after reconnecting to pick up missed changes.
  * Release the subscription with mc_unregister_listener() when the tab closes.
  *
- * Switching tabs keeps the play queue and its source. Play now can adopt
- * a different source. Inserting tracks from a different library into a
- * populated queue returns MC_ERROR_LIBRARY_MISMATCH. If session saving is
- * enabled, reopening and selecting the source lets the playback service
- * restore a pending queue. Keep a remote session alive while streaming.
+ * Switching tabs leaves playback running. The local queue accepts entries
+ * from multiple libraries. A remote destination accepts only its own tracks.
+ * When session saving is enabled, the local queue appears immediately.
+ * Entries become available as their libraries open or reconnect.
+ * Keep a remote session alive while streaming.
  *
  * Each open has independent browsing filters. mc_context_get_library() retains
  * the selected view, including its filters. When a tab closes, release its

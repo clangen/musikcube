@@ -62,7 +62,7 @@ namespace musik { namespace core { namespace library { namespace query {
         std::vector<CategorySelection> selections;
 
         bool Run(sqlite3 *database, std::shared_ptr<const TrackListData>& result,
-            std::shared_ptr<const Library> origin = {}, const TrackPredicateSql* predicate = nullptr) const;
+            std::shared_ptr<const Library> library = {}, const TrackPredicateSql* predicate = nullptr) const;
     };
 
     struct ProjectedTrackPage {

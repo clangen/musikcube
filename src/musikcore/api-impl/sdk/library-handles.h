@@ -4,6 +4,7 @@
 #include <musikcore/library/Library.h>
 #include <musikcore/runtime/Dispatcher.h>
 #include <musikcore/library.h>
+#include <algorithm>
 #include <atomic>
 #include <musikcore/library/TrackListData.h>
 #include <stop_token>
@@ -15,7 +16,7 @@ struct mc_library {
 class ScopedLibraryRequest;
 
 namespace musik::core::ffi {
-    /* a null C handle means "the selected library". a read for that view can
+    /* a null C handle means "the selected library". a read for that library can
     be discarded after a switch. an explicit handle still addresses its library. */
     struct LibraryRequestContext {
         LibraryRequestContext(mc_context* context, const mc_library* handle);
@@ -48,6 +49,13 @@ namespace musik::core::ffi {
 }
 
 struct mc_track_list {
+    /* check the caller's count before reading any ids or indices. the library
+    pointers can take more space than the input array. */
+    static constexpr bool ValidCount(size_t count) noexcept {
+        constexpr auto width = std::max({ sizeof(int64_t), sizeof(size_t), sizeof(TrackListData::LibraryPtr) });
+        return count <= PTRDIFF_MAX / width;
+    }
+
     std::shared_ptr<const TrackListData> data;
 };
 
@@ -62,12 +70,12 @@ struct mc_library_scope_snapshot {
         const auto& ids = this->value->SourceIds();
         this->sourceFilter.ids = ids && !ids->empty() ? ids->data() : nullptr;
         this->sourceFilter.count = ids ? ids->size() : 0;
-        this->view.sources = ids ? &this->sourceFilter : nullptr;
+        this->scope.sources = ids ? &this->sourceFilter : nullptr;
     }
 
     std::shared_ptr<const musik::core::library::LibraryScopeState::Value> value;
     mc_library_source_filter sourceFilter = MC_LIBRARY_SOURCE_FILTER_DEFAULT;
-    mc_library_scope view = MC_LIBRARY_SCOPE_DEFAULT;
+    mc_library_scope scope = MC_LIBRARY_SCOPE_DEFAULT;
 };
 
 namespace musik { namespace core { namespace ffi {

@@ -277,8 +277,8 @@ void WebSocketServer::HandleRequest(connection_hdl connection, json& request) {
         if (name == wire::request::move_queue_entry || name == wire::request::remove_queue_entry ||
             name == wire::request::clear_queue || name == wire::request::play_at_index)
         {
-            this->DispatchCommand(connection, request, [name, options](mc_playback* playback) {
-                return WebSocketServer::EditQueue(playback, name, options);
+            this->DispatchCommand(connection, request, [this, name, options](mc_playback* playback) {
+                return this->EditQueue(playback, name, options);
             });
             return;
         }

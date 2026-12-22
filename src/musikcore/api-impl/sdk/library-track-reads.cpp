@@ -4,6 +4,7 @@
 #include "request.h"
 #include "../common/error.h"
 #include "../common/primitives.h"
+#include <map>
 
 namespace query = musik::core::library::query;
 using namespace musik::core::ffi;
@@ -11,11 +12,124 @@ using namespace musik::core::ffi;
 namespace {
     using musik::core::library::Library;
 
-    mc_result readPage(const Library& view, const query::TrackPageQuery& query,
+    /* the caller requests one page. group its rows by library handle and put
+    each reply back in page order. for [a:7, b:7, a:7], the batch for a fills
+    positions 0 and 2, even if b replies first. */
+    struct MixedPage : std::enable_shared_from_this<MixedPage> {
+        struct Batch {
+            Library::Shared library;
+            std::vector<size_t> positions;
+            mc_request_id request = 0;
+        };
+
+        /* each accepted read keeps the page alive until its callback runs.
+        build all batches before starting reads so these references stay valid. */
+        struct Pending {
+            std::shared_ptr<MixedPage> parent;
+            Batch& batch;
+        };
+
+        mc_context* context;
+        std::stop_token owner;
+        std::stop_token cancelled;
+        musik::core::runtime::Dispatcher::Completion finish;
+        std::unique_ptr<mc_track_page> output = std::make_unique<mc_track_page>();
+        std::vector<Batch> batches;
+        size_t next = 0;
+        size_t active = 0;
+
+        /* cancel outstanding reads when the page fails or the caller cancels it.
+        clear the completion first so a queued reply cannot finish the page twice. */
+        void Stop() {
+            this->finish = {};
+            for (const auto& batch : this->batches) {
+                if (batch.request) {
+                    this->context->mainDispatcher->Cancel(batch.request);
+                }
+            }
+        }
+
+        /* handle one library's reply. put each track back in its original
+        position on the page, then ask `Pump()` to continue or report an error. */
+        static void MC_CALL Complete(mc_result status, mc_track_page* raw, const mc_error*, void* data) {
+            std::unique_ptr<mc_track_page> page(raw);
+            std::unique_ptr<Pending> pending(static_cast<Pending*>(data));
+            auto& read = *pending->parent;
+            auto& batch = pending->batch;
+            batch.request = 0;
+            --read.active;
+            if (!read.finish || read.cancelled.stop_requested()) {
+                return;
+            }
+
+            /* a missing track still takes up one row. reject a short or reordered
+            reply before it can put another track's metadata in that slot. */
+            if (status == MC_OK) {
+                if (!page || page->names != read.output->names || page->rows.size() != batch.positions.size()) {
+                    status = MC_ERROR_IO;
+                }
+                else {
+                    for (size_t i = 0; i < batch.positions.size(); ++i) {
+                        auto& row = read.output->rows[batch.positions[i]];
+                        if (page->rows[i].id != row.id) {
+                            status = MC_ERROR_IO;
+                            break;
+                        }
+                        row = std::move(page->rows[i]);
+                    }
+                }
+            }
+            read.Pump(status);
+        }
+
+        /* start the first few reads and start more as each batch finishes.
+        limit concurrent reads so a large page cannot fill the dispatcher's
+        request queue. finish the page after the last reply or the first error. */
+        void Pump(mc_result status) {
+            constexpr size_t maxConcurrentReads = 4;
+            while (status == MC_OK && !this->cancelled.stop_requested() &&
+                this->active < maxConcurrentReads && this->next < this->batches.size())
+            {
+                auto& batch = this->batches[this->next++];
+                status = exception_barrier(nullptr, [&] {
+                    std::vector<int64_t> ids;
+                    ids.reserve(batch.positions.size());
+                    for (const auto position : batch.positions) {
+                        ids.push_back(this->output->rows[position].id);
+                    }
+                    auto pending = std::make_unique<Pending>(Pending {
+                        .parent = shared_from_this(),
+                        .batch = batch,
+                    });
+
+                    /* even an immediate reply waits for the dispatcher to call
+                    `Complete()`. `Pump()` can record the active read and return
+                    before the next callback runs. */
+                    const auto result = musik::core::library::ReadPage(
+                        { context, batch.library, owner }, std::move(ids), this->output->names, true,
+                        Complete, pending.get(), &batch.request, batch.positions.size());
+                    if (result == MC_OK) {
+                        pending.release();
+                        ++this->active;
+                    }
+                    return result;
+                });
+            }
+
+            /* deliver one result for the whole page. a page with only offline
+            rows is already complete on the first call to `Pump()`. */
+            if (status != MC_OK || !this->active) {
+                this->finish(status);
+                Stop();
+            }
+        }
+    };
+
+    mc_result readPage(const Library& library, const query::TrackPageQuery& query,
         std::unique_ptr<mc_track_page>& output, std::stop_token canceled)
     {
         auto page = std::unique_ptr<mc_track_page>(new mc_track_page);
-        if (!view.Reader()->Run(query, *page, canceled)) {
+        if (!library.Reader()->Run(query, *page, canceled)) {
             return MC_ERROR_IO;
         }
         for (const auto& row : page->rows) {
@@ -23,7 +137,7 @@ namespace {
                 return MC_ERROR_IO;
             }
         }
-        view.MetadataCache().Store(*page);
+        library.MetadataCache().Store(*page);
         output = std::move(page);
         return MC_OK;
     }
@@ -45,6 +159,88 @@ namespace {
 }
 
 namespace musik { namespace core { namespace library {
+    mc_result ReadPage(mc_context* context, const std::shared_ptr<const TrackListData>& tracks,
+        size_t offset, size_t count,
+        std::vector<std::string> fields, mc_track_query_completion_fn callback, void* data,
+        mc_request_id* request, std::stop_token owner)
+    {
+        /* a server queue can include tracks from libraries the client cannot
+        access. ask the server for metadata by queue position in that case. */
+        if (tracks->readDisplayPage) {
+            auto output = std::make_shared<std::unique_ptr<mc_track_page>>(std::make_unique<mc_track_page>());
+            auto page = std::shared_ptr<mc_track_page>(output, output->get());
+            page->names = std::move(fields);
+            auto read = [tracks, offset, count, page](auto finish, std::stop_token stop) {
+                return tracks->readDisplayPage(offset, count, page, stop, std::move(finish));
+            };
+            auto completion = [output, callback, data](mc_result status) {
+                const CompletionError error(status, "Read queue metadata");
+                callback(status, status == MC_OK ? output->release() : nullptr, error.Get(), data);
+            };
+            return context->mainDispatcher->Read(read, completion, request, owner);
+        }
+
+        /* ordinary search results share one handle. read the requested slice
+        directly and keep the full list size as the page total. */
+        const auto libraries = tracks->Libraries();
+        if (libraries.size() == 1 && libraries.front()) {
+            auto start = tracks->ids.begin() + offset;
+            return ReadPage({ context, libraries.front(), owner }, { start, start + count },
+                std::move(fields), true, callback, data, request, tracks->Size());
+        }
+
+        auto read = std::make_shared<MixedPage>();
+        read->context = context;
+        read->owner = owner;
+        read->output->names = std::move(fields);
+        read->output->total = tracks->Size();
+        read->output->rows.reserve(count);
+
+        /* group by the exact handle. two handles for the same library can
+        have different filters and caches. each map entry points to the
+        latest batch for that handle so we can split long reads at the limit. */
+        std::map<Library::Shared, size_t> groups;
+        for (size_t i = 0; i < count; ++i) {
+            auto library = tracks->LibraryAt(offset + i);
+            auto& row = read->output->rows.emplace_back();
+            row.id = tracks->ids[offset + i];
+            if (library && !ffi::ContextRuntime::Accepts(*context->mainDispatcher, *library)) {
+                return MC_ERROR_INVALID_ARGUMENT;
+            }
+            if (!library || (library->Service() && !library->Matches(library->Service().get()))) {
+                /* leave the fields empty until the library connects. dropping
+                this row would shift every following track up one position. */
+                row.fields.resize(read->output->names.size());
+                continue;
+            }
+
+            auto [group, added] = groups.try_emplace(library, read->batches.size());
+            if (added || read->batches[group->second].positions.size() == MC_TRACK_QUERY_MAX_LIMIT) {
+                group->second = read->batches.size();
+                read->batches.push_back({ .library = std::move(library), .positions = {} });
+            }
+            read->batches[group->second].positions.push_back(i);
+        }
+
+        auto start = [read](auto finish, std::stop_token stop) {
+            /* plugins can request a page from another thread. run `Pump()` and
+            `Complete()` on the same dispatcher so only one updates the page at a time. */
+            return read->context->mainDispatcher->Post([read, finish = std::move(finish), stop]() mutable {
+                if (!stop.stop_requested()) {
+                    read->finish = std::move(finish);
+                    read->cancelled = stop;
+                    read->Pump(MC_OK);
+                }
+            });
+        };
+        auto completion = [read, callback, data](mc_result status) {
+            read->Stop();
+            const ffi::CompletionError error(status, "Read mixed queue metadata");
+            callback(status, status == MC_OK ? read->output.release() : nullptr, error.Get(), data);
+        };
+        return context->mainDispatcher->Read(std::move(start), std::move(completion), request, owner);
+    }
+
     mc_result QueryTracks(const LibraryRequestContext& requestContext, const query::TrackPageQuery& query,
         mc_track_query_completion_fn callback, void* data, mc_request_id* request)
     {

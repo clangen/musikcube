@@ -185,23 +185,49 @@ namespace {
         std::mutex mutex;
         std::condition_variable changed;
         bool playing = false, stopped = false;
-        auto connection = transport.PlaybackEvent.Subscribe([&](PlaybackState state) {
+        StreamId stoppedStream;
+        std::vector<std::pair<std::string, StreamId>> events;
+        std::vector<StreamId> streamStarts;
+        auto stream = transport.StreamEvent.Subscribe([&](StreamState state, const std::string& uri, StreamId streamId) {
+            std::lock_guard lock(mutex);
+            events.emplace_back(uri, streamId);
+            if (state == StreamState::Playing) {
+                streamStarts.push_back(streamId);
+            }
+        });
+        auto connection = transport.PlaybackEvent.Subscribe([&](PlaybackState state, StreamId streamId) {
             std::lock_guard lock(mutex);
             playing |= state == PlaybackState::Playing;
-            stopped |= playing && state == PlaybackState::Stopped;
+            if (playing && state == PlaybackState::Stopped) {
+                stopped = true;
+                stoppedStream = streamId;
+            }
             changed.notify_one();
         });
-        transport.Start(first.string(), ITransport::Gain {}, ITransport::StartMode::Immediate);
+        const auto firstId = transport.Start(first.string(), ITransport::Gain {}, ITransport::StartMode::Immediate);
         std::unique_lock lock(mutex);
         changed.wait(lock, [&] { return playing; });
         lock.unlock();
-        transport.PrepareNextTrack(second.string(), ITransport::Gain {});
+        const auto secondId = transport.PrepareNextTrack(second.string(), ITransport::Gain {});
         if (!nextPrepared()) {
             return false;
         }
         lock.lock();
         changed.wait(lock, [&] { return stopped; });
-        return read(nullptr, 0) > 0;
+        for (const auto& [uri, id] : events) {
+            if ((uri == first.string() && id != firstId) || (uri == second.string() && id != secondId)) {
+                return false;
+            }
+        }
+        if (!firstId || !secondId || firstId == secondId || stoppedStream != secondId ||
+            streamStarts != std::vector<StreamId> { firstId, secondId })
+        {
+            std::fputs("Stream events did not follow the prepared player\n", stderr);
+            return false;
+        }
+        lock.unlock();
+        /* the second stream already played. a late edit cannot cancel it. */
+        return !transport.CancelNextTrack(secondId) && read(nullptr, 0) > 0;
     }
 
     bool checkGapless(const std::vector<CapturedFrame>& frames) {
@@ -441,8 +467,14 @@ namespace {
 
         /* The bounded output queue keeps the current track away from EOF
            while both commands replace the next player. */
-        transport.PrepareNextTrack(superseded.string(), {});
+        const auto removed = transport.PrepareNextTrack(superseded.string(), {});
+        if (!transport.CancelNextTrack(removed)) {
+            hold(false);
+            return false;
+        }
         transport.PrepareNextTrack(next.string(), {});
+        /* a delayed cancellation for the removed occurrence leaves the new one intact. */
+        transport.CancelNextTrack(removed);
         hold(false);
         const bool captured = waitFrames(firstFrames + nextFrames);
         transport.Stop();
@@ -484,7 +516,7 @@ namespace {
         std::condition_variable changed;
         unsigned failures = 0;
         bool finished = false;
-        auto connection = transport.StreamEvent.Subscribe([&](auto state, const std::string&) {
+        auto connection = transport.StreamEvent.Subscribe([&](auto state, const std::string&, auto) {
             std::lock_guard lock(mutex);
             failures += state == musik::core::audio::StreamState::OpenFailed;
             finished |= state == musik::core::audio::StreamState::Finished;
@@ -521,13 +553,13 @@ namespace {
         }
         else if (action == PausedReplacement::FailedOpen) {
             std::promise<void> failure;
-            auto failed = transport.StreamEvent.Subscribe([&](auto state, const std::string&) {
+            auto failed = transport.StreamEvent.Subscribe([&](auto state, const std::string&, auto) {
                 if (state == musik::core::audio::StreamState::OpenFailed) {
                     failure.set_value();
                 }
             });
             std::atomic_bool claimedPlaying = false;
-            auto playing = transport.PlaybackEvent.Subscribe([&](auto state) {
+            auto playing = transport.PlaybackEvent.Subscribe([&](auto state, auto) {
                 if (state == musik::core::audio::PlaybackState::Playing) {
                     claimedPlaying = true;
                 }
@@ -614,7 +646,7 @@ namespace {
         std::promise<void> buffered;
         auto ready = buffered.get_future();
         mc_result command = MC_OK;
-        auto subscription = transport.StreamEvent.Subscribe([&](auto state, const std::string&) {
+        auto subscription = transport.StreamEvent.Subscribe([&](auto state, const std::string&, auto) {
             if (state == musik::core::audio::StreamState::Buffering) {
                 if (prepare) {
                     transport.SetPosition(0.25);
@@ -656,7 +688,7 @@ namespace {
         }
         auto playback = OpenFixturePlayback(*context.Get(), service);
         std::promise<void> started;
-        auto connection = transport->PlaybackEvent.Subscribe([&](auto state) {
+        auto connection = transport->PlaybackEvent.Subscribe([&](auto state, auto) {
             if (state == musik::core::audio::PlaybackState::Playing) {
                 started.set_value();
             }
@@ -870,7 +902,7 @@ namespace {
         std::promise<void> stopped;
         std::atomic<bool> destroyed = false;
         std::atomic<bool> failed = false;
-        auto events = transport.StreamEvent.Subscribe([&](StreamState state, std::string) {
+        auto events = transport.StreamEvent.Subscribe([&](StreamState state, std::string, auto) {
             if (state == StreamState::Destroyed) {
                 destroyed = true;
             }
@@ -878,7 +910,7 @@ namespace {
                 failed = true;
             }
         });
-        auto playback = transport.PlaybackEvent.Subscribe([&](PlaybackState state) {
+        auto playback = transport.PlaybackEvent.Subscribe([&](PlaybackState state, auto) {
             if (state == PlaybackState::Stopped) {
                 stopped.set_value();
             }
@@ -1222,7 +1254,7 @@ namespace {
         std::condition_variable changed;
         bool playing = false;
         CrossfadeTransport transport;
-        auto connection = transport.PlaybackEvent.Subscribe([&](auto state) {
+        auto connection = transport.PlaybackEvent.Subscribe([&](auto state, auto) {
             if (state == musik::core::audio::PlaybackState::Playing) {
                 std::lock_guard lock(mutex);
                 playing = true;
@@ -1270,7 +1302,7 @@ namespace {
         std::mutex mutex;
         std::condition_variable changed;
         bool decodedEof = false;
-        auto connection = transport.StreamEvent.Subscribe([&](auto state, const std::string&) {
+        auto connection = transport.StreamEvent.Subscribe([&](auto state, const std::string&, auto) {
             if (state == musik::core::audio::StreamState::AlmostDone) {
                 std::lock_guard lock(mutex);
                 decodedEof = true;

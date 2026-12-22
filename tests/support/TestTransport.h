@@ -10,7 +10,13 @@ public:
     using StreamState = musik::core::audio::StreamState;
 
     /* Record the URI and model prepared versus playing state without decoding or opening a device. */
-    void Start(const std::string& value, Gain gain, StartMode mode) override {
+    using StreamId = musik::core::audio::StreamId;
+    StreamId activeStreamId;
+    StreamId nextStreamId;
+    StreamId Start(const std::string& value, Gain gain, StartMode mode) override {
+        activeStreamId = StreamId::New();
+        nextStreamId = {};
+        preparedUri.clear();
         if (onStart) onStart();
         lastGain = gain;
         uri = value;
@@ -22,15 +28,35 @@ public:
         if (holdStartup) {
             stream = StreamState::Buffering;
         }
+        return activeStreamId;
     }
     /* Ignore prefetch: these tests exercise playback commands and do not produce audio. */
-    void PrepareNextTrack(const std::string& value, Gain) override { preparedUri = value; }
+    StreamId PrepareNextTrack(const std::string& value, Gain) override {
+        if (!value.empty() && rejectPreparations) {
+            --rejectPreparations;
+            return {};
+        }
+        preparedUri = value;
+        nextStreamId = value.empty() ? StreamId {} : StreamId::New();
+        return nextStreamId;
+    }
+    bool CancelNextTrack(StreamId streamId) override {
+        if (activeStreamId == streamId) {
+            return false;
+        }
+        if (nextStreamId == streamId) {
+            nextStreamId = {};
+            preparedUri.clear();
+        }
+        return true;
+    }
     /* Return the last started URI so the playback service can associate its current track. */
     std::string Uri() override { return uri; }
     /* Model an immediate stopped transport; engine notifications remain under the test's control. */
     /* the fake owns no asynchronous resources; Stop behavior is tested separately. */
     void Destroy() override {}
 
+    void StopForReplacement() override { this->Stop(); }
     void Stop() override {
         state = PlaybackState::Stopped;
         stream = StreamState::Stopped;
@@ -83,6 +109,7 @@ public:
     bool muted = false;
     unsigned reloads = 0;
     unsigned starts = 0;
+    unsigned rejectPreparations = 0;
     std::function<void()> onStart;
     bool holdStartup = false;
     bool completeStartupOnStateRead = false;

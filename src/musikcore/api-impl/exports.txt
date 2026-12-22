@@ -187,6 +187,7 @@ mc_settings_write
 mc_subscription_deliver
 mc_subscription_delivery_active
 mc_subscription_destroy
+mc_track_list_copy_rows
 mc_track_list_destroy
 mc_track_list_get_album_duration
 mc_track_list_get_cached_track

@@ -82,9 +82,9 @@ typedef struct mc_library_scope_change {
 } mc_library_scope_change;
 
 /**
- * Replace the browsing filters for this view. Aliases from mc_context_get_library() share
- * the change. Independently opened views keep their own filters. Pending reads for this
- * view are cancelled unless their completion has already started delivery.
+ * Replace the browsing filters for this library handle. Aliases from mc_context_get_library() share
+ * the change. Independently opened handles keep their own filters. Pending reads for this
+ * handle are cancelled unless their completion has already started delivery.
  * Track lists already returned keep their contents. Scope observers run on the thread that
  * changed the scope and receive an event only when the filters change.
  * @thread_any
@@ -156,17 +156,17 @@ typedef enum mc_library_access MC_ENUM_BASE {
 MC_CHECK_ENUM(mc_library_access);
 
 /**
- * Open a view of musik.db in a nonempty UTF-8 directory. Pass an empty output slot.
+ * Open musik.db in a nonempty UTF-8 directory. Pass an empty output slot.
  * The caller owns directory and may release it on return. Opening does not select
  * the library. Use mc_context_set_library() for a default selection.
  *
- * Read-only views open the file on first read. Read-write opens are synchronous
+ * Read-only handles open the file on first read. Read-write opens are synchronous
  * and may perform disk I/O and migrations. A newer or unrecognized schema or a
  * file with multiple hard links returns MC_ERROR_UNSUPPORTED. Rejection preserves
  * the data and schema. SQLite may checkpoint its journal on close. A conflict
  * with the configured engine or a busy database returns MC_ERROR_BUSY.
  *
- * Each open has independent browsing filters. Read-write views of the same file
+ * Each open has independent browsing filters. Read-write handles of the same file
  * share one writer. Views, results and pending operations can keep the library
  * alive independently of any context. Use any context to submit requests.
  * Keep the database in place while open.
@@ -177,8 +177,8 @@ MC_API mc_result MC_CALL mc_library_open_local(
     const char* directory, mc_library_access access, mc_library** out_library);
 
 /**
- * Read this view's status inline without changing the context selection. A read-only
- * view is connected before its first query verifies file access. A remote view
+ * Read this library's status inline without changing the context selection. A read-only
+ * handle is connected before its first query verifies file access. A remote handle
  * reconnects with its session while the authenticated database stays the same.
  * @lifetime_callback{Status and its strings}
  * @thread_any
@@ -187,9 +187,9 @@ MC_API mc_result MC_CALL mc_library_read_status(
     const mc_library* library, mc_library_status_fn read, void* user_data);
 
 /**
- * Return true when both views accept IDs from the same library. Filters may differ.
- * Aliases and views sharing a writer match. Remote views match within a session
- * until it switches databases. Older views never match new ones after a switch,
+ * Return true when both handles accept IDs from the same library. Filters may differ.
+ * Aliases and handles sharing a writer match. Remote handles match within a session
+ * until it switches databases. Older handles never match new ones after a switch,
  * even if the session returns to the original database.
  * Independent read-only opens have separate identities. Null handles never match.
  * @thread_any
@@ -360,16 +360,16 @@ MC_API mc_result MC_CALL mc_remote_session_connect_async(mc_context *context, mc
 
 /**
  * Disconnect the session and stop automatic retries until the next explicit connect.
- * Retained browsing views keep their filters while offline.
+ * Retained library handles keep their filters while offline.
  * @thread_any
  */
 MC_API mc_result MC_CALL mc_remote_session_disconnect(mc_remote_session *session);
 
 /**
- * Open an independent browsing view. When this session reconnects to the same
- * database, keep using the view, its filters, track lists and track references.
- * Connecting to a different database permanently disconnects this view.
- * Open a new view for that database. The SDK never replays interrupted requests.
+ * Open a library handle with its own filters. When this session reconnects to the same
+ * database, keep using the handle, its filters, track lists and track references.
+ * Connecting to a different database permanently disconnects this handle.
+ * Open a new handle for that database. The SDK never replays interrupted requests.
  * If a write returns MC_ERROR_OUTCOME_UNKNOWN, check its effect before retrying.
  * @owner_caller{Library handle, release with mc_library_destroy()}
  * @thread_any
@@ -867,7 +867,7 @@ typedef enum mc_predicate_field_type MC_ENUM_BASE {
 } mc_predicate_field_type;
 MC_CHECK_ENUM(mc_predicate_field_type);
 
-/** A field available when building a query in this library view. */
+/** A field available when building a query in this library. */
 typedef struct mc_predicate_field {
     const char* key; /**< Core-owned UTF-8 key valid during schema completion. */
     mc_predicate_field_type type; /**< Use tests with this type. */
@@ -1110,6 +1110,21 @@ MC_API size_t MC_CALL mc_track_list_get_count(const mc_track_list *tracks);
 MC_API int64_t MC_CALL mc_track_list_get_id(const mc_track_list *tracks, size_t track_index);
 
 /**
+ * Copy a nonempty selection of positions, retaining each row's library and preserving order and duplicates.
+ * The result has no playlist entry IDs or album grouping. No library I/O is performed.
+ * @param source List containing the selected positions.
+ * @param indices Array of zero-based positions borrowed for this call.
+ * @param count Number of positions.
+ * @param out_tracks Empty output slot. Left unchanged on failure.
+ * @retval MC_ERROR_INVALID_ARGUMENT Invalid pointers, occupied output slot, zero count or overflowing count.
+ * @retval MC_ERROR_NOT_FOUND A position is out of bounds, unresolved or display-only.
+ * @owner_caller{Track list, release with mc_track_list_destroy()}
+ * @thread_any
+ */
+MC_API mc_result MC_CALL mc_track_list_copy_rows(
+    const mc_track_list *source, const size_t *indices, size_t count, mc_track_list **out_tracks);
+
+/**
  * Stable ID of this entry when the tracks came from opening a manual playlist. Zero for smart
  * playlists, other results, an invalid index, or a remote server that does not provide entry IDs.
  * Replacing a manual playlist removes its existing entries and creates new IDs.
@@ -1141,7 +1156,7 @@ MC_API mc_result MC_CALL mc_track_list_read_async(
 
 /**
  * Return last-read metadata for a list entry without disk or network I/O. The bounded cache is
- * shared by results from the same library handle/view; entries may be stale or evicted. Use
+ * shared by results from the same library handle. Entries may be stale or evicted. Use
  * mc_track_list_read_async() to refresh values. Pass zero fields to request the title. At most MC_TRACK_QUERY_MAX_FIELDS fields are accepted. A hit transfers an
  * owned single-track page into an empty output slot. A missing track or field returns
  * MC_ERROR_NOT_FOUND. Cached values remain available after disconnecting from the originating
@@ -1220,7 +1235,8 @@ MC_API size_t MC_CALL mc_track_page_get_count(const mc_track_page *page);
 MC_API size_t MC_CALL mc_track_page_get_total(const mc_track_page* page);
 
 /**
- * Zero for a missing track or display-only metadata from a server queue.
+ * The requested ID is preserved for a removed track. Zero indicates an invalid index, an unresolved
+ * queue row or display-only metadata from a server queue. IDs belong to each row's originating library.
  * @thread_any
  */
 MC_API int64_t MC_CALL mc_track_page_get_id(const mc_track_page *page, size_t track_index);

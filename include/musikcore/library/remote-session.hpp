@@ -64,7 +64,7 @@ namespace musik { namespace core { namespace api {
         mc_result Disconnect() { return mc_remote_session_disconnect(this->session.get()); }
 
         /**
-         * Open a view that keeps its filters when this session reconnects to the same database.
+         * Open a library handle that keeps its filters when this session reconnects to the same database.
          * @thread_any
          */
         Library OpenLibrary() const {

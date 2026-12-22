@@ -307,7 +307,7 @@ MC_CHECK_ENUM(mc_playback_track_action);
  * mc_result result = mc_playback_use_track(playback, track, MC_PLAYBACK_TRACK_PLAY_NEXT);
  * @endcode
  *
- * @retval MC_ERROR_LIBRARY_MISMATCH Inserting would mix libraries in one queue.
+ * Local playback accepts tracks from multiple libraries. Remote playback requires the destination's library.
  * @retval MC_ERROR_NOT_FOUND The track's local library is unavailable.
  * @retval MC_ERROR_STALE_SNAPSHOT The track belongs to a different remote library.
  * @retval MC_ERROR_UNSUPPORTED The action is unknown.
@@ -346,9 +346,9 @@ MC_API void MC_CALL mc_play_queue_destroy(mc_play_queue **queue);
 MC_API size_t MC_CALL mc_play_queue_get_count(const mc_play_queue* queue);
 
 /**
- * Read the track IDs in queue order. Duplicates are preserved. When the
- * server's queue belongs to a third library, returns NULL and writes zero to out_count. Use
- * `mc_play_queue_get_count()` for its size.
+ * Read the track IDs in queue order, preserving duplicates. Returns NULL and writes zero to
+ * out_count if rows span libraries, have unavailable libraries or are display-only. Use
+ * `mc_play_queue_get_count()` for the size and `mc_play_queue_get_tracks()` for individual rows.
  *
  * @owner_object{ID array (queue snapshot)}
  * @lifetime_owner{ID array}
@@ -373,7 +373,8 @@ MC_API uint64_t MC_CALL mc_play_queue_get_revision(const mc_play_queue* queue);
 MC_API bool MC_CALL mc_play_queue_same_entries(const mc_play_queue* queue, const mc_play_queue* previous);
 
 /**
- * Return an owned selection sharing the ordered rows. If the server's library is inaccessible,
+ * Return an owned selection sharing the ordered rows. Each row may have a different library.
+ * If the server's library is inaccessible,
  * `mc_track_list_read_async()` can still read display metadata by queue position. Library
  * operations on those rows return MC_ERROR_NOT_FOUND.
  *
@@ -398,9 +399,10 @@ MC_API size_t MC_CALL mc_play_queue_get_current_index(const mc_play_queue *queue
 MC_API size_t MC_CALL mc_play_queue_get_retained_index(const mc_play_queue *queue);
 
 /**
- * Load an ordered result without starting playback. A stopped queue can adopt a new
- * library. While starting, buffering, prepared, playing or paused, tracks from
- * another library return MC_ERROR_LIBRARY_MISMATCH.
+ * Replace the queue without starting playback. Local playback accepts a selection from any
+ * combination of libraries. A playing or starting track keeps its original library. If the
+ * selection omits that track, it continues outside the queue and Next starts at the first
+ * playable entry. Remote playback accepts only tracks from the destination's library.
  *
  * @thread_any
  */
@@ -409,7 +411,8 @@ MC_API mc_result MC_CALL mc_playback_replace_queue(mc_playback *playback, const 
 /**
  * Replace the queue while retaining active playback. Index must identify an entry in the ordered
  * result. An index outside that result returns MC_ERROR_NOT_FOUND before sending a remote command.
- * The same library restrictions apply as for mc_playback_replace_queue().
+ * When the entry at index matches the active track's library and ID, it becomes the current
+ * entry. Otherwise the same matching rules apply as for mc_playback_replace_queue().
  *
  * @thread_any
  */
@@ -418,8 +421,8 @@ MC_API mc_result MC_CALL mc_playback_hot_swap_queue(mc_playback* playback, const
 /**
  * Insert the tracks in result order, keeping duplicates. Pass @ref MC_PLAYBACK_TRACK_PLAY_NEXT,
  * @ref MC_PLAYBACK_TRACK_APPEND, or @ref MC_PLAYBACK_TRACK_PREPEND as the action.
- * An empty result has no effect. An empty, stopped queue adopts the source library. A different source returns
- * MC_ERROR_LIBRARY_MISMATCH without changing a populated queue.
+ * An empty result has no effect. Local playback accepts tracks from different libraries.
+ * Remote playback rejects mixed input with MC_ERROR_LIBRARY_MISMATCH before sending any IDs.
  * To replace the queue and start playback, call mc_playback_play_result().
  *
  * @thread_any
@@ -474,6 +477,8 @@ typedef void (MC_CALL *mc_play_queue_changed_fn)(void* user_data, const mc_play_
 
 /**
  * Watch for changes to the play queue. Read the queue again when the callback runs.
+ * During local playback, a saved row can become available when its library connects
+ * in the background. Read metadata from the new snapshot even if the row count is unchanged.
  * The context dispatcher calls each listener independently. Pass the address of a null handle.
  * @owner_caller{Subscription, release with mc_unregister_listener()}
  * @thread_any

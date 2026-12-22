@@ -44,11 +44,11 @@ struct mc_context {
 
     struct LibraryState {
         std::stop_source selectionChangedStop{std::nostopstate};
-        std::shared_ptr<const musik::core::library::Library> view;
+        std::shared_ptr<const musik::core::library::Library> library;
         musik::core::ffi::LibraryStatus status;
         musik::core::api::Subscriptions<const mc_library_event*> subscribers;
         std::vector<std::pair<decltype(subscribers)::Delivery, mc_library_event>> events;
-    } library;
+    } libraryState;
 
     struct IndexerState {
         musik::core::api::Subscriptions<const mc_indexer_event*> subscribers;

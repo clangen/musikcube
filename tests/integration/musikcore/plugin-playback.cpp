@@ -25,7 +25,7 @@ namespace {
     bool startPlayback(GaplessTransport& transport, const char* media) {
         std::promise<void> started;
         auto ready = started.get_future();
-        auto connection = transport.StreamEvent.Subscribe([&](StreamState state, const std::string&) {
+        auto connection = transport.StreamEvent.Subscribe([&](StreamState state, const std::string&, auto) {
             if (state == StreamState::Playing) {
                 started.set_value();
             }

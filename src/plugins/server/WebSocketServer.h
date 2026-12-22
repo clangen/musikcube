@@ -154,7 +154,8 @@ class WebSocketServer {
         void RespondWithLibraryQuery(connection_hdl connection, json& request);
         void RespondWithSetVolume(connection_hdl connection, json& request);
         mc_result BuildPlaybackOverview(mc_playback* playback, json& options) const;
-        static mc_result EditQueue(mc_playback* playback, const std::string& name, const json& options);
+        bool UsesServerLibrary(const mc_play_queue* queue) const;
+        mc_result EditQueue(mc_playback* playback, const std::string& name, const json& options);
 
         void RespondWithPlaybackOverview(connection_hdl connection, json& request);
         bool RespondWithTracks(connection_hdl connection, json& request, mc_track_list* tracks, int limit, int offset);

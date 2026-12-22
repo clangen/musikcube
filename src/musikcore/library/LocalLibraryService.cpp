@@ -93,7 +93,7 @@ class LocalLibraryService::QueryCompletedMessage: public Message {
 };
 
 /* the registry never owns a service. its reservation lasts through SQLite
-close, so opening another view cannot race closing the previous writer. */
+close, so opening another library handle cannot race closing the previous writer. */
 class LocalLibraryService::Writer {
 public:
     static Shared Acquire(Shared candidate) {

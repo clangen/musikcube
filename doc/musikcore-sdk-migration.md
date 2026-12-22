@@ -46,15 +46,13 @@ not guarantee matching layouts.
   before upgrading. Existing music and playlists are retained. The old
   saved queue has no source UUID and is discarded. Previous builds that
   reject newer schemas cannot open the upgraded file.
-- A browsing change leaves playback running. Use play now to start tracks
-  from another source. Appending across libraries returns
-  `MC_ERROR_LIBRARY_MISMATCH` (Rust `LibraryMismatch`, .NET `Status.LibraryMismatch`).
-  Use `mc_library_is_same()` for live ID compatibility. A matching UUID
-  alone does not establish compatibility between independent sessions.
-- The playback session restores when its source UUID becomes available.
-  Select an explicit library after reopening or authenticating it.
-  Explicit local restore completes asynchronously. Listen for queue changes
-  before selecting the library. Stop or clear cancels pending restore.
+- Local queues accept tracks from multiple libraries. Replacing the queue
+  leaves the current stream running even if its library is absent. Use
+  `mc_library_is_same()` for live ID compatibility. A remote playback
+  destination still accepts only its own tracks.
+- All saved queues use version 2 of `playback-session.json`. Unversioned
+  prototype queues are discarded. Listen for queue changes as libraries
+  open. The restored queue can contain unavailable entries until then.
   Keep the remote session alive while streaming from that server.
 
 - Rebuild local library callers and the runtime together. The experimental

@@ -143,7 +143,7 @@ mc_result MC_CALL PluginLibraryService::GetTrackIds(void* context, const mc_trac
         return MC_ERROR_INVALID_ARGUMENT;
     }
     const auto& self = *static_cast<PluginLibraryService*>(context);
-    if (!tracks->data->library || !tracks->data->library->SameLibrary(*self.instance)) {
+    if (!tracks->data->BelongsTo(*self.instance)) {
         return MC_ERROR_NOT_FOUND;
     }
     *ids = tracks->data->ids.data();
@@ -255,7 +255,7 @@ mc_result MC_CALL PluginLibraryService::SearchTracks(
 
 mc_result MC_CALL PluginLibraryService::TracksByIds(
     void* context, const mc_library_scope* scope, const int64_t* ids, size_t count, mc_track_list** result) {
-    if (!context || !result || *result || !musik::core::ffi::valid_ids(ids, count)) {
+    if (!context || !result || *result || !mc_track_list::ValidCount(count) || !musik::core::ffi::valid_ids(ids, count)) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
@@ -368,8 +368,8 @@ mc_result MC_CALL PluginLibraryService::ReadTracks(
         return MC_ERROR_INVALID_ARGUMENT;
     }
     auto& self = *static_cast<PluginLibraryService*>(context);
-    const auto library = tracks->data->library;
-    if (!library || !library->SameLibrary(*self.instance) || !library->Service()) {
+    const auto& library = self.instance;
+    if (!library->Service() || !tracks->data->BelongsTo(*library)) {
         return MC_ERROR_UNSUPPORTED;
     }
     for (size_t i = 0; i < range->field_count; ++i) {

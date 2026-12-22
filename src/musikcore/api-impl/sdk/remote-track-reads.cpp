@@ -14,12 +14,12 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         mc_request_id* outRequest)
     {
         const auto command = std::make_shared<query::TrackProjectedPageQuery>(request);
-        auto collect = [view = requestContext.library](auto& result, auto& output) -> mc_result {
+        auto collect = [library = requestContext.library](auto& result, auto& output) -> mc_result {
             auto page = std::make_unique<mc_track_page>();
             page->names = result.Page().names;
             page->rows = result.Page().rows;
             page->total = result.Page().total;
-            view->MetadataCache().Store(*page);
+            library->MetadataCache().Store(*page);
             output = std::move(page);
             return MC_OK;
         };
@@ -34,8 +34,8 @@ namespace musik { namespace core { namespace ffi { namespace detail {
         mc_request_id* outRequest)
     {
         const auto command = query::MakeTrackSearchQuery(request);
-        auto collect = [view = requestContext.library](auto& search, auto& output) {
-            return MakeOrderedResult(search, view, output);
+        auto collect = [library = requestContext.library](auto& search, auto& output) {
+            return MakeOrderedResult(search, library, output);
         };
 
         auto completion = libraryCompletion("Search library", callback, data);
@@ -53,8 +53,8 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             (*output)->total = total;
             /* an empty page needs no server request. the context still
             delivers its callback on the next dispatch. */
-            auto start = [view = requestContext.library](auto finish, std::stop_token) {
-                finish(view->Matches(view->Service().get()) ? MC_OK : MC_ERROR_IO);
+            auto start = [library = requestContext.library](auto finish, std::stop_token) {
+                finish(library->Matches(library->Service().get()) ? MC_OK : MC_ERROR_IO);
                 return MC_OK;
             };
 
@@ -66,9 +66,11 @@ namespace musik { namespace core { namespace ffi { namespace detail {
             return requestContext.Read(start, completion, request);
         }
 
+        /* ask the server for each id once. rebuild the requested order below
+        so repeated tracks each get a row when `MixedPage` merges the reply. */
         const auto command = std::make_shared<query::TrackMetadataBatchQuery>(
             std::unordered_set<int64_t>(ids.begin(), ids.end()), fields);
-        auto collect = [view = requestContext.library, ids = std::move(ids), fields = std::move(fields), keepMissing, total](
+        auto collect = [library = requestContext.library, ids = std::move(ids), fields = std::move(fields), keepMissing, total](
             auto& batch, auto& output) -> mc_result {
             if (!fields.empty() && batch.Page().names != fields) {
                 return MC_ERROR_IO;
@@ -94,7 +96,7 @@ namespace musik { namespace core { namespace ffi { namespace detail {
                     page->rows.push_back(std::move(row));
                 }
             }
-            view->MetadataCache().Store(*page);
+            library->MetadataCache().Store(*page);
             output = std::move(page);
             return MC_OK;
         };

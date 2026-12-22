@@ -9,6 +9,8 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
     inline constexpr unsigned MinimumPlaybackApiVersion = 22;
     inline constexpr unsigned ClientSdkVersion = 24;
     inline constexpr std::size_t MaxPageSize = 1000;
+    /* Leave room for decimal 64-bit IDs inside a WebSocket frame. */
+    inline constexpr std::size_t MaxCommandIds = 100000;
 
     namespace request {
         inline constexpr char add_queue_tracks[] = "add_queue_tracks";
@@ -206,9 +208,19 @@ namespace musik { namespace core { namespace net { namespace server_websocket {
         inline constexpr char start[] = "start";
     }
 
-    /* a controller displaying another library's tags cannot use its keys or open its files. */
+    /* Only display tags can cross library boundaries. Never forward arbitrary
+       source-specific fields, identifiers, file paths or connection details. */
     inline bool IsDisplayField(std::string_view name) noexcept {
-        return name != "id" && !name.ends_with("_id") && name != "uri" &&
-            name != "filename" && name != "directory";
+        constexpr std::string_view fields[] = {
+            "title", "artist", "album", "album_artist", "genre", "composer", "year", "date",
+            "track", "disc", "duration", "bpm", "rating", "lyrics", "last_played", "play_count",
+            "date_added", "date_updated",
+        };
+        for (const auto field : fields) {
+            if (field == name) {
+                return true;
+            }
+        }
+        return false;
     }
 } } } }

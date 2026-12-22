@@ -129,7 +129,7 @@ namespace wrapper_tests {
             {
                 return playbackFailure(__LINE__);
             }
-            output->PlaybackEvent.Publish(audio::PlaybackState::Prepared);
+            output->PlaybackEvent.Publish(audio::PlaybackState::Prepared, output->activeStreamId);
             host.Dispatch();
             host.Dispatch();
             appMessages->Dispatch();
@@ -142,7 +142,7 @@ namespace wrapper_tests {
             {
                 return playbackFailure(__LINE__);
             }
-            output->PlaybackEvent.Publish(audio::PlaybackState::Prepared);
+            output->PlaybackEvent.Publish(audio::PlaybackState::Prepared, output->activeStreamId);
             host.Dispatch();
             host.Dispatch();
             appMessages->Dispatch();
@@ -164,19 +164,19 @@ namespace wrapper_tests {
             auto playback = OpenFixturePlayback(*context.Get(), service);
             std::weak_ptr<LibraryService> writer;
             {
-                const auto view = api::Library::OpenLocal(
+                const auto library = api::Library::OpenLocal(
                     api::ReadPath(MC_PATH_DATA) + "/explicit-playback", api::LibraryAccess::ReadWrite);
-                const auto& origin = view.Get()->instance;
-                writer = origin->Service();
+                const auto& instance = library.Get()->instance;
+                writer = instance->Service();
                 auto seed = std::make_shared<SeedPlaybackTrack>();
-                if (!origin->Service()->EnqueueAndWait(seed) || seed->GetStatus() != db::IQuery::Finished) {
+                if (!instance->Service()->EnqueueAndWait(seed) || seed->GetStatus() != db::IQuery::Finished) {
                     return playbackFailure(__LINE__);
                 }
                 const int64_t id = 1;
-                auto tracks = view.MakeTrackList(&id, 1);
+                auto tracks = library.MakeTrackList(&id, 1);
                 const auto start = [&] {
                     return playback.Play(tracks, 0) == MC_OK &&
-                        origin->Dispatcher().Call([] { return MC_OK; }) == MC_OK;
+                        instance->Dispatcher().Call([] { return MC_OK; }) == MC_OK;
                 };
                 if (!start() || output->starts || playback.Control(MC_PLAYBACK_STOP) != MC_OK) {
                     return playbackFailure(__LINE__);
@@ -193,20 +193,27 @@ namespace wrapper_tests {
                 }
                 for (const auto stream : { audio::StreamState::Buffering, audio::StreamState::Buffered }) {
                     output->stream = stream;
-                    if (playback.ReplaceQueue(result) != MC_ERROR_LIBRARY_MISMATCH ||
-                        playback.HotSwapQueue(result, 0) != MC_ERROR_LIBRARY_MISMATCH)
+                    if (playback.ReplaceQueue(result) != MC_OK || playback.HotSwapQueue(result, 0) != MC_OK ||
+                        service.Queue().CurrentIndex() != audio::PlaybackQueue::NoPosition || output->starts != 1)
                     {
                         return playbackFailure(__LINE__);
                     }
                 }
+                output->StreamEvent.Publish(output->stream, output->Uri(), output->activeStreamId);
+                host.Dispatch();
+                const auto detached = playback.CurrentTrack();
+                if (!detached || !detached->GetLibrary().SameLibrary(library) || playback.Queue()->CurrentIndex() != SIZE_MAX) {
+                    return playbackFailure(__LINE__);
+                }
                 service.Stop();
+                output->StreamEvent.Publish(audio::StreamState::Destroyed, output->Uri(), output->activeStreamId);
                 playback.ClearQueue();
                 {
                     audio::LocalPlaybackService closing(host.Queue(), local, output);
                     closing.Initialize();
                     auto closingPlayback = OpenFixturePlayback(*context.Get(), closing);
                     if (closingPlayback.Play(tracks, 0) != MC_OK ||
-                        origin->Dispatcher().Call([] { return MC_OK; }) != MC_OK)
+                        instance->Dispatcher().Call([] { return MC_OK; }) != MC_OK)
                     {
                         return playbackFailure(__LINE__);
                     }
@@ -224,11 +231,10 @@ namespace wrapper_tests {
             output->duration = -1;
             audio::LocalPlaybackService service(host.Queue(), local, output);
             auto playback = OpenFixturePlayback(*context.Get(), service);
-            const std::array ids { result.Id(0) };
-            const auto revision = service.Queue().RestoreEntries(ids, musik::core::ffi::CreateLibrary(local));
-            if (!revision || !service.Queue().StartAt(0, *revision, [](LibraryService&) { return true; })) {
+            if (playback.ReplaceQueue(result) != MC_OK) {
                 return playbackFailure(__LINE__);
             }
+            service.Queue().Select(service.Queue().TokenAt(0), 0);
             const auto gate = std::make_shared<LibraryGate>();
             auto entered = gate->entered.get_future();
             if (!local->Enqueue(gate)) {
@@ -251,15 +257,17 @@ namespace wrapper_tests {
             }
         }
 
-        /* a restored queue must retain its origin across snapshots and edits. */
+        /* a restored queue must retain its library across snapshots and edits. */
         {
             const auto output = std::make_shared<TestTransport>();
             audio::LocalPlaybackService restored(host.Queue(), local, output);
             auto playback = OpenFixturePlayback(*context.Get(), restored);
             const std::array ids { result.Id(0), result.Id(1) };
-            if (!restored.Queue().RestoreEntries(ids, musik::core::ffi::CreateLibrary(local))) {
-                return playbackFailure(__LINE__);
-            }
+            const auto source = musik::core::ffi::CreateLibrary(local);
+            restored.Queue().RestoreEntries({
+                { .id = ids[0], .library = source, .uuid = {} },
+                { .id = ids[1], .library = source, .uuid = {} },
+            });
             auto before = playback.Queue();
             auto tracks = before->Tracks();
             bool loaded = false;
@@ -277,7 +285,7 @@ namespace wrapper_tests {
                 std::fprintf(stderr, "restored queue lost cached metadata after reorder\n");
                 return playbackFailure(__LINE__);
             }
-            /* appending from another matching view must not replace the queue's warmed cache. */
+            /* appending from another handle to that library must not replace the queue's warmed cache. */
             const auto other = OpenFixtureLibrary();
             const auto appended = other->MakeTrackList(ids.data(), ids.size());
             if (playback.UseTrack(appended.Ref(0), MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
@@ -317,8 +325,8 @@ namespace wrapper_tests {
             local->Indexer()->Finished.Publish(1);
             output->state = audio::PlaybackState::Prepared;
             output->stream = audio::StreamState::Buffered;
-            output->StreamEvent.Publish(output->stream, output->uri);
-            output->PlaybackEvent.Publish(output->state);
+            output->StreamEvent.Publish(output->stream, output->uri, output->activeStreamId);
+            output->PlaybackEvent.Publish(output->state, output->activeStreamId);
             host.Dispatch();
             const auto metadata = playback.CurrentTrackMetadata();
             if (!metadata || metadata->Id() != result.Id(0)) {
@@ -355,7 +363,10 @@ namespace wrapper_tests {
                 return playbackFailure(__LINE__);
             }
             const std::vector<int64_t> expected { result.Id(0), result.Id(1), result.Id(0), result.Id(1) };
-            if (service.Queue().Ids() != expected) {
+            const auto snapshot = playback.Queue();
+            size_t count = 0;
+            const auto ids = snapshot->Ids(count);
+            if (!ids || count != expected.size() || !std::equal(expected.begin(), expected.end(), ids)) {
                 return playbackFailure(__LINE__);
             }
         }
@@ -450,11 +461,15 @@ namespace wrapper_tests {
             }
             /* release each retained track before checking cache invalidation. */
             const auto readRating = [&]() -> std::optional<int64_t> {
-                std::optional<api::Track> track;
-                cacheService.Queue().ResolveTrack(0, {}, [&](const api::Track& result, musik::core::StateVersion) {
-                    track = result;
-                });
-                if (!host.Await([&] { return track.has_value(); })) {
+                const auto starts = cacheTransport->starts;
+                cacheService.Play(0);
+                if (!host.Await([&] { return cacheTransport->starts > starts; })) {
+                    return std::nullopt;
+                }
+                cacheTransport->StreamEvent.Publish(audio::StreamState::Buffered, cacheTransport->Uri(), cacheTransport->activeStreamId);
+                host.Dispatch();
+                const auto track = cacheService.GetPlaying();
+                if (!track) {
                     return std::nullopt;
                 }
                 return track->Rating().value_or(0);
@@ -574,7 +589,7 @@ namespace wrapper_tests {
             if (!fallbackState || fallbackState->duration != 1.0) {
                 return playbackFailure(__LINE__);
             }
-            transport->StreamEvent.Publish(musik::core::audio::StreamState::Buffered, transport->Uri());
+            transport->StreamEvent.Publish(musik::core::audio::StreamState::Buffered, transport->Uri(), transport->activeStreamId);
             if (!host.Await([&] { return static_cast<bool>(service.GetPlaying()); })) {
                 return playbackFailure(__LINE__);
             }
@@ -598,7 +613,10 @@ namespace wrapper_tests {
                     durationService.GetDuration() != expected) {
                     return playbackFailure(__LINE__);
                 }
-                const auto loaded = durationService.GetTrack(1);
+                durationTransport->StreamEvent.Publish(audio::StreamState::Buffered,
+                    durationTransport->Uri(), durationTransport->activeStreamId);
+                host.Dispatch();
+                const auto loaded = durationService.GetPlaying();
                 const auto duration = loaded ? loaded->Duration() : std::nullopt;
                 const bool valid = expected > 0 || std::string_view(value) == "0";
                 if (!loaded || duration.has_value() != valid || (duration && duration->count() != expected))
@@ -717,9 +735,27 @@ namespace wrapper_tests {
             crossingMove = playback->Queue();
             if (!crossingMove || playback->Move(*crossingMove, 5, 0) != MC_OK ||
                 service.Queue().CurrentIndex() != 4) return playbackFailure(__LINE__);
-            if (playback->Control(MC_PLAYBACK_TOGGLE_SHUFFLE) != MC_OK ||
-                playback->ReplaceQueue(projection) != MC_OK || service.Queue().IsShuffled() ||
-                service.Queue().Count() != expected.size()) return playbackFailure(__LINE__);
+            if (playback->Control(MC_PLAYBACK_TOGGLE_SHUFFLE) != MC_OK) {
+                return playbackFailure(__LINE__);
+            }
+            host.Dispatch();
+            host.Dispatch();
+            /* replacing a shuffled queue turns shuffle off. listeners must
+            see that mode change even when no playback command follows. */
+            unsigned changes = 0;
+            auto modes = playback->RegisterListener([&](const mc_playback_event&) {
+                ++changes;
+            }, { MC_PLAYBACK_CHANGED_MODE });
+            if (playback->ReplaceQueue(projection) != MC_OK || service.Queue().IsShuffled() ||
+                service.Queue().Count() != expected.size()) {
+                return playbackFailure(__LINE__);
+            }
+            host.Dispatch();
+            host.Dispatch();
+            if (changes != 1) {
+                return playbackFailure(__LINE__);
+            }
+            modes.UnregisterListener();
 
             service.Stop();
             service.ClearQueue();
@@ -730,7 +766,7 @@ namespace wrapper_tests {
                 service.Queue().Count() == 0;
             if (!rejected || !captureMatches() ||
                 playback->UseTrack(first, MC_PLAYBACK_TRACK_APPEND) != MC_OK ||
-                service.Queue().TrackLibrary()->Service() != local || playback->ClearQueue() != MC_OK)
+                service.Queue().LibraryAt(0)->Service() != local || playback->ClearQueue() != MC_OK)
             {
                 return playbackFailure(__LINE__);
             }
@@ -833,7 +869,7 @@ namespace wrapper_tests {
             service.Stop();
             service.ClearQueue();
             const bool adopted = context.Dispatch() == MC_OK && loaded == MC_OK &&
-                service.Queue().TrackLibrary()->Service() == local;
+                service.Queue().LibraryAt(0)->Service() == local;
             if (!adopted || playback->Play(result, 0) != MC_OK || playback->UseTrack(second, MC_PLAYBACK_TRACK_APPEND) != MC_OK) {
                 return playbackFailure(__LINE__);
             }
@@ -984,9 +1020,9 @@ namespace wrapper_tests {
                 return playbackFailure(__LINE__);
             }
             stateTransport->state = musik::core::audio::PlaybackState::Prepared;
-            stateTransport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Prepared);
+            stateTransport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Prepared, stateTransport->activeStreamId);
             stateTransport->stream = musik::core::audio::StreamState::Buffered;
-            stateTransport->StreamEvent.Publish(musik::core::audio::StreamState::Buffered, stateTransport->Uri());
+            stateTransport->StreamEvent.Publish(musik::core::audio::StreamState::Buffered, stateTransport->Uri(), stateTransport->activeStreamId);
             stateTransport->VolumeChanged.Publish();
             stateTransport->VolumeChanged.Publish();
             stateTransport->TimeChanged.Publish(0);
@@ -1170,7 +1206,7 @@ namespace wrapper_tests {
             }
 
             /* Cancel an immediate start before the transport ever enters Playing. */
-            stateTransport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Stopped);
+            stateTransport->PlaybackEvent.Publish(musik::core::audio::PlaybackState::Stopped, stateTransport->activeStreamId);
             host.Dispatch();
             host.Dispatch();
             unsigned trackChanges = 0;
@@ -1186,7 +1222,7 @@ namespace wrapper_tests {
             stateTransport->state = musik::core::audio::PlaybackState::Stopped;
             for (const auto stream : { musik::core::audio::StreamState::Buffering, musik::core::audio::StreamState::Buffered }) {
                 stateTransport->stream = stream;
-                stateTransport->StreamEvent.Publish(stream, stateTransport->Uri());
+                stateTransport->StreamEvent.Publish(stream, stateTransport->Uri(), stateTransport->activeStreamId);
                 host.Dispatch();
                 host.Dispatch();
                 if (trackChanges != 1 || !statePlayback.CurrentTrack()) {
@@ -1197,7 +1233,7 @@ namespace wrapper_tests {
             if (statePlayback.Control(MC_PLAYBACK_STOP) != MC_OK) {
                 return playbackFailure(__LINE__);
             }
-            stateTransport->StreamEvent.Publish(musik::core::audio::StreamState::Stopped, stateTransport->Uri());
+            stateTransport->StreamEvent.Publish(musik::core::audio::StreamState::Stopped, stateTransport->Uri(), stateTransport->activeStreamId);
             host.Dispatch();
             host.Dispatch();
             if (trackChanges != 2 || statePlayback.CurrentTrack() || stateService.GetPlaying()) {

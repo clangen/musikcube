@@ -82,52 +82,45 @@ StreamState CrossfadeTransport::GetStreamState() {
     return this->activePlayerState;
 }
 
-void CrossfadeTransport::PrepareNextTrack(const std::string& uri, Gain gain) {
+StreamId CrossfadeTransport::PrepareNextTrack(const std::string& uri, Gain gain) {
     Lock lock(this->stateMutex);
     musik::contract::Assert(!this->destroyed.load(), "preparing a destroyed transport");
+    this->nextStreamId = uri.empty() ? StreamId {} : StreamId::New();
     this->next.Reset(uri, gain);
+    return this->nextStreamId;
 }
 
-void CrossfadeTransport::Start(const std::string& uri, Gain gain, StartMode mode) {
-    {
-        Lock lock(this->stateMutex);
-        musik::contract::Assert(!this->destroyed.load(), "starting a destroyed transport");
-
-        musik::debug::info(TAG, "trying to play " + uri);
-
-        this->intent = mode == StartMode::Immediate ? Intent::Play : Intent::Prepare;
-
-        /* in many cases (e.g. the user is skipping through tracks,
-        the requested track may already be queued up. use it, if it is */
-        if (this->next.player && this->next.player->GetUrl() == uri) {
-            this->RetireActive(mode == StartMode::Immediate);
-            this->next.TransferTo(this->active);
-
-            if (this->active.player) {
-                this->RaiseStreamEvent(
-                    this->active.player->GetStreamState(),
-                    this->active.player.get());
-            }
-
-            if (this->intent == Intent::Play) {
-                this->active.Start();
-            }
-            else if (this->intent == Intent::Prepare && this->activePlayerState == StreamState::Buffered) {
-                this->SetPlaybackState(PlaybackState::Prepared);
-            }
-        }
-        else {
-            this->RetireActive(mode == StartMode::Immediate);
-            this->active.Reset(uri, gain);
-            this->next.Stop();
-            if (this->active.player) {
-                this->RaiseStreamEvent(StreamState::Buffering, this->active.player.get());
-            }
-        }
-        if (auto tail = this->retiring.lock(); tail && !this->active.started) {
-            this->FadeWhileOpening(std::move(tail));
-        }
+bool CrossfadeTransport::CancelNextTrack(StreamId stream) {
+    Lock lock(this->stateMutex);
+    if (this->activeStreamId == stream) {
+        return false;
     }
+    if (this->nextStreamId == stream) {
+        this->next.Reset();
+        this->nextStreamId = {};
+    }
+    return true;
+}
+
+StreamId CrossfadeTransport::Start(const std::string& uri, Gain gain, StartMode mode) {
+    Lock lock(this->stateMutex);
+    musik::contract::Assert(!this->destroyed.load(), "starting a destroyed transport");
+    musik::debug::info(TAG, "trying to play " + uri);
+    this->intent = mode == StartMode::Immediate ? Intent::Play : Intent::Prepare;
+
+    /* an explicit start is a new stream even if the prepared URI matches.
+    only the automatic handoff promotes the prepared player. */
+    this->RetireActive(mode == StartMode::Immediate);
+    this->activeStreamId = StreamId::New();
+    this->active.Reset(uri, gain);
+    this->next.Stop();
+    if (this->active.player) {
+        this->RaiseStreamEvent(StreamState::Buffering, this->active.player.get());
+    }
+    if (auto tail = this->retiring.lock(); tail && !this->active.started) {
+        this->FadeWhileOpening(std::move(tail));
+    }
+    return this->activeStreamId;
 }
 
 std::string CrossfadeTransport::Uri() {
@@ -309,6 +302,7 @@ void CrossfadeTransport::OnPlayerFinished(Player* player) {
     this->next.StopIf(player);
 
     if (this->next.player) {
+        this->activeStreamId = this->nextStreamId;
         this->next.TransferTo(this->active);
         if (this->intent == Intent::Play) {
             this->active.Start();
@@ -329,6 +323,9 @@ void CrossfadeTransport::OnPlayerOpenFailed(Player* player) {
     }
     else if (player == this->next.player.get()) {
         /* failure prebuffering the next source must not stop audible audio. */
+        if (this->nextStreamId) {
+            this->StreamEvent.Publish(StreamState::OpenFailed, player->GetUrl(), this->nextStreamId);
+        }
         this->next.Reset();
     }
 }
@@ -352,6 +349,7 @@ void CrossfadeTransport::OnPlayerMixPoint(Player* player, int id, double time) {
         return;
     }
     this->RetireActive(true);
+    this->activeStreamId = this->nextStreamId;
     this->next.TransferTo(this->active);
     if (this->intent == Intent::Play) {
         this->active.Start();
@@ -400,22 +398,26 @@ void CrossfadeTransport::RetireActive(bool overlap) {
 
 void CrossfadeTransport::SetPlaybackState(PlaybackState state) {
     bool changed = false;
+    StreamId streamId;
 
     {
         Lock lock(this->stateMutex);
+        streamId = this->activeStreamId;
         changed = (this->playbackState != state);
         this->playbackState = static_cast<PlaybackState>(state);
     }
 
     if (changed) {
-        this->PlaybackEvent.Publish(state);
+        this->PlaybackEvent.Publish(state, streamId);
     }
 }
 
 void CrossfadeTransport::RaiseStreamEvent(StreamState type, Player const* player) {
     bool eventIsFromActivePlayer = false;
+    StreamId streamId;
     {
         Lock lock(this->stateMutex);
+        streamId = this->activeStreamId;
         eventIsFromActivePlayer = (player == this->active.player.get());
         if (eventIsFromActivePlayer) {
             this->activePlayerState = static_cast<StreamState>(type);
@@ -423,7 +425,7 @@ void CrossfadeTransport::RaiseStreamEvent(StreamState type, Player const* player
     }
 
     if (eventIsFromActivePlayer) {
-        this->StreamEvent.Publish(type, player->GetUrl());
+        this->StreamEvent.Publish(type, player->GetUrl(), streamId);
     }
 }
 

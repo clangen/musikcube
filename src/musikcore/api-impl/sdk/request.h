@@ -43,6 +43,7 @@ namespace musik { namespace core { namespace ffi {
         virtual mc_result ConfigurePlaybackDestination(mc_playback_destination,
             const std::shared_ptr<const musik::core::library::Library>&) { return MC_ERROR_UNSUPPORTED; }
         virtual mc_result OpenPlayback(mc_playback** out) = 0;
+        virtual void RestorePlaybackSource(const std::shared_ptr<LibraryService>& source) = 0;
         virtual mc_result SelectLibrary(mc_library_kind kind) = 0;
         virtual mc_result SelectLibrary(const std::shared_ptr<const musik::core::library::Library>&) {
             return MC_ERROR_UNSUPPORTED;

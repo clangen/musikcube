@@ -80,7 +80,7 @@ typedef enum mc_result
     MC_ERROR_OUTCOME_UNKNOWN = 13, /**< The write may have taken effect. Check the current state before retrying. */
     MC_ERROR_WRONG_THREAD = 14, /**< Call this function on its required thread. */
     MC_ERROR_REQUEST_TOO_LARGE = 15, /**< The request exceeds the supported size limit. */
-    MC_ERROR_LIBRARY_MISMATCH = 16 /**< The tracks belong to a different library than the play queue. */
+    MC_ERROR_LIBRARY_MISMATCH = 16 /**< The selection's libraries are incompatible with this playback operation. */
 } mc_result;
 MC_CHECK_ENUM(mc_result);
 

@@ -12,8 +12,6 @@ namespace musik { namespace core { namespace net {
     using namespace std::chrono_literals;
 
     namespace wire = server_websocket;
-    /* leave room for decimal 64-bit IDs inside the server's WebSocket frame. */
-    constexpr size_t maxCommandIds = 100000;
 
     constexpr char playbackRequestPrefix[] = "playback-";
 
@@ -225,16 +223,20 @@ namespace musik { namespace core { namespace net {
     }
 
     mc_result RemotePlaybackService::SendTracks(const char* name, const TrackListData& tracks, Json options) {
-        if (!tracks.library) {
+        if (tracks.IsMixedLibrary()) {
+            return MC_ERROR_LIBRARY_MISMATCH;
+        }
+        if (tracks.Libraries().empty()) {
             return MC_ERROR_NOT_FOUND;
         }
+        const auto& library = tracks.Libraries().front();
         /* check and send against one socket. a zero version would allow
         the command to run on whichever database is connected next. */
-        const auto connection = tracks.library->ConnectionVersion();
-        if (connection == StateVersion{} || tracks.library->Service() != this->service.lock()) {
+        const auto connection = library->ConnectionVersion();
+        if (connection == StateVersion{} || library->Service() != this->service.lock()) {
             return MC_ERROR_STALE_SNAPSHOT;
         }
-        if (tracks.ids.size() > maxCommandIds) {
+        if (tracks.ids.size() > wire::MaxCommandIds) {
             return MC_ERROR_REQUEST_TOO_LARGE;
         }
         return this->Send(name, std::move(options), connection, {}, tracks.ids);
@@ -468,7 +470,7 @@ namespace musik { namespace core { namespace net {
         this->pending.shuffled = sample.shuffled;
         this->pending.localLibrary = localLibrary;
         if (this->queue.tracks && this->queue.queueVersion == queueVersion &&
-            static_cast<bool>(this->queue.tracks->library) == localLibrary)
+            (this->queue.tracks->readDisplayPage == nullptr) == localLibrary)
         {
             queueChanged = this->UpdateQueuePosition();
         }
@@ -533,6 +535,11 @@ namespace musik { namespace core { namespace net {
                     auto track = library::query::serialization::ProjectedRowFromJson(row);
                     if (track.id || track.fields.size() != page.names.size()) {
                         return MC_ERROR_IO;
+                    }
+                    for (size_t i = 0; i < page.names.size(); ++i) {
+                        if (!wire::IsDisplayField(page.names[i])) {
+                            track.fields[i].clear();
+                        }
                     }
                     page.rows.push_back(std::move(track));
                 }

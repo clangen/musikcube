@@ -541,8 +541,9 @@ namespace runtime_tests {
             api::Context source(localOnly);
             std::ofstream session(std::filesystem::u8path(api::ReadPath(MC_PATH_DATA)) / "playback-session.json");
             session << nlohmann::json {
-                { "uuid", source.GetLibraryStatus().uuid },
-                { "tracks", { 9999 } },
+                { "version", 2 },
+                { "sources", { source.GetLibraryStatus().uuid } },
+                { "tracks", { { 0, 9999 } } },
                 { "index", 0 },
                 { "position", 1.0 },
             };
@@ -551,7 +552,13 @@ namespace runtime_tests {
             }
         }
         api::Context restored(options);
-        const auto queue = restored.GetPlayback().Queue();
+        auto queue = restored.GetPlayback().Queue();
+        while (queue && queue->Size() && !queue->Tracks().Id(0)) {
+            if (!TEST_CHECK(restored.WaitAndDispatch() == MC_OK)) {
+                return false;
+            }
+            queue = restored.GetPlayback().Queue();
+        }
         return TEST_CHECK(queue && queue->Size() == 0);
     }
 }

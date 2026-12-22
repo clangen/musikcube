@@ -59,6 +59,16 @@ void Snapshots::Put(const std::string& key, mc_play_queue** queue) {
     });
 }
 
+void Snapshots::Reject(const std::string& key) {
+    mc_play_queue* empty = nullptr;
+    Put(key, &empty);
+}
+
+bool Snapshots::Rejected(const std::string& key) const {
+    const auto it = this->cache.find(key);
+    return it != this->cache.end() && !it->second.queue;
+}
+
 void Snapshots::Remove(const std::string& key) {
     this->Prune();
     this->cache.erase(key);

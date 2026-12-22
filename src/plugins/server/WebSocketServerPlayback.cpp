@@ -347,6 +347,21 @@ mc_result WebSocketServer::BuildPlaybackOverview(mc_playback* playback, json& op
     return MC_OK;
 }
 
+bool WebSocketServer::UsesServerLibrary(const mc_play_queue* queue) const {
+    if (!mc_play_queue_get_count(queue)) {
+        return true;
+    }
+    mc_track_list* raw = nullptr;
+    if (mc_play_queue_get_tracks(queue, &raw) != MC_OK) {
+        return false;
+    }
+    musik::core::api::TrackList tracks(raw);
+    const auto& library = *this->context.library;
+    const int64_t* ids = nullptr;
+    size_t count = 0;
+    return library.get_track_ids(library.context, tracks.Get(), &ids, &count) == MC_OK;
+}
+
 mc_result WebSocketServer::EditQueue(mc_playback* playback, const std::string& name, const json& options) {
     if (name == wire::request::clear_queue) {
         return mc_playback_queue_clear(playback);
@@ -371,6 +386,10 @@ mc_result WebSocketServer::EditQueue(mc_playback* playback, const std::string& n
         if (options.at(wire::field::queue_version) != mc_play_queue_get_revision(queue.get())) {
             return MC_ERROR_STALE_SNAPSHOT;
         }
+    }
+    else if (!this->UsesServerLibrary(queue.get())) {
+        /* Legacy clients can only play unversioned positions in the server's own library. */
+        return MC_ERROR_STALE_SNAPSHOT;
     }
     const auto index = options.at(wire::field::index).get<size_t>();
     if (name == wire::request::play_at_index) {
@@ -431,6 +450,10 @@ void WebSocketServer::RespondWithPlayQueueTracks(connection_hdl connection, json
                 this->RespondWithFailure(connection, request);
             }
         }, connection);
+        return;
+    }
+    if (type == wire::value::snapshot && this->snapshots.Rejected(request[wire::field::device_id])) {
+        this->RespondWithFailure(connection, request, MC_ERROR_LIBRARY_MISMATCH);
         return;
     }
     this->SendQueueTracks(connection, request,
@@ -511,6 +534,10 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
             data.push_back(ids[start + i]);
         }
     }
+    else if (idsOnly && !this->UsesServerLibrary(queue)) {
+        this->RespondWithFailure(connection, request, MC_ERROR_LIBRARY_MISMATCH);
+        return;
+    }
     else if (queue && static_cast<size_t>(offset) < count) {
         mc_track_list* raw = nullptr;
         if (mc_play_queue_get_tracks(queue, &raw) != MC_OK) {
@@ -536,10 +563,6 @@ void WebSocketServer::SendQueueTracks(connection_hdl connection, json& request, 
             size_t size = 0;
             const auto& library = *this->context.library;
             const bool serverIds = library.get_track_ids(library.context, tracks.Get(), &ids, &size) == MC_OK;
-            if (idsOnly && !serverIds) {
-                this->RespondWithFailure(connection, request, MC_ERROR_LIBRARY_MISMATCH);
-                return;
-            }
             this->ReadQueueMetadata(connection, request, tracks.Get(), range, idsOnly, serverIds, queueVersion);
             return;
         }
@@ -566,6 +589,12 @@ void WebSocketServer::RespondWithPlayTracks(connection_hdl connection, json& req
     const auto& library = *context.library;
     mc_track_list* raw = nullptr;
     mc_result status = MC_ERROR_INVALID_ARGUMENT;
+    if ((options.contains(wire::field::ids) && options.at(wire::field::ids).size() > wire::MaxCommandIds) ||
+        (options.contains(wire::field::external_ids) && options.at(wire::field::external_ids).size() > wire::MaxCommandIds))
+    {
+        this->RespondWithFailure(connection, request, MC_ERROR_REQUEST_TOO_LARGE);
+        return;
+    }
     if (options.contains(wire::field::ids) && options[wire::field::ids].is_array()) {
         const auto ids = options[wire::field::ids].get<std::vector<int64_t>>();
         status = library.tracks_by_ids(library.context, nullptr, ids.data(), ids.size(), &raw);
@@ -649,7 +678,12 @@ void WebSocketServer::RespondWithPlayAllTracks(connection_hdl connection, json& 
 }
 
 void WebSocketServer::RespondWithPlaySnapshotTracks(connection_hdl connection, json& request) {
-    const auto* snapshot = this->snapshots.Get(request[wire::field::device_id]);
+    const auto device = request[wire::field::device_id].get<std::string>();
+    const auto* snapshot = this->snapshots.Get(device);
+    if (this->snapshots.Rejected(device) || (snapshot && !this->UsesServerLibrary(snapshot))) {
+        this->RespondWithFailure(connection, request, MC_ERROR_LIBRARY_MISMATCH);
+        return;
+    }
     mc_track_list* raw = nullptr;
     auto status = snapshot ? mc_play_queue_get_tracks(snapshot, &raw) : MC_ERROR_NOT_FOUND;
     if (status == MC_OK) {
@@ -1036,6 +1070,11 @@ void WebSocketServer::RespondWithSnapshotPlayQueue(connection_hdl connection, js
         }
         if (status == MC_OK) {
             const auto device = request[wire::field::device_id].get<std::string>();
+            if (!this->UsesServerLibrary(queue->get())) {
+                this->snapshots.Reject(device);
+                this->RespondWithFailure(connection, request, MC_ERROR_LIBRARY_MISMATCH);
+                return;
+            }
             auto* raw = queue->release();
             this->snapshots.Put(device, &raw);
             this->RespondWithSuccess(connection, request);

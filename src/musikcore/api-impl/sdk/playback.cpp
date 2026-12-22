@@ -17,14 +17,22 @@ musik::core::StateVersion mc_playback::DestinationVersion() const {
 }
 
 template<class Operation>
-mc_result mc_playback::WithService(Operation&& operation, const musik::core::library::Library* origin) const {
+mc_result mc_playback::WithService(Operation&& operation, const TrackListData* input) const {
 #ifdef MUSIKCORE_ABI_TEST_WITHOUT_PLAYBACK
     return MC_ERROR_UNSUPPORTED;
 #else
     const auto version = DestinationVersion();
     return RunOnDispatcherSync([&]() -> mc_result {
-        if (origin && !musik::core::ffi::ContextRuntime::Accepts(*this->mainDispatcher.lock(), *origin)) {
-            return MC_ERROR_INVALID_ARGUMENT;
+        if (input) {
+            const auto dispatcher = this->mainDispatcher.lock();
+            for (const auto& library : input->Libraries()) {
+                if (!library) {
+                    return MC_ERROR_NOT_FOUND;
+                }
+                if (!musik::core::ffi::ContextRuntime::Accepts(*dispatcher, *library)) {
+                    return MC_ERROR_INVALID_ARGUMENT;
+                }
+            }
         }
         if (DestinationVersion() != version) return MC_ERROR_STALE_SNAPSHOT;
         const auto selection = this->destination.lock();
@@ -212,7 +220,7 @@ size_t MC_CALL mc_play_queue_get_count(const mc_play_queue* queue) {
 }
 
 const int64_t* MC_CALL mc_play_queue_get_ids(const mc_play_queue* queue, size_t* out_count) {
-    const auto* tracks = queue ? queue->tracks.get() : nullptr;
+    const auto* tracks = queue && queue->tracks && !queue->tracks->IsMixedLibrary() ? queue->tracks.get() : nullptr;
     if (out_count) {
         *out_count = tracks ? tracks->ids.size() : 0;
     }
@@ -235,7 +243,7 @@ mc_result MC_CALL mc_play_queue_get_tracks(const mc_play_queue* queue, mc_track_
         if (!queue || !result || *result) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (!queue->tracks || (!queue->tracks->library && !queue->tracks->readDisplayPage)) {
+        if (!queue->tracks || (queue->tracks->Libraries().empty() && !queue->tracks->readDisplayPage)) {
             return MC_ERROR_NOT_FOUND;
         }
         *result = new mc_track_list { queue->tracks };
@@ -261,12 +269,12 @@ static mc_result useTrackList(mc_playback* playback, const mc_track_list* result
         if (!playback || !result) {
             return MC_ERROR_INVALID_ARGUMENT;
         }
-        if (!result->data->library) {
+        if (result->data->Libraries().empty()) {
             return MC_ERROR_NOT_FOUND;
         }
         return playback->WithService([&](auto& target) {
             return operation(target, *result->data);
-        }, result->data->library.get());
+        }, result->data.get());
     });
 }
 
@@ -335,10 +343,10 @@ mc_result MC_CALL mc_playback_use_track(
         if (action < MC_PLAYBACK_TRACK_PLAY_NOW || action > MC_PLAYBACK_TRACK_PREPEND) {
             return MC_ERROR_UNSUPPORTED;
         }
+        const TrackListData tracks({ track->id }, track->library);
         return playback->WithService([&](auto& target) -> mc_result {
-            const TrackListData tracks({ track->id }, track->library);
             return action == MC_PLAYBACK_TRACK_PLAY_NOW ? target.Play(tracks, 0) : target.Insert(tracks, action);
-        }, track->library.get());
+        }, &tracks);
     });
 }
 

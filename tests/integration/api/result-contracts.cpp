@@ -170,6 +170,35 @@ namespace {
         }
 
         reference = search.Ref(0);
+        /* Row selection copies playable identities in caller order. Search
+           grouping and album duration do not describe the reordered result. */
+        const size_t selection[] = { 2, 0, 2 };
+        const auto selected = search.CopyRows(selection, 3);
+        if (selected.Size() != 3 || selected.Id(0) != 3 || selected.Id(1) != 1 || selected.Id(2) != 3 ||
+            !selected.Ref(1).GetLibrary().SameLibrary(library) || selected.StartsAlbum(0) || selected.AlbumDurationSeconds(0))
+        {
+            return false;
+        }
+        const size_t invalid[] = { 0, 3 };
+        mc_track_list* selectedRows = nullptr;
+        if (mc_track_list_copy_rows(nullptr, selection, 3, &selectedRows) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_copy_rows(search.Get(), nullptr, 3, &selectedRows) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_copy_rows(search.Get(), selection, 0, &selectedRows) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_copy_rows(search.Get(), selection, SIZE_MAX, &selectedRows) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_copy_rows(search.Get(), selection, 3, nullptr) != MC_ERROR_INVALID_ARGUMENT ||
+            mc_track_list_copy_rows(search.Get(), invalid, 2, &selectedRows) != MC_ERROR_NOT_FOUND || selectedRows ||
+            mc_track_list_copy_rows(byDuration.Get(), selection, 3, &selectedRows) != MC_OK)
+        {
+            mc_track_list_destroy(&selectedRows);
+            return false;
+        }
+        byDuration = {};
+        const api::TrackList retainedRows(selectedRows);
+        if (mc_track_list_copy_rows(search.Get(), selection, 3, &selectedRows) != MC_ERROR_INVALID_ARGUMENT ||
+            selectedRows != retainedRows.Get() || retainedRows.Ref(1).Id() != 2)
+        {
+            return false;
+        }
         const int64_t ids[] = {2, 1, 2, 999, 3};
         ordered = library.MakeTrackList(ids, 5);
         for (const auto offset : {size_t{0}, size_t{3}, size_t{5}, SIZE_MAX}) {
@@ -195,6 +224,16 @@ namespace {
         /* Empty reads still describe their projection, allowing callers to
            inspect a successful page uniformly without a special null result. */
         const auto empty = library.MakeTrackList(nullptr, 0);
+        mc_track_ref* emptyRef = nullptr;
+        mc_track_list* copy = nullptr;
+        const size_t first = 0;
+        if (empty.Size() || mc_track_list_get_ref(empty.Get(), 0, &emptyRef) != MC_ERROR_NOT_FOUND || emptyRef ||
+            mc_track_list_copy_rows(empty.Get(), &first, 1, &copy) != MC_ERROR_NOT_FOUND || copy)
+        {
+            mc_track_ref_destroy(&emptyRef);
+            mc_track_list_destroy(&copy);
+            return false;
+        }
         auto expected = calls + 1;
         empty.Read(context, {0, 0, {MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ALBUM}}, receive);
         if (!dispatch(expected) || status != MC_OK || page.Size() || page.Total() != 0 || page.FieldCount() != 2) {

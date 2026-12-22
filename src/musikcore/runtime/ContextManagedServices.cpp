@@ -241,6 +241,12 @@ namespace musik { namespace core { namespace ffi {
             return mc_playback::Open(*this->context, this->playbackDestination, out);
         }
 
+        void RestorePlaybackSource(const LibraryService::Shared& source) override {
+            if (this->playback) {
+                this->playback->RestoreSession(CreateLibrary(source));
+            }
+        }
+
         mc_result ConfigurePlaybackDestination(mc_playback_destination destination, const library::Library::Shared& library) override {
             if (destination == MC_PLAYBACK_DESTINATION_LOCAL) {
                 return this->playbackDestination->SelectLocal();
@@ -457,24 +463,24 @@ namespace musik { namespace core { namespace ffi {
             library::Library::Shared identity;
             if (status.state == MC_LIBRARY_CONNECTED) {
                 /* the socket can close before the host handles its connected event.
-                keep the last authenticated view until a new login replaces it. */
+                keep the last authenticated library until a new login replaces it. */
                 identity = CreateLibrary(this->active);
                 if (!identity) {
                     status.state = MC_LIBRARY_DISCONNECTED;
                 }
                 else if (this->active == this->remote) {
-                    if (!this->configuredRemoteView || !this->configuredRemoteView->SameLibrary(*identity)) {
-                        this->configuredRemoteView = identity;
+                    if (!this->configuredRemoteLibrary || !this->configuredRemoteLibrary->SameLibrary(*identity)) {
+                        this->configuredRemoteLibrary = identity;
                     }
-                    identity = this->configuredRemoteView;
+                    identity = this->configuredRemoteLibrary;
                 }
             }
             publish_library_selection(*this->context, std::move(identity), std::move(status), selectionChanged);
         }
 
         void OnRemoteStateChanged(LibraryService::ConnectionState state) {
-            if (this->playback && state == LibraryService::ConnectionState::Connected) {
-                this->playback->RestoreSession(CreateLibrary(this->remote));
+            if (state == LibraryService::ConnectionState::Connected) {
+                this->RestorePlaybackSource(this->remote);
             }
             if (!this->explicitLibrary && this->active == this->remote) {
                 this->PublishSelection(false);
@@ -498,7 +504,7 @@ namespace musik { namespace core { namespace ffi {
         std::shared_ptr<library::RemoteLibraryService> remote;
         LibraryService::Shared active;
         std::shared_ptr<const musik::core::library::Library> explicitLibrary;
-        library::Library::Shared configuredRemoteView;
+        library::Library::Shared configuredRemoteLibrary;
         std::shared_ptr<CoreNotifications> notifications;
         mc_context* context = nullptr;
         std::unique_ptr<audio::LocalPlaybackService> playback;
