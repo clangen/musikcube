@@ -9,13 +9,13 @@ include(.cmake/StaticMsvcRuntime.cmake)
 
 project(musikcube)
 
+include(.cmake/ConfigureCxx.cmake)
 include(.cmake/StageVendorSources.cmake)
 include_directories(
   "${json_SOURCE_DIR}"
   "${sqlite_SOURCE_DIR}"
   "${utfcpp_SOURCE_DIR}/source"
   "${websocketpp_SOURCE_DIR}")
-include(.cmake/ConfigureCxx.cmake)
 
 set (musikcube_VERSION_MAJOR 4)
 set (musikcube_VERSION_MINOR 0)

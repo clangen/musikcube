@@ -5,6 +5,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER MATCHES "zig-[^/]+/
   set_tests_properties(build.zig.shared_finalizers PROPERTIES LABELS "integration;build;contract")
 endif()
 
+add_test(NAME build.cxx20_requirements COMMAND "${CMAKE_COMMAND}"
+  "-DSOURCE=${PROJECT_SOURCE_DIR}"
+  "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/bin/cxx20-requirements"
+  -P "${PROJECT_SOURCE_DIR}/tests/scripts/check-cxx20.cmake")
+set_tests_properties(build.cxx20_requirements PROPERTIES LABELS "integration;build;contract" TIMEOUT 60)
+
 add_test(NAME musikcore.abi.link_boundary COMMAND "${CMAKE_COMMAND}"
   "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/integration/binary/link-boundary"
   "-DBUILD=${CMAKE_CURRENT_BINARY_DIR}/bin/link-boundary"

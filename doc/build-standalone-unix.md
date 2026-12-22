@@ -24,6 +24,30 @@ Regular build instructions can be found on the [Github project page, here](https
 
 # Instructions
 
+## Compiler requirements
+
+Building musikcube 4.0 from source requires CMake 3.21 or newer and a C++20
+compiler and standard library. Before downloading dependencies, CMake checks
+for `std::source_location`, `std::jthread` and `std::ranges::find`.
+
+For a native build, Debian 11 (Bullseye) ships [GCC 10](https://packages.debian.org/bullseye/g++)
+and [CMake 3.18](https://packages.debian.org/bullseye/cmake). Both are too old.
+[GCC's library support table](https://gcc.gnu.org/onlinedocs/libstdc++/manual/status.html)
+lists 11.1 as the first libstdc++ release with `std::source_location`.
+Debian 12 (Bookworm) ships [GCC 12](https://packages.debian.org/bookworm/g++).
+If you have several toolchains installed, select a matching compiler pair in
+a fresh build directory. For example, with GCC 12 installed, run these commands
+from the checkout after installing the [native build dependencies](https://github.com/clangen/musikcube/wiki/building).
+
+```sh
+cmake -S . -B build/gcc12 -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12
+cmake --build build/gcc12 --parallel
+```
+
+The standalone Linux x86-64 build uses its own Zig toolchain. Follow the
+[Zig vendor build instructions](#build-the-linux-x86-64-vendor-libraries-with-zig)
+for that build.
+
 ## Build host
 
 Run `node script/doctor.js` to check the build host and checkout prerequisites.
@@ -83,8 +107,6 @@ From the build root, run `node ./musikcube/script/build-vendor-libraries.js --co
 The builder stages the pinned Zig release automatically. To stage it separately, run `node ./musikcube/script/stage-zig-toolchain.js .` from the build root. The script prints the directory containing the compiler wrappers. The toolchain, downloads, caches, and temporary files live in `.vendor-cache` under that root.
 
 ## Compile `musikcube`
-
-Use a C++20-capable compiler for the application build.
 
 Now that we have all required dependencies available it's time to compile the app itself. As mentioned above we want the resulting binary to be relocatable on the filesystem, so some special pre- and post-processing must happen. Specifically: we need to gather copies of all dependencies and rewrite their `rpaths` if necessary. We also need to collect and include resource files like themes and localization files, then create `.deb`, `.rpm`, and `.tar.bz2` archives for distribution. As in the previous step all of this complexity has been hidden behind a script.
 
