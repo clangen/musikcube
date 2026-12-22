@@ -25,7 +25,7 @@ const { appendToQueue, checkQueue } = require('../scenarios/queue');
 const { checkTransport, openOutputGate } = require('../scenarios/transport');
 const { checkPlaylists } = require('../scenarios/playlists');
 const { checkBrowse } = require('../scenarios/browse');
-const { checkSettings } = require('../scenarios/settings');
+const { checkSettings, startLastFmFixture } = require('../scenarios/settings');
 
 /* Stage the production app/assets with only the plugins required to index the generated fixture. */
 function stageRuntime(runtime, binaryDir, { settings, lyrics, localDaemon }) {
@@ -170,6 +170,7 @@ async function checkWorkflow(runtime, database, screenshots,
   }
 
   const launch = () => new Terminal(runtime, env, localDaemon ? 28 : 18, 140, { windowsHost });
+  const lastFm = !isWindows && ['settings', 'all'].includes(scenario) ? await startLastFmFixture(env) : undefined;
   let terminal = launch();
 
   /* Wait for the final intended row before capturing; an earlier matching
@@ -272,6 +273,7 @@ async function checkWorkflow(runtime, database, screenshots,
     }
     throw new Error(`${error.message}\n${terminal.screen.text()}\nPTY output tail ${JSON.stringify(terminal.transcript.toString())}`);
   } finally {
+    lastFm?.close();
     outputGate?.close();
     await terminal.close();
     if (localDaemon) await promisify(execFile)(daemonExecutable, ['--stop'], { env, timeout: 8000 });

@@ -115,14 +115,12 @@ static std::string gernateSignedUrlParams(
     Ex_MD5_Update(&context, (const void*)toHash.c_str(), (unsigned long) toHash.length());
     Ex_MD5_Final(rawDigest, &context);
 
-    /* convert to hex */
-    char hexDigest[33];
-    for (size_t i = 0; i < 16; i++) {
-        snprintf(&(hexDigest[i * 2]), 16 * 2, "%02x", (unsigned int)rawDigest[i]);
+    constexpr char hex[] = "0123456789abcdef";
+    urlParams += "&format=json&api_sig=";
+    for (const auto byte : rawDigest) {
+        urlParams += hex[byte >> 4];
+        urlParams += hex[byte & 0x0f];
     }
-    hexDigest[32] = 0;
-
-    urlParams += "&format=json&api_sig=" + std::string(hexDigest);
     return urlParams;
 }
 

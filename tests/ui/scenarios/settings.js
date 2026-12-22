@@ -1,5 +1,26 @@
 /* Exercise playback and plugin settings independently of library navigation. */
 const { DOWN, RIGHT, HOME, END } = require('../support/library');
+const { createServer } = require('node:http');
+const { once } = require('node:events');
+
+/* exercise account linking through the real HTTP client without contacting Last.fm. */
+async function startLastFmFixture(env) {
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    const params = url.searchParams;
+    if (url.hostname === 'ws.audioscrobbler.com' && params.get('method') === 'auth.getToken' &&
+      /^[0-9a-f]{32}$/.test(params.get('api_sig'))) {
+      response.end(JSON.stringify({ token: 'fixture-link-token' }));
+    } else {
+      response.writeHead(400).end();
+    }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  env.http_proxy = 'http://127.0.0.1:' + server.address().port;
+  env.no_proxy = '127.0.0.1,localhost';
+  return server;
+}
 
 async function checkSuperBinding(terminal) {
   terminal.send('?');
@@ -133,11 +154,15 @@ async function checkSettings(terminal, { staged, hasServer }) {
 
     terminal.send('\x1b[Z'.repeat(hasServer ? 11 : 10) + '\r');
     await terminal.expect('no last.fm account registered');
+    if (!terminal.isConpty) {
+      terminal.send('\r');
+      await terminal.expect('fixture-link-token', { timeoutMs: 2000 });
+    }
     terminal.send('\x1b');
     await terminal.expect('configure plugins', { absent: 'last.fm registration' });
   }
 }
 
-module.exports = { checkSettings };
+module.exports = { checkSettings, startLastFmFixture };
 
 if (require.main === module) require('../support/run-scenario').run('settings');
