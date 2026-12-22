@@ -108,6 +108,18 @@ async function checkWorkflow(runtime, database, screenshots,
     settings.AppQuitKey = 'KEY_F(10)';
     settings.ColorTheme = 'nord';
     settings.UsePaletteColors = true;
+    if (termValue === 'screen-256color') {
+      const themes = join(fixture, 'musikcube', 'themes');
+      fs.mkdirSync(themes, { recursive: true });
+      settings.ColorTheme = 'hex-only';
+      fs.writeFileSync(join(themes, 'hex-only.json'), JSON.stringify({
+        name: settings.ColorTheme, schemaVersion: 1,
+        colors: {
+          button_foreground_normal: { hex: '#333333' },
+          button_background_normal: { hex: '#58d689' },
+        },
+      }));
+    }
   }
   if (scenario === 'lyrics' && !isWindows) {
     settings.DisableWindowTitleUpdates = false;
@@ -268,13 +280,16 @@ async function checkWorkflow(runtime, database, screenshots,
        happened to match before a shutdown crash. */
     if (scenario === 'term') {
       await terminal.expect('F10  quit', { absent: 'KEY_F(10)', timeoutMs: 1500 });
-      if (termValue === 'xterm-256color') {
-        const rows = terminal.screen.text().split('\n');
-        const y = rows.findIndex(line => line.includes('F10  quit'));
+      const rows = terminal.screen.text().split('\n');
+      const y = rows.findIndex(line => line.includes('F10  quit'));
+      if (termValue === 'xterm-256color' || termValue === 'screen-256color') {
         const [foreground, background] = terminal.screen.styles[y][rows[y].indexOf('F10  quit')];
-        if (foreground !== 'rgb(48,48,48)' || background !== 'rgb(135,175,215)') {
-          throw new Error('Expected Nord shortcut colors, got ' + foreground + ' on ' + background);
+        const expected = termValue === 'screen-256color' ? 'rgb(95,215,135)' : 'rgb(135,175,215)';
+        if (foreground !== 'rgb(48,48,48)' || background !== expected) {
+          throw new Error('Unexpected ' + settings.ColorTheme + ' shortcut colors, got ' + foreground + ' on ' + background);
         }
+      }
+      if (termValue === 'xterm-256color') {
         const click = '\x1b[<0;' + (rows[y].indexOf('F10  quit') + 1) + ';' + (y + 1);
         terminal.send(click + 'M' + click + 'm');
       } else {
@@ -430,7 +445,7 @@ async function main(defaultScenario) {
           windowsHost: isWindows ? resolve(values['conpty-host']) : undefined,
         };
         if (values.scenario === 'term') {
-          for (const termValue of ['xterm-256color', undefined, 'musikcube-invalid-terminal']) {
+          for (const termValue of ['xterm-256color', 'screen-256color', undefined, 'musikcube-invalid-terminal']) {
             try {
               await checkWorkflow(variant.runtime, database, undefined, { ...options, termValue });
             } catch (error) {

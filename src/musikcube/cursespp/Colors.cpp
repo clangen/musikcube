@@ -154,6 +154,28 @@ palette, use ones that most closely match our desired colors */
 #define COLOR_256_OFFWHITE 251
 
 #define SCALE(x) ((x * 1000) / 255)
+
+/* the first 16 colors depend on the terminal theme. search the fixed
+6x6x6 color cube and the 24 shades of gray in the xterm palette. */
+static int closestPaletteColor(int red, int green, int blue) {
+    constexpr int levels[] = { 0, 95, 135, 175, 215, 255 };
+    int closest = 16;
+    int bestDistance = 3 * 255 * 255 + 1;
+    for (int index = 16; index < 256; ++index) {
+        const int cube = index - 16;
+        const int gray = 8 + 10 * (index - 232);
+        const int dr = red - (index < 232 ? levels[cube / 36] : gray);
+        const int dg = green - (index < 232 ? levels[cube / 6 % 6] : gray);
+        const int db = blue - (index < 232 ? levels[cube % 6] : gray);
+        const int distance = dr * dr + dg * dg + db * db;
+        if (distance < bestDistance) {
+            closest = index;
+            bestDistance = distance;
+        }
+    }
+    return closest;
+}
+
 struct ThemeColor {
     ThemeColor() {
         Set(0, 0, 0, 0, -1);
@@ -177,6 +199,9 @@ struct ThemeColor {
                 this->b = rgb & 0x0000ff;
                 this->r = rgb >> 16;
                 this->g = (rgb >> 8) & 0x0000ff;
+                if (palette == -1) {
+                    this->palette = closestPaletteColor(this->r, this->g, this->b);
+                }
             }
             else if (palette > 15 && palette < 256) {
                 /* we may have already been initialized with a default
