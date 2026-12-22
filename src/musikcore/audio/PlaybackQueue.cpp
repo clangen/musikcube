@@ -25,10 +25,13 @@ StateVersion PlaybackQueue::Commit(std::unique_lock<std::mutex>& lock, Change::K
         this->sources.clear();
         std::unordered_set<LibraryService*> seen;
         for (const auto& row : this->entries) {
-            if (row.library && (this->sources.empty() || this->sources.back() != row.library) &&
+            if (row.library && (this->sources.empty() || this->sources.back().library != row.library) &&
                 seen.insert(row.library->Service().get()).second)
             {
-                this->sources.push_back(row.library);
+                this->sources.push_back({
+                    .library = row.library,
+                    .connection = row.library->ConnectionVersion(),
+                });
             }
         }
     }
@@ -55,7 +58,12 @@ std::vector<PlaybackQueue::Entry> PlaybackQueue::Entries() const {
 
 std::vector<library::Library::Shared> PlaybackQueue::Sources() const {
     std::lock_guard lock(this->mutex);
-    return this->sources;
+    std::vector<library::Library::Shared> result;
+    result.reserve(this->sources.size());
+    for (const auto& source : this->sources) {
+        result.push_back(source.library);
+    }
+    return result;
 }
 
 library::Library::Shared PlaybackQueue::LibraryAt(size_t index) const {
@@ -443,6 +451,15 @@ void PlaybackQueue::UpdateSaved(const library::Library::Shared& source, std::opt
         verified.insert(ids->begin(), ids->end());
     }
     std::unique_lock lock(this->mutex);
+    /* retries can report several states while a library is offline. keep the
+    queue revision and the UI's loaded pages until a connection changes or
+    the server switches databases. */
+    if (!source && std::none_of(this->sources.begin(), this->sources.end(), [](const Source& item) {
+            return item.library->ConnectionVersion() != item.connection || item.library->IsRetired();
+        }))
+    {
+        return;
+    }
     /* Compact once when a whole database disappears. Remap the unshuffled
     positions too, so deleting several occurrences doesn't require repeated scans. */
     std::vector<size_t> ranks(this->originalIndices.size());

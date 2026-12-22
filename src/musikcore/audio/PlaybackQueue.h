@@ -71,6 +71,11 @@ namespace musik { namespace core { namespace audio {
         void Select(uint64_t token, size_t hint);
 
     private:
+        struct Source {
+            library::Library::Shared library;
+            StateVersion connection;
+        };
+
         bool IsCurrent(const mc_play_queue& snapshot) const;
         size_t Find(uint64_t token, size_t hint) const;
         void Install(std::vector<Entry> rows, size_t current = NoPosition);
@@ -81,7 +86,7 @@ namespace musik { namespace core { namespace audio {
         const std::function<void(Change)> changed;
         mutable std::mutex mutex;
         std::vector<Entry> entries;
-        std::vector<library::Library::Shared> sources;
+        std::vector<Source> sources;
         uint64_t lastToken = 0;
         /* edits invalidate the shared snapshot. existing readers keep their copy. */
         std::shared_ptr<const TrackListData> cachedTrackList;

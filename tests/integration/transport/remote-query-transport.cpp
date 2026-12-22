@@ -2751,7 +2751,8 @@ namespace {
         /* the second server fails its first handshake. automatic recovery
         must notify the queue even without a remote session listener. */
         std::atomic<unsigned> attempts = 0;
-        Server second(true, {}, {}, false, false, {}, [&] { return ++attempts > 1; });
+        std::atomic<bool> accept = true;
+        Server second(true, {}, {}, false, false, {}, [&] { return ++attempts > 1 && accept; });
         second.UseTestUuid(true);
         endpoint.websocket_port = second.Port();
         RemoteSession retry(endpoint);
@@ -2777,7 +2778,32 @@ namespace {
                     page.Track(1).Title() == "Origin" && page.Track(2).Title() == "Origin";
                 result = readable ? MC_OK : MC_ERROR_INTERNAL;
             });
-        return wait([&] { return result.has_value(); }) && result == MC_OK;
+        if (!wait([&] { return result.has_value(); }) || result != MC_OK) {
+            return failure(__LINE__);
+        }
+
+        /* a failed retry leaves the same rows offline. the UI should keep its
+        loaded pages until the server actually becomes available again. */
+        const auto online = playback.Queue();
+        if (retry.Disconnect() != MC_OK ||
+            !wait([&] { return displayed && !displayed->SameEntries(*online); }))
+        {
+            return failure(__LINE__);
+        }
+        const auto offline = playback.Queue();
+        accept = false;
+        result.reset();
+        retry.Connect(context, connected);
+        if (!wait([&] { return result.has_value(); }) || result != MC_ERROR_IO ||
+            !playback.Queue()->SameEntries(*offline))
+        {
+            return failure(__LINE__);
+        }
+        accept = true;
+        return wait([&] {
+            return displayed && !displayed->SameEntries(*offline) &&
+                displayed->Tracks().Ref(1).GetLibrary().GetStatus().state == MC_LIBRARY_CONNECTED;
+        });
     }
 
     bool checkRemoteReconnect() {
