@@ -83,6 +83,7 @@ static std::set<std::string> SUPPORTED_FORMATS = {
     "flac",
     "m4a",
     "mp3",
+    "mp4",
     "mpc",
     "ogg",
     "opus",
@@ -212,23 +213,26 @@ bool TaglibMetadataReader::Read(const char* uri, MetadataWriter *track) {
 
     const std::string::size_type lastDot = path.find_last_of(".");
     if (lastDot != std::string::npos) {
-        extension = path.substr(lastDot + 1).c_str();
+        extension = str::ToLowerCopy(path.substr(lastDot + 1));
     }
 
     /* first, process everything except ID3v2. this logic applies
     to everything except ID3v2 (including ID3v1) */
     try {
-        this->ReadGeneric(uri, extension, track);
+        if (!this->ReadGeneric(uri, extension, track)) {
+            return false;
+        }
     }
     catch (...) {
+        if (extension == "mp4") {
+            return false;
+        }
         std::cerr << "generic tag read for " << uri << "failed!";
     }
 
     /* ID3v2 is a trainwreck, so it requires special processing */
-    if (extension.size()) {
-        if (ID3V2_FORMATS.find(str::ToLowerCopy(extension)) != ID3V2_FORMATS.end()) {
-            this->ReadID3V2(uri, track);
-        }
+    if (ID3V2_FORMATS.contains(extension)) {
+        this->ReadID3V2(uri, track);
     }
 
     /* always use the filename as the title if we can't resolve one */
@@ -254,6 +258,16 @@ bool TaglibMetadataReader::ReadGeneric(
     if (file.isNull() && extension == "ogg") {
         file = TagLib::FileRef(); /* closes the file */
         file = resolveOggType(uri);
+    }
+
+    /* video-only MP4 files can have tags. check for audio before writing
+    any metadata or falling back to the filename as the title. */
+    const auto* mp4File = dynamic_cast<TagLib::MP4::File*>(file.file());
+    if (extension == "mp4") {
+        const auto* audio = mp4File ? mp4File->audioProperties() : nullptr;
+        if (!audio || audio->channels() <= 0) {
+            return false;
+        }
     }
 
     TagLib::Tag *tag = file.tag();
@@ -315,7 +329,6 @@ bool TaglibMetadataReader::ReadGeneric(
             NOT exposed a map with normalized keys, so we have to do special property
             handling here... */
             if (!handled) {
-                const auto mp4File = dynamic_cast<TagLib::MP4::File*>(file.file());
                 if (mp4File && mp4File->hasMP4Tag()) {
                     auto mp4TagMap = static_cast<TagLib::MP4::Tag*>(tag)->itemMap();
                     this->ExtractValueForKey(mp4TagMap, "aART", "album_artist", target);

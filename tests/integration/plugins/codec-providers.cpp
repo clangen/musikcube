@@ -192,6 +192,35 @@ namespace {
         file << lyrics;
     }
 
+    /* put video first, as in a typical movie. the tag reader only needs
+    the track headers and sample description, so no encoder is required. */
+    void writeMp4(const fs::path& path, bool withAudio) {
+        const auto word = [](uint32_t value) {
+            std::string bytes;
+            for (int shift = 24; shift >= 0; shift -= 8) {
+                bytes.push_back(static_cast<char>(value >> shift));
+            }
+            return bytes;
+        };
+        const auto atom = [&](const char* type, const std::string& data) {
+            return word(static_cast<uint32_t>(data.size() + 8)) + type + data;
+        };
+        const auto handler = [&](const char* type) {
+            return atom("hdlr", std::string(8, '\0') + type + std::string(12, '\0'));
+        };
+        auto tracks = atom("trak", atom("mdia", handler("vide")));
+        if (withAudio) {
+            /* two seconds of stereo AAC. sample entries store the rate as 16.16 fixed point. */
+            constexpr uint32_t rate = 44100;
+            const auto header = atom("mdhd", std::string(12, '\0') + word(rate) + word(2 * rate) + word(0));
+            const auto sample = atom("mp4a", std::string(16, '\0') + word((2 << 16) | 16) + word(0) + word(rate << 16));
+            const auto description = atom("stsd", word(0) + word(1) + sample);
+            const auto info = atom("minf", atom("stbl", description));
+            tracks += atom("trak", atom("mdia", header + handler("soun") + info));
+        }
+        std::ofstream(path, std::ios::binary) << atom("ftyp", "isom" + word(0) + "isom") << atom("moov", tracks);
+    }
+
     /* observe the actual destination granted to FFmpeg by host scratch. the
     fixture decodes on one worker, keeping the real host context unchanged. */
     struct ScratchWrites {
@@ -682,6 +711,18 @@ int main(int argc, char** argv) {
         }) == MC_OK &&
                 tags.values["lyrics"] == "first line\nsecond line",
             "read embedded Vorbis lyrics");
+
+        const auto movie = file.parent_path() / "movie.MP4";
+        const auto readMovie = [&](const auto& api) {
+            return readTags(api, ".MP4", musik::core::sdk::fs::pathToUtf8(movie));
+        };
+        writeMp4(movie, true);
+        tags = {};
+        check(factory.Invoke(readMovie) == MC_OK && tags.values["channels"] == "2",
+            "read the audio track after the video track in an MP4");
+        writeMp4(movie, false);
+        tags = {};
+        check(factory.Invoke(readMovie) != MC_OK && tags.values.empty(), "skip video-only MP4 files");
 
         /* a failed host write must make the whole read fail so indexing does
         not treat partially written tags as a successful result. */
