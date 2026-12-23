@@ -628,7 +628,11 @@ class ComposeNavigationTest {
                 "get_playback_overview" -> reply(JSONObject().put("playback_state", if (playingArtwork) "playing" else "stopped")
                     .put("repeat_mode", "none").put("track_count", if (playingArtwork) 1 else 0)
                     .put("queue_uses_server_library", true)
-                    .put("playing_track", JSONObject().put("title", "Artwork fixture").put("thumbnail_id", 7754)))
+                    .put("playing_track", if (playingArtwork) {
+                        JSONObject().put("id", 11).put("title", "Artwork fixture").put("thumbnail_id", 7754)
+                    } else {
+                        JSONObject()
+                    }))
             }
         }
     }
