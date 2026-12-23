@@ -1,3 +1,12 @@
+if(UNIX AND NOT BUILD_STANDALONE AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME musikcube.integration.plugins.custom_prefixes
+    COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/prefixes"
+      -B "${CMAKE_CURRENT_BINARY_DIR}/plugin-prefixes"
+      "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" "-DSOURCE=${PROJECT_SOURCE_DIR}")
+  set_tests_properties(musikcube.integration.plugins.custom_prefixes PROPERTIES
+    LABELS "integration;musikcube;plugins;build" TIMEOUT 60)
+endif()
+
 # exercise the real virtual-URI providers when their optional codec libraries are installed.
 if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET gmedecoder OR TARGET openmptdecoder OR TARGET libopenmptdecoder)
   add_executable(musikcore_codec_providers_test "${PROJECT_SOURCE_DIR}/tests/integration/plugins/codec-providers.cpp"

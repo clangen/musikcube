@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.21)
+project(plugin_prefixes LANGUAGES CXX)
+
+include("${SOURCE}/.cmake/DependencyDetection.cmake")
+include("${SOURCE}/.cmake/AddPlugin.cmake")
+include("${SOURCE}/.cmake/RestrictExports.cmake")
+
+# configure the production plugin targets without building the apps or FFmpeg.
+add_custom_target(musikcube)
+add_custom_target(musikcubed)
+function(musikcube_link_ffmpeg target)
+endfunction()
+set(tag_reader taglibreader)
+set(LIBGNUTLS gnutls)
+
+# use a separate prefix for each dependency and a competing default include
+# directory. a successful library lookup alone does not make a header usable.
+set(fallback "${CMAKE_CURRENT_BINARY_DIR}/default/include")
+include_directories("${fallback}")
+function(check_prefix directory target library header)
+  set(prefix "${CMAKE_CURRENT_BINARY_DIR}/${library}")
+  set(archive "${prefix}/lib/lib${library}.a")
+  file(WRITE "${archive}" "")
+  file(WRITE "${prefix}/include/${header}" "")
+  file(WRITE "${fallback}/${header}" "")
+  list(PREPEND CMAKE_PREFIX_PATH "${prefix}")
+  add_subdirectory("${SOURCE}/src/plugins/${directory}" "${target}")
+  get_target_property(libraries ${target} LINK_LIBRARIES)
+  get_target_property(includes ${target} INCLUDE_DIRECTORIES)
+  list(TRANSFORM includes REPLACE "/$" "")
+  list(FIND includes "${prefix}/include" selected)
+  list(FIND includes "${fallback}" default)
+  if(NOT archive IN_LIST libraries OR selected LESS 0 OR selected GREATER default)
+    message(SEND_ERROR "${target} did not prefer ${prefix} in ${libraries} and ${includes}")
+  endif()
+endfunction()
+
+check_prefix(taglib_plugin taglibreader tag taglib/fileref.h)
+check_prefix(stockencoders stockencoders mp3lame lame/lame.h)
+check_prefix(server server microhttpd microhttpd.h)

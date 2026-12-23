@@ -27,7 +27,7 @@ else()
     find_library(LIBGNUTLS NAMES gnutls)
     set(EXTRA_LIBS "${LIBGNUTLS}")
   endif()
-  find_library_and_header(LIBMICROHTTPD microhttpd microhttpd.h)
+  find_plugin_dependency(server LIBMICROHTTPD microhttpd microhttpd.h)
 endif()
 
 message(STATUS "[server] using " ${LIBMICROHTTPD} ", " ${LIBZ})

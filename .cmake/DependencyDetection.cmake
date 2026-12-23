@@ -21,3 +21,13 @@ macro(find_library_and_header target_var library_name header_name)
     message(STATUS "[dependency-detection] ${BoldBlue}'${library_name}' library resolved to '${${target_var}}'${ColorReset}")
     find_header(${header_name})
 endmacro(find_library_and_header)
+
+# a library search path does not add the corresponding headers to the compiler
+# command. prefer the selected prefix over inherited system include directories.
+function(find_plugin_dependency target variable library header)
+    find_library(${variable} NAMES ${library} REQUIRED NO_CACHE)
+    get_filename_component(library_dir "${${variable}}" DIRECTORY)
+    find_path(${variable}_INCLUDE_DIR NAMES "${header}" HINTS "${library_dir}/../include" REQUIRED NO_CACHE)
+    target_include_directories(${target} BEFORE PRIVATE "${${variable}_INCLUDE_DIR}")
+    set(${variable} "${${variable}}" PARENT_SCOPE)
+endfunction()

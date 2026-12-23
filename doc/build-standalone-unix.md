@@ -48,6 +48,25 @@ The standalone Linux x86-64 build uses its own Zig toolchain. Follow the
 [Zig vendor build instructions](#build-the-linux-x86-64-vendor-libraries-with-zig)
 for that build.
 
+### Custom dependency prefixes for native builds
+
+If you installed dependencies outside the system paths, pass their installation
+roots to CMake in a fresh build directory. Each root should contain `include/`
+and `lib/` or `lib64/`. For separate installations, quote the semicolon-separated
+list so the shell passes it as one argument.
+
+```sh
+deps="$HOME/Runtime/Deps"
+cmake -S . -B build/native \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH="$deps/ffmpeg;$deps/libev;$deps/taglib;$deps/lame;$deps/libmicrohttpd"
+cmake --build build/native --parallel
+```
+
+With the Unix environment variable `CMAKE_PREFIX_PATH`, separate roots with
+colons instead. If you specify individual directories with `-DCMAKE_INCLUDE_PATH`
+and `-DCMAKE_LIBRARY_PATH`, use semicolons for those lists too.
+
 ## Build host
 
 Run `node script/doctor.js` to check the build host and checkout prerequisites.

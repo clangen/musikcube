@@ -9,7 +9,7 @@ if(WIN32)
 elseif(BUILD_STANDALONE)
   find_vendor_library(MP3LAME mp3lame)
 else()
-  find_library(MP3LAME NAMES mp3lame)
+  find_plugin_dependency(stockencoders MP3LAME mp3lame lame/lame.h)
 endif()
 
 musikcube_link_ffmpeg(stockencoders)

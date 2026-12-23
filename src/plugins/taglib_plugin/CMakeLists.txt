@@ -10,7 +10,7 @@ elseif(BUILD_STANDALONE)
   find_vendor_library(LIBTAG tag)
   include_directories(BEFORE ${VENDOR_INCLUDE_DIRECTORIES})
 else()
-  find_library(LIBTAG tag)
+  find_plugin_dependency(${tag_reader} LIBTAG tag taglib/fileref.h)
 endif()
 
 target_link_libraries(${tag_reader} PRIVATE ${LIBTAG} ${LIBZ})
