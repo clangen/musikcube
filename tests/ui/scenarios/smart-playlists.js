@@ -30,12 +30,12 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   }, 'centered editor shortcuts below a blank row');
   const resizeEditor = async (rows, columns) => {
     await terminal.resize(rows, columns);
-    if (!terminal.isConpty) return;
-    /* ConPTY can reflow the previous frame before the app handles the resize.
-       At these heights the editor fills the space between the header and footer. */
+    /* the previous frame can reflow before the app handles the resize.
+    wait for the editor and shortcuts at their new positions. */
     await terminal.waitFor(() => {
       const lines = terminal.screen.text().split('\n');
-      return lines[1].includes('edit rules') && lines[rows - 3].includes('M-s  save');
+      const title = lines[1].includes('edit rules') || (!terminal.isConpty && lines[0].includes('edit rules'));
+      return title && lines[rows - 3].includes('M-s  save');
     }, `editor title and save shortcut at ${columns}x${rows}`);
   };
   await terminal.expect(`edit rules (matches ${tracks} tracks)`, { absent: 'playlist name' });
@@ -45,7 +45,7 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await send('0\r', 'enter a limit from 1');
   await terminal.expect('enter a limit from 1', { absent: 'M-s  save', timeoutMs: 1000 });
   await send('\x1bs\r', 'maximum tracks');
-  await send(END + '3\r', 'edit rules (matches 3 tracks)');
+  await send(END + '3\r', 'edit rules (matches 3 tracks)', 'counting matches...');
   await activateShortcut(terminal, '+  add', '+', 'add group');
   await terminal.expect('add group');
   await send('\r', 'choose field');
@@ -194,9 +194,9 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await expectModifiedPlaylist(terminal, 'unsaved playlist changes');
   if (!terminal.isConpty) {
     /* right-clicking Empty must not open Frozen's actions above the leave prompt. */
-    const row = terminal.screen.text().split('\n').findIndex(line => /^[│|] *Empty *[│|]/.test(line));
-    if (row < 0) throw new Error('missing empty playlist');
-    const click = '\x1b[<2;3;' + (row + 1);
+    const emptyRow = () => terminal.screen.text().split('\n').findIndex(line => /^[│|] *Empty *[│|]/.test(line));
+    await terminal.waitFor(() => emptyRow() >= 0, 'Empty playlist restored after cancel');
+    const click = '\x1b[<2;3;' + (emptyRow() + 1);
     await send(click + 'M' + click + 'm', 'unsaved playlist changes');
     terminal.send('\x1b');
     await expectModifiedPlaylist(terminal, 'unsaved playlist changes');

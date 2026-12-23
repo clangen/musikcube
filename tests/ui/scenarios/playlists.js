@@ -61,6 +61,8 @@ async function checkPlaylists(terminal, queuedTrack) {
   await terminal.expect('move up', { absent: 'edit tracks' });
 
   /* highlighting save must not shift the mouse targets. */
+  await terminal.waitFor(() => terminal.screen.cells[0].join('').trimEnd().endsWith('M-s  save'),
+    'complete playlist editing shortcuts');
   const cleanBar = terminal.screen.text().split('\n')[0];
   await activateShortcut(terminal, 'Ctrl+Down  move down', '\x1b[1;5B', () => expectModifiedPlaylist(terminal));
   await terminal.waitFor(() => {
@@ -81,7 +83,8 @@ async function checkPlaylists(terminal, queuedTrack) {
   await terminal.waitFor(() => {
     const row = terminal.screen.cells[0].join('');
     const bar = row.slice(row.indexOf('┐') + 1);
-    return bar.trim() === 'F2  actions   M-s  save' && Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1;
+    return bar.trim() === 'F2  actions   M-s  save' && Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1 &&
+      terminal.screen.cells[1].join('').includes('tracks (playlist order)');
   }, 'centered actions and save shortcuts at 54 columns');
   await expectModifiedPlaylist(terminal);
   await activateShortcut(terminal, 'M-s  save', '\x1bs', 'F2  playlist actions');

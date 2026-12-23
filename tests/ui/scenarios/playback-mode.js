@@ -5,6 +5,7 @@ const {
   QUEUE_TITLE, FIRST_TRACK, DOWN, UP, HOME, END,
   focusFirstSearchTrack,
 } = require('../support/library');
+const { clickLabel } = require('../support/settings');
 const { appendToQueue } = require('./queue');
 
 /* the fixture publishes its bound loopback port before the TUI starts.
@@ -31,16 +32,9 @@ async function withRemotePlayer(executable, run) {
   }
 }
 
-async function clickLabel(terminal, label) {
-  await terminal.expect(label);
-  const rows = terminal.screen.text().split('\n');
-  const y = rows.findIndex(row => row.includes(label));
-  const click = `\x1b[<0;${rows[y].indexOf(label) + 1};${y + 1}`;
-  terminal.send(click + 'M' + click + 'm');
-}
-
 async function openRemoteConnection(terminal) {
-  await terminal.expect('library type:');
+  await terminal.waitFor(() => /library type: (?:local|remote)/.test(terminal.screen.text()),
+    'selected library type');
   if (terminal.screen.text().includes('library type: local')) {
     terminal.send('\r');
     await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ remote\s+│/.test(line)),

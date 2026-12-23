@@ -35,9 +35,13 @@ async function checkQueue(terminal, queuedTrack) {
     const row = cells.findIndex(line => line.join('').trimEnd().endsWith('shuffle'));
     return row < 0 ? undefined : styles[row][cells[row].join('').indexOf('shuffle')]?.[0];
   };
+  await terminal.waitFor(shuffleColor, 'shuffle indicator before toggling');
   const off = shuffleColor();
   terminal.send(',');
-  await terminal.waitFor(() => shuffleColor() && shuffleColor() !== off, 'shuffle enabled');
+  await terminal.waitFor(() => {
+    const text = terminal.screen.text();
+    return shuffleColor() && shuffleColor() !== off && text.includes(queuedTrack) && text.includes(SECOND_TRACK);
+  }, 'shuffle enabled with both queue rows visible');
 
   const text = terminal.screen.text();
   terminal.send(text.indexOf(queuedTrack) < text.indexOf(SECOND_TRACK) ? HOME : END);

@@ -1,5 +1,6 @@
 /* Exercise playback and plugin settings independently of library navigation. */
 const { DOWN, RIGHT, HOME, END } = require('../support/library');
+const { advancedSetting, clickLabel } = require('../support/settings');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
 
@@ -127,15 +128,7 @@ async function checkSettings(terminal, { staged, hasServer }) {
       'redrawn command bar after resizing');
     terminal.send('s');
     await terminal.expect('output driver: Null');
-    const clickLabel = async label => {
-      await terminal.expect(label);
-      const rows = terminal.screen.text().split('\n');
-      const y = rows.findIndex(row => row.includes(label));
-      const x = rows[y].indexOf(label);
-      const click = `\x1b[<0;${x + 1};${y + 1}`;
-      terminal.send(click + 'M' + click + 'm');
-    };
-    await clickLabel('playback mode: gapless');
+    await clickLabel(terminal, 'playback mode: gapless');
     await terminal.expect('crossfade');
     terminal.send(DOWN + '\r');
     await terminal.expect('playback mode: crossfade');
@@ -158,17 +151,18 @@ async function checkSettings(terminal, { staged, hasServer }) {
 
     await terminal.expect('configure plugins');
     terminal.send('\t'.repeat(hasServer ? 7 : 11) + '\r');
-    await terminal.expect('Null Output');
-    /* a PTY update may end midway through the name; wait for its whole row
-    before deriving a navigation index from the rendered plugin list. */
-    await terminal.waitFor(() => terminal.screen.text().split('\n').some(
-      row => row.includes('Null Output') && row.includes('[v')), 'complete Null plugin row');
-    const pluginRows = terminal.screen.text().split('\n').filter(row => row.includes('[v'));
-    /* the decoder and indexer are one plugin with one enabled setting. */
     const codec = staged.find(name => /^(?:lib)?gmedecoder\./.test(name));
+    const pluginRows = () => terminal.screen.text().split('\n').filter(row => row.includes('[v'));
+    await terminal.waitFor(() => {
+      const rows = pluginRows();
+      return rows.some(row => row.includes(`Null Output (${nullPlugin})`)) &&
+        (!codec || rows.some(row => row.includes(`GME decoder (${codec})`)));
+    }, 'versioned plugin rows for the staged output and decoder');
+    const plugins = pluginRows();
+    /* the decoder and indexer are one plugin with one enabled setting. */
     if (codec) {
-      const row = pluginRows.findIndex(line => line.includes(`(${codec})`));
-      if (row < 0 || pluginRows.filter(line => line.includes('GME decoder')).length !== 1) {
+      const row = plugins.findIndex(line => line.includes(`(${codec})`));
+      if (row < 0 || plugins.filter(line => line.includes('GME decoder')).length !== 1) {
         throw new Error('Expected one combined GME plugin row');
       }
       await terminal.expect(`[x] GME decoder (${codec})`);
@@ -177,7 +171,7 @@ async function checkSettings(terminal, { staged, hasServer }) {
       terminal.send(' ');
       await terminal.expect(`[x] GME decoder (${codec})`);
     }
-    const nullRow = pluginRows.findIndex(row => row.includes('Null Output'));
+    const nullRow = plugins.findIndex(row => row.includes('Null Output'));
     terminal.send(HOME + DOWN.repeat(nullRow) + '\r');
     /* C null output intentionally has no settings schema. its row must remain
     configurable through the catalog without inventing a sample-rate setting. */
@@ -194,27 +188,19 @@ async function checkSettings(terminal, { staged, hasServer }) {
     await terminal.expect('configure plugins', { absent: `(${nullPlugin})` });
 
     terminal.send('\t\r');
-    await terminal.expect('AutoHideCommandBar');
-    await terminal.waitFor(() => /CrossfadeDurationMs +1500 /.test(terminal.screen.text()),
-      'default crossfade duration', 1500);
+    const duration = () => advancedSetting(terminal.screen, 'CrossfadeDurationMs');
+    await terminal.waitFor(() => duration()?.value === '1500', 'default crossfade duration', 1500);
     if (!terminal.isConpty) {
-      const rows = terminal.screen.text().split('\n');
-      const first = rows.findIndex(line => line.includes('advanced settings')) + 2;
-      const duration = rows.findIndex(line => line.includes('CrossfadeDurationMs'));
-      terminal.send(HOME + DOWN.repeat(duration - first) + '\r');
+      terminal.send(HOME + DOWN.repeat(duration().index) + '\r');
       await terminal.expect('CrossfadeDurationMs (1 - 65535)');
       terminal.send(END + '\x7f'.repeat(4) + '750\r');
-      await terminal.waitFor(() => /CrossfadeDurationMs +750 /.test(terminal.screen.text()),
-        'saved crossfade duration', 1500);
+      await terminal.waitFor(() => duration()?.value === '750', 'saved crossfade duration', 1500);
     }
     if (process.platform !== 'win32') {
       const path = '/tmp/musikcubed override';
       terminal.send(END);
-      await terminal.expect('DaemonExecutablePath');
-      const settingValue = () => {
-        const row = terminal.screen.text().split('\n').find(line => /│ {1,2}DaemonExecutablePath\s/.test(line));
-        return row?.match(/DaemonExecutablePath([^│]*)│/)?.[1].trim();
-      };
+      const settingValue = () => advancedSetting(terminal.screen, 'DaemonExecutablePath')?.value;
+      await terminal.waitFor(() => settingValue() === '', 'empty daemon executable override');
       terminal.send('\r' + path + '\r');
       await terminal.waitFor(() => settingValue() === path, 'saved daemon executable override');
       terminal.send('\r' + END + '\x7f'.repeat(path.length) + '\r');

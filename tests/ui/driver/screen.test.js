@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Screen } = require('../support/screen');
+const { advancedSetting } = require('../support/settings');
 
 /* Feed explicit byte boundaries, including boundaries inside UTF-8 and CSI tokens. */
 function feedChunks(screen, text, chunkSize = 1) {
@@ -12,6 +13,19 @@ function feedChunks(screen, text, chunkSize = 1) {
     screen.feed(bytes.subarray(offset, offset + chunkSize));
   }
 }
+
+test('advanced settings wait for the value and dialog border across terminal writes', () => {
+  const screen = new Screen(5, 64);
+  const key = 'ShowFilenameForUntitledTracks';
+  /* the settings pane behind the dialog already has a border farther right. */
+  feedChunks(screen, '\x1b[4;52H│\x1b[H│             advanced settings             │');
+  feedChunks(screen, '\x1b[4;1H│  ' + key);
+  assert.equal(advancedSetting(screen, key), undefined);
+  feedChunks(screen, '     false  ');
+  assert.equal(advancedSetting(screen, key), undefined);
+  feedChunks(screen, '│');
+  assert.deepEqual(advancedSetting(screen, key), { index: 1, value: 'false' });
+});
 
 /* Reads can split every UTF-8 character; the visible text must remain intact. */
 test('split UTF-8 and wide/combining glyphs keep cell positions', () => {

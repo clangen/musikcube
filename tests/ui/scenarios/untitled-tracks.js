@@ -2,6 +2,7 @@ const {
   QUEUE_TITLE, DOWN, UP, HOME, END,
   focusFirstSearchTrack, openFirstAlbumActions,
 } = require('../support/library');
+const { advancedSetting, clickLabel } = require('../support/settings');
 
 async function checkTitles(terminal) {
   await terminal.resize(30, 140);
@@ -25,23 +26,15 @@ async function checkTitles(terminal) {
 
   terminal.send('s');
   await terminal.expect('musikcube version');
-  await terminal.expect('advanced settings');
-  const hasUpdateCheck = terminal.screen.text().includes('check for updates now');
-  terminal.send('\x1b[Z'.repeat(hasUpdateCheck ? 2 : 1) + '\r');
-  await terminal.expect('DisableRatingColumn');
+  await clickLabel(terminal, 'advanced settings');
   const key = 'ShowFilenameForUntitledTracks';
-  await terminal.expect(key);
-  const rows = terminal.screen.text().split('\n').filter(row => /│\s+\w+\s+(?:false|true|\d+)\s+│/.test(row));
-  const index = rows.findIndex(row => row.includes(key));
-  if (index < 0 || !rows[index].match(/false\s+│/)) {
-    throw new Error('Expected full-path default');
-  }
-  terminal.send(HOME + DOWN.repeat(index) + '\r');
+  const setting = () => advancedSetting(terminal.screen, key);
+  await terminal.waitFor(() => setting()?.value === 'false', 'full-path default for untitled tracks', 1500);
+  terminal.send(HOME + DOWN.repeat(setting().index) + '\r');
   await terminal.waitFor(() => terminal.screen.text().split('\n').some(row => /│ true\s+│/.test(row)),
     'filename display choices');
   terminal.send(END + '\r');
-  await terminal.waitFor(() => terminal.screen.text().split('\n').some(
-    row => row.includes(key) && row.includes('true')), 'filename display enabled');
+  await terminal.waitFor(() => setting()?.value === 'true', 'filename display enabled', 1500);
   terminal.send('\x1b');
   await terminal.expect('configure plugins', { absent: key });
   terminal.send('a');

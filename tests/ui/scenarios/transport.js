@@ -115,11 +115,13 @@ async function checkTransport(terminal, queuedTrack, gate) {
     const screen = terminal.screen.text();
     const row = screen.split('\n').find(line => /\bshuffle\s*$/.test(line));
     const status = row?.trimStart().match(/^(buffering|playing|paused)\b/)?.[1];
-    const next = status ? (row.includes(queuedTrack) ? status : 'missing metadata') :
-      screen.includes('playback is stopped') ? 'stopped' : undefined;
+    /* shuffle can survive from the previous frame while the PTY is still
+    delivering the title. only count states with their required metadata. */
+    const next = status && row.includes(queuedTrack) ? status :
+      row?.includes('playback is stopped') ? 'stopped' : undefined;
     if (next && next !== state) {
       gate.trace('screen ' + next);
-      if (starting && (next !== 'stopped' || startup.length)) startup.push(next);
+      if (starting && (next !== 'stopped' || startup.length) && next !== startup.at(-1)) startup.push(next);
     }
     state = next;
     leaking ||= /\$(?:title|artist|album|state)\b/.test(screen + '\n' + terminal.transcript.toString());
