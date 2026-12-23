@@ -135,6 +135,7 @@ async function checkWorkflow(runtime, database, screenshots,
   }
   if (scenario === 'settings' || scenario === 'all') {
     delete settings.CrossfadeDurationMs;
+    delete settings.DaemonRescanIntervalSeconds;
   }
   delete settings.TrackSearchSortOrder;
   if (scenario === 'transport') settings.LastVisualizer = 'Missing plugin';

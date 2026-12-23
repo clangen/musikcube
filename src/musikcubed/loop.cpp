@@ -43,13 +43,15 @@ static const char* playbackName(mc_playback_transport_state state) {
     return "unknown";
 }
 
-static std::string statusText(api::Context& context, const std::string& lockPath) {
+static std::string statusText(api::Context& context, const std::string& lockPath, int intervalSeconds) {
     std::ostringstream output;
     output << "\n  musikcubed is running with pid " << getpid() << "\n\n  lockfile: " << lockPath << '\n';
     auto playback = context.GetPlayback();
     mc_indexer_state state {};
     const auto result = mc_indexer_get_state(context.Get(), &state);
     output << "  indexer: " << (result == MC_OK ? indexerName(state) : "unavailable") << '\n';
+    output << "  rescan interval: " << (intervalSeconds > 0 ? std::to_string(intervalSeconds) + " s" : "disabled")
+           << '\n';
     try {
         const auto playbackState = playback.State();
         output << "  playback: " << (playbackState ? playbackName(playbackState->transport_state) : "unavailable") << '\n';
@@ -91,14 +93,19 @@ public:
 
     static void MC_CALL Wake(void* data) { static_cast<DaemonLoop*>(data)->musikcoreWakeup.send(); }
 
-    int Run(api::Context& context, const std::function<void()>& ready) {
+    int Run(api::Context& context, int intervalSeconds, const std::function<void()>& ready) {
         this->context = &context;
         ipc::Listener ipcRequests(this->loop, [this](std::string_view request) {
             return this->HandleIpcCommand(request);
         });
+        if (intervalSeconds > 0) {
+            this->periodic.set<DaemonLoop, &DaemonLoop::PeriodicRescan>(this);
+            this->periodic.start(intervalSeconds, intervalSeconds);
+        }
         ready();
         this->musikcoreWakeup.send();
         this->loop.run();
+        this->periodic.stop();
         this->context = nullptr;
         return this->status == MC_OK ? EXIT_SUCCESS : EXIT_FAILURE;
     }
@@ -113,10 +120,21 @@ private:
 
     void Quit(ev::sig&, int) { this->loop.break_loop(ev::ALL); }
 
-    void Rescan(ev::sig&, int) {
+    void Rescan(ev::sig&, int) { this->ScheduleScan("received SIGUSR1, rescanning the library"); }
+
+    void PeriodicRescan(ev::timer&, int) {
+        const auto state = api::Indexer(*this->context).State();
+        if (state == MC_INDEXER_INDEXING || state == MC_INDEXER_STOPPING) {
+            api::WriteLog(MC_LOG_INFO, "daemon", "indexer busy, skipping periodic scan");
+            return;
+        }
+        this->ScheduleScan("starting periodic scan");
+    }
+
+    void ScheduleScan(const char* message) {
         const auto status = api::Indexer(*this->context).Schedule(MC_INDEXER_SCAN_ALL);
         if (status == MC_OK) {
-            api::WriteLog(MC_LOG_INFO, "daemon", "received SIGUSR1, rescanning the library");
+            api::WriteLog(MC_LOG_INFO, "daemon", message);
         }
         else {
             api::WriteLog(MC_LOG_ERROR, "daemon", "could not schedule a library rescan");
@@ -127,7 +145,8 @@ private:
         if (request == command::Status) {
             return {
                 .success = true,
-                .text = statusText(*this->context, this->lockPath),
+                .text = statusText(*this->context, this->lockPath,
+                    this->periodic.is_active() ? static_cast<int>(this->periodic.repeat) : 0),
             };
         }
         const auto control = command::parsePlayback(request);
@@ -166,6 +185,7 @@ private:
     ev::async musikcoreWakeup { this->loop };
     ev::sig interrupt { this->loop };
     ev::sig terminate { this->loop };
+    ev::timer periodic { this->loop };
     ev::sig rescan { this->loop };
     api::Context* context {};
     mc_result status { MC_OK };
@@ -189,6 +209,7 @@ int runDaemonLoop(const std::string& lockPath, bool foreground, const std::funct
         api::Indexer(context).Schedule(MC_INDEXER_SCAN_ALL);
     }
 
-    const int result = loop.Run(context, ready);
+    const int intervalSeconds = prefs.GetInt(MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS, 0);
+    const int result = loop.Run(context, intervalSeconds, ready);
     return context.Close() == MC_OK ? result : EXIT_FAILURE;
 }

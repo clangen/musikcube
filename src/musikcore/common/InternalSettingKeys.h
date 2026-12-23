@@ -4,6 +4,7 @@
 #define MC_SETTING_KEY_ASYNC_TRACK_LIST_QUERIES "AsyncTrackListQueries"
 #define MC_SETTING_KEY_AUDDIO_API_TOKEN "AuddioApiToken"
 #define MC_SETTING_KEY_CROSSFADE_DURATION_MS "CrossfadeDurationMs"
+#define MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS "DaemonRescanIntervalSeconds"
 #define MC_SETTING_KEY_INDEXER_LOG_ENABLED "IndexerLogEnabled"
 #define MC_SETTING_KEY_INDEXER_THREAD_COUNT "IndexerThreadCount"
 #define MC_SETTING_KEY_INDEXER_TRANSACTION_INTERVAL "IndexerTransactionInterval"

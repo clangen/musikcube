@@ -155,6 +155,12 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
 
     const auto modes = AvailableLibraryModes();
     if (std::ranges::find(modes, LibraryMode::LocalViaDaemon) != modes.end()) {
+        fields.push_back({
+            .key = MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS,
+            .value = std::max(0, prefs.GetInt(MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS, 0)),
+            .minimum = 0,
+            .maximum = std::numeric_limits<int32_t>::max(),
+        });
         const auto& key = cube::prefs::keys::DaemonExecutablePath;
         api::SettingField field { key, prefs.GetString(key) };
         field.allowEmpty = true;

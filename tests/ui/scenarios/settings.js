@@ -1,5 +1,5 @@
 /* Exercise playback and plugin settings independently of library navigation. */
-const { DOWN, RIGHT, HOME, END } = require('../support/library');
+const { DOWN, UP, RIGHT, HOME, END } = require('../support/library');
 const { advancedSetting, clickLabel } = require('../support/settings');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
@@ -197,11 +197,17 @@ async function checkSettings(terminal, { staged, hasServer }) {
       await terminal.waitFor(() => duration()?.value === '750', 'saved crossfade duration', 1500);
     }
     if (process.platform !== 'win32') {
+      const interval = () => advancedSetting(terminal.screen, 'DaemonRescanIntervalSeconds')?.value;
       const path = '/tmp/musikcubed override';
       terminal.send(END);
       const settingValue = () => advancedSetting(terminal.screen, 'DaemonExecutablePath')?.value;
       await terminal.waitFor(() => settingValue() === '', 'empty daemon executable override');
-      terminal.send('\r' + path + '\r');
+      await terminal.waitFor(() => interval() === '0', 'disabled periodic daemon scans');
+      terminal.send(UP + '\r');
+      await terminal.expect('DaemonRescanIntervalSeconds', { absent: 'DaemonExecutablePath' });
+      terminal.send(END + '\x7f300\r');
+      await terminal.waitFor(() => interval() === '300', 'saved daemon scan interval');
+      terminal.send(END + '\r' + path + '\r');
       await terminal.waitFor(() => settingValue() === path, 'saved daemon executable override');
       terminal.send('\r' + END + '\x7f'.repeat(path.length) + '\r');
       await terminal.waitFor(() => settingValue() === '', 'cleared daemon executable override');

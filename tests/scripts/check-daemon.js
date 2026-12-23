@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { createConnection } = require('node:net');
 const { spawn, execFile } = require('node:child_process');
-const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { basename, dirname, join, resolve } = require('node:path');
 const { promisify } = require('node:util');
 const { stageTestRuntime } = require('./test-runtime');
@@ -72,6 +72,7 @@ async function check() {
       `musikcubed is running with pid ${winner.child.pid}`,
       `lockfile: ${lockfile}`,
       'indexer: idle',
+      'rescan interval: disabled',
       'playback: stopped',
     ]) {
       assert(lines.includes(field), `Missing "${field}" in --status output:\n${status}`);
@@ -131,6 +132,11 @@ async function check() {
     assert.match((await run('--running')).stdout, /is running with pid/);
     await run('--stop');
     assert(!existsSync(lockfile));
+    /* the timer must start the indexer even when startup scanning is disabled. */
+    writeFileSync(join(root, 'musikcube', 'settings.json'), JSON.stringify({
+      SyncOnStartup: false,
+      DaemonRescanIntervalSeconds: 1,
+    }));
     /* hold a real scan inside the indexer provider with its write transaction open. */
     copyFileSync(gatePlugin, join(dirname(daemon), 'plugins', basename(gatePlugin)));
     const scanning = spawn(daemon, ['--foreground'], {
@@ -138,7 +144,12 @@ async function check() {
     });
     const exited = once(scanning, 'exit');
     children.push({ child: scanning, exited });
-    await waitFor(scanning, scanning.stderr, 'waiting');
+    await Promise.all([
+      waitFor(scanning, scanning.stderr, 'starting periodic scan'),
+      waitFor(scanning, scanning.stderr, 'waiting'),
+    ]);
+    await waitFor(scanning, scanning.stderr, 'skipping periodic scan');
+    assert.match((await run('--status')).stdout, /rescan interval: 1 s/);
     assert.match((await run('--status')).stdout, /^[ \t]*indexer: indexing[ \t]*$/m);
     assert(scanning.kill('SIGTERM'));
     assert.deepEqual(await exited, [0, null]);

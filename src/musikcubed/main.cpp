@@ -20,7 +20,10 @@ static void printHelp(std::ostream& out) {
            "    --command=seek-forward|seek-back: seek 10 seconds\n"
            "    --command=volume <0-100>: set playback volume in percent\n"
            "    --version: print the version\n"
-           "    --help: show this message\n\n";
+           "    --help: show this message\n\n"
+           "  Send SIGUSR1 to rescan the library. For periodic scans, set\n"
+           "  DaemonRescanIntervalSeconds in advanced settings and restart\n"
+           "  musikcubed. The default of 0 disables periodic scans.\n\n";
 }
 
 static int request(std::string_view action) {

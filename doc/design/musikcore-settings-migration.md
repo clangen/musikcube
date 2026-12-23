@@ -9,6 +9,7 @@ The TUI, daemon, and other hosts would read their saved preferences and pass val
 | Setting | Current use and proposed change |
 | --- | --- |
 | `SyncOnStartup` | The TUI and daemon already decide whether to schedule a scan. Keep that decision at startup in each host. |
+| `DaemonRescanIntervalSeconds` | Set this in the TUI’s advanced settings or in `settings.json` and restart `musikcubed`. For example, `3600` scans hourly. The default is `0` (disabled). The daemon skips intervals while the indexer is busy. Startup scans and manual scans via `SIGUSR1` work independently. Check the active interval with `musikcubed --status`. |
 | `RemoteLibraryTlsWarningSuppressed` | The TUI records whether the user dismissed a warning. Keep it in the app. |
 | `AsyncTrackListQueries` | The settings screen offers this toggle. The audit found no runtime reader. Confirm whether it still serves a purpose before removing it. |
 
