@@ -1,29 +1,80 @@
 4.0.0
 
-* rebuilt musikcore's application and plugin SDKs around separate C APIs, with
-  header-only C++ wrappers. apps and plugins built with older SDKs need to be
-  ported and rebuilt.
-* moved the terminal app onto the public SDK.
+* added smart playlists! for example, you can have musikcube keep a list of
+  tracks you've rated 4 stars or higher but haven't played in the last 30 days.
+  - combine rules, choose a sort order, and optionally limit the number of
+    tracks in the playlist.
+  - press `F2` in the terminal app's playlist view to create a smart playlist,
+    edit its rules, or save the current results as a regular playlist.
+* added native desktop apps for Windows and macOS. the Windows download
+  includes the WTL app alongside the terminal app. the macOS app (Carbon)
+  is available as a separate download.
+* added Rust and .NET bindings for musikcore, along with example players
+  written using egui, Ratatui, and WinUI.
+* you can now mix tracks from local and remote libraries in the same play
+  queue. if a library goes offline, its tracks stay in the queue and are
+  skipped until it reconnects.
+* local and streaming tabs in Carbon, WTL, and egui share a play queue. if you
+  enable `control playback on server`, that tab shows the server's queue.
+  switching tabs leaves playback running on both machines.
 * added remote playback control to the terminal app. when browsing a remote
   library, you can stream audio to this machine or control playback on the
   server. update the server and remote clients together for 4.0.0.
+* playlist changes now show up on other clients connected to the same server.
+* musikcube now tries to reconnect automatically if it loses its connection
+  to a remote library.
+* you can now start playing FLAC, Opus, Vorbis, and AAC streams while the
+  server is still transcoding them.
 * added a local via daemon mode on Unix. the terminal app starts or connects
   to a local musikcubed instance so playback can continue after the app closes.
 * added command-line playback controls and live status for musikcubed.
+* musikcubed can now rescan your library periodically. set
+  `DaemonRescanIntervalSeconds` to `3600` in advanced settings for hourly
+  scans, then restart musikcubed. disabled by default.
 * added browsing and playlists by library source, including audio CDs, tracker
   modules, and game music.
 * improved responsiveness when browsing large local and remote libraries, and
   reduced how often views refresh during metadata scans.
+* added support for multiple genres per track. a track tagged `rock;pop`
+  will show up under both rock and pop.
+* added support for embedded lyrics in Opus, Vorbis, and FLAC files.
+* the indexer now picks up MP4 files that contain audio.
+* fixed a bug where the indexer could lose 1 and 2 star ratings in MP3 files.
+* added an option to show the filename for tracks without a title
+  (`ShowFilenameForUntitledTracks` in advanced settings).
+* sorting tracks by title now ignores case for ASCII characters.
+* enabling shuffle now puts the current track at the top of the play queue.
+  you can also remove tracks from the queue while shuffle is enabled.
 * reworked audio output to mix crossfades on a single output stream and keep
   devices open across seeks and remote track changes.
+* you can now change the length of the crossfade in advanced settings
+  (`CrossfadeDurationMs`, default 1500 ms).
 * added the projectM visualizer on Windows, macOS, and Linux.
+* press `v` to choose a visualizer or `shift+v` to open the last one you used.
 * added ASIO output and WASAPI exclusive mode on Windows.
 * switched CoreAudio output to AudioUnit on macOS and updated PulseAudio output
   to use native callbacks on Linux.
+* fixed a byte order issue in the CoreAudio plugin (@barracuda156)
+* fixed a crash when skipping tracks in rapid succession using PipeWire.
 * fixed MPRIS seeking and improved now-playing metadata and playback updates
   on Linux.
+* added clickable shortcuts to the playlist view in the terminal app.
+* press `/` in the key binding editor to search by command name or shortcut.
+* you can now use Super (Command on macOS) as a modifier in key bindings
+  if your terminal passes it through to musikcube.
+* added support for `ctrl+a`, `ctrl+e`, and `ctrl+u` in search fields.
+* you can now use the number keys to set the volume when the slider has focus.
+* added the `nord` and `aimp dark` (@adem4ik) themes.
+* themes that only specify RGB colors now work in 256-color mode, too.
+* updated ru_RU localization (@adem4ik)
 * rebuilt the musikdroid interface with paged library browsing, larger text,
-  and adjustable interface scaling. migrated to Jetpack Compose with coroutines.
+  adjustable interface scaling, and a configurable accent color. migrated to
+  Jetpack Compose with coroutines.
+* rebuilt musikcore's application and plugin SDKs around separate C APIs, with
+  header-only C++ wrappers. apps and plugins built with older SDKs need to be
+  ported and rebuilt.
+* moved the terminal app onto the public SDK.
+* improved CMake support for dependencies installed in non-standard locations.
 * updated standalone packaging and automated builds for Windows x64, macOS
   arm64, and Linux x64 and ARM. added automated FreeBSD builds and tests.
 
