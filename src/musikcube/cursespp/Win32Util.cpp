@@ -37,6 +37,8 @@
 #include <Windows.h>
 #include <Commctrl.h>
 #include <shellapi.h>
+#include <memory>
+#include <type_traits>
 
 #ifdef WIN32
 #include <winrt/Windows.UI.ViewManagement.h>
@@ -52,7 +54,11 @@ static WNDPROC oldWndProc = nullptr;
 static std::unique_ptr<NOTIFYICONDATA> trayIcon;
 static bool minimizeToTray = false, minimizedToTray = false;
 static std::string appTitle;
-static HICON icon16 = nullptr, icon32 = nullptr;
+
+using WindowIcon = std::unique_ptr<std::remove_pointer_t<HICON>, decltype(&DestroyIcon)>;
+static int iconResource = 0;
+static WindowIcon smallIcon { nullptr, DestroyIcon };
+static WindowIcon largeIcon { nullptr, DestroyIcon };
 
 static std::string runingMutexName;
 static HANDLE runningMutex;
@@ -106,14 +112,31 @@ static HWND findOtherProcessMainWindow(const std::string& title) {
     return nullptr;
 }
 
-static HICON loadIcon(int resourceId, int size) {
-    return (HICON) ::LoadImageA(
-        GetModuleHandle(nullptr),
-        MAKEINTRESOURCEA(resourceId),
-        IMAGE_ICON,
-        size,
-        size,
-        0);
+static void updateWindowIcons(HWND hwnd, UINT dpi) {
+    /* older versions of Windows only expose system-wide icon sizes. */
+    using MetricsForDpi = int(WINAPI*)(int, UINT);
+    static const auto metricsForDpi = reinterpret_cast<MetricsForDpi>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetSystemMetricsForDpi"));
+
+    auto update = [&](WindowIcon& current, WPARAM kind, int metric) {
+        const int size = dpi && metricsForDpi ? metricsForDpi(metric, dpi) : GetSystemMetrics(metric);
+        auto next = static_cast<HICON>(LoadImageW(
+            GetModuleHandleW(nullptr), MAKEINTRESOURCEW(iconResource), IMAGE_ICON, size, size, 0));
+        if (next) {
+            /* finish replacing the window's handle before freeing our previous copy. */
+            SendMessageW(hwnd, WM_SETICON, kind, reinterpret_cast<LPARAM>(next));
+            current.reset(next);
+        }
+    };
+
+    update(smallIcon, ICON_SMALL, SM_CXSMICON);
+    update(largeIcon, ICON_BIG, SM_CXICON);
+    if (trayIcon) {
+        trayIcon->hIcon = smallIcon.get();
+        if (minimizedToTray) {
+            Shell_NotifyIcon(NIM_MODIFY, trayIcon.get());
+        }
+    }
 }
 
 static void initTrayIcon(HWND hwnd) {
@@ -124,7 +147,7 @@ static void initTrayIcon(HWND hwnd) {
         trayIcon->uID = 0;
         trayIcon->uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         trayIcon->uCallbackMessage = WM_TRAYICON;
-        trayIcon->hIcon = icon16;
+        trayIcon->hIcon = smallIcon.get();
 
         std::wstring title = u8to16(appTitle);
         ::wcscpy_s(trayIcon->szTip, 255, title.c_str());
@@ -144,6 +167,10 @@ static void resetMutex() {
 }
 
 static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
+    if (msg == WM_DPICHANGED && iconResource) {
+        updateWindowIcons(hwnd, LOWORD(wparam));
+    }
+
     if (minimizeToTray) {
         if ((msg == WM_SIZE && wparam == SIZE_MINIMIZED) ||
             (msg == WM_SYSCOMMAND && wparam == SC_MINIMIZE))
@@ -216,11 +243,12 @@ namespace cursespp {
         }
 
         void SetIcon(int resourceId) {
+            using WindowDpi = UINT(WINAPI*)(HWND);
+            const auto windowDpi = reinterpret_cast<WindowDpi>(
+                GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
             const HWND hwnd = GetMainWindow();
-            icon16 = loadIcon(resourceId, 16);
-            icon32 = loadIcon(resourceId, 48);
-            PostMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM) icon16);
-            PostMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM) icon32);
+            iconResource = resourceId;
+            updateWindowIcons(hwnd, windowDpi ? windowDpi(hwnd) : 0);
         }
 
         void InterceptWndProc() {
