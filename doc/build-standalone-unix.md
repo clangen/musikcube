@@ -159,7 +159,7 @@ musikcore library, plugins and dependencies as the terminal application.
 Under `dist/<version>/` the terminal archive remains
 `musikcube_<version>_macos_<arch>.tar.bz2`. The separate
 `musikcube-carbon_<version>_macos_<arch>.zip` contains just
-`musikcube-carbon.app`. You can also run the ad hoc signed app directly
+`musikcube.app`. You can also run the ad hoc signed app directly
 from the output directory. Use `--skip-archive` to skip packaging and the
 Carbon build.
 

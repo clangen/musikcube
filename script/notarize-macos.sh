@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 suffix="${version}_macos_$(uname -m)"
 output="dist/$version"
 dir="$output/musikcube_$suffix"
-app="$output/musikcube-carbon.app"
+app="$output/musikcube.app"
 [[ -d "$dir" ]] || { echo "missing staged distribution: $dir" >&2; exit 1; }
 [[ -d "$app" ]] || { echo "missing staged bundle: $app" >&2; exit 1; }
 

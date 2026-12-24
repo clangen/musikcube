@@ -107,7 +107,9 @@ jobs:
           version=$(node -p "require('./script/archive-version')()")
           package=$(mktemp -d "$RUNNER_TEMP/musikcube-carbon.XXXXXX")
           ditto -x -k "dist/$version/musikcube-carbon_${version}_macos_arm64.zip" "$package"
-          app="$package/musikcube-carbon.app"
+          app="$package/musikcube.app"
+          test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = musikcube
+          test -f "$app/Contents/Resources/themes/dark/theme.json"
           codesign --verify --deep --strict "$app"
           xcrun stapler validate "$app"
           node script/scan-standalone.js "$app"

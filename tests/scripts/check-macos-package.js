@@ -52,8 +52,8 @@ try {
   run('codesign', ['--verify', join(root, 'libmusikcore.dylib')]);
 
   /* Carbon loads the core from Resources, relative to the executable in MacOS. */
-  const app = join(root, 'musikcube-carbon.app');
-  const binary = join(app, 'Contents/MacOS/musikcube-carbon');
+  const app = join(root, 'musikcube.app');
+  const binary = join(app, 'Contents/MacOS/musikcube');
   const runtime = join(app, 'Contents/Resources/musikcore');
   fs.mkdirSync(join(app, 'Contents/MacOS'), { recursive: true });
   fs.mkdirSync(join(runtime, 'plugins'), { recursive: true });

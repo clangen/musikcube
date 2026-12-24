@@ -143,7 +143,7 @@ if (invalid || (mac && (target || glibcMax))) {
 
 const root = resolve(packagePath);
 const carbon = mac && !vendorMode && root.endsWith('.app');
-const executables = carbon ? ['Contents/MacOS/musikcube-carbon'] : ['musikcube', 'musikcubed'];
+const executables = carbon ? ['Contents/MacOS/musikcube'] : ['musikcube', 'musikcubed'];
 const runtime = carbon ? 'Contents/Resources/musikcore' : '';
 
 const ls = async (leaf) => {

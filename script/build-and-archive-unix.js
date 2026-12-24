@@ -127,7 +127,7 @@ function packageCarbon(destination, runtime, config, version, clean) {
   console.log('Building Carbon against the staged runtime');
   run('cmake', ['-DNODE=' + process.execPath, '-DRUNTIME=' + runtime, '-DOUTPUT=' + destination,
     '-DCLEAN=' + (clean ? 'ON' : 'OFF'), '-P', join(source, '.cmake/BuildMacCarbon.cmake')], env);
-  const app = join(destination, 'musikcube-carbon.app');
+  const app = join(destination, 'musikcube.app');
   const plist = join(app, 'Contents/Info.plist');
   /* archive labels may include a suffix. keep the bundle version numeric. */
   const release = archiveVersion();
