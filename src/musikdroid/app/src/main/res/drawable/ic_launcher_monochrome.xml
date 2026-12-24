@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="144" android:viewportHeight="144">
+    <group android:translateX="21.12" android:translateY="21.12" android:scaleX="0.795" android:scaleY="0.795">
+        <path android:pathData="@string/ic_launcher_mark" android:fillColor="#ffffff"
+            android:strokeColor="#ffffff" android:strokeLineJoin="round" android:strokeWidth="0.65"/>
+    </group>
+</vector>

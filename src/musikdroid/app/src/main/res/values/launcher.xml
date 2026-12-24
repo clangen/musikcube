@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- share the CRT artwork between the glow, phosphor and themed silhouette. -->
+    <string name="ic_launcher_mark" translatable="false">M23 49.5 44.5 60V64L23 74.5V69.2L38.1 62 23 54.8Z
+        M64 41.5 104 29V68.5
+        C104 76.4 98 81.6 88 82.2C80.4 82.7 75.8 80.2 76 76.5
+        C76.1 71.4 87.6 67.1 97.5 69.3V40L70.5 48.5V79.5
+        C70.5 88.5 63.3 94.4 52.9 94.6C46 94.8 41.8 92.4 42 88.6
+        C42.4 83.5 53.9 79.7 64 81.3Z</string>
+</resources>

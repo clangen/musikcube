@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="144" android:viewportHeight="144">
+    <!-- extend the phosphor screen and its reflection past the launcher's mask. -->
+    <path android:pathData="M0 0H144V144H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="71" android:centerY="69" android:gradientRadius="60">
+                <item android:offset="0" android:color="#102507"/>
+                <item android:offset="0.58" android:color="#071203"/>
+                <item android:offset="0.88" android:color="#040902"/>
+                <item android:offset="1" android:color="#020600"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0 0H144V144H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="37" android:centerY="37" android:gradientRadius="36">
+                <item android:offset="0" android:color="#2af3faff"/>
+                <item android:offset="0.48" android:color="#0ee2f4ff"/>
+                <item android:offset="1" android:color="#00d3ffff"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

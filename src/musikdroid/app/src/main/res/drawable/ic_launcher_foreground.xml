@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="144" android:viewportHeight="144">
+    <!-- center the 128-unit CRT mark within the 88-unit circular safe area. -->
+    <group android:translateX="21.12" android:translateY="21.12" android:scaleX="0.795" android:scaleY="0.795">
+        <!-- the four broad glows follow the prompt, note heads and beam in the Carbon artwork. -->
+        <group android:translateX="32" android:translateY="62" android:scaleX="22" android:scaleY="25">
+            <path android:pathData="M-1 -1H1V1H-1Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="radial" android:centerX="0" android:centerY="0"
+                        android:gradientRadius="1" android:startColor="#4999ff29" android:endColor="#0099ff29"/>
+                </aapt:attr>
+            </path>
+        </group>
+        <group android:translateX="54" android:translateY="86" android:scaleX="28" android:scaleY="20">
+            <path android:pathData="M-1 -1H1V1H-1Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="radial" android:centerX="0" android:centerY="0"
+                        android:gradientRadius="1" android:startColor="#5799ff29" android:endColor="#0099ff29"/>
+                </aapt:attr>
+            </path>
+        </group>
+        <group android:translateX="92" android:translateY="74" android:scaleX="28" android:scaleY="20">
+            <path android:pathData="M-1 -1H1V1H-1Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="radial" android:centerX="0" android:centerY="0"
+                        android:gradientRadius="1" android:startColor="#5799ff29" android:endColor="#0099ff29"/>
+                </aapt:attr>
+            </path>
+        </group>
+        <group android:translateX="83" android:translateY="41" android:scaleX="39" android:scaleY="24">
+            <path android:pathData="M-1 -1H1V1H-1Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="radial" android:centerX="0" android:centerY="0"
+                        android:gradientRadius="1" android:startColor="#5799ff29" android:endColor="#0099ff29"/>
+                </aapt:attr>
+            </path>
+        </group>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#02bcff45" android:strokeWidth="17"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#02bcff45" android:strokeWidth="14"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#03bcff45" android:strokeWidth="11.4"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#04bcff45" android:strokeWidth="9.2"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#05bcff45" android:strokeWidth="7.4"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#06bcff45" android:strokeWidth="5.8"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#09bcff45" android:strokeWidth="4.4"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#0dbcff45" android:strokeWidth="3.2"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#11bcff45" android:strokeWidth="2.2"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#15bcff45" android:strokeWidth="1.4"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#21bcff45" android:strokeWidth="0.8"/>
+        <path android:pathData="@string/ic_launcher_mark" android:strokeLineJoin="round"
+            android:strokeColor="#afff44" android:strokeWidth="0.65">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="59" android:startY="29" android:endX="68" android:endY="95"
+                    android:startColor="#e5ff8d" android:centerColor="#bcff45" android:endColor="#99ff29"/>
+            </aapt:attr>
+        </path>
+    </group>
+    <!-- 24 scanlines cross the visible 96 units, an even pitch at launcher sizes. -->
+    <path android:strokeColor="#80010500" android:strokeWidth="1.5"
+        android:pathData="M0 1H144M0 5H144M0 9H144M0 13H144M0 17H144M0 21H144
+            M0 25H144M0 29H144M0 33H144M0 37H144M0 41H144M0 45H144
+            M0 49H144M0 53H144M0 57H144M0 61H144M0 65H144M0 69H144
+            M0 73H144M0 77H144M0 81H144M0 85H144M0 89H144M0 93H144
+            M0 97H144M0 101H144M0 105H144M0 109H144M0 113H144M0 117H144
+            M0 121H144M0 125H144M0 129H144M0 133H144M0 137H144M0 141H144"/>
+</vector>
