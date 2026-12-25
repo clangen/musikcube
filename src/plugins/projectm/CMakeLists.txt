@@ -61,8 +61,15 @@ if(NOT APPLE)
   target_link_libraries(projectm PRIVATE "${PROJECTM_LIBRARY}" "${PROJECTM_SDL_LIBRARY}" "${PROJECTM_OPENGL_LIBRARY}" ${CMAKE_DL_LIBS} Threads::Threads)
 endif()
 
-add_custom_command(TARGET projectm POST_BUILD
-  COMMAND "${CMAKE_COMMAND}" -E remove_directory "$<TARGET_FILE_DIR:projectm>/projectM"
-  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PROJECTM_PRESETS_DIR}" "$<TARGET_FILE_DIR:projectm>/projectM")
+# refresh the extra collection even when the vendor bundle is cached and
+# the plugin itself does not need to relink.
+find_program(PROJECTM_NODE NAMES node REQUIRED)
+set(preset_work "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/projectM-presets/$<CONFIG>")
+add_custom_target(projectm_presets
+  COMMAND "${PROJECTM_NODE}" "${PROJECT_SOURCE_DIR}/script/stage-projectm-presets.js"
+    "${preset_work}" "${PROJECTM_PRESETS_DIR}" "$<TARGET_FILE_DIR:projectm>"
+  COMMENT "Staging projectM presets"
+  VERBATIM)
+add_dependencies(projectm projectm_presets)
 
-install(DIRECTORY "${PROJECTM_PRESETS_DIR}/" DESTINATION "${preset_destination}" COMPONENT musikcorePlugins)
+install(DIRECTORY "${preset_work}/assets/" DESTINATION "${preset_destination}" COMPONENT musikcorePlugins)

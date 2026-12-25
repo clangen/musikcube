@@ -137,6 +137,12 @@ Now that we have all required dependencies available it's time to compile the ap
 
 After the script has completed you should have a set of "relocatable" binaries in `/build/musikcube/dist/x.y.z/` that will work on most Linux distributions released in 2018 or later.
 
+Each projectM build fetches the current `HEAD` of
+[projectM-presets](https://github.com/clangen/projectM-presets) and adds its
+`.milk` files to the bundled collection in `plugins/projectM`. The first build
+needs network access. Offline rebuilds use the last checkout for that build
+configuration and print a warning. The directory's `README.md` lists both revisions.
+
 ### Native Linux x86-64 standalone builds
 
 From the checkout, run `node ./script/build-and-archive.js`. The script automatically uses Zig and the sysroot staged in the Zig vendor directory. Use `--sysroot /path/to/sysroot` to override the staged copy. The script audits the Zig vendor libraries before building and checks the packaged ELF files against glibc 2.28.

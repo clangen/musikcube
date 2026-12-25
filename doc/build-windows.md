@@ -79,6 +79,12 @@ OpenGL window requires a graphics driver that supports OpenGL 3.3. The vendor
 build currently uses the pinned vcpkg projectM 4.1.4 and SDL 2.32.10 packages;
 the Linux vendor build uses projectM 4.1.8 and SDL 2.30.11.
 
+Each projectM build fetches the current `HEAD` of
+[projectM-presets](https://github.com/clangen/projectM-presets) and adds its
+`.milk` files to the bundled collection in `plugins/projectM`. The first build
+needs network access. Offline rebuilds use the last checkout for that build
+configuration and print a warning. The directory's `README.md` lists both revisions.
+
 The external MilkDrop2 plugin is optional. To build it from a neighboring
 `milkdrop2-musikcube` checkout, pass `--with-milkdrop` to the build and archive
 script to build and include the plugin, its resources, and its legacy DirectX DLLs.
