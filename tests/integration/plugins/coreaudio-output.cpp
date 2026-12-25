@@ -100,8 +100,9 @@ static void sampleThreads() {
     }
 }
 
-/* synchronous calls into the driver can block inside the call itself. capture
-those stacks before CTest kills the process. a normal exit cancels the wait. */
+/* synchronous driver calls can block. watch each phase separately so a slow
+device timing check cannot trigger a sample during a healthy player seek.
+CTest still bounds the entire process. */
 class HangWatchdog {
 public:
     HangWatchdog() : worker([this] {
@@ -132,6 +133,7 @@ private:
 /* exercise the public context/player API with a real decoder and C CoreAudio,
 so host-only tests cannot hide a pipeline or service teardown integration bug. */
 static void checkPublicPlayback(const std::string& directory) {
+    HangWatchdog watchdog;
     const auto filename = musik::core::sdk::fs::pathFromUtf8(directory) / "silence.wav";
     constexpr unsigned rate = 48000;
     /* keep playback active beyond the CTest watchdog until the test seeks to
@@ -261,6 +263,7 @@ static void checkPublicPlayback(const std::string& directory) {
 }
 
 static bool checkNativeOutput(const PluginCandidates& candidates) {
+    HangWatchdog watchdog;
     musik::core::runtime::Dispatcher mainDispatcher("test main");
     require(mainDispatcher.Bind() == MC_OK, "bind plugin dispatcher");
     PluginRegistry registry(mainDispatcher);
@@ -348,7 +351,6 @@ static bool checkNativeOutput(const PluginCandidates& candidates) {
 
 int main(int argc, char** argv) {
     require(argc == 3, "CoreAudio and decoder plugins supplied");
-    HangWatchdog watchdog;
     PluginCandidates candidates(musik::core::sdk::fs::pathFromUtf8(argv[0]).parent_path() / "coreaudio-runs");
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[1]), "coreaudio");
     candidates.Add(musik::core::sdk::fs::pathFromUtf8(argv[2]), "decoder");
