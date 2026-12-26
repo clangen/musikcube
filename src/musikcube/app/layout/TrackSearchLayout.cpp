@@ -262,11 +262,13 @@ void TrackSearchLayout::SetMatchType(mc_track_search_mode matchType) {
 }
 
 bool TrackSearchLayout::KeyPress(const std::string& key) {
-    if (Hotkeys::Is(Hotkeys::Down, key)) {
-        if (this->GetFocus() == this->input) {
-            this->FocusNext();
-            return true;
+    const bool escape = key == "^[" || key == "ESC";
+    if (this->GetFocus() == this->input && (escape || Hotkeys::Is(Hotkeys::Down, key))) {
+        if (escape) {
+            this->input->SetText("");
         }
+        this->FocusNext();
+        return true;
     }
     else if (Hotkeys::Is(Hotkeys::Up, key)) {
         if (this->GetFocus() == this->trackList) {

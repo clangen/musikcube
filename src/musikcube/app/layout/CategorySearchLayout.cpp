@@ -196,13 +196,13 @@ void CategorySearchLayout::OnCategoryEntryActivated(cursespp::ListWindow* listWi
 }
 
 bool CategorySearchLayout::KeyPress(const std::string& key) {
-    IWindowPtr focus = this->GetFocus();
-
-    if (Hotkeys::Is(Hotkeys::Down, key)) {
-        if (this->GetFocus() == this->input) {
-            this->FocusNext();
-            return true;
+    const bool escape = key == "^[" || key == "ESC";
+    if (this->GetFocus() == this->input && (escape || Hotkeys::Is(Hotkeys::Down, key))) {
+        if (escape) {
+            this->input->SetText("");
         }
+        this->FocusNext();
+        return true;
     }
     else if (Hotkeys::Is(Hotkeys::Up, key)) {
         if (IS_CATEGORY(this->GetFocus())) {

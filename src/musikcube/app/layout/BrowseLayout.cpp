@@ -224,6 +224,11 @@ bool BrowseLayout::KeyPress(const std::string& key) {
         this->pendingPlaylistActions.reset();
         this->UpdatePlaylistHint();
     }
+    if (this->GetFocus() == this->categoryListFilter && (key == "^[" || key == "ESC")) {
+        this->categoryListFilter->SetText("");
+        this->SetFocus(this->categoryList);
+        return true;
+    }
     if (key == "KEY_ENTER") {
         if (this->GetFocus() != this->trackList) {
             return this->trackList->PlayRow(0);

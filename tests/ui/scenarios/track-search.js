@@ -1,6 +1,7 @@
 /* Measure track search, filtering, and paging. */
 const { performance } = require('node:perf_hooks');
-const { SEARCH_INPUT, FILTER, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, FILTERED_LAST, FIRST_WINDOW_MISS,
+const { SEARCH_INPUT, expectSearchFocus, expectSelectedSearchTrack, FILTER, FIRST_ALBUM, FIRST_TRACK,
+  FILTERED_FIRST, FILTERED_LAST, FIRST_WINDOW_MISS,
   DISTANT_TRACK, DOWN, UP, END, HOME, PAGE_DOWN, DISTANT_PAGE } = require('../support/library');
 
 async function checkEditingKeys(terminal) {
@@ -17,6 +18,14 @@ async function checkEditingKeys(terminal) {
   await expectInput('Artist 001');
   terminal.send('\x05\x15');
   await expectInput('search');
+
+  terminal.send('Album 02');
+  await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
+  terminal.send('\x1b');
+  await expectInput('search');
+  await expectSelectedSearchTrack(terminal, FIRST_TRACK);
+  terminal.send(HOME + UP);
+  await expectSearchFocus(terminal);
 }
 
 async function checkSearch(terminal, { pilot, windows, cache, openSearch, capture }) {

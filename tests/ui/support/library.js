@@ -27,7 +27,7 @@ function searchRowStyle(screen, label) {
   }
 }
 
-async function focusFirstSearchTrack(terminal) {
+async function expectSearchFocus(terminal) {
   const { screen } = terminal;
   let focusColor;
   /* the title can appear in Browse, or while Tracks is still taking focus.
@@ -42,6 +42,11 @@ async function focusFirstSearchTrack(terminal) {
     focusColor = screen.styles[row][screen.cells[row].indexOf('│')]?.[0];
     return focusColor && focusColor !== first.border[0] && first.border[0] === second.label[0];
   }, 'search input focused above loaded tracks');
+  return focusColor;
+}
+
+async function focusFirstSearchTrack(terminal) {
+  const focusColor = await expectSearchFocus(terminal);
   terminal.send(DOWN);
   await expectSelectedSearchTrack(terminal, FIRST_TRACK, focusColor);
 }
@@ -98,7 +103,7 @@ async function activateShortcut(terminal, label, key, destination) {
 
 module.exports = {
   activateShortcut, expectModifiedPlaylist,
-  QUEUE_TITLE, SEARCH_INPUT, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
+  QUEUE_TITLE, SEARCH_INPUT, expectSearchFocus, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
   FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,
   FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE,
 };

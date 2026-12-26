@@ -53,9 +53,12 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
   await terminal.expect('albums', { absent: 'select category' });
   terminal.send('\x06');
   await terminal.expect('search');
-  terminal.send('\r' + HOME);
-  await terminal.expect(FIRST_TRACK);
-  terminal.send(DOWN + UP + DOWN);
+  terminal.send('Album 02');
+  await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
+  terminal.send('\x1b');
+  await terminal.expect('search');
+  await terminal.expect(FIRST_TRACK, { absent: FILTERED_FIRST });
+  terminal.send(HOME + DOWN + UP + DOWN);
   await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
 
   terminal.send('d');
