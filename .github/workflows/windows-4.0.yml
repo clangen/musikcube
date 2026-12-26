@@ -105,17 +105,22 @@ jobs:
       - name: Check bindings against the Windows SDK
         uses: ./.github/actions/test-bindings
 
-      - name: Enable WTL tests
-        working-directory: build/bindings
-        run: cmake -S cpp/wtl -B cpp/wtl/build -A x64 "-DMUSIKCORE_SDK=$env:GITHUB_WORKSPACE/build/sdk" "-DWTL_ROOT=$env:GITHUB_WORKSPACE/build/bindings/cpp/wtl/build-deps/wtl" -DMUSIKCUBE_WTL_TESTS=ON
+      - name: Configure the WinAPI player and tests
+        run: cmake -S src/musikcube/winapi -B build/winapi -A x64 -DMUSIKCUBE_WTL_TESTS=ON
 
-      - name: Build egui, Ratatui, WinUI, and WTL
-        working-directory: build/bindings
-        run: node build.js --sdk "$env:GITHUB_WORKSPACE/build/sdk"
+      - name: Build the WinAPI player and tests
+        run: cmake --build build/winapi --config Release --parallel 3
 
-      - name: Run WTL tests
+      - name: Run WinAPI tests
+        run: ctest --verbose --test-dir build/winapi -C Release --output-on-failure --no-tests=error
+
+      - name: Build egui and Ratatui
         working-directory: build/bindings
-        run: ctest --verbose --test-dir cpp/wtl/build -C Release --output-on-failure
+        run: node rust/script/build.js --sdk "$env:GITHUB_WORKSPACE/build/sdk"
+
+      - name: Build WinUI
+        working-directory: build/bindings
+        run: node dotnet/script/build.js --sdk "$env:GITHUB_WORKSPACE/build/sdk"
 
       - name: Exercise Ratatui in a Windows pseudoconsole
         run: >-
@@ -123,7 +128,7 @@ jobs:
           . build/tests-windows-ninja build/sdk build/bindings/bin/musikcube-ratatui.exe
 
       - name: Package the applications
-        run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/bindings/bin build/windows-archives
+        run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/winapi/Release build/bindings/bin build/windows-archives
 
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js windows

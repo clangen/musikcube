@@ -35,7 +35,7 @@ endif()
 
 set(windows_vendor "${PROJECT_SOURCE_DIR}/vendor")
 set(windows_vendor_lib "${windows_vendor}/win64/lib")
-set(windows_assets "${PROJECT_SOURCE_DIR}/src/musikcube/data")
+set(windows_assets "${PROJECT_SOURCE_DIR}/src/musikcube/tui/data")
 
 # some vendor packages ship a separate Debug library. record both filenames on
 # one target and catch incomplete vendor builds during configuration.

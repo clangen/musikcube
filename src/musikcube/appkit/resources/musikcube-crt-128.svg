@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="128" height="128" viewBox="0 0 128 128">
+  <title>musikcube CRT • 128 pixels</title>
+  <desc>A green terminal prompt and a pair of green notes glowing on a curved CRT screen.</desc>
+  <defs>
+    <radialGradient id="case" cx=".085" cy=".085" r=".93">
+      <stop stop-color="#747d8b"/>
+      <stop offset=".32" stop-color="#3b414b"/>
+      <stop offset=".66" stop-color="#30343c"/>
+      <stop offset="1" stop-color="#191c21"/>
+    </radialGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#151619"/>
+      <stop offset=".12" stop-color="#393e47"/>
+      <stop offset=".8" stop-color="#393e47"/>
+      <stop offset="1" stop-color="#090a0b"/>
+    </linearGradient>
+    <linearGradient id="recess" x1=".45" y1="0" x2=".55" y2="1">
+      <stop stop-color="#0b0d10"/>
+      <stop offset=".4" stop-color="#323639"/>
+      <stop offset="1" stop-color="#69707b"/>
+    </linearGradient>
+    <radialGradient id="screen" cx=".48" cy=".45" r=".65">
+      <stop stop-color="#102507"/>
+      <stop offset=".58" stop-color="#071203"/>
+      <stop offset=".88" stop-color="#040902"/>
+      <stop offset="1" stop-color="#020600"/>
+    </radialGradient>
+    <linearGradient id="phosphor" x1=".45" y1="0" x2=".55" y2="1">
+      <stop stop-color="#e5ff8d"/>
+      <stop offset=".5" stop-color="#bcff45"/>
+      <stop offset="1" stop-color="#99ff29"/>
+    </linearGradient>
+    <radialGradient id="bloom">
+      <stop stop-color="#99ff29" stop-opacity=".34"/>
+      <stop offset=".42" stop-color="#99ff29" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#99ff29" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glint" gradientUnits="userSpaceOnUse" cx="13" cy="13" r="35">
+      <stop stop-color="#e0ebff"/>
+      <stop offset=".45" stop-color="#bdcbe2" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#b5c4dd" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="reflection" gradientUnits="userSpaceOnUse" cx="13" cy="13" r="42">
+      <stop stop-color="#f3faff" stop-opacity=".16"/>
+      <stop offset=".48" stop-color="#e2f4ff" stop-opacity=".055"/>
+      <stop offset="1" stop-color="#d3ffff" stop-opacity="0"/>
+    </radialGradient>
+    <path id="shell" d="M49 0H79
+        C97.6 0 108.6 0 118.3 9.7S128 30.4 128 49V79
+        C128 97.6 128 108.6 118.3 118.3S97.6 128 79 128H49
+        C30.4 128 19.4 128 9.7 118.3S0 97.6 0 79V49
+        C0 30.4 0 19.4 9.7 9.7S30.4 0 49 0Z"/>
+    <path id="glass" d="M50 3.7H78C115 3.7 124.3 13 124.3 50V78
+        C124.3 115 115 124.3 78 124.3H50C13 124.3 3.7 115 3.7 78V50C3.7 13 13 3.7 50 3.7Z"/>
+    <clipPath id="display">
+      <use xlink:href="#glass"/>
+    </clipPath>
+    <path id="mark" fill="url(#phosphor)" d="M23 49.5 44.5 60V64L23 74.5V69.2L38.1 62 23 54.8Z
+        M64 41.5 104 29V68.5
+        C104 76.4 98 81.6 88 82.2C80.4 82.7 75.8 80.2 76 76.5
+        C76.1 71.4 87.6 67.1 97.5 69.3V40L70.5 48.5V79.5
+        C70.5 88.5 63.3 94.4 52.9 94.6C46 94.8 41.8 92.4 42 88.6
+        C42.4 83.5 53.9 79.7 64 81.3Z"/>
+  </defs>
+  <g id="enclosure">
+    <use xlink:href="#shell" fill="url(#side)"/>
+    <use xlink:href="#shell" fill="url(#case)" transform="translate(.3 .25) scale(.995 .982)"/>
+    <path fill="none" stroke="url(#glint)" stroke-width=".95" stroke-linecap="round"
+          d="M1.2 51V44C1.2 29 1.2 19 10.6 10.5S31 1.2 49 1.2H53"/>
+    <use xlink:href="#glass" stroke="url(#recess)" stroke-width="3.3" fill="#10120f"/>
+    <use xlink:href="#glass" stroke="#090b09" stroke-width="2" fill="url(#screen)"/>
+  </g>
+  <g clip-path="url(#display)">
+    <ellipse fill="url(#bloom)" cx="54" cy="86" rx="28" ry="20"/>
+    <ellipse fill="url(#bloom)" cx="92" cy="74" rx="28" ry="20"/>
+    <ellipse fill="url(#bloom)" cx="83" cy="41" rx="39" ry="24"/>
+    <ellipse fill="url(#bloom)" cx="32" cy="62" rx="22" ry="25" opacity=".85"/>
+    <g opacity=".82" stroke="#bcff45" stroke-linejoin="round">
+      <use xlink:href="#mark" opacity="0.007" stroke-width="17"/>
+      <use xlink:href="#mark" opacity="0.009" stroke-width="14"/>
+      <use xlink:href="#mark" opacity="0.012" stroke-width="11.4"/>
+      <use xlink:href="#mark" opacity="0.018" stroke-width="9.2"/>
+      <use xlink:href="#mark" opacity="0.024" stroke-width="7.4"/>
+      <use xlink:href="#mark" opacity="0.03" stroke-width="5.8"/>
+      <use xlink:href="#mark" opacity="0.045" stroke-width="4.4"/>
+      <use xlink:href="#mark" opacity="0.06" stroke-width="3.2"/>
+      <use xlink:href="#mark" opacity="0.08" stroke-width="2.2"/>
+      <use xlink:href="#mark" opacity="0.1" stroke-width="1.4"/>
+      <use xlink:href="#mark" opacity="0.16" stroke-width="0.7"/>
+    </g>
+    <use xlink:href="#mark" stroke="#afff44" stroke-width=".65" stroke-linejoin="round"/>
+    <path fill="none" stroke="#010500" opacity=".67" stroke-width="128"
+          stroke-dasharray=".76 1.24" d="M64 .12V50" transform="scale(1 2.56)"/>
+    <use xlink:href="#glass" fill="url(#reflection)"/>
+    <path fill="none" stroke="url(#glint)" stroke-opacity=".32" stroke-width="1.1" stroke-linecap="round"
+          d="M7.5 50C7.5 12 15 7.5 50 7.5"/>
+  </g>
+</svg>

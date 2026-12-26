@@ -1,5 +1,5 @@
 add_executable(musikcore_abi_library_switch_test integration/app/library-switch.cpp integration/api/query-support.cpp)
-target_include_directories(musikcore_abi_library_switch_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube")
+target_include_directories(musikcore_abi_library_switch_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube/tui")
 target_link_libraries(musikcore_abi_library_switch_test PRIVATE
   musikcore_cpp_abi0 musikcore_abi0_sqlite Threads::Threads)
 set_target_properties(musikcore_abi_library_switch_test PROPERTIES

@@ -37,7 +37,7 @@ One indexer options struct could cover these settings. Install the initial optio
 | `SaveSessionOnExit` | Despite the name, it gates both queue restoration at startup and saving at shutdown. Supply the policy before initializing local playback. Local-daemon mode could then suppress saving for its process without temporarily rewriting the shared preference. |
 | `ResumePlaybackOnStartup` | When a queue is restored, this determines whether the selected track starts immediately or waits. Keep queue serialization and restoration in core. |
 
-Check startup with a saved queue in both paused and playing modes, and verify that a TUI connected to the local daemon can exit without overwriting the daemon’s session. [Playback queue](../../src/musikcore/audio/PlaybackQueue.cpp) · [Local playback service](../../src/musikcore/audio/LocalPlaybackService.cpp) · [TUI settings](../../src/musikcube/app/layout/SettingsLayout.cpp) · [Library mode](../../src/musikcube/app/util/LibraryMode.cpp)
+Check startup with a saved queue in both paused and playing modes, and verify that a TUI connected to the local daemon can exit without overwriting the daemon’s session. [Playback queue](../../src/musikcore/audio/PlaybackQueue.cpp) · [Local playback service](../../src/musikcore/audio/LocalPlaybackService.cpp) · [TUI settings](../../src/musikcube/tui/app/layout/SettingsLayout.cpp) · [Library mode](../../src/musikcube/tui/app/util/LibraryMode.cpp)
 
 ## Remote library
 

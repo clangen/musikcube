@@ -48,7 +48,7 @@ src/plugins/waveout/obj
 src/plugins/taglib_plugin/obj
 src/plugins/taglib_plugin/taglib-1.11/stage/
 src/musikbox/musikbox
-src/musikcube/musikcube
+src/musikcube/tui/musikcube
 src/musikcubed/musikcubed
 taglib-prefix
 vendor

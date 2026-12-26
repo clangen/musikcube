@@ -3,7 +3,7 @@ description: Build the matching clients and exercise the installed SDK and runti
 runs:
   using: composite
   steps:
-    - name: Read the bindings revision shared with Windows releases
+    - name: Read the bindings revision
       id: bindings
       shell: pwsh
       run: |
@@ -16,7 +16,6 @@ runs:
         repository: clangen/musikcore-bindings
         ref: ${{ steps.bindings.outputs.revision }}
         path: build/bindings
-        submodules: ${{ runner.os == 'Windows' && 'recursive' || 'false' }}
         persist-credentials: false
 
     - name: Build Linux egui and Ratatui clients

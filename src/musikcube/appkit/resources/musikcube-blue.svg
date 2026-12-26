@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128">
+  <title>musikcube</title>
+  <desc>A blue glass cube enclosing a silver and cobalt speaker.</desc>
+  <defs>
+    <clipPath id="cube">
+      <path d="M63.75 4.25 123.2 20.3 117.1 86.6 64 123.1 10.8 86.6 4.6 19Z"/>
+    </clipPath>
+
+    <!-- reflected light inside the cube -->
+    <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="6" y1="52" x2="121" y2="59">
+      <stop stop-color="#a3bef5"/>
+      <stop offset=".23" stop-color="#d7e3ff"/>
+      <stop offset=".49" stop-color="#c0d2ff"/>
+      <stop offset=".51" stop-color="#afc4ff"/>
+      <stop offset="1" stop-color="#809ff6"/>
+    </linearGradient>
+    <linearGradient id="floor" gradientUnits="userSpaceOnUse" x1="12" y1="90" x2="114" y2="90">
+      <stop stop-color="#98b6f7"/>
+      <stop offset=".42" stop-color="#8caafa"/>
+      <stop offset=".51" stop-color="#738fe6"/>
+      <stop offset=".58" stop-color="#7899ef"/>
+      <stop offset="1" stop-color="#7391ed"/>
+    </linearGradient>
+    <linearGradient id="sideShade" gradientUnits="userSpaceOnUse" x1="95" y1="82" x2="112" y2="68">
+      <stop stop-color="#5470ba" stop-opacity=".84"/>
+      <stop offset=".48" stop-color="#597bd2" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#5674d8" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop stop-color="#344c8b" stop-opacity=".65"/>
+      <stop offset=".58" stop-color="#4e65b0" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#4e65b0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="light">
+      <stop stop-color="white"/>
+      <stop offset=".22" stop-color="white" stop-opacity=".81"/>
+      <stop offset=".49" stop-color="white" stop-opacity=".36"/>
+      <stop offset=".76" stop-color="white" stop-opacity=".07"/>
+      <stop offset=".98" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rearEdge">
+      <stop stop-color="#6995d9" stop-opacity=".55"/>
+      <stop offset=".6" stop-color="#364f8d" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#244dae" stop-opacity=".9"/>
+    </linearGradient>
+
+    <!-- speaker housing, suspension and cone -->
+    <linearGradient id="base">
+      <stop stop-color="#19275b"/>
+      <stop offset=".3" stop-color="#0b227a"/>
+      <stop offset=".63" stop-color="#001453"/>
+      <stop offset="1" stop-color="#132c6c"/>
+    </linearGradient>
+    <radialGradient id="baseReflection" cx=".78" cy=".47" r=".69">
+      <stop stop-color="#e3efff"/>
+      <stop offset=".36" stop-color="#a1b8ff"/>
+      <stop offset=".73" stop-color="#536bd0" stop-opacity=".67"/>
+      <stop offset="1" stop-color="#1f3695" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rimGlint" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="white" stop-opacity="0"/>
+      <stop offset=".3" stop-color="white" stop-opacity=".58"/>
+      <stop offset=".66" stop-color="white" stop-opacity=".38"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".04" y1=".22" x2=".86" y2=".85">
+      <stop stop-color="#303f6a"/>
+      <stop offset=".34" stop-color="#212e62"/>
+      <stop offset=".65" stop-color="#06154e"/>
+      <stop offset="1" stop-color="#122762"/>
+    </linearGradient>
+    <linearGradient id="surround" x1=".34" y1=".04" x2=".62" y2=".99">
+      <stop stop-color="#1c308c"/>
+      <stop offset=".32" stop-color="#6281df"/>
+      <stop offset=".67" stop-color="#3756be"/>
+      <stop offset=".92" stop-color="#172f98"/>
+      <stop offset="1" stop-color="#0e2788"/>
+    </linearGradient>
+    <linearGradient id="lip" x1=".06" y1=".13" x2=".88" y2=".82">
+      <stop stop-color="#d5dcff"/>
+      <stop offset=".3" stop-color="#a5b7fa"/>
+      <stop offset=".58" stop-color="#405ec9"/>
+      <stop offset=".85" stop-color="#6681d6"/>
+      <stop offset="1" stop-color="#172f98"/>
+    </linearGradient>
+    <linearGradient id="cone" x1=".5" y1=".12" x2=".5" y2="1">
+      <stop stop-color="#142a86"/>
+      <stop offset=".22" stop-color="#354fb2"/>
+      <stop offset=".52" stop-color="#657ed3"/>
+      <stop offset=".82" stop-color="#a6baff"/>
+      <stop offset="1" stop-color="#b9cdff"/>
+    </linearGradient>
+    <linearGradient id="cap" x1=".46" y1="0" x2=".5" y2="1">
+      <stop stop-color="#b0c3ff"/>
+      <stop offset=".4" stop-color="#6d86db"/>
+      <stop offset=".72" stop-color="#3752b2"/>
+      <stop offset="1" stop-color="#142c89"/>
+    </linearGradient>
+    <radialGradient id="capGlint" cx=".28" cy=".17" r=".62">
+      <stop stop-color="#f1f5ff" stop-opacity=".85"/>
+      <stop offset=".58" stop-color="#bbcfff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#90aaff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- front and top reflections -->
+    <radialGradient id="topGlint" gradientUnits="userSpaceOnUse" cx="70" cy="25" r="22">
+      <stop stop-color="white" stop-opacity=".4"/>
+      <stop offset=".7" stop-color="white" stop-opacity=".23"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="leftReflection" gradientUnits="userSpaceOnUse" cx="55" cy="39" r="46">
+      <stop stop-color="white" stop-opacity=".47"/>
+      <stop offset=".42" stop-color="white" stop-opacity=".35"/>
+      <stop offset=".75" stop-color="#ecf4ff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#edf2ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ceiling" gradientUnits="userSpaceOnUse" x1="5" y1="26" x2="122" y2="20">
+      <stop stop-color="#9eb5ed"/>
+      <stop offset=".24" stop-color="#dcdffb"/>
+      <stop offset=".49" stop-color="#dfe4fb"/>
+      <stop offset=".51" stop-color="#c3d0f4"/>
+      <stop offset="1" stop-color="#87b3e9"/>
+    </linearGradient>
+    <linearGradient id="topEdge">
+      <stop stop-color="white" stop-opacity=".64"/>
+      <stop offset=".46" stop-color="white" stop-opacity=".92"/>
+      <stop offset=".73" stop-color="#d9e9ff" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#b3d5ff" stop-opacity=".36"/>
+    </linearGradient>
+    <linearGradient id="corner" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".98"/>
+      <stop offset=".12" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".25" stop-color="#d3e6ff" stop-opacity=".38"/>
+      <stop offset=".39" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset=".55" stop-color="#d4e4ff" stop-opacity=".55"/>
+      <stop offset=".7" stop-color="#acbdff" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".96"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#cube)">
+    <path fill="url(#glass)" d="M0 0H128V128H0Z"/>
+    <path fill="url(#sideShade)" d="M63.5 61 82 27 128 27 128 92Z"/>
+    <path fill="url(#floor)" d="M6 88 63.5 61 122 88 64 128Z"/>
+    <ellipse fill="url(#shadow)" cx="75" cy="83" rx="36" ry="30"/>
+    <path fill="none" stroke="url(#rearEdge)" stroke-width="1.2" d="M10 85.9 63.5 61 117.8 85.8"/>
+    <ellipse fill="url(#light)" cx="35" cy="78" rx="24" ry="16" opacity=".84"/>
+    <ellipse fill="url(#light)" cx="17" cy="65" rx="14" ry="10" opacity=".24"/>
+    <ellipse fill="url(#light)" cx="25" cy="72" rx="12" ry="10" opacity=".32"/>
+
+    <g id="speaker">
+      <ellipse fill="url(#shadow)" cx="64" cy="61" rx="33.5" ry="30.5"/>
+      <ellipse fill="url(#shadow)" cx="63.4" cy="80" rx="21" ry="11"/>
+      <ellipse fill="url(#base)" cx="63.5" cy="74.5" rx="18.4" ry="13.9"/>
+      <path fill="url(#baseReflection)" d="M49 78.1Q62 84.3 77.6 77.9C72 87.8 55 87.9 49 78.1Z"/>
+      <ellipse fill="url(#light)" cx="67" cy="83" rx="10" ry="4" opacity=".42"/>
+      <ellipse fill="url(#rim)" cx="63.5" cy="55.2" rx="30.2" ry="25.9"/>
+      <ellipse fill="url(#surround)" cx="63.5" cy="54.1" rx="27.9" ry="24.8"/>
+      <ellipse fill="url(#lip)" cx="63.5" cy="53.5" rx="26.3" ry="22.4"/>
+      <ellipse fill="url(#cone)" cx="63.5" cy="53.5" rx="23.9" ry="20.7"/>
+      <path fill="none" stroke="url(#rimGlint)" stroke-width="1.35"
+            d="M40.1 58C36.9 45.3 48.5 33.1 63.5 33"/>
+      <ellipse fill="url(#light)" cx="49" cy="66" rx="17" ry="14" opacity=".6"/>
+      <ellipse fill="url(#light)" cx="50" cy="68" rx="8" ry="7" opacity=".63"/>
+      <ellipse fill="url(#cap)" cx="63.5" cy="56.5" rx="12" ry="10.6"/>
+      <ellipse fill="url(#capGlint)" cx="63.5" cy="56.5" rx="12" ry="10.6"/>
+    </g>
+
+    <path fill="url(#leftReflection)" d="M4.6 19 63.5 45 64 123 10.8 86.6Z"/>
+    <path fill="url(#ceiling)" opacity=".81" d="M4.6 19 63.75 4.25 123.2 20.3 63.5 45Z"/>
+    <ellipse fill="url(#light)" cx="32" cy="30" rx="17" ry="11" opacity=".74"/>
+    <ellipse fill="url(#light)" cx="32" cy="31" rx="7" ry="6" opacity=".73"/>
+    <ellipse fill="url(#light)" cx="69" cy="22" rx="16" ry="18" opacity=".54"/>
+    <ellipse fill="url(#light)" cx="71" cy="24" rx="8" ry="10" opacity=".71"/>
+    <ellipse fill="url(#light)" cx="68" cy="32" rx="8" ry="10" opacity=".35"/>
+    <ellipse fill="url(#light)" cx="60" cy="37" rx="17" ry="7" opacity=".26"/>
+    <path fill="none" stroke="url(#topGlint)" stroke-width="2.8" opacity=".36"
+          d="M65 3C55 21 78 20 69 33Q64 40 45 45"/>
+    <path fill="none" stroke="url(#topGlint)" stroke-width="1.1" opacity=".61"
+          d="M65 3C55 21 78 20 69 33Q64 40 45 45"/>
+    <path fill="none" stroke="url(#topEdge)" stroke-width=".96" d="M4.6 19 63.5 45 123.2 20.3"/>
+    <path fill="url(#corner)" d="M62.85 44.8 64.1 44.8 64.5 123.5 63.3 123.5Z"/>
+    <ellipse fill="url(#light)" cx="63.5" cy="45" rx="3.1" ry="4.5" opacity=".52"/>
+  </g>
+  <path fill="none" stroke="#000" stroke-width="3.65" stroke-linejoin="round"
+        d="M63.75 4.25 123.2 20.3 117.1 86.6 64 123.1 10.8 86.6 4.6 19Z"/>
+</svg>

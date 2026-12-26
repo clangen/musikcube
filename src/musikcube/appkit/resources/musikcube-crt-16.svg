@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="16" height="16">
+  <title>musikcube CRT • 16 pixels</title>
+  <defs>
+    <radialGradient id="case" cx=".085" cy=".085" r=".93">
+      <stop stop-color="#747d8b"/>
+      <stop offset=".32" stop-color="#3b414b"/>
+      <stop offset=".66" stop-color="#30343c"/>
+      <stop offset="1" stop-color="#191c21"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#case)" d="M5 0H9C13 0 14 1 14 5V9C14 13 13 14 9 14H5C1 14 0 13 0 9V5C0 1 1 0 5 0Z"/>
+  <rect x=".65" y=".65" width="12.7" height="12.7" rx="3.5" fill="#071203"/>
+  <path fill="#bcff45" d="M2 4.5 5.5 6.5V7.5L2 9.5V8L4 7 2 6Z
+      M7 4 12 2.5V8C12 9.4 9 9.6 9 8.2Q9 7 11 7V4.5L8 5.3V10
+      C8 11.5 5 11.6 5 10.2Q5 9 7 9Z"/>
+</svg>

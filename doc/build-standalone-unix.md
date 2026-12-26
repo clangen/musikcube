@@ -156,10 +156,8 @@ For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crossco
 
 ### macOS standalone builds
 
-Run `node script/build-and-archive.js` to build both applications. The build
-fetches the pinned `musikcore-bindings` revision from
-[`test-bindings/revision`](../.github/actions/test-bindings/revision) into
-`build/third-party`. AppKit uses this checkout's headers and the same staged
+Run `node script/build-and-archive.js` to build both applications. The
+[AppKit player](../src/musikcube/appkit/README.md) uses this checkout's headers and the same staged
 musikcore library, plugins and dependencies as the terminal application.
 
 The build writes two archives under `dist/<version>/`.
@@ -177,6 +175,14 @@ preference. The chooser then appears on every launch until you select
 **Remember my preference** and open a player.
 
 Use `--skip-archive` to skip packaging and the AppKit build.
+
+To run the AppKit checks after building the player, run these commands from
+the repository root.
+
+```sh
+cmake --build build/appkit --target appkit-check
+ctest --test-dir build/appkit --output-on-failure
+```
 
 The macOS standalone build also compiles ncurses and libev into the vendor sysroot, links them statically, and packages the matching terminfo database. Rebuild the vendor directory when upgrading from a build that used the Homebrew copies.
 

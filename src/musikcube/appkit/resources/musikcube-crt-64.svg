@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26" width="64" height="64">
+  <title>musikcube CRT • 64 pixels</title>
+  <defs>
+    <radialGradient id="case" cx=".085" cy=".085" r=".93">
+      <stop stop-color="#747d8b"/>
+      <stop offset=".32" stop-color="#3b414b"/>
+      <stop offset=".66" stop-color="#30343c"/>
+      <stop offset="1" stop-color="#191c21"/>
+    </radialGradient>
+    <radialGradient id="reflection" gradientUnits="userSpaceOnUse" cx="2.6" cy="2.6" r="8.5">
+      <stop stop-color="#f3faff" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#d3ffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="screen">
+      <stop stop-color="#102507"/>
+      <stop offset="1" stop-color="#040902"/>
+    </radialGradient>
+    <linearGradient id="phosphor" x2="0" y2="1">
+      <stop stop-color="#e5ff8d"/>
+      <stop offset="1" stop-color="#99ff29"/>
+    </linearGradient>
+    <radialGradient id="bloom">
+      <stop stop-color="#99ff29" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#99ff29" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#case)" d="M10 0H16C20 0 22 0 24 2S26 6 26 10V16
+      C26 20 26 22 24 24S20 26 16 26H10C6 26 4 26 2 24S0 20 0 16V10C0 6 0 4 2 2S6 0 10 0Z"/>
+  <path fill="url(#screen)" d="M13 .65C23.3 .65 25.35 2.7 25.35 13
+      S23.3 25.35 13 25.35S.65 23.3 .65 13S2.7 .65 13 .65Z"/>
+  <path fill="url(#reflection)" d="M.65 13C.65 2.7 2.7 .65 13 .65V13Z"/>
+  <ellipse fill="url(#bloom)" cx="11" cy="18" rx="5" ry="4"/>
+  <ellipse fill="url(#bloom)" cx="18.5" cy="15" rx="5" ry="4"/>
+  <ellipse fill="url(#bloom)" cx="17" cy="7.5" rx="7" ry="4"/>
+  <ellipse fill="url(#bloom)" cx="7" cy="12.5" rx="4.5" ry="5"/>
+  <path fill="url(#phosphor)" d="M5 9 10 12V13L5 16V14L8 12.5 5 11Z
+      M13 8 21 5V14C21 16.8 16 17.2 16 14.9C16 13.5 17.5 13 19 13V8L15 9.5V17
+      C15 20 9.5 20.6 9.5 18C9.5 16.5 11 16 13 16Z"/>
+  <path fill="none" stroke="#010500" stroke-width=".65" opacity=".62" transform="scale(.5)"
+        d="M11 3.5H41 M7 5.5H45 M5 7.5H47 M4 9.5H48 M3 11.5H49 M3 13.5H49
+           M2 15.5H50 M2 17.5H50 M2 19.5H50 M2 21.5H50 M2 23.5H50 M2 25.5H50
+           M2 27.5H50 M2 29.5H50 M2 31.5H50 M2 33.5H50 M2 35.5H50 M3 37.5H49
+           M3 39.5H49 M4 41.5H48 M5 43.5H47 M7 45.5H45 M10 47.5H42"/>
+</svg>

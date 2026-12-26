@@ -19,13 +19,13 @@ sed -Ei.bak "s/(\s*)(#define MUSIKCUBE_VERSION_WITH_COMMIT_HASH )(.*)/\1\2\"${MA
 
 # visual studio resource files are utf16-le, so sed can't operate on them
 # directly. convert to utf8, process, then back to utf16-le
-iconv -f utf-16le -t utf-8 src/musikcube/musikcube.rc > musikcube.rc.utf8
+iconv -f utf-16le -t utf-8 src/musikcube/tui/musikcube.rc > musikcube.rc.utf8
 sed -Ei.bak "s/(\s*)(FILEVERSION )(.*)/\1\2${MAJOR}\,${MINOR}\,${PATCH}\,0/g" musikcube.rc.utf8
 sed -Ei.bak "s/(\s*)(PRODUCTVERSION )(.*)/\1\2${MAJOR}\,${MINOR}\,${PATCH}\,0/g" musikcube.rc.utf8
 sed -Ei.bak "s/(\s*)(VALUE \"FileVersion\", )(.*)/\1\2\"${MAJOR}.${MINOR}.${PATCH}.0\"/g" musikcube.rc.utf8
 sed -Ei.bak "s/(\s*)(VALUE \"ProductVersion\", )(.*)/\1\2\"${MAJOR}.${MINOR}.${PATCH}.0\"/g" musikcube.rc.utf8
 iconv -f utf-8 -t utf-16le musikcube.rc.utf8 > musikcube.rc.utf16
-cp musikcube.rc.utf16 src/musikcube/musikcube.rc
+cp musikcube.rc.utf16 src/musikcube/tui/musikcube.rc
 rm musikcube.rc.*
 
 sed -Ei.bak "s/(\s*)(set \(musikcube_VERSION_MAJOR )(.*)/\1\2${MAJOR}\)/g" CMakeLists.txt

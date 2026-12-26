@@ -33,7 +33,7 @@ file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/CMakeFiles/runtime-plugins-$<CONFIG>
 # stage resources beside the selected runtime, including out-of-tree test builds.
 set(asset_outputs)
 foreach(kind IN ITEMS themes locales)
-  file(GLOB assets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/musikcube/data/${kind}/*.json")
+  file(GLOB assets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/musikcube/tui/data/${kind}/*.json")
   set(destination "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/${kind}")
   foreach(asset IN LISTS assets)
     get_filename_component(name "${asset}" NAME)
@@ -55,13 +55,13 @@ endif()
 
 # linux desktop shortcuts
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")
-  file(GLOB linux_share_applications "src/musikcube/data/linux/share/applications/musikcube.desktop")
+  file(GLOB linux_share_applications "src/musikcube/tui/data/linux/share/applications/musikcube.desktop")
   install(FILES ${linux_share_applications} DESTINATION share/applications/)
-  file(GLOB linux_share_icons_48 "src/musikcube/data/linux/share/icons/hicolor/48x48/apps/*")
+  file(GLOB linux_share_icons_48 "src/musikcube/tui/data/linux/share/icons/hicolor/48x48/apps/*")
   install(FILES ${linux_share_icons_48} DESTINATION share/icons/hicolor/48x48/apps/)
-  file(GLOB linux_share_icons_64 "src/musikcube/data/linux/share/icons/hicolor/64x64/apps/*")
+  file(GLOB linux_share_icons_64 "src/musikcube/tui/data/linux/share/icons/hicolor/64x64/apps/*")
   install(FILES ${linux_share_icons_64} DESTINATION share/icons/hicolor/64x64/apps/)
-  file(GLOB linux_share_icons_128 "src/musikcube/data/linux/share/icons/hicolor/128x128/apps/*")
+  file(GLOB linux_share_icons_128 "src/musikcube/tui/data/linux/share/icons/hicolor/128x128/apps/*")
   install(FILES ${linux_share_icons_128} DESTINATION share/icons/hicolor/128x128/apps/)
 endif()
 
@@ -79,7 +79,7 @@ install(
     WORLD_EXECUTE WORLD_READ)
 
 install(
-  FILES "${CMAKE_CURRENT_BINARY_DIR}/src/musikcube/musikcube"
+  FILES "${CMAKE_CURRENT_BINARY_DIR}/src/musikcube/tui/musikcube"
   DESTINATION bin/
   PERMISSIONS
     OWNER_EXECUTE OWNER_READ OWNER_WRITE

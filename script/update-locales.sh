@@ -9,7 +9,7 @@ SOURCE=en_US.json
 PREFIX=_TSTR_
 
 SCRIPT_DIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
-LOCALES_DIR="${SCRIPT_DIR}/../src/musikcube/data/locales"
+LOCALES_DIR="${SCRIPT_DIR}/../src/musikcube/tui/data/locales"
 TEMPFILE=$(mktemp -p ${TMPDIR:-/tmp} $(basename "${0}").XXXXX)
 PREFIXDFILE=$(mktemp -p ${TMPDIR:-/tmp} $(basename "${0}").XXXXX)
 

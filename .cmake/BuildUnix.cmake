@@ -31,8 +31,8 @@ list(
   "${musikcube_SOURCE_DIR}/include"
   "${musikcube_SOURCE_DIR}/src"
   "${musikcube_SOURCE_DIR}/src/musikcore"
-  "${musikcube_SOURCE_DIR}/src/musikcube"
-  "${musikcube_SOURCE_DIR}/src/musikcube/cursespp"
+  "${musikcube_SOURCE_DIR}/src/musikcube/tui"
+  "${musikcube_SOURCE_DIR}/src/musikcube/tui/cursespp"
   "${musikcube_SOURCE_DIR}/src/3rdparty/include"
   "${asio_SOURCE_DIR}/asio/include")
 

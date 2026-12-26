@@ -1,0 +1,31 @@
+#import <AppKit/AppKit.h>
+#include <musikcore/musikcore.hpp>
+
+@class Browser;
+
+/* one displayed result keeps its source positions for queue and playlist actions. */
+@interface TrackResults : NSObject
+- (instancetype)initWithContext:(musik::core::api::Context &)context
+                          table:(NSTableView *)tracks
+                         status:(NSTextField *)label
+                          owner:(Browser *)browser;
+- (void)clear;
+- (void)search:(const musik::core::api::TrackSearch &)query
+     inLibrary:(const musik::core::api::Library &)library
+      reversed:(BOOL)reversed;
+- (void)openPlaylist:(int64_t)playlist inLibrary:(const musik::core::api::Library &)library;
+- (void)showQueue:(musik::core::api::TrackList)tracks;
+- (void)sortBy:(NSSortDescriptor *)descriptor;
+- (void)updateViewport;
+- (void)reloadMetadata;
+- (BOOL)sourceRow:(size_t)index belongsTo:(int32_t)source;
+- (NSInteger)sourceRow:(NSInteger)row;
+- (std::optional<musik::core::api::Track>)trackAtRow:(NSInteger)row;
+/* borrowed until the next replacement or clear. the source list preserves duplicate occurrences. */
+@property(nonatomic, readonly) const musik::core::api::TrackList *list;
+@property(nonatomic, readonly) uint64_t generation;
+@property(nonatomic, readonly) size_t count;
+@property(nonatomic, readonly) BOOL pending;
+@property(nonatomic, readonly) BOOL sorting;
+@property(nonatomic, readonly) BOOL reversed;
+@end

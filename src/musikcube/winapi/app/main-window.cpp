@@ -1,0 +1,351 @@
+#include "main-window.h"
+#include "app/dialogs/dialogs.h"
+#include "entry-points.h"
+#include "shared/drawing/panel.h"
+#include "shared/controls/sidebar.h"
+#include "shared/theme/caption-theme.h"
+#include "shared/layout/window-placement.h"
+
+void MainWindow::ApplyCaptionTheme() {
+    wtl::ApplyCaptionTheme(m_hWnd);
+}
+
+LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
+    const auto paintTabs = [this](HDC dc, RECT) {
+        const RECT bounds = frameLayout.TabBar(m_hWnd).Bounds(!frameLayout.tabsBottom);
+        wtl::PaintPanel(m_hWnd, dc, bounds, [&](HDC buffer) {
+            tabs.PaintBackground(buffer, bounds);
+        });
+    };
+    if (!frame.Attach(m_hWnd, paintTabs)) {
+        return -1;
+    }
+    ApplyCaptionTheme();
+    frameLayout.LoadDocking();
+
+    if (!sourcePane.Create(m_hWnd)) {
+        return -1;
+    }
+
+    navigation.sidebar.Create(sourcePane.Window(), CWindow::rcDefault, nullptr,
+        WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_TABSTOP | WS_CLIPCHILDREN | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT |
+            LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
+        0, Sidebar);
+    SetWindowSubclass(navigation.sidebar, SidebarInput, 1, (DWORD_PTR) this);
+    wtl::AttachSidebar(navigation.sidebar);
+
+    CreateToolbar();
+    CreateLibraryControls();
+    wtl::Frame::Opaque(reconnect);
+    wtl::Frame::Opaque(navigation.search);
+    CreatePlayerControls();
+    this->splitters.SetStyle(wtl::Splitter::Style::Plain);
+    if (!this->splitters.Create(
+            m_hWnd, nullptr,
+            [this] {
+                ArrangeChildren();
+            },
+            [this] {
+                SaveDocking();
+            }))
+    {
+        return -1;
+    }
+    cover.revealChanged = [this] {
+        Relayout();
+    };
+
+    for (HWND child = ::GetWindow(m_hWnd, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT)) {
+        CWindow(child).ModifyStyle(0, WS_CLIPSIBLINGS);
+    }
+
+    transport.toolIcons.Attach(m_hWnd,
+        { settingsButton, eqButton, visualsButton, transport.shuffle, transport.repeat, transport.mute,
+            transport.previous, transport.playPause, transport.stop, transport.next, connectionsButton });
+    SetFonts();
+    ApplyTheme();
+
+    try {
+        session.Open(m_hWnd, Wake);
+        connections = std::make_unique<Connections>(
+            *session.musikcore, *session.playback,
+            [this] {
+                SyncLibraryTabs();
+            },
+            [this] {
+                LoadCollection();
+            },
+            [this](ServerId id, const std::wstring& error) {
+                ConnectionError(id, error);
+            });
+
+        ListenForUpdates();
+
+        LoadCollection();
+
+        if (frameLayout.tree.Contains(DockItem::Equalizer)) {
+            equalizer = CreateDockedEqualizer(*session.musikcore, m_hWnd);
+
+            wtl::Frame::Opaque(equalizer);
+            if (!equalizer) {
+                frameLayout.tree.Remove(DockItem::Equalizer);
+            }
+        }
+    }
+    catch (const std::exception& error) {
+        MessageBoxA(m_hWnd, error.what(), "musikcore startup failed", MB_OK | MB_ICONERROR);
+
+        return -1;
+    }
+
+    return 0;
+}
+
+void MainWindow::ListenForUpdates() {
+    session.playbackListener = session.playback->RegisterListener([this](const mc_playback_event& notification) {
+        this->UpdatePlayback();
+
+        if (notification.type == MC_PLAYBACK_CHANGED_TRACK || notification.type == MC_PLAYBACK_CHANGED_TARGET) {
+            this->ReadCover();
+        }
+    });
+
+    session.queueListener = session.playback->RegisterQueueListener([this](const mc_play_queue_event&) {
+        if (queueRemoval.Pending()) {
+            try {
+                Report(queueRemoval.Continue(*session.playback));
+            }
+            catch (const api::Error& error) {
+                queueRemoval = {};
+                Report(error.Result());
+            }
+        }
+        if (navigation.showQueue) {
+            this->RefreshQueue();
+        }
+    });
+
+    session.indexerListener = session.indexer->RegisterListener([this](const mc_indexer_event& notification) {
+        if (!library || notification.type > MC_INDEXER_CANCELLED) {
+            return;
+        }
+
+        auto text = L"Indexing: " + std::to_wstring(notification.payload.updates) + L" tracks processed";
+        this->status.SetWindowText(text.c_str());
+
+        if (notification.type == MC_INDEXER_FINISHED || notification.type == MC_INDEXER_CANCELLED) {
+            previousAllTracks.reset();
+            this->RefreshCategories();
+
+            if (navigation.selectedPlaylist && !navigation.BrowsingRemote()) {
+                this->OpenSelectedPlaylist();
+            }
+            else {
+                this->Refresh();
+            }
+        }
+    });
+
+    session.playlistListener = session.musikcore->RegisterPlaylistListener([this](const mc_playlist_event& event) {
+        if (this->closing || event.type > MC_PLAYLIST_DELETED) {
+            return;
+        }
+        // A scoped local refresh won't include deletions in other open sources.
+        if (event.type == MC_PLAYLIST_DELETED && !navigation.BrowsingRemote()) {
+            Navigation::ApplyPlaylistEdit(navigation.playlists, event.type, { event.payload.playlist_id, {}, {} });
+        }
+        this->RefreshPlaylists();
+        if (event.type == MC_PLAYLIST_CONTENTS_CHANGED && this->library && this->navigation.selectedPlaylist &&
+            this->navigation.selectedPlaylist == event.payload.playlist_id)
+        {
+            this->OpenSelectedPlaylist();
+        }
+    });
+}
+
+LRESULT MainWindow::OnMinimum(UINT, WPARAM, LPARAM l, BOOL&) {
+    auto* size = reinterpret_cast<MINMAXINFO*>(l);
+    constexpr SIZE minimumFrame { 710, 405 };
+    size->ptMinTrackSize = { Scale(minimumFrame.cx), Scale(minimumFrame.cy) };
+    return 0;
+}
+
+LRESULT MainWindow::OnClose(UINT, WPARAM, LPARAM, BOOL&) {
+    this->ShowWindow(SW_HIDE);
+    this->DestroyWindow();
+    return 0;
+}
+
+LRESULT MainWindow::OnDestroy(UINT, WPARAM, LPARAM, BOOL&) {
+    // Callbacks can still run while panes are being torn down. Make them
+    // ignore late results before releasing controls and closing the session.
+    closing = true;
+
+    for (int i = 0; i < PaneIndex::Count; ++i) {
+        if (dock.floating[i]) {
+            DockFloating(i);
+        }
+    }
+
+    KillTimer(CategoryRetryTimer);
+
+    if (session.musikcore) {
+        transport.StopTimers(*session.musikcore, m_hWnd);
+    }
+
+    cover.Clear();
+    ++categories.categoryGeneration;
+    ++trackList.generation;
+    ResetSummary();
+    previousAllTracks.reset();
+    trackList.window.reset();
+    queueRemoval = {};
+    visibleQueue.reset();
+    library.reset();
+    if (connections) {
+        connections->Shutdown();
+    }
+
+    session.Close();
+
+    connectionMessage.ClearFonts();
+    PostQuitMessage(0);
+    return 0;
+}
+
+LRESULT MainWindow::OnWake(UINT, WPARAM, LPARAM, BOOL&) {
+    if (session.musikcore) {
+        Report(session.musikcore->Dispatch());
+    }
+
+    return 0;
+}
+
+LRESULT MainWindow::OnTimer(UINT, WPARAM id, LPARAM, BOOL&) {
+    switch (id) {
+        case CategoryRetryTimer:
+            KillTimer(CategoryRetryTimer);
+            categories.RetryPages();
+            break;
+
+        case PlaybackPanel::ClockTimer:
+            UpdatePlaybackClock();
+            break;
+
+        case PlaybackPanel::SpectrumTimer:
+            transport.TickSpectrum(*session.musikcore, m_hWnd, status);
+            break;
+
+        case SummaryRetryTimer:
+            KillTimer(SummaryRetryTimer);
+            ReadSummaryPage();
+            break;
+
+        case SearchTimer:
+            if (searchRefreshPending) {
+                ApplySearch();
+            }
+            break;
+    }
+
+    return 0;
+}
+
+void MainWindow::Report(mc_result result) {
+    if (result != MC_OK) {
+        session.activityLog.Append(L"musikcore error " + std::to_wstring(result));
+    }
+}
+
+int RunMainWindow(int show, bool indexer, std::wstring remoteHost) {
+    MainWindow window;
+
+    if (!window.Create(nullptr, CWindow::rcDefault, L"musikcube", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN)) {
+        return 1;
+    }
+
+    constexpr SIZE initialClient { 1000, 650 };
+    wtl::SizeInitialWindow(window, initialClient);
+    wtl::CenterWindowInWorkArea(window);
+
+    window.Show(show);
+
+    if (indexer) {
+        window.PostMessage(WM_COMMAND, MainWindow::Folders);
+    }
+
+    window.RestoreLibrarySelection(remoteHost);
+
+    constexpr int zoomStep = 10;
+    constexpr LPARAM keyWasDown = 1L << 30;
+    MSG message {};
+
+    while (GetMessage(&message, nullptr, 0, 0) > 0) {
+        if (message.message == WM_KEYDOWN || message.message == WM_LBUTTONDOWN || message.message == WM_RBUTTONDOWN ||
+            message.message == WM_MBUTTONDOWN || message.message == WM_MOUSEWHEEL)
+        {
+            window.CancelStartupReveal();
+        }
+
+        if (message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE && window.CancelDrag()) {
+            continue;
+        }
+
+        /* let Windows traverse the visible tab stops, including the
+        dividers. leave enter and escape to the focused control. */
+        if (message.message == WM_KEYDOWN && message.wParam == VK_TAB && GetKeyState(VK_CONTROL) >= 0 &&
+            GetAncestor(message.hwnd, GA_ROOT) == window.m_hWnd && IsDialogMessageW(window, &message))
+        {
+            continue;
+        }
+
+        if (message.message == WM_KEYDOWN && GetKeyState(VK_CONTROL) < 0) {
+            if (message.wParam == 'K') {
+                if (!(message.lParam & keyWasDown)) {
+                    if (GetKeyState(VK_SHIFT) < 0) {
+                        window.SendMessage(WM_COMMAND, IDM_REMOTE_LIBRARY);
+                    }
+                    else {
+                        window.RevealPlayingTrack();
+                    }
+                }
+
+                continue;
+            }
+
+            if (message.wParam == 'W' && !(message.lParam & keyWasDown)) {
+                window.SendMessage(WM_COMMAND, IDM_CLOSE_CONNECTION);
+                continue;
+            }
+
+            if (message.wParam == 'A' && window.SelectAll(message.hwnd)) {
+                continue;
+            }
+
+            if (message.wParam == VK_ADD || message.wParam == VK_OEM_PLUS) {
+                window.Zoom(zoomStep);
+                continue;
+            }
+
+            if (message.wParam == VK_SUBTRACT || message.wParam == VK_OEM_MINUS) {
+                window.Zoom(-zoomStep);
+                continue;
+            }
+
+            if (message.wParam == '0' || message.wParam == VK_NUMPAD0) {
+                window.Zoom(0);
+                continue;
+            }
+        }
+
+        if (message.message == WM_KEYDOWN && message.wParam == 'F' && (GetKeyState(VK_CONTROL) < 0)) {
+            window.SendMessage(WM_COMMAND, IDM_TOGGLE_SEARCH);
+            continue;
+        }
+
+        TranslateMessage(&message);
+        DispatchMessage(&message);
+    }
+
+    return (int) message.wParam;
+}

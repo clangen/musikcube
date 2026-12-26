@@ -136,11 +136,11 @@ to keep the runtime, plugins and resources beside the executables.
 | `musikcube_<version>_windows_dotnet_x64-<commit>.zip` | .NET WinUI desktop player |
 
 The local release script creates `musikcube_<version>_win64.zip` for the
-terminal player and `musikcube_<version>_wtl_win64.zip` for both players. Its first
-packaging run downloads the bindings revision pinned in
-`.github/actions/test-bindings/revision` and its WTL submodule. It builds the
-WTL client against the same Release SDK as the terminal application. Ordinary
-solution builds and `--skip-archive` skip this step.
+terminal player and `musikcube_<version>_wtl_win64.zip` for both players. The [WinAPI player](../src/musikcube/winapi/README.md)
+builds against the same Release SDK as the terminal player. CMake fetches
+the pinned WTL headers on first use, or uses an existing checkout at
+`WTL_ROOT`. Install the Visual Studio C++ ATL component before building.
+Ordinary solution builds and `--skip-archive` skip this step.
 
 For the optional MilkDrop visualizer, clone the plugin into `../milkdrop2-musikcube` next to the musikcube checkout. After building the vendor libraries, pass `--with-milkdrop` from the VS 2026 Developer PowerShell. The build restores MilkDrop's D3DX dependency and builds the plugin with the VS 2026 v145 toolset.
 

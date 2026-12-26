@@ -220,7 +220,7 @@ prefix and set `MUSIKCORE_SDK` to it. Use the sibling bindings checkout.
 Run `cargo test --locked --workspace` in `rust/`. In the bindings root, run
 `dotnet run --project dotnet/tests -c Release -- <runtime-dir> <fresh-profile>`.
 The runtime directory is `share/musikcube` under the prefix on macOS and Linux
-and `bin` on Windows. On macOS, build and test `cpp/appkit` with CMake.
+and `bin` on Windows. On macOS, build and test `src/musikcube/appkit` in the musikcube checkout with CMake.
 
 ## Verification and limits
 

@@ -25,7 +25,7 @@ function copyContents(source, destination) {
     }
 }
 
-function packageApps(sdk, tui, bindings, output) {
+function packageApps(sdk, tui, winapi, bindings, output) {
     for (const name of ['musikcore.dll', 'plugins']) {
         if (!existsSync(join(sdk, name))) throw new Error('SDK runtime is missing ' + name);
     }
@@ -33,7 +33,7 @@ function packageApps(sdk, tui, bindings, output) {
     const archiver = join(process.env.ProgramFiles || 'C:/Program Files', '7-Zip', '7z.exe');
     const zip = existsSync(archiver) ? archiver : '7z';
     const terminal = { root: tui, files: ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui'] };
-    const wtl = { root: bindings, files: ['musikcube-wtl.exe', 'resources/wtl'] };
+    const wtl = { root: winapi, files: ['musikcube-wtl.exe', 'resources/wtl'] };
     const apps = {
         tui: [terminal],
         wtl: [terminal, wtl],
@@ -79,8 +79,8 @@ function packageApps(sdk, tui, bindings, output) {
 }
 
 const args = process.argv.slice(2);
-if (process.platform !== 'win32' || args.length !== 4) {
-    console.error('Usage (Windows): node script/package-windows-clients.js <sdk-bin> <tui-bin> <bindings-bin> <output>');
+if (process.platform !== 'win32' || args.length !== 5) {
+    console.error('Usage (Windows): node script/package-windows-clients.js <sdk-bin> <tui-bin> <winapi-bin> <bindings-bin> <output>');
     process.exitCode = 1;
 }
 else {

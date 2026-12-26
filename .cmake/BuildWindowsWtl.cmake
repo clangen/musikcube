@@ -1,14 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 
-include("${CMAKE_CURRENT_LIST_DIR}/StageBindings.cmake")
-
-find_package(Git REQUIRED)
-execute_process(
-  COMMAND "${GIT_EXECUTABLE}" -C "${bindings_SOURCE_DIR}" submodule update --init -- cpp/wtl/build-deps/wtl
-  COMMAND_ERROR_IS_FATAL ANY)
-
-set(source "${bindings_SOURCE_DIR}/cpp/wtl")
-get_filename_component(build "${CMAKE_CURRENT_LIST_DIR}/../build/windows-wtl/${revision}" ABSOLUTE)
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(source "${root}/src/musikcube/winapi")
+set(build "${root}/build/winapi-release")
 
 # install into a fresh prefix so disabled plugins cannot survive an incremental build.
 # the application needs both components. the standalone SDK archive omits plugins.
@@ -23,7 +17,7 @@ endforeach()
 
 execute_process(
   COMMAND "${CMAKE_COMMAND}" -S "${source}" -B "${build}" -A x64
-    "-DMUSIKCORE_SDK=${build}/sdk" "-DWTL_ROOT=${source}/build-deps/wtl"
+    "-DMUSIKCORE_SDK=${build}/sdk"
   COMMAND_ERROR_IS_FATAL ANY)
 if(CLEAN)
   set(clean_option --clean-first)
@@ -36,4 +30,4 @@ execute_process(
 file(COPY "${build}/sdk/bin/" DESTINATION "${APP_DIR}")
 file(COPY "${APP_DIR}/" DESTINATION "${WTL_DIR}")
 file(COPY "${build}/Release/musikcube-wtl.exe" DESTINATION "${WTL_DIR}")
-file(COPY "${source}/themes" "${source}/locales" DESTINATION "${WTL_DIR}/resources/wtl")
+file(COPY "${source}/../shared/themes" "${source}/locales" DESTINATION "${WTL_DIR}/resources/wtl")
