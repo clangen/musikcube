@@ -1,8 +1,5 @@
-musikcube_add_plugin(httpdatastream
-  httpdatastream_plugin.cpp
-  HttpDataStream.cpp
-  LruDiskCache.cpp
-)
+include(Sources.cmake)
+musikcube_add_plugin(httpdatastream ${plugin_sources})
 
 target_compile_features(httpdatastream PRIVATE cxx_std_20)
 

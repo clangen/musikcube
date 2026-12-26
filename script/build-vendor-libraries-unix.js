@@ -1,26 +1,17 @@
 // Build and stage the Unix dependencies used by build-and-archive-unix.js.
-const { spawnSync } = require('child_process');
 const {
-  closeSync,
-  copyFileSync,
-  existsSync,
-  fstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readlinkSync,
-  readSync,
   readdirSync,
-  realpathSync,
-  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } = require('fs');
-const { basename, dirname, isAbsolute, join, relative, resolve } = require('path');
+const { dirname, isAbsolute, join, relative, resolve } = require('path');
 const { checkUnixVendor } = require('./doctor');
-const retryDownload = require('./retry-download');
+const { versionedLibraries } = require('./relink-dynamic-libraries');
 const {
   ask, buildConfiguration, compilerNames, glibcVersion, resolveZigSysroot,
   stageRpiCompiler, stageZigCompiler, takeOption,
@@ -48,44 +39,8 @@ const mac = process.platform === 'darwin';
 const projectm = require('./vendor-packages/unix/projectm');
 commonRecipes.push(projectm);
 const buildDirectory = process.cwd();
-const cache = join(buildDirectory, '.vendor-cache', 'downloads');
-const scratch = join(buildDirectory, '.vendor-cache', 'tmp');
-const verbose = process.argv.includes('--verbose', 2);
-
-function run(program, args, { capture = false, ...options } = {}) {
-  const logDir = !capture && !verbose ? mkdtempSync(join(scratch, 'build-log-')) : null;
-  let log;
-
-  try {
-    if (logDir) log = openSync(join(logDir, 'output'), 'w+');
-
-    const stdio = capture ? ['ignore', 'pipe', 'inherit']
-      : logDir ? ['inherit', log, log] : 'inherit';
-    const result = spawnSync(program, args, {
-      encoding: 'utf8',
-      stdio,
-      env: { ...process.env, TMPDIR: scratch },
-      ...options,
-    });
-
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
-      if (logDir) {
-        const size = fstatSync(log).size;
-        const tail = Buffer.alloc(Math.min(size, 64 * 1024));
-        const bytesRead = readSync(log, tail, 0, tail.length, size - tail.length);
-        if (bytesRead) console.error(tail.toString('utf8', 0, bytesRead).trimEnd());
-      }
-
-      throw new Error(`${program} ${args.join(' ')} failed (${result.signal || result.status})`);
-    }
-
-    return capture ? result.stdout.trim() : undefined;
-  } finally {
-    if (log !== undefined) closeSync(log);
-    if (logDir) rmSync(logDir, { recursive: true, force: true });
-  }
-}
+const { cleanLibraries, download, resolvePackages, extractPackages, installDirectory, run, scratch } =
+  require('./vendor-packages/unix/build-tools')(buildDirectory);
 
 function configureStaticDependencies(config, out, sysroot) {
   const { env } = config;
@@ -194,6 +149,8 @@ async function configuration(out, compiler, sysroot, pkgConfig) {
     configure: [],
     curl: [],
     ffmpeg: [],
+    vorbisConfigure: mac ? ffmpeg.patchVorbisConfigure : undefined,
+    versionedLibraries: mac ? versionedLibraries : [],
     openmpt: [],
     openssl: [mac ? `darwin64-${arch}-cc` : `linux-${arch}`],
     makefileEnv: env,
@@ -255,59 +212,6 @@ function relocateSysrootLinks(destination) {
     }
   }
   relocateLinks(destination);
-}
-
-function download(url, file) {
-  const archive = join(cache, file);
-  if (existsSync(archive)) return archive;
-
-  console.log('Downloading ' + file);
-  mkdirSync(cache, { recursive: true });
-  const temp = mkdtempSync(join(cache, 'download-'));
-  const pending = join(temp, file);
-  try {
-    retryDownload(() => run('wget', ['--tries=1', '-O', pending, url]));
-    renameSync(pending, archive);
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-  }
-  return archive;
-}
-
-function fetchPackages(work, recipes) {
-  const packages = Object.assign({}, ...recipes.map((recipe) => recipe.packages));
-  const sources = {};
-
-  for (const [name, [directory, file, url]] of Object.entries(packages)) {
-    const archive = download(url, file);
-    console.log('Extracting ' + file);
-    copyFileSync(archive, join(work, file));
-    run('tar', [file.endsWith('.bz2') ? '-xjf' : '-xzf', file], { cwd: work });
-    sources[name] = join(work, directory);
-  }
-
-  return sources;
-}
-
-function cleanLibraries(lib) {
-  for (const file of readdirSync(lib)) {
-    if ((file.endsWith('.a') && !['libprojectM-4.a', 'libSDL2.a'].includes(file)) || file.endsWith('.la')) rmSync(join(lib, file));
-  }
-
-  if (mac) {
-    // Keep the ABI version in the filename used by the release staging script.
-    for (const [name, abi] of [['avcodec', 62], ['avformat', 62], ['avutil', 60], ['swresample', 6]]) {
-      const leaf = `lib${name}-musikcube`;
-      const versioned = `${leaf}.${abi}.dylib`;
-      const dylib = join(lib, versioned);
-      const installed = realpathSync(dylib);
-      if (installed !== dylib && basename(installed) !== versioned) {
-        renameSync(installed, dylib);
-      }
-      rmSync(join(lib, leaf + '.dylib'));
-      symlinkSync(versioned, join(lib, leaf + '.dylib'));
-    }
-  }
 }
 
 function configureProjectm(config) {
@@ -394,13 +298,13 @@ async function main() {
     config.stageSysroot();
 
     const recipes = [ffmpeg, ...config.prerequisites, ...commonRecipes];
-    const sources = fetchPackages(vendor, recipes);
+    const sources = extractPackages(vendor, resolvePackages(recipes));
     /* Build the static prerequisites before their consumers. */
     for (const recipe of recipes) {
       if (recipe !== projectm) recipe.build({ sources, out, config, run });
     }
     /* Normalize the runtime libraries before the dependency audit. */
-    cleanLibraries(lib);
+    cleanLibraries(lib, config.versionedLibraries);
     run(process.execPath, [join(__dirname, 'relink-dynamic-libraries.js'), 'bin/lib'], { cwd: vendor });
 
     console.log('Checking vendor library dependencies');
@@ -418,16 +322,7 @@ async function main() {
     /* projectM needs the staged X11 and Wayland headers and pkg-config files. */
     projectm.build({ sources, out, config: configureProjectm(config), run });
 
-    /* Keep the previous vendor build until the replacement is in place. */
-    const previous = join(work, 'previous');
-    const replacing = existsSync(destination);
-    if (replacing) renameSync(destination, previous);
-    try {
-      renameSync(vendor, destination);
-    } catch (error) {
-      if (replacing) renameSync(previous, destination);
-      throw error;
-    }
+    installDirectory(vendor, destination, work);
 
     console.log('Vendor libraries installed in ' + destination);
   } finally {

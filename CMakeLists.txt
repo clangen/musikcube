@@ -46,6 +46,11 @@ if (MUSIKCUBE_CCACHE)
   endif()
 endif()
 
+if(IOS)
+  include(.cmake/BuildIOS.cmake)
+  return()
+endif()
+
 if(MUSIKCORE_ABI_ONLY)
   add_subdirectory(tests/support/abi0)
 else()

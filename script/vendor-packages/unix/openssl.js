@@ -14,11 +14,10 @@ const configureOptions = [
   'no-ssl3-method',
   'no-zlib',
 ];
-const makeOptions = ['-j8'];
 const installOptions = ['install_sw'];
 
 exports.build = function({ sources, out, config, run }) {
-  const { env } = config;
+  const { env, jobs, opensslMake = [] } = config;
   const prefix = '--prefix=' + out;
 
   console.log('Building OpenSSL');
@@ -28,6 +27,6 @@ exports.build = function({ sources, out, config, run }) {
     ...configureOptions,
     ...config.openssl
   ], { cwd: sources.openssl, env });
-  run('make', makeOptions, { cwd: sources.openssl, env });
-  run('make', installOptions, { cwd: sources.openssl, env });
+  run('make', [jobs, ...opensslMake], { cwd: sources.openssl, env });
+  run('make', [...installOptions, ...opensslMake], { cwd: sources.openssl, env });
 };

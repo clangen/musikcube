@@ -33,6 +33,7 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "pch.hpp"
+#include <musikcore/support/RuntimePaths.h>
 #include "musikcore/common/Filesystem.h"
 #include <musikcore/support/Common.h>
 #include <musikcore/config.h>
@@ -95,7 +96,7 @@ namespace musik { namespace core {
 
     std::string GetPluginDirectory() {
         std::string path(GetApplicationDirectory());
-        path.append("/plugins/");
+        path.append(paths::PluginDirectory);
         return path;
     }
 
@@ -204,7 +205,7 @@ namespace musik { namespace core {
             if (directory.empty()) {
                 return {};
             }
-            directory += "/.config/";
+            directory += paths::DataDirectory;
         }
     #endif
 

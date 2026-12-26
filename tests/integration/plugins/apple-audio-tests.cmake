@@ -29,7 +29,8 @@ endif()
 if(APPLE AND TARGET coreaudioout)
   add_executable(musikcore_coreaudio_render_test
     ../unit/musikcore/coreaudio-render.cpp
-    "${PROJECT_SOURCE_DIR}/src/plugins/coreaudioout/CoreAudioOut.cpp")
+    "${PROJECT_SOURCE_DIR}/src/plugins/coreaudioout/CoreAudioOut.cpp"
+    "${PROJECT_SOURCE_DIR}/src/plugins/coreaudioout/MacOSAudioPlatform.cpp")
   target_include_directories(musikcore_coreaudio_render_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
   target_compile_features(musikcore_coreaudio_render_test PRIVATE cxx_std_20)
   target_link_libraries(musikcore_coreaudio_render_test PRIVATE

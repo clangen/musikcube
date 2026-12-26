@@ -1,7 +1,14 @@
+/* GitHub Actions runs this script to get the cache key and paths for built
+vendor libraries. each platform lists the toolchain, recipes and build files
+that can change those libraries. this file is itself an input, so changes to
+the cache rules invalidate previous builds.
+
+the iOS build also uses the same key locally. it checks the source archives
+and installed files separately before reusing each SDK's libraries. */
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { readFileSync, readdirSync } = require('node:fs');
-const { dirname, join } = require('node:path');
+const { dirname, join, relative } = require('node:path');
 
 function unixProfile(source, compiler) {
   const { buildConfiguration } = require('./unix-build-config');
@@ -63,6 +70,24 @@ function macosProfile(source, compiler) {
   return profile;
 }
 
+function iosProfile(source, config) {
+  return {
+    keyParts: [process.env.ImageOS || process.platform, config.arch, config.variant, config.toolchain],
+    inputFiles: [
+      'script/build-vendor-libraries-ios.js',
+      'script/ios-build-config.js',
+      'script/relink-dynamic-libraries.js',
+      'script/scan-standalone.js',
+      'script/unix-build-config.js',
+      'script/vendor-packages/unix/build-tools.js',
+      ...config.recipeFiles.map(path => relative(source, path)),
+    ],
+    inputDirectories: [],
+    outputRoot: join(source, 'build', 'ios', config.variant, 'vendor'),
+    outputPaths: ['include', 'lib', '.build-key'],
+  };
+}
+
 function windowsProfile(source, compiler, ...buildOptions) {
   if (process.platform !== 'win32' || process.arch !== 'x64' || compiler !== 'msvc') {
     throw new Error('The Windows profile requires x64 Windows and the msvc compiler.');
@@ -91,28 +116,49 @@ function filesIn(source, directory) {
   });
 }
 
-function cacheOutputs(source, profile) {
-  const inputs = [
-    'script/vendor-cache-key.js',
-    ...profile.inputFiles,
-    ...profile.inputDirectories.flatMap(directory => filesIn(source, directory)),
-  ];
+function digestFiles(source, inputs) {
   const hash = createHash('sha256');
   for (const path of inputs.sort()) {
     const contents = createHash('sha256').update(readFileSync(join(source, path))).digest('hex');
     hash.update(JSON.stringify([path, contents]) + '\n');
   }
+  return hash.digest('hex');
+}
 
-  const key = ['vendor', ...profile.keyParts, hash.digest('hex')].join('-');
+function cacheKey(source, profile) {
+  const inputs = [
+    'script/vendor-cache-key.js',
+    ...profile.inputFiles,
+    ...profile.inputDirectories.flatMap(directory => filesIn(source, directory)),
+  ];
+
+  return ['vendor', ...profile.keyParts, digestFiles(source, inputs)].join('-');
+}
+
+function cacheOutputs(source, profile) {
+  const key = cacheKey(source, profile);
   const paths = profile.outputPaths.map(path => join(profile.outputRoot, path));
   return ['key=' + key, 'paths<<EOF', ...paths, 'EOF'].join('\n');
 }
 
-const profiles = new Map([['linux', linuxProfile], ['macos', macosProfile], ['windows', windowsProfile]]);
-const [platform, compiler, ...buildOptions] = process.argv.slice(2);
-const makeProfile = profiles.get(platform);
-if (!makeProfile) {
-  throw new Error('Usage: node script/vendor-cache-key.js <linux|macos|windows> <compiler>');
+module.exports = { cacheKey, digestFiles, filesIn, iosProfile };
+
+if (require.main === module) {
+  const profiles = new Map([
+    ['linux', linuxProfile],
+    ['macos', macosProfile],
+    ['windows', windowsProfile],
+    ['ios', (source, sdk) => {
+      const { iosBuildConfiguration } = require('./ios-build-config');
+      return iosProfile(source, iosBuildConfiguration(sdk, join(source, 'build', 'ios')));
+    }],
+  ]);
+
+  const [platform, compiler, ...buildOptions] = process.argv.slice(2);
+  const makeProfile = profiles.get(platform);
+  if (!makeProfile) {
+    throw new Error('Usage: node script/vendor-cache-key.js <linux|macos|windows|ios> <compiler-or-sdk>');
+  }
+  const source = dirname(__dirname);
+  console.log(cacheOutputs(source, makeProfile(source, compiler, ...buildOptions)));
 }
-const source = dirname(__dirname);
-console.log(cacheOutputs(source, makeProfile(source, compiler, ...buildOptions)));

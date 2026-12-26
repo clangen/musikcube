@@ -33,106 +33,16 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "CoreAudioOut.h"
-#include <CoreAudio/CoreAudio.h>
-#include <CoreAudio/HostTime.h>
-#include <CoreFoundation/CoreFoundation.h>
-#include <cmath>
+#include "CoreAudioPlatform.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <limits>
-#include <string>
-#include <vector>
+
+namespace coreaudio = musik::plugins::coreaudio;
 
 namespace {
     constexpr uint64_t nanosPerSecond = 1'000'000'000;
-    const auto maxPresentationLead = AudioConvertNanosToHostTime(
-        musik::plugins::OutputTimingEstimator::MaxPresentationLeadSeconds * nanosPerSecond);
-
-    /* CF strings are not guaranteed to expose a direct UTF-8 pointer. copy
-    through the conversion API and release every retained property value. */
-    std::string stringProperty(AudioDeviceID device, AudioObjectPropertySelector selector) {
-        const AudioObjectPropertyAddress property { selector, kAudioObjectPropertyScopeGlobal,
-            kAudioObjectPropertyElementMain };
-        CFStringRef value = nullptr;
-        UInt32 bytes = sizeof(value);
-        if (AudioObjectGetPropertyData(device, &property, 0, nullptr, &bytes, &value) != noErr || !value) {
-            return {};
-        }
-        const auto length = CFStringGetMaximumSizeForEncoding(CFStringGetLength(value), kCFStringEncodingUTF8) + 1;
-        std::string text(static_cast<size_t>(length), '\0');
-        const bool copied = CFStringGetCString(value, text.data(), length, kCFStringEncodingUTF8);
-        CFRelease(value);
-        if (!copied) {
-            return {};
-        }
-        text.resize(std::strlen(text.c_str()));
-        return text;
-    }
-
-    AudioDeviceID defaultDevice() {
-        const AudioObjectPropertyAddress property { kAudioHardwarePropertyDefaultOutputDevice,
-            kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-        AudioDeviceID device = kAudioObjectUnknown;
-        UInt32 bytes = sizeof(device);
-        AudioObjectGetPropertyData(kAudioObjectSystemObject, &property, 0, nullptr, &bytes, &device);
-        return device;
-    }
-
-    bool hasOutput(AudioDeviceID device) {
-        const AudioObjectPropertyAddress property { kAudioDevicePropertyStreamConfiguration,
-            kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain };
-        UInt32 bytes = 0;
-        if (AudioObjectGetPropertyDataSize(device, &property, 0, nullptr, &bytes) != noErr ||
-            bytes < sizeof(AudioBufferList))
-        {
-            return false;
-        }
-        std::vector<unsigned char> storage(bytes);
-        auto* buffers = reinterpret_cast<AudioBufferList*>(storage.data());
-        if (AudioObjectGetPropertyData(device, &property, 0, nullptr, &bytes, buffers) != noErr) {
-            return false;
-        }
-        for (UInt32 i = 0; i < buffers->mNumberBuffers; ++i) {
-            if (buffers->mBuffers[i].mNumberChannels) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    mc_result visitDevice(AudioDeviceID device, mc_output_device_fn read, void* data) {
-        if (device == kAudioObjectUnknown || !hasOutput(device)) {
-            return MC_ERROR_NOT_FOUND;
-        }
-        const auto id = stringProperty(device, kAudioDevicePropertyDeviceUID);
-        const auto name = stringProperty(device, kAudioObjectPropertyName);
-        if (id.empty() || name.empty()) {
-            return MC_ERROR_NOT_FOUND;
-        }
-        const mc_output_device item { id.c_str(), name.c_str() };
-        read(data, &item);
-        return MC_OK;
-    }
-
-    AudioDeviceID findDevice(mc_string_view id) {
-        if (!id.length) {
-            return defaultDevice();
-        }
-        const AudioObjectPropertyAddress property { kAudioHardwarePropertyTranslateUIDToDevice,
-            kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-        CFStringRef uid = CFStringCreateWithBytes(
-            kCFAllocatorDefault, reinterpret_cast<const UInt8*>(id.data), id.length, kCFStringEncodingUTF8, false);
-        if (!uid) {
-            return kAudioObjectUnknown;
-        }
-        AudioDeviceID device = kAudioObjectUnknown;
-        UInt32 bytes = sizeof(device);
-        const auto result =
-            AudioObjectGetPropertyData(kAudioObjectSystemObject, &property, sizeof(uid), &uid, &bytes, &device);
-        CFRelease(uid);
-        return result == noErr ? device : kAudioObjectUnknown;
-    }
 }
 
 CoreAudioOut::CoreAudioOut(
@@ -152,10 +62,6 @@ void CoreAudioOut::ResetRing() noexcept {
 }
 
 mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_output_callbacks& callbacks) {
-    auto device = findDevice({ options.device_id, options.device_id ? std::strlen(options.device_id) : 0 });
-    if (device == kAudioObjectUnknown) {
-        return MC_ERROR_NOT_FOUND;
-    }
     this->format = options.format;
     this->callbacks = callbacks;
     this->capacity = options.queue_capacity_frames ? options.queue_capacity_frames : 32768;
@@ -172,19 +78,12 @@ mc_result CoreAudioOut::Prepare(const mc_output_options& options, const mc_outpu
     format.mBitsPerChannel = 32;
     format.mBytesPerFrame = options.format.channels * sizeof(float);
     format.mBytesPerPacket = format.mBytesPerFrame;
-    AudioComponentDescription description {};
-    description.componentType = kAudioUnitType_Output;
-    description.componentSubType = options.device_id && *options.device_id ? kAudioUnitSubType_HALOutput : kAudioUnitSubType_DefaultOutput;
-    description.componentManufacturer = kAudioUnitManufacturer_Apple;
-    const auto component = AudioComponentFindNext(nullptr, &description);
-    if (!component || AudioComponentInstanceNew(component, &this->unit) != noErr) {
-        return MC_ERROR_IO;
+
+    const auto result = coreaudio::OpenOutputUnit(options.device_id ? options.device_id : "", this->unit);
+    if (result != MC_OK) {
+        return result;
     }
-    if (options.device_id && *options.device_id && AudioUnitSetProperty(this->unit, kAudioOutputUnitProperty_CurrentDevice,
-        kAudioUnitScope_Global, 0, &device, sizeof(device)) != noErr)
-    {
-        return MC_ERROR_IO;
-    }
+
     AURenderCallbackStruct callback {
         .inputProc = Render,
         .inputProcRefCon = this,
@@ -247,11 +146,11 @@ mc_result CoreAudioOut::QueueAudioBuffer(const mc_output_buffer& block) noexcept
 
 uint64_t CoreAudioOut::PresentationDelay(const AudioTimeStamp& timestamp, uint64_t period) noexcept {
     if (timestamp.mFlags & kAudioTimeStampHostTimeValid) {
-        const auto now = AudioGetCurrentHostTime();
+        const auto now = coreaudio::CurrentHostTime();
         if (timestamp.mHostTime >= now) {
             const auto lead = timestamp.mHostTime - now;
-            if (lead <= maxPresentationLead) {
-                return AudioConvertHostTimeToNanos(lead);
+            if (lead <= coreaudio::MaxPresentationLead) {
+                return coreaudio::HostTimeToNanos(lead);
             }
             this->rejectedTimestamps.fetch_add(1, std::memory_order_relaxed);
         }
@@ -470,38 +369,20 @@ mc_result CoreAudioOut::Drain() {
 }
 
 mc_result CoreAudioOut::VisitDevices(mc_output_device_fn read, void* data) {
-    const AudioObjectPropertyAddress property { kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain };
-    UInt32 bytes = 0;
-    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &property, 0, nullptr, &bytes) != noErr) {
-        return MC_ERROR_IO;
-    }
-    std::vector<AudioDeviceID> devices(bytes / sizeof(AudioDeviceID));
-    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &property, 0, nullptr, &bytes, devices.data()) != noErr) {
-        return MC_ERROR_IO;
-    }
-    for (const auto device : devices) {
-        visitDevice(device, read, data);
-    }
-    return MC_OK;
+    return coreaudio::VisitDevices(read, data);
 }
 
 mc_result CoreAudioOut::ReadDefaultDevice(mc_output_device_fn read, void* data) {
-    return visitDevice(defaultDevice(), read, data);
+    return coreaudio::ReadDefaultDevice(read, data);
 }
 
 mc_result CoreAudioOut::GetDefaultFormat(mc_string_view id, mc_audio_format& format) {
-    const auto device = findDevice(id);
-    if (device == kAudioObjectUnknown) {
-        return MC_ERROR_NOT_FOUND;
+    double rate = 0;
+    const auto result = coreaudio::ReadSampleRate(std::string_view(id.data ? id.data : "", id.length), rate);
+    if (result != MC_OK) {
+        return result;
     }
-    const AudioObjectPropertyAddress property { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain };
-    Float64 rate = 0;
-    UInt32 bytes = sizeof(rate);
-    if (AudioObjectGetPropertyData(device, &property, 0, nullptr, &bytes, &rate) != noErr || !std::isfinite(rate) ||
-        rate < 1 || rate > UINT32_MAX)
-    {
+    if (!std::isfinite(rate) || rate < 1 || rate > UINT32_MAX) {
         return MC_ERROR_IO;
     }
     format = {

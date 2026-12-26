@@ -1,4 +1,5 @@
 #include <musikcore/common/Filesystem.h>
+#include <musikcore/support/RuntimePaths.h>
 #include "PluginRegistry.h"
 #include "PluginModule.h"
 #include <musikcore/common/Contract.h>
@@ -172,23 +173,12 @@ namespace musik { namespace core { namespace ffi {
         std::vector<std::string> files;
         const fs::directory_iterator end;
         while (!error && cursor != end) {
-            const auto path = cursor->path();
-            auto extension = musik::core::sdk::fs::pathToUtf8(path.extension());
-#ifdef _WIN32
-            std::transform(extension.begin(), extension.end(), extension.begin(), [](char value) {
-                return value >= 'A' && value <= 'Z' ? (char) (value + ('a' - 'A')) : value;
-            });
-            const bool candidate = extension == ".dll";
-#elif defined(__APPLE__)
-            const bool candidate = extension == ".dylib";
-#else
-            const bool candidate = extension == ".so";
-#endif
-            if (candidate) {
+            const auto path = paths::PluginExecutablePath(cursor->path());
+            if (!path.empty()) {
                 /* one unreadable entry must not stop iteration through the
                 directory. keep candidate errors separate from cursor errors. */
                 std::error_code entryError;
-                const bool regular = cursor->is_regular_file(entryError);
+                const bool regular = fs::is_regular_file(path, entryError);
                 if (!entryError && regular) {
                     const auto absolute = fs::absolute(path, entryError);
                     if (!entryError) {

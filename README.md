@@ -62,7 +62,7 @@ musikcube runs well on a raspberry pi, connected to your home stereo. [see here 
 
 musikcube 4.0 requires CMake 3.21 or newer and a C++20 compiler and standard library. Debian 11 users should check the [Unix toolchain requirements](doc/build-standalone-unix.md#compiler-requirements) before building.
 
-see the [Windows x64 build instructions](doc/build-windows.md), [standalone Unix build instructions](doc/build-standalone-unix.md), and [build wiki](https://github.com/clangen/musikcube/wiki/building).
+see the [Windows x64 build instructions](doc/build-windows.md), [standalone Unix build instructions](doc/build-standalone-unix.md), [iOS SDK build instructions](doc/build-ios.md), and [build wiki](https://github.com/clangen/musikcube/wiki/building).
 
 # keyboard shortcuts
 

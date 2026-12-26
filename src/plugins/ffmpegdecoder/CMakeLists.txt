@@ -1,7 +1,5 @@
-musikcube_add_plugin(ffmpegdecoder
-  plugin.cpp
-  FfmpegDecoder.cpp
-)
+include(Sources.cmake)
+musikcube_add_plugin(ffmpegdecoder ${plugin_sources})
 
 musikcube_link_ffmpeg(ffmpegdecoder)
 

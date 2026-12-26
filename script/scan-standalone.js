@@ -404,7 +404,10 @@ const lddMac = async (fn) => {
 };
 
 /* External dependencies allowed before archive staging. */
-const vendorSystemLibraries = new Set(mac ? macRuntimeLibraries : linuxRuntimeLibraries);
+/* iOS system frameworks have no Versions/A directory. */
+const vendorSystemLibraries = new Set(mac
+  ? macRuntimeLibraries.flatMap(name => [name, name.replace('/Versions/A/', '/')])
+  : linuxRuntimeLibraries);
 
 const vendorLibraries = async (directory) => {
   const files = [];

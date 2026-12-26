@@ -1,45 +1,9 @@
-/**
- * this script is used to update all macOS dynamic libraries so they can discover
- * each other in the app's sandboxed directory; it removes absolute paths and replaces
- * them with @rpaths. it also ensures symlinks are setup properly. whenever we add
- * a new third-party dependency we need to update the `libraries` and `symlinks`
- * mapping so the script knows to process them.
- *
- * the result of the script will be later validated by the `scan-standalone.js` script
- * during app build-time.
- */
+/* normalize Apple library install names before the standalone audit. the iOS
+package uses the same aliases to map dylibs to their final framework paths. */
+const { execFileSync } = require('node:child_process');
+const { existsSync, rmSync, symlinkSync } = require('node:fs');
+const { basename, join } = require('node:path');
 
-const { promisify } = require('util');
-const exec = promisify(require('child_process').exec);
-const fs = require('fs');
-const unlink = promisify(fs.unlink);
-const symlink = promisify(fs.symlink);
-
-const mac = process.platform === 'darwin';
-
-if (!mac) {
-  console.log(`\n\n  no need to relink libraries on '${process.platform}'\n\n`);
-  process.exit(0);
-}
-
-/* these are the libraries we'll scan, and update linked libraries from
-absolute paths to "@rpath/filename" */
-const libraries = [
-  'libavcodec-musikcube.62.dylib',
-  'libavformat-musikcube.62.dylib',
-  'libavutil-musikcube.60.dylib',
-  'libcrypto.3.dylib',
-  'libcurl.4.dylib',
-  'libmicrohttpd.12.dylib',
-  'libmp3lame.0.dylib',
-  'libopenmpt.0.dylib',
-  'libssl.3.dylib',
-  'libswresample-musikcube.6.dylib',
-  'libtag.2.3.2.dylib',
-  'libgme.0.6.4.dylib',
-];
-
-/* after updating libraries, re-establish symlinks */
 const symlinks = [
   ['libavcodec-musikcube.62.dylib', 'libavcodec-musikcube.dylib'],
   ['libavformat-musikcube.62.dylib', 'libavformat-musikcube.dylib'],
@@ -55,8 +19,7 @@ const symlinks = [
   ['libgme.0.6.4.dylib', 'libgme.dylib'],
 ];
 
-/* These libraries are installed outside the primary runtime set, but still
- * need local dependencies rewritten before the vendor audit. */
+/* the vendor audit also checks loadable modules outside the main library set. */
 const auxiliaryLibraries = [
   'libtag_c.2.3.2.dylib',
   'engines-3/capi.dylib',
@@ -65,86 +28,57 @@ const auxiliaryLibraries = [
   'ossl-modules/legacy.dylib',
 ];
 
-/* Dependencies can use either a real filename or one of its ABI aliases. */
-const localLibraryNames = new Set([
-  ...libraries,
-  ...symlinks.map(([, alias]) => alias),
-]);
+const libraries = symlinks.map(([file]) => file);
+const versionedLibraries = symlinks.filter(([, alias]) => alias.endsWith('-musikcube.dylib'));
 
-const path = process.argv[2];
+function relinkLibrary(file, id, resolve) {
+  const output = execFileSync('otool', ['-L', file], { encoding: 'utf8' });
+  const args = ['-id', id];
 
-if (!path) {
-  console.log('\n\nusage: node relink-dynamic-libraries.js <path>\n\n');
-  process.exit(1);
+  /* skip only the filename. a bundle lists its first dependency where a
+  dylib lists its own ID. `-change` only affects dependencies, even if the
+  old ID also matches one of the local names. */
+  for (const line of output.trim().split('\n').slice(1)) {
+    const dependency = line.trim().split(' (compatibility')[0];
+    const replacement = resolve(dependency);
+    if (replacement && replacement !== dependency) {
+      args.push('-change', dependency, replacement);
+    }
+  }
+
+  /* updating the load commands invalidates the previous signature. */
+  execFileSync('install_name_tool', [...args, file]);
+  execFileSync('codesign', ['--force', '--sign', '-', file]);
 }
 
-const run = async (cmd) => {
-  console.log(cmd);
-  return await exec(cmd);
-};
+function relinkLibraries(directory, selected = libraries, auxiliary = auxiliaryLibraries) {
+  const aliases = symlinks.filter(([file]) => selected.includes(file));
+  const local = new Set(aliases.flat());
 
-/* scans the specified dylib using `otool`, builds a list of dependencies
-that need their absolute paths updated with relative paths, then uses
-`install_name_tool` to update the paths */
-const relink = async (fn) => {
-  const output = await exec(`otool -L ${path}/${fn}`);
-  const relink = output.stdout
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => !!line)
-    /* the first line of output is the path to the library; ignore. */
-    .slice()
-    /* libraries are formatted as "<name> (compatibility ...)", so split
-    and take the name */
-    .map((line) => line.split(' (compatibility')[0].trim())
-    /* grab the filename from the path, and see if it's one we want to
-    re-link relatively */
-    .filter((line) => {
-      const leaf = line.split('/').pop();
-      return localLibraryNames.has(leaf) || fs.existsSync(`${path}/${leaf}`);
+  /* a recipe can link against the real filename or its unversioned alias. */
+  for (const name of [...selected, ...auxiliary]) {
+    const file = join(directory, name);
+    relinkLibrary(file, '@rpath/' + name, dependency => {
+      const leaf = basename(dependency);
+      if (local.has(leaf) || existsSync(join(directory, leaf))) {
+        return '@rpath/' + leaf;
+      }
     });
-  await run(`install_name_tool -id "@rpath/${fn}" ${path}/${fn}`);
-  for (let i = 0; i < relink.length; i++) {
-    const entry = relink[i];
-    const leaf = entry.split('/').pop();
-    await run(
-      `install_name_tool -change "${entry}" "@rpath/${leaf}" ${path}/${fn}`
-    );
   }
-  /* changing the id and updating entries sometimes invalidates the code
-  signature. remove the old one, and re-sign */
-  await run(`codesign --remove-signature ${path}/${fn}`);
-  await run(`codesign --sign=- ${path}/${fn}`);
-  return relink;
-};
 
-const rebuildSymlinks = async () => {
-  for (let i = 0; i < symlinks.length; i++) {
-    const [src, dst] = symlinks[i];
-    console.log('removing symlink:', `${path}/${dst}`);
-    try {
-      await exec(`rm ${path}/${dst}`);
-    } catch (e) {}
-    try {
-      await unlink(`${path}/${dst}`);
-    } catch (e) {}
-    console.log('creating symlink:', src, dst);
-    await symlink(src, `${path}/${dst}`);
+  /* restore relative links so moving the vendor directory keeps them valid. */
+  for (const [file, alias] of aliases) {
+    const path = join(directory, alias);
+    rmSync(path, { force: true });
+    symlinkSync(file, path);
   }
-};
+}
 
-const main = async () => {
-  try {
-    /* Rewrite dylib paths before restoring the versioned symlinks. */
-    await Promise.all([...libraries, ...auxiliaryLibraries].map((library) => relink(library)));
-    await rebuildSymlinks();
-  } catch (e) {
-    console.log(`\n\n  failed to relink dynamic libraries!\n\n`);
-    console.log(e, '\n\n');
-    process.exit(1);
+module.exports = { relinkLibrary, relinkLibraries, symlinks, versionedLibraries };
+
+if (require.main === module && process.platform === 'darwin') {
+  if (!process.argv[2]) {
+    throw new Error('Usage: node relink-dynamic-libraries.js <path>');
   }
-  console.log(`\n\n  finished relinking dynamic libraries!\n\n`);
-  process.exit(0);
-};
-
-main();
+  relinkLibraries(process.argv[2]);
+}
