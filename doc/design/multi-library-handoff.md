@@ -266,10 +266,7 @@ and `bin` on Windows. On macOS, build and test `cpp/appkit` with CMake.
   compiled 13 representative C++ translation units in phase 1 and eight in
   phase 2. The phase 3 check includes the audio queue, session and UUID code.
   Phase 4 cross-compiled 15 C++ files for each target, including
-  remote requests, playback and managed selection. The extra Windows
-  controller check used a temporary copy of `win32cpp/Image.hpp` with
-  the installed Boost.GIL header and its variadic `any_image` syntax.
-  Verify the unmodified application with its supported Boost version.
+  remote requests, playback and managed selection.
   The Linux Rust workspace passed `cargo check`. The .NET integration
   project built for both targets. WinUI C# compiled against the Windows
   App SDK with generated control declarations in place of the XAML compiler.

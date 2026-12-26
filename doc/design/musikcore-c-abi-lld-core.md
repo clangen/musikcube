@@ -892,9 +892,6 @@ boundaries; this checklist records compatibility changes and their validation.
   layout changes on the recorded macOS evidence without additional native Linux
   or Windows runs (2026-11-25). No new native Linux/Windows result is claimed.
   Broader provider and release-platform gates retain their own requirements.
-  The dormant `src/musikwin` GUI still uses historical private APIs and is outside
-  the supported CMake targets; it was not migrated or validated by this change.
-  This does not limit the supported Windows TUI's public context/library boundary.
 
 ## Historical boundary migration notes
 

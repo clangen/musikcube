@@ -295,8 +295,10 @@ signatures, plugin function tables and ordinary message operations are unchanged
 - Subclasses calling `GetNextMessageTime()` now receive
   `std::optional<std::chrono::steady_clock::time_point>`. An empty optional
   means no pending message. Subtract `steady_clock::now()` from the deadline
-  and round positive durations up to the host timer resolution. See the
-  [Windows loop](../../src/musikwin/app/view/MainWindow.cpp).
+  and round positive durations up to the host timer resolution. On Windows,
+  use `PostMessage` to wake the owning window when work arrives. On its UI
+  thread, dispatch work that is due and check the next deadline again.
+  Use `SetTimer` for a future deadline and `KillTimer` when the queue is empty.
 - Task helpers such as `PostTask()`, `PostScopedTask()`, `PostCommand()`,
   registration, admission checks, selective drains and task removal are
   internal. Applications posting to an engine context can use
