@@ -55,7 +55,7 @@
   probe ran under Rosetta.
 - [ ] Before freezing, verify these layouts and installed consumers on every
   release target. Include Rust runtime tests, the .NET integration consumer,
-  Carbon on macOS and WTL on Windows. Record each platform's sizes, alignments,
+  AppKit on macOS and WTL on Windows. Record each platform's sizes, alignments,
   offsets and minimum prefixes. Exercise archived binaries against the next
   compatible SDK before claiming cross-version support.
 

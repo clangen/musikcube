@@ -159,15 +159,25 @@ For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crossco
 Run `node script/build-and-archive.js` to build both applications. The build
 fetches the pinned `musikcore-bindings` revision from
 [`test-bindings/revision`](../.github/actions/test-bindings/revision) into
-`build/third-party`. Carbon uses this checkout's headers and the same staged
+`build/third-party`. AppKit uses this checkout's headers and the same staged
 musikcore library, plugins and dependencies as the terminal application.
 
-Under `dist/<version>/` the terminal archive remains
-`musikcube_<version>_macos_<arch>.tar.bz2`. The separate
-`musikcube-carbon_<version>_macos_<arch>.zip` contains just
-`musikcube.app`. You can also run the ad hoc signed app directly
-from the output directory. Use `--skip-archive` to skip packaging and the
-Carbon build.
+The build writes three downloads under `dist/<version>/`.
+
+| Download | Contents |
+| --- | --- |
+| `musikcube_<version>_macos_<arch>.tar.bz2` | Terminal player, daemon and runtime |
+| `musikcube-appkit_<version>_macos_<arch>.zip` | Graphical player in `musikcube.app` |
+| `musikcube-launcher_<version>_macos_<arch>.zip` | Both players, daemon and launcher in one `musikcube.app` |
+
+Run `open dist/<version>/launcher/musikcube.app` to try the combined bundle.
+It shares one copy of musikcore, the plugins and their dependencies between
+the players. The chooser detects installed terminals and accepts a custom app
+or executable. Hold Option while opening the app to clear the saved player
+preference. The chooser then appears on every launch until you select
+**Remember my preference** and open a player.
+The graphical-only app remains at `dist/<version>/musikcube.app`.
+Use `--skip-archive` to skip packaging and the AppKit build.
 
 The macOS standalone build also compiles ncurses and libev into the vendor sysroot, links them statically, and packages the matching terminfo database. Rebuild the vendor directory when upgrading from a build that used the Homebrew copies.
 
@@ -182,7 +192,7 @@ before it appears in the Actions UI.
 ### Signing and notarizing the macOS CI archives
 
 The manual **macOS 4.0 build** workflow on `clangen/4.0.0` smoke-tests the
-packaged daemon, signs both releases with Developer ID, and submits them to Apple
+packaged daemon, signs all three releases with Developer ID, and submits them to Apple
 using credentials from the `macos-release` environment.
 
 In repository Settings → Environments,
@@ -214,12 +224,13 @@ gh variable set APPLE_TEAM_ID --repo "$repo" --env macos-release --body 635V3B9C
 ```
 
 CI imports the identity into a temporary runner keychain and signs the staged
-executables and libraries before signing the Carbon bundle. Once Apple accepts
-both ZIPs, CI staples the ticket to the app, repackages it and verifies the
+executables and libraries before signing each bundle. Once Apple accepts
+a bundle, CI staples the ticket to the app, repackages it and verifies the
 extracted download. The terminal executables use Apple's online notarization
-ticket. GitHub publishes the two ZIPs as separate artifacts named
-`musikcube_<version>_macos_arm64-<commit>.zip` and
-`musikcube_<version>_macos_carbon_arm64-<commit>.zip`.
+ticket. GitHub publishes three ZIPs as separate artifacts named
+`musikcube_<version>_macos_arm64-<commit>.zip`,
+`musikcube_<version>_macos_appkit_arm64-<commit>.zip` and
+`musikcube_<version>_macos_launcher_arm64-<commit>.zip`.
 
 For a local release with an existing keychain identity and notarytool
 profile, run `script/notarize-macos.sh <version> <identity> <profile>` after

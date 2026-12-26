@@ -7,14 +7,15 @@
   - press `F2` in the terminal app's playlist view to create a smart playlist,
     edit its rules, or save the current results as a regular playlist.
 * added native desktop apps for Windows and macOS. the Windows download
-  includes the WTL app alongside the terminal app. the macOS app (Carbon)
-  is available as a separate download.
+  includes the WTL app alongside the terminal app. on macOS, download the
+  graphical app (AppKit), the terminal app, or a launcher that includes both.
+  hold Option at launch to clear the saved player preference.
 * added Rust and .NET bindings for musikcore, along with example players
   written using egui, Ratatui, and WinUI.
 * you can now mix tracks from local and remote libraries in the same play
   queue. if a library goes offline, its tracks stay in the queue and are
   skipped until it reconnects.
-* local and streaming tabs in Carbon, WTL, and egui share a play queue. if you
+* local and streaming tabs in AppKit, WTL, and egui share a play queue. if you
   enable `control playback on server`, that tab shows the server's queue.
   switching tabs leaves playback running on both machines.
 * added remote playback control to the terminal app. when browsing a remote

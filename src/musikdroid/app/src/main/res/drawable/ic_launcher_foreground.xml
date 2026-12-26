@@ -5,7 +5,7 @@
     android:viewportWidth="144" android:viewportHeight="144">
     <!-- center the 128-unit CRT mark within the 88-unit circular safe area. -->
     <group android:translateX="21.12" android:translateY="21.12" android:scaleX="0.795" android:scaleY="0.795">
-        <!-- the four broad glows follow the prompt, note heads and beam in the Carbon artwork. -->
+        <!-- the four broad glows follow the prompt, note heads and beam in the AppKit artwork. -->
         <group android:translateX="32" android:translateY="62" android:scaleX="22" android:scaleY="25">
             <path android:pathData="M-1 -1H1V1H-1Z">
                 <aapt:attr name="android:fillColor">

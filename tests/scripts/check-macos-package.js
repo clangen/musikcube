@@ -51,7 +51,7 @@ try {
   run(cmake, ['-DMUSIKCORE_RUNTIME=' + root, '-P', join(source, '.cmake/FixupMachORpaths.cmake')]);
   run('codesign', ['--verify', join(root, 'libmusikcore.dylib')]);
 
-  /* Carbon loads the core from Resources, relative to the executable in MacOS. */
+  /* AppKit loads the core from Resources, relative to the executable in MacOS. */
   const app = join(root, 'musikcube.app');
   const binary = join(app, 'Contents/MacOS/musikcube');
   const runtime = join(app, 'Contents/Resources/musikcore');
@@ -62,6 +62,15 @@ try {
   run(compiler, [input, join(runtime, 'libmusikcore.dylib'), '-Wl,-rpath,@executable_path/../Resources/musikcore',
     '-o', binary]);
   scan(undefined, app);
+  /* the launcher shares the runtime, but both terminal programs resolve
+  @executable_path beside the core instead of in Contents/MacOS. */
+  fs.copyFileSync(join(root, 'musikcube'), join(app, 'Contents/MacOS/musikcube-launcher'));
+  run(compiler, [input, join(runtime, 'libmusikcore.dylib'), '-Wl,-rpath,@executable_path',
+    '-Wl,-headerpad_max_install_names', '-o', join(runtime, 'musikcube')]);
+  fs.copyFileSync(join(runtime, 'musikcube'), join(runtime, 'musikcubed'));
+  scan(undefined, app);
+  run('install_name_tool', ['-add_rpath', stale, join(runtime, 'musikcubed')]);
+  scan(/non-relocatable search path/, app);
   fs.unlinkSync(join(runtime, 'libmusikcore.dylib'));
   scan(/libmusikcore.dylib \(not found in package rpaths\)/, app);
 

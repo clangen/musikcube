@@ -142,9 +142,9 @@ if (invalid || (mac && (target || glibcMax))) {
 }
 
 const root = resolve(packagePath);
-const carbon = mac && !vendorMode && root.endsWith('.app');
-const executables = carbon ? ['Contents/MacOS/musikcube'] : ['musikcube', 'musikcubed'];
-const runtime = carbon ? 'Contents/Resources/musikcore' : '';
+const appBundle = mac && !vendorMode && root.endsWith('.app');
+const executables = appBundle ? ['Contents/MacOS/musikcube'] : ['musikcube', 'musikcubed'];
+const runtime = appBundle ? 'Contents/Resources/musikcore' : '';
 
 const ls = async (leaf) => {
   const output = await readdir(`${root}/${leaf}`);
@@ -318,10 +318,10 @@ const lddLinux = async (fn) => {
 and plugins that follow them. */
 const executableRpathRoots = new Set();
 
-const expandMacPath = (path, file, packageRoot) => {
+const expandMacPath = (path, file, executableDir) => {
   const substitutions = [
     ['@loader_path', dirname(file)],
-    ['@executable_path', join(packageRoot, dirname(executables[0]))],
+    ['@executable_path', executableDir],
   ];
   for (const [prefix, directory] of substitutions) {
     if (path === prefix) return directory;
@@ -345,6 +345,7 @@ const lddMac = async (fn) => {
   const file = await realpath(join(root, fn));
   const { needed, rpaths, ids } = await loadCommandsMac(file);
   const executable = executables.includes(fn);
+  const executableDir = executable ? dirname(file) : join(packageRoot, dirname(executables[0]));
   const searchRoots = new Set(executable ? [] : executableRpathRoots);
   const problems = [];
 
@@ -356,7 +357,7 @@ const lddMac = async (fn) => {
 
   /* a working fallback must not hide a dependency on the build machine. */
   for (const path of rpaths) {
-    const directory = expandMacPath(path, file, packageRoot);
+    const directory = expandMacPath(path, file, executableDir);
     if (isAbsolute(path) || !directory || (directory !== packageRoot && !within(packageRoot, directory))) {
       problems.push(`non-relocatable search path: ${path}`);
       continue;
@@ -368,7 +369,7 @@ const lddMac = async (fn) => {
   }
 
   for (const name of needed) {
-    if (validLibraries.has(name) && (!carbon || name.startsWith('/System/') || name.startsWith('/usr/lib/'))) continue;
+    if (validLibraries.has(name) && (!appBundle || name.startsWith('/System/') || name.startsWith('/usr/lib/'))) continue;
 
     if (name.startsWith('@rpath/')) {
       const suffix = name.slice('@rpath/'.length);
@@ -384,7 +385,7 @@ const lddMac = async (fn) => {
     }
 
     if (name.startsWith('@loader_path/') || name.startsWith('@executable_path/')) {
-      const candidate = expandMacPath(name, file, packageRoot);
+      const candidate = expandMacPath(name, file, executableDir);
       if (!candidate || !await packagedMacFile(packageRoot, candidate)) {
         problems.push(`${name} (not found in package)`);
       }
@@ -479,6 +480,9 @@ const main = async () => {
   if (vendorMode) {
     await scanVendor();
   } else {
+    if (appBundle && (await readdir(join(root, 'Contents/MacOS'))).includes('musikcube-launcher')) {
+      executables.push('Contents/MacOS/musikcube-launcher', join(runtime, 'musikcube'), join(runtime, 'musikcubed'));
+    }
     for (const file of executables) await ldd(file);
     await ldd(join(runtime, `libmusikcore${filetype}`));
     const plugins = join(runtime, 'plugins');

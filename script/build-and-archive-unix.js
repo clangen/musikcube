@@ -118,23 +118,25 @@ function stageArchive(config, output) {
   }
 }
 
-function packageCarbon(destination, runtime, config, version, clean) {
+function packageAppKit(destination, runtime, config, version, clean) {
   const { env, osArch } = config;
-  console.log('Building Carbon against the staged runtime');
+  console.log('Building AppKit against the staged runtime');
   run('cmake', ['-DNODE=' + process.execPath, '-DRUNTIME=' + runtime, '-DOUTPUT=' + destination,
-    '-DCLEAN=' + (clean ? 'ON' : 'OFF'), '-P', join(source, '.cmake/BuildMacCarbon.cmake')], { env });
-  const app = join(destination, 'musikcube.app');
-  const plist = join(app, 'Contents/Info.plist');
-  /* archive labels may include a suffix. keep the bundle version numeric. */
+    '-DCLEAN=' + (clean ? 'ON' : 'OFF'), '-P', join(source, '.cmake/BuildMacAppKit.cmake')], { env });
+  /* archive labels may include a suffix. keep both bundle versions numeric. */
   const release = archiveVersion();
-  for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
-    run('plutil', ['-replace', key, '-string', release, plist], { env });
+  for (const [variant, directory] of [['appkit', ''], ['launcher', 'launcher']]) {
+    const app = join(destination, directory, 'musikcube.app');
+    const plist = join(app, 'Contents/Info.plist');
+    for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
+      run('plutil', ['-replace', key, '-string', release, plist], { env });
+    }
+    run('codesign', ['--force', '--sign=-', app], { env });
+    run('codesign', ['--verify', '--deep', '--strict', app], { env });
+    scanArchive(app, config);
+    const zip = join(destination, `musikcube-${variant}_${version}_${osArch}.zip`);
+    run('ditto', ['-c', '-k', '--keepParent', app, zip], { env });
   }
-  run('codesign', ['--force', '--sign=-', app], { env });
-  run('codesign', ['--verify', '--deep', '--strict', app], { env });
-  scanArchive(app, config);
-  const zip = join(destination, `musikcube-carbon_${version}_${osArch}.zip`);
-  run('ditto', ['-c', '-k', '--keepParent', app, zip], { env });
 }
 
 function createPackages(output, archive, { buildDirectory, env }) {
@@ -202,7 +204,7 @@ async function configuration({ compiler, tests, sysroot }) {
     Object.assign(config, linuxRuntime(config.buildDirectory, vendor), { package: createPackages });
   } else {
     config.prepare = () => stageMacLibraries(config.buildDirectory, vendor);
-    config.package = packageCarbon;
+    config.package = packageAppKit;
   }
   return { config, vendor };
 }

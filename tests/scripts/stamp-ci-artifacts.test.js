@@ -39,11 +39,12 @@ function checkDownloads(t, platform, directory, names) {
   }
 }
 
-test('macOS uploads the terminal and Carbon separately', t => {
+test('macOS uploads the terminal, AppKit and launcher separately', t => {
   const terminal = `musikcube_${version}_macos_arm64`;
   checkDownloads(t, 'macos', join('dist', version), [
     [terminal, terminal],
-    [`musikcube-carbon_${version}_macos_arm64`, `musikcube_${version}_macos_carbon_arm64`],
+    [`musikcube-launcher_${version}_macos_arm64`, `musikcube_${version}_macos_launcher_arm64`],
+    [`musikcube-appkit_${version}_macos_arm64`, `musikcube_${version}_macos_appkit_arm64`],
   ]);
 });
 

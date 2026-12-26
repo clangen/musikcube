@@ -287,8 +287,8 @@ recorded before the experimental shared façade is introduced.
   the original extension against installed decoders before requesting audio.
   `musikcore.abi.remote_query_transport` covers defaults, invalid options and
   the shorter struct. `musikcore.integration.api.isolated_remote_contexts`
-  checks independent requests for an unknown extension. Carbon’s
-  `carbon.library` test on macOS checks direct WAV playback and forced FLAC
+  checks independent requests for an unknown extension. AppKit’s
+  `appkit.library` test on macOS checks direct WAV playback and forced FLAC
   transcoding across restarts. The 64-bit ABI baseline retains the original
   32-byte required prefix and records the new 64-byte layout.
 - [x] **CPP-001** Supply owning public-only Context, Library, TrackPage,

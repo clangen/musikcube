@@ -458,7 +458,7 @@ positions. Do not add a new queue sorting feature.
 | Consumer | Required change and proof |
 | --- | --- |
 | Native TUI | Audit `NowPlayingLayout`, `TrackListView`, queue overlays and selection actions. Highlight the exact current row, save homogeneous rows only and remove the obsolete cross-tab insertion error. |
-| C++ SDK, WTL and Carbon | Audit `track-list-window.hpp`, WTL `results.cpp` and Carbon `TrackResults.mm` and `Drag.mm`. Preserve row references through selection, sorting, dragging and paging. |
+| C++ SDK, WTL and AppKit | Audit `track-list-window.hpp`, WTL `results.cpp` and AppKit `TrackResults.mm` and `Drag.mm`. Preserve row references through selection, sorting, dragging and paging. |
 | Rust bindings, egui and Ratatui | Keep `scope = None` for mixed Rust lists so `track_id` resolves each reference. Replace egui’s `selection_origin()` assumption in `library/playback.rs` and ID-only reuse in `library/browse.rs`. Audit Ratatui’s `library.rs` cache, `app.rs` selection, Save Queue and playlist edits. |
 | .NET bindings and example | Update `PlayQueue`, selection and playlist actions, and the mismatch assertion in `tests/Program.cs`. Test ownership across disposal and cancellation. |
 | Plugins and Android | Check remote controls, MPRIS, artwork and scrobbling for raw-ID reuse. Exercise Android display, queue actions and the existing `queueUsesServerLibrary` art and handoff guards. Android local queue mixing is out of scope. |

@@ -220,7 +220,7 @@ prefix and set `MUSIKCORE_SDK` to it. Use the sibling bindings checkout.
 Run `cargo test --locked --workspace` in `rust/`. In the bindings root, run
 `dotnet run --project dotnet/tests -c Release -- <runtime-dir> <fresh-profile>`.
 The runtime directory is `share/musikcube` under the prefix on macOS and Linux
-and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
+and `bin` on Windows. On macOS, build and test `cpp/appkit` with CMake.
 
 ## Verification and limits
 
@@ -246,10 +246,10 @@ and `bin` on Windows. On macOS, build and test `cpp/carbon` with CMake.
   and a replacement going offline before the playback host runs.
   The Rust and .NET tests use real loopback
   sessions and the installed SDK.
-- The Carbon app built. The full Carbon test passed earlier in phase 3.
+- The AppKit app built. The full AppKit test passed earlier in phase 3.
   On the locked desktop both the earlier and revised builds failed to get
   window focus. A separate run of the library and playback subset passed.
-  Repeat the full `carbon.library` test on an unlocked desktop.
+  Repeat the full `appkit.library` test on an unlocked desktop.
 - In three macOS runs with 100,000 occurrences of one track in an explicit
   library, selection returned in 0.07–0.09 ms and restore finished in
   10–14 ms. This exercises repeated IDs. It does not measure 100,000 unique

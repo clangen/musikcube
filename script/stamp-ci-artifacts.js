@@ -31,7 +31,9 @@ try {
         return [file, file];
       }
       if (platform === 'macos') {
-        stem = stem.replace(`musikcube-carbon_${version}_macos_`, `musikcube_${version}_macos_carbon_`);
+        for (const variant of ['appkit', 'launcher']) {
+          stem = stem.replace(`musikcube-${variant}_${version}_macos_`, `musikcube_${version}_macos_${variant}_`);
+        }
       } else if (platform === 'windows') {
         const match = stem.match(/^musikcube-(.+)-windows-(\w+)$/);
         if (!match) {
