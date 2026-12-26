@@ -3,7 +3,7 @@
 // Audit staged binaries, then publish headers to vendor/include/ and libraries to vendor/win64/{lib,dll}/.
 // --clean-work removes vendor/.build/ after publishing.
 
-const { spawnSync } = require('node:child_process');
+const run = require('./run');
 const { createHash } = require('node:crypto');
 const {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync,
@@ -24,6 +24,13 @@ const ffmpegTag = 'n8.0';
 const msysVersion = '2025-12-13';
 const portableMsysRoot = join(work, 'msys2-' + msysVersion, 'msys64');
 const projectmPresetsRevision = 'c9a433306d8d4d24c0a0b091324ec2e4492d1828';
+
+const ffmpegOptions = [
+  ...require('./vendor-packages/ffmpeg-options'),
+  '--disable-static',
+  '--disable-pthreads',
+  '--enable-decoder=pcm_zork',
+];
 
 const sharedPackages = {
   curl: 'curl[core,ssl]', openssl: 'openssl', lame: 'mp3lame', libopenmpt: 'libopenmpt',
@@ -46,22 +53,6 @@ const staticLibraries = {
     'debug/lib/libmicrohttpdd.lib', 'debug/lib/microhttpd.lib',
   ],
 };
-
-function run(program, args, { capture = false, ...options } = {}) {
-  const result = spawnSync(program, args, {
-    ...options,
-    encoding: 'utf8',
-    stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
-    maxBuffer: 32 * 1024 * 1024,
-  });
-
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(program + ' exited with ' + (result.signal ?? result.status));
-  }
-
-  return result.stdout;
-}
 
 function runBatch(command, options) {
   // Use a fixed command line. The path to the batch file is supplied as cwd.
@@ -256,8 +247,8 @@ function buildFfmpeg(msys, installed, tools, env) {
 
   const bin = join(msys, 'usr', 'bin');
   run(join(bin, 'bash.exe'), [
-    join(support, 'build-ffmpeg.sh'), source, join(support, 'ffmpeg-options.txt'),
-    install, installed, build, tools.native,
+    join(support, 'build-ffmpeg.sh'), source, install, installed, build, tools.native,
+    ...ffmpegOptions,
   ], { env: { ...env, PATH: bin + delimiter + env.PATH } });
 
   return install;
@@ -527,7 +518,7 @@ function main() {
   if (values['clean-work']) cleanWorkDirectory();
 }
 
-module.exports = { findVisualStudio };
+module.exports = { findVisualStudio, main };
 
 if (require.main === module) {
   try {

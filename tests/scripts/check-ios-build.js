@@ -162,6 +162,15 @@ test('a prepared prefix must contain the complete, unchanged dependency set', t 
     assert.match(result.stderr, /dependencies.*iphoneos/);
     fs.writeFileSync(path, original);
   }
+
+  /* an absolute alias can resolve here and break as soon as the cache moves. */
+  const lib = join(root, sdk, 'iphoneos/vendor/lib');
+  const alias = join(lib, 'libcurl.dylib');
+  fs.unlinkSync(alias);
+  fs.symlinkSync(join(lib, 'libcurl.4.dylib'), alias);
+  const result = build(root);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /dependencies.*iphoneos/);
 });
 
 test('a changed source archive invalidates a warm cache without replacing good libraries', t => {

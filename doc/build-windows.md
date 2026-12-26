@@ -89,7 +89,7 @@ The external MilkDrop2 plugin is optional. To build it from a neighboring
 `milkdrop2-musikcube` checkout, pass `--with-milkdrop` to the build and archive
 script to build and include the plugin, its resources, and its legacy DirectX DLLs.
 
-After changing dependency versions or build flags, rerun the vendor script, run `script\clean-win.bat` to clear the old build and staged DLLs, and rebuild. FFmpeg's codec and format options are in `script/vendor-packages/windows/ffmpeg-options.txt`.
+After changing dependency versions or build flags, rerun the vendor script, run `script\clean-win.bat` to clear the old build and staged DLLs, and rebuild. FFmpeg's codec and format options are in `script/vendor-packages/ffmpeg-options.js`.
 
 ### Capture the GUI during resizing
 

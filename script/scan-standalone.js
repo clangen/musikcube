@@ -314,7 +314,9 @@ const lddLinux = async (fn) => {
   return [...problems];
 };
 
-let executableRpathRoots;
+/* scan the executables first. their loader paths also apply to the libraries
+and plugins that follow them. */
+const executableRpathRoots = new Set();
 
 const expandMacPath = (path, file, packageRoot) => {
   const substitutions = [
@@ -338,26 +340,12 @@ const packagedMacFile = async (packageRoot, candidate) => {
   }
 };
 
-const macExecutableRpathRoots = async (packageRoot) => {
-  if (!executableRpathRoots) {
-    executableRpathRoots = Promise.all(executables.map(async (name) => {
-      const file = await realpath(join(root, name));
-      const { rpaths } = await loadCommandsMac(file);
-      return rpaths.map((path) => expandMacPath(path, file, packageRoot));
-    })).then((paths) => [...new Set(paths.flat().filter((path) =>
-      path && (path === packageRoot || within(packageRoot, path))))]);
-  }
-  return executableRpathRoots;
-};
-
 const lddMac = async (fn) => {
   const packageRoot = await realpath(root);
   const file = await realpath(join(root, fn));
   const { needed, rpaths, ids } = await loadCommandsMac(file);
-  const searchRoots = new Set(rpaths.map((path) => expandMacPath(path, file, packageRoot)));
-  if (!executables.includes(fn)) {
-    for (const path of await macExecutableRpathRoots(packageRoot)) searchRoots.add(path);
-  }
+  const executable = executables.includes(fn);
+  const searchRoots = new Set(executable ? [] : executableRpathRoots);
   const problems = [];
 
   for (const id of ids) {
@@ -371,6 +359,11 @@ const lddMac = async (fn) => {
     const directory = expandMacPath(path, file, packageRoot);
     if (isAbsolute(path) || !directory || (directory !== packageRoot && !within(packageRoot, directory))) {
       problems.push(`non-relocatable search path: ${path}`);
+      continue;
+    }
+    searchRoots.add(directory);
+    if (executable) {
+      executableRpathRoots.add(directory);
     }
   }
 

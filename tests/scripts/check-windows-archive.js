@@ -10,6 +10,8 @@ const required = [
     'musikcube-cmd.exe',
     'musikcube-wtl.exe',
     'musikcore.dll',
+    'plugins/ffmpegdecoder.dll',
+    'plugins/wasapiout.dll',
     'resources/tui/locales/en_US.json',
     'resources/wtl/locales/en_US.json',
     'resources/wtl/themes/dark/theme.json',

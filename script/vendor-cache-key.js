@@ -7,7 +7,7 @@ the iOS build also uses the same key locally. it checks the source archives
 and installed files separately before reusing each SDK's libraries. */
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { readFileSync, readdirSync } = require('node:fs');
+const { readFileSync, readdirSync, lstatSync, readlinkSync } = require('node:fs');
 const { dirname, join, relative } = require('node:path');
 
 function unixProfile(source, compiler) {
@@ -119,8 +119,10 @@ function filesIn(source, directory) {
 function digestFiles(source, inputs) {
   const hash = createHash('sha256');
   for (const path of inputs.sort()) {
-    const contents = createHash('sha256').update(readFileSync(join(source, path))).digest('hex');
-    hash.update(JSON.stringify([path, contents]) + '\n');
+    const file = join(source, path);
+    const link = lstatSync(file).isSymbolicLink() ? readlinkSync(file) : null;
+    const contents = createHash('sha256').update(readFileSync(file)).digest('hex');
+    hash.update(JSON.stringify([path, link, contents]) + '\n');
   }
   return hash.digest('hex');
 }
@@ -128,6 +130,8 @@ function digestFiles(source, inputs) {
 function cacheKey(source, profile) {
   const inputs = [
     'script/vendor-cache-key.js',
+    'script/run.js',
+    'script/vendor-packages/ffmpeg-options.js',
     ...profile.inputFiles,
     ...profile.inputDirectories.flatMap(directory => filesIn(source, directory)),
   ];

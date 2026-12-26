@@ -10,7 +10,9 @@ execute_process(
 set(source "${bindings_SOURCE_DIR}/cpp/wtl")
 get_filename_component(build "${CMAKE_CURRENT_LIST_DIR}/../build/windows-wtl/${revision}" ABSOLUTE)
 
-# the client requires an SDK with plugins. keep them out of the standalone SDK archive.
+# install into a fresh prefix so disabled plugins cannot survive an incremental build.
+# the application needs both components. the standalone SDK archive omits plugins.
+file(REMOVE_RECURSE "${build}/sdk")
 foreach(component IN ITEMS musikcoreSDK musikcorePlugins)
   execute_process(
     COMMAND "${CMAKE_COMMAND}" --install "${CORE_BUILD}" --config Release
@@ -30,6 +32,7 @@ execute_process(
   COMMAND "${CMAKE_COMMAND}" --build "${build}" --config Release --target musikcube-wtl --parallel ${clean_option}
   COMMAND_ERROR_IS_FATAL ANY)
 
-# share the terminal application's runtime and plugin selection, including optional backends.
+# both frontends use the exact runtime selected by the core build.
+file(COPY "${build}/sdk/bin/" DESTINATION "${APP_DIR}")
 file(COPY "${build}/Release/musikcube-wtl.exe" DESTINATION "${APP_DIR}")
 file(COPY "${source}/themes" "${source}/locales" DESTINATION "${APP_DIR}/resources/wtl")

@@ -2,6 +2,7 @@
 const { execFileSync, spawnSync } = require('child_process');
 const { existsSync, readdirSync, realpathSync, statSync } = require('fs');
 const { join } = require('path');
+const run = require('./run');
 const { createInterface } = require('readline');
 const { glibcVersion, stage } = require('./stage-zig-toolchain');
 const xTools = require('./install-crosscompile-toolkits');
@@ -145,13 +146,13 @@ async function stageRpiCompiler(config, root) {
   delete config.env.LD;
 }
 
-async function configureRpiArchive(config, { root, vendor, run }) {
+async function configureRpiArchive(config, { root, vendor }) {
   const dependencies = join(vendor, 'sysroot');
   if (!existsSync(join(vendor, `.config-${config.arch}-${config.marker}`))) {
     throw new Error(`Expected a ${config.compiler} build marker in ${vendor}. Rebuild the vendors first.`);
   }
   run(process.execPath, [join(__dirname, 'scan-standalone.js'), '--vendor',
-    join(vendor, 'bin/lib'), ...config.audit], config.env);
+    join(vendor, 'bin/lib'), ...config.audit], { env: config.env });
   await stageRpiCompiler(config, root);
   config.strip = config.env.STRIP;
   config.cmake.push('--toolchain', join(__dirname, '..', '.cmake', 'RaspberryPiToolchain.cmake'),
@@ -189,7 +190,7 @@ function resolveZigSysroot(path) {
   return sysroot;
 }
 
-async function configureZigArchive(config, { root, vendor, sysroot, run }) {
+async function configureZigArchive(config, { root, vendor, sysroot }) {
   sysroot = resolveZigSysroot(sysroot ?? join(vendor, 'sysroot'));
 
   if (!existsSync(join(vendor, `.config-${config.arch}-${config.marker}`))) {
@@ -199,10 +200,10 @@ async function configureZigArchive(config, { root, vendor, sysroot, run }) {
   const { env } = config;
   console.log('Checking Zig vendor libraries in ' + vendor);
   run(process.execPath, [join(__dirname, 'scan-standalone.js'), '--vendor',
-    join(vendor, 'bin/lib'), ...config.audit], env);
+    join(vendor, 'bin/lib'), ...config.audit], { env });
 
   await stageZigCompiler(config, root);
-  const zigClang = run(env.CC, ['--version'], env, true).match(/clang version [0-9.]+/)?.[0];
+  const zigClang = run(env.CC, ['--version'], { env, capture: true }).match(/clang version [0-9.]+/)?.[0];
   if (!zigClang) throw new Error('Could not identify the staged Zig compiler.');
 
   /* The marker records the selected build. ELF metadata catches mixed compiler outputs. */
@@ -212,7 +213,7 @@ async function configureZigArchive(config, { root, vendor, sysroot, run }) {
       if (entry.isDirectory()) {
         checkCompiler(path);
       } else if (entry.isFile() && /\.so(?:\.[0-9]+)*$/.test(entry.name)) {
-        const info = run('readelf', ['-p', '.comment', path], { ...env, LC_ALL: 'C' }, true);
+        const info = run('readelf', ['-p', '.comment', path], { env: { ...env, LC_ALL: 'C' }, capture: true });
         if (!info.includes(zigClang) || !info.includes('Linker: LLD')) {
           throw new Error(`Unexpected compiler metadata in ${path}. Rebuild the vendors with --compiler zig.`);
         }
@@ -226,7 +227,7 @@ async function configureZigArchive(config, { root, vendor, sysroot, run }) {
     if (!existsSync(path)) {
       throw new Error(`Missing ${path}. Rebuild the vendors with --compiler zig.`);
     }
-    const info = run('readelf', ['-p', '.comment', path], { ...env, LC_ALL: 'C' }, true);
+    const info = run('readelf', ['-p', '.comment', path], { env: { ...env, LC_ALL: 'C' }, capture: true });
     const members = info.split(/^File: /m).slice(1);
     if (!members.length || members.some((member) => !member.includes(zigClang))) {
       throw new Error(`Unexpected compiler metadata in ${path}. Rebuild the vendors with --compiler zig.`);

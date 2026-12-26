@@ -1,8 +1,8 @@
-/* Stage a pinned x-tools toolchain without modifying its libc sysroot. */
-const { execFileSync } = require('child_process');
+/* install the pinned Linux compilers without modifying their sysroots. */
+const run = require('./run');
 const { createHash } = require('crypto');
 const { chmodSync, createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require('fs');
-const { join, resolve } = require('path');
+const { basename, dirname, join, resolve } = require('path');
 const retryDownload = require('./retry-download');
 
 const release = '1.1.0';
@@ -14,56 +14,77 @@ const checksums = {
   'armv8-rpi3-linux-gnueabihf': 'b61d880d1f989fdb40ea2eaec16161ada709832a7bdf3bd738f8c76596d4aac4',
 };
 
-async function verify(file, expected) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(file)) hash.update(chunk);
-  if (hash.digest('hex') !== expected) throw new Error('x-tools archive checksum mismatch: ' + file);
+/* both Zig and x-tools arrive as tar.xz archives. verify cached downloads
+too, then publish the extracted directory in a single rename. */
+async function installToolchain(root, { url, checksum, directory, destination }) {
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    throw new Error('The pinned toolchains require a Linux x86-64 host.');
+  }
+
+  const cache = join(root, '.vendor-cache');
+  const tools = join(cache, destination);
+  if (existsSync(tools)) {
+    return tools;
+  }
+
+  const tmp = join(cache, 'tmp');
+  const archive = join(cache, 'downloads', basename(url));
+  for (const path of [tmp, dirname(archive), dirname(tools)]) {
+    mkdirSync(path, { recursive: true });
+  }
+
+  const pending = mkdtempSync(join(tmp, 'toolchain-'));
+  const env = { ...process.env, TMPDIR: tmp };
+  try {
+    const file = existsSync(archive) ? archive : join(pending, basename(url));
+    if (file !== archive) {
+      retryDownload(() => run('wget', ['--tries=1', '-nv', '-O', file, url], { env }));
+    }
+
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) {
+      hash.update(chunk);
+    }
+    if (hash.digest('hex') !== checksum) {
+      throw new Error('Toolchain archive checksum mismatch: ' + file);
+    }
+    if (file !== archive) {
+      renameSync(file, archive);
+    }
+
+    run('tar', ['-xJf', archive, '-C', pending], { env });
+    const extracted = join(pending, directory);
+    chmodSync(extracted, 0o755);
+    try {
+      renameSync(extracted, tools);
+    } catch (error) {
+      /* another build may have installed the same toolchain first. */
+      if (!['ENOTEMPTY', 'EEXIST'].includes(error.code) || !existsSync(tools)) {
+        throw error;
+      }
+    }
+    return tools;
+  } finally {
+    /* x-tools contains read-only directories. */
+    run('chmod', ['-R', 'u+w', pending], { env });
+    rmSync(pending, { recursive: true, force: true });
+  }
 }
 
 async function stage(root, target) {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    throw new Error('The pinned x-tools archives require a Linux x86-64 host.');
+  if (!Object.hasOwn(checksums, target)) {
+    throw new Error('Unknown x-tools target: ' + target);
   }
-  const checksum = checksums[target];
-  if (!checksum) throw new Error('Unknown x-tools target: ' + target);
 
-  const cache = join(root, '.vendor-cache');
-  const tmp = join(cache, 'tmp');
-  const downloads = join(cache, 'downloads');
-  const tools = join(cache, 'x-tools-' + release, target);
-  const filename = `x-tools-${target}-gcc${gcc}.tar.xz`;
-  const archive = join(downloads, filename);
+  const tools = await installToolchain(root, {
+    url: `${archiveBase}/${release}/x-tools-${target}-gcc${gcc}.tar.xz`,
+    checksum: checksums[target],
+    directory: join('x-tools', target),
+    destination: join('x-tools-' + release, target),
+  });
   const prefix = join(tools, 'bin', target + '-');
   const sysroot = join(tools, target, 'sysroot');
   const cmake = join(tools, target + '.toolchain.cmake');
-
-  for (const directory of [tmp, downloads, join(tools, '..')]) mkdirSync(directory, { recursive: true });
-  const env = { ...process.env, TMPDIR: tmp };
-  if (!existsSync(tools)) {
-    const pending = mkdtempSync(join(tmp, 'x-tools-'));
-    try {
-      if (!existsSync(archive)) {
-        const file = join(pending, filename);
-        retryDownload(() => execFileSync('wget', [
-          '--tries=1', '-q', '-O', file, `${archiveBase}/${release}/${filename}`,
-        ], { env, stdio: 'inherit' }));
-        await verify(file, checksum);
-        renameSync(file, archive);
-      } else {
-        await verify(archive, checksum);
-      }
-      execFileSync('tar', ['-xJf', archive, '-C', pending], { env, stdio: 'inherit' });
-      try {
-        chmodSync(join(pending, 'x-tools', target), 0o755);
-        renameSync(join(pending, 'x-tools', target), tools);
-      } catch (error) {
-        if (!existsSync(tools)) throw error;
-      }
-    } finally {
-      execFileSync('chmod', ['-R', 'u+w', pending], { env });
-      rmSync(pending, { recursive: true, force: true });
-    }
-  }
 
   for (const path of [prefix + 'gcc', prefix + 'g++', prefix + 'strip', cmake, sysroot]) {
     if (!existsSync(path)) throw new Error('Incomplete x-tools installation: ' + path);
@@ -71,7 +92,7 @@ async function stage(root, target) {
   return { prefix, sysroot, cmake };
 }
 
-module.exports = { stage, glibcVersion };
+module.exports = { installToolchain, stage, glibcVersion };
 
 if (require.main === module) {
   const [root, target, ...extra] = process.argv.slice(2);

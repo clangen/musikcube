@@ -1,4 +1,5 @@
 /* package device and simulator frameworks with their own SDK and dependency prefix. */
+const run = require('./run');
 const { execFileSync } = require('node:child_process');
 const {
   copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
@@ -12,10 +13,6 @@ const repo = resolve(__dirname, '..');
 const root = join(repo, 'build', 'ios');
 const { installDirectory } = require('./vendor-packages/unix/build-tools')(root);
 const core = 'musikcore_native';
-
-function run(command, args, env) {
-  execFileSync(command, args, { cwd: repo, stdio: 'inherit', env });
-}
 
 function inspect(command, ...args) {
   return execFileSync('xcrun', [command, ...args], { encoding: 'utf8' });
@@ -141,9 +138,9 @@ function build(config, temporary, skip) {
     '-DMUSIKCORE_IOS_LIBRARIES=' + Array.from(vendors.keys()).join(';'),
     '-DMUSIKCORE_IOS_VENDOR=' + prefix,
     '-DMUSIKCORE_IOS_PLATFORM=' + config.bundlePlatform,
-  ], coreEnv);
+  ], { env: coreEnv });
 
-  run('cmake', ['--build', directory, '--target', 'ios_sdk', '--parallel', config.jobs.slice(2)], coreEnv);
+  run('cmake', ['--build', directory, '--target', 'ios_sdk', '--parallel', config.jobs.slice(2)], { env: coreEnv });
 
   const plugins = readFileSync(join(directory, 'plugins.txt'), 'utf8').trim().split(/\s+/);
   const names = [core, ...plugins, ...vendors.keys()];

@@ -1,9 +1,8 @@
 /* Stage the pinned Zig toolchain and compiler wrappers under the build root. */
-const { spawnSync } = require('child_process');
-const { createHash } = require('crypto');
-const { createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('fs');
+const run = require('./run');
+const { installToolchain } = require('./install-crosscompile-toolkits');
+const { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('fs');
 const { join, resolve } = require('path');
-const retryDownload = require('./retry-download');
 
 const version = '0.17.1';
 /* Match Debian Buster's glibc ABI without using Buster as the build host. */
@@ -12,32 +11,23 @@ const target = `x86_64-linux-gnu.${glibcVersion}`;
 const release = `zig-x86_64-linux-${version}`;
 const checksum = '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a';
 
-function run(program, args, env) {
-  const result = spawnSync(program, args, { env, stdio: 'inherit' });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`${program} failed (${result.signal || result.status})`);
-}
-
 function quote(value) {
   return "'" + value.replace(/'/g, "'\\''") + "'";
 }
 
-async function verifyArchive(path) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  if (hash.digest('hex') !== checksum) throw new Error(`Zig archive checksum mismatch: ${path}`);
-}
-
 async function stage(root) {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    throw new Error('The Zig vendor toolchain requires a Linux x86-64 host.');
+  const toolchain = await installToolchain(root, {
+    url: `https://ziglang.org/download/${version}/${release}.tar.xz`,
+    checksum,
+    directory: release,
+    destination: release,
+  });
+  const zig = join(toolchain, 'zig');
+  if (!existsSync(zig)) {
+    throw new Error('Incomplete Zig installation: ' + zig);
   }
 
   const cache = join(root, '.vendor-cache');
-  const downloads = join(cache, 'downloads');
-  const archive = join(downloads, release + '.tar.xz');
-  const toolchain = join(cache, release);
-  const zig = join(toolchain, 'zig');
   const tmp = join(cache, 'tmp');
   const globalCache = join(cache, 'zig-global');
   const localCache = join(cache, 'zig-local');
@@ -49,34 +39,8 @@ async function stage(root) {
   };
   const env = { ...process.env, ...toolchainEnv };
 
-  for (const directory of [downloads, tmp, globalCache, localCache]) {
+  for (const directory of [tmp, globalCache, localCache]) {
     mkdirSync(directory, { recursive: true });
-  }
-
-  /* Check the archive before installing Zig into the shared cache. */
-  if (!existsSync(zig)) {
-    const pending = mkdtempSync(join(tmp, 'zig-'));
-    try {
-      if (!existsSync(archive)) {
-        const downloaded = join(pending, release + '.tar.xz');
-        retryDownload(() => run('wget', [
-          '--tries=1', '-O', downloaded, `https://ziglang.org/download/${version}/${release}.tar.xz`,
-        ], env));
-        await verifyArchive(downloaded);
-        renameSync(downloaded, archive);
-      } else {
-        await verifyArchive(archive);
-      }
-
-      run('tar', ['-xJf', archive, '-C', pending], env);
-      try {
-        renameSync(join(pending, release), toolchain);
-      } catch (error) {
-        if (!existsSync(zig)) throw error;
-      }
-    } finally {
-      rmSync(pending, { recursive: true, force: true });
-    }
   }
 
   /* zig does not supply the ELF DSO finalizer for shared-library links. */
@@ -85,7 +49,7 @@ async function stage(root) {
   try {
     const object = join(pendingFinalizer, 'shared-finalizers.o');
     run(zig, ['cc', '-target', target, '-mcpu=baseline', '-fPIC', '-c',
-      join(__dirname, 'zig-shared-finalizers.c'), '-o', object], env);
+      join(__dirname, 'zig-shared-finalizers.c'), '-o', object], { env });
     renameSync(object, finalizer);
   } finally {
     rmSync(pendingFinalizer, { recursive: true, force: true });

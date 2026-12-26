@@ -136,9 +136,10 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
     return sources;
   }
 
-  /* keep the previous vendor build until the replacement is in place. */
+  /* callers always remove the work directory. keep the backup beside it so
+  even a failed rollback leaves the previous installation recoverable. */
   function installDirectory(vendor, destination, work) {
-    const previous = join(work, 'previous');
+    const previous = work + '.previous';
     const replacing = existsSync(destination);
 
     if (replacing) {
@@ -149,9 +150,18 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
       renameSync(vendor, destination);
     } catch (error) {
       if (replacing) {
-        renameSync(previous, destination);
+        try {
+          renameSync(previous, destination);
+        } catch (restore) {
+          throw new Error(error.message + '\nRestore failed. Previous installation retained at ' + previous +
+            '\n' + restore.message);
+        }
       }
       throw error;
+    }
+
+    if (replacing) {
+      rmSync(previous, { recursive: true, force: true });
     }
   }
 

@@ -2,13 +2,13 @@
 set -euo pipefail
 
 source_dir=$(cygpath -u "$1")
-options_file=$(cygpath -u "$2")
-prefix=$(cygpath -u "$3")
-deps=$(cygpath -m "$4")
-output_dir=$(cygpath -u "$5")
+prefix=$(cygpath -u "$2")
+deps=$(cygpath -m "$3")
+output_dir=$(cygpath -u "$4")
 
-export PATH="$(cygpath -u "$6"):$PATH"
-export PKG_CONFIG_LIBDIR="$(cygpath -u "$4")/lib/pkgconfig"
+export PATH="$(cygpath -u "$5"):$PATH"
+export PKG_CONFIG_LIBDIR="$(cygpath -u "$3")/lib/pkgconfig"
+shift 5
 unset PKG_CONFIG_PATH CFLAGS CXXFLAGS LDFLAGS
 export MSYS2_ARG_CONV_EXCL='*'
 export CC=cl.exe
@@ -24,9 +24,8 @@ grep -q 'musikcube: empty-table sentinel' "$cbs"
 grep -q 'i = 1; i < FF_ARRAY_ELEMS(cbs_type_table)' "$cbs"
 
 # Configure the shared FFmpeg profile for MSVC and the staged codec libraries.
-mapfile -t options < <(tr -d '\r' < "$options_file")
 cd "$output_dir"
-"$source_dir/configure" "${options[@]}" \
+"$source_dir/configure" "$@" \
     --toolchain=msvc --arch=x86_64 --enable-w32threads \
     --prefix="$prefix" --pkg-config-flags="--static --define-variable=prefix=$deps" \
     --extra-cflags="-MT -I$deps/include" --extra-ldflags="-LIBPATH:$deps/lib"

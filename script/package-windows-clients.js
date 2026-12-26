@@ -1,14 +1,7 @@
 /* Package the Windows applications with independent copies of the SDK runtime. */
-const { spawnSync } = require('node:child_process');
+const run = require('./run');
 const { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
-
-function run(command, args, options = {}) {
-    const result = spawnSync(command, args, { stdio: 'inherit', ...options });
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(command + ' failed with status ' + (result.signal || result.status));
-    return result.stdout;
-}
 
 function cppRuntime() {
     const vswhere = join(process.env['ProgramFiles(x86)'] || 'C:/Program Files (x86)',
@@ -16,7 +9,7 @@ function cppRuntime() {
     const installation = run(vswhere, [
         '-latest', '-version', '[18.0,19.0)', '-products', '*',
         '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath',
-    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+    ], { capture: true }).trim();
     if (!installation) throw new Error('Visual Studio 2026 C++ build tools are required.');
     const version = readFileSync(join(installation, 'VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt'), 'utf8')
         .trim();
