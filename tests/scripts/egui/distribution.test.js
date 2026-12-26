@@ -1,0 +1,124 @@
+/* exercise platform-independent packaging decisions on the current host.
+loader, signing, and archive integration still need native platform checks. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, parseOptions } = require('../../../script/build-egui');
+const { auditLinuxRuntime } = require('../../../script/audit-egui-linux');
+const { build } = require('./paths');
+
+/* temporary SDK layouts contain marker files rather than native code. */
+function fixture(t) {
+    fs.mkdirSync(path.join(build, 'distribution-tests'), { recursive: true });
+    const root = fs.mkdtempSync(path.join(build, 'distribution-tests', 'fixture-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    return root;
+}
+
+test('platform plans select native names and archive formats', () => {
+    /* Windows imports and archives have different filenames from Unix. */
+    assert.equal(platformPlan('darwin').library, 'libmusikcore.dylib');
+    assert.equal(platformPlan('linux').library, 'libmusikcore.so');
+    assert.equal(platformPlan('win32').executable, 'musikcube-egui.exe');
+    assert.equal(platformPlan('win32').archive, '.zip');
+    assert.throws(() => platformPlan('unknown'), /Unsupported/);
+});
+
+test('SDK discovery requires a matching core and plugin directory', t => {
+    /* reject incomplete SDKs before compiling an application that cannot run. */
+    const root = fixture(t);
+    const runtime = path.join(root, 'share', 'musikcube');
+    fs.mkdirSync(runtime, { recursive: true });
+    fs.writeFileSync(path.join(runtime, 'libmusikcore.dylib'), 'native marker');
+    assert.throws(() => findRuntime(root, platformPlan('darwin')), /plugins/);
+    fs.mkdirSync(path.join(runtime, 'plugins'));
+    assert.equal(findRuntime(root, platformPlan('darwin')), runtime);
+});
+
+test('runtime copy retains plugins and relative aliases without SDK headers', t => {
+    /* relocation requires symlinks to retain their relative link targets. */
+    const root = fixture(t);
+    const source = path.join(root, 'runtime');
+    const destination = path.join(root, 'package', 'musikcore');
+    fs.mkdirSync(path.join(source, 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(source, 'plugins', 'decoder'), 'plugin');
+    fs.writeFileSync(path.join(source, 'libmusikcore.so.1'), 'core');
+    if (os.platform() !== 'win32') {
+        fs.symlinkSync('libmusikcore.so.1', path.join(source, 'libmusikcore.so'));
+    }
+    copyRuntime(source, destination);
+    assert.equal(fs.readFileSync(path.join(destination, 'plugins', 'decoder'), 'utf8'), 'plugin');
+    if (os.platform() !== 'win32') {
+        assert.equal(fs.readlinkSync(path.join(destination, 'libmusikcore.so')), 'libmusikcore.so.1');
+    }
+});
+
+test('Windows archive puts plugins beside the DLL the loader opens', t => {
+    const root = fixture(t);
+    const plan = platformPlan('win32');
+    const sdk = path.join(root, 'sdk');
+    const runtime = path.join(sdk, 'bin');
+    const stage = path.join(root, 'package');
+    fs.mkdirSync(path.join(runtime, 'plugins', 'presets'), { recursive: true });
+    fs.mkdirSync(stage);
+    fs.writeFileSync(path.join(runtime, plan.library), 'core');
+    fs.writeFileSync(path.join(runtime, 'vendor.DLL'), 'dependency');
+    fs.writeFileSync(path.join(runtime, 'unrelated.exe'), 'tool');
+    fs.writeFileSync(path.join(runtime, 'plugins', 'visualizer.dll'), 'plugin');
+    fs.writeFileSync(path.join(runtime, 'plugins', 'presets', 'example.txt'), 'resource');
+
+    assert.equal(findRuntime(sdk, plan), runtime);
+    stageWindowsRuntime(runtime, stage);
+    assert.deepEqual(fs.readdirSync(stage).sort(), [plan.library, 'plugins', 'vendor.DLL'].sort());
+    assert.equal(fs.readFileSync(path.join(stage, 'plugins', 'visualizer.dll'), 'utf8'), 'plugin');
+    assert.equal(fs.readFileSync(path.join(stage, 'plugins', 'presets', 'example.txt'), 'utf8'), 'resource');
+});
+
+test('invalid options fail instead of silently selecting another SDK', () => {
+    /* explicit paths can contain spaces and must remain structured arguments. */
+    assert.equal(parseOptions(['--sdk', '/an SDK', '--output', '/an output']).sdk, path.resolve('/an SDK'));
+    assert.throws(() => parseOptions(['--sdk']), /Usage/);
+    assert.throws(() => parseOptions(['--platform', 'linux']), /Usage/);
+    assert.equal(parseOptions(['--max-glibc', '2.28']).maxGlibc, '2.28');
+    assert.equal(parseOptions(['--zig', '--max-glibc', '2.28']).zig, true);
+    assert.equal(parseOptions(['--stage-only']).stageOnly, true);
+    assert.equal(parseOptions(['--stage-only', '--stage-bin']).stageBin, true);
+    assert.throws(() => parseOptions(['--stage-bin']), /requires --stage-only/);
+    assert.throws(() => parseOptions(['--max-glibc', 'latest']), /expects a version/);
+});
+
+test('Linux archive audit checks relative dependencies and the glibc ceiling', t => {
+    if (process.platform !== 'linux' || ['cc', 'patchelf', 'readelf', 'strip'].some(command =>
+        spawnSync(command, ['--version']).status !== 0)) {
+        t.skip('requires Linux ELF build tools');
+        return;
+    }
+
+    const root = fixture(t);
+    const runtime = path.join(root, 'musikcore');
+    const lib = path.join(runtime, 'lib');
+    fs.mkdirSync(lib, { recursive: true });
+    const source = path.join(root, 'fixture.c');
+    const core = path.join(runtime, 'libmusikcore.so');
+    const dependency = path.join(lib, 'libaudit.so.1');
+    const executable = path.join(root, 'musikcube-egui');
+    const run = (command, args, env) =>
+        execFileSync(command, args, { encoding: 'utf8', env: { ...process.env, ...env, TMPDIR: root } });
+
+    fs.writeFileSync(source, 'int value(void) { return 0; }\n');
+    run('cc', ['-shared', '-fPIC', '-Wl,-soname,libaudit.so.1', source, '-o', dependency]);
+    fs.writeFileSync(source, 'int value(void); int fixture(void) { return value(); }\n');
+    run('cc', ['-shared', '-fPIC', '-Wl,-soname,libmusikcore.so', source, dependency, '-o', core]);
+    fs.writeFileSync(source, 'int fixture(void); int main(void) { return fixture(); }\n');
+    run('cc', [source, core, '-Wl,-rpath-link,' + lib, '-Wl,-rpath,' + root, '-o', executable]);
+
+    const result = auditLinuxRuntime(root, executable, [core, dependency], undefined, run);
+    assert.match(result.glibc, /^2\./);
+    assert.equal(run('patchelf', ['--print-rpath', executable]).trim(), '$ORIGIN/musikcore');
+    assert.throws(() => auditLinuxRuntime(root, executable, [core, dependency], '2.0', run), /above 2.0/);
+    fs.renameSync(dependency, path.join(root, 'libaudit.so.1'));
+    assert.throws(() => auditLinuxRuntime(root, executable, [core], undefined, run), /unbundled library libaudit.so.1/);
+});

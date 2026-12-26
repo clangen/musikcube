@@ -1,0 +1,5 @@
+# Keep maintained wrappers and examples readable with stable rustfmt settings.
+edition = "2024"
+max_width = 100
+newline_style = "Unix"
+use_small_heuristics = "Off"

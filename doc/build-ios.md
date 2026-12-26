@@ -68,14 +68,14 @@ and any background playback capabilities.
 
 ## Using the Swift binding
 
-With a sibling musikcore-bindings checkout, build the Swift package and its
+With a sibling musikcube-experimental checkout, build the Swift package and its
 streaming client for both iOS targets.
 
 ```sh
-node ../musikcore-bindings/swift/script/ios.js --sdk build/ios/sdk
+node ../musikcube-experimental/swift/script/ios.js --sdk build/ios/sdk
 ```
 
-Extract `../musikcore-bindings/build/swift-ios/musikcore.zip` and add the
+Extract `../musikcube-experimental/build/swift-ios/musikcore.zip` and add the
 extracted directory as a local package in Xcode. Select the `musikcore` product
 and use `import musikcore`. Xcode embeds the sibling frameworks automatically.
 The package passes `-dead_strip_dylibs` to the app linker on iOS so unused
@@ -89,7 +89,7 @@ with two silent tracks, verifies playback and automatic advancement, and
 deletes the simulator.
 
 ```sh
-node ../musikcore-bindings/swift/script/simulator.js --sdk ../musikcore-bindings/build/sdk
+node ../musikcube-experimental/swift/script/simulator.js --sdk ../musikcube-experimental/build/sdk
 ```
 
 Check actual output, timing and gapless playback on a physical iPhone.

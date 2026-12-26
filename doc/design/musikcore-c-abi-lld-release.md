@@ -41,11 +41,9 @@
   `musikcore.abi.arguments`, `musikcore.integration.plugins.settings`,
   `musikcore.integration.api.managed_runtime`, `musikcore.integration.api.media`
   and `musikcore.integration.api.production.browse_reads`.
-- [ ] Publish the matching `musikcore-bindings` commit and pin its SHA in
-  `.github/actions/test-bindings/revision` before running the Linux and
-  Windows workflows. Verify the installed SDK against both client builds
-  and the Rust and .NET runtime tests on native x64 runners. Run Ratatui's
-  `unix-daemon.cjs` on Linux and `windows-smoke.cjs` on Windows.
+- [ ] Verify the installed SDK against the Rust bindings and egui from the
+  same checkout on the Linux and Windows x64 runners. Exercise the experimental
+  Ratatui and .NET clients locally in `musikcube-experimental`.
 - [x] Record the [experimental 64-bit ABI](#checking-the-experimental-abi).
   Check the application and plugin headers with `musikcore.abi.layout` and
   `musikcore.abi.layout_rules`, and enforce alphabetical, unique exports with

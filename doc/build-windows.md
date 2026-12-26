@@ -124,7 +124,7 @@ The benchmark reports startup, search and filter latency, idle and playback CPU,
 
 ### Package a Windows release
 
-The Windows workflow publishes five x64 downloads. Extract the entire ZIP
+The Windows workflow publishes three x64 downloads. Extract the entire ZIP
 to keep the runtime, plugins and resources beside the executables.
 
 | Download | Players |
@@ -132,8 +132,6 @@ to keep the runtime, plugins and resources beside the executables.
 | `musikcube_<version>_windows_x64-<commit>.zip` | Terminal player (`musikcube.exe` and `musikcube-cmd.exe`) |
 | `musikcube_<version>_windows_wtl_x64-<commit>.zip` | Terminal player and `musikcube-wtl.exe` sharing one runtime |
 | `musikcube_<version>_windows_egui_x64-<commit>.zip` | Rust egui desktop player |
-| `musikcube_<version>_windows_ratatui_x64-<commit>.zip` | Rust Ratatui terminal player |
-| `musikcube_<version>_windows_dotnet_x64-<commit>.zip` | .NET WinUI desktop player |
 
 The local release script creates `musikcube_<version>_win64.zip` for the
 terminal player and `musikcube_<version>_wtl_win64.zip` for both players. The [WinAPI player](../src/musikcube/winapi/README.md)

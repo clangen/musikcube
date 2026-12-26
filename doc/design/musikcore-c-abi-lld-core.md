@@ -793,9 +793,9 @@ Windows behavior. Recorded Linux results apply only to their stated revision.
 
 - [x] **CORE-RC-001** Validate a non-C++ foreign-runtime consumer of the
   installed shared library. The maintained Rust consumer lives in
-  `musikcore-bindings/rust/bindings`; it remains independently runnable with
-  `MUSIKCORE_SDK=<relocated-prefix> cargo test --locked -p musikcore` from that
-  repository's `rust/` workspace. Its named integration cases include
+  `bindings/rust`. Run it independently with
+  `MUSIKCORE_SDK=<relocated-prefix> cargo test --locked -p musikcore` from the
+  repository root. Its named integration cases include
   `runtime_contracts`, `shutdown_delivers_once_and_releases_capture_even_without_dispatch`,
   and `shutdown_completion_can_drop_event_views`. These exercise isolated
   libraries, async submission, retained callbacks, owner-thread dispatch, and

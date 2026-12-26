@@ -82,7 +82,7 @@ explicitly disconnecting need separate paths.
 
 In clients that own sessions, keep connections at application scope. For
 example, split `close_tab` from profile deletion in egui's
-`rust/egui/src/library/connections.rs`. Retain a session while a tab,
+`src/musikcube/egui/src/library/connections.rs`. Retain a session while a tab,
 selected destination, current stream or queue uses it. Reuse it on reopen.
 Test closing B while controlling another destination. A context following
 the remote destination cannot infer the local queue's needs from its
@@ -463,7 +463,7 @@ positions. Do not add a new queue sorting feature.
 | .NET bindings and example | Update `PlayQueue`, selection and playlist actions, and the mismatch assertion in `tests/Program.cs`. Test ownership across disposal and cancellation. |
 | Plugins and Android | Check remote controls, MPRIS, artwork and scrobbling for raw-ID reuse. Exercise Android display, queue actions and the existing `queueUsesServerLibrary` art and handoff guards. Android local queue mixing is out of scope. |
 
-The desktop clients live in [musikcore-bindings](https://github.com/clangen/musikcore-bindings).
+The desktop clients live in [src/musikcube](../../src/musikcube).
 Use a short source label where needed to distinguish identical rows, and
 an unavailable indicator with an explanation for disabled actions. No
 consumer should treat a missing bulk ID array as an empty queue. Preserve

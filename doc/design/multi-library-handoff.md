@@ -49,9 +49,7 @@ can also use several contexts for separate callback loops.
 5. **Release verification.** Exercise installed C and C++ SDKs, bindings and
    native apps on macOS, Linux and Windows. Update the migration notes and
    Doxygen reference. The experimental ABI stays at 0.3 during development.
-   Rebuild all consumers together. Keep the matching bindings revision pinned in
-   `.github/actions/test-bindings/revision`.
-   Remote CI needs the bindings revision published first.
+   Build the Rust bindings and egui against the staged SDK from the same checkout.
 
 ## Review findings to preserve
 
@@ -169,7 +167,7 @@ Phase 4 is `3ca7ecf61` in musikcube and `ba2b43e` in the bindings.
 
 ## Phase 5 ownership review
 
-CI uses the [pinned bindings revision](../../.github/actions/test-bindings/revision).
+The [Rust CI checks](../../.github/actions/test-bindings/action.yml) run in the musikcube workspace.
 
 Any nonzero service mask reserves the one configured engine until
 `mc_context_destroy()`, even after `mc_context_shutdown()`. A plugins-only
@@ -216,8 +214,8 @@ python3 doc/generate-api.py
 ```
 
 Install the `musikcoreSDK` and `musikcorePlugins` components into one clean
-prefix and set `MUSIKCORE_SDK` to it. Use the sibling bindings checkout.
-Run `cargo test --locked --workspace` in `rust/`. In the bindings root, run
+prefix and set `MUSIKCORE_SDK` to it. Run `cargo test --locked --workspace` in the
+musikcube root. For local .NET checks in `musikcube-experimental`, run
 `dotnet run --project dotnet/tests -c Release -- <runtime-dir> <fresh-profile>`.
 The runtime directory is `share/musikcube` under the prefix on macOS and Linux
 and `bin` on Windows. On macOS, build and test `src/musikcube/appkit` in the musikcube checkout with CMake.

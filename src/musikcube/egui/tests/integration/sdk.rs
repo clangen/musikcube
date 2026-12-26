@@ -1,0 +1,186 @@
+/* one process exercises the SDK adapter against real tagged audio. the launcher
+sets an isolated profile before runtime creation; the user's library is untouched. */
+use crate::{
+    library::Library,
+    model::{Choice, Page},
+    musikcore::{Result, Wake},
+    settings::Output,
+};
+use eframe::egui;
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+/* bounded dispatch waits prove async completion without relying on fixed sleeps. */
+fn until(
+    c: &mut Library,
+    ui: &egui::Context,
+    label: &str,
+    predicate: impl Fn(&Library) -> bool,
+) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while Instant::now() < deadline {
+        c.dispatch(ui)?;
+        if predicate(c) {
+            return Ok(());
+        }
+        if let Some(error) = c.notice.as_ref().filter(|n| n.error) {
+            return Err(format!("{label}: {}", error.text));
+        }
+        std::thread::park_timeout(Duration::from_millis(5));
+    }
+    c.update_player();
+    Err(format!(
+        "Timed out: {label} ({} rows; state {:?}; stream {:?}; track {})",
+        c.count(),
+        c.playback_state.transport_state,
+        c.playback_state.stream,
+        c.playing.id
+    ))
+}
+/* cover collection, playlist and playback contracts through the actual installed runtime. */
+pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
+    if std::env::var_os("XDG_CONFIG_HOME").is_none() {
+        return Err("Set an isolated XDG_CONFIG_HOME for integration checks.".into());
+    }
+    let ui = egui::Context::default();
+    let runtime =
+        crate::musikcore::Runtime::library(plugins, Wake::Thread(std::thread::current()))?;
+    let playback = std::rc::Rc::new(std::cell::RefCell::new(
+        runtime.core().playback().map_err(|e| e.to_string())?,
+    ));
+    let mut c = Library::new(runtime, &playback)?;
+    until(&mut c, &ui, "initial query", |c| !c.browse.searching)?;
+    c.index_path(fixture.to_str().ok_or("Invalid fixture path")?, true)?;
+    until(&mut c, &ui, "index fixture", |c| {
+        c.index_state == ::musikcore::IndexerState::Idle && c.count() == 72 && !c.browse.searching
+    })?;
+    println!("ok: indexer publishes 72 tagged tracks");
+
+    /* replacing queries rapidly must never accept a superseded callback. */
+    for text in ["Artist 001", "does not exist", "Artist 002"] {
+        c.browse.filter = text.into();
+        c.refresh()?;
+    }
+    until(&mut c, &ui, "latest search", |c| {
+        !c.browse.searching && c.count() == 24 && c.browse.categories[1].choices.len() == 1
+    })?;
+    assert_eq!(c.browse.categories[1].choices[&0].name, "Artist 002");
+    c.viewport(0..20, &ui);
+    until(&mut c, &ui, "page metadata", |c| c.row(0).is_some())?;
+    assert!(c.row(0).unwrap().title.contains("Artist 002"));
+    println!("ok: superseded search results and categories are discarded");
+
+    /* a geometry-only viewport change must leave overlapping rows available. */
+    let title = c.row(0).unwrap().title.clone();
+    c.viewport(0..12, &ui);
+    assert_eq!(c.row(0).unwrap().title, title);
+    c.viewport(0..24, &ui);
+    assert_eq!(c.row(0).unwrap().title, title);
+    println!("ok: metadata remains visible across viewport resizing");
+
+    c.browse.filter.clear();
+    c.refresh()?;
+    until(&mut c, &ui, "all genres", |c| {
+        !c.browse.searching && c.browse.categories[0].choices.len() == 3
+    })?;
+    let electronic =
+        c.browse.categories[0].choices.values().find(|v| v.name == "Electronic").unwrap().clone();
+    c.browse.categories[0].selected = vec![electronic];
+    c.refresh()?;
+    until(&mut c, &ui, "contextual categories", |c| {
+        !c.browse.searching && c.count() == 24 && c.browse.categories[1].choices.len() == 1
+    })?;
+    assert_eq!(c.browse.categories[1].choices[&0].name, "Artist 002");
+    let selected: Choice = c.browse.categories[1].choices[&0].clone();
+    c.browse.categories[1].selected = vec![selected.clone()];
+    c.browse.filter = "no matches".into();
+    c.refresh()?;
+    until(&mut c, &ui, "empty category query", |c| !c.browse.searching && c.count() == 0)?;
+    assert!(c.browse.categories[1].position(selected.id).is_some());
+    println!("ok: contextual categories preserve selections across empty searches");
+
+    c.browse.filter.clear();
+    c.browse.categories = Default::default();
+    c.refresh()?;
+    until(&mut c, &ui, "restore library", |c| !c.browse.searching && c.count() == 72)?;
+    crate::library::adapter_checks::run(&mut c, &ui)?;
+    let ids = c.ids()[..3].to_vec();
+    c.create_playlist(None, "Integration playlist", &[ids[0], ids[1], ids[0], ids[2]], "Created.")?;
+    until(&mut c, &ui, "create playlist", |c| {
+        !c.writing() && c.browse.playlists.iter().any(|p| p.name == "Integration playlist")
+    })?;
+    let playlist =
+        c.browse.playlists.iter().find(|p| p.name == "Integration playlist").unwrap().id.as_raw();
+    c.navigate(Page::Playlist(playlist))?;
+    until(&mut c, &ui, "open playlist", |c| !c.browse.searching && c.count() == 4)?;
+    assert_eq!(c.ids(), [ids[0], ids[1], ids[0], ids[2]]);
+    c.reorder(2, 3)?;
+    if c.rename(playlist, "Must not overwrite pending edit").is_ok() {
+        return Err("Concurrent playlist mutation was accepted.".into());
+    }
+
+    until(&mut c, &ui, "reorder duplicate", |c| {
+        !c.writing() && !c.browse.searching && c.ids() == [ids[0], ids[1], ids[2], ids[0]]
+    })?;
+    assert!(!c.notice.as_ref().is_some_and(|n| n.text == "Playlist updated."));
+    c.rename(playlist, "Renamed playlist")?;
+    until(&mut c, &ui, "rename playlist", |c| c.playlist_name(playlist) == "Renamed playlist")?;
+    c.append(playlist, ids[1])?;
+    until(&mut c, &ui, "append playlist", |c| {
+        !c.writing() && !c.browse.searching && c.count() == 5
+    })?;
+    c.remove(1)?;
+    until(&mut c, &ui, "remove playlist row", |c| {
+        !c.writing() && !c.browse.searching && c.count() == 4
+    })?;
+    println!("ok: playlist create/rename/append/remove and duplicate-aware reorder");
+
+    let output = Output::read(c.core())?;
+    let null = output
+        .drivers
+        .iter()
+        .find(|d| d.to_lowercase().contains("null"))
+        .ok_or("Null output missing")?;
+    c.core().output().select_driver(null).map_err(|e| e.to_string())?;
+    c.core().output().reload().map_err(|e| e.to_string())?;
+    c.play(0, c.ids()[0])?;
+    until(&mut c, &ui, "start playback", |c| {
+        c.playback_state.transport_state == ::musikcore::PlaybackTransportState::Playing
+    })?;
+    c.navigate(Page::Queue)?;
+    assert_eq!(c.count(), 4);
+    let before = c.ids().to_vec();
+    c.reorder(0, 3)?;
+    assert_eq!(c.ids(), [before[1], before[2], before[3], before[0]]);
+    playback
+        .borrow_mut()
+        .control(::musikcore::PlaybackCommand::TogglePause)
+        .map_err(|e| e.to_string())?;
+    until(&mut c, &ui, "pause playback", |c| {
+        c.playback_state.transport_state == ::musikcore::PlaybackTransportState::Paused
+    })?;
+    c.play(1, c.ids()[1])?;
+    until(&mut c, &ui, "play exact queue row", |c| {
+        c.playback_state.transport_state == ::musikcore::PlaybackTransportState::Playing
+    })?;
+    crate::library::adapter_checks::source_scopes(&mut c, &ui)?;
+    playback.borrow_mut().control(::musikcore::PlaybackCommand::Stop).map_err(|e| e.to_string())?;
+    c.delete(playlist)?;
+    until(&mut c, &ui, "delete playlist", |c| {
+        !c.writing() && !c.browse.playlists.iter().any(|p| p.id.as_raw() == playlist)
+    })?;
+    println!("ok: real decoder playback, queue reorder, pause, exact-row playback and stop");
+
+    crate::loopback_checks::run(&mut c, &ui, &playback)?;
+
+    /* shutdown with live requests must cancel safely while callback storage lives. */
+    c.navigate(Page::Library)?;
+    c.browse.filter = "Artist 003".into();
+    c.refresh()?;
+    drop(playback);
+    drop(c);
+    println!("ok: shutdown while queries are pending");
+    Ok(())
+}

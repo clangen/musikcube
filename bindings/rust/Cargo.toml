@@ -1,0 +1,10 @@
+[package]
+name = "musikcore"
+version = "0.1.0"
+edition = "2024"
+publish = false
+links = "musikcore"
+description = "Experimental Rust bindings to the musikcore C API"
+
+[build-dependencies]
+bindgen = "0.73"

@@ -78,21 +78,9 @@ jobs:
           cmake --install . --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcoreSDK
           cmake --install . --prefix "$GITHUB_WORKSPACE/build/sdk" --component musikcorePlugins
 
-      - name: Set up .NET
-        if: matrix.target == 'x64'
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-
       - name: Check bindings against the Linux SDK
         if: matrix.target == 'x64'
         uses: ./.github/actions/test-bindings
-
-      - name: Exercise Ratatui with musikcubed
-        if: matrix.target == 'x64'
-        run: |
-          node build/bindings/rust/ratatui/tests/ui/unix-daemon.cjs \
-            . bin/musikcubed build/bindings/rust/build/cargo/debug/musikcube-ratatui
 
       - name: Cross-build and package musikcube on ARM
         if: matrix.target != 'x64'

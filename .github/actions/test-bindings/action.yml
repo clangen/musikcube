@@ -1,34 +1,23 @@
-name: Test musikcore bindings
-description: Build the matching clients and exercise the installed SDK and runtime plugins.
+name: Check Rust bindings and egui
+description: Build and test the local Rust workspace against the installed SDK.
 runs:
   using: composite
   steps:
-    - name: Read the bindings revision
-      id: bindings
-      shell: pwsh
+    - name: Check Rust formatting and egui packaging
+      shell: bash
       run: |
-        $revision = (Get-Content -Raw -LiteralPath (Join-Path $env:GITHUB_ACTION_PATH 'revision')).Trim()
-        "revision=$revision" >> $env:GITHUB_OUTPUT
+        cargo fmt --all --check
+        node --test tests/scripts/egui/distribution.test.js
 
-    - name: Check out matching bindings
-      uses: actions/checkout@v5
-      with:
-        repository: clangen/musikcore-bindings
-        ref: ${{ steps.bindings.outputs.revision }}
-        path: build/bindings
-        persist-credentials: false
-
-    - name: Build Linux egui and Ratatui clients
+    - name: Build egui on Linux
       if: runner.os == 'Linux'
       shell: bash
-      working-directory: build/bindings/rust
       env:
         MUSIKCORE_SDK: ${{ github.workspace }}/build/sdk
       run: cargo build --locked --workspace
 
-    - name: Test Rust clients and bindings
+    - name: Test egui and the Rust bindings
       shell: pwsh
-      working-directory: build/bindings/rust
       env:
         MUSIKCORE_SDK: ${{ github.workspace }}/build/sdk
       run: |
@@ -38,11 +27,3 @@ runs:
           $env:LD_LIBRARY_PATH = "$env:MUSIKCORE_SDK/share/musikcube"
         }
         cargo test --locked --workspace
-
-    - name: Run .NET integration tests
-      shell: pwsh
-      working-directory: build/bindings/dotnet
-      run: |
-        $runtime = if ($IsWindows) { 'bin' } else { 'share/musikcube' }
-        $profile = Join-Path $env:RUNNER_TEMP "musikcore-$([guid]::NewGuid())"
-        dotnet run -c Release --project tests -- "$env:GITHUB_WORKSPACE/build/sdk/$runtime" $profile

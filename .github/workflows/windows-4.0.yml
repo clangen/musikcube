@@ -26,11 +26,6 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
-
       - name: Set up runner-local ccache
         run: |
           choco install ccache --yes --no-progress
@@ -114,21 +109,11 @@ jobs:
       - name: Run WinAPI tests
         run: ctest --verbose --test-dir build/winapi -C Release --output-on-failure --no-tests=error
 
-      - name: Build egui and Ratatui
-        working-directory: build/bindings
-        run: node rust/script/build.js --sdk "$env:GITHUB_WORKSPACE/build/sdk"
-
-      - name: Build WinUI
-        working-directory: build/bindings
-        run: node dotnet/script/build.js --sdk "$env:GITHUB_WORKSPACE/build/sdk"
-
-      - name: Exercise Ratatui in a Windows pseudoconsole
-        run: >-
-          node build/bindings/rust/ratatui/tests/ui/windows-smoke.cjs
-          . build/tests-windows-ninja build/sdk build/bindings/bin/musikcube-ratatui.exe
+      - name: Build egui
+        run: node script/build-egui.js --stage-only --stage-bin
 
       - name: Package the applications
-        run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/winapi/Release build/bindings/bin build/windows-archives
+        run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/winapi/Release build/egui build/windows-archives
 
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js windows
@@ -149,26 +134,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload the Ratatui archive
-        uses: actions/upload-artifact@v7
-        with:
-          path: build/windows-archives/musikcube_*_windows_ratatui_x64-*.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Upload the combined terminal and WTL archive
         uses: actions/upload-artifact@v7
         with:
           path: build/windows-archives/musikcube_*_windows_wtl_x64-*.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload the .NET / WinUI archive
-        uses: actions/upload-artifact@v7
-        with:
-          path: build/windows-archives/musikcube_*_windows_dotnet_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

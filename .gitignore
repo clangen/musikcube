@@ -55,3 +55,4 @@ vendor
 .vendor-cache/
 /musikcube.sln
 /musikcube.slnx
+/target/
