@@ -4,7 +4,7 @@ if(NOT NODE OR NOT IS_DIRECTORY "${RUNTIME}" OR NOT IS_DIRECTORY "${OUTPUT}")
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/StageBindings.cmake")
 
-# use the headers and audited runtime from this build. only the launcher bundle needs the full distribution.
+# build against the same headers and runtime as the bundled terminal player.
 set(sdk "${bindings_SOURCE_DIR}/build/sdk")
 file(REMOVE_RECURSE "${sdk}")
 if(CLEAN)
@@ -17,8 +17,5 @@ file(COPY "${RUNTIME}/libmusikcore.dylib" "${RUNTIME}/lib" "${RUNTIME}/plugins"
 execute_process(
   COMMAND "${NODE}" "${bindings_SOURCE_DIR}/cpp/script/build.js" --sdk "${sdk}" --standalone "${RUNTIME}"
   COMMAND_ERROR_IS_FATAL ANY)
-foreach(bundle IN ITEMS musikcube.app launcher/musikcube.app)
-  get_filename_component(destination "${OUTPUT}/${bundle}" DIRECTORY)
-  file(REMOVE_RECURSE "${OUTPUT}/${bundle}")
-  file(COPY "${bindings_SOURCE_DIR}/bin/${bundle}" DESTINATION "${destination}")
-endforeach()
+file(REMOVE_RECURSE "${OUTPUT}/musikcube.app")
+file(COPY "${bindings_SOURCE_DIR}/bin/musikcube.app" DESTINATION "${OUTPUT}")

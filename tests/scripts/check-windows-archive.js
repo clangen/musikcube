@@ -4,15 +4,21 @@ const { existsSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
 const sevenZip = join(process.env.ProgramFiles || 'C:/Program Files', '7-Zip', '7z.exe');
-const archive = resolve(process.argv[2]);
-const required = [
+const [input, variant] = process.argv.slice(2);
+if (!input || !['tui', 'wtl'].includes(variant)) {
+    throw new Error('Usage: node check-windows-archive.js <archive> <tui|wtl>');
+}
+const archive = resolve(input);
+const terminal = [
     'musikcube.exe',
     'musikcube-cmd.exe',
-    'musikcube-wtl.exe',
     'musikcore.dll',
     'plugins/ffmpegdecoder.dll',
     'plugins/wasapiout.dll',
     'resources/tui/locales/en_US.json',
+];
+const desktop = [
+    'musikcube-wtl.exe',
     'resources/wtl/locales/en_US.json',
     'resources/wtl/themes/dark/theme.json',
     'resources/wtl/themes/dark/icons/equalizer.ico',
@@ -20,13 +26,16 @@ const required = [
 
 /* limit the listing to these files so a large set of visualizer presets cannot overflow the output buffer. */
 const listing = execFileSync(existsSync(sevenZip) ? sevenZip : '7z',
-    ['l', '-slt', '-ba', archive, ...required], { encoding: 'utf8' });
+    ['l', '-slt', '-ba', archive, ...terminal, ...desktop], { encoding: 'utf8' });
 const paths = new Set(Array.from(listing.matchAll(/^Path = (.+)$/gm), match => match[1].replaceAll('\\', '/')));
 
-for (const file of required) {
+for (const file of variant === 'wtl' ? [...terminal, ...desktop] : terminal) {
     if (!paths.has(file)) {
         throw new Error(`${archive} is missing ${file}`);
     }
 }
 
-console.log(`Verified terminal and WTL applications in ${archive}`);
+if (variant === 'tui' && desktop.some(file => paths.has(file))) {
+    throw new Error(`${archive} unexpectedly includes WTL`);
+}
+console.log(`Verified ${variant} package in ${archive}`);

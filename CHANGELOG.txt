@@ -6,10 +6,10 @@
     tracks in the playlist.
   - press `F2` in the terminal app's playlist view to create a smart playlist,
     edit its rules, or save the current results as a regular playlist.
-* added native desktop apps for Windows and macOS. the Windows download
-  includes the WTL app alongside the terminal app. on macOS, download the
-  graphical app (AppKit), the terminal app, or a launcher that includes both.
-  hold Option at launch to clear the saved player preference.
+* added native desktop apps for Windows and macOS. the standard download
+  contains the terminal player. the WTL (Windows) and AppKit (macOS)
+  downloads include both the terminal and graphical players.
+  on macOS, hold Option at launch to clear the saved player preference.
 * added Rust and .NET bindings for musikcore, along with example players
   written using egui, Ratatui, and WinUI.
 * you can now mix tracks from local and remote libraries in the same play

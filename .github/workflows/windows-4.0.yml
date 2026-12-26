@@ -128,7 +128,7 @@ jobs:
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js windows
 
-      - name: Upload the standard musikcube archive with TUI and WTL
+      - name: Upload the terminal archive
         uses: actions/upload-artifact@v7
         with:
           path: build/windows-archives/musikcube_*_windows_x64-*.zip
@@ -152,18 +152,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload the WTL archive
+      - name: Upload the combined terminal and WTL archive
         uses: actions/upload-artifact@v7
         with:
           path: build/windows-archives/musikcube_*_windows_wtl_x64-*.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload the same archive under the combined TUI and WTL name
-        uses: actions/upload-artifact@v7
-        with:
-          path: build/windows-archives/musikcube_*_windows_tui-wtl_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

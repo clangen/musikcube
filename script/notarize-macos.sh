@@ -1,5 +1,5 @@
 #!/bin/bash
-# sign the terminal distribution and both app bundles before packaging each download.
+# sign the terminal distribution and combined AppKit bundle before packaging each download.
 set -eo pipefail
 
 if [[ $# -lt 3 || $# -gt 4 ]]; then
@@ -21,12 +21,10 @@ suffix="${version}_macos_$(uname -m)"
 output="dist/$version"
 dir="$output/musikcube_$suffix"
 app="$output/musikcube.app"
-launcher="$output/launcher/musikcube.app"
 [[ -d "$dir" ]] || { echo "missing staged distribution: $dir" >&2; exit 1; }
 [[ -d "$app" ]] || { echo "missing staged bundle: $app" >&2; exit 1; }
-[[ -d "$launcher" ]] || { echo "missing staged bundle: $launcher" >&2; exit 1; }
 
-# keep submissions private to this run until Apple accepts all three.
+# keep submissions private to this run until Apple accepts both.
 temp=$(mktemp -d "$output/.notarize.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
 
@@ -49,6 +47,8 @@ sign_runtime() {
   if [[ -f "$runtime/plugins/musikcube-projectm" ]]; then
     sign "$runtime/plugins/musikcube-projectm"
   fi
+  sign "$runtime/musikcube"
+  sign "$runtime/musikcubed"
 }
 
 submit() {
@@ -66,34 +66,23 @@ submit() {
 }
 
 sign_runtime "$dir"
-sign "$dir/musikcube"
-sign "$dir/musikcubed"
 
-# sign each helper before the outer signature seals its bundle.
-combined="$launcher/Contents/Resources/musikcore"
-sign "$combined/musikcube"
-sign "$combined/musikcubed"
-sign "$launcher/Contents/MacOS/musikcube"
+# sign both players before the outer signature seals the launcher and its resources.
+sign_runtime "$app/Contents/Resources/musikcore"
+sign "$app/Contents/MacOS/musikcube"
+sign "$app"
+codesign --verify --deep --strict "$app"
 
 terminal_zip="$temp/musikcube_$suffix.zip"
+appkit_zip="$temp/musikcube-appkit_$suffix.zip"
 ditto -c -k --keepParent "$dir" "$terminal_zip"
+ditto -c -k --keepParent "$app" "$appkit_zip"
 submit "$terminal_zip"
+submit "$appkit_zip"
 
-sign_bundle() {
-  local bundle=$1 archive="$temp/musikcube-${2}_$suffix.zip"
-  sign_runtime "$bundle/Contents/Resources/musikcore"
-  sign "$bundle"
-  codesign --verify --deep --strict "$bundle"
-  ditto -c -k --keepParent "$bundle" "$archive"
-  submit "$archive"
-
-  # staple the ticket so Gatekeeper can verify the app offline.
-  xcrun stapler staple "$bundle"
-  xcrun stapler validate "$bundle"
-  rm "$archive"
-  ditto -c -k --keepParent "$bundle" "$archive"
-}
-
-sign_bundle "$app" appkit
-sign_bundle "$launcher" launcher
-mv "$temp"/*.zip "$output/"
+# staple the ticket so Gatekeeper can verify the app offline.
+xcrun stapler staple "$app"
+xcrun stapler validate "$app"
+rm "$appkit_zip"
+ditto -c -k --keepParent "$app" "$appkit_zip"
+mv "$terminal_zip" "$appkit_zip" "$output/"

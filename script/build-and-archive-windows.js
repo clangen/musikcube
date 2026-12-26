@@ -45,8 +45,11 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
   }
 
   const appName = `musikcube_${version}_win64`;
+  const wtlName = `musikcube_${version}_wtl_win64`;
   const app = join(dist, appName);
+  const wtl = join(dist, wtlName);
   rmSync(app, { recursive: true, force: true });
+  rmSync(wtl, { recursive: true, force: true });
   mkdirSync(app, { recursive: true });
 
   /* the WTL build installs the configured runtime. add only the terminal
@@ -59,11 +62,13 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
       cpSync(join(source, file), join(app, file), { recursive: true });
     }
   }
-  run('cmake', [`-DCORE_BUILD=${build}`, `-DAPP_DIR=${app}`, `-DCLEAN=${clean}`,
+  run('cmake', [`-DCORE_BUILD=${build}`, `-DAPP_DIR=${app}`, `-DWTL_DIR=${wtl}`, `-DCLEAN=${clean}`,
     '-P', join(root, '.cmake/BuildWindowsWtl.cmake')]);
-  run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), app]);
-  zip(app, appName);
-  run(process.execPath, [join(root, 'tests/scripts/check-windows-archive.js'), join(dist, `${appName}.zip`)]);
+  run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), app, wtl]);
+  for (const [variant, name] of [['tui', appName], ['wtl', wtlName]]) {
+    zip(join(dist, name), name);
+    run(process.execPath, [join(root, 'tests/scripts/check-windows-archive.js'), join(dist, `${name}.zip`), variant]);
+  }
 
   const sdkName = `musikcore_sdk_${version}_win64`;
   const sdk = join(dist, sdkName);

@@ -39,17 +39,16 @@ function checkDownloads(t, platform, directory, names) {
   }
 }
 
-test('macOS uploads the terminal, AppKit and launcher separately', t => {
+test('macOS uploads only the terminal and combined AppKit downloads', t => {
   const terminal = `musikcube_${version}_macos_arm64`;
   checkDownloads(t, 'macos', join('dist', version), [
     [terminal, terminal],
-    [`musikcube-launcher_${version}_macos_arm64`, `musikcube_${version}_macos_launcher_arm64`],
     [`musikcube-appkit_${version}_macos_arm64`, `musikcube_${version}_macos_appkit_arm64`],
   ]);
 });
 
-test('Windows uploads each client and the combined package separately', t => {
-  const apps = ['egui', 'ratatui', 'wtl', 'tui-wtl', 'dotnet'];
+test('Windows uploads one download per variant including the combined WTL package', t => {
+  const apps = ['egui', 'ratatui', 'wtl', 'dotnet'];
   checkDownloads(t, 'windows', 'build/windows-archives', [
     ['musikcube-tui-windows-x64', `musikcube_${version}_windows_x64`],
     ...apps.map(app => [`musikcube-${app}-windows-x64`, `musikcube_${version}_windows_${app}_x64`]),

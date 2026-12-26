@@ -124,18 +124,19 @@ The benchmark reports startup, search and filter latency, idle and playback CPU,
 
 ### Package a Windows release
 
-The standard Windows download includes `musikcube.exe`, `musikcube-cmd.exe` and
-`musikcube-wtl.exe`. The applications share one copy of the musikcore runtime and
-plugins. Extract the entire ZIP to keep `resources/tui` and `resources/wtl` beside
-the executables.
+The Windows workflow publishes five x64 downloads. Extract the entire ZIP
+to keep the runtime, plugins and resources beside the executables.
 
-The Windows workflow publishes the standard package as
-`musikcube_<version>_windows_x64-<commit>.zip`. It also publishes the same
-package under the `tui-wtl` name. Named downloads use
-`musikcube_<version>_windows_<app>_x64-<commit>.zip`, where `<app>` is
-`tui-wtl`, `wtl`, `egui`, `ratatui` or `dotnet` (WinUI).
+| Download | Players |
+| --- | --- |
+| `musikcube_<version>_windows_x64-<commit>.zip` | Terminal player (`musikcube.exe` and `musikcube-cmd.exe`) |
+| `musikcube_<version>_windows_wtl_x64-<commit>.zip` | Terminal player and `musikcube-wtl.exe` sharing one runtime |
+| `musikcube_<version>_windows_egui_x64-<commit>.zip` | Rust egui desktop player |
+| `musikcube_<version>_windows_ratatui_x64-<commit>.zip` | Rust Ratatui terminal player |
+| `musikcube_<version>_windows_dotnet_x64-<commit>.zip` | .NET WinUI desktop player |
 
-The local release script creates `musikcube_<version>_win64.zip`. Its first
+The local release script creates `musikcube_<version>_win64.zip` for the
+terminal player and `musikcube_<version>_wtl_win64.zip` for both players. Its first
 packaging run downloads the bindings revision pinned in
 `.github/actions/test-bindings/revision` and its WTL submodule. It builds the
 WTL client against the same Release SDK as the terminal application. Ordinary
@@ -143,7 +144,7 @@ solution builds and `--skip-archive` skip this step.
 
 For the optional MilkDrop visualizer, clone the plugin into `../milkdrop2-musikcube` next to the musikcube checkout. After building the vendor libraries, pass `--with-milkdrop` from the VS 2026 Developer PowerShell. The build restores MilkDrop's D3DX dependency and builds the plugin with the VS 2026 v145 toolset.
 
-From the checkout root, run `node script/build-and-archive.js --version=4.0.0` with CMake and 7-Zip on the PATH. The script builds Release x64 and packages dependencies for the configured HTTP and TLS backends. Add `--clean` for a clean build or `--skip-archive` to build without packaging. With the default Windows backends, neither archive includes curl or OpenSSL DLLs. The application ZIP includes projectM and its presets; MilkDrop2 and its legacy DirectX DLLs are excluded unless requested. The GDI visualizer remains available as a sample and is not packaged. A separate `musikcore_sdk_<version>_win64.zip` contains the C SDK, including `lib/musikcore.lib`, the headers and CMake package, and `musikcore.dll` in `bin/`. CMake consumers can set `CMAKE_PREFIX_PATH` to the extracted SDK directory and link `musikcore::musikcore`.
+From the checkout root, run `node script/build-and-archive.js --version=4.0.0` with CMake and 7-Zip on the PATH. The script builds Release x64 and packages dependencies for the configured HTTP and TLS backends. Add `--clean` for a clean build or `--skip-archive` to build without packaging. With the default Windows backends, the archives omit curl and OpenSSL DLLs. Both application ZIPs include projectM and its presets. MilkDrop2 and its legacy DirectX DLLs are excluded unless requested. The GDI visualizer remains available as a sample and is not packaged. A separate `musikcore_sdk_<version>_win64.zip` contains the C SDK, including `lib/musikcore.lib`, the headers and CMake package, and `musikcore.dll` in `bin/`. CMake consumers can set `CMAKE_PREFIX_PATH` to the extracted SDK directory and link `musikcore::musikcore`.
 
 ### ASIO output
 

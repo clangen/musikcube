@@ -32,7 +32,8 @@ execute_process(
   COMMAND "${CMAKE_COMMAND}" --build "${build}" --config Release --target musikcube-wtl --parallel ${clean_option}
   COMMAND_ERROR_IS_FATAL ANY)
 
-# both frontends use the exact runtime selected by the core build.
+# start the combined package with the complete terminal distribution.
 file(COPY "${build}/sdk/bin/" DESTINATION "${APP_DIR}")
-file(COPY "${build}/Release/musikcube-wtl.exe" DESTINATION "${APP_DIR}")
-file(COPY "${source}/themes" "${source}/locales" DESTINATION "${APP_DIR}/resources/wtl")
+file(COPY "${APP_DIR}/" DESTINATION "${WTL_DIR}")
+file(COPY "${build}/Release/musikcube-wtl.exe" DESTINATION "${WTL_DIR}")
+file(COPY "${source}/themes" "${source}/locales" DESTINATION "${WTL_DIR}/resources/wtl")

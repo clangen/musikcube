@@ -123,20 +123,18 @@ function packageAppKit(destination, runtime, config, version, clean) {
   console.log('Building AppKit against the staged runtime');
   run('cmake', ['-DNODE=' + process.execPath, '-DRUNTIME=' + runtime, '-DOUTPUT=' + destination,
     '-DCLEAN=' + (clean ? 'ON' : 'OFF'), '-P', join(source, '.cmake/BuildMacAppKit.cmake')], { env });
-  /* archive labels may include a suffix. keep both bundle versions numeric. */
+  /* archive labels may include a suffix. keep the bundle version numeric. */
   const release = archiveVersion();
-  for (const [variant, directory] of [['appkit', ''], ['launcher', 'launcher']]) {
-    const app = join(destination, directory, 'musikcube.app');
-    const plist = join(app, 'Contents/Info.plist');
-    for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
-      run('plutil', ['-replace', key, '-string', release, plist], { env });
-    }
-    run('codesign', ['--force', '--sign=-', app], { env });
-    run('codesign', ['--verify', '--deep', '--strict', app], { env });
-    scanArchive(app, config);
-    const zip = join(destination, `musikcube-${variant}_${version}_${osArch}.zip`);
-    run('ditto', ['-c', '-k', '--keepParent', app, zip], { env });
+  const app = join(destination, 'musikcube.app');
+  const plist = join(app, 'Contents/Info.plist');
+  for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
+    run('plutil', ['-replace', key, '-string', release, plist], { env });
   }
+  run('codesign', ['--force', '--sign=-', app], { env });
+  run('codesign', ['--verify', '--deep', '--strict', app], { env });
+  scanArchive(app, config);
+  const zip = join(destination, `musikcube-appkit_${version}_${osArch}.zip`);
+  run('ditto', ['-c', '-k', '--keepParent', app, zip], { env });
 }
 
 function createPackages(output, archive, { buildDirectory, env }) {

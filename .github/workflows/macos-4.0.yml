@@ -70,7 +70,7 @@ jobs:
           key: ${{ steps.vendor-key.outputs.key }}
           path: ${{ steps.vendor-key.outputs.paths }}
 
-      - name: Build, test, and package musikcube, AppKit and the launcher
+      - name: Build, test, and package the terminal and combined AppKit downloads
         run: node script/build-and-archive.js --tests
 
       - name: Preserve test diagnostics
@@ -98,31 +98,27 @@ jobs:
           tar -xjf "dist/$version/$name.tar.bz2" -C "$package"
           "$package/$name/musikcubed" --version | grep -F 'musikcubed version:'
 
-      - name: Sign and notarize the terminal, AppKit and launcher archives
+      - name: Sign and notarize the terminal and AppKit archives
         env: *signing-settings
         run: node script/sign-macos-ci.js
 
-      - name: Verify both extracted apps
+      - name: Verify the extracted AppKit launcher and both players
         run: |
           version=$(node -p "require('./script/archive-version')()")
-          for variant in appkit launcher; do
-            package=$(mktemp -d "$RUNNER_TEMP/musikcube-$variant.XXXXXX")
-            ditto -x -k "dist/$version/musikcube-${variant}_${version}_macos_arm64.zip" "$package"
-            app="$package/musikcube.app"
-            main=musikcube
-            if [[ "$variant" == launcher ]]; then
-              main=musikcube-launcher
-              runtime="$app/Contents/Resources/musikcore"
-              test -x "$runtime/musikcube"
-              test -d "$runtime/share/terminfo"
-              "$runtime/musikcubed" --version | grep -F 'musikcubed version:'
-            fi
-            test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = "$main"
-            test -f "$app/Contents/Resources/themes/dark/theme.json"
-            codesign --verify --deep --strict "$app"
-            xcrun stapler validate "$app"
-            node script/scan-standalone.js "$app"
-          done
+          package=$(mktemp -d "$RUNNER_TEMP/musikcube-appkit.XXXXXX")
+          ditto -x -k "dist/$version/musikcube-appkit_${version}_macos_arm64.zip" "$package"
+          app="$package/musikcube.app"
+          runtime="$app/Contents/Resources/musikcore"
+          test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = musikcube-launcher
+          test -x "$app/Contents/MacOS/musikcube-launcher"
+          test -x "$app/Contents/MacOS/musikcube"
+          test -x "$runtime/musikcube"
+          test -d "$runtime/share/terminfo"
+          test -f "$app/Contents/Resources/themes/dark/theme.json"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          node script/scan-standalone.js "$app"
+          "$runtime/musikcubed" --version | grep -F 'musikcubed version:'
 
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js macos
@@ -139,14 +135,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: dist/*/musikcube_*_macos_appkit_arm64-*.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload macOS launcher app
-        uses: actions/upload-artifact@v7
-        with:
-          path: dist/*/musikcube_*_macos_launcher_arm64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7
