@@ -1,3 +1,4 @@
 script/vendor-packages/windows/build-ffmpeg.sh text eol=lf
 script/archive-win.sh text eol=lf
 src/3rdparty/patches/*.patch text eol=lf -whitespace
+script/vendor-packages/windows/ports/*/*.patch text eol=lf -whitespace

@@ -215,9 +215,13 @@ function buildPackages(packages, env, omitDebugInfo, targetTriplet = triplet) {
   }
 
   const overlayPorts = join(work, 'overlay-ports');
+  // libgme backports microsoft/vcpkg#55637 until we update the vcpkg pin.
+  const overlays = readdirSync(join(support, 'ports')).filter(name => packages.includes(name));
+  for (const name of overlays) {
+    cpSync(join(support, 'ports', name), join(overlayPorts, name), { recursive: true });
+  }
   if (packages.includes('projectm')) {
     const port = join(overlayPorts, 'projectm');
-    cpSync(join(support, 'ports', 'projectm'), port, { recursive: true });
     const patches = join(script, 'vendor-packages', 'unix', 'patches');
     for (const name of readdirSync(patches).filter(name => name.startsWith('projectm-4.1.8-'))) {
       copyFileSync(join(patches, name), join(port, name));
@@ -231,7 +235,7 @@ function buildPackages(packages, env, omitDebugInfo, targetTriplet = triplet) {
   run(vcpkg, [
     'install', '--classic', '--triplet=' + targetTriplet, '--host-triplet=x64-windows',
     '--vcpkg-root=' + root, '--overlay-triplets=' + join(support, 'triplets'),
-    ...(packages.includes('projectm') ? ['--overlay-ports=' + overlayPorts] : []), ...packages,
+    ...(overlays.length ? ['--overlay-ports=' + overlayPorts] : []), ...packages,
   ], { cwd: root, env });
 
   return join(root, 'installed', targetTriplet);
