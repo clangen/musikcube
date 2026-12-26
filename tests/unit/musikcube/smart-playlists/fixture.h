@@ -8,6 +8,7 @@ namespace smart::test {
             { "date_added", MC_PRED_FIELD_TIMESTAMP }, { "last_played", MC_PRED_FIELD_TIMESTAMP } };
         schema.tests = {
             { MC_PRED_FIELD_TEXT, MC_PRED_EQ, MC_OPERAND_TEXT },
+            { MC_PRED_FIELD_TEXT, MC_PRED_CONTAINS, MC_OPERAND_TEXT },
             { MC_PRED_FIELD_RATING, MC_PRED_GE, MC_OPERAND_RATING, 0, 5 },
             { MC_PRED_FIELD_TIMESTAMP, MC_PRED_BEFORE, MC_OPERAND_UTC_SECONDS, 0, INT64_MAX },
             { MC_PRED_FIELD_TIMESTAMP, MC_PRED_OLDER_THAN_DAYS, MC_OPERAND_DAYS, 1, 36500 },

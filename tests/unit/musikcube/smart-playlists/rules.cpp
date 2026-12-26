@@ -27,6 +27,11 @@ int main() {
     draft = {};
     auto first = draft.Add(nullptr, false, schema);
     Check(first->field == "future_text" && !valid() && error == first, "unknown field with known input type");
+    Check(first->op == MC_PRED_CONTAINS, "new text rules default to contains");
+    first->SetField(schema, "rating");
+    Check(first->op == MC_PRED_GE, "numeric fields keep their first comparison");
+    first->SetField(schema, "tag:mood");
+    Check(first->op == MC_PRED_CONTAINS, "switching to a tag defaults to contains");
     first->value = "X";
     Check(valid(), "new field");
     auto nested = draft.Add(draft.root.get(), true, schema);
@@ -42,6 +47,7 @@ int main() {
     Check(valid() && output.order == saved.order && output.maxTracks == 50, "order and limit round trip");
     auto& negated = output.predicate.children[1];
     Check(negated.op == MC_PRED_NOT && negated.children.size() == 1 && negated.children.front().op == MC_PRED_ANY &&
+            negated.children.front().children.front().op == MC_PRED_EQ &&
             negated.children.front().children.front().text == "%_\xe2\x98\x85",
         "negated group and missing tag key");
     Check(output.predicate.children.back().number == 1751797485, "exact UTC timestamp");

@@ -51,6 +51,10 @@ namespace smart {
     void Rule::SetField(const api::TrackPredicateQuerySchema& schema, std::string key) {
         this->field = std::move(key);
         this->value.clear();
+        if (schema.FindTest(this->field, MC_PRED_CONTAINS)) {
+            this->op = MC_PRED_CONTAINS;
+            return;
+        }
         auto tests = schema.TestsFor(this->field);
         this->op = tests.empty() ? MC_PRED_EQ : tests.front().op;
     }

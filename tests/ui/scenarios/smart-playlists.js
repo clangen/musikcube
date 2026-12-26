@@ -50,7 +50,7 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await terminal.expect('add group');
   await send('\r', 'choose field');
   await send('\r', 'contains', 'choose field');
-  await send(DOWN + '\r', 'title contains');
+  await send('\r', 'title contains');
   await send('Track 01\r', 'title contains Track 01');
   await terminal.expect('edit rules (matches 3 tracks)');
   await send('+', 'add group');
@@ -58,7 +58,7 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await send('tit', 'filter fields');
   await send('\r', 'choose field');
   await send('\r', 'contains', 'choose field');
-  await send(DOWN + '\r', 'title contains', 'starts with');
+  await send('\r', 'title contains', 'starts with');
   await send('01\r', 'title contains 01');
   await send('\x1bOD\r', 'match rules');
   await send(DOWN + '\r', '[-] match any');
@@ -150,7 +150,7 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
     await send(END + '+', 'add group');
     await send('\r', 'choose field');
     await send('\r', 'starts with', 'choose field');
-    await send(DOWN + '\r', 'title contains', 'starts with');
+    await send('\r', 'title contains', 'starts with');
     await send('rule-' + i + '\r', 'title contains rule-' + i);
   }
   await terminal.expect('edit rules (matches 0 tracks)');
