@@ -69,6 +69,8 @@ static std::string getReplayGainMode(mc_replay_gain_mode mode) {
     switch (mode) {
         case MC_REPLAY_GAIN_ALBUM: return _TSTR("settings_replay_gain_mode_album");
         case MC_REPLAY_GAIN_TRACK: return _TSTR("settings_replay_gain_mode_track");
+        case MC_REPLAY_GAIN_DISABLED:
+            break;
     }
 
     return _TSTR("settings_replay_gain_mode_disabled");
