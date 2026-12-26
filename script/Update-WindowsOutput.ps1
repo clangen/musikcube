@@ -24,7 +24,7 @@ if (!$cmake) {
 & $cmake --build $build --config Release --target $Output
 if ($LASTEXITCODE -ne 0) { throw "Building $Output failed with exit code $LASTEXITCODE" }
 
-$plugin = Join-Path $source "bin64/Release/plugins/$Output.dll"
+$plugin = Join-Path $source "bin/Release/plugins/$Output.dll"
 if (!(Test-Path -LiteralPath $plugin -PathType Leaf)) { throw "Plugin DLL not found: $plugin" }
 Copy-Item -LiteralPath $plugin -Destination (Join-Path $sdkPlugins "$Output.dll") -Force
 Copy-Item -LiteralPath $plugin -Destination (Join-Path $releasePlugins "$Output.dll") -Force

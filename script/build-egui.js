@@ -1,6 +1,4 @@
-/* build a stripped Rust frontend and bundle the installed musikcore runtime.
-all staging and archives stay under build/ unless --output selects another
-archive directory. this packages files locally; it never publishes a release. */
+/* build a stripped Rust frontend and bundle the installed musikcore runtime. */
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -48,6 +46,22 @@ function stageWindowsRuntime(runtime, stage) {
         }
     }
     copyRuntime(path.join(runtime, 'plugins'), path.join(stage, 'plugins'));
+}
+
+/* only publish runnable files. other players share bin/ and the Windows runtime. */
+function stagePlayer(root, stage, plan) {
+    const windows = plan.name === 'windows';
+    const bin = path.join(root, 'bin', windows ? 'Release' : '');
+    fs.mkdirSync(bin, { recursive: true });
+    if (windows) {
+        if (!fs.existsSync(path.join(bin, 'musikcube.exe')) || !fs.existsSync(path.join(bin, plan.library))) {
+            stageWindowsRuntime(stage, bin);
+        }
+    } else {
+        copyRuntime(path.join(stage, 'musikcore'), path.join(bin, 'musikcore'));
+    }
+    fs.copyFileSync(path.join(stage, plan.executable), path.join(bin, plan.executable));
+    return bin;
 }
 
 /* preserve relative soname aliases. Node's default symlink copying can turn
@@ -175,8 +189,8 @@ async function main(args) {
     const version = metadata.packages.find(package_ => package_.name === egui).version;
     const name = `${egui}-${version}-${plan.name}-${process.arch}`;
     const stageRoot = path.join(workspace, 'build', 'package-stage');
-    const stage = options.stageBin ? path.join(workspace, 'build/egui') : path.resolve(stageRoot, name);
-    if (!options.stageBin && path.dirname(stage) !== stageRoot) {
+    const stage = path.resolve(stageRoot, name);
+    if (path.dirname(stage) !== stageRoot) {
         throw new Error(`Invalid package directory: ${stage}`);
     }
     const cargoEnv = {};
@@ -254,8 +268,9 @@ async function main(args) {
     fs.writeFileSync(path.join(stage, 'README.txt'), launch + prerequisites);
 
     if (options.stageOnly) {
-        console.log(`Launch: ${executable}\nLog: ${log}`);
-        return { stage };
+        const output = options.stageBin ? stagePlayer(workspace, stage, plan) : stage;
+        console.log(`Launch: ${path.join(output, plan.executable)}\nLog: ${log}`);
+        return { stage: output };
     }
 
     fs.mkdirSync(options.output, { recursive: true });
@@ -278,7 +293,7 @@ async function main(args) {
     return { stage, archive };
 }
 
-module.exports = { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, parseOptions };
+module.exports = { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions };
 if (require.main === module) {
     main(process.argv.slice(2)).catch(error => {
         console.error(error.message);

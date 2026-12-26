@@ -28,7 +28,7 @@ cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
-Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin64\Release` and `bin64\Debug`.
+Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin\Release` and `bin\Debug`. The [WinAPI](../src/musikcube/winapi) and [egui](../src/musikcube/egui) players build separately and share the same Release directory.
 
 Visual Studio solution builds and the Debug and Release build presets skip test
 targets. To build and run the tests explicitly:
@@ -68,8 +68,8 @@ is refreshed with the current SDK so obsolete plugins and DLLs do not linger.
 Add `--clean` to clean the SDK build before rebuilding it.
 
 ```powershell
-node .\script\build-vendor-libraries.js --audit-directory .\bin64\Release
-node .\script\build-vendor-libraries.js --audit-directory .\bin64\Debug
+node .\script\build-vendor-libraries.js --audit-directory .\bin\Release
+node .\script\build-vendor-libraries.js --audit-directory .\bin\Debug
 ```
 
 Both configurations use the same shared dependency DLLs. The static libraries used by plugins are built for the corresponding Release or Debug CRT.
@@ -116,8 +116,8 @@ To compare two Windows Release builds, generate a local library once and pass it
 ```powershell
 $build = 'build/windows-x64'
 $baselineBin = 'C:\path\to\baseline\bin'
-$library = node tests/scripts/seed-test-library.js --tracks 10000 --stereo --indexer bin64/Release/musikcube_seed_library.exe $build | Select-Object -Last 1
-node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_conpty_host.exe" $library $baselineBin bin64/Release "$build/performance/comparison"
+$library = node tests/scripts/seed-test-library.js --tracks 10000 --stereo --indexer bin/Release/musikcube_seed_library.exe $build | Select-Object -Last 1
+node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_conpty_host.exe" $library $baselineBin bin/Release "$build/performance/comparison"
 ```
 
 The benchmark reports startup, search and filter latency, idle and playback CPU, and process memory. It writes raw samples to `results.json` in the specified output directory.

@@ -9,5 +9,5 @@ run these commands from the repository root.
 ```sh
 node script/build-and-stage-sdk.js
 node script/build-appkit.js
-open build/appkit/bin/musikcube.app
+open bin/musikcube.app
 ```

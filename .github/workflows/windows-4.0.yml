@@ -78,7 +78,11 @@ jobs:
         run: node script/build-and-stage-sdk.js
 
       - name: Build the Windows terminal app
-        run: cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
+        run: |
+          # reuse the SDK build with the standard application output directory.
+          cmake -S . -B build/sdk-windows -U MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
 
       - name: Set up the x64 MSVC environment for Ninja
         uses: ilammy/msvc-dev-cmd@v1
@@ -113,7 +117,7 @@ jobs:
         run: node script/build-egui.js --stage-only --stage-bin
 
       - name: Package the applications
-        run: node script/package-windows-clients.js build/sdk/bin build/sdk-windows/runtime/Release build/winapi/Release build/egui build/windows-archives
+        run: node script/package-windows-clients.js build/sdk/bin bin/Release build/windows-archives
 
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js windows

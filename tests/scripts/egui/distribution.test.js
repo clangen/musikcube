@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, parseOptions } = require('../../../script/build-egui');
+const { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions } = require('../../../script/build-egui');
 const { auditLinuxRuntime } = require('../../../script/audit-egui-linux');
 const { build } = require('./paths');
 
@@ -76,6 +76,36 @@ test('Windows archive puts plugins beside the DLL the loader opens', t => {
     assert.equal(fs.readFileSync(path.join(stage, 'plugins', 'visualizer.dll'), 'utf8'), 'plugin');
     assert.equal(fs.readFileSync(path.join(stage, 'plugins', 'presets', 'example.txt'), 'utf8'), 'resource');
 });
+
+for (const platform of ['win32', 'linux', 'darwin']) {
+    test(`staging egui twice preserves the other ${platform} players`, t => {
+        const root = fixture(t);
+        const plan = platformPlan(platform);
+        const windows = platform === 'win32';
+        const stage = path.join(root, 'package');
+        const runtime = windows ? stage : path.join(stage, 'musikcore');
+        const bin = path.join(root, windows ? 'bin/Release' : 'bin');
+        fs.mkdirSync(path.join(runtime, 'plugins'), { recursive: true });
+        fs.writeFileSync(path.join(runtime, plan.library), 'sdk');
+        fs.writeFileSync(path.join(stage, plan.executable), 'egui');
+        fs.writeFileSync(path.join(stage, 'Fluent-Icons-LICENSE.txt'), 'license');
+        fs.writeFileSync(path.join(stage, 'README.txt'), 'package only');
+
+        assert.equal(stagePlayer(root, stage, plan), bin);
+        const library = path.join(bin, windows ? '' : 'musikcore', plan.library);
+        assert.equal(fs.readFileSync(library, 'utf8'), 'sdk');
+        const siblings = windows ? ['musikcube.exe', 'musikcube-wtl.exe', plan.library]
+            : ['musikcube', 'musikcubed', plan.library];
+        if (platform === 'darwin') siblings.push('musikcube-appkit');
+        for (const file of siblings) fs.writeFileSync(path.join(bin, file), 'existing');
+        fs.writeFileSync(path.join(stage, plan.executable), 'updated');
+        stagePlayer(root, stage, plan);
+        for (const file of siblings) assert.equal(fs.readFileSync(path.join(bin, file), 'utf8'), 'existing');
+        assert.equal(fs.readFileSync(path.join(bin, plan.executable), 'utf8'), 'updated');
+        assert.equal(fs.existsSync(path.join(bin, 'README.txt')), false);
+        assert.equal(fs.existsSync(path.join(bin, 'Fluent-Icons-LICENSE.txt')), false);
+    });
+}
 
 test('invalid options fail instead of silently selecting another SDK', () => {
     /* explicit paths can contain spaces and must remain structured arguments. */

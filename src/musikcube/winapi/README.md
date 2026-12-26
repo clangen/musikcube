@@ -10,5 +10,5 @@ Then run these commands from the repository root.
 node script/build-and-stage-sdk.js
 cmake -S src/musikcube/winapi -B build/winapi -A x64
 cmake --build build/winapi --config Release
-.\build\winapi\Release\musikcube-wtl.exe
+.\bin\Release\musikcube-wtl.exe
 ```

@@ -212,7 +212,8 @@ The script builds a release frontend with Cargo symbol stripping, stages it
 under `build/package-stage/`, and archives it under `build/dist/`. Use `--sdk PREFIX` to select
 another installed SDK and `--output DIRECTORY` for another archive destination.
 Pass `--stage-only` to build the same runnable folder and skip compression.
-The script prints the executable path so you can run it directly.
+Use `--stage-only --stage-bin` to put the player alongside the TUI in `bin/` on
+Linux and macOS or `bin/Release/` on Windows.
 The SDK must include its public headers, core library, plugins, and runtime
 dependencies. Headers and build caches are not included in the app archive.
 Diagnostics are retained in `build/distribution.log`.

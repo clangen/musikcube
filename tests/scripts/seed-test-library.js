@@ -213,7 +213,7 @@ function main() {
   /* Stage plugins and redirect settings before starting production code so
      indexing cannot discover user paths or unrelated installed audio plugins. */
   const executable = values.indexer ? resolve(values.indexer) : windows
-    ? join(source, 'bin64', config, 'musikcube_seed_library.exe')
+    ? join(source, 'bin', config, 'musikcube_seed_library.exe')
     : join(build, 'bin', 'musikcube_seed_library');
   run(stageTestRuntime(executable, root), [media, String(count)], { ...process.env, APPDATA: root, XDG_CONFIG_HOME: root });
 

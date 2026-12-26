@@ -25,7 +25,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "BUILD_TESTING": "OFF",
-        "MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/build/windows-x64-ninja/runtime"
+        "MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/bin"
       },
       "condition": {
         "type": "equals",

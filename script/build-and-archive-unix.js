@@ -35,7 +35,11 @@ function buildApp(config, vendor, clean, tests) {
       if (existsSync(join(buildDirectory, 'CMakeCache.txt'))) {
         run('cmake', ['--build', buildDirectory, '--target', 'clean'], { env });
       }
-      rmSync(join(buildDirectory, 'bin'), { recursive: true, force: true });
+      /* other players and Windows configurations share bin/. */
+      for (const entry of ['musikcube', 'musikcubed', 'libmusikcore' + config.extension,
+        'lib', 'plugins', 'locales', 'themes', 'share/terminfo']) {
+        rmSync(join(buildDirectory, 'bin', entry), { recursive: true, force: true });
+      }
     } else {
       rmSync(buildDirectory, { recursive: true, force: true });
     }

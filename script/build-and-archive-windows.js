@@ -15,7 +15,7 @@ const milkdropFiles = [
 
 const root = resolve(__dirname, '..');
 const build = join(root, 'build', 'windows-x64');
-const source = join(root, 'bin64', 'Release');
+const source = join(root, 'bin', 'Release');
 
 function zip(stage, name) {
   const archive = join(stage, '..', `${name}.zip`);

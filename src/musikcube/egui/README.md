@@ -11,5 +11,5 @@ node script/build-and-stage-sdk.js
 node script/build-egui.js --stage-only --stage-bin
 ```
 
-Launch `build/egui/musikcube-egui` (`.exe` on Windows).
+Launch `bin/musikcube-egui` on Linux or macOS, or `bin\Release\musikcube-egui.exe` on Windows.
 See the [player guide](../../../doc/egui.md) for controls, tests and packaging.

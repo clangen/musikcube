@@ -7,6 +7,8 @@ if exist "build\windows-x64\CMakeCache.txt" (
 if exist "build\third-party" (
   rmdir /s /q "build\third-party" || (popd & exit /b 1)
 )
-rem CMake's clean target leaves the copied runtime files in bin64.
-node -e "const fs = require('node:fs'); const output = require('node:path').join(fs.realpathSync('.'), 'bin64'); if (fs.existsSync(output)) { if (fs.realpathSync(output) !== output) throw new Error('Unexpected bin64 path'); fs.rmSync(output, { recursive: true }); }" || (popd & exit /b 1)
+rem leave Unix builds in bin intact.
+for %%C in (Release Debug) do (
+  node -e "const fs = require('node:fs'); const output = require('node:path').join(fs.realpathSync('.'), 'bin', '%%C'); if (fs.existsSync(output)) { if (fs.realpathSync(output) !== output) throw new Error('Unexpected bin path'); fs.rmSync(output, { recursive: true }); }" || (popd & exit /b 1)
+)
 popd

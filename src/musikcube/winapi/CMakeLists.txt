@@ -130,6 +130,19 @@ target_link_libraries(musikcube-wtl PRIVATE smart-rules wtl-shared "${MUSIKCORE_
     shlwapi crypt32 windowscodecs)
 target_link_options(musikcube-wtl PRIVATE /MANIFEST:NO)
 
+set(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY "${root}/bin" CACHE PATH "Windows application output directory")
+set(runtime "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>")
+set_target_properties(musikcube-wtl PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${runtime}")
+add_custom_target(stage-musikcore
+    COMMAND "${CMAKE_COMMAND}" "-DSDK=${MUSIKCORE_SDK}" "-DOUTPUT=${runtime}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/StageRuntime.cmake"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/../shared/themes" "${runtime}/resources/wtl/themes"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/locales" "${runtime}/resources/wtl/locales"
+    VERBATIM)
+add_dependencies(musikcube-wtl stage-musikcore)
+
 if(MUSIKCUBE_WTL_TESTS)
     add_executable(musikcube-wtl-dock-test "${unit_tests}/app/dock-tree.cpp" app/layout/dock-tree.cpp)
     target_include_directories(musikcube-wtl-dock-test PRIVATE .)
@@ -152,7 +165,7 @@ if(MUSIKCUBE_WTL_TESTS)
     target_include_directories(musikcube-wtl-connections-test PRIVATE . "${CMAKE_CURRENT_SOURCE_DIR}/.." "${MUSIKCORE_SDK}/include")
     target_link_libraries(musikcube-wtl-connections-test PRIVATE wtl-shared "${MUSIKCORE_SDK}/lib/musikcore.lib" crypt32)
     add_test(NAME wtl-connections COMMAND node "${root}/tests/scripts/winapi-connections.js"
-        "$<TARGET_FILE:musikcube-wtl-connections-test>" "$<TARGET_FILE_DIR:musikcube-wtl>/plugins")
+        "$<TARGET_FILE:musikcube-wtl-connections-test>" "${MUSIKCORE_SDK}/bin/plugins")
     set_tests_properties(wtl-connections PROPERTIES TIMEOUT 60 LABELS "integration;winapi")
 
     add_executable(musikcube-wtl-smart-rules-test "${unit_tests}/app/smart-rules.cpp"
@@ -167,14 +180,11 @@ if(MUSIKCUBE_WTL_TESTS)
     target_include_directories(musikcube-wtl-theme-test PRIVATE . "${MUSIKCORE_SDK}/include")
     target_link_libraries(musikcube-wtl-theme-test PRIVATE wtl-shared "${MUSIKCORE_SDK}/lib/musikcore.lib")
     wtl_test(wtl-theme musikcube-wtl-theme-test)
-endif()
 
-add_custom_target(stage-musikcore ALL
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${MUSIKCORE_SDK}/bin" "$<TARGET_FILE_DIR:musikcube-wtl>"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/../shared/themes" "$<TARGET_FILE_DIR:musikcube-wtl>/resources/wtl/themes"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/locales" "$<TARGET_FILE_DIR:musikcube-wtl>/resources/wtl/locales"
-    DEPENDS musikcube-wtl
-    COMMENT "Staging musikcore runtime and plugins")
+    # tests run against the installed SDK, independent of the local player build.
+    file(GLOB sdk_dlls CONFIGURE_DEPENDS "${MUSIKCORE_SDK}/bin/*.dll")
+    add_custom_target(stage-test-runtime ALL
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:musikcube-wtl-connections-test>"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${sdk_dlls} "$<TARGET_FILE_DIR:musikcube-wtl-connections-test>"
+        VERBATIM)
+endif()

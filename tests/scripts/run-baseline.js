@@ -90,7 +90,7 @@ try {
 
       /* Resolve the production runtime and seed its private two-track library. */
       const configuredRuntime = /^MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY:PATH=(.+)$/m.exec(cache)?.[1];
-      const runtime = process.platform === 'win32' ? join(configuredRuntime || join(source, 'bin64'), values.config)
+      const runtime = process.platform === 'win32' ? join(configuredRuntime || join(source, 'bin'), values.config)
         : configuredRuntime || join(source, 'bin');
       const extension = process.platform === 'win32' ? '.exe' : '';
 

@@ -44,7 +44,7 @@ if(NOT windows_ffmpeg_dlls)
 endif()
 
 # run a frontend from the build tree (for example, with F5 in Visual Studio).
-# the linker places the executables and musikcore.dll in bin64/<config>/ by
+# the linker places the executables and musikcore.dll in bin/<config>/ by
 # default. this target copies vendor DLLs there, FFmpeg DLLs into plugins/, and
 # TUI assets into resources/tui/. the plugin targets build directly
 # into plugins/ and projectM stages its presets in plugins/projectM/.

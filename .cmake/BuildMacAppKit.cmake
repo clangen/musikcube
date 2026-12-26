@@ -18,4 +18,4 @@ execute_process(
   COMMAND "${NODE}" "${root}/script/build-appkit.js" --sdk "${sdk}" --standalone "${RUNTIME}"
   COMMAND_ERROR_IS_FATAL ANY)
 file(REMOVE_RECURSE "${OUTPUT}/musikcube.app")
-file(COPY "${root}/build/appkit/bin/musikcube.app" DESTINATION "${OUTPUT}")
+file(COPY "${root}/bin/musikcube.app" DESTINATION "${OUTPUT}")

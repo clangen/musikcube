@@ -9,31 +9,31 @@ function copyContents(source, destination) {
     }
 }
 
-function packageApps(sdk, tui, winapi, egui, output) {
+function packageApps(sdk, bin, output) {
     for (const name of ['musikcore.dll', 'plugins']) {
         if (!existsSync(join(sdk, name))) throw new Error('SDK runtime is missing ' + name);
     }
     const archiver = join(process.env.ProgramFiles || 'C:/Program Files', '7-Zip', '7z.exe');
     const zip = existsSync(archiver) ? archiver : '7z';
-    const terminal = { root: tui, files: ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui'] };
-    const wtl = { root: winapi, files: ['musikcube-wtl.exe', 'resources/wtl'] };
+    const terminal = ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui'];
     const apps = {
-        tui: [terminal],
-        wtl: [terminal, wtl],
-        egui: [{ root: egui, files: ['musikcube-egui.exe', 'Fluent-Icons-LICENSE.txt'] }],
+        tui: terminal,
+        wtl: [...terminal, 'musikcube-wtl.exe', 'resources/wtl'],
+        egui: ['musikcube-egui.exe'],
     };
 
     mkdirSync(output, { recursive: true });
     const scratch = mkdtempSync(join(output, '.stage-'));
     try {
-        for (const [app, sources] of Object.entries(apps)) {
+        for (const [app, files] of Object.entries(apps)) {
             const stage = join(scratch, app);
             mkdirSync(stage);
             copyContents(sdk, stage);
-            for (const { root, files } of sources) {
-                for (const entry of files) {
-                    cpSync(join(root, entry), join(stage, entry), { recursive: true });
-                }
+            for (const entry of files) {
+                cpSync(join(bin, entry), join(stage, entry), { recursive: true });
+            }
+            if (app === 'egui') {
+                cpSync(join(__dirname, '../src/musikcube/shared/themes/LICENSE'), join(stage, 'Fluent-Icons-LICENSE.txt'));
             }
             run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), stage]);
             const name = 'musikcube-' + app + '-windows-x64.zip';
@@ -54,8 +54,8 @@ function packageApps(sdk, tui, winapi, egui, output) {
 }
 
 const args = process.argv.slice(2);
-if (process.platform !== 'win32' || args.length !== 5) {
-    console.error('Usage (Windows): node script/package-windows-clients.js <sdk-bin> <tui-bin> <winapi-bin> <egui-bin> <output>');
+if (process.platform !== 'win32' || args.length !== 3) {
+    console.error('Usage (Windows): node script/package-windows-clients.js <sdk-bin> <bin> <output>');
     process.exitCode = 1;
 }
 else {
