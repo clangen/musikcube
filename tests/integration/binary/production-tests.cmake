@@ -1,3 +1,13 @@
+if(TARGET musikcube-launcher)
+  add_dependencies(musikcube_integration_tests musikcube-launcher musikcube)
+  add_test(NAME musikcube.integration.macos_launcher
+    COMMAND python3 "${PROJECT_SOURCE_DIR}/tests/scripts/check-macos-launcher.py"
+      "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
+      "$<TARGET_FILE:musikcube-launcher>" "$<TARGET_FILE:musikcube>")
+  set_tests_properties(musikcube.integration.macos_launcher PROPERTIES
+    LABELS "integration;musikcube;appkit" TIMEOUT 30)
+endif()
+
 if(APPLE)
   add_test(NAME musikcore.integration.binary.macos_package COMMAND "${MUSIKCORE_TEST_NODE}"
     "${PROJECT_SOURCE_DIR}/tests/scripts/check-macos-package.js"

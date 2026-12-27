@@ -179,6 +179,17 @@ or executable. Hold Option while opening the app to clear the saved player
 preference. The chooser then appears on every launch until you select
 **Remember my preference** and open a player.
 
+The launcher stays open until the terminal player loads its runtime. This
+keeps the downloaded app available if macOS runs it from a temporary mount.
+If a terminal never starts the player, click **Cancel** in the launcher to
+choose another terminal.
+
+For a custom terminal, use `-e {musikcube}` if it accepts `-e` followed by a
+command. The launcher replaces `{musikcube}` with the bundled executable path
+and its startup arguments, or appends them if you omit the placeholder.
+Custom scripts must forward all arguments, for example with `exec "$@"` in
+a shell script.
+
 Use `--skip-archive` to build both players without packaging them.
 
 To run the standalone AppKit SDK checks, use an unlocked macOS desktop and

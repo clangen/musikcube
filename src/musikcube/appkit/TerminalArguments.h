@@ -1,9 +1,9 @@
 #pragma once
 #import <Foundation/Foundation.h>
 
-/* split the user's arguments before inserting the executable path. quotes group
+/* split the user's arguments before inserting the player command. quotes group
 spaces and backslashes escape characters. no shell evaluates either input. */
-inline NSArray<NSString *> *TerminalArguments(NSString *text, NSString *executable) {
+inline NSArray<NSString *> *TerminalArguments(NSString *text, NSArray<NSString *> *player) {
     NSMutableArray *arguments = [NSMutableArray array];
     NSMutableString *word = nil;
     unichar quote = 0;
@@ -42,9 +42,30 @@ inline NSArray<NSString *> *TerminalArguments(NSString *text, NSString *executab
 
     NSUInteger index = [arguments indexOfObject:@"{musikcube}"];
     if (index == NSNotFound) {
-        [arguments addObject:executable];
+        [arguments addObjectsFromArray:player];
     } else {
-        arguments[index] = executable;
+        [arguments replaceObjectsInRange:NSMakeRange(index, 1) withObjectsFromArray:player];
     }
     return arguments;
+}
+
+inline NSURL *WriteTerminalCommand(NSArray<NSString *> *player, NSError **error) {
+    NSMutableString *script = [NSMutableString stringWithString:@"#!/bin/sh\nexec"];
+    for (NSString *arg in player) {
+        [script appendFormat:@" '%@'", [arg stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+    }
+    [script appendString:@"\n"];
+
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *name = [NSString stringWithFormat:@"musikcube-%@.command", NSUUID.UUID.UUIDString];
+    NSURL *url = [files.temporaryDirectory URLByAppendingPathComponent:name];
+    NSData *data = [script dataUsingEncoding:NSUTF8StringEncoding];
+    if (![data writeToURL:url options:NSDataWritingWithoutOverwriting error:error]) {
+        return nil;
+    }
+    if (![files setAttributes:@{ NSFilePosixPermissions: @0700 } ofItemAtPath:url.path error:error]) {
+        [files removeItemAtURL:url error:nil];
+        return nil;
+    }
+    return url;
 }

@@ -59,6 +59,13 @@
 #include <musikcore/indexer.hpp>
 #include <musikcore/log.hpp>
 
+#ifdef __APPLE__
+#include "../shared/terminal-startup.h"
+#include <cstring>
+#include <notify.h>
+#include <uuid/uuid.h>
+#endif
+
 #ifdef WIN32
 #include <cursespp/Win32Util.h>
 #include <filesystem>
@@ -235,6 +242,16 @@ int main(int argc, char* argv[]) {
 
             return globalHotkeys.Handle(kn);
         });
+
+#ifdef __APPLE__
+        /* the launcher keeps the bundle mounted until this player has loaded its runtime. */
+        uuid_t launchId;
+        if (argc >= 3 && std::strcmp(argv[1], TerminalStartupOption) == 0 && uuid_parse(argv[2], launchId) == 0) {
+            if (notify_post(TerminalStartupNotification(argv[2]).c_str()) != NOTIFY_STATUS_OK) {
+                api::WriteLog(MC_LOG_ERROR, "Launcher", "Could not notify the launcher that the player started.");
+            }
+        }
+#endif
 
         /* blocking event loop */
         app.Run(mainLayout);

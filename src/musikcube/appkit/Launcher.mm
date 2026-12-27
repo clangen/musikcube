@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import "LauncherPreferences.h"
 #import "TerminalArguments.h"
+#include "../shared/terminal-startup.h"
+#include <notify.h>
 
 namespace {
 NSString *const graphical = @"graphical";
@@ -169,6 +171,10 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     NSTextField *hint;
     NSTextField *command;
     NSTextField *arguments;
+
+    NSPanel *waiting;
+    NSURL *terminalScript;
+    int startupToken;
 }
 @end
 
@@ -379,7 +385,7 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     [arguments setAccessibilityLabel:args.stringValue];
     [form addSubview:arguments];
     NSTextField *help =
-        label(@"Use {musikcube} for the player path or leave it out to append the path automatically.",
+        label(@"Use {musikcube} for the player command or omit it to append the command.",
               NSMakeRect(20, 129, 330, 36), [NSFont systemFontOfSize:12], NSColor.secondaryLabelColor);
     help.alignment = NSTextAlignmentLeft;
     help.lineBreakMode = NSLineBreakByWordWrapping;
@@ -408,7 +414,7 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     BOOL valid =
         path.isAbsolutePath && [files fileExistsAtPath:path isDirectory:&directory] &&
         (directory ? [NSBundle bundleWithPath:path].executableURL != nil : [files isExecutableFileAtPath:path]);
-    if (!valid || !TerminalArguments(arguments.stringValue, @"musikcube")) {
+    if (!valid || !TerminalArguments(arguments.stringValue, @[ @"musikcube" ])) {
         NSAlert *alert = [NSAlert new];
         alert.messageText = valid ? @"Check for an unfinished quote or escape in the arguments."
                                   : @"Choose an app or enter the full path to an executable.";
@@ -440,10 +446,15 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
 }
 
 - (void)windowWillClose:(NSNotification *)note {
+    if (note.object == waiting) {
+        [self stopWaiting];
+        [self returnToChooser];
+        return;
+    }
     [NSApp terminate:nil];
 }
 
-- (void)failed:(NSString *)message {
+- (void)returnToChooser {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:preferredInterfaceKey];
     if (!window) {
         [self showChooser];
@@ -451,6 +462,10 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     remember.state = NSControlStateValueOff;
     [self updateHint:nil];
     [window makeKeyAndOrderFront:nil];
+}
+
+- (void)failed:(NSString *)message {
+    [self returnToChooser];
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"Couldn’t open musikcube";
     alert.informativeText = message;
@@ -462,25 +477,87 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
         [self failed:error.localizedDescription];
         return;
     }
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (remember.state == NSControlStateValueOn) {
-        [defaults setObject:choice forKey:preferredInterfaceKey];
-    } else {
-        [defaults removeObjectForKey:preferredInterfaceKey];
+    if (window) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        if (remember.state == NSControlStateValueOn) {
+            [defaults setObject:choice forKey:preferredInterfaceKey];
+        } else {
+            [defaults removeObjectForKey:preferredInterfaceKey];
+        }
     }
     [NSApp terminate:nil];
-}
-
-- (void)run:(NSURL *)url arguments:(NSArray *)args interface:(NSString *)choice {
-    NSError *error = nil;
-    [NSTask launchedTaskWithExecutableURL:url arguments:args error:&error terminationHandler:nil];
-    [self finish:choice error:error];
 }
 
 - (void)openGraphical:(id)sender {
     /* opening a bare executable through Finder would create a terminal window. */
     NSURL *directory = NSBundle.mainBundle.executableURL.URLByDeletingLastPathComponent;
-    [self run:[directory URLByAppendingPathComponent:@"musikcube"] arguments:@[] interface:graphical];
+    NSURL *player = [directory URLByAppendingPathComponent:@"musikcube"];
+    NSError *error = nil;
+    [NSTask launchedTaskWithExecutableURL:player arguments:@[] error:&error terminationHandler:nil];
+    [self finish:graphical error:error];
+}
+
+- (void)stopWaiting {
+    if (!waiting) {
+        return;
+    }
+    if (notify_cancel(startupToken) != NOTIFY_STATUS_OK) {
+        NSLog(@"Couldn’t stop monitoring the terminal player.");
+    }
+    [waiting orderOut:nil];
+    waiting = nil;
+    if (terminalScript) {
+        NSError *error = nil;
+        if (![NSFileManager.defaultManager removeItemAtURL:terminalScript error:&error]) {
+            NSLog(@"Couldn’t remove the terminal command. %@", error);
+        }
+        terminalScript = nil;
+    }
+}
+
+- (void)applicationWillTerminate:(NSNotification *)note {
+    [self stopWaiting];
+}
+
+/* a terminal may accept a command without ever running it. allow cancellation
+without imposing a deadline on login or shell initialization. */
+- (void)showPendingLaunch {
+    [window orderOut:nil];
+    waiting = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, 86)
+                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                          backing:NSBackingStoreBuffered
+                                            defer:NO];
+    waiting.releasedWhenClosed = NO;
+    waiting.hidesOnDeactivate = NO;
+    waiting.delegate = self;
+    waiting.title = @"musikcube";
+    [waiting.contentView addSubview:label(@"Waiting for terminal player…", NSMakeRect(0, 50, width, 20),
+                                         [NSFont systemFontOfSize:14], NSColor.labelColor)];
+    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:waiting action:@selector(performClose:)];
+    cancel.frame = NSMakeRect((width - 100) / 2, 10, 100, 32);
+    cancel.keyEquivalent = @"\e";
+    [waiting.contentView addSubview:cancel];
+    [waiting center];
+    [waiting makeKeyAndOrderFront:nil];
+}
+
+- (BOOL)waitForPlayer:(NSString *)launchId {
+    /* macOS can unmount a translocated app when the launcher quits. the terminal
+    may still be starting its login shell when NSWorkspace reports success. */
+    const auto name = musik::cube::TerminalStartupNotification(launchId.UTF8String);
+    auto started = ^(int token) {
+        if (self->waiting && token == self->startupToken) {
+            [self stopWaiting];
+            [self finish:terminal error:nil];
+        }
+    };
+    if (notify_register_dispatch(name.c_str(), &startupToken, dispatch_get_main_queue(), started) != NOTIFY_STATUS_OK) {
+        [self failed:@"Couldn’t monitor startup of the terminal player."];
+        return NO;
+    }
+
+    [self showPendingLaunch];
+    return YES;
 }
 
 - (void)openTerminal:(id)sender {
@@ -490,10 +567,13 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
         return;
     }
 
+    NSString *launchId = NSUUID.UUID.UUIDString;
+    NSArray *player = @[ tui.path, @(musik::cube::TerminalStartupOption), launchId ];
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     NSWorkspaceOpenConfiguration *config = NSWorkspaceOpenConfiguration.configuration;
     NSString *identifier = selectedTerminal.representedObject;
     NSURL *app = nil;
+    BOOL direct = NO;
     if ([identifier isEqual:custom]) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         NSString *path = [defaults stringForKey:@"TerminalCommand"].stringByExpandingTildeInPath;
@@ -502,15 +582,12 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
             return;
         }
         app = [NSURL fileURLWithPath:path];
-        NSArray *args = TerminalArguments([defaults stringForKey:@"TerminalArguments"], tui.path);
+        NSArray *args = TerminalArguments([defaults stringForKey:@"TerminalArguments"], player);
         if (!args) {
             [self failed:@"Check for an unfinished quote or escape in the arguments."];
             return;
         }
-        if (![path.pathExtension.lowercaseString isEqual:@"app"]) {
-            [self run:app arguments:args interface:terminal];
-            return;
-        }
+        direct = ![path.pathExtension.lowercaseString isEqual:@"app"];
         config.arguments = args;
     } else {
         app = [workspace URLForApplicationWithBundleIdentifier:identifier];
@@ -523,18 +600,54 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
             can consume part of it while initializing. isolate this session. */
             config.arguments = @[ @"-Shell", @"/bin/sh", @"-ApplePersistenceIgnoreState", @"YES" ];
         } else if (![identifier isEqual:iterm]) {
-            config.arguments = [identifier isEqual:kitty] ? @[ tui.path ] : @[ @"-e", tui.path ];
+            config.arguments = [identifier isEqual:kitty] ? player : [@[ @"-e" ] arrayByAddingObjectsFromArray:player];
         }
     }
+
+    if (![self waitForPlayer:launchId]) {
+        return;
+    }
+
+    /* ignore late errors after cancellation or a new launch. */
+    const int token = startupToken;
+    auto failed = ^(NSError *error) {
+        if (self->waiting && token == self->startupToken) {
+            [self stopWaiting];
+            [self failed:error.localizedDescription];
+        }
+    };
+
+    if (direct) {
+        NSError *error = nil;
+        [NSTask launchedTaskWithExecutableURL:app
+                                    arguments:config.arguments
+                                        error:&error
+                           terminationHandler:nil];
+        if (error) {
+            failed(error);
+        }
+        return;
+    }
+
     config.createsNewApplicationInstance = ![identifier isEqual:iterm];
-    [window orderOut:nil];
     auto completion = ^(NSRunningApplication *, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self finish:terminal error:error];
-        });
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                failed(error);
+            });
+        }
     };
     if ([identifier isEqual:appleTerminal] || [identifier isEqual:iterm]) {
-        [workspace openURLs:@[ tui ]
+        /* these terminals open documents and cannot pass arguments to an
+        executable. the command runs the bundled player in place. */
+        NSError *error = nil;
+        NSURL *script = WriteTerminalCommand(player, &error);
+        if (!script) {
+            failed(error);
+            return;
+        }
+        terminalScript = script;
+        [workspace openURLs:@[ script ]
             withApplicationAtURL:app
                    configuration:config
                completionHandler:completion];

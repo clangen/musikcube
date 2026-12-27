@@ -103,6 +103,7 @@ jobs:
         run: node script/sign-macos-ci.js
 
       - name: Verify the extracted AppKit launcher and both players
+        timeout-minutes: 3
         run: |
           version=$(node -p "require('./script/archive-version')()")
           package=$(mktemp -d "$RUNNER_TEMP/musikcube-appkit.XXXXXX")
@@ -118,6 +119,7 @@ jobs:
           codesign --verify --deep --strict "$app"
           xcrun stapler validate "$app"
           node script/scan-standalone.js "$app"
+          python3 tests/scripts/check-macos-launcher.py "$package" "$app"
           "$runtime/musikcubed" --version | grep -F 'musikcubed version:'
 
       - name: Stamp download filenames

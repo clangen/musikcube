@@ -2595,16 +2595,33 @@ static void checkLauncherOverride() {
 
 static void checkTerminalArguments() {
     NSString *player = @"/Music & Video/Lee's copy/musikcube";
-    check([TerminalArguments(@"start --", player) isEqual:@[ @"start", @"--", player ]],
+    NSArray *command = @[ player, @"--launcher-id", @"id" ];
+    check([TerminalArguments(@"start --", command) isEqual:@[ @"start", @"--", player, @"--launcher-id", @"id" ]],
           "append the player as one argument even when the path contains spaces");
-    check([TerminalArguments(@"-t 'My music' -e {musikcube} --end", player)
-              isEqual:@[ @"-t", @"My music", @"-e", player, @"--end" ]],
+    check([TerminalArguments(@"-t 'My music' -e {musikcube} --end", command)
+              isEqual:@[ @"-t", @"My music", @"-e", player, @"--launcher-id", @"id", @"--end" ]],
           "a placeholder can precede emulator-specific trailing options");
-    check([TerminalArguments(@"--title=\"A B\" '' a\\ b $HOME", player)
-              isEqual:@[ @"--title=A B", @"", @"a b", @"$HOME", player ]],
+    check([TerminalArguments(@"--title=\"A B\" '' a\\ b $HOME", command)
+              isEqual:@[ @"--title=A B", @"", @"a b", @"$HOME", player, @"--launcher-id", @"id" ]],
           "preserve empty arguments, escapes and literal shell syntax");
-    check(!TerminalArguments(@"'unfinished", player) && !TerminalArguments(@"-e\\", player),
+    check(!TerminalArguments(@"'unfinished", command) && !TerminalArguments(@"-e\\", command),
           "reject incomplete quoting before launching the command");
+
+    /* exercise the document handed to Terminal and iTerm with a literal shell expression. */
+    NSString *literal = [player stringByAppendingString:@" $(echo unsafe)"];
+    NSError *error = nil;
+    NSURL *script = WriteTerminalCommand(@[ @"/usr/bin/printf", @"%s", literal ], &error);
+    check(script != nil, "create the terminal command");
+    NSPipe *output = [NSPipe pipe];
+    NSTask *task = [NSTask new];
+    task.executableURL = script;
+    task.standardOutput = output;
+    check([task launchAndReturnError:&error], "execute the terminal command");
+    [task waitUntilExit];
+    check([NSFileManager.defaultManager removeItemAtURL:script error:&error], "remove the terminal command");
+    NSData *expected = [literal dataUsingEncoding:NSUTF8StringEncoding];
+    check(task.terminationStatus == 0 && [output.fileHandleForReading.readDataToEndOfFile isEqual:expected],
+          "preserve quotes, spaces and shell syntax in terminal paths");
 }
 
 + (int)checkApplication:(const char *)fixture {
