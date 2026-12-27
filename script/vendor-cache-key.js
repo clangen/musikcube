@@ -3,6 +3,9 @@ vendor libraries. each platform lists the toolchain, recipes and build files
 that can change those libraries. this file is itself an input, so changes to
 the cache rules invalidate previous builds.
 
+keep workflow files out of the key so packaging edits can reuse the libraries.
+include any new vendor build options in the platform profile explicitly.
+
 the iOS build also uses the same key locally. it checks the source archives
 and installed files separately before reusing each SDK's libraries. */
 const { execFileSync } = require('node:child_process');
@@ -51,7 +54,6 @@ function linuxProfile(source, compiler) {
   }
   const profile = unixProfile(source, compiler);
   profile.inputFiles.push(
-    '.github/workflows/linux-4.0.yml',
     '.cmake/RaspberryPiToolchain.cmake',
     '.cmake/ZigLinuxToolchain.cmake',
   );
@@ -66,7 +68,6 @@ function macosProfile(source, compiler) {
   const profile = unixProfile(source, compiler);
   const xcode = execFileSync('xcodebuild', ['-version'], { encoding: 'utf8' });
   profile.keyParts.push('xcode-' + xcode.trim().replace(/[^\w.-]+/g, '-'));
-  profile.inputFiles.push('.github/workflows/macos-4.0.yml');
   return profile;
 }
 
