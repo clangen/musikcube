@@ -20,7 +20,9 @@ function(musikcore_verify_core_boundary directory)
           # CMake wraps static-library implementation dependencies in LINK_ONLY.
           string(REGEX REPLACE "^\\$<LINK_ONLY:([^>]+)>$" "\\1" link "${link}")
           if(TARGET "${link}")
-            list(APPEND pending "${link}")
+            # count the same core whether a frontend links musikcore or its SDK alias.
+            get_target_property(link_target "${link}" NAME)
+            list(APPEND pending "${link_target}")
           endif()
         endforeach()
       endforeach()
@@ -35,7 +37,8 @@ function(musikcore_verify_core_boundary directory)
     if(core_count GREATER 1)
       message(FATAL_ERROR "${target} links multiple core implementations: ${core_libraries}")
     endif()
-    if((target STREQUAL "musikcube" OR target STREQUAL "musikcubed") AND
+    if((target STREQUAL "musikcube" OR target STREQUAL "musikcubed" OR
+        target STREQUAL "musikcube-appkit" OR target STREQUAL "musikcube-winapi") AND
         "musikcore_internal" IN_LIST visited)
       message(FATAL_ERROR "${target} links the internal test library")
     endif()

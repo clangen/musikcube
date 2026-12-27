@@ -76,6 +76,13 @@ else()
   include(BuildUnix)
 endif()
 
+if(APPLE OR WIN32)
+  option(MUSIKCUBE_BUILD_NATIVE_APP "Build the native desktop player alongside the terminal player" ON)
+  if(APPLE AND MUSIKCUBE_BUILD_NATIVE_APP)
+    enable_language(OBJC OBJCXX)
+  endif()
+endif()
+
 add_subdirectory(src/musikcore)
 add_subdirectory(src/musikcube)
 

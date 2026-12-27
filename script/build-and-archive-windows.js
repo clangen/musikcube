@@ -30,7 +30,7 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
   if (withMilkdrop && !existsSync(milkdropSolution)) {
     throw new Error(`MilkDrop checkout not found: ${milkdropSolution}`);
   }
-  run(process.execPath, [join(root, 'script', 'generate-windows-solution.js')]);
+  run(process.execPath, [join(root, 'script', 'generate-windows-solution.js'), '-DMUSIKCUBE_BUILD_NATIVE_APP=ON']);
   if (clean) {
     run('cmd.exe', ['/d', '/c', join(root, 'script', 'clean-win.bat')]);
   }
@@ -45,15 +45,21 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
   }
 
   const appName = `musikcube_${version}_win64`;
-  const wtlName = `musikcube_${version}_wtl_win64`;
+  const winapiName = `musikcube_${version}_winapi_win64`;
   const app = join(dist, appName);
-  const wtl = join(dist, wtlName);
+  const winapi = join(dist, winapiName);
   rmSync(app, { recursive: true, force: true });
-  rmSync(wtl, { recursive: true, force: true });
+  rmSync(winapi, { recursive: true, force: true });
   mkdirSync(app, { recursive: true });
 
-  /* the WTL build installs the configured runtime. add only the terminal
-  frontend and, when requested, the external MilkDrop files. */
+  /* install into a clean directory so disabled plugins cannot leak into either archive. */
+  const runtime = join(build, 'package-runtime');
+  rmSync(runtime, { recursive: true, force: true });
+  for (const component of ['musikcoreSDK', 'musikcorePlugins']) {
+    run('cmake', ['--install', build, '--config', 'Release', '--component', component, '--prefix', runtime],
+      { capture: true });
+  }
+  cpSync(join(runtime, 'bin'), app, { recursive: true });
   for (const file of ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui']) {
     cpSync(join(source, file), join(app, file), { recursive: true });
   }
@@ -62,10 +68,12 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
       cpSync(join(source, file), join(app, file), { recursive: true });
     }
   }
-  run('cmake', [`-DCORE_BUILD=${build}`, `-DAPP_DIR=${app}`, `-DWTL_DIR=${wtl}`, `-DCLEAN=${clean}`,
-    '-P', join(root, '.cmake/BuildWindowsWtl.cmake')]);
-  run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), app, wtl]);
-  for (const [variant, name] of [['tui', appName], ['wtl', wtlName]]) {
+  cpSync(app, winapi, { recursive: true });
+  cpSync(join(source, 'musikcube-winapi.exe'), join(winapi, 'musikcube-winapi.exe'));
+  cpSync(join(source, 'resources/wtl'), join(winapi, 'resources/wtl'), { recursive: true });
+
+  run(process.execPath, [join(__dirname, 'scan-standalone-windows.js'), app, winapi]);
+  for (const [variant, name] of [['tui', appName], ['winapi', winapiName]]) {
     zip(join(dist, name), name);
     run(process.execPath, [join(root, 'tests/scripts/check-windows-archive.js'), join(dist, `${name}.zip`), variant]);
   }

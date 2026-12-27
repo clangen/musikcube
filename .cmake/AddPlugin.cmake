@@ -64,6 +64,9 @@ function(musikcube_add_plugin target)
     else()
         add_dependencies(musikcube ${target})
         add_dependencies(musikcubed ${target})
+        if(TARGET musikcube-appkit)
+            add_dependencies(musikcube-appkit ${target})
+        endif()
     endif()
 
     # the Unix install rules use this list to install the enabled plugins and

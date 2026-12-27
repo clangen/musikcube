@@ -62,8 +62,8 @@ test('macOS uploads only the terminal and combined AppKit downloads', t => {
   ]);
 });
 
-test('Windows uploads one download per variant including the combined WTL package', t => {
-  const apps = ['egui', 'wtl'];
+test('Windows uploads one download per variant including the combined WinAPI package', t => {
+  const apps = ['egui', 'winapi'];
   checkDownloads(t, 'windows', 'build/windows-archives', [
     ['musikcube-tui-windows-x64', `musikcube_${version}_windows_x64`],
     ...apps.map(app => [`musikcube-${app}-windows-x64`, `musikcube_${version}_windows_${app}_x64`]),

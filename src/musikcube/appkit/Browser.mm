@@ -1,5 +1,6 @@
 #import "Browser.h"
 #import <QuartzCore/CATransaction.h>
+#include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <algorithm>
 #include <filesystem>
@@ -18,8 +19,14 @@ std::filesystem::path runtimePath() {
     std::string exe(size, '\0');
     _NSGetExecutablePath(exe.data(), &size);
     auto dir = std::filesystem::canonical(exe.c_str()).parent_path();
-    auto runtime = dir.filename() == "MacOS" ? dir.parent_path() / "Resources/musikcore" : dir / "musikcore";
-    return runtime / "plugins";
+
+    /* the development bundle shares the terminal player's core. the distribution
+    bundles its own. both keep plugins next to the library that loads them. */
+    Dl_info core {};
+    if (dir.filename() == "MacOS" && dladdr(reinterpret_cast<const void *>(&mc_context_create), &core)) {
+        return std::filesystem::path(core.dli_fname).parent_path() / "plugins";
+    }
+    return dir / "musikcore/plugins";
 }
 } // namespace
 

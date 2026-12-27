@@ -7,7 +7,7 @@ const { join, relative, resolve } = require('node:path');
 const root = resolve(__dirname, '..');
 const build = join(root, 'build', 'windows-x64');
 
-const result = spawnSync('cmake.exe', ['--preset', 'windows-x64-msvc'], {
+const result = spawnSync('cmake.exe', ['--preset', 'windows-x64-msvc', ...process.argv.slice(2)], {
   cwd: root,
   stdio: 'inherit',
 });

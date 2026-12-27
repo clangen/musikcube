@@ -1,56 +1,176 @@
 cmake_minimum_required(VERSION 3.21)
 project(musikcube-appkit LANGUAGES CXX OBJCXX)
+
+set(CMAKE_OBJCXX_STANDARD 17)
+set(CMAKE_OBJCXX_STANDARD_REQUIRED YES)
+
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
-set(MUSIKCORE_SDK "${root}/build/sdk" CACHE PATH "Installed macOS SDK")
-set(runtime "${MUSIKCORE_SDK}/share/musikcube")
-if(NOT EXISTS "${runtime}/libmusikcore.dylib" OR NOT IS_DIRECTORY "${runtime}/plugins")
-    message(FATAL_ERROR "Stage the macOS SDK first or set MUSIKCORE_SDK.")
+set(themes "${CMAKE_CURRENT_SOURCE_DIR}/../shared/themes")
+
+# the root build supplies musikcore. only a standalone configure needs an installed SDK.
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    set(MUSIKCORE_SDK "${root}/build/sdk" CACHE PATH "Installed macOS SDK")
+    set(runtime "${MUSIKCORE_SDK}/share/musikcube")
+
+    if(NOT IS_DIRECTORY "${runtime}/plugins")
+        message(FATAL_ERROR "Run node script/build-and-stage-sdk.js first or set MUSIKCORE_SDK.")
+    endif()
+
+    # changing SDKs in an existing build must also change the CMake package.
+    set(musikcore_DIR "${MUSIKCORE_SDK}/lib/cmake/musikcore")
+    find_package(musikcore CONFIG REQUIRED NO_DEFAULT_PATH)
+else()
+    # keep the icon renderer, launcher and static libraries out of bin/ and plugins/.
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
+add_subdirectory(../shared/smart-playlists smart-playlists)
+
+# render each icon size from the matching artwork before iconutil assembles the icon.
 add_executable(appkit-icon-render tools/RenderIcon.mm)
-set_target_properties(appkit-icon-render PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
 target_compile_options(appkit-icon-render PRIVATE -fobjc-arc)
 target_link_libraries(appkit-icon-render PRIVATE "-framework AppKit" "-framework CoreGraphics")
+
 set(icon_base "${CMAKE_CURRENT_SOURCE_DIR}/resources/musikcube-crt")
-set(icon_sources "${icon_base}.svg" "${icon_base}-16.svg" "${icon_base}-32.svg"
-    "${icon_base}-64.svg" "${icon_base}-128.svg")
 set(iconset "${CMAKE_CURRENT_BINARY_DIR}/musikcube.iconset")
 set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/resources/musikcube.icns")
-add_custom_command(OUTPUT "${app_icon}"
+
+add_custom_command(
+    OUTPUT "${app_icon}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/resources" "${iconset}"
     COMMAND appkit-icon-render "${icon_base}" "${iconset}"
     COMMAND iconutil -c icns "${iconset}" -o "${app_icon}"
-    DEPENDS appkit-icon-render ${icon_sources} "${CMAKE_CURRENT_LIST_FILE}" VERBATIM)
+    DEPENDS
+        appkit-icon-render
+        "${CMAKE_CURRENT_LIST_FILE}"
+        "${icon_base}.svg"
+        "${icon_base}-16.svg"
+        "${icon_base}-32.svg"
+        "${icon_base}-64.svg"
+        "${icon_base}-128.svg"
+    VERBATIM
+)
+
 add_custom_target(appkit-icon DEPENDS "${app_icon}")
 
+# the combined distribution launches a chooser before starting either player.
 add_executable(musikcube-launcher Launcher.mm)
 target_compile_options(musikcube-launcher PRIVATE -fobjc-arc)
 target_link_libraries(musikcube-launcher PRIVATE "-framework AppKit")
 
-include(CTest)
-add_subdirectory(../shared/smart-playlists smart-playlists)
+# the UI test driver builds the same views with its own entry point.
 set(appkit_sources
-    main.mm Sidebar.mm Browser.mm Connections.mm LibraryBar.mm Player.mm PlaylistEditor.mm SmartRuleTable.mm SmartPlaylistEditor.mm
-    Docking.mm Drag.mm TrackResults.mm Extras.mm Theme.mm ControlStyle.mm Equalizer.mm Settings.mm Preferences.mm PluginSettings.mm)
+    main.mm
+    Browser.mm
+    Connections.mm
+    LibraryBar.mm
+    Sidebar.mm
+    TrackResults.mm
+
+    Player.mm
+    PlaylistEditor.mm
+    SmartPlaylistEditor.mm
+    SmartRuleTable.mm
+    Equalizer.mm
+
+    Docking.mm
+    Drag.mm
+    Extras.mm
+    Theme.mm
+    ControlStyle.mm
+
+    Settings.mm
+    Preferences.mm
+    PluginSettings.mm
+)
+
+function(configure_appkit_player target)
+    add_dependencies(${target} appkit-icon)
+    target_compile_options(${target} PRIVATE -fobjc-arc)
+
+    target_link_libraries(${target} PRIVATE
+        musikcore::musikcore
+        smart-rules
+        "-framework AppKit"
+        "-framework QuartzCore"
+    )
+endfunction()
+
 add_executable(musikcube-appkit ${appkit_sources})
-add_dependencies(musikcube-appkit appkit-icon)
-set_target_properties(musikcube-appkit PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES
-    BUILD_WITH_INSTALL_RPATH YES
-    INSTALL_RPATH "@executable_path/musikcore;@executable_path/musikcore/lib;@executable_path/../Resources/musikcore;@executable_path/../Resources/musikcore/lib")
-target_compile_options(musikcube-appkit PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-target_include_directories(musikcube-appkit PRIVATE "${MUSIKCORE_SDK}/include")
-target_link_libraries(musikcube-appkit PRIVATE smart-rules "${runtime}/libmusikcore.dylib" "-framework AppKit" "-framework QuartzCore")
-if(BUILD_TESTING)
-    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/../shared/themes" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/resources/wtl")
-    add_executable(appkit-check EXCLUDE_FROM_ALL ${appkit_sources} "${root}/tests/ui/appkit/check.mm")
-    add_dependencies(appkit-check appkit-icon smart-rules-test)
-    set_target_properties(appkit-check PROPERTIES OBJCXX_STANDARD 17 BUILD_RPATH "${runtime};${runtime}/lib")
-    target_compile_options(appkit-check PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+configure_appkit_player(musikcube-appkit)
+
+set(bundle_runtime "@executable_path/../Resources/musikcore")
+set(bundle_rpath "${bundle_runtime};${bundle_runtime}/lib")
+
+if(PROJECT_IS_TOP_LEVEL)
+    # the SDK script stages both a console executable and a self-contained bundle.
+    set_target_properties(musikcube-appkit PROPERTIES
+        BUILD_WITH_INSTALL_RPATH YES
+        INSTALL_RPATH "@executable_path/musikcore;@executable_path/musikcore/lib;${bundle_rpath}"
+    )
+else()
+    # the development bundle loads the same core as the terminal player.
+    # installation switches to the private runtime in the distribution bundle.
+    set_target_properties(musikcube-appkit PROPERTIES
+        MACOSX_BUNDLE YES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
+        OUTPUT_NAME musikcube
+        RUNTIME_OUTPUT_DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}"
+        BUILD_RPATH "@executable_path/../../..;@executable_path/../../../lib"
+        INSTALL_RPATH "${bundle_rpath}"
+    )
+
+    # refresh the signature when the artwork, themes or property list change.
+    file(GLOB_RECURSE theme_files CONFIGURE_DEPENDS "${themes}/*")
+    set_property(TARGET musikcube-appkit APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
+        "${app_icon}"
+        ${theme_files}
+    )
+
+    set(resources "$<TARGET_BUNDLE_DIR:musikcube-appkit>/Contents/Resources")
+    add_custom_command(TARGET musikcube-appkit POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${resources}/musikcore" "${resources}/themes"
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${themes}" "${resources}/themes"
+        COMMAND "${CMAKE_COMMAND}" -E copy "${app_icon}" "${resources}/musikcube.icns"
+        COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:musikcube-appkit>"
+        COMMAND codesign --verify --deep --strict "$<TARGET_BUNDLE_DIR:musikcube-appkit>"
+        VERBATIM
+    )
+
+    install(TARGETS musikcube-appkit musikcube-launcher
+        BUNDLE DESTINATION . COMPONENT appkit EXCLUDE_FROM_ALL
+        RUNTIME DESTINATION musikcube.app/Contents/MacOS COMPONENT appkit EXCLUDE_FROM_ALL
+    )
+endif()
+
+# the interactive SDK checks need a logged-in desktop and an isolated plugin directory.
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
+    file(COPY "${themes}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/resources/wtl")
+
+    add_executable(appkit-check EXCLUDE_FROM_ALL
+        ${appkit_sources}
+        "${root}/tests/ui/appkit/check.mm"
+    )
+    configure_appkit_player(appkit-check)
+    add_dependencies(appkit-check smart-rules-test)
+
+    set_target_properties(appkit-check PROPERTIES BUILD_RPATH "${runtime};${runtime}/lib")
     target_compile_definitions(appkit-check PRIVATE APPKIT_TEST)
-    target_include_directories(appkit-check PRIVATE "${MUSIKCORE_SDK}/include" "${CMAKE_CURRENT_SOURCE_DIR}" "${root}/tests/unit/musikcube")
-    target_link_libraries(appkit-check PRIVATE smart-rules "${runtime}/libmusikcore.dylib" "-framework AppKit" "-framework QuartzCore")
-    add_custom_command(TARGET appkit-check POST_BUILD COMMAND "${CMAKE_COMMAND}" -E create_symlink
-        "${runtime}" "$<TARGET_FILE_DIR:appkit-check>/musikcore")
-    add_test(NAME appkit.library COMMAND python3 "${root}/tests/scripts/appkit.py" "$<TARGET_FILE:appkit-check>")
+    target_include_directories(appkit-check PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${root}/tests/unit/musikcube"
+    )
+
+    add_custom_command(TARGET appkit-check POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E create_symlink "${runtime}" "$<TARGET_FILE_DIR:appkit-check>/musikcore"
+        VERBATIM
+    )
+
+    add_test(NAME appkit.library
+        COMMAND python3 "${root}/tests/scripts/appkit.py" "$<TARGET_FILE:appkit-check>"
+    )
     set_tests_properties(appkit.library PROPERTIES TIMEOUT 60 LABELS "ui;appkit")
 endif()

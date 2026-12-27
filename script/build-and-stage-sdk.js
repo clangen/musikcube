@@ -27,7 +27,7 @@ async function buildSdk(build, stage, clean) {
     }
 
     prepare?.(execute);
-    execute('cmake', [...cmake, '-S', root, '-B', build, '-DBUILD_TESTING=OFF',
+    execute('cmake', [...cmake, '-S', root, '-B', build, '-DBUILD_TESTING=OFF', '-DMUSIKCUBE_BUILD_NATIVE_APP=OFF',
       '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + runtime]);
     execute('cmake', ['--build', build, '--config', 'Release', '--parallel', jobs, '--target', ...targets]);
     finish?.(execute);

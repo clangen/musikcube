@@ -94,7 +94,7 @@ for (const platform of ['win32', 'linux', 'darwin']) {
         assert.equal(stagePlayer(root, stage, plan), bin);
         const library = path.join(bin, windows ? '' : 'musikcore', plan.library);
         assert.equal(fs.readFileSync(library, 'utf8'), 'sdk');
-        const siblings = windows ? ['musikcube.exe', 'musikcube-wtl.exe', plan.library]
+        const siblings = windows ? ['musikcube.exe', 'musikcube-winapi.exe', plan.library]
             : ['musikcube', 'musikcubed', plan.library];
         if (platform === 'darwin') siblings.push('musikcube-appkit');
         for (const file of siblings) fs.writeFileSync(path.join(bin, file), 'existing');

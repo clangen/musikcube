@@ -1,6 +1,6 @@
 # Building musikcube on Windows
 
-Install Git, Node.js, and Visual Studio 2026 with the Desktop development with C++ workload, including the x64 compiler and a Windows SDK. Keep the checkout path free of spaces for the FFmpeg build. The supported Visual Studio configurations are **Debug x64** and **Release x64**.
+Install Git, Node.js, and Visual Studio 2026 with the Desktop development with C++ workload, including the x64 compiler, C++ ATL for x64 and a Windows SDK. Keep the checkout path free of spaces for the FFmpeg build. The supported Visual Studio configurations are **Debug x64** and **Release x64**.
 
 From the checkout root, run the vendor build once before building the solution.
 
@@ -28,7 +28,12 @@ cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
-Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin\Release` and `bin\Debug`. The [WinAPI](../src/musikcube/winapi) and [egui](../src/musikcube/egui) players build separately and share the same Release directory.
+Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\Release` or `bin\Debug`. The [egui player](../src/musikcube/egui) builds separately.
+
+CMake fetches pinned WTL headers on first use or uses a checkout at `WTL_ROOT`.
+To build just the terminal frontends without ATL or WTL, run
+`node script/generate-windows-solution.js -DMUSIKCUBE_BUILD_NATIVE_APP=OFF`.
+Pass `ON` to include the WinAPI player again.
 
 With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 22.1.3 in
 `build/third-party`. Local and CI runs of `wtl-format` use that copy regardless
@@ -134,15 +139,12 @@ to keep the runtime, plugins and resources beside the executables.
 | Download | Players |
 | --- | --- |
 | `musikcube_<version>_windows_x64-<commit>.zip` | Terminal player (`musikcube.exe` and `musikcube-cmd.exe`) |
-| `musikcube_<version>_windows_wtl_x64-<commit>.zip` | Terminal player and `musikcube-wtl.exe` sharing one runtime |
+| `musikcube_<version>_windows_winapi_x64-<commit>.zip` | Terminal player and `musikcube-winapi.exe` sharing one runtime |
 | `musikcube_<version>_windows_egui_x64-<commit>.zip` | Rust egui desktop player |
 
 The local release script creates `musikcube_<version>_win64.zip` for the
-terminal player and `musikcube_<version>_wtl_win64.zip` for both players. The [WinAPI player](../src/musikcube/winapi/README.md)
-builds against the same Release SDK as the terminal player. CMake fetches
-the pinned WTL headers on first use, or uses an existing checkout at
-`WTL_ROOT`. Install the Visual Studio C++ ATL component before building.
-Ordinary solution builds and `--skip-archive` skip this step.
+terminal player and `musikcube_<version>_winapi_win64.zip` for both players.
+Both ZIPs use the same Release build of musikcore and its plugins.
 
 For the optional MilkDrop visualizer, clone the plugin into `../milkdrop2-musikcube` next to the musikcube checkout. After building the vendor libraries, pass `--with-milkdrop` from the VS 2026 Developer PowerShell. The build restores MilkDrop's D3DX dependency and builds the plugin with the VS 2026 v145 toolset.
 

@@ -156,9 +156,14 @@ For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crossco
 
 ### macOS standalone builds
 
-Run `node script/build-and-archive.js` to build both applications. The
-[AppKit player](../src/musikcube/appkit/README.md) uses this checkout's headers and the same staged
-musikcore library, plugins and dependencies as the terminal application.
+The regular root build includes both the terminal and
+[AppKit](../src/musikcube/appkit/README.md) players. Run `cmake . && make`
+and then `open bin/musikcube.app`. Keep the development bundle in `bin/` so
+it can share the terminal player's musikcore library and plugins.
+Configure with `-DMUSIKCUBE_BUILD_NATIVE_APP=OFF` to omit AppKit.
+
+Run `node script/build-and-archive.js` to build both players and package a
+self-contained bundle for distribution.
 
 The build writes two archives under `dist/<version>/`.
 
@@ -174,12 +179,14 @@ or executable. Hold Option while opening the app to clear the saved player
 preference. The chooser then appears on every launch until you select
 **Remember my preference** and open a player.
 
-Use `--skip-archive` to skip packaging and the AppKit build.
+Use `--skip-archive` to build both players without packaging them.
 
-To run the AppKit checks after building the player, run these commands from
-the repository root.
+To run the standalone AppKit SDK checks, use an unlocked macOS desktop and
+run these commands from the repository root.
 
 ```sh
+node script/build-and-stage-sdk.js
+node script/build-appkit.js --sdk build/sdk
 cmake --build build/appkit --target appkit-check
 ctest --test-dir build/appkit --output-on-failure
 ```

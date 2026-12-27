@@ -3,11 +3,24 @@
 
 The macOS player uses AppKit and the public musikcore C++ SDK.
 
-After [building the dependencies](../../../doc/build-standalone-unix.md#compile-third-party-dependencies),
-run these commands from the repository root.
+The regular macOS build includes both players. From the repository root, run
+
+```sh
+cmake .
+make
+open bin/musikcube.app
+```
+
+Keep the app in `bin/` beside the shared library and plugins. To rebuild only
+AppKit and its dependencies, run `cmake --build . --target musikcube-appkit`
+or `node script/build-appkit.js`. See the [macOS packaging guide](../../../doc/build-standalone-unix.md#macos-standalone-builds)
+for a self-contained app.
+
+To test against an installed SDK separately, [build the dependencies](../../../doc/build-standalone-unix.md#compile-third-party-dependencies)
+and run
 
 ```sh
 node script/build-and-stage-sdk.js
-node script/build-appkit.js
-open bin/musikcube.app
+node script/build-appkit.js --sdk build/sdk
+open build/appkit/bin/musikcube.app
 ```

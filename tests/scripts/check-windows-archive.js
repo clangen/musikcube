@@ -5,8 +5,8 @@ const { join, resolve } = require('node:path');
 
 const sevenZip = join(process.env.ProgramFiles || 'C:/Program Files', '7-Zip', '7z.exe');
 const [input, variant] = process.argv.slice(2);
-if (!input || !['tui', 'wtl'].includes(variant)) {
-    throw new Error('Usage: node check-windows-archive.js <archive> <tui|wtl>');
+if (!input || !['tui', 'winapi'].includes(variant)) {
+    throw new Error('Usage: node check-windows-archive.js <archive> <tui|winapi>');
 }
 const archive = resolve(input);
 const terminal = [
@@ -18,7 +18,7 @@ const terminal = [
     'resources/tui/locales/en_US.json',
 ];
 const desktop = [
-    'musikcube-wtl.exe',
+    'musikcube-winapi.exe',
     'resources/wtl/locales/en_US.json',
     'resources/wtl/themes/dark/theme.json',
     'resources/wtl/themes/dark/icons/equalizer.ico',
@@ -29,13 +29,13 @@ const listing = execFileSync(existsSync(sevenZip) ? sevenZip : '7z',
     ['l', '-slt', '-ba', archive, ...terminal, ...desktop], { encoding: 'utf8' });
 const paths = new Set(Array.from(listing.matchAll(/^Path = (.+)$/gm), match => match[1].replaceAll('\\', '/')));
 
-for (const file of variant === 'wtl' ? [...terminal, ...desktop] : terminal) {
+for (const file of variant === 'winapi' ? [...terminal, ...desktop] : terminal) {
     if (!paths.has(file)) {
         throw new Error(`${archive} is missing ${file}`);
     }
 }
 
 if (variant === 'tui' && desktop.some(file => paths.has(file))) {
-    throw new Error(`${archive} unexpectedly includes WTL`);
+    throw new Error(`${archive} unexpectedly includes WinAPI`);
 }
 console.log(`Verified ${variant} package in ${archive}`);

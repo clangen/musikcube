@@ -77,12 +77,12 @@ jobs:
       - name: Build and stage musikcore SDK
         run: node script/build-and-stage-sdk.js
 
-      - name: Build the Windows terminal app
+      - name: Build the terminal and WinAPI players
         run: |
           # reuse the SDK build with the standard application output directory.
-          cmake -S . -B build/sdk-windows -U MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY
+          cmake -S . -B build/sdk-windows -U MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY -DMUSIKCUBE_BUILD_NATIVE_APP=ON
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build build/sdk-windows --config Release --target musikcube musikcube-cmd --parallel 3
+          cmake --build build/sdk-windows --config Release --parallel 3
 
       - name: Set up the x64 MSVC environment for Ninja
         uses: ilammy/msvc-dev-cmd@v1
@@ -104,7 +104,7 @@ jobs:
       - name: Check bindings against the Windows SDK
         uses: ./.github/actions/test-bindings
 
-      - name: Configure the WinAPI player and tests
+      - name: Configure the standalone WinAPI SDK tests
         run: cmake -S src/musikcube/winapi -B build/winapi -A x64 -DMUSIKCUBE_WTL_TESTS=ON
 
       - name: Build the WinAPI player and tests
@@ -138,10 +138,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload the combined terminal and WTL archive
+      - name: Upload the combined terminal and WinAPI archive
         uses: actions/upload-artifact@v7
         with:
-          path: build/windows-archives/musikcube_*_windows_wtl_x64-*.zip
+          path: build/windows-archives/musikcube_*_windows_winapi_x64-*.zip
           archive: false
           if-no-files-found: error
           retention-days: 7

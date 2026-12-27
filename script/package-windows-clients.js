@@ -18,7 +18,7 @@ function packageApps(sdk, bin, output) {
     const terminal = ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui'];
     const apps = {
         tui: terminal,
-        wtl: [...terminal, 'musikcube-wtl.exe', 'resources/wtl'],
+        winapi: [...terminal, 'musikcube-winapi.exe', 'resources/wtl'],
         egui: ['musikcube-egui.exe'],
     };
 
@@ -39,7 +39,7 @@ function packageApps(sdk, bin, output) {
             const name = 'musikcube-' + app + '-windows-x64.zip';
             const temporary = join(scratch, name);
             run(zip, ['a', '-tzip', '-mx=5', '-bso0', '-bsp0', temporary, '.'], { cwd: stage });
-            if (app === 'tui' || app === 'wtl') {
+            if (app === 'tui' || app === 'winapi') {
                 run(process.execPath, [join(__dirname, '../tests/scripts/check-windows-archive.js'), temporary, app]);
             }
 

@@ -1,5 +1,5 @@
 /* include the launcher and terminal player when the full distribution is available. */
-const { accessSync, constants, copyFileSync, cpSync, mkdirSync, rmSync, statSync } = require('node:fs');
+const { existsSync, accessSync, constants, copyFileSync, cpSync, mkdirSync, rmSync, statSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
 const run = require('./run');
@@ -7,7 +7,7 @@ const run = require('./run');
 const root = resolve(__dirname, '..');
 const source = join(root, 'src/musikcube/appkit');
 const build = join(root, 'build/appkit');
-const out = join(root, 'bin');
+const out = join(build, 'bin');
 const themes = join(root, 'src/musikcube/shared/themes');
 const icon = join(build, 'resources/musikcube.icns');
 const executable = join(out, 'musikcube-appkit');
@@ -51,6 +51,14 @@ function stageBundle(runtime, launcher) {
 
 function buildAppKit(args) {
     const { values } = parseArgs({ args, options: { sdk: { type: 'string' }, standalone: { type: 'string' } } });
+    /* use the same build tree as a regular developer build. keep SDK builds isolated. */
+    if (!values.sdk && !process.env.MUSIKCORE_SDK && !values.standalone) {
+        const directory = existsSync(join(root, 'CMakeCache.txt')) ? root : join(root, 'build/native');
+        run('cmake', ['-S', root, '-B', directory, '-DMUSIKCUBE_BUILD_NATIVE_APP=ON']);
+        run('cmake', ['--build', directory, '--target', 'musikcube-appkit', '--parallel']);
+        return;
+    }
+
     const sdk = resolve(values.sdk || process.env.MUSIKCORE_SDK || join(root, 'build/sdk'));
     const runtime = join(sdk, 'share/musikcube');
     const standalone = values.standalone && resolve(values.standalone);

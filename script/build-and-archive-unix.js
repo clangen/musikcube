@@ -122,17 +122,27 @@ function stageArchive(config, output) {
   }
 }
 
-function packageAppKit(destination, runtime, config, version, clean) {
-  const { env, osArch } = config;
-  console.log('Building AppKit against the staged runtime');
-  run('cmake', ['-DNODE=' + process.execPath, '-DRUNTIME=' + runtime, '-DOUTPUT=' + destination,
-    '-DCLEAN=' + (clean ? 'ON' : 'OFF'), '-P', join(source, '.cmake/BuildMacAppKit.cmake')], { env });
+function packageAppKit(destination, runtime, config, version) {
+  const { env, osArch, buildDirectory } = config;
+  const app = join(destination, 'musikcube.app');
+  const contents = join(app, 'Contents');
+  const plist = join(contents, 'Info.plist');
+
+  /* install the player with bundle-relative library paths and add the terminal distribution. */
+  rmSync(app, { recursive: true, force: true });
+  run('cmake', ['--install', buildDirectory, '--component', 'appkit', '--prefix', destination,
+    '--strip'], { env, capture: true });
+  cpSync(runtime, join(contents, 'Resources/musikcore'), { recursive: true, verbatimSymlinks: true });
+  run('plutil', ['-replace', 'CFBundleExecutable', '-string', 'musikcube-launcher', plist], { env });
+  run('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'io.musikcube.launcher', plist], { env });
+
   /* archive labels may include a suffix. keep the bundle version numeric. */
   const release = archiveVersion();
-  const app = join(destination, 'musikcube.app');
-  const plist = join(app, 'Contents/Info.plist');
   for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
     run('plutil', ['-replace', key, '-string', release, plist], { env });
+  }
+  for (const binary of ['musikcube', 'musikcube-launcher']) {
+    run('codesign', ['--force', '--sign=-', join(contents, 'MacOS', binary)], { env });
   }
   run('codesign', ['--force', '--sign=-', app], { env });
   run('codesign', ['--verify', '--deep', '--strict', app], { env });
@@ -205,6 +215,7 @@ async function configuration({ compiler, tests, sysroot }) {
   if (config.generatePackages) {
     Object.assign(config, linuxRuntime(config.buildDirectory, vendor), { package: createPackages });
   } else {
+    config.packageCmake.push('-DMUSIKCUBE_BUILD_NATIVE_APP=ON');
     config.prepare = () => stageMacLibraries(config.buildDirectory, vendor);
     config.package = packageAppKit;
   }
@@ -231,6 +242,6 @@ exports.build = async function build(options) {
   scanArchive(output, config);
 
   run('tar', ['-cjf', output + '.tar.bz2', '-C', destination, outName], { env: config.env });
-  config.package(destination, output, config, version, clean);
+  config.package(destination, output, config, version);
   console.log('Standalone archives written to ' + destination);
 };
