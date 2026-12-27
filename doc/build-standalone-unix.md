@@ -137,6 +137,15 @@ Now that we have all required dependencies available it's time to compile the ap
 
 After the script has completed you should have a set of "relocatable" binaries in `/build/musikcube/dist/x.y.z/` that will work on most Linux distributions released in 2018 or later.
 
+### projectM visualizer
+
+Standalone builds require projectM. Regular macOS and Linux builds also
+enable it when the staged dependencies are available in `vendor/bin`.
+For a vendor build elsewhere, run
+`cmake -DPROJECTM_ARTIFACT_ROOT=/path/to/vendor-arm64/bin .` from the
+checkout root, then run `make`. CMake lists missing dependencies when
+it skips the plugin.
+
 Each projectM build fetches the current `HEAD` of
 [projectM-presets](https://github.com/clangen/projectM-presets) and adds its
 `.milk` files to the bundled collection in `plugins/projectM`. The first build

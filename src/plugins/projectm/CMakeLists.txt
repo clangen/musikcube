@@ -29,11 +29,14 @@ if(APPLE)
     helper.cpp
     ${PROJECTM_RENDERER_SOURCES}
   )
-  set_target_properties(projectm_helper PROPERTIES OUTPUT_NAME musikcube-projectm
+  # keep the imported SDL headers ahead of any Homebrew SDL installation.
+  set_target_properties(projectm_helper PROPERTIES
+    NO_SYSTEM_FROM_IMPORTED YES
+    OUTPUT_NAME musikcube-projectm
     RUNTIME_OUTPUT_DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/plugins")
   target_compile_features(projectm_helper PRIVATE cxx_std_20)
   target_compile_definitions(projectm_helper PRIVATE SDL_MAIN_HANDLED PROJECTM_STATIC_DEFINE)
-  target_include_directories(projectm_helper PRIVATE "${PROJECTM_INCLUDE_DIR}" "${PROJECTM_SDL_INCLUDE_DIR}"
+  target_include_directories(projectm_helper BEFORE PRIVATE "${PROJECTM_INCLUDE_DIR}" "${PROJECTM_SDL_INCLUDE_DIR}"
     "${PROJECTM_SDL_INCLUDE_DIR}/SDL2" "${PROJECTM_IMGUI_DIR}")
   target_link_libraries(projectm_helper PRIVATE "${PROJECTM_LIBRARY}" "${PROJECTM_SDL_LIBRARY}"
     "${PROJECTM_OPENGL_LIBRARY}" ${CMAKE_DL_LIBS} Threads::Threads)
