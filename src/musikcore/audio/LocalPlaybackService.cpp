@@ -57,6 +57,11 @@
 #include <musikcore/common/Filesystem.h>
 #include <musikcore/support/Common.h>
 #include <fstream>
+#ifdef _WIN32
+#include <share.h>
+#else
+#include <sys/file.h>
+#endif
 #include <cstdlib>
 #include <thread>
 #include <utility>
@@ -197,6 +202,44 @@ static std::filesystem::path sessionPath() {
     return sdk::fs::pathFromUtf8(GetDataDirectory()) / "playback-session.json";
 }
 
+/* compare the exact file loaded at startup. another player can replace it
+with a queue of the same size or clear it while this player is running. */
+static std::optional<std::string> readSession(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    if (!input) {
+        std::error_code error;
+        if (!std::filesystem::exists(path, error) && !error) {
+            return std::string {};
+        }
+        return std::nullopt;
+    }
+    const auto length = input.tellg();
+    if (length < 0) {
+        return std::nullopt;
+    }
+    std::string data(static_cast<size_t>(length), '\0');
+    if (!input.seekg(0).read(data.data(), length)) {
+        return std::nullopt;
+    }
+    return data;
+}
+
+/* serialize the comparison and replacement across processes. keep the lock
+file in place so all writers lock the same file even after a rename. */
+static auto lockSession(std::filesystem::path path) {
+    path += ".lock";
+    using Lock = std::unique_ptr<FILE, decltype(&fclose)>;
+#ifdef _WIN32
+    return Lock(_wfsopen(path.c_str(), L"ab", _SH_DENYRW), fclose);
+#else
+    Lock lock(fopen(path.c_str(), "a"), fclose);
+    if (lock && flock(fileno(lock.get()), LOCK_EX | LOCK_NB) != 0) {
+        lock.reset();
+    }
+    return lock;
+#endif
+}
+
 /* a saved id has no meaning until a library with the recorded UUID opens. */
 static std::vector<PlaybackQueue::Entry> readEntries(const nlohmann::json& session) {
     const auto& version = session.at("version");
@@ -236,15 +279,13 @@ static std::vector<PlaybackQueue::Entry> readEntries(const nlohmann::json& sessi
 void LocalPlaybackService::Initialize() {
     this->messageQueue.Remove(this, MESSAGE_LOAD_PLAYBACK_CONTEXT);
     loadSettings(*this->transport, *this, *this->playbackPrefs);
-    if (!this->appPrefs->GetBool(keys::SaveSessionOnExit, true) || this->playQueue.Count()) {
+    this->originalSession = readSession(sessionPath());
+    if (!this->originalSession || this->originalSession->empty() || this->playQueue.Count() ||
+        !this->appPrefs->GetBool(keys::SaveSessionOnExit, true))
+    {
         return;
     }
-
-    std::ifstream input(sessionPath(), std::ios::binary);
-    if (!input) {
-        return;
-    }
-    const auto session = nlohmann::json::parse(input, nullptr, false);
+    const auto session = nlohmann::json::parse(*this->originalSession, nullptr, false);
     if (!session.is_object()) {
         return;
     }
@@ -494,6 +535,16 @@ void LocalPlaybackService::SavePlaybackContext() {
     }
 
     const auto path = sessionPath();
+    const auto lock = lockSession(path);
+    if (!lock || !this->originalSession) {
+        musik::debug::warning("LocalPlaybackService", "Could not safely save the playback session");
+        return;
+    }
+    if (readSession(path) != this->originalSession) {
+        musik::debug::warning("LocalPlaybackService", "Leaving a changed playback session untouched");
+        return;
+    }
+
     std::error_code error;
     auto session = savedQueue(this->playQueue.Entries());
     if (session.is_null()) {

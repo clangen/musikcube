@@ -115,6 +115,11 @@ add_test(NAME musikcore.integration.api.remote_reconnect COMMAND ${isolated_test
 set_tests_properties(musikcore.integration.api.remote_reconnect PROPERTIES
   LABELS "integration;musikcore;api;transport;contract" TIMEOUT 20)
 
+add_test(NAME musikcore.integration.api.shared_queue_file COMMAND ${isolated_test_command}
+  "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --shared-queue-file)
+set_tests_properties(musikcore.integration.api.shared_queue_file PROPERTIES
+  LABELS "integration;musikcore;api;transport;contract" TIMEOUT 25)
+
 add_test(NAME musikcore.integration.api.background_queue_restore COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --background-queue)
 set_tests_properties(musikcore.integration.api.background_queue_restore PROPERTIES

@@ -239,6 +239,7 @@ namespace musik { namespace core { namespace audio {
         std::mutex playingTrackMutex;
         std::shared_ptr<PlaybackEvents> apiEvents;
         PlaybackQueue playQueue;
+        std::optional<std::string> originalSession;
         std::weak_ptr<LibraryService> configuredLibrary;
         std::optional<ResumePoint> pendingRestore;
         std::map<std::string, std::vector<int64_t>> unresolved;

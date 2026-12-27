@@ -2832,6 +2832,43 @@ namespace {
         return context.Shutdown() == MC_OK;
     }
 
+    bool checkSharedQueueFile() {
+        using namespace musik::core;
+        using namespace musik::core::api;
+
+        const auto file = sdk::fs::pathFromUtf8(GetDataDirectory()) / "playback-session.json";
+        nlohmann::json saved {
+            { "version", 2 },
+            { "sources", { "ae92681e-a95f-4884-a02b-877cbf62d357" } },
+            { "tracks", { { 0, 42 } } },
+            { "index", -1 },
+            { "position", 0 },
+        };
+
+        /* simulate another player saving between this player's startup and exit.
+        cover both an empty queue deleting the file and a restored queue replacing it. */
+        for (size_t count : { 0, 1 }) {
+            runtime::MessageQueue host;
+            auto options = TestHostOptions(host);
+            options.services = MC_SERVICE_PLAYBACK;
+            options.flags = MC_CONTEXT_START_LOCAL;
+            {
+                Context context(options);
+                const auto queue = context.GetPlayback().Queue();
+                if ((queue ? queue->Size() : 0) != count) {
+                    return failure(__LINE__);
+                }
+                saved["tracks"][0][1] = 42 + count;
+                std::ofstream(file) << saved;
+            }
+            const auto actual = nlohmann::json::parse(std::ifstream(file), nullptr, false);
+            if (actual.is_discarded() || actual != saved) {
+                return failure(__LINE__);
+            }
+        }
+        return true;
+    }
+
     bool checkBackgroundQueueRestore() {
         using namespace musik::core;
         using namespace musik::core::api;
@@ -5002,6 +5039,9 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && std::strcmp(argv[1], "--reconnect") == 0) {
             return checkRemoteReconnect() ? 0 : 1;
+        }
+        if (argc > 1 && std::strcmp(argv[1], "--shared-queue-file") == 0) {
+            return checkSharedQueueFile() ? 0 : 1;
         }
         if (argc > 1 && std::strcmp(argv[1], "--background-queue") == 0) {
             return checkBackgroundQueueRestore() ? 0 : 1;
