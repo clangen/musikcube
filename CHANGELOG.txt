@@ -1,5 +1,25 @@
 4.0.0
 
+before upgrading:
+
+* back up your musikcube settings and library database before starting 4.0.
+  the first writable open upgrades the database to schema 16. save your
+  current play queue as a playlist first if you want to keep it. existing
+  playlists and ratings carry over, but the old saved queue does not.
+* upgrade the server first, then update your remote clients. install into a
+  clean application directory and use plugins built for the new SDK.
+* we no longer publish 32-bit x86 builds for Windows or Linux. use the
+  Windows x64 or Linux x86_64 downloads. Raspberry Pi ARMv6 and ARMv8
+  packages are still available. macOS downloads now require Apple silicon.
+* musikdroid now requires Android 8.1 (API 27) or later.
+
+changes:
+
+* preserve server settings, equalizer settings and saved output devices
+  when upgrading from 3.x.
+* fixed HTTP playback and artwork requests when a server password contains
+  a colon or leading or trailing spaces.
+* closing a player no longer overwrites a newer queue saved by another player.
 * added smart playlists! for example, you can have musikcube keep a list of
   tracks you've rated 4 stars or higher but haven't played in the last 30 days.
   - combine rules, choose a sort order, and optionally limit the number of
@@ -7,15 +27,16 @@
   - press `F2` in the terminal app's playlist view to create a smart playlist,
     edit its rules, or save the current results as a regular playlist.
 * added native desktop apps for Windows and macOS. the standard download
-  contains the terminal player. the WTL (Windows) and AppKit (macOS)
-  downloads include both the terminal and graphical players.
+  contains the terminal player. the WinAPI (Windows) and AppKit (macOS)
+  downloads include both the terminal and graphical players. drag
+  musikcube.app from the macOS disk image into Applications to install.
   on macOS, hold Option at launch to clear the saved player preference.
 * added Rust and .NET bindings for musikcore, along with example players
   written using egui, Ratatui, and WinUI.
 * you can now mix tracks from local and remote libraries in the same play
   queue. if a library goes offline, its tracks stay in the queue and are
   skipped until it reconnects.
-* local and streaming tabs in AppKit, WTL, and egui share a play queue. if you
+* local and streaming tabs in AppKit, WinAPI, and egui share a play queue. if you
   enable `control playback on server`, that tab shows the server's queue.
   switching tabs leaves playback running on both machines.
 * added remote playback control to the terminal app. when browsing a remote

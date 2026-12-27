@@ -11,6 +11,7 @@ configure_package_config_file("${CMAKE_CURRENT_LIST_DIR}/musikcoreConfig.cmake.i
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/musikcoreConfigVersion.cmake"
   VERSION "${musikcube_VERSION}" COMPATIBILITY ExactVersion)
 
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE.txt" DESTINATION "${MUSIKCORE_INSTALL_RUNTIME_DIR}" COMPONENT musikcoreSDK)
 install(FILES "$<TARGET_FILE:musikcore>" DESTINATION "${MUSIKCORE_INSTALL_RUNTIME_DIR}" COMPONENT musikcoreSDK)
 if(WIN32)
   install(FILES "$<TARGET_LINKER_FILE:musikcore>" DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT musikcoreSDK)

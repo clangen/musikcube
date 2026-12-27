@@ -94,6 +94,8 @@ function stageArchive(config, output) {
     copyFileSync(join(bin, file), join(output, file));
   }
 
+  copyFileSync(join(source, 'LICENSE.txt'), join(output, 'LICENSE.txt'));
+
   /* keep assets separate from the binaries passed to the strip tool. */
   for (const directory of ['locales', 'themes']) {
     for (const name of readdirSync(join(bin, directory))) {

@@ -40,6 +40,9 @@ if(WIN32)
   set(exe ".exe")
   set(consumer_generator -G "Visual Studio 18 2026" -A x64 -T v145)
 endif()
+if(NOT EXISTS "${runtime}/LICENSE.txt")
+  message(FATAL_ERROR "Installed runtime is missing LICENSE.txt")
+endif()
 run("${CMAKE_COMMAND}" -S "${SOURCE}/tests/integration/binary/consumer" -B "${root}/consumer"
   ${consumer_generator}
   "-DCMAKE_BUILD_TYPE=${TEST_CONFIG}" "-DCONSUMER_SANITIZERS=${CONSUMER_SANITIZERS}"

@@ -40,8 +40,6 @@
 #define MUSIKCUBE_VERSION_MINOR 0
 #define MUSIKCUBE_VERSION_PATCH 0
 #define MUSIKCUBE_VERSION "4.0.0"
-#define MUSIKCUBE_VERSION_COMMIT_HASH "#ef12c4118"
-#define MUSIKCUBE_VERSION_WITH_COMMIT_HASH "4.0.0-#ef12c4118"
 
 namespace musik {
     namespace cube {

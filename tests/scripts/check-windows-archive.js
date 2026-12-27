@@ -10,6 +10,7 @@ if (!input || !['tui', 'winapi'].includes(variant)) {
 }
 const archive = resolve(input);
 const terminal = [
+    'LICENSE.txt',
     'musikcube.exe',
     'musikcube-cmd.exe',
     'musikcore.dll',

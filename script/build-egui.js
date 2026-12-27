@@ -210,6 +210,7 @@ async function main(args) {
     if (!source) throw new Error('Cargo did not report the egui executable.');
     fs.rmSync(stage, { recursive: true, force: true });
     fs.mkdirSync(stage, { recursive: true });
+    fs.copyFileSync(path.join(workspace, 'LICENSE.txt'), path.join(stage, 'LICENSE.txt'));
     fs.copyFileSync(path.join(workspace, 'src/musikcube/shared/themes/LICENSE'), path.join(stage, 'Fluent-Icons-LICENSE.txt'));
     const executable = path.join(stage, plan.executable);
     fs.copyFileSync(source, executable);

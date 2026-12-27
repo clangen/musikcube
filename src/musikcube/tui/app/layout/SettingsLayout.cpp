@@ -49,6 +49,7 @@
 #include <musikcore/output.hpp>
 #include <musikcore/locale.hpp>
 #include <musikcore/common/version.h>
+#include <musikcube-revision.h>
 
 #include <app/util/Hotkeys.h>
 #include <app/util/Messages.h>

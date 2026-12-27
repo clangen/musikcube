@@ -15,4 +15,3 @@ target_link_libraries(asioout PRIVATE ole32 advapi32 user32)
 
 install(FILES "${asio_sdk}/COPYING" "${asio_sdk}/LICENSE.txt"
   DESTINATION bin/licenses/asio COMPONENT musikcorePlugins)
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE.txt" DESTINATION bin COMPONENT musikcorePlugins)

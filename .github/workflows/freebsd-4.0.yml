@@ -10,7 +10,7 @@ permissions:
 jobs:
   freebsd:
     name: FreeBSD 14.5 x64
-    if: github.ref == 'refs/heads/clangen/4.0.0'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/clangen/4.0.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
 

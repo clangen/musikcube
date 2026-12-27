@@ -43,6 +43,7 @@
 
 #include <musikcore/message.hpp>
 #include <musikcore/common/version.h>
+#include <musikcube-revision.h>
 
 #include <app/util/LibraryMode.h>
 #include <app/util/Messages.h>

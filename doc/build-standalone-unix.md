@@ -223,20 +223,22 @@ The macOS standalone build also compiles ncurses and libev into the vendor sysro
 ### Running all release builds on GitHub
 
 Under **Actions → Build all platforms (4.0) → Run workflow**, select
-`clangen/4.0.0`. The Linux, Windows, and macOS builds run in parallel under
-one workflow run. Each platform workflow can also be started individually.
+`master` or `clangen/4.0.0`. The Linux, Windows, macOS, FreeBSD and Android
+builds run in parallel. Each platform workflow can also be started individually.
+The `macos-release` and `android-release` environments must allow the selected
+branch before GitHub can run the signing jobs.
 GitHub requires the manual workflow to be present on the default branch
 before it appears in the Actions UI.
 
 ### Signing and notarizing the macOS CI archives
 
-The manual **macOS 4.0 build** workflow on `clangen/4.0.0` smoke-tests the
+The manual **macOS 4.0 build** workflow on either branch smoke-tests the
 packaged daemon, signs both releases with Developer ID, and submits them to Apple
 using credentials from the `macos-release` environment.
 
 In repository Settings → Environments,
 create that environment and restrict its deployment branches to
-`clangen/4.0.0`. Add the environment variable `APPLE_TEAM_ID` and the four
+`master` and `clangen/4.0.0`. Add the environment variable `APPLE_TEAM_ID` and the four
 environment secrets below.
 
 | Secret | Value |

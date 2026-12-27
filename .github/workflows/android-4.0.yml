@@ -56,7 +56,7 @@ jobs:
 
   android:
     needs: test
-    if: github.ref == 'refs/heads/clangen/4.0.0'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/clangen/4.0.0'
     runs-on: ubuntu-latest
     environment: android-release
     timeout-minutes: 45

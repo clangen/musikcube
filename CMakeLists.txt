@@ -94,6 +94,20 @@ if(UNIX)
   musikcube_restrict_exports(musikcubed)
 endif()
 
+# refresh the revision on incremental builds, even if no source file changed.
+set(revision_dir "${PROJECT_BINARY_DIR}/build/generated")
+add_custom_target(musikcube_revision
+  COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${revision_dir}/musikcube-revision.h"
+    -P "${PROJECT_SOURCE_DIR}/.cmake/BuildRevision.cmake"
+  BYPRODUCTS "${revision_dir}/musikcube-revision.h"
+  VERBATIM)
+foreach(frontend musikcube musikcube-cmd musikcubed)
+  if(TARGET ${frontend})
+    add_dependencies(${frontend} musikcube_revision)
+    target_include_directories(${frontend} PRIVATE "${revision_dir}")
+  endif()
+endforeach()
+
 add_subdirectory(src/plugins)
 add_subdirectory(tests/support EXCLUDE_FROM_ALL)
 

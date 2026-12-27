@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   macos:
-    if: github.ref == 'refs/heads/clangen/4.0.0'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/clangen/4.0.0'
     runs-on: macos-15
     environment: macos-release
     timeout-minutes: 180
@@ -96,7 +96,9 @@ jobs:
           version=$(node -p "require('./script/archive-version')()")
           name="musikcube_${version}_macos_arm64"
           tar -xjf "dist/$version/$name.tar.bz2" -C "$package"
-          "$package/$name/musikcubed" --version | grep -F 'musikcubed version:'
+          cmp LICENSE.txt "$package/$name/LICENSE.txt"
+          revision=$(git rev-parse --short=7 HEAD)
+          "$package/$name/musikcubed" --version | grep -Fx "  musikcubed version: $version #$revision"
 
       - name: Sign and notarize the terminal ZIP and AppKit DMG
         env: *signing-settings

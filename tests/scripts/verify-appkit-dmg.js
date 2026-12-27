@@ -26,7 +26,8 @@ function checkBundle(volume, workspace) {
   const plist = key => run('plutil', ['-extract', key, 'raw',
     join(contents, 'Info.plist')], { capture: true }).trim();
   const executable = plist('CFBundleExecutable');
-  assert.match(plist('MusikcubeCommit'), /^[0-9a-f]{7,40}$/);
+  const revision = plist('MusikcubeCommit');
+  assert.match(revision, /^[0-9a-f]{7,40}$/);
   assert.equal(executable, 'musikcube-launcher');
   accessSync(join(contents, 'MacOS', executable), constants.X_OK);
   accessSync(join(contents, 'MacOS/musikcube'), constants.X_OK);
@@ -38,8 +39,8 @@ function checkBundle(volume, workspace) {
   run(process.execPath, [join(root, 'script/scan-standalone.js'), app]);
   run('python3', [join(__dirname, 'check-macos-launcher.py'), workspace, app], { timeout: 30000 });
   const version = run(join(runtime, 'musikcubed'), ['--version'], { capture: true });
-  assert.ok(version.includes('musikcubed version: ' + plist('CFBundleShortVersionString')),
-    'Daemon version does not match the bundle: ' + version);
+  assert.equal(version.trim(), `musikcubed version: ${plist('CFBundleShortVersionString')} #${revision}`);
+  assert.ok(statSync(join(runtime, 'LICENSE.txt')).size > 0, 'Missing project license');
 }
 
 function verify(image, release) {

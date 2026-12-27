@@ -42,7 +42,7 @@ not guarantee matching layouts.
   and `mc_plugin_library_service.library_uuid` fields. Server protocol 23
   requires a lowercase version 4 `library_uuid` in the authentication
   environment. Upgrade the server before connecting a new client.
-- Writable opens upgrade the database to schema 15. Back up the database
+- Writable opens upgrade the database to schema 16. Back up the database
   before upgrading. Existing music and playlists are retained. The old
   saved queue has no source UUID and is discarded. Previous builds that
   reject newer schemas cannot open the upgraded file.

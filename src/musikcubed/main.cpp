@@ -3,6 +3,7 @@
 #include "ipc.h"
 #include "commands.h"
 #include "musikcore/common/version.h"
+#include <musikcube-revision.h>
 
 #include <cstdlib>
 #include <iostream>
