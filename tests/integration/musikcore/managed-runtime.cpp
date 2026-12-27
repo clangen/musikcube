@@ -395,8 +395,8 @@ namespace {
 
     /* both the real remote client and the direct HTTP probe authenticate to this
     isolated loopback server. the latter sends the base64 form of default:password. */
-    constexpr char fixturePassword[] = "transcode-fixture";
-    constexpr char fixtureBasic[] = "ZGVmYXVsdDp0cmFuc2NvZGUtZml4dHVyZQ==";
+    constexpr char fixturePassword[] = " transcode:fixture ";
+    constexpr char fixtureBasic[] = "ZGVmYXVsdDogdHJhbnNjb2RlOmZpeHR1cmUg";
 
     bool configureLoopbackAudio(Context& context, std::string_view format, bool synchronous, bool noTranscodeCache) {
         auto configuration = ReadServerConfiguration(context);
@@ -442,12 +442,13 @@ namespace {
     /* issue a real authenticated HTTP/1.0 request. closing the connection marks
     the end of an on-demand response whose encoded length is unknown. */
     std::pair<std::string, std::string> fetchAudio(
-        uint16_t port, const std::string& path, std::string_view range = {}, std::string_view userAgent = {})
+        uint16_t port, const std::string& path, std::string_view range = {}, std::string_view userAgent = {},
+        std::string_view credentials = fixtureBasic)
     {
         asio::ip::tcp::iostream client;
         client.expires_after(4s);
         client.connect("127.0.0.1", std::to_string(port));
-        client << "GET " << path << " HTTP/1.0\r\nHost: localhost\r\nAuthorization: Basic " << fixtureBasic << "\r\n";
+        client << "GET " << path << " HTTP/1.0\r\nHost: localhost\r\nAuthorization: Basic " << credentials << "\r\n";
         if (!userAgent.empty()) {
             client << "User-Agent: " << userAgent << "\r\n";
         }
@@ -503,7 +504,14 @@ namespace {
         if (!config) {
             return false;
         }
-        const auto [originalHeaders, wav] = fetchAudio(config->audioPort, "/audio/id/" + std::to_string(trackId));
+        const auto path = "/audio/id/" + std::to_string(trackId);
+        const auto [originalHeaders, wav] = fetchAudio(config->audioPort, path);
+        constexpr auto wrongCredentials = "ZGVmYXVsdDp0cmFuc2NvZGUtZml4dHVyZQ==";
+        const auto rejected = fetchAudio(config->audioPort, path, {}, {}, wrongCredentials);
+        if (originalHeaders.find(" 200 ") == std::string::npos || rejected.first.find(" 401 ") == std::string::npos) {
+            std::fputs("HTTP must match passwords exactly, including colons and spaces\n", stderr);
+            return false;
+        }
         const std::string nameHeader = "X-musikcube-Filename-Override: ";
         const auto name = originalHeaders.find(nameHeader);
         if (name == std::string::npos || wav.compare(0, 4, "RIFF") != 0) {

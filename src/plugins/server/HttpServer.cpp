@@ -314,12 +314,9 @@ static bool isAuthenticated(MHD_Connection *connection, Context& context) {
         if (auth.find("Basic ") == 0) {
             std::string encoded = auth.substr(6);
             if (encoded.size()) {
-                std::string decoded = websocketpp::base64_decode(encoded);
-                std::vector<std::string> userPass = str::Split(decoded, ":");
-                if (userPass.size() == 2) {
-                    std::string password = context.settings.Text(serverprefs::Password.c_str(), defaults::password.c_str());
-                    return userPass[0] == "default" && userPass[1] == password;
-                }
+                /* only the first colon separates the user from the password. */
+                const auto password = context.settings.Text(serverprefs::Password.c_str(), defaults::password.c_str());
+                return websocketpp::base64_decode(encoded) == "default:" + password;
             }
         }
     }
