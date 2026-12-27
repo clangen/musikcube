@@ -163,16 +163,32 @@ it can share the terminal player's musikcore library and plugins.
 Configure with `-DMUSIKCUBE_BUILD_NATIVE_APP=OFF` to omit AppKit.
 
 Run `node script/build-and-archive.js` to build both players and package a
-self-contained bundle for distribution.
+self-contained bundle for distribution. Creating the DMG requires macOS 14 or
+later and Python 3.11 or later with pip (`brew install python`). The first
+build downloads pinned Finder layout tools under `build/`. The app itself
+doesn’t need Python.
 
-The build writes two archives under `dist/<version>/`.
+The build writes two downloads under `dist/<version>/`.
 
 | Download | Contents |
 | --- | --- |
 | `musikcube_<version>_macos_<arch>.tar.bz2` | Terminal player, daemon and runtime |
-| `musikcube-appkit_<version>_macos_<arch>.zip` | Both players, daemon and launcher in one `musikcube.app` |
+| `musikcube-appkit_<version>_macos_<arch>.dmg` | Both players, daemon and launcher in one `musikcube.app` |
 
-Run `open dist/<version>/musikcube.app` to try the combined bundle.
+Open the disk image and drag `musikcube.app` onto the Applications shortcut.
+Eject the image and open musikcube from Applications.
+
+Run `node tests/scripts/verify-appkit-dmg.js` to check the default image.
+Pass a DMG path to check a different build. The verifier mounts the image
+read-only, checks the installation shortcut and bundle, runs the launcher and
+daemon tests, and ejects the image. Add `--release` to require a Developer ID
+signature and a stapled notarization ticket on the image.
+
+Edit [the installer artwork](../src/musikcube/appkit/resources/installer.svg)
+to change the background. The packager fills in the version and Git revision
+from the staged bundle and uses macOS `sips` to render both display scales.
+
+To try the staged bundle directly, run `open dist/<version>/musikcube.app`.
 It shares one copy of musikcore, the plugins and their dependencies between
 the players. The chooser detects installed terminals and accepts a custom app
 or executable. Hold Option while opening the app to clear the saved player
@@ -247,12 +263,13 @@ gh variable set APPLE_TEAM_ID --repo "$repo" --env macos-release --body 635V3B9C
 ```
 
 CI imports the identity into a temporary runner keychain and signs the staged
-executables and libraries before signing the AppKit bundle. Once Apple accepts
-both archives, CI staples the ticket to the app, repackages it and verifies the
-extracted download. The terminal executables use Apple's online notarization
-ticket. GitHub publishes two ZIPs as separate artifacts named
+executables and libraries before signing the AppKit bundle. CI packages the
+signed bundle in a compressed, read-only disk image and signs the image.
+It submits the terminal ZIP and the DMG to Apple, staples the ticket to the
+DMG, then mounts it to verify the bundle and test the launcher. The terminal
+executables use Apple's online notarization ticket. GitHub publishes
 `musikcube_<version>_macos_arm64-<commit>.zip` and
-`musikcube_<version>_macos_appkit_arm64-<commit>.zip`.
+`musikcube_<version>_macos_appkit_arm64-<commit>.dmg`.
 
 For a local release with an existing keychain identity and notarytool
 profile, run `script/notarize-macos.sh <version> <identity> <profile>` after

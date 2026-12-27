@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1280" height="860" viewBox="0 0 640 430">
+  <title>Install musikcube</title>
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fafcf9"/>
+      <stop offset="1" stop-color="#e3eae7"/>
+    </linearGradient>
+    <!-- the dark player meter has eight rows. dim cells stay visible above each peak. -->
+    <g id="segments" stroke-width="5" stroke-dasharray="10 2">
+      <path stroke="#ff564c" d="M0 2.5h646 M0 8.5h646"/>
+      <path stroke="#ff9128" d="M0 14.5h646 M0 20.5h646"/>
+      <path stroke="#ffcf36" d="M0 26.5h646"/>
+      <path stroke="#39d272" d="M0 32.5h646 M0 38.5h646 M0 44.5h646"/>
+    </g>
+    <clipPath id="peaks">
+      <path d="M0 48 V24h12 V18h12 V30h12 V36h12 V24h12 V12h12 V6h12 V0h12 V12h12
+               V18h12 V30h12 V24h12 V12h12 V18h12 V30h12 V36h12 V24h12 V18h12
+               V12h12 V24h12 V30h12 V18h12 V12h12 V6h12 V18h12 V30h12 V36h12
+               V24h12 V12h12 V18h12 V30h12 V24h12 V18h12 V6h12 V12h12 V24h12
+               V30h12 V36h12 V30h12 V18h12 V24h12 V12h12 V6h12 V18h12 V30h12
+               V24h12 V12h12 V0h12 V6h12 V18h12 V24h12 V30h12 V18h12 V24h12 V48Z"/>
+    </clipPath>
+    <!-- feather the meter beneath the title like the player’s status readout. -->
+    <linearGradient id="caption">
+      <stop offset=".20" stop-color="#141414" stop-opacity="0"/>
+      <stop offset=".33" stop-color="#141414" stop-opacity=".88"/>
+      <stop offset=".67" stop-color="#141414" stop-opacity=".88"/>
+      <stop offset=".80" stop-color="#141414" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="640" height="430" fill="url(#paper)"/>
+  <rect width="640" height="132" fill="#141414"/>
+  <g transform="translate(-3 32)">
+    <use xlink:href="#segments" opacity=".13"/>
+    <use xlink:href="#segments" clip-path="url(#peaks)"/>
+  </g>
+  <rect y="32" width="640" height="47" fill="url(#caption)"/>
+  <g text-anchor="middle" font-family="Helvetica Neue">
+    <text x="320" y="67" fill="#ffffff" font-size="36" font-weight="600">musikcube</text>
+    <text x="320" y="105" fill="#d5dedd" font-size="17">Drag musikcube.app to Applications to install.</text>
+  </g>
+
+  <!-- Finder places the app and Applications icons on either side of the arrow. -->
+  <path d="M278 214h84 M344 196l18 18-18 18" stroke="#50735a" stroke-width="4"
+        fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="320" y="367" fill="#496059" text-anchor="middle" font-family="Menlo"
+        font-size="12" xml:space="preserve">Version {{VERSION}}  /  Commit {{COMMIT}}</text>
+</svg>

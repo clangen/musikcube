@@ -44,7 +44,7 @@ jobs:
           node-version: '24'
 
       - name: Install macOS build dependencies
-        run: brew install cmake pkgconf ccache wget
+        run: brew install cmake pkgconf ccache wget python
 
       - name: Compute vendor cache key
         id: vendor-key
@@ -98,29 +98,13 @@ jobs:
           tar -xjf "dist/$version/$name.tar.bz2" -C "$package"
           "$package/$name/musikcubed" --version | grep -F 'musikcubed version:'
 
-      - name: Sign and notarize the terminal and AppKit archives
+      - name: Sign and notarize the terminal ZIP and AppKit DMG
         env: *signing-settings
         run: node script/sign-macos-ci.js
 
-      - name: Verify the extracted AppKit launcher and both players
+      - name: Verify the mounted AppKit DMG and both players
         timeout-minutes: 3
-        run: |
-          version=$(node -p "require('./script/archive-version')()")
-          package=$(mktemp -d "$RUNNER_TEMP/musikcube-appkit.XXXXXX")
-          ditto -x -k "dist/$version/musikcube-appkit_${version}_macos_arm64.zip" "$package"
-          app="$package/musikcube.app"
-          runtime="$app/Contents/Resources/musikcore"
-          test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = musikcube-launcher
-          test -x "$app/Contents/MacOS/musikcube-launcher"
-          test -x "$app/Contents/MacOS/musikcube"
-          test -x "$runtime/musikcube"
-          test -d "$runtime/share/terminfo"
-          test -f "$app/Contents/Resources/themes/dark/theme.json"
-          codesign --verify --deep --strict "$app"
-          xcrun stapler validate "$app"
-          node script/scan-standalone.js "$app"
-          python3 tests/scripts/check-macos-launcher.py "$package" "$app"
-          "$runtime/musikcubed" --version | grep -F 'musikcubed version:'
+        run: node tests/scripts/verify-appkit-dmg.js --release
 
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js macos
@@ -133,10 +117,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload macOS AppKit app
+      - name: Upload macOS AppKit disk image
         uses: actions/upload-artifact@v7
         with:
-          path: dist/*/musikcube_*_macos_appkit_arm64-*.zip
+          path: dist/*/musikcube_*_macos_appkit_arm64-*.dmg
           archive: false
           if-no-files-found: error
           retention-days: 7

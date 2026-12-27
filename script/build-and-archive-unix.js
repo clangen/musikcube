@@ -138,6 +138,8 @@ function packageAppKit(destination, runtime, config, version) {
 
   /* archive labels may include a suffix. keep the bundle version numeric. */
   const release = archiveVersion();
+  const commit = run('git', ['rev-parse', '--short=7', 'HEAD'], { capture: true }).trim();
+  run('plutil', ['-replace', 'MusikcubeCommit', '-string', commit, plist], { env });
   for (const key of ['CFBundleVersion', 'CFBundleShortVersionString']) {
     run('plutil', ['-replace', key, '-string', release, plist], { env });
   }
@@ -147,8 +149,8 @@ function packageAppKit(destination, runtime, config, version) {
   run('codesign', ['--force', '--sign=-', app], { env });
   run('codesign', ['--verify', '--deep', '--strict', app], { env });
   scanArchive(app, config);
-  const zip = join(destination, `musikcube-appkit_${version}_${osArch}.zip`);
-  run('ditto', ['-c', '-k', '--keepParent', app, zip], { env });
+  const image = join(destination, `musikcube-appkit_${version}_${osArch}.dmg`);
+  run(process.execPath, [join(__dirname, 'create-appkit-dmg.js'), app, image], { env });
 }
 
 function createPackages(output, archive, { buildDirectory, env }) {

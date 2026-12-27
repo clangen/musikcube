@@ -54,11 +54,11 @@ for (const arch of ['x86_64', 'rpi_armv6', 'rpi_armv8']) {
   });
 }
 
-test('macOS uploads only the terminal and combined AppKit downloads', t => {
+test('macOS uploads the terminal ZIP and combined AppKit DMG', t => {
   const terminal = `musikcube_${version}_macos_arm64`;
   checkDownloads(t, 'macos', join('dist', version), [
     [terminal, terminal],
-    [`musikcube-appkit_${version}_macos_arm64`, `musikcube_${version}_macos_appkit_arm64`],
+    [`musikcube-appkit_${version}_macos_arm64`, `musikcube_${version}_macos_appkit_arm64`, '.dmg'],
   ]);
 });
 

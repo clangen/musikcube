@@ -7,7 +7,7 @@ const archiveVersion = require('./archive-version');
 const platform = process.argv[2];
 const extensions = {
   linux: ['.tar.bz2', '.deb', '.rpm'],
-  macos: ['.zip'],
+  macos: ['.zip', '.dmg'],
   windows: ['.zip'],
 }[platform];
 

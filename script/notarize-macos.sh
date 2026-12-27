@@ -25,7 +25,8 @@ app="$output/musikcube.app"
 [[ -d "$app" ]] || { echo "missing staged bundle: $app" >&2; exit 1; }
 
 # keep submissions private to this run until Apple accepts both.
-temp=$(mktemp -d "$output/.notarize.XXXXXX")
+mkdir -p build
+temp=$(mktemp -d "build/notarize.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
 
 # this certificate extension identifies a Developer ID Application signing identity.
@@ -74,15 +75,16 @@ sign "$app"
 codesign --verify --deep --strict "$app"
 
 terminal_zip="$temp/musikcube_$suffix.zip"
-appkit_zip="$temp/musikcube-appkit_$suffix.zip"
+appkit_dmg="$temp/musikcube-appkit_$suffix.dmg"
 ditto -c -k --keepParent "$dir" "$terminal_zip"
-ditto -c -k --keepParent "$app" "$appkit_zip"
-submit "$terminal_zip"
-submit "$appkit_zip"
+node script/create-appkit-dmg.js "$app" "$appkit_dmg"
+codesign --timestamp --identifier io.musikcube.launcher.dmg --sign "$identity" "$appkit_dmg"
+codesign --verify --strict -R "=$developer_id_requirement" "$appkit_dmg"
 
-# staple the ticket so Gatekeeper can verify the app offline.
-xcrun stapler staple "$app"
-xcrun stapler validate "$app"
-rm "$appkit_zip"
-ditto -c -k --keepParent "$app" "$appkit_zip"
-mv "$terminal_zip" "$appkit_zip" "$output/"
+submit "$terminal_zip"
+submit "$appkit_dmg"
+
+# staple the ticket to the distributed image so Gatekeeper can verify it offline.
+xcrun stapler staple "$appkit_dmg"
+xcrun stapler validate "$appkit_dmg"
+mv "$terminal_zip" "$appkit_dmg" "$output/"
