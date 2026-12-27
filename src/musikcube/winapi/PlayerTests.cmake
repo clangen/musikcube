@@ -7,15 +7,27 @@ function(winapi_unit_test name)
         ${ARGN}
     )
     target_include_directories(${target} PRIVATE . resources)
-    target_link_libraries(${target} PRIVATE wtl-shared musikcore::musikcore)
+    target_link_libraries(${target} PRIVATE wtl-shared)
     wtl_test(wtl-${name} ${target})
 endfunction()
 
 winapi_unit_test(dock-tree app/layout/dock-tree.cpp)
+
 winapi_unit_test(transport-layout shared/controls.manifest)
-winapi_unit_test(spectrum app/playback/spectrum.cpp)
-winapi_unit_test(track-placeholders)
+target_link_libraries(musikcube-winapi-transport-layout-test PRIVATE musikcore::musikcore)
+
 winapi_unit_test(theme app/settings/theme-settings.cpp)
+target_link_libraries(musikcube-winapi-theme-test PRIVATE musikcore::musikcore)
+
+# these tests only need SDK declarations. importing the DLL would conflict
+# with the spectrum test's own `mc_visualizer_read_spectrum()` implementation.
+get_target_property(core_headers musikcore::musikcore INTERFACE_INCLUDE_DIRECTORIES)
+
+winapi_unit_test(spectrum app/playback/spectrum.cpp)
+target_include_directories(musikcube-winapi-spectrum-test PRIVATE ${core_headers})
+
+winapi_unit_test(track-placeholders)
+target_include_directories(musikcube-winapi-track-placeholders-test PRIVATE ${core_headers})
 
 # use the player's embedded manifest for layered child windows.
 winapi_unit_test(smart-rules
