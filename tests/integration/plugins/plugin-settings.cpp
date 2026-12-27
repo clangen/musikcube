@@ -1,5 +1,6 @@
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
 #include <musikcore/support/Settings.h>
+#include <musikcore/common/ServerSettings.h>
 #include <musikcore/support/Common.h>
 #include <filesystem>
 #include <fstream>
@@ -14,7 +15,70 @@ static void require(bool value, const char* message) {
     }
 }
 
-int main() {
+static void checkUpgrade(std::string_view scenario) {
+    using namespace musik::core;
+    const auto directory = std::filesystem::u8path(GetDataDirectory());
+    if (scenario == "devices") {
+        std::ofstream(directory / "plugin_coreaudioioutput.json") << R"({"device_id":"speakers"})";
+        std::ofstream(directory / "plugin_wasapiioutput.json") << R"({"device_id":"old"})";
+        constexpr auto wasapi = "output_device_871cb3c2-0002-49cd-9410-5207cb3cfd4a";
+        std::ofstream(directory / "playback.json") << nlohmann::json { { wasapi, "" } };
+        const auto playback = Settings::ForComponent("playback");
+        require(playback->GetString("output_device_7277a19f-a5f7-4123-ac2d-c36273097b72") == "speakers",
+            "preserve output device");
+        require(playback->GetString(wasapi).empty(), "respect an explicit switch to the system default");
+        return;
+    }
+    const auto server = directory / "plugin_musikcubeserver(wss,http).json";
+    const auto current = directory / "plugin_remoteserver.json";
+    std::ofstream(server) << R"({
+        "websocket_server_enabled": false, "http_server_enabled": false,
+        "websocket_server_port": 27905, "http_server_port": 27906, "password": "old:secret"
+    })";
+    if (scenario == "current") {
+        std::ofstream(current) << R"({"password": "new"})";
+    }
+    if (scenario == "broken") {
+        std::ofstream(server) << "{";
+    }
+    if (scenario == "invalid") {
+        std::ofstream(current) << R"({"http_server_enabled":true,"password":false})";
+    }
+
+    const auto store = Settings::ForPlugin(serverprefs::PluginName);
+    if (scenario == "current") {
+        require(store->GetString("password") == "new", "keep existing 4.0 settings");
+        return;
+    }
+    require(!store->GetBool("http_server_enabled", true), "keep the audio server disabled");
+    require(!store->GetBool("websocket_server_enabled", true), "keep the metadata server disabled");
+    if (scenario == "broken" || scenario == "invalid") {
+        Settings::SavePluginSettings();
+        if (scenario == "broken") {
+            require(!std::filesystem::exists(current), "do not publish failed migration");
+        }
+        else {
+            const auto saved = nlohmann::json::parse(std::ifstream(current));
+            require(saved.at("password") == false, "do not overwrite a damaged profile");
+        }
+        return;
+    }
+    require(store->GetString("password") == "old:secret", "preserve the server password");
+    require(store->GetInt("http_server_port", 0) == 27906 && store->GetInt("websocket_server_port", 0) == 27905,
+        "preserve custom server ports");
+    std::ofstream(directory / "plugin_supereqidsp.json") << R"({"enabled":true, "65":4.5})";
+    const auto eq = Settings::ForPlugin("SuperEq");
+    require(eq->GetBool("enabled", false) && eq->GetDouble("65", 0) == 4.5, "preserve equalizer settings");
+    Settings::SavePluginSettings();
+    require(std::filesystem::exists(current), "persist upgraded settings");
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        checkUpgrade(argv[1]);
+        return 0;
+    }
+
     auto settings = musik::core::plugin::SettingsService("settings writer test");
     auto other = musik::core::plugin::SettingsService("other settings test");
 

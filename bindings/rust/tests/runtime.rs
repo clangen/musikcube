@@ -159,7 +159,7 @@ fn server_settings_round_trip() {
     let config = profile.join("musikcube");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
-        config.join("plugin_musikcubeserver(wss,http).json"),
+        config.join("plugin_remoteserver.json"),
         r#"{"websocket_server_enabled":false,"http_server_enabled":false}"#,
     )
     .unwrap();
@@ -198,7 +198,7 @@ fn runtime_contracts() {
     std::fs::write(config.join("playback.json"), format!(r#"{{"OutputPlugin":"{NULL_OUTPUT}"}}"#))
         .unwrap();
     std::fs::write(
-        config.join("plugin_musikcubeserver(wss,http).json"),
+        config.join("plugin_remoteserver.json"),
         r#"{"websocket_server_enabled":false,"http_server_enabled":false}"#,
     )
     .unwrap();

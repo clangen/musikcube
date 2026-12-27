@@ -67,3 +67,10 @@ add_test(NAME musikcore.integration.plugins.settings
   COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_plugin_settings_test>")
 set_tests_properties(musikcore.integration.plugins.settings PROPERTIES
   LABELS "integration;musikcore;plugins;settings;contract" TIMEOUT 20)
+
+foreach(profile IN ITEMS legacy current broken invalid devices)
+  add_test(NAME musikcore.integration.plugins.upgrade.${profile}
+    COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_plugin_settings_test>" ${profile})
+  set_tests_properties(musikcore.integration.plugins.upgrade.${profile} PROPERTIES
+    LABELS "integration;musikcore;plugins;settings;contract" TIMEOUT 20)
+endforeach()

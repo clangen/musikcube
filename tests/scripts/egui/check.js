@@ -17,7 +17,7 @@ run('cargo', ['test', '--locked', '--workspace']);
 run('cargo', ['build', '--locked', '--features', 'checks']);
 const directory = fs.mkdtempSync(path.join(build, 'integration-'));
 fs.mkdirSync(path.join(directory, 'musikcube'), { recursive: true });
-fs.writeFileSync(path.join(directory, 'musikcube/plugin_musikcubeserver(wss,http).json'), JSON.stringify({ websocket_server_enabled: false, http_server_enabled: false }));
+fs.writeFileSync(path.join(directory, 'musikcube/plugin_remoteserver.json'), JSON.stringify({ websocket_server_enabled: false, http_server_enabled: false }));
 // Physical drives are outside the 72-track test fixture.
 fs.writeFileSync(path.join(directory, 'musikcube/plugins.json'), JSON.stringify({ 'cddadecoder.dll': false }));
 const profile = { ...process.env, APPDATA: directory, XDG_CONFIG_HOME: directory, MUSIKCUBE_GUI_CONFIG: directory };

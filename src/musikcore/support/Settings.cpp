@@ -40,8 +40,12 @@
 #include <musikcore/api-impl/sdk/settings-shape.h>
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/debug.h>
+#include <musikcore/common/ServerSettings.h>
+#include <cerrno>
 #include <cmath>
+#include <optional>
 #include <unordered_map>
+#include <utility>
 #include <musikcore/common/Filesystem.h>
 
 using nlohmann::json;
@@ -67,28 +71,22 @@ static FILE* openFile(const std::string& fn, const std::string& mode) {
 #endif
 }
 
-static std::string fileToString(const std::string& fn) {
-    std::string result;
-
-    if (fn.size()) {
-        FILE* f = openFile(fn, "rb");
-        if (f) {
-            fseek(f, 0, SEEK_END);
-            long len = ftell(f);
-            rewind(f);
-
-            if (len > 0) {
-                char* bytes = new char[len];
-                fread(static_cast<void*>(bytes), len, 1, f);
-                result.assign(bytes, len);
-                delete[] bytes;
-            }
-
-            fclose(f);
+/* only an absent file permits falling back to older settings. an unreadable
+or damaged file must never silently reset a server password. */
+static std::optional<json> readSettings(const std::string& component) {
+    const auto filename = FILENAME(component);
+    std::unique_ptr<FILE, decltype(&fclose)> file(openFile(filename, "rb"), fclose);
+    if (!file) {
+        if (errno == ENOENT) {
+            return std::nullopt;
         }
+        return json(json::value_t::discarded);
     }
-
-    return result;
+    auto data = json::parse(file.get(), nullptr, false);
+    if (ferror(file.get())) {
+        return json(json::value_t::discarded);
+    }
+    return data;
 }
 
 static bool stringToFile(const std::string& fn, const std::string& str) {
@@ -103,7 +101,12 @@ static bool stringToFile(const std::string& fn, const std::string& str) {
     return written == str.size() && closed == 0;
 }
 
+static constexpr auto ServerStore = "plugin_remoteserver";
+
 static std::string pluginFilename(std::string name) {
+    if (name == serverprefs::PluginName) {
+        return ServerStore;
+    }
     name.erase(std::remove_if(name.begin(), name.end(), ::isspace), name.end());
     std::transform(name.begin(), name.end(), name.begin(), ::tolower);
     name = "plugin_" + name; /* filename = nowhitespace(tolower(name)).json */
@@ -122,7 +125,9 @@ void Settings::SavePluginSettings() {
 
     /* Providers keep borrowed setting pointers until their modules unload. */
     for (const auto& store : stores) {
-        store->Save();
+        if (store->mode == ModeAutoSave) {
+            store->Save();
+        }
     }
 }
 
@@ -291,16 +296,69 @@ void Settings::Remove(const std::string& key) {
     }
 }
 
+static bool validServerSettings(const json& values) {
+    using namespace serverprefs;
+    for (const auto& key : { MetadataEnabled, AudioEnabled, UseIpv6 }) {
+        if (values.contains(key) && !values.at(key).is_boolean()) {
+            return false;
+        }
+    }
+    for (const auto& key : { MetadataPort, AudioPort }) {
+        if (values.contains(key)) {
+            const auto port = integerValue(values.at(key), 0);
+            if (port < 1 || port > 65535) {
+                return false;
+            }
+        }
+    }
+    return !values.contains(Password) || values.at(Password).is_string();
+}
+
+static void importOutputDevices(json& playback) {
+    /* 3.x stored device IDs in each output plugin. an empty 4.x pin is an
+    explicit choice to follow the system default, so only fill missing keys. */
+    static constexpr std::pair<const char*, const char*> outputs[] {
+        { "plugin_alsaoutioutput", "668a75e6-1816-4c75-a361-a9d48906f23f" },
+        { "plugin_coreaudioioutput", "7277a19f-a5f7-4123-ac2d-c36273097b72" },
+        { "plugin_directsoundioutput", "731ad687-c52d-47b0-90b4-5483399640b5" },
+        { "plugin_pipewireioutput", "ab79e0f2-53d8-4774-ad00-266a30c50427" },
+        { "plugin_pulseaudioioutput", "67c7e90b-5123-41c0-b03a-838ecd6cb8b5" },
+        { "plugin_sndioioutput", "13903ab8-b387-4de9-86e3-14ba22057dcd" },
+        { "plugin_wasapiioutput", "871cb3c2-0002-49cd-9410-5207cb3cfd4a" },
+    };
+    for (const auto& [store, id] : outputs) {
+        const auto key = std::string("output_device_") + id;
+        if (!playback.contains(key)) {
+            const auto old = readSettings(store);
+            if (old && old->contains("device_id") && old->at("device_id").is_string()) {
+                playback[key] = old->at("device_id");
+            }
+        }
+    }
+}
+
 void Settings::Load() {
-    std::string str = fileToString(FILENAME(this->component));
-    if (str.size()) {
-        try {
-            this->json = json::parse(str);
-        }
-        catch (...) {
-            debug::error(TAG, u8fmt("error loading %s.json", component.c_str()).c_str());
-            this->json = json::parse("{ }");
-        }
+    auto data = readSettings(this->component);
+    const bool server = this->component == ServerStore;
+    if (!data && server) {
+        data = readSettings("plugin_musikcubeserver(wss,http)");
+    }
+    if (!data && this->component == "plugin_supereq") {
+        data = readSettings("plugin_supereqidsp");
+    }
+
+    if (server && data && (!data->is_object() || !validServerSettings(*data))) {
+        debug::error(TAG, "cannot read server settings, leaving both servers disabled and settings untouched");
+        this->json = { { serverprefs::MetadataEnabled, false }, { serverprefs::AudioEnabled, false } };
+        this->mode = ModeReadOnly;
+        return;
+    }
+    if (data && data->is_discarded()) {
+        debug::error(TAG, u8fmt("error loading %s.json", this->component.c_str()).c_str());
+    }
+    this->json = data && data->is_object() ? std::move(*data) : json::object();
+    if (this->component == prefs::components::Playback) {
+        importOutputDevices(this->json);
     }
 }
 
