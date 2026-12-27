@@ -13,6 +13,7 @@ NSString *const iterm = @"com.googlecode.iterm2";
 NSString *const kitty = @"net.kovidgoyal.kitty";
 
 constexpr CGFloat width = 286, height = 180, inset = 18, rowHeight = 35, rowWidth = width - 2 * inset;
+constexpr CGFloat secondRowY = rowHeight + 6;
 
 NSTextField *label(NSString *title, NSRect frame, NSFont *font, NSColor *color) {
     NSTextField *field = [NSTextField labelWithString:title];
@@ -125,6 +126,10 @@ halves share the same background. */
         NSRectFillUsingOperation(NSMakeRect(0, 8, 1, rowHeight - 16), NSCompositingOperationSourceOver);
     }
     NSImage *image = self.image;
+    if (!image) {
+        [self.cell drawTitle:self.attributedTitle withFrame:self.bounds inView:self];
+        return;
+    }
     CGFloat center = arrow ? NSMidX(self.bounds) : 21;
     NSRect rect = NSMakeRect(round(center - image.size.width / 2), round((rowHeight - image.size.height) / 2),
                              image.size.width, image.size.height);
@@ -172,7 +177,8 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     NSTextField *command;
     NSTextField *arguments;
 
-    NSPanel *waiting;
+    NSView *choices;
+    NSView *waiting;
     NSURL *terminalScript;
     int startupToken;
 }
@@ -220,6 +226,7 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
         return;
     }
     remember.state = NSControlStateValueOff;
+    [self buildChooser];
     [self showChooser];
 }
 
@@ -238,7 +245,7 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     }
 }
 
-- (void)showChooser {
+- (void)buildChooser {
     NSMenu *menu = [NSMenu new];
     NSMenu *application = [NSMenu new];
     [application addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
@@ -281,25 +288,26 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     [content addSubview:label(@"musikcube", NSMakeRect(117, 18, 100, 23),
                               [NSFont systemFontOfSize:18 weight:NSFontWeightSemibold], NSColor.labelColor)];
 
-    constexpr CGFloat terminalY = 58;
-    terminalButton = actionButton(@"", nil, terminalY, self, @selector(openTerminal:));
+    choices = [[LauncherView alloc] initWithFrame:NSMakeRect(0, 58, width, secondRowY + rowHeight)];
+    [content addSubview:choices];
+    terminalButton = actionButton(@"", nil, 0, self, @selector(openTerminal:));
     [terminalButton setFrameSize:NSMakeSize(rowWidth - rowHeight, rowHeight)];
     [self updateTerminalButton];
-    [content addSubview:terminalButton];
+    [choices addSubview:terminalButton];
 
     LaunchButton *arrow =
-        actionButton(@"", symbol(@"chevron.down"), terminalY, self, @selector(showTerminals:));
-    arrow.frame = NSMakeRect(NSMaxX(terminalButton.frame), terminalY, rowHeight, rowHeight);
+        actionButton(@"", symbol(@"chevron.down"), 0, self, @selector(showTerminals:));
+    arrow.frame = NSMakeRect(NSMaxX(terminalButton.frame), 0, rowHeight, rowHeight);
     terminalButton.split = YES;
     arrow.split = YES;
     arrow.imagePosition = NSImageOnly;
     arrow.toolTip = @"Choose terminal app";
     [arrow setAccessibilityLabel:arrow.toolTip];
-    [content addSubview:arrow];
+    [choices addSubview:arrow];
 
     NSButton *desktop =
-        actionButton(@"Open desktop player", symbol(@"music.note.tv"), 99, self, @selector(openGraphical:));
-    [content addSubview:desktop];
+        actionButton(@"Open desktop player", symbol(@"music.note.tv"), secondRowY, self, @selector(openGraphical:));
+    [choices addSubview:desktop];
 
     [remember sizeToFit];
     [remember setFrameOrigin:NSMakePoint(floor((width - NSWidth(remember.frame)) / 2), 147)];
@@ -310,6 +318,9 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     [self updateHint:nil];
 
     [window center];
+}
+
+- (void)showChooser {
     [NSApp activateIgnoringOtherApps:YES];
     [window makeKeyAndOrderFront:nil];
 }
@@ -335,6 +346,10 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     icon.size = NSMakeSize(22, 22);
     terminalButton.image = icon ?: symbol(@"terminal");
 
+    terminalButton.title = [@"Open in " stringByAppendingString:self.terminalName];
+}
+
+- (NSString *)terminalName {
     NSString *name = selectedTerminal.title;
     if ([selectedTerminal.representedObject isEqual:custom]) {
         NSString *path = [NSUserDefaults.standardUserDefaults stringForKey:@"TerminalCommand"];
@@ -343,7 +358,7 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
             name = name.stringByDeletingPathExtension;
         }
     }
-    terminalButton.title = [@"Open in " stringByAppendingString:name.length ? name : @"custom terminal"];
+    return name.length ? name : @"custom terminal";
 }
 
 - (void)selectTerminal:(NSMenuItem *)item {
@@ -440,28 +455,27 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
 - (void)cancelOperation:(id)sender {
     if (window.attachedSheet) {
         [window endSheet:window.attachedSheet];
+    } else if (waiting) {
+        [self stopWaiting];
+        [self returnToChooser];
     } else {
         [window close];
     }
 }
 
 - (void)windowWillClose:(NSNotification *)note {
-    if (note.object == waiting) {
-        [self stopWaiting];
-        [self returnToChooser];
-        return;
-    }
     [NSApp terminate:nil];
 }
 
 - (void)returnToChooser {
     [NSUserDefaults.standardUserDefaults removeObjectForKey:preferredInterfaceKey];
-    if (!window) {
-        [self showChooser];
-    }
     remember.state = NSControlStateValueOff;
+    if (!window) {
+        [self buildChooser];
+    }
     [self updateHint:nil];
-    [window makeKeyAndOrderFront:nil];
+    [self showChooser];
+    [window makeFirstResponder:terminalButton];
 }
 
 - (void)failed:(NSString *)message {
@@ -477,8 +491,8 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
         [self failed:error.localizedDescription];
         return;
     }
-    if (window) {
-        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (window && ![[defaults stringForKey:preferredInterfaceKey] isEqual:choice]) {
         if (remember.state == NSControlStateValueOn) {
             [defaults setObject:choice forKey:preferredInterfaceKey];
         } else {
@@ -504,8 +518,10 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
     if (notify_cancel(startupToken) != NOTIFY_STATUS_OK) {
         NSLog(@"Couldn’t stop monitoring the terminal player.");
     }
-    [waiting orderOut:nil];
+    [waiting removeFromSuperview];
     waiting = nil;
+    choices.hidden = NO;
+    remember.enabled = YES;
     if (terminalScript) {
         NSError *error = nil;
         if (![NSFileManager.defaultManager removeItemAtURL:terminalScript error:&error]) {
@@ -522,23 +538,42 @@ LaunchButton *actionButton(NSString *title, NSImage *image, CGFloat y, id target
 /* a terminal may accept a command without ever running it. allow cancellation
 without imposing a deadline on login or shell initialization. */
 - (void)showPendingLaunch {
-    [window orderOut:nil];
-    waiting = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, 86)
-                                        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                                          backing:NSBackingStoreBuffered
-                                            defer:NO];
-    waiting.releasedWhenClosed = NO;
-    waiting.hidesOnDeactivate = NO;
-    waiting.delegate = self;
-    waiting.title = @"musikcube";
-    [waiting.contentView addSubview:label(@"Waiting for terminal player…", NSMakeRect(0, 50, width, 20),
-                                         [NSFont systemFontOfSize:14], NSColor.labelColor)];
-    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:waiting action:@selector(performClose:)];
-    cancel.frame = NSMakeRect((width - 100) / 2, 10, 100, 32);
+    if (!window) {
+        [self buildChooser];
+    }
+    choices.hidden = YES;
+    remember.enabled = NO;
+    waiting = [[LauncherView alloc] initWithFrame:choices.frame];
+    [choices.superview addSubview:waiting];
+
+    NSImageView *icon = [NSImageView imageViewWithImage:terminalButton.image];
+    icon.frame = NSMakeRect(inset + 10, 7, 22, 22);
+    [waiting addSubview:icon];
+
+    NSString *title = [NSString stringWithFormat:@"Opening in %@…", self.terminalName];
+    NSTextField *status = label(title, NSMakeRect(inset + 38, 9, rowWidth - 78, 20),
+                                [NSFont systemFontOfSize:14 weight:NSFontWeightMedium], NSColor.labelColor);
+    status.alignment = NSTextAlignmentLeft;
+    status.lineBreakMode = NSLineBreakByTruncatingTail;
+    [waiting addSubview:status];
+
+    NSRect spinnerFrame = NSMakeRect(width - inset - 26, 10, 16, 16);
+    NSProgressIndicator *spinner = [[NSProgressIndicator alloc] initWithFrame:spinnerFrame];
+    spinner.style = NSProgressIndicatorStyleSpinning;
+    spinner.controlSize = NSControlSizeSmall;
+    [waiting addSubview:spinner];
+    [spinner startAnimation:nil];
+
+    LaunchButton *cancel = actionButton(@"Cancel", nil, secondRowY, self, @selector(cancelOperation:));
+    cancel.alignment = NSTextAlignmentCenter;
+    cancel.imagePosition = NSNoImage;
     cancel.keyEquivalent = @"\e";
-    [waiting.contentView addSubview:cancel];
-    [waiting center];
-    [waiting makeKeyAndOrderFront:nil];
+    [waiting addSubview:cancel];
+
+    if (!window.visible) {
+        [self showChooser];
+    }
+    [window makeFirstResponder:cancel];
 }
 
 - (BOOL)waitForPlayer:(NSString *)launchId {
@@ -657,6 +692,7 @@ without imposing a deadline on login or shell initialization. */
 }
 @end
 
+#ifndef APPKIT_TEST
 int main() {
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
@@ -666,3 +702,4 @@ int main() {
     }
     return 0;
 }
+#endif

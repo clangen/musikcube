@@ -1,3 +1,16 @@
+if(TARGET musikcube-launcher)
+  add_executable(musikcube_launcher_test "${PROJECT_SOURCE_DIR}/tests/ui/appkit/launcher-check.mm")
+  target_compile_definitions(musikcube_launcher_test PRIVATE APPKIT_TEST)
+  target_compile_options(musikcube_launcher_test PRIVATE -fobjc-arc)
+  target_include_directories(musikcube_launcher_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube/appkit")
+  target_link_libraries(musikcube_launcher_test PRIVATE "-framework AppKit")
+  set_target_properties(musikcube_launcher_test PROPERTIES
+    OBJCXX_STANDARD 17 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+  add_dependencies(musikcube_ui_tests musikcube_launcher_test)
+  add_test(NAME musikcube.ui.macos_launcher COMMAND musikcube_launcher_test)
+  set_tests_properties(musikcube.ui.macos_launcher PROPERTIES LABELS "ui;musikcube;appkit" TIMEOUT 15)
+endif()
+
 # Keep small production UI checks in the ordinary suite; library/latency
 # benchmarks remain explicit commands instead of machine-dependent assertions.
 if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET taglibreader OR TARGET taglib_plugin))
