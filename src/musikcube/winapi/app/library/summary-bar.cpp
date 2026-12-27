@@ -20,7 +20,7 @@ namespace {
         const float feather = 96 * scale;
         const float halfWidth = text.cx * 0.5f + padding + feather;
         const float fade = feather / (2 * halfWidth);
-        const BYTE opacity = wtl::Theme::IsDark() ? 152 : 232;
+        const BYTE opacity = wtl::Theme::IsDark() ? 136 : 196;
         Gdiplus::LinearGradientBrush background(Gdiplus::PointF(center - halfWidth, 0),
             Gdiplus::PointF(center + halfWidth, 0), wtl::Tint(color, 0), wtl::Tint(color, opacity));
         const float weights[] { 0, 1, 1, 0 };

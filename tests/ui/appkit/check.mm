@@ -1736,6 +1736,14 @@ static void checkPeakMeter(NSView *view, bool dark) {
               matchesColor([bitmap colorAtX:2 y:8], dark ? rgb(255, 145, 40) : rgb(221, 120, 47)) &&
               matchesColor([bitmap colorAtX:2 y:2], dark ? rgb(255, 86, 76) : rgb(209, 76, 66)),
           "the eight peak meter rows use the WTL palette from green to red");
+    for (NSInteger row = 0; row < 8; ++row) {
+        NSInteger y = 2 + row * 3;
+        NSColor *color = [bitmap colorAtX:2 y:y];
+        check(matchesColor([bitmap colorAtX:2 y:y + 1], color) &&
+                  !matchesColor([bitmap colorAtX:2 y:y - 1], color) &&
+                  !matchesColor([bitmap colorAtX:2 y:y + 2], color),
+              "each peak meter row is two pixels high with a gap on both sides");
+    }
     auto red = [&](NSInteger x) {
         return [[bitmap colorAtX:x y:2] colorUsingColorSpace:NSColorSpace.sRGBColorSpace].redComponent;
     };

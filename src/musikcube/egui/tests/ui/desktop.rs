@@ -411,7 +411,7 @@ pub fn run(plugins: &Path) -> Result<()> {
                 && (bar.rect.center().y - summary.y).abs() < 13.0)
             })
         };
-        assert!(lit(color) && lit(color.gamma_multiply(0.22)));
+        assert!(lit(color) && lit(color.gamma_multiply(0.32)));
     }
     d.app.spectrum.levels.fill(0.0);
 

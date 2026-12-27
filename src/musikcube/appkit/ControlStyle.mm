@@ -1,10 +1,11 @@
 #import "Browser.h"
 #include "SidebarMotion.h"
+#include "../shared/spectrum-layout.h"
 #include <algorithm>
 
 namespace {
 constexpr CGFloat disabledOpacity = 0.4;
-constexpr int spectrumRows = 8;
+constexpr int spectrumRows = SpectrumLayout::Rows;
 
 bool highlighted(NSButton *button) {
     return button.enabled && (button.state == NSControlStateValueOn || button.highlighted);
@@ -47,7 +48,7 @@ void drawCaptionBackground(NSRect bounds, CGFloat width, NSColor *background, bo
     constexpr CGFloat padding = 4, feather = 96;
     CGFloat radius = width / 2 + padding + feather;
     CGFloat fade = feather / (2 * radius);
-    NSColor *center = [background colorWithAlphaComponent:(dark ? 152 : 232) / 255.];
+    NSColor *center = [background colorWithAlphaComponent:(dark ? 136 : 196) / 255.];
     NSColor *edge = [background colorWithAlphaComponent:0];
     NSGradient *gradient =
         [[NSGradient alloc] initWithColorsAndLocations:edge, 0., center, fade, center, 1 - fade, edge, 1., nil];
@@ -274,14 +275,15 @@ void appkit::ControlStyle::drawSpectrum(NSRect bounds, const SpectrumLevels &lev
     CGContextRef context = NSGraphicsContext.currentContext.CGContext;
     CGFloat scale = CGContextConvertSizeToDeviceSpace(context, CGSizeMake(1, 0)).width;
     NSInteger width = std::lround(NSWidth(bounds) * scale);
-    NSInteger height = std::lround(NSHeight(bounds) * scale) - 2;
-    if (width < 3 * bands || height < spectrumRows) {
+    const SpectrumLayout layout(std::lround(NSHeight(bounds) * scale));
+    if (width < 3 * bands || layout.rowHeight < 1) {
         return;
     }
 
     CGContextSaveGState(context);
     CGContextTranslateCTM(context, NSMinX(bounds), NSMinY(bounds));
     CGContextScaleCTM(context, 1 / scale, 1 / scale);
+    CGContextSetShouldAntialias(context, false);
     int lit[maxSpectrumBands];
     for (NSInteger band = 0; band < bands; ++band) {
         lit[band] = litRows(levels[band]);
@@ -289,15 +291,14 @@ void appkit::ControlStyle::drawSpectrum(NSRect bounds, const SpectrumLevels &lev
     for (int row = 0; row < spectrumRows; ++row) {
         NSColor *color = colored ? meterColor(row, dark) : ThemeColor(@"spectrumBackground");
         [color setFill];
-        NSInteger bottom = 1 + row * height / spectrumRows + (row ? 1 : 0);
-        NSInteger top = 1 + (row + 1) * height / spectrumRows;
+        NSInteger bottom = layout.Offset(row);
         /* batch the lit and unlit cells so each row needs at most two fills. */
         CGRect active[maxSpectrumBands], idle[maxSpectrumBands];
         size_t activeCount = 0, idleCount = 0;
         for (NSInteger band = 0; band < bands; ++band) {
             NSInteger left = band * width / bands;
             NSInteger right = (band + 1) * width / bands - 2;
-            CGRect cell = CGRectMake(left, bottom, right - left, top - bottom);
+            CGRect cell = CGRectMake(left, bottom, right - left, layout.rowHeight);
             if (row < lit[band]) {
                 active[activeCount++] = cell;
             } else if (colored) {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::geometry::Transport;
+use crate::geometry::{SPECTRUM_ROWS, Transport, spectrum_rows};
 use ::musikcore::{PlaybackCommand as Command, PlaybackTransportState, RepeatMode, StreamState};
 
 impl Browser {
@@ -58,7 +58,9 @@ impl Browser {
             );
             self.spectrum_at = now;
         }
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+        let scale = ui.ctx().pixels_per_point();
+        let height = 26.0_f32.max((2 * SPECTRUM_ROWS - 1) as f32 / scale);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
         let mut job = egui::text::LayoutJob::simple_singleline(
             self.track_summary(),
             FontId::proportional(13.0),
@@ -68,31 +70,25 @@ impl Browser {
         let caption = ui.painter().layout_job(job);
         let bands = self.spectrum.levels.len();
         if bands > 0 {
-            const SEGMENTS: usize = 8;
-            let scale = ui.ctx().pixels_per_point();
+            let rows = spectrum_rows(rect, scale);
             let snap = |value: f32| (value * scale).round() / scale;
             let width = rect.width() / bands as f32;
             let segment_width = snap((width - 3.0).max(1.0));
-            let segment_height = snap(2.0).max(1.0 / scale);
-            let pitch = segment_height + snap(1.0).max(1.0 / scale);
-            let stack_height = (SEGMENTS - 1) as f32 * pitch + segment_height;
-            let baseline = snap(rect.center().y + stack_height / 2.0);
             for (band, level) in self.spectrum.levels.iter().enumerate() {
-                let active = (level * SEGMENTS as f32).ceil() as usize;
+                let active = (level * SPECTRUM_ROWS as f32).ceil() as usize;
                 let left = snap(rect.left() + band as f32 * width + (width - segment_width) / 2.0);
                 // Fade the bands under the caption, leaving full color at the ends.
                 let center = left + segment_width / 2.0;
                 let distance = (center - rect.center().x).abs() - caption.size().x / 2.0;
-                let strength = egui::remap_clamp(distance, 4.0..=36.0, 0.22..=1.0);
-                for row in 0..SEGMENTS {
+                let strength = egui::remap_clamp(distance, 4.0..=36.0, 0.32..=1.0);
+                for (row, y) in rows.iter().enumerate() {
                     let color = match row {
                         7 => colors.red,
                         5..=6 => colors.amber,
                         _ => colors.accent,
                     };
-                    let min = pos2(left, baseline - segment_height - row as f32 * pitch);
                     ui.painter().rect_filled(
-                        Rect::from_min_size(min, vec2(segment_width, segment_height)),
+                        Rect::from_min_max(pos2(left, y.start), pos2(left + segment_width, y.end)),
                         0.0,
                         color.gamma_multiply(if row < active {
                             strength

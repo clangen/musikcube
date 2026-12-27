@@ -1,4 +1,5 @@
 #include "spectrum.h"
+#include "../../../shared/spectrum-layout.h"
 #include "shared/theme/theme.h"
 #include "shared/drawing/panel.h"
 #include "shared/drawing/rounded.h"
@@ -7,7 +8,7 @@
 #include <cmath>
 
 namespace {
-    constexpr int Rows = 8;
+    constexpr int Rows = SpectrumLayout::Rows;
 
     int BandCount(int logicalWidth) {
         return std::clamp(logicalWidth / 12, 8, 64);
@@ -60,9 +61,8 @@ bool Spectrum::Update(const mc_context* context, int logicalWidth, bool playing)
 }
 
 namespace {
-    void DrawPeakMeter(HDC dc, RECT bounds, int bands, const std::vector<float>& levels) {
+    void DrawPeakMeter(HDC dc, RECT bounds, const SpectrumLayout& layout, int bands, const std::vector<float>& levels) {
         const int width = bounds.right - bounds.left;
-        const int height = bounds.bottom - bounds.top - 2;
         const bool dark = wtl::Theme::IsDark();
         const COLORREF green = dark ? RGB(57, 210, 114) : RGB(50, 157, 110);
         const COLORREF yellow = dark ? RGB(255, 207, 54) : RGB(209, 159, 36);
@@ -72,10 +72,6 @@ namespace {
         Gdiplus::Graphics graphics(dc);
         Gdiplus::SolidBrush brush(Gdiplus::Color::Transparent);
 
-        auto edge = [&](int row) {
-            return bounds.bottom - 1 - row * height / Rows;
-        };
-
         for (int band = 0; band < bands; ++band) {
             const int left = bounds.left + band * width / bands;
             const int right = bounds.left + (band + 1) * width / bands - 2;
@@ -83,10 +79,9 @@ namespace {
             const int lit = static_cast<int>(std::ceil(level * Rows));
 
             for (int row = 0; row < Rows; ++row) {
-                const int top = edge(row + 1);
-                const int bottom = edge(row) - (row == 0 ? 0 : 1);
+                const int top = bounds.bottom - layout.Offset(row) - layout.rowHeight;
                 brush.SetColor(wtl::Tint(colors[row], row < lit ? 255 : 33));
-                graphics.FillRectangle(&brush, left, top, right - left, bottom - top);
+                graphics.FillRectangle(&brush, left, top, right - left, layout.rowHeight);
             }
         }
     }
@@ -104,16 +99,16 @@ bool Spectrum::Draw(HWND window, HDC dc, RECT rect, DrawMode mode) const {
     /* the spectrum timer sleeps before playback and after the bars decay.
     size the idle grid from the current window, even after a resize. */
     const int width = rect.right - rect.left;
-    const int height = rect.bottom - rect.top - 2;
+    const SpectrumLayout layout(rect.bottom - rect.top);
     const int bands = active ? static_cast<int>(this->levels.size())
                              : BandCount(MulDiv(width, USER_DEFAULT_SCREEN_DPI, GetDpiForWindow(window)));
 
-    if (width < 3 * bands || height < Rows) {
+    if (width < 3 * bands || layout.rowHeight < 1) {
         return false;
     }
 
     if (mode == DrawMode::Colored) {
-        DrawPeakMeter(dc, rect, bands, this->levels);
+        DrawPeakMeter(dc, rect, layout, bands, this->levels);
         return true;
     }
 
@@ -122,17 +117,18 @@ bool Spectrum::Draw(HWND window, HDC dc, RECT rect, DrawMode mode) const {
     const wtl::PanelBrush brush(window, palette.graphBackground, palette.background);
     for (int band = 0; band < bands; ++band) {
         const int lit = static_cast<int>(std::ceil(this->levels[band] * Rows));
-        const RECT bar { rect.left + band * width / bands, rect.bottom - 1 - lit * height / Rows,
-            rect.left + (band + 1) * width / bands - 2, rect.bottom - 2 };
-        if (!IsRectEmpty(&bar)) {
-            brush.Fill(dc, bar);
+        if (lit > 0) {
+            const int top = rect.bottom - layout.Offset(lit - 1) - layout.rowHeight;
+            brush.Fill(dc,
+                { rect.left + band * width / bands, top, rect.left + (band + 1) * width / bands - 2,
+                    rect.bottom - layout.inset });
         }
     }
 
     /* cut all bands at once to keep the number of acrylic fills small. */
     const wtl::PanelBrush background(window, palette.background);
     for (int row = 1; row < Rows; ++row) {
-        const int y = rect.bottom - 2 - row * height / Rows;
+        const int y = rect.bottom - layout.Offset(row);
         background.Fill(dc, { rect.left, y, rect.right, y + 1 });
     }
     return true;

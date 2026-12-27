@@ -3,6 +3,27 @@ server. this guards against theme changes accidentally disabling global zoom. */
 use crate::{geometry::Transport, widgets};
 use eframe::egui::{self, Event, Key, Modifiers, Rect, Vec2};
 
+#[test]
+fn spectrum_segments_fit_at_fractional_zoom() {
+    for scale in [0.75, 0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
+        let rect = Rect::from_min_size(egui::pos2(0.0, 9.3), egui::vec2(320.0, 26.0));
+        let rows = crate::geometry::spectrum_rows(rect, scale);
+        let pixel = |y: f32| (y * scale).round() as i32;
+        let height = pixel(rows[0].end) - pixel(rows[0].start);
+        let gap = pixel(rows[0].start) - pixel(rows[1].end);
+        assert!(height > 0 && gap > 0);
+        for row in &rows {
+            assert_eq!(pixel(row.end) - pixel(row.start), height);
+        }
+        for pair in rows.windows(2) {
+            assert_eq!(pixel(pair[0].start) - pixel(pair[1].end), gap);
+        }
+        let top = pixel(rows.last().unwrap().start) - pixel(rect.top());
+        let bottom = pixel(rect.bottom()) - pixel(rows[0].end);
+        assert!(top >= 0 && bottom >= 0 && (top - bottom).abs() <= 1);
+    }
+}
+
 /* emulate winit's logical viewport and native display density. applying a new
 zoom factor changes the next pass's content rectangle and pixels-per-point. */
 fn frame(ctx: &egui::Context, events: Vec<Event>, window: Vec2) -> Rect {

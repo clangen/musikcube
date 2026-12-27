@@ -18,7 +18,7 @@ namespace {
 
     constexpr int MinimumTracksWidth = 350;
     constexpr int FrameInset = 3;
-    constexpr int StatusHeight = 22;
+    constexpr int StatusHeight = 26;
 }
 
 int FrameLayout::Pixels(HWND frame, int logical) const {

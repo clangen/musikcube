@@ -3,6 +3,23 @@ long metadata and narrow windows. no text measurement may expand these budgets. 
 use eframe::egui::{Rect, pos2, vec2};
 pub const TRANSPORT_HEIGHT: f32 = 64.0;
 pub const BUTTON_GAP: f32 = 2.0;
+pub const SPECTRUM_ROWS: usize = 8;
+
+/* fit the entire stack in device pixels before converting back to points.
+rounding the bars and gaps independently can clip the first or last row. */
+pub fn spectrum_rows(rect: Rect, scale: f32) -> [std::ops::Range<f32>; SPECTRUM_ROWS] {
+    let rows = SPECTRUM_ROWS as f32;
+    let gaps = rows - 1.0;
+    let bottom = (rect.bottom() * scale).round();
+    let height = bottom - (rect.top() * scale).round();
+    let bar = (2.0 * scale).round().min(((height - gaps) / rows).floor()).max(1.0);
+    let gap = scale.round().min(((height - rows * bar) / gaps).floor()).max(1.0);
+    let inset = ((height - rows * bar - gaps * gap) / 2.0).floor();
+    std::array::from_fn(|row| {
+        let end = bottom - inset - row as f32 * (bar + gap);
+        (end - bar) / scale..end / scale
+    })
+}
 
 pub struct Transport {
     pub buttons: Rect,

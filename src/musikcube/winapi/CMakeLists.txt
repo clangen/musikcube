@@ -154,6 +154,11 @@ if(MUSIKCUBE_WTL_TESTS)
     target_link_libraries(musikcube-wtl-transport-test PRIVATE wtl-shared "${MUSIKCORE_SDK}/lib/musikcore.lib")
     wtl_test(wtl-transport-layout musikcube-wtl-transport-test)
 
+    add_executable(musikcube-wtl-spectrum-test "${unit_tests}/app/spectrum.cpp" app/playback/spectrum.cpp)
+    target_include_directories(musikcube-wtl-spectrum-test PRIVATE . "${MUSIKCORE_SDK}/include")
+    target_link_libraries(musikcube-wtl-spectrum-test PRIVATE wtl-shared)
+    wtl_test(wtl-spectrum musikcube-wtl-spectrum-test)
+
     # Use the app's Windows compatibility manifest for layered child windows.
     add_executable(musikcube-wtl-placeholders-test "${unit_tests}/app/track-placeholders.cpp")
     target_include_directories(musikcube-wtl-placeholders-test PRIVATE . "${MUSIKCORE_SDK}/include")
