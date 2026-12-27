@@ -17,26 +17,41 @@ function checkDownloads(t, platform, directory, names) {
   }
   const output = join(cwd, directory);
   fs.mkdirSync(output, { recursive: true });
-  for (const [input] of names) {
-    fs.writeFileSync(join(output, input + '.zip'), input);
+  for (const [input, , extension = '.zip'] of names) {
+    fs.writeFileSync(join(output, input + extension), input);
   }
   for (let pass = 0; pass < 2; ++pass) {
     execFileSync(process.execPath, ['script/stamp-ci-artifacts.js', platform], { cwd });
   }
 
   const files = fs.readdirSync(output);
-  const expected = names.map(([, stem]) => stem + '-' + commit + '.zip');
+  const expected = names.map(([, stem, extension = '.zip']) => stem + '-' + commit + extension);
   assert.deepEqual(files.sort(), expected.sort());
   const workflow = fs.readFileSync(join(root, '.github/workflows', platform + '-4.0.yml'), 'utf8');
-  const paths = [...workflow.matchAll(/^ +path: (\S+\.zip)$/gm)].map(match => match[1]);
+  const arm = files.some(file => file.includes('_linux_rpi_'));
+  const paths = workflow.split(/^ +- name: /m)
+    .filter(step => step.includes('uses: actions/upload-artifact@') && step.includes('archive: false'))
+    .filter(step => !arm || !step.includes("if: matrix.target == 'x64'"))
+    .map(step => step.match(/^ +path: (\S+)/m)[1]);
   for (const pattern of paths) {
     assert.equal(files.filter(file => matchesGlob(join(directory, file), pattern)).length, 1, pattern);
   }
-  for (const [input, stem] of names) {
-    const file = stem + '-' + commit + '.zip';
+  for (const [input, stem, extension = '.zip'] of names) {
+    const file = stem + '-' + commit + extension;
     assert.equal(paths.filter(pattern => matchesGlob(join(directory, file), pattern)).length, 1, file);
     assert.equal(fs.readFileSync(join(output, file), 'utf8'), input);
   }
+}
+
+for (const arch of ['x86_64', 'rpi_armv6', 'rpi_armv8']) {
+  test(`Linux ${arch} uploads separate archives with egui only on x64`, t => {
+    const terminal = `musikcube_${version}_linux_${arch}`;
+    const names = ['.tar.bz2', '.deb', '.rpm'].map(extension => [terminal, terminal, extension]);
+    if (arch === 'x86_64') {
+      names.push(['musikcube-egui-0.1.0-linux-x64', `musikcube_${version}_linux_egui_x86_64`, '.tar.gz']);
+    }
+    checkDownloads(t, 'linux', join('dist', version), names);
+  });
 }
 
 test('macOS uploads only the terminal and combined AppKit downloads', t => {

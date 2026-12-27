@@ -246,6 +246,10 @@ an X11 or Wayland session with working OpenGL drivers and system CA
 certificates for verified HTTPS. Optional audio and desktop integration
 plugins use their respective host libraries.
 
+Linux x86-64 CI uploads egui separately as
+`musikcube_<version>_linux_egui_x86_64-<commit>.tar.gz`. Extract it and run
+`./musikcube-egui` from the extracted directory.
+
 On Linux x86-64, run `node script/build-egui.js --zig` to use the
 repository's pinned Zig wrapper for Cargo's final link. This
 defaults to a glibc 2.28 ceiling. It requires a compatible native SDK.

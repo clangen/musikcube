@@ -9,13 +9,6 @@ runs:
         cargo fmt --all --check
         node --test tests/scripts/egui/distribution.test.js
 
-    - name: Build egui on Linux
-      if: runner.os == 'Linux'
-      shell: bash
-      env:
-        MUSIKCORE_SDK: ${{ github.workspace }}/build/sdk
-      run: cargo build --locked --workspace
-
     - name: Test egui and the Rust bindings
       shell: pwsh
       env:

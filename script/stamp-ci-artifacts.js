@@ -20,6 +20,9 @@ try {
   const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   const directory = platform === 'windows' ? join(root, 'build', 'windows-archives') : join(root, 'dist', version);
   const files = readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name);
+  if (platform === 'linux' && files.some(file => file.endsWith('.tar.gz'))) {
+    extensions.push('.tar.gz');
+  }
   const renames = extensions.flatMap(extension => {
     const matches = files.filter(file => file.endsWith(extension));
     if (!matches.length) {
@@ -30,7 +33,12 @@ try {
       if (stem.endsWith(`-${commit}`)) {
         return [file, file];
       }
-      if (platform === 'macos') {
+      if (platform === 'linux' && extension === '.tar.gz') {
+        if (!/^musikcube-egui-.+-linux-x64$/.test(stem)) {
+          throw new Error(`Unexpected Linux egui archive: ${file}`);
+        }
+        stem = `musikcube_${version}_linux_egui_x86_64`;
+      } else if (platform === 'macos') {
         stem = stem.replace(`musikcube-appkit_${version}_macos_`, `musikcube_${version}_macos_appkit_`);
       } else if (platform === 'windows') {
         const match = stem.match(/^musikcube-(.+)-windows-(\w+)$/);
