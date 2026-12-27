@@ -244,16 +244,22 @@ namespace wtl {
             return;
         }
 
-        // WM_SETREDRAW(TRUE) can reveal a hidden list. A layered list
-        // also needs to keep its existing surface during a column change.
-        const bool pauseRedraw = IsWindowVisible(window) && !Frame::IsOpaqueLayer(window);
+        /* a fully transparent layer is covered by the frame preview. batch
+        its column changes before the layer paints again on release. */
+        BYTE alpha = 0;
+        DWORD flags = 0;
+        const bool pauseRedraw = IsWindowVisible(this->window) &&
+            (!Frame::IsOpaqueLayer(this->window) ||
+                (GetLayeredWindowAttributes(this->window, nullptr, &alpha, &flags) && flags == LWA_ALPHA && !alpha));
         if (pauseRedraw) {
             SendMessageW(window, WM_SETREDRAW, FALSE, 0);
         }
         appliedWidths.resize(current.size());
         for (int i = 0; i < count; ++i) {
             appliedWidths[i] = MulDiv(proportions[i], available, total);
-            ListView_SetColumnWidth(window, i, appliedWidths[i]);
+            if (this->appliedWidths[i] != current[i]) {
+                ListView_SetColumnWidth(this->window, i, this->appliedWidths[i]);
+            }
         }
         if (pauseRedraw) {
             SendMessageW(window, WM_SETREDRAW, TRUE, 0);

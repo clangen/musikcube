@@ -6,6 +6,9 @@
 #include <vector>
 
 namespace wtl {
+    class Frame;
+    class PaintBuffer;
+
     /* invisible controls keep their assigned size. gone controls occupy no space. */
     enum class Visibility { Visible, Invisible, Gone };
 
@@ -37,7 +40,7 @@ namespace wtl {
     private:
         friend class Frame;
         // Prepare the current frame before Windows resizes its backing surface.
-        static void BeginPreview(HWND parent, RECT& bounds);
+        static bool BeginPreview(HWND parent, RECT& bounds, PaintBuffer* capture = nullptr);
 
         // Call on release or lost capture so controls can resume native painting.
         static void FinishPreview(HWND parent, RECT& bounds);
@@ -53,8 +56,8 @@ namespace wtl {
 
         void SetRedraw(BOOL enabled);
         void MoveChildren();
-        bool PaintPreview();
-        bool DrawChildren(HDC dc, HPAINTBUFFER buffer) const;
+        bool PaintPreview(PaintBuffer* capture = nullptr, const Frame* cached = nullptr);
+        bool DrawChildren(HDC dc, HPAINTBUFFER buffer, const Frame* cached) const;
 
         HWND parent;
         RECT dirty {};

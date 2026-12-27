@@ -41,12 +41,12 @@ namespace {
         auto& prints = *reinterpret_cast<int*>(data);
         if (message == WM_PRINT) {
             assert(GetObjectType(reinterpret_cast<HDC>(w)) == OBJ_MEMDC);
-            assert(Alpha(list) == (prints ? 0 : 255));
+            assert(!wtl::Frame::IsOpaqueLayer(list) || Alpha(list) == (prints ? 0 : 255));
             ++prints;
         }
         if (message == WM_SIZE) {
             // The very first size change must already have a complete preview.
-            assert(prints && Alpha(list) == 0);
+            assert(prints && (!wtl::Frame::IsOpaqueLayer(list) || Alpha(list) == 0));
         }
         return DefSubclassProc(list, message, w, l);
     }
@@ -80,6 +80,62 @@ namespace {
         DeleteObject(region);
         DeleteDC(preview);
         ReleaseDC(frame, screen);
+    }
+
+    void CheckCachedResize(wtl::Frame& host, HWND frame, HWND list) {
+        const bool layered = wtl::Frame::IsOpaqueLayer(list);
+        HWND heading = CreateWindowW(L"STATIC", L"Title", WS_CHILD | WS_VISIBLE, 15, 20, 160, 24, frame, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
+        assert(heading);
+        ShowWindow(frame, SW_SHOWNOACTIVATE);
+        int commits = 0;
+        int prints = 0;
+        int headingPrints = 0;
+        auto arrange = [&]() {
+            RECT client {};
+            GetClientRect(frame, &client);
+            wtl::ChildLayout layout(frame);
+            layout.Place(heading, 15, 20, client.right - 30, 24);
+            layout.Place(list, 15, 70, client.right - 30, 120);
+            layout.Apply();
+        };
+        host.CacheWindowResize(
+            [&]() {
+                assert(!wtl::ChildLayout(frame).Resizing());
+                ++commits;
+                arrange();
+            },
+            { heading });
+        assert(SetWindowSubclass(heading, WatchList, 1, reinterpret_cast<DWORD_PTR>(&headingPrints)));
+        assert(SetWindowSubclass(list, WatchList, 1, reinterpret_cast<DWORD_PTR>(&prints)));
+        for (UINT end : { WM_EXITSIZEMOVE, WM_CANCELMODE }) {
+            RECT before {}, after {};
+            GetWindowRect(list, &before);
+            prints = commits = headingPrints = 0;
+            SendMessageW(frame, WM_ENTERSIZEMOVE, 0, 0);
+            const int finalWidth = end == WM_CANCELMODE ? 340 : 420;
+            int steps = 0;
+            for (int width : { 450, 360, 420, finalWidth }) {
+                assert(SetWindowPos(frame, nullptr, 0, 0, width, 280, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE));
+                arrange();
+                ++steps;
+                GetWindowRect(heading, &after);
+                assert(after.right - after.left == width - 30 && headingPrints == steps + 1);
+                GetWindowRect(list, &after);
+                assert(EqualRect(&before, &after));
+                assert(!commits && prints == 1);
+                assert(!layered || Alpha(list) == 0);
+            }
+            SendMessageW(frame, end, 0, 0);
+            GetWindowRect(list, &after);
+            assert(commits == 1 && prints == 2 && IsWindowVisible(list));
+            assert(!layered || Alpha(list) == 255);
+            assert(after.right - after.left == finalWidth - 30);
+        }
+        RemoveWindowSubclass(list, WatchList, 1);
+        host.CacheWindowResize({});
+        DestroyWindow(heading);
+        ShowWindow(frame, SW_HIDE);
     }
 
     void CheckLayeredResize(wtl::Frame& host, HWND frame, HWND list) {
@@ -174,11 +230,13 @@ int main() {
     acrylic.SetAcrylic(false);
     assert(!wtl::HasBackdrop(list) && !(GetWindowLongPtrW(list, GWL_EXSTYLE) & WS_EX_LAYERED));
     CheckFirstPaint(acrylic, frame, list);
+    CheckCachedResize(acrylic, frame, list);
 
     // Exercise the real panel buffer even when the test desktop disables
     // transparency. Inspect the same pixels that WM_PRINT sends to a preview.
     assert(SetPropW(frame, wtl::BackdropProperty, frame));
     CheckLayeredResize(acrylic, frame, list);
+    CheckCachedResize(acrylic, frame, list);
     constexpr int width = 160;
     constexpr int height = 32;
     RECT bounds { 0, 0, width, height };

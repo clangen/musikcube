@@ -83,7 +83,6 @@ public:
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpi)
         MESSAGE_HANDLER(WM_SETTINGCHANGE, OnTheme)
         MESSAGE_HANDLER(WM_THEMECHANGED, OnTheme)
-        MESSAGE_HANDLER(WM_EXITSIZEMOVE, OnResizeEnd)
         MESSAGE_HANDLER(WM_SIZE, OnSize)
         MESSAGE_HANDLER(WM_LBUTTONDOWN, OnBarDrag)
         MESSAGE_HANDLER(WM_MOUSEMOVE, OnMove)
@@ -222,7 +221,6 @@ private:
     LRESULT OnStaticColor(UINT, WPARAM dc, LPARAM control, BOOL&);
 
     // Sizing
-    LRESULT OnResizeEnd(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnSize(UINT, WPARAM, LPARAM value, BOOL&);
     void ArrangeChildren();
     void ArrangeToolbar(wtl::ChildLayout& layout);

@@ -2,6 +2,7 @@
 #include "panel.h"
 #include "layout/child-layout.h"
 #include "theme/theme.h"
+#include <algorithm>
 #include <commctrl.h>
 #include <dwmapi.h>
 
@@ -53,6 +54,8 @@ namespace wtl {
         }
     }
 
+    Frame::Frame() = default;
+
     Frame::~Frame() {
         Detach();
     }
@@ -76,6 +79,7 @@ namespace wtl {
         if (!window) {
             return;
         }
+        this->relayout = {};
         EndResize(window);
         if (active) {
             SetAcrylic(false);
@@ -119,6 +123,9 @@ namespace wtl {
     void Frame::SetAcrylic(bool requested) {
         if (!window) {
             return;
+        }
+        if (this->snapshot) {
+            EndResize(this->window);
         }
         ChildLayout::FinishPreview(window, preview);
         const bool allowed = initialized && TransparencyAllowed();
@@ -192,6 +199,15 @@ namespace wtl {
         return GetPropW(child, OpaqueControl) && (GetWindowLongPtrW(child, GWL_EXSTYLE) & WS_EX_LAYERED);
     }
 
+    void Frame::CacheWindowResize(std::function<void()> relayout, std::vector<HWND> live) {
+        this->relayout = std::move(relayout);
+        this->liveControls = std::move(live);
+    }
+
+    bool Frame::LiveDuringResize(HWND child) const {
+        return std::find(this->liveControls.begin(), this->liveControls.end(), child) != this->liveControls.end();
+    }
+
     void Frame::BeginResize(HWND host) {
         if (auto frame = Find(host)) {
             frame->resizing = true;
@@ -201,6 +217,12 @@ namespace wtl {
     void Frame::EndResize(HWND host) {
         if (auto frame = Find(host); frame && frame->resizing) {
             frame->resizing = false;
+            if (frame->snapshot) {
+                frame->snapshot.reset();
+                if (frame->relayout) {
+                    frame->relayout();
+                }
+            }
             ChildLayout::FinishPreview(host, frame->preview);
         }
     }
@@ -238,12 +260,19 @@ namespace wtl {
         if (message == WM_ENTERSIZEMOVE) {
             BeginResize(host);
         }
-        if (message == WM_WINDOWPOSCHANGING && self.resizing && !(reinterpret_cast<WINDOWPOS*>(l)->flags & SWP_NOSIZE))
+        if (message == WM_WINDOWPOSCHANGING && self.resizing && IsRectEmpty(&self.preview) &&
+            !(reinterpret_cast<WINDOWPOS*>(l)->flags & SWP_NOSIZE))
         {
             // WM_SIZE arrives too late to protect the first frame.
-            ChildLayout::BeginPreview(host, self.preview);
+            auto capture = self.relayout ? std::make_unique<PaintBuffer>() : nullptr;
+            if (ChildLayout::BeginPreview(host, self.preview, capture.get())) {
+                self.snapshot = std::move(capture);
+            }
+            else if (capture) {
+                EndResize(host);
+            }
         }
-        if (message == WM_EXITSIZEMOVE || message == WM_CANCELMODE) {
+        if (message == WM_EXITSIZEMOVE || message == WM_CANCELMODE || (message == WM_DPICHANGED && self.snapshot)) {
             EndResize(host);
         }
         if (message == WM_ERASEBKGND) {

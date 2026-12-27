@@ -1,12 +1,54 @@
 #include "child-layout.h"
 #include "drawing/panel.h"
 #include "drawing/frame.h"
+#include "theme/theme.h"
 #include <algorithm>
 #include <dwmapi.h>
 
 namespace wtl {
     namespace {
         constexpr wchar_t PreviewLayer[] = L"wtl.Frame.PreviewLayer";
+
+        bool CopyChild(const PaintBuffer& snapshot, HDC dc, HPAINTBUFFER buffer, HWND child, RECT source, RECT target) {
+            const int dx = target.left - source.left;
+            const int dy = target.top - source.top;
+            RECT body = source;
+            OffsetRect(&body, dx, dy);
+            if (EqualRect(&body, &target)) {
+                return snapshot.CopyTo(dc, target, dx, dy);
+            }
+
+            /* keep the scrollbar and border at the new outer edges. text
+            and rows inside the client area stay at their original scale. */
+            RECT client {};
+            GetClientRect(child, &client);
+            MapWindowPoints(child, GetParent(child), reinterpret_cast<POINT*>(&client), 2);
+            const int right = std::clamp<LONG>(source.right - client.right, 0, target.right - target.left);
+            const int bottom = std::clamp<LONG>(source.bottom - client.bottom, 0, target.bottom - target.top);
+            if (right &&
+                !snapshot.StretchTo(dc, { source.right - right, source.top, source.right, source.bottom },
+                    { target.right - right, target.top, target.right, target.bottom }))
+            {
+                return false;
+            }
+            if (bottom &&
+                !snapshot.StretchTo(dc, { source.left, source.bottom - bottom, source.right, source.bottom },
+                    { target.left, target.bottom - bottom, target.right, target.bottom }))
+            {
+                return false;
+            }
+            body.right -= right;
+            body.bottom -= bottom;
+            target.right -= right;
+            target.bottom -= bottom;
+            if ((right || bottom) && (target.right > body.right || target.bottom > body.bottom)) {
+                FillPanel(child, dc, target, Theme::Current().surface);
+                if (buffer && Frame::IsOpaqueLayer(child) && FAILED(BufferedPaintSetAlpha(buffer, &target, 255))) {
+                    return false;
+                }
+            }
+            return !IntersectRect(&body, &body, &target) || snapshot.CopyTo(dc, body, dx, dy);
+        }
 
         void SuspendLayers(HWND parent) {
             for (HWND child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
@@ -126,16 +168,18 @@ namespace wtl {
         }
     }
 
-    void ChildLayout::BeginPreview(HWND parent, RECT& bounds) {
-        if (!IsRectEmpty(&bounds) || !HasBackdrop(parent) || !IsWindowVisible(parent)) {
-            return;
+    bool ChildLayout::BeginPreview(HWND parent, RECT& bounds, PaintBuffer* capture) {
+        if (!IsRectEmpty(&bounds) || (!capture && !HasBackdrop(parent)) || !IsWindowVisible(parent)) {
+            return false;
         }
         ChildLayout initial(parent);
         GetClientRect(parent, &initial.dirty);
-        if (!IsRectEmpty(&initial.dirty) && initial.PaintPreview()) {
+        if (!IsRectEmpty(&initial.dirty) && initial.PaintPreview(capture)) {
             bounds = initial.dirty;
             SuspendLayers(parent);
+            return true;
         }
+        return false;
     }
 
     bool ChildLayout::Resizing() const {
@@ -144,6 +188,30 @@ namespace wtl {
     }
 
     void ChildLayout::Apply() {
+        if (auto frame = Frame::Find(this->parent); frame && frame->snapshot) {
+            /* only move controls that will repaint at their new bounds.
+            the others keep their original positions as bitmap coordinates. */
+            ChildLayout live(this->parent);
+            for (const auto& item : this->placements) {
+                if (frame->LiveDuringResize(item.child)) {
+                    live.placements.push_back(item);
+                }
+            }
+            if (!live.placements.empty()) {
+                live.MoveChildren();
+            }
+
+            /* an empty batch can still return the preview to its initial size. */
+            GetClientRect(this->parent, &this->dirty);
+            RedrawWindow(
+                this->parent, &this->dirty, nullptr, RDW_VALIDATE | RDW_NOERASE | RDW_NOFRAME | RDW_ALLCHILDREN);
+            if (this->PaintPreview(nullptr, frame)) {
+                UnionRect(&frame->preview, &frame->preview, &this->dirty);
+                return;
+            }
+            Frame::EndResize(this->parent);
+            return;
+        }
         if (placements.empty()) {
             return;
         }
@@ -242,7 +310,7 @@ namespace wtl {
         }
     }
 
-    bool ChildLayout::PaintPreview() {
+    bool ChildLayout::PaintPreview(PaintBuffer* capture, const Frame* cached) {
         // A normal client DC clips out the children of a WS_CLIPCHILDREN host.
         // This copy must cover them, including their borders and the gaps between them.
         HDC output = GetDCEx(parent, nullptr, DCX_CACHE);
@@ -256,7 +324,13 @@ namespace wtl {
 
         auto draw = [&](HDC dc, HPAINTBUFFER buffer) {
             SendMessageW(parent, WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc), 0);
-            complete = DrawChildren(dc, buffer);
+            complete = DrawChildren(dc, buffer, cached);
+            if (complete && capture) {
+                complete = false;
+                capture->Capture(dc, this->dirty, [&](HDC target) {
+                    complete = BitBlt(target, 0, 0, this->dirty.right, this->dirty.bottom, dc, 0, 0, SRCCOPY);
+                });
+            }
         };
 
         if (HasBackdrop(parent)) {
@@ -280,7 +354,7 @@ namespace wtl {
         return complete;
     }
 
-    bool ChildLayout::DrawChildren(HDC dc, HPAINTBUFFER buffer) const {
+    bool ChildLayout::DrawChildren(HDC dc, HPAINTBUFFER buffer, const Frame* cached) const {
         // Walk back to front so overlapping controls retain their z-order.
         HWND bottom = GetWindow(GetWindow(parent, GW_CHILD), GW_HWNDLAST);
 
@@ -292,6 +366,27 @@ namespace wtl {
             RECT bounds {}, overlap {};
             GetWindowRect(child, &bounds);
             MapWindowPoints(nullptr, parent, reinterpret_cast<POINT*>(&bounds), 2);
+
+            if (cached && !cached->LiveDuringResize(child)) {
+                const auto item =
+                    std::find_if(this->placements.begin(), this->placements.end(), [child](const Placement& move) {
+                        return move.child == child;
+                    });
+                RECT target = bounds;
+                if (item != this->placements.end()) {
+                    if (item->flags & SWP_HIDEWINDOW) {
+                        continue;
+                    }
+                    target = { item->x, item->y, item->x + item->width, item->y + item->height };
+                }
+                if (!IntersectRect(&overlap, &target, &this->dirty)) {
+                    continue;
+                }
+                if (!cached->snapshot || !CopyChild(*cached->snapshot, dc, buffer, child, bounds, target)) {
+                    return false;
+                }
+                continue;
+            }
 
             if (!IntersectRect(&overlap, &bounds, &dirty)) {
                 continue;

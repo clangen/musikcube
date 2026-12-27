@@ -64,6 +64,12 @@ namespace wtl {
                     view.left - shift, view.top - shiftY, SRCCOPY);
         }
 
+        bool StretchTo(HDC target, const RECT& from, const RECT& to) const {
+            return this->memory && target &&
+                StretchBlt(target, to.left, to.top, to.right - to.left, to.bottom - to.top, this->memory, from.left,
+                    from.top, from.right - from.left, from.bottom - from.top, SRCCOPY);
+        }
+
     private:
         HDC memory = nullptr;
         HBITMAP bitmap = nullptr;

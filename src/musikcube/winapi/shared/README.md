@@ -76,6 +76,8 @@ If a view omits a pane entirely, call `layout.Hide(hwnd)` for each of its contro
 
 The frame handles live window resizing. For a custom splitter, call `Frame::BeginResize(hwnd)` on drag start and `Frame::EndResize(hwnd)` on release or capture loss. Defer expensive column fitting until `layout.Resizing()` is false.
 
+For windows with many controls, call `frame.CacheWindowResize(relayout, { heading, slider })` after creating the children. Keep calling `layout.Apply()` on each size change. The listed controls move and repaint during the drag. The preview reuses the other controls' pixels until the frame calls `relayout` on release or cancellation.
+
 When one command changes both the contents and positions of native controls, create a `Frame::ScopedUpdate` before changing the first control and keep it alive through `layout.Apply()`. For example, switching views can add a list column while hiding the panes above it. The acrylic preview keeps the previous view visible until the new layout is ready. Keep the scope within the command handler so it ends before any asynchronous work returns.
 
 ### Rows and columns

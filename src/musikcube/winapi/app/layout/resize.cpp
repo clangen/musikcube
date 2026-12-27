@@ -1,11 +1,6 @@
 #include "app/main-window.h"
 #include "shared/layout/child-layout.h"
 
-LRESULT MainWindow::OnResizeEnd(UINT, WPARAM, LPARAM, BOOL&) {
-    Relayout();
-    return 0;
-}
-
 LRESULT MainWindow::OnSize(UINT, WPARAM, LPARAM value, BOOL&) {
     ArrangeChildren();
     return 0;
