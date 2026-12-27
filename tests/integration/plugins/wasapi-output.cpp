@@ -371,4 +371,5 @@ int main(int argc, char** argv) {
     api->destroy(instance);
     plugin.shutdown(pluginState);
     require(FreeLibrary(library) != 0, "unload plugin");
+    return formatResult == MC_ERROR_NOT_FOUND ? 77 : 0;
 }

@@ -144,7 +144,11 @@ int main(int argc, char** argv) {
         require(drainResult == MC_ERROR_IN_FLIGHT, "paused drain observes outstanding PCM before stop");
         require(native.Drain() == MC_ERROR_CANCELLED, "stopped drain reports cancellation");
         api.destroy(instance);
-    } else std::puts("No default DirectSound endpoint; playback checks skipped.");
+    }
+    else {
+        std::puts("No default DirectSound endpoint. Playback checks skipped.");
+    }
     plugin.shutdown(pluginState);
     require(FreeLibrary(library) != 0, "unload");
+    return defaultResult == MC_ERROR_NOT_FOUND ? 77 : 0;
 }

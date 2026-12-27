@@ -57,7 +57,7 @@ if(WIN32)
   add_test(NAME musikcore.integration.plugins.directsound_output
     COMMAND musikcore_directsound_output_test "$<TARGET_FILE:directsoundout>")
   set_tests_properties(musikcore.integration.plugins.directsound_output PROPERTIES
-    LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
+    LABELS "integration;musikcore;plugins;audio;hardware;contract" SKIP_RETURN_CODE 77 TIMEOUT 20)
   add_executable(musikcore_wasapi_output_test
     "${CMAKE_CURRENT_LIST_DIR}/wasapi-output.cpp"
     ../../src/plugins/wasapiout/WasapiOutput.cpp
@@ -75,7 +75,7 @@ if(WIN32)
   add_test(NAME musikcore.integration.plugins.wasapi_output
     COMMAND musikcore_wasapi_output_test "$<TARGET_FILE:wasapiout>")
   set_tests_properties(musikcore.integration.plugins.wasapi_output PROPERTIES
-    LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
+    LABELS "integration;musikcore;plugins;audio;hardware;contract" SKIP_RETURN_CODE 77 TIMEOUT 20)
   set(windows_plugin_fixtures)
   foreach(provider IN ITEMS nullout directsoundout wasapiout win32gdivis win32globalhotkeys cddadecoder)
     add_dependencies(musikcore_runtime_hardening_test ${provider})

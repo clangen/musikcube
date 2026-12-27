@@ -47,6 +47,17 @@ cmake --build --preset windows-release --target musikcube_tests
 ctest --test-dir build/windows-x64 -C Release --output-on-failure
 ```
 
+Before a release, run the output checks on a Windows machine with a default
+playback device. CTest marks missing endpoints as skipped. Confirm that both
+tests pass and check the verbose output for exclusive WASAPI support.
+
+```powershell
+ctest --test-dir build/windows-x64 -C Release -R '(directsound|wasapi)_output$' --verbose --no-tests=error
+```
+
+In the packaged player, switch outputs while playing, pause, seek and resume.
+Confirm that playback continues on the selected device.
+
 ### Build with Ninja
 
 From the same x64 Developer PowerShell, put `ninja` on `PATH`. CMake also uses `ccache` when it is available on `PATH`.
