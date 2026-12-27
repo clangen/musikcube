@@ -30,6 +30,10 @@ cmake --build --preset windows-debug
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The GUI and console executables, plugins, and runtime files are in `bin\Release` and `bin\Debug`. The [WinAPI](../src/musikcube/winapi) and [egui](../src/musikcube/egui) players build separately and share the same Release directory.
 
+With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 22.1.3 in
+`build/third-party`. Local and CI runs of `wtl-format` use that copy regardless
+of which LLVM version is on `PATH`.
+
 Visual Studio solution builds and the Debug and Release build presets skip test
 targets. To build and run the tests explicitly:
 

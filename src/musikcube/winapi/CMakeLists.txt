@@ -13,8 +13,8 @@ option(MUSIKCUBE_WTL_TESTS "Build WTL tests" OFF)
 option(MUSIKCUBE_WTL_SHARED_ONLY "Build the reusable WTL components without musikcore" OFF)
 option(MUSIKCUBE_WTL_DEMO "Build the standalone WTL controls demo" OFF)
 
+include("${root}/.cmake/StageSource.cmake")
 if(NOT WTL_ROOT)
-    include("${root}/.cmake/StageSource.cmake")
     stage_source(wtl git https://github.com/Win32-WTL/WTL.git
         065ef5597383c1231bd4892cf8e94331b29bdb97)
     set(WTL_ROOT "${wtl_SOURCE_DIR}")
@@ -44,16 +44,20 @@ if(MUSIKCUBE_WTL_TESTS)
         wtl_test(wtl-${test} wtl-${test}-test)
     endforeach()
 
-    find_program(CLANG_FORMAT NAMES clang-format)
-    if(CLANG_FORMAT)
-        file(GLOB_RECURSE format_sources CONFIGURE_DEPENDS shared/*.cpp shared/*.h "${unit_tests}/shared/*.cpp" demo/*.cpp demo/*.h)
-        if(NOT MUSIKCUBE_WTL_SHARED_ONLY)
-            file(GLOB_RECURSE app_sources CONFIGURE_DEPENDS app/*.cpp app/*.h "${unit_tests}/app/*.cpp"
-                "${root}/tests/integration/app/winapi/*.cpp")
-            list(APPEND format_sources ${app_sources})
-        endif()
-        wtl_test(wtl-format "${CLANG_FORMAT}" --dry-run --Werror ${format_sources})
+    # use the same standalone executable on developer machines and CI runners.
+    stage_source(clang_format archive
+        https://files.pythonhosted.org/packages/86/07/e5a31c0865e1e10d591c4e511e0db79873c0cf48bb62c3934543295b6f5a/clang_format-22.1.3-py2.py3-none-win_amd64.whl
+        426453233bea583775542da9b859de6e088bf32b4f393527fc5b05bbc7d33ae3)
+    set(clang_format "${clang_format_SOURCE_DIR}/clang_format/data/bin/clang-format.exe")
+    execute_process(COMMAND "${clang_format}" --version COMMAND_ERROR_IS_FATAL ANY)
+
+    file(GLOB_RECURSE format_sources CONFIGURE_DEPENDS shared/*.cpp shared/*.h "${unit_tests}/shared/*.cpp" demo/*.cpp demo/*.h)
+    if(NOT MUSIKCUBE_WTL_SHARED_ONLY)
+        file(GLOB_RECURSE app_sources CONFIGURE_DEPENDS app/*.cpp app/*.h "${unit_tests}/app/*.cpp"
+            "${root}/tests/integration/app/winapi/*.cpp")
+        list(APPEND format_sources ${app_sources})
     endif()
+    wtl_test(wtl-format "${clang_format}" --dry-run --Werror ${format_sources})
 
     add_executable(wtl-shared-dock-test "${unit_tests}/shared/dock-tree.cpp")
     target_link_libraries(wtl-shared-dock-test PRIVATE wtl-shared)
