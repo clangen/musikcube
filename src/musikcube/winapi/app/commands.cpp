@@ -110,6 +110,7 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
             AppendMenuW(appearance, MF_STRING | (PeakMeterColorsEnabled() ? MF_CHECKED : 0), IDM_PEAK_METER_COLORS,
                 Localize(L"peak_meter_colors").c_str());
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(appearance), Localize(L"appearance").c_str());
+            this->tray.AppendSettings(menu);
             HMENU languages = CreatePopupMenu();
             availableLocales = api::ReadLocales();
             std::sort(availableLocales.begin(), availableLocales.end());
@@ -131,6 +132,10 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
 
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(languages), Localize(L"language").c_str());
             AppendMenuW(menu, MF_STRING, IDM_ACTIVITY_LOG, Localize(L"activity_log").c_str());
+            if (this->tray.CloseToTray()) {
+                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(menu, MF_STRING, IDM_EXIT, Localize(L"exit").c_str());
+            }
         }
         else {
             const auto visualizers = api::ListVisualizers(*session.musikcore);

@@ -45,6 +45,20 @@ namespace wtl {
         return Shell_NotifyIconW(NIM_SETVERSION, &this->data) != FALSE;
     }
 
+    bool TrayIcon::Notify(const wchar_t* title, const wchar_t* message) const {
+        if (!this->installed || !message || !*message) {
+            return false;
+        }
+        /* keep transient text out of the icon data used to recover after
+        Explorer restarts. stale playback messages can be discarded. */
+        auto notice = this->data;
+        notice.uFlags = NIF_INFO | NIF_REALTIME;
+        notice.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
+        wcsncpy_s(notice.szInfoTitle, title ? title : L"", _TRUNCATE);
+        wcsncpy_s(notice.szInfo, message, _TRUNCATE);
+        return Shell_NotifyIconW(NIM_MODIFY, &notice) != FALSE;
+    }
+
     void TrayIcon::Remove() {
         if (this->data.hWnd) {
             RemoveWindowSubclass(this->data.hWnd, Input, callback);
@@ -96,6 +110,7 @@ namespace wtl {
             switch (LOWORD(l)) {
                 case NIN_SELECT:
                 case NIN_KEYSELECT:
+                case NIN_BALLOONUSERCLICK:
                     PostMessageW(owner, WM_COMMAND, self.openCommand, 0);
                     break;
                 case WM_CONTEXTMENU:

@@ -18,6 +18,8 @@ namespace wtl {
         only hide the owner if this succeeds. activation (including keyboard
         activation) and failed recovery after Explorer restarts send openCommand. */
         bool Show(HWND owner, HICON icon, const wchar_t* tooltip, WORD openCommand, HMENU menu = nullptr);
+        bool Installed() const { return this->installed; }
+        bool Notify(const wchar_t* title, const wchar_t* message) const;
         void Remove();
 
     private:

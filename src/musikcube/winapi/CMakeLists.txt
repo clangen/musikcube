@@ -125,6 +125,7 @@ add_executable(musikcube-winapi WIN32
     app/settings/server-store.cpp
     app/settings/server.cpp
     app/settings/theme-settings.cpp
+    app/tray.cpp
     app/uri.cpp
 
     resources/app.rc

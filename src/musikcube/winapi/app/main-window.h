@@ -7,6 +7,7 @@
 #include "shared/theme/theme.h"
 #include "shared/text/encoding.h"
 #include "session.h"
+#include "app/tray.h"
 #include "app/navigation/navigation.h"
 #include "app/library/track-selection.h"
 #include "../../shared/queue-removal.h"
@@ -78,6 +79,7 @@ public:
         MESSAGE_HANDLER(FloatingMoved, OnFloatingMoveEnd)
         MESSAGE_HANDLER(FloatingClose, OnFloatingClose)
         COMMAND_ID_HANDLER(IDM_ACTIVITY_LOG, OnLog)
+        COMMAND_RANGE_HANDLER(IDM_CLOSE_TO_TRAY, IDM_EXIT, OnTray)
         COMMAND_RANGE_HANDLER(IDM_LANGUAGE_FIRST, IDM_LANGUAGE_LAST, OnLanguage)
         MESSAGE_HANDLER(WM_GETMINMAXINFO, OnMinimum)
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpi)
@@ -185,6 +187,7 @@ private:
     static constexpr UINT SearchTimer = 1;
     static constexpr UINT SummaryRetryTimer = 4;
     static constexpr UINT CategoryRetryTimer = 7;
+    static constexpr UINT NotificationTimer = 8;
 
     static constexpr UINT SearchDebounceMs = 300;
     static constexpr UINT CategoryRetryMs = 250;
@@ -200,6 +203,8 @@ private:
     void ListenForUpdates();
     LRESULT OnMinimum(UINT, WPARAM, LPARAM l, BOOL&);
     LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnTray(WORD, WORD id, HWND, BOOL&);
+    void UpdateTrayPlayback(bool notify);
     LRESULT OnDestroy(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnWake(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTimer(UINT, WPARAM id, LPARAM, BOOL&);
@@ -405,6 +410,7 @@ private:
     FrameLayout frameLayout;
     wtl::DockSplitters<DockTree> splitters { this->frameLayout.tree, this->dock.drag };
     wtl::Frame frame;
+    PlayerTray tray;
     wtl::WindowZoom windowZoom;
     wtl::PaneHost sourcePane;
     PlaybackPanel transport;
