@@ -1,110 +1,145 @@
 4.0.0
 
-before upgrading:
+before upgrading
 
-* back up your musikcube settings and library database before starting 4.0.
-  the first writable open upgrades the database to schema 16. save your
-  current play queue as a playlist first if you want to keep it. existing
-  playlists and ratings carry over, but the old saved queue does not.
-* upgrade the server first, then update your remote clients. install into a
-  clean application directory and use plugins built for the new SDK.
-* we no longer publish 32-bit x86 builds for Windows or Linux. use the
-  Windows x64 or Linux x86_64 downloads. Raspberry Pi ARMv6 and ARMv8
-  packages are still available. macOS downloads now require Apple silicon.
+* back up your settings and library database. 4.0 upgrades the database
+  to schema 16 the first time it opens the library for writing.
+* install 4.0 in a clean directory. older plugins are no longer supported
+  and need to rebuilt against the new SDK.
+* we no longer publish 32-bit x86 builds for Windows or Linux. Raspberry Pi
+  packages are still available for ARMv6 and ARMv8.
+* macOS downloads now require Apple silicon.
+* removed WaveOut on Windows. if you used it, switch to another output
+  driver such as WASAPI or DirectSound.
 * musikdroid now requires Android 8.1 (API 27) or later.
 
-changes:
+library and playlists
 
-* preserve server settings, equalizer settings and saved output devices
-  when upgrading from 3.x.
-* fixed HTTP playback and artwork requests when a server password contains
-  a colon or leading or trailing spaces.
-* closing a player no longer overwrites a newer queue saved by another player.
-* added smart playlists! for example, you can have musikcube keep a list of
-  tracks you've rated 4 stars or higher but haven't played in the last 30 days.
-  - combine rules, choose a sort order, and optionally limit the number of
-    tracks in the playlist.
-  - press `F2` in the terminal app's playlist view to create a smart playlist,
-    edit its rules, or save the current results as a regular playlist.
-* added native desktop apps for Windows and macOS. the standard download
-  contains the terminal player. the WinAPI (Windows) and AppKit (macOS)
-  downloads include both the terminal and graphical players. drag
-  musikcube.app from the macOS disk image into Applications to install.
-  on macOS, hold Option at launch to clear the saved player preference.
-* added Rust and .NET bindings for musikcore, along with example players
-  written using egui, Ratatui, and WinUI.
-* you can now mix tracks from local and remote libraries in the same play
-  queue. if a library goes offline, its tracks stay in the queue and are
-  skipped until it reconnects.
-* local and streaming tabs in AppKit, WinAPI, and egui share a play queue. if you
-  enable `control playback on server`, that tab shows the server's queue.
-  switching tabs leaves playback running on both machines.
-* added remote playback control to the terminal app. when browsing a remote
-  library, you can stream audio to this machine or control playback on the
-  server. update the server and remote clients together for 4.0.0.
-* playlist changes now show up on other clients connected to the same server.
-* musikcube now tries to reconnect automatically if it loses its connection
-  to a remote library.
-* you can now start playing FLAC, Opus, Vorbis, and AAC streams while the
-  server is still transcoding them.
-* added a local via daemon mode on Unix. the terminal app starts or connects
-  to a local musikcubed instance so playback can continue after the app closes.
-* added command-line playback controls and live status for musikcubed.
-* musikcubed can now rescan your library periodically. set
-  `DaemonRescanIntervalSeconds` to `3600` in advanced settings for hourly
-  scans, then restart musikcubed. disabled by default.
-* added browsing and playlists by library source, including audio CDs, tracker
-  modules, and game music.
-* improved responsiveness when browsing large local and remote libraries, and
-  reduced how often views refresh during metadata scans.
-* added support for multiple genres per track. a track tagged `rock;pop`
-  will show up under both rock and pop.
-* added support for embedded lyrics in Opus, Vorbis, and FLAC files.
+* added smart playlists that update automatically as your library changes.
+  for example, find tracks you've rated 4 stars or higher but haven't
+  played in the last 30 days.
+* smart playlists support multiple rules, custom sorting and track limits.
+* browse and create playlists by source, including audio CDs, tracker
+  modules and game music.
+* improved browsing and search performance in large local and remote
+  libraries, especially during scans.
+* tracks can now belong to multiple genres. a track tagged `rock;pop`
+  appears under both rock and pop.
+* added support for embedded lyrics in Opus, Vorbis and FLAC files.
 * the indexer now picks up MP4 files that contain audio.
-* fixed a bug where the indexer could lose 1 and 2 star ratings in MP3 files.
-* added an option to show the filename for tracks without a title
-  (`ShowFilenameForUntitledTracks` in advanced settings).
-* sorting tracks by title now ignores case for ASCII characters.
-* enabling shuffle now puts the current track at the top of the play queue.
-  you can also remove tracks from the queue while shuffle is enabled.
-* reworked audio output to mix crossfades on a single output stream and keep
-  devices open across seeks and remote track changes.
-* you can now change the length of the crossfade in advanced settings
-  (`CrossfadeDurationMs`, default 1500 ms).
-* added the projectM visualizer on Windows, macOS, and Linux.
-* press `v` to choose a visualizer or `shift+v` to open the last one you used.
+* malformed metadata no longer interrupts game music and tracker scans.
+* fixed missing 1- and 2-star ratings when indexing MP3 files.
+* the indexer now keeps track ReplayGain values even without album gain.
+* added `ShowFilenameForUntitledTracks` to advanced settings.
+* sorting by title now ignores case for ASCII characters.
+
+playback and the play queue
+
+* mix tracks from local and remote libraries in the same play queue.
+* if a library goes offline, its tracks stay in the queue. playback skips
+  them until the library reconnects.
+* closing one player no longer overwrites a newer queue saved by another.
+* enabling shuffle now puts the current track first in the queue.
+* you can now remove tracks from the queue while shuffle is on.
+* crossfades now mix both tracks on a single output stream.
+* set the fade length in advanced settings with `CrossfadeDurationMs`
+  (default 1500 ms).
+* fixed playback progress jumping backwards after a seek.
+
+audio output
+
+* audio devices stay open across seeks and remote track changes.
 * added ASIO output and WASAPI exclusive mode on Windows.
-* switched CoreAudio output to AudioUnit on macOS and updated PulseAudio output
-  to use native callbacks on Linux.
-* fixed a byte order issue in the CoreAudio plugin (@barracuda156)
-* fixed a crash when skipping tracks in rapid succession using PipeWire.
-* fixed MPRIS seeking and improved now-playing metadata and playback updates
-  on Linux.
-* added clickable shortcuts to the playlist view in the terminal app.
-* press `/` in the key binding editor to search by command name or shortcut.
-* you can now use Super (Command on macOS) as a modifier in key bindings
-  if your terminal passes it through to musikcube.
-* added support for `ctrl+a`, `ctrl+e`, and `ctrl+u` in search fields.
-* you can now use the number keys to set the volume when the slider has focus.
+* switched CoreAudio output to AudioUnit on macOS.
+* fixed a byte order issue in CoreAudio (@barracuda156).
+* switched PulseAudio output to native callbacks.
+* fixed a PipeWire crash when skipping tracks in quick succession.
+* fixed MPRIS seeking and improved now-playing updates on Linux.
+
+remote libraries and musikcubed
+
+* choose whether to stream music to this computer or control playback on
+  the server. this works in both the terminal and desktop players.
+* musikcube now retries dropped connections to remote libraries.
+* playback can start while the server is still transcoding FLAC, Opus,
+  Vorbis or AAC audio.
+* added seeking during progressive HTTP playback.
+* fixed audio and artwork requests for passwords containing a colon or
+  leading or trailing spaces.
+* on Unix, `local via daemon` keeps music playing after the terminal player
+  closes. musikcube starts musikcubed if needed.
+* added command-line playback controls to musikcubed, including
+  `musikcubed --command=play-pause`.
+* `musikcubed --status` shows the current track and indexing progress.
+* musikcubed can now rescan your library on a schedule. for hourly scans,
+  set `DaemonRescanIntervalSeconds` to `3600` and restart the daemon.
+
+visualizers
+
+* added projectM on Windows, macOS and Linux. use the bundled presets or
+  load your own collection of `.milk` files.
+* visualizers now account for output buffering to stay in sync with playback.
+
+terminal player
+
+* press `F2` in the playlist view to create or edit a smart playlist, or
+  save its current results as a regular playlist.
+* added clickable shortcuts to the playlist view.
+* press `v` to choose a visualizer or `shift+v` to reopen the last one.
+* press `/` in the key binding editor to search by command or shortcut.
+* key bindings now support Super (Command on macOS) in terminals that
+  pass it through.
+* search fields now support `ctrl+a`, `ctrl+e` and `ctrl+u`.
+* press Escape to clear a search and return to the list.
+* use the number keys to set the volume when the slider has focus.
 * added the `nord` and `aimp dark` (@adem4ik) themes.
-* themes that only specify RGB colors now work in 256-color mode, too.
-* updated ru_RU localization (@adem4ik)
-* rebuilt the musikdroid interface with paged library browsing, larger text,
-  adjustable interface scaling, and a configurable accent color. migrated to
-  Jetpack Compose with coroutines.
-* rebuilt musikcore's application and plugin SDKs around separate C APIs, with
-  header-only C++ wrappers. apps and plugins built with older SDKs need to be
-  ported and rebuilt.
-* moved the terminal app onto the public SDK.
-* improved CMake support for dependencies installed in non-standard locations.
-* updated standalone packaging and automated builds for Windows x64, macOS
-  arm64, and Linux x64 and ARM. added automated FreeBSD builds and tests.
+* RGB-only themes now work in 256-color mode.
+* on Windows, `musikcube.exe` now uses DirectWrite and supports Acrylic
+  backgrounds.
+* Unix terminals with missing terminfo entries fall back to `xterm-256color`.
+* updated ncurses to 6.6 on macOS.
+* updated the Russian translation (@adem4ik).
 
---------------------------------------------------------------------------------
+musikdroid
 
-3.0.6
-* workaround missing terminfo on Unix machines by falling back to xterm-256
-* upgrade to ncurses 6.6 on macOS
+* rebuilt the Android interface with Jetpack Compose.
+* large libraries load a page at a time. musikdroid remembers your place
+  when you return from an album or track list.
+* increased the default text size and added adjustable interface scaling.
+* added a configurable accent color.
+* the Android release now uses portrait orientation.
+* migrated playback to Media3.
+* remote control requires a server with playback API version 22 or newer.
+* on Android 17 and later, musikdroid requests local network access to
+  connect to your server.
+* Android backups and device transfers now exclude musikdroid data.
+
+new desktop players
+
+musikcube now has three graphical players. all three share the terminal
+player's music library and playback engine.
+
+* WinAPI — a native Windows player, distributed as a ZIP.
+* AppKit — a native macOS player, distributed as a disk image.
+* egui — a cross-platform player for Linux and Windows.
+
+the terminal player is still available in the standard downloads. it's
+also bundled with WinAPI and AppKit. egui ships separately.
+
+for developers
+
+* rebuilt the application and plugin SDKs around separate C APIs with
+  header-only C++ wrappers. see doc/musikcore-sdk-migration.md.
+* migrated the terminal player and musikcubed to the public SDK.
+* added Rust bindings for musikcore. the .NET and Swift bindings live in
+  the separate musikcube-experimental project.
+* added an iOS streaming SDK for ARM64 devices and simulators.
+* CMake now builds the native Windows and macOS players by default.
+* desktop builds now require C++20.
+* improved CMake detection of dependencies in non-standard locations.
+* run `node script/doctor.js` to check your build environment.
+* updated standalone packaging for Windows, macOS and Linux.
+* added automated FreeBSD builds and tests.
 
 --------------------------------------------------------------------------------
 
