@@ -111,6 +111,7 @@ add_executable(musikcube-winapi WIN32
 
     app/main-window.cpp
     app/main.cpp
+    app/player-instance.cpp
 
     app/navigation/navigation.cpp
     app/navigation/playlist-editing.cpp

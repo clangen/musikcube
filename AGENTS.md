@@ -76,6 +76,7 @@
 
 ## Testing, review, and decisions
 
+- When launching the WinAPI player for automated UI checks, pass `--allow-multiple-instances` as the first argument and use a temporary `APPDATA` profile. This keeps the user's player and settings out of the test. Omit the flag when testing single-instance behavior itself.
 - Check new or revised text layouts with longer translations or expanded test strings. Verify that controls fit their containers, stay usable, and do not overlap. Include relevant alternate states and unselected choices.
 - Verify changes through their normal entry point. Add tests alongside behavior changes for meaningful contracts or reproduced regressions that existing tests miss, rather than backfilling untouched code. Avoid coverage padding and tests that mirror implementation; use the smallest reliable setup with maintenance cost proportionate to risk.
 - For a reproducible bug, write a regression test at the smallest reliable seam before fixing it. Confirm it fails for the expected reason on the unfixed code, then apply the fix and rerun it to confirm it passes. Use events and explicit gates to establish ordering. Bound deadlocks at the test-process boundary. Keep wall-clock waits and polling out of test synchronization.

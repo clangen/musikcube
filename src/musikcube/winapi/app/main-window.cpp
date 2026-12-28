@@ -1,6 +1,7 @@
 #include "main-window.h"
 #include "app/dialogs/dialogs.h"
 #include "entry-points.h"
+#include "app/player-instance.h"
 #include "shared/drawing/panel.h"
 #include "shared/controls/sidebar.h"
 #include "shared/theme/caption-theme.h"
@@ -228,6 +229,12 @@ LRESULT MainWindow::OnEndSession(UINT, WPARAM ending, LPARAM, BOOL& handled) {
     return 0;
 }
 
+void MainWindow::RestorePlayer() {
+    this->mini.Dismiss(true);
+    this->tray.Restore();
+    this->SyncMeters();
+}
+
 LRESULT MainWindow::OnTray(WORD event, WORD id, HWND, BOOL&) {
     if (!this->IsWindowEnabled() && (id == IDM_TRAY_TOGGLE || id == IDM_TRAY_RESTORE)) {
         ::SetForegroundWindow(::GetLastActivePopup(this->m_hWnd));
@@ -237,19 +244,18 @@ LRESULT MainWindow::OnTray(WORD event, WORD id, HWND, BOOL&) {
     if (id == IDM_TRAY_TOGGLE && this->tray.CloseToTray()) {
         this->mini.Toggle(this->tray.Bounds(), event == NIN_KEYSELECT, this->frame.AcrylicActive());
     }
+    else if (id == IDM_TRAY_RESTORE) {
+        this->RestorePlayer();
+        if (!this->tray.CloseToTray()) {
+            this->session.activityLog.Append(Localize(L"tray_unavailable"));
+        }
+    }
     else {
         this->mini.Dismiss(true);
 
         if (id == IDM_EXIT) {
             this->ShowWindow(SW_HIDE);
             this->DestroyWindow();
-        }
-        else if (id == IDM_TRAY_RESTORE) {
-            this->tray.Restore();
-            this->SyncMeters();
-            if (!this->tray.CloseToTray()) {
-                this->session.activityLog.Append(Localize(L"tray_unavailable"));
-            }
         }
         else if (id == IDM_TRAY_REFRESH) {
             this->tray.RefreshIcon();
@@ -305,6 +311,7 @@ LRESULT MainWindow::OnDestroy(UINT, WPARAM, LPARAM, BOOL&) {
     session.Close();
 
     connectionMessage.ClearFonts();
+    PlayerInstance::Remove(this->m_hWnd);
     PostQuitMessage(0);
     return 0;
 }
@@ -365,7 +372,7 @@ void MainWindow::Report(mc_result result) {
     }
 }
 
-int RunMainWindow(int show, bool indexer, std::wstring remoteHost) {
+int RunMainWindow(PlayerInstance& player, int show, bool indexer, std::wstring remoteHost) {
     MainWindow window;
 
     if (!window.Create(nullptr, CWindow::rcDefault, L"musikcube", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN)) {
@@ -383,6 +390,10 @@ int RunMainWindow(int show, bool indexer, std::wstring remoteHost) {
     }
 
     window.RestoreLibrarySelection(remoteHost);
+    if (!player.Publish(window)) {
+        window.DestroyWindow();
+        return 1;
+    }
 
     constexpr int zoomStep = 10;
     constexpr LPARAM keyWasDown = 1L << 30;

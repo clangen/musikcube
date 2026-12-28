@@ -60,35 +60,8 @@ void Connections::Restore(const std::wstring& host) {
     auto saved = LoadConnections();
     profiles = std::move(saved.profiles);
 
-    // A command-line host overrides the selected tab without replacing the
-    // other saved servers or copying credentials from an unrelated profile.
     if (!host.empty()) {
-        Server requested;
-        requested.host = host;
-        const auto found = std::find_if(profiles.begin(), profiles.end(), [&](const Server& s) {
-            return s.SameEndpoint(requested);
-        });
-
-        if (found != profiles.end()) {
-            found->open = true;
-            saved.selected = found->id;
-        }
-        else {
-            requested.id = NextServerId(profiles);
-            requested.name = host;
-            auto nameInUse = [&](const Server& profile) {
-                return _wcsicmp(profile.Title().c_str(), requested.name.c_str()) == 0;
-            };
-
-            int suffix = 2;
-            while (std::any_of(profiles.begin(), profiles.end(), nameInUse)) {
-                requested.name = host + L" (" + std::to_wstring(suffix++) + L")";
-            }
-
-            saved.selected = requested.id;
-            profiles.push_back(std::move(requested));
-        }
-
+        saved.selected = this->EnsureHost(host);
         SaveConnections(profiles, saved.selected);
     }
 
@@ -101,6 +74,42 @@ void Connections::Restore(const std::wstring& host) {
     }
 
     tabsChanged();
+}
+
+/* match the endpoint without taking credentials from an unrelated
+profile. relaunches must leave the other live connections intact. */
+ServerId Connections::EnsureHost(const std::wstring& host) {
+    Server requested;
+    requested.host = host;
+    const auto found = std::find_if(this->profiles.begin(), this->profiles.end(), [&](const Server& s) {
+        return s.SameEndpoint(requested);
+    });
+
+    if (found != this->profiles.end()) {
+        found->open = true;
+        return found->id;
+    }
+
+    requested.id = NextServerId(this->profiles);
+    requested.name = host;
+    auto nameInUse = [&](const Server& profile) {
+        return _wcsicmp(profile.Title().c_str(), requested.name.c_str()) == 0;
+    };
+
+    int suffix = 2;
+    while (std::any_of(this->profiles.begin(), this->profiles.end(), nameInUse)) {
+        requested.name = host + L" (" + std::to_wstring(suffix++) + L")";
+    }
+
+    this->profiles.push_back(std::move(requested));
+    return this->profiles.back().id;
+}
+
+void Connections::OpenHost(const std::wstring& host) {
+    const auto id = this->EnsureHost(host);
+    SaveConnections(this->profiles, id);
+    this->SyncOrder();
+    this->Select(id);
 }
 
 void Connections::SyncOrder() {

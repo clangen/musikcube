@@ -35,6 +35,20 @@ To build just the terminal frontends without ATL or WTL, run
 `node script/generate-windows-solution.js -DMUSIKCUBE_BUILD_NATIVE_APP=OFF`.
 Pass `ON` to include the WinAPI player again.
 
+Launching the WinAPI player again brings the running window forward, including
+when minimized or closed to the tray. The standalone URI player is independent.
+For a separate test window, put `--allow-multiple-instances` first. This skips
+activation in both directions. Set `APPDATA` for the test process separately
+to isolate its library and settings.
+
+```powershell
+.\bin\Release\musikcube-winapi.exe --allow-multiple-instances --library
+```
+
+To check startup and tray restoration, close the player and run
+`./tests/ui/winapi/single-instance.ps1 -Player ./bin/Release/musikcube-winapi.exe`
+from an interactive Windows desktop with the notification area available.
+
 With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 22.1.3 in
 `build/third-party`. Local and CI runs of `wtl-format` use that copy regardless
 of which LLVM version is on `PATH`.

@@ -38,7 +38,8 @@ namespace api = musik::core::api;
 // Each group of handlers is implemented beside the feature it connects.
 class MainWindow : public CWindowImpl<MainWindow> {
 public:
-    DECLARE_WND_CLASS_EX(L"MusikcubeWtl", CS_DBLCLKS, -1)
+    static constexpr wchar_t FrameClass[] = L"MusikcubeWtl";
+    DECLARE_WND_CLASS_EX(FrameClass, CS_DBLCLKS, -1)
     enum {
         Search = 100,
         Tracks,
@@ -73,6 +74,7 @@ public:
     // clang-format off
     BEGIN_MSG_MAP(MainWindow)
         MESSAGE_HANDLER(WM_CREATE, OnCreate)
+        MESSAGE_HANDLER(WM_COPYDATA, OnLaunch)
         MESSAGE_HANDLER(taskbarCreated, OnTaskbarCreated)
         MESSAGE_HANDLER(WM_DWMSENDICONICTHUMBNAIL, OnThumbnail)
         MESSAGE_HANDLER(CloseLibraryTab, OnCloseLibraryTab)
@@ -211,6 +213,8 @@ private:
     void ListenForUpdates();
     LRESULT OnMinimum(UINT, WPARAM, LPARAM l, BOOL&);
     LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnLaunch(UINT, WPARAM, LPARAM, BOOL&);
+    void RestorePlayer();
     LRESULT OnTray(WORD, WORD id, HWND, BOOL&);
     inline static const UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
     LRESULT OnTaskbarCreated(UINT, WPARAM, LPARAM, BOOL&);

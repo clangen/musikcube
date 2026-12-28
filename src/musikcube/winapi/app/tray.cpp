@@ -192,6 +192,6 @@ void PlayerTray::Fade(bool show) {
         }
     });
     if (show) {
-        ShowWindow(window, SW_SHOWNA);
+        ShowWindow(window, SW_SHOW);
     }
 }

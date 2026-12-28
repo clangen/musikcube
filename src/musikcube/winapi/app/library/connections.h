@@ -17,6 +17,7 @@ public:
         Changed libraryChanged, Failure failure);
 
     void Restore(const std::wstring& host = {});
+    void OpenHost(const std::wstring& host);
     void Apply(Servers updated);
     void Select(ServerId id);
     void Close(ServerId id);
@@ -47,6 +48,7 @@ private:
     };
 
     enum class Selection { Background, WhenConnected, Immediate };
+    ServerId EnsureHost(const std::wstring& host);
     void SyncOrder();
     void Open(const Server& profile, Selection selection);
     void Activate(ServerId id);
