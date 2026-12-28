@@ -379,20 +379,8 @@ static constexpr NSTimeInterval coverTransition = 0.18;
         initWithTarget:self
                buttons:@[ equalizerTool, button(self, @"configure", @"Settings", @selector(settingsMenu:)) ]];
 }
-- (NSMenu *)settingsMenu {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Settings"];
-    item(menu, @"Audio Settings…", self, @selector(configureOutput:));
-    item(menu, @"Appearance Settings…", self, @selector(showAppearance:), @",");
-    item(menu, @"Server Settings…", self, @selector(serverSettings:));
-    item(menu, @"Advanced Settings…", self, @selector(advancedSettings:));
-    item(menu, @"Plugins…", self, @selector(plugins:));
-    item(menu, @"Connections…", self, @selector(showConnections:), @"k");
-    [menu addItem:NSMenuItem.separatorItem];
-    item(menu, @"Music Folders…", self, @selector(folders:), @"o");
-    item(menu, @"Scan Library", self, @selector(rescan:));
-    item(menu, @"Stop Scan", self, @selector(cancelScan:));
-    [menu addItem:NSMenuItem.separatorItem];
 
+- (void)addLayoutMenuTo:(NSMenu *)menu {
     NSMenu *layout = submenu(menu, @"Layout");
     item(layout, @"Genre Pane", self, @selector(toggleGenres:)).state = dockView.showsGenres;
     BOOL right = dockView.sourcesRight;
@@ -408,10 +396,30 @@ static constexpr NSTimeInterval coverTransition = 0.18;
         .state = libraryBar.dockedAtBottom;
     [layout addItem:NSMenuItem.separatorItem];
     item(layout, @"Reset Layout", self, @selector(resetLayout:));
+}
 
+- (NSMenu *)settingsMenu {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Settings"];
+    item(menu, @"Audio…", self, @selector(configureOutput:));
+    item(menu, @"Appearance…", self, @selector(showAppearance:), @",");
+    [self addLayoutMenuTo:menu];
+
+    [menu addItem:NSMenuItem.separatorItem];
+    item(menu, @"Music Folders…", self, @selector(folders:), @"o");
+    item(menu, @"Rescan Library", self, @selector(rescan:));
+    item(menu, @"Stop Scan", self, @selector(cancelScan:));
+
+    [menu addItem:NSMenuItem.separatorItem];
+    item(menu, @"Connections…", self, @selector(showConnections:), @"k");
+    item(menu, @"Local Server…", self, @selector(serverSettings:));
+
+    [menu addItem:NSMenuItem.separatorItem];
+    item(menu, @"Plugins…", self, @selector(plugins:));
+    item(menu, @"Advanced…", self, @selector(advancedSettings:));
     item(menu, @"Activity Log", self, @selector(showActivity:));
     return menu;
 }
+
 - (BOOL)validateMenuItem:(NSMenuItem *)entry {
     SEL action = entry.action;
     if (action == @selector(command:)) {

@@ -143,7 +143,7 @@ static NSControl *findControl(NSView *view, NSString *identifier) {
 @implementation Browser (NativeChecks)
 static void checkAdvancedSettings(Browser *app) {
     auto open = [&] {
-        NSMenuItem *entry = [[app settingsMenu] itemWithTitle:@"Advanced Settings…"];
+        NSMenuItem *entry = [[app settingsMenu] itemWithTitle:@"Advanced…"];
         check(entry && [NSApp sendAction:entry.action to:entry.target from:entry],
               "open Advanced Settings from the gear menu");
         [app->settingsPanel layoutIfNeeded];
@@ -1999,13 +1999,26 @@ static void checkMenuBarPlayer(Browser *app) {
 static void checkSettingsMenu(Browser *app) {
     NSMenu *menu = [app settingsMenu];
     [menu update];
-    check([menu itemWithTitle:@"Music Folders…"].action == @selector(folders:),
+    NSMutableArray *entries = [NSMutableArray array];
+    for (NSMenuItem *entry in menu.itemArray) {
+        [entries addObject:entry.isSeparatorItem ? NSNull.null : entry.title];
+        check(entry.hasSubmenu == [entry.title isEqual:@"Layout"], "only Layout opens a submenu");
+    }
+    check([entries isEqual:@[
+        @"Audio…", @"Appearance…", @"Layout", NSNull.null,
+        @"Music Folders…", @"Rescan Library", @"Stop Scan", NSNull.null,
+        @"Connections…", @"Local Server…", NSNull.null,
+        @"Plugins…", @"Advanced…", @"Activity Log"
+    ]], "the gear menu groups player, library, network and maintenance commands");
+
+    check([menu itemWithTitle:@"Music Folders…"].action == @selector(folders:) &&
+              [[menu itemWithTitle:@"Music Folders…"].keyEquivalent isEqual:@"o"],
           "Settings opens the music folder editor");
-    for (NSString *name in @[ @"Music Folders…", @"Scan Library", @"Stop Scan" ]) {
+    for (NSString *name in @[ @"Music Folders…", @"Rescan Library", @"Stop Scan" ]) {
         NSMenuItem *entry = [menu itemWithTitle:name];
         check(entry && entry.enabled == ![app browsingRemote], "library commands follow the selected library");
     }
-    check([menu itemWithTitle:@"Server Settings…"].enabled && [menu itemWithTitle:@"Connections…"].enabled &&
+    check([menu itemWithTitle:@"Local Server…"].enabled && [menu itemWithTitle:@"Connections…"].enabled &&
               [[menu itemWithTitle:@"Connections…"].keyEquivalent isEqual:@"k"],
           "local server settings and Connections are available from any library");
     if ([app browsingRemote]) {
@@ -3182,9 +3195,9 @@ static void checkTerminalArguments() {
         checkDocking(app);
         checkConnections(test, interactive);
         NSMenu *settings = [app settingsMenu];
-        NSMenuItem *appearance = [settings itemWithTitle:@"Appearance Settings…"];
+        NSMenuItem *appearance = [settings itemWithTitle:@"Appearance…"];
         NSMenuItem *shortcut = [NSApp.mainMenu.itemArray.firstObject.submenu itemWithTitle:@"Appearance Settings…"];
-        check(![settings itemWithTitle:@"Appearance"] && appearance && !appearance.submenu &&
+        check([appearance.keyEquivalent isEqual:@","] && !appearance.submenu &&
                   appearance.action == @selector(showAppearance:) && shortcut.action == appearance.action &&
                   [shortcut.keyEquivalent isEqual:@","],
               "Settings and Command-comma open the same dialog without a submenu");
@@ -3293,8 +3306,10 @@ static void checkTerminalArguments() {
             checkTransportButton(app, NO);
         }
         app->window.appearance = nil;
-        [app configureOutput:nil];
-        check([app->settingsPanel.title isEqual:@"Audio Settings"], "audio dialog opens");
+        NSMenuItem *audio = [settings itemWithTitle:@"Audio…"];
+        check([NSApp sendAction:audio.action to:audio.target from:audio] &&
+                  [app->settingsPanel.title isEqual:@"Audio Settings"],
+              "Audio opens the audio settings dialog");
         auto deviceConfig = api::ReadOutputConfiguration(*app->core);
         check(api::SelectOutputDevice(*app->core, deviceConfig.selectedDriver, "") == MC_OK, "select system default");
         auto devicePicker = [&]() -> NSPopUpButton * {
