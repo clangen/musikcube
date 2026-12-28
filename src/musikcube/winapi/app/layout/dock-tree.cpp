@@ -43,7 +43,7 @@ void DockTree::Reset(bool sourcesRight, const std::array<int, 3>& order) {
                               : Split(true, sidebarShare, Leaf(DockItem::Sources), std::move(content));
 }
 
-void DockTree::Arrange(RECT bounds, bool showGenres, bool browseVisible) {
+void DockTree::Arrange(RECT bounds, bool showGenres, bool browseVisible, int sourceWidth, SIZE equalizer) {
     HiddenPanes hidden;
     hidden.set(static_cast<size_t>(DockItem::Genres), !browseVisible || !showGenres);
     hidden.set(static_cast<size_t>(DockItem::Artists), !browseVisible);
@@ -51,5 +51,14 @@ void DockTree::Arrange(RECT bounds, bool showGenres, bool browseVisible) {
 
     /* these are soft minimums. when the frame is too small the tree
     divides the available space without pushing panes offscreen. */
-    PaneTree::Arrange(bounds, hidden, { 156, 50 });
+    this->ArrangeWithMinimums(bounds, hidden, [&](DockItem pane) {
+        constexpr SIZE minimum { 156, 50 };
+        if (pane == DockItem::Sources) {
+            return SIZE { std::max<LONG>(minimum.cx, sourceWidth), minimum.cy };
+        }
+        if (pane == DockItem::Equalizer) {
+            return SIZE { std::max(minimum.cx, equalizer.cx), std::max(minimum.cy, equalizer.cy) };
+        }
+        return minimum;
+    });
 }

@@ -25,6 +25,7 @@ namespace wtl {
         std::function<HFONT()> font;
         // An optional content height leaves only the side borders resizable.
         std::function<int(int)> clientHeight;
+        std::function<SIZE()> minimumClient;
         std::function<void(ChildLayout&, int)> arrangeContent;
         // Supply the height when the first of two controls is already a heading.
         int fixedHeadingHeight = 0;

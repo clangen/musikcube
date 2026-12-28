@@ -204,7 +204,11 @@ void MainWindow::ResetSummary() {
     KillTimer(SummaryRetryTimer);
 
     if (session.musikcore) {
+        const auto digits = this->summary.MinuteDigits();
         summary.Reset(*session.musikcore);
+        if (digits != this->summary.MinuteDigits()) {
+            this->MeasureTrackColumns();
+        }
     }
 }
 
@@ -367,7 +371,11 @@ void MainWindow::ReadSummaryPage() {
     // Each page completes asynchronously. Keep one read in flight and
     // wait only when the SDK can't accept another request.
     try {
-        summary.Read(*session.musikcore, trackList.window->Result(), [this](bool complete) {
+        const auto digits = this->summary.MinuteDigits();
+        summary.Read(*session.musikcore, trackList.window->Result(), [this, digits](bool complete) {
+            if (digits != this->summary.MinuteDigits()) {
+                this->MeasureTrackColumns();
+            }
             if (!complete) {
                 ReadSummaryPage();
             }

@@ -70,6 +70,8 @@ public:
 
     CEdit search;
     CListBox sidebar;
+    HWND sidebarTips = nullptr;
+    std::wstring sidebarTip;
     int dropPlaylistRow = -1;
     int hoverSidebarRow = -1, hoverChevronRow = -1, hoverActionRow = -1, pressedActionRow = -1;
     HWND playlistEditor = nullptr;

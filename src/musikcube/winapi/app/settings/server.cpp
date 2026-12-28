@@ -1,3 +1,4 @@
+#include "app/dialogs/dialog-layout.h"
 #include "resources/resources.h"
 #include "shared/controls/dialog-input.h"
 #include "shared/controls/list-view.h"
@@ -96,7 +97,6 @@ namespace {
             list = GetDlgItem(dialog, IDC_SERVER_LIST);
             LocalizeDialog(dialog);
             wtl::ApplyCaptionTheme(dialog);
-            wtl::CenterDialog(dialog);
             SendDlgItemMessageW(dialog, IDC_SERVER_NAME, EM_SETCUEBANNER, FALSE,
                 reinterpret_cast<LPARAM>(Localize(L"default_connection_name").c_str()));
 
@@ -117,6 +117,8 @@ namespace {
                 AddChoice(dialog, IDC_STREAMING_BITRATE, std::to_wstring(rate) + L" kbps", rate);
             }
 
+            DialogLayout::Connections(dialog);
+            wtl::CenterDialog(dialog);
             ListView_SetExtendedListViewStyle(list, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT);
             LVCOLUMNW column {};
             column.mask = LVCF_WIDTH;
@@ -227,7 +229,7 @@ namespace {
 
         bool Validate() {
             const auto problem = ValidateServers(draft);
-            SetDlgItemTextW(dialog, IDC_SERVER_MESSAGE, problem.c_str());
+            DialogLayout::Message(dialog, problem, IDC_SERVER_MESSAGE);
             EnableWindow(GetDlgItem(dialog, IDOK), problem.empty());
             return problem.empty();
         }

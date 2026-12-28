@@ -3,6 +3,7 @@
 #include "shared/layout/window-placement.h"
 #include "shared/controls/icon-button.h"
 #include "shared/controls/sidebar.h"
+#include "shared/layout/measure.h"
 #include "shared/controls/list-view.h"
 #include "shared/theme/menu.h"
 #include "app/library/summary-bar.h"
@@ -119,6 +120,40 @@ HFONT MainWindow::FontFor(HWND control, bool bold) {
     return font;
 }
 
+namespace {
+    int SidebarWidth(HWND list, HFONT bold, int size) {
+        /* measure the built-in rows once per font change. leave room for
+        the source chevron and the plus button even before any playlists load. */
+        const wtl::TextMetrics metrics(list, bold);
+        const wtl::SidebarMetrics row(size);
+        const auto buttons = [&](wtl::SidebarChevron chevron) {
+            return -wtl::SidebarButtons(list, {}, size, { chevron, wtl::SidebarAction::Add }).textRight;
+        };
+        const int source = buttons(wtl::SidebarChevron::Collapsed);
+        const int add = buttons(wtl::SidebarChevron::None);
+        int width = 0;
+        const auto fit = [&](const wchar_t* key, int inset) {
+            width = std::max(width, inset + metrics.Width(Localize(key)));
+        };
+        fit(L"playlists", row.iconLeft + add);
+        for (auto key : { L"library", L"browse_by_source" }) {
+            fit(key, row.iconLeft);
+        }
+        for (auto key : { L"all_tracks", L"now_playing", L"search_prompt" }) {
+            fit(key, row.textLeft);
+        }
+        for (auto key : { L"music_files", L"audio_cd", L"audio_cds", L"tracker_modules", L"game_music" }) {
+            fit(key, row.textLeft + source);
+        }
+        return width;
+    }
+}
+
+void MainWindow::MeasureTrackColumns() {
+    this->trackList.MeasureColumns(this->boldFont,
+        Scale(FrameLayout::ListTextInset) + Scale(FrameLayout::ListTextEndInset), this->summary.MinuteDigits());
+}
+
 void MainWindow::SetFonts() {
     sourcePane.SetZoom(frameLayout.zoomPercent);
     const HFONT regularFont = FontFor(m_hWnd);
@@ -140,6 +175,7 @@ void MainWindow::SetFonts() {
         }
     }
 
+    this->MeasureTrackColumns();
     status.SetFont(boldFont);
     tabs.SetMetrics(frameLayout.zoomPercent, TabPaneEdge());
     this->tabs.FitItems();
@@ -148,6 +184,9 @@ void MainWindow::SetFonts() {
     // The themes include native 16, 20, 24, 28 and 32 px icons. Round the
     // inset when centering so we don't resample the icon to fit the button.
     constexpr int IconSize = 16;
+    const int sidebar = SidebarWidth(this->navigation.sidebar, FontFor(this->navigation.sidebar, true),
+        this->frameLayout.Pixels(this->navigation.sidebar, IconSize));
+    this->frameLayout.sourceWidth = this->frameLayout.Logical(this->navigation.sidebar, sidebar) + 1;
     transport.toolIcons.Resize(frameLayout.Pixels(transport.playPause, IconSize), Scale(IconSize));
     navigation.sidebar.SetItemHeight(0, frameLayout.Pixels(navigation.sidebar, 26));
 

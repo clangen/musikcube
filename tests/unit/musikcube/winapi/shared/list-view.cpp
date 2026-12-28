@@ -103,6 +103,14 @@ namespace {
         view.FitColumns(320);
         assert(ListView_GetColumnWidth(list, 0) == 160 && ListView_GetColumnWidth(list, 1) == 160);
 
+        /* keep a measured numeric column readable at narrow widths.
+        restore the original split when there is enough space again. */
+        view.SetColumnMinimums({ 60, 40 });
+        view.FitColumns(100);
+        assert(ListView_GetColumnWidth(list, 0) == 60 && ListView_GetColumnWidth(list, 1) == 40);
+        view.FitColumns(320);
+        assert(ListView_GetColumnWidth(list, 0) == 160 && ListView_GetColumnWidth(list, 1) == 160);
+
         HDITEMW item {};
         item.mask = HDI_FORMAT;
         view.SetSortIndicator(1, true);

@@ -23,6 +23,7 @@ public:
     static constexpr int PlaybackHeight = 62;
     static constexpr int HeadingHeight = 17;
     static constexpr int ListTextInset = 4;
+    static constexpr int ListTextEndInset = 3;
 
     void LoadDocking();
     void ResetDocking();
@@ -37,10 +38,11 @@ public:
         double coverReveal, const ConnectionMessage& message);
     void ArrangeFloatingPlayback(wtl::ChildLayout& layout, int header, HWND coverView, HWND visualizer,
         PlaybackPanel& transport, double coverReveal);
-    void ArrangeDockTree(DockTree& layout, CWindow frame, bool showGenres, bool browseVisible) const;
+    void ArrangeDockTree(DockTree& layout, CWindow frame, HWND equalizer, bool showGenres, bool browseVisible) const;
     DockTree tree;
     bool playbackFloating = false;
     int zoomPercent = 100;
+    int sourceWidth = 0;
     bool sourcesRight = false, playbackTop = false, tabsBottom = false;
 
 private:

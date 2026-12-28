@@ -40,6 +40,17 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
         0, Sidebar);
     SetWindowSubclass(navigation.sidebar, SidebarInput, 1, (DWORD_PTR) this);
     wtl::AttachSidebar(navigation.sidebar);
+    this->navigation.sidebarTips = ::CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr,
+        WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+        this->navigation.sidebar, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (this->navigation.sidebarTips) {
+        TOOLINFOW tool { sizeof(tool) };
+        tool.hwnd = this->navigation.sidebar;
+        tool.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
+        tool.uId = reinterpret_cast<UINT_PTR>(tool.hwnd);
+        tool.lpszText = LPSTR_TEXTCALLBACKW;
+        ::SendMessageW(this->navigation.sidebarTips, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&tool));
+    }
 
     CreateToolbar();
     CreateLibraryControls();

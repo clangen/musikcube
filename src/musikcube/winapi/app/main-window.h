@@ -235,6 +235,7 @@ private:
     int Scale(int v) const;
     HFONT FontFor(HWND control, bool bold = false);
     void SetFonts();
+    void MeasureTrackColumns();
     void SetWindowIcons();
     LRESULT OnDpi(UINT, WPARAM, LPARAM l, BOOL&);
     int TabPaneEdge() const;

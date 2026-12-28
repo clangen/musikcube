@@ -6,6 +6,7 @@
 #include "app/dialogs/dialogs.h"
 #include "app/dialogs/dialog-layout.h"
 #include "shared/layout/measure.h"
+#include "shared/layout/display-scale.h"
 #include "resources/resources.h"
 #include "shared/controls/slider.h"
 #include <musikcore/equalizer.hpp>
@@ -30,7 +31,11 @@ namespace {
     constexpr int GainRange = 2 * UnityPosition;
     constexpr int HertzPerKHz = 1000;
 
-    constexpr int BandWidth = 20; // Initial dialog units, before the first layout.
+    constexpr wchar_t LowestGain[] = L"-20.0";
+    constexpr int MinimumSliderHeight = 36;
+    constexpr int ControlGap = 8;
+    constexpr int ReadoutGap = 4;
+
     struct EqualizerDialog {
         explicit EqualizerDialog(api::Context& context)
         : context(context)
@@ -47,13 +52,42 @@ namespace {
         int presetWidth = 0;
         int enableWidth = 0;
         int resetWidth = 0;
+        int labelHeight = 0;
+        int buttonHeight = 0;
+        int gap = 0;
+        int sliderHeight = 0;
+
+        void Measure(HWND dialog) {
+            const int dpi = GetDpiForWindow(dialog);
+            if (dpi == this->measuredDpi || !this->state) {
+                return;
+            }
+
+            const wtl::DisplayScale scale(dpi);
+            this->gap = scale.Pixels(ControlGap);
+            this->sliderHeight = scale.Pixels(MinimumSliderHeight);
+            this->frequencyWidth = 0;
+            this->labelHeight = 0;
+            for (int i = 0; i < MC_EQUALIZER_BAND_COUNT; ++i) {
+                const auto size = wtl::TextMetrics(GetDlgItem(dialog, Frequency + i)).Caption();
+                this->frequencyWidth = std::max<int>(this->frequencyWidth, size.cx + this->gap);
+                this->labelHeight = std::max<int>(this->labelHeight, size.cy);
+            }
+            this->gainWidth = wtl::TextMetrics(dialog).Width(LowestGain) + scale.Pixels(ReadoutGap);
+            const auto combo = GetDlgItem(dialog, IDC_EQ_PRESET);
+            RECT box {};
+            GetWindowRect(combo, &box);
+            this->buttonHeight = std::max<int>(box.bottom - box.top, this->labelHeight + this->gap);
+            this->presetWidth = wtl::FitComboDropDown(combo);
+            this->enableWidth = wtl::ButtonWidth(GetDlgItem(dialog, IDC_ENABLE));
+            this->resetWidth = wtl::ButtonWidth(GetDlgItem(dialog, IDC_EQ_RESET));
+            this->measuredDpi = dpi;
+        }
     };
 
-    HWND BandControl(HWND dialog, LPCWSTR type, LPCWSTR label, DWORD style, int id, RECT rect) {
-        MapDialogRect(dialog, &rect);
-        HWND control =
-            CreateWindowExW(0, type, label, WS_VISIBLE | WS_CHILD | style, rect.left, rect.top, rect.right - rect.left,
-                rect.bottom - rect.top, dialog, (HMENU) (INT_PTR) id, GetModuleHandleW(nullptr), nullptr);
+    HWND BandControl(HWND dialog, LPCWSTR type, LPCWSTR label, DWORD style, int id) {
+        HWND control = CreateWindowExW(0, type, label, WS_VISIBLE | WS_CHILD | style, 0, 0, 0, 0, dialog,
+            (HMENU) (INT_PTR) id, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(control, WM_SETFONT, SendMessageW(dialog, WM_GETFONT, 0, 0), FALSE);
 
         return control;
@@ -123,46 +157,29 @@ namespace {
         SendDlgItemMessageW(dialog, IDC_EQ_PRESET, CB_SETCURSEL, 0, 0);
     }
 
-    void AlignModalFrequencyLabels(HWND dialog) {
-        HDC dc = GetDC(dialog);
+    void ArrangeModalBands(HWND dialog, EqualizerDialog& data) {
+        data.Measure(dialog);
+        const int band = std::max(data.gainWidth, data.frequencyWidth);
+        DialogLayout::Equalizer(dialog, band * MC_EQUALIZER_BAND_COUNT);
 
-        if (!dc) {
-            return;
-        }
-
-        HWND first = GetDlgItem(dialog, Frequency);
-        auto font = reinterpret_cast<HFONT>(SendMessageW(first, WM_GETFONT, 0, 0));
-        auto previous = font ? SelectObject(dc, font) : nullptr;
-        RECT client {};
-        GetClientRect(dialog, &client);
-        const int gap = MulDiv(3, GetDpiForWindow(dialog), USER_DEFAULT_SCREEN_DPI);
-        int previousRight = -gap;
-
+        /* the top and bottom rows still follow the dialog template. divide
+        the space between its margins evenly, including rounding at higher dpi. */
+        RECT bounds {};
+        GetClientRect(dialog, &bounds);
+        RECT rows { 7, 28, 0, 101 };
+        MapDialogRect(dialog, &rows);
+        const int width = bounds.right - 2 * rows.left;
+        const int top = rows.top + data.labelHeight;
+        const int bottom = rows.bottom - data.labelHeight;
+        wtl::ChildLayout layout(dialog);
         for (int i = 0; i < MC_EQUALIZER_BAND_COUNT; ++i) {
-            HWND label = GetDlgItem(dialog, Frequency + i);
-            RECT bounds {};
-            GetWindowRect(label, &bounds);
-            MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT*>(&bounds), 2);
-            wchar_t text[24] {};
-            int length = GetWindowTextW(label, text, static_cast<int>(std::size(text)));
-            SIZE size {};
-            GetTextExtentPoint32W(dc, text, length, &size);
-            int width = size.cx + gap;
-            int left = std::clamp(static_cast<int>((bounds.left + bounds.right - width) / 2), 0,
-                std::max(0, static_cast<int>(client.right) - width));
-            const bool visible = left >= previousRight + gap;
-            SetWindowPos(label, nullptr, left, bounds.top, width, bounds.bottom - bounds.top,
-                SWP_NOZORDER | SWP_NOACTIVATE | (visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
-            if (visible) {
-                previousRight = left + width;
-            }
+            const int left = rows.left + width * i / MC_EQUALIZER_BAND_COUNT;
+            const int right = rows.left + width * (i + 1) / MC_EQUALIZER_BAND_COUNT;
+            layout.Place(GetDlgItem(dialog, Frequency + i), left, rows.top, right - left, data.labelHeight);
+            layout.Place(GetDlgItem(dialog, Slider + i), left, top, right - left, bottom - top);
+            layout.Place(GetDlgItem(dialog, Readout + i), left, bottom, right - left, data.labelHeight);
         }
-
-        if (previous) {
-            SelectObject(dc, previous);
-        }
-
-        ReleaseDC(dialog, dc);
+        layout.Apply();
     }
 
     INT_PTR CALLBACK EqualizerProc(HWND dialog, UINT message, WPARAM w, LPARAM l) {
@@ -173,7 +190,6 @@ namespace {
             LocalizeDialog(dialog);
 
             wtl::ApplyCaptionTheme(dialog);
-            wtl::CenterDialog(dialog);
             data = reinterpret_cast<EqualizerDialog*>(l);
             SetWindowLongPtrW(dialog, DWLP_USER, l);
             state = data && data->state ? &*data->state : nullptr;
@@ -184,6 +200,10 @@ namespace {
                 EnableWindow(GetDlgItem(dialog, IDC_EQ_RESET), FALSE);
                 SetDlgItemTextW(dialog, IDC_ENABLE, L"Equalizer unavailable");
 
+                if (!(GetWindowLongPtrW(dialog, GWL_STYLE) & WS_CHILD)) {
+                    DialogLayout::Equalizer(dialog);
+                    wtl::CenterDialog(dialog);
+                }
                 return TRUE;
             }
 
@@ -205,7 +225,6 @@ namespace {
                     CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, dialog, nullptr, GetModuleHandleW(nullptr), nullptr);
             for (int i = 0; i < MC_EQUALIZER_BAND_COUNT; ++i) {
                 const auto& band = state->bands[i];
-                int x = 7 + i * BandWidth;
                 wchar_t frequency[24] {};
 
                 if (band.frequency >= HertzPerKHz) {
@@ -215,10 +234,10 @@ namespace {
                     swprintf_s(frequency, L"%u", band.frequency);
                 }
 
-                BandControl(dialog, L"STATIC", frequency, SS_CENTER, Frequency + i, { x, 28, x + BandWidth, 39 });
+                BandControl(dialog, L"STATIC", frequency, SS_CENTER, Frequency + i);
                 auto name = std::to_wstring(band.frequency) + L" Hz gain";
-                HWND slider = BandControl(dialog, TRACKBAR_CLASSW, name.c_str(), TBS_VERT | TBS_NOTICKS | WS_TABSTOP,
-                    Slider + i, { x + 1, 39, x + 19, 88 });
+                HWND slider =
+                    BandControl(dialog, TRACKBAR_CLASSW, name.c_str(), TBS_VERT | TBS_NOTICKS | WS_TABSTOP, Slider + i);
                 SendMessageW(slider, TBM_SETRANGE, FALSE, MAKELONG(0, GainRange));
                 wtl::Slider::Attach(slider);
 
@@ -232,13 +251,16 @@ namespace {
                 }
 
                 SendMessageW(slider, TBM_SETPAGESIZE, 0, StepsPerDb);
-                BandControl(dialog, L"STATIC", L"", SS_CENTER, Readout + i, { x, 89, x + BandWidth, 101 });
+                BandControl(dialog, L"STATIC", L"", SS_CENTER, Readout + i);
                 ShowGain(dialog, i, band.gain);
             }
 
             if (!(GetWindowLongPtrW(dialog, GWL_STYLE) & WS_CHILD)) {
-                DialogLayout::Equalizer(dialog);
-                AlignModalFrequencyLabels(dialog);
+                ArrangeModalBands(dialog, *data);
+                wtl::CenterDialog(dialog);
+            }
+            else {
+                SendMessageW(dialog, RefreshBandLayout, 0, 0);
             }
 
             return TRUE;
@@ -263,43 +285,17 @@ namespace {
         {
             RECT bounds {};
             GetClientRect(dialog, &bounds);
-            int dpi = GetDpiForWindow(dialog);
-            int padding = MulDiv(8, dpi, USER_DEFAULT_SCREEN_DPI);
-            int buttonHeight = MulDiv(23, dpi, USER_DEFAULT_SCREEN_DPI);
-            int width = std::max(0L, bounds.right);
-            int innerWidth = std::max(0, width - padding * 2);
-            int label = MulDiv(14, GetDpiForWindow(dialog), USER_DEFAULT_SCREEN_DPI);
-            int bandWidth = width / MC_EQUALIZER_BAND_COUNT;
-
-            if (data->measuredDpi != dpi) {
-                HDC dc = GetDC(dialog);
-                HFONT font = reinterpret_cast<HFONT>(SendDlgItemMessageW(dialog, Frequency, WM_GETFONT, 0, 0));
-                HGDIOBJ previous = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
-                data->frequencyWidth = 0;
-
-                for (int i = 0; i < MC_EQUALIZER_BAND_COUNT; ++i) {
-                    wchar_t text[24] {};
-                    GetDlgItemTextW(dialog, Frequency + i, text, 24);
-                    SIZE extent {};
-                    GetTextExtentPoint32W(dc, text, static_cast<int>(wcslen(text)), &extent);
-                    data->frequencyWidth = std::max(data->frequencyWidth, int(extent.cx));
-                }
-
-                SIZE gainExtent {};
-                GetTextExtentPoint32W(dc, L"-20.0", 5, &gainExtent);
-                data->gainWidth = gainExtent.cx;
-                data->frequencyWidth += MulDiv(8, dpi, USER_DEFAULT_SCREEN_DPI);
-                data->presetWidth = wtl::FitComboDropDown(GetDlgItem(dialog, IDC_EQ_PRESET));
-                data->enableWidth = wtl::ButtonWidth(GetDlgItem(dialog, IDC_ENABLE));
-                data->resetWidth = wtl::ButtonWidth(GetDlgItem(dialog, IDC_EQ_RESET));
-                data->measuredDpi = dpi;
-                SelectObject(dc, previous);
-                ReleaseDC(dialog, dc);
-            }
+            data->Measure(dialog);
+            const int padding = data->gap;
+            const int buttonHeight = data->buttonHeight;
+            const int width = std::max(0L, bounds.right);
+            const int innerWidth = std::max(0, width - padding * 2);
+            const int label = data->labelHeight;
+            const int bandWidth = width / MC_EQUALIZER_BAND_COUNT;
 
             /* only stack the controls once the localized row stops fitting. */
             const bool stacked = innerWidth < data->enableWidth + data->presetWidth + data->resetWidth + 2 * padding;
-            const int buttonWidth = std::min(data->resetWidth, innerWidth / 2);
+            const int buttonWidth = std::min(data->resetWidth, std::max(0, innerWidth - padding));
             const int enableWidth = stacked ? innerWidth : data->enableWidth;
             const int presetLeft = stacked ? padding : padding * 2 + enableWidth;
             const int presetWidth = std::max(0, width - presetLeft - buttonWidth - padding * 2);
@@ -310,9 +306,10 @@ namespace {
             // Keep the slider for every band. When labels no longer fit,
             // display one centered frequency per group of adjacent bands.
             int frequencyStep = std::max(1, (frequencyWidth + std::max(1, bandWidth) - 1) / std::max(1, bandWidth));
-            bool showReadouts = bandWidth >= data->gainWidth + MulDiv(4, dpi, USER_DEFAULT_SCREEN_DPI) &&
-                bounds.bottom >= top + label * 3;
-            bool showFrequencies = bounds.bottom >= top + label * 2;
+            /* preserve the drag range before spending height on optional text. */
+            const int spare = bounds.bottom - top - data->sliderHeight;
+            const bool showFrequencies = spare >= label;
+            const bool showReadouts = bandWidth >= data->gainWidth && spare >= 2 * label;
             int frequencyHeight = showFrequencies ? label : 0;
             int readoutHeight = showReadouts ? label : 0;
             int sliderHeight = std::max(0, int(bounds.bottom) - top - frequencyHeight - readoutHeight);
@@ -459,6 +456,19 @@ namespace {
 void EqualizerSettings(api::Context& context, HWND parent) {
     EqualizerDialog data(context);
     DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_EQUALIZER), parent, EqualizerProc, (LPARAM) &data);
+}
+
+SIZE EqualizerMinimum(HWND dialog) {
+    auto* data = reinterpret_cast<EqualizerDialog*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (!data || !data->state) {
+        return {};
+    }
+
+    /* measure the two-row layout so a narrow side pane can still show
+    the complete preset, reset button and all eighteen sliders. */
+    data->Measure(dialog);
+    const int row = std::max(data->enableWidth, data->presetWidth + data->gap + data->resetWidth);
+    return { row + 2 * data->gap, 2 * data->buttonHeight + 3 * data->gap + data->sliderHeight };
 }
 
 HWND CreateDockedEqualizer(api::Context& context, HWND parent) {

@@ -13,5 +13,5 @@ public:
     DockTree();
     bool Restore(const std::wstring& saved, bool& playbackTop);
     void Reset(bool sourcesRight, const std::array<int, 3>& order);
-    void Arrange(RECT bounds, bool showGenres, bool browseVisible);
+    void Arrange(RECT bounds, bool showGenres, bool browseVisible, int sourceWidth = 0, SIZE equalizer = {});
 };

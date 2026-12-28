@@ -1,6 +1,7 @@
 #include "app/main-window.h"
 #include "shared/controls/inline-editor.h"
 #include "shared/controls/sidebar.h"
+#include "shared/layout/measure.h"
 #include "shared/drawing/control-style.h"
 #include "shared/theme/menu.h"
 
@@ -128,6 +129,38 @@ LRESULT CALLBACK MainWindow::SidebarInput(HWND hwnd, UINT message, WPARAM w, LPA
         }
         return wtl::SidebarButtons(hwnd, bounds, self.frameLayout.Pixels(hwnd, 16), actions);
     };
+
+    if (message == WM_NOTIFY) {
+        auto* tip = reinterpret_cast<NMTTDISPINFOW*>(l);
+        if (tip->hdr.code == TTN_GETDISPINFOW && tip->hdr.hwndFrom == self.navigation.sidebarTips) {
+            POINT point {};
+            ::GetCursorPos(&point);
+            ::ScreenToClient(hwnd, &point);
+            const int row = self.SidebarRowAt(point);
+            RECT bounds {};
+            auto& list = self.navigation.sidebar;
+            if (row >= 0 && list.GetItemRect(row, &bounds) != LB_ERR) {
+                const auto buttons = buttonsForRow(row);
+                if (!self.navigation.ActionsForRow(row).Empty()) {
+                    bounds.right = buttons.textRight;
+                }
+                const auto metrics = self.navigation.RowMetrics(row, self.frameLayout.Pixels(hwnd, 16));
+                bounds.left += heading(row) ? metrics.iconLeft : metrics.textLeft;
+                const bool bold = heading(row) || list.GetCurSel() == row;
+                auto& text = self.navigation.sidebarTip;
+                const int length = list.GetTextLen(row);
+                if (length > 0 && PtInRect(&bounds, point)) {
+                    text.resize(length + 1);
+                    list.GetText(row, text.data());
+                    text.resize(length);
+                    if (wtl::TextMetrics(hwnd, self.FontFor(hwnd, bold)).Width(text) > bounds.right - bounds.left) {
+                        tip->lpszText = text.data();
+                    }
+                }
+            }
+            return 0;
+        }
+    }
 
     if (message == WM_MOUSEMOVE) {
         POINT point { GET_X_LPARAM(l), GET_Y_LPARAM(l) };

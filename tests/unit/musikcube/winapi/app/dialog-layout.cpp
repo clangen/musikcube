@@ -22,6 +22,9 @@ namespace {
     }
 
     void CheckCaptions(HWND dialog, int resource, const std::string& locale) {
+        RECT client {};
+        GetClientRect(dialog, &client);
+        MapWindowPoints(dialog, nullptr, reinterpret_cast<POINT*>(&client), 2);
         for (auto child = GetWindow(dialog, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
             wchar_t name[32] {}, text[512] {};
             GetClassNameW(child, name, std::size(name));
@@ -31,12 +34,11 @@ namespace {
             }
 
             RECT box {};
+            assert(GetWindowRect(child, &box));
+            assert(box.left >= client.left && box.right <= client.right);
+            assert(box.top >= client.top && box.bottom <= client.bottom);
             GetClientRect(child, &box);
-            const auto style = GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK;
-            const bool check = button && style == BS_AUTOCHECKBOX;
-            const int needed = check || (button && (resource == IDD_URI || resource == IDD_FOLDERS))
-                ? wtl::ButtonWidth(child)
-                : wtl::CaptionWidth(child);
+            const int needed = button ? wtl::ButtonWidth(child) : wtl::CaptionWidth(child);
             if (needed > box.right || wcsstr(text, L"_TSTR_")) {
                 fprintf(stderr, "%s dialog %d control %d needs %d px in %ld px\n", locale.c_str(), resource,
                     GetDlgCtrlID(child), needed, box.right);
@@ -45,10 +47,13 @@ namespace {
         }
     }
 
-    void CheckDialog(int resource, const std::string& locale) {
+    void CheckDialog(int resource, const std::string& locale, int stretch = 0) {
         auto dialog = CreateDialogW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(resource), nullptr, nullptr);
         assert(dialog);
         LocalizeDialog(dialog);
+        if (stretch) {
+            SetDlgItemTextW(dialog, stretch, std::wstring(42, L'W').c_str());
+        }
 
         if (resource == IDD_AUDIO) {
             for (auto key : { L"gapless", L"crossfade" }) {
@@ -81,14 +86,61 @@ namespace {
         }
         else if (resource == IDD_URI) {
             DialogLayout::Uri(dialog);
+            const auto status = Bounds(dialog, IDC_URI_STATUS);
+            for (auto state : DialogLayout::UriStates) {
+                assert(wtl::TextMetrics(GetDlgItem(dialog, IDC_URI_STATUS)).Width(state) <= status.right - status.left);
+            }
             assert(Bounds(dialog, IDC_URI_STOP).right < Bounds(dialog, IDC_URI_STATUS).left);
+        }
+        else if (resource == IDD_APPEARANCE) {
+            for (auto key : { L"use_windows_setting", L"light", L"dark", L"gruvbox_dark_medium" }) {
+                AddChoice(dialog, IDC_THEME, Localize(key));
+            }
+            DialogLayout::Appearance(dialog);
+            assert(Bounds(dialog, IDC_THEME_LABEL).right < Bounds(dialog, IDC_THEME).left);
+        }
+        else if (resource == IDD_NAME) {
+            DialogLayout::Name(dialog);
+            assert(Bounds(dialog, IDOK).right < Bounds(dialog, IDCANCEL).left);
+        }
+        else if (resource == IDD_SERVER_SETTINGS) {
+            DialogLayout::ServerSettings(dialog);
+            assert(Bounds(dialog, IDC_TRANSCODE_LABEL).right < Bounds(dialog, IDC_TRANSCODE_LIMIT).left);
+            assert(Bounds(dialog, IDCANCEL).right < Bounds(dialog, IDOK).left);
+        }
+        else if (resource == IDD_SERVER) {
+            for (auto key : { L"stream_original", L"stream_unrecognized", L"stream_transcode" }) {
+                AddChoice(dialog, IDC_STREAMING_MODE, Localize(key));
+            }
+            AddChoice(dialog, IDC_STREAMING_ENCODER, Localize(L"flac_lossless"));
+            AddChoice(dialog, IDC_STREAMING_BITRATE, L"320 kbps");
+            DialogLayout::Connections(dialog);
+            assert(Bounds(dialog, IDC_SERVER_MESSAGE).right < Bounds(dialog, IDCANCEL).left);
+            assert(Bounds(dialog, IDCANCEL).right < Bounds(dialog, IDOK).left);
+            assert(Bounds(dialog, IDC_METADATA_PORT).right < Bounds(dialog, IDC_AUDIO_PORT_LABEL).left);
+            assert(Bounds(dialog, IDC_AUDIO_PORT_LABEL).right < Bounds(dialog, IDC_AUDIO_PORT).left);
+            assert(Bounds(dialog, IDC_STREAMING_ENCODER).right < Bounds(dialog, IDC_STREAMING_BITRATE).left);
+        }
+        else if (resource == IDD_SMART_PLAYLIST) {
+            const auto refresh = stretch == IDC_LIMIT ? std::wstring(30, L'W') : Localize(L"smart_refresh");
+            DialogLayout::SmartPlaylist(dialog, refresh);
+            const auto reload = Bounds(dialog, IDC_RELOAD);
+            assert(reload.right - reload.left >= wtl::ButtonWidth(GetDlgItem(dialog, IDC_RELOAD), refresh));
+            assert(reload.right < Bounds(dialog, IDOK).left);
+            assert(Bounds(dialog, IDOK).right < Bounds(dialog, IDCANCEL).left);
+        }
+        for (int id : { IDC_THEME, IDC_STREAMING_MODE, IDC_STREAMING_ENCODER, IDC_STREAMING_BITRATE }) {
+            if (const auto combo = GetDlgItem(dialog, id)) {
+                const auto area = Bounds(dialog, id);
+                assert(area.right - area.left >= wtl::FitComboDropDown(combo));
+            }
         }
         CheckCaptions(dialog, resource, locale);
 
         if (resource == IDD_SMART_PLAYLIST) {
             const auto stale = Localize(L"smart_stale");
             for (const auto& message : { stale, stale + L"\n" + stale }) {
-                DialogLayout::Message(dialog, message);
+                DialogLayout::Message(dialog, message, IDC_MESSAGE);
                 const auto area = Bounds(dialog, IDC_MESSAGE);
                 using Box = wtl::LinearLayout;
                 auto label = Box::Text(GetDlgItem(dialog, IDC_MESSAGE), Box::TextFlow::Wrap);
@@ -122,5 +174,14 @@ int main() {
             CheckDialog(resource, locale);
         }
     }
+    CheckDialog(IDD_APPEARANCE, "long", IDC_ACRYLIC);
+    CheckDialog(IDD_SERVER_SETTINGS, "long", IDC_ALLOW_INCOMING);
+    CheckDialog(IDD_SERVER, "long", IDCANCEL);
+    CheckDialog(IDD_SERVER, "long", IDC_AUDIO_PORT_LABEL);
+    CheckDialog(IDD_SERVER_SETTINGS, "long", IDC_TRANSCODE_LABEL);
+    CheckDialog(IDD_SMART_PLAYLIST, "long", IDC_RELOAD);
+    CheckDialog(IDD_SMART_PLAYLIST, "long", IDC_LIMIT);
+    CheckDialog(IDD_EQUALIZER, "long", IDC_ENABLE);
+    CheckDialog(IDD_NAME, "long", IDOK);
     std::filesystem::remove_all(directory);
 }

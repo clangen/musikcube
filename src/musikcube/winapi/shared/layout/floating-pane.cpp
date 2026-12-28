@@ -184,6 +184,17 @@ namespace wtl {
             return TRUE;
         }
 
+        if (message == WM_GETMINMAXINFO && pane->minimumClient) {
+            const auto size = pane->minimumClient();
+            RECT area { 0, 0, size.cx, size.cy };
+            AdjustWindowRectExForDpi(&area, GetWindowLongW(hwnd, GWL_STYLE), FALSE, GetWindowLongW(hwnd, GWL_EXSTYLE),
+                GetDpiForWindow(hwnd));
+            auto& minimum = reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize;
+            minimum.x = std::max(minimum.x, area.right - area.left);
+            minimum.y = std::max(minimum.y, area.bottom - area.top);
+            return 0;
+        }
+
         if (message == WM_NCHITTEST && pane->clientHeight) {
             const auto hit = DefWindowProcW(hwnd, message, w, l);
             switch (hit) {

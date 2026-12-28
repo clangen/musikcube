@@ -1,4 +1,6 @@
 #include "frame-layout.h"
+#include "app/dialogs/dialogs.h"
+#include "shared/layout/measure.h"
 #include "shared/layout/display-scale.h"
 #include "shared/layout/child-layout.h"
 #include "app/library/category-browser.h"
@@ -68,19 +70,27 @@ void FrameLayout::ArrangePlayback(
 
 /* use the same logical bounds for a proposed drop and the live tree.
 convert each edge once so adjacent controls agree at fractional DPI. */
-void FrameLayout::ArrangeDockTree(DockTree& tree, CWindow frame, bool showGenres, bool browseVisible) const {
+void FrameLayout::ArrangeDockTree(
+    DockTree& tree, CWindow frame, HWND equalizer, bool showGenres, bool browseVisible) const {
     const RECT area = LibraryBounds(frame);
     const int top = Logical(frame, area.top) + FrameInset;
     constexpr int side = 4;
+    SIZE eq {};
+    if (equalizer && tree.Contains(DockItem::Equalizer)) {
+        const auto minimum = EqualizerMinimum(equalizer);
+        /* round outward so scaling the edges independently cannot trim a label. */
+        eq.cx = Logical(frame, minimum.cx) + 1;
+        eq.cy = HeadingHeight + Logical(frame, minimum.cy) + 1;
+    }
     tree.Arrange({ side, top, std::max(side, Logical(frame, area.right) - side),
                      std::max(top, Logical(frame, area.bottom) - FrameInset) },
-        showGenres, browseVisible);
+        showGenres, browseVisible, this->sourceWidth, eq);
 }
 
 void FrameLayout::Arrange(wtl::ChildLayout& layout, const FrameControls& controls, CategoryBrowser& categories,
     TrackList& trackList, PlaybackPanel& transport, bool browseVisible, bool showGenres, double coverReveal) {
     const HWND frame = layout.Parent();
-    ArrangeDockTree(this->tree, frame, showGenres, browseVisible);
+    ArrangeDockTree(this->tree, frame, controls.equalizer, showGenres, browseVisible);
     const auto scale = wtl::DisplayScale::For(frame, this->zoomPercent);
     const auto bounds = [&](DockItem item) {
         const RECT r = this->tree.Bounds(item);
@@ -142,14 +152,15 @@ void FrameLayout::ArrangeDisconnected(wtl::ChildLayout& layout, const FrameContr
     // Keep the text centered between the toolbar and transport, independent
     // of the button's visibility or the number of wrapped detail lines.
     constexpr int HorizontalInset = 24;
-    constexpr int ButtonHeight = 28;
-    constexpr int ButtonWidth = 104;
+    constexpr int VerticalPadding = 7;
+    constexpr int ButtonPadding = 12;
     constexpr int ButtonGap = 14;
     const int inset = Pixels(frame, HorizontalInset);
     const int width = std::max(1L, body.right - 2 * inset);
     const int gap = Pixels(frame, ButtonGap);
-    const int buttonHeight = Pixels(frame, ButtonHeight);
-    const int buttonWidth = Pixels(frame, ButtonWidth);
+    const auto caption = wtl::TextMetrics(controls.reconnect).Caption();
+    const int buttonHeight = caption.cy + 2 * Pixels(frame, VerticalPadding);
+    const int buttonWidth = std::min<int>(width, caption.cx + 2 * Pixels(frame, ButtonPadding));
     const int room = std::max(0L, body.bottom - body.top - 2 * (gap + buttonHeight));
     const int height = std::min(room, message.Height(controls.status, width));
     const int y = body.top + (body.bottom - body.top - height) / 2;

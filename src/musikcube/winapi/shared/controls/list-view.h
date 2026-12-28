@@ -26,7 +26,9 @@ namespace wtl {
 
         // For a table, call after layout (once at the end of a live resize).
         // Existing widths determine the proportions until the user edits them.
+        void SetColumnMinimums(std::vector<int> widths);
         void FitColumns(int available);
+        static int HeaderWidth(HWND header, const wchar_t* text);
         int FittedWidth() const { return fittedWidth; }
 
         // Async data may arrive after the reader has scrolled elsewhere.
@@ -60,6 +62,6 @@ namespace wtl {
         int fill = -1;
         bool sizing = false;
         int fittedWidth = 0, fittedCount = 0;
-        std::vector<int> proportions, appliedWidths;
+        std::vector<int> proportions, appliedWidths, minimumWidths;
     };
 }

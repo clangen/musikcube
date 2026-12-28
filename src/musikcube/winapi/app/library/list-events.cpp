@@ -3,7 +3,7 @@
 
 void MainWindow::InsetCell(RECT& cell, const wtl::DisplayScale& scale) {
     cell.left += scale.Pixels(FrameLayout::ListTextInset);
-    cell.right -= scale.Pixels(3);
+    cell.right -= scale.Pixels(FrameLayout::ListTextEndInset);
 }
 
 void MainWindow::CreateLibraryControls() {

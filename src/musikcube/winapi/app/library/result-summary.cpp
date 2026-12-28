@@ -16,6 +16,7 @@ void ResultSummary::Reset(api::Context& context) {
 
     offset = bytes = 0;
     duration = {};
+    this->longest = {};
     haveDuration = false;
 }
 
@@ -48,6 +49,7 @@ void ResultSummary::Read(api::Context& context, const api::TrackList& result, st
                 if (auto duration = track.Duration()) {
                     haveDuration = true;
                     this->duration += *duration;
+                    this->longest = std::max(this->longest, *duration);
                 }
 
                 auto value = track.Value(MC_TRACK_FIELD_FILESIZE);
@@ -62,6 +64,17 @@ void ResultSummary::Read(api::Context& context, const api::TrackList& result, st
             offset += page.Size();
             ready(offset >= count);
         });
+}
+
+size_t ResultSummary::MinuteDigits() const {
+    /* reserve a typical audiobook duration while metadata arrives. only
+    wider times should trigger another layout as we read the summary. */
+    constexpr size_t minimum = 4;
+    if (this->longest.count() < static_cast<double>(INT64_MAX)) {
+        const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(this->longest);
+        return std::max(minimum, std::to_string(minutes.count()).size());
+    }
+    return minimum;
 }
 
 std::wstring ResultSummary::Caption(size_t count) const {

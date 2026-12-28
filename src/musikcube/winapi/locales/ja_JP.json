@@ -60,7 +60,7 @@
     "genre": "ジャンル",
     "artist": "アーティスト",
     "album": "アルバム",
-    "rating": "レート [昇順]",
+    "rating": "評価",
     "title": "トラック タイトル",
     "add_to_playlist": "プレイリストへ追加",
     "play_next": "再生キューへ次の項目として追加",

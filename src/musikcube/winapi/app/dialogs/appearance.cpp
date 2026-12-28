@@ -1,3 +1,4 @@
+#include "app/dialogs/dialog-layout.h"
 #include "app/main-window.h"
 #include "app/settings/theme-settings.h"
 #include <iterator>
@@ -47,6 +48,7 @@ INT_PTR CALLBACK MainWindow::AppearanceProc(HWND dialog, UINT msg, WPARAM w, LPA
         ::CheckDlgButton(dialog, IDC_FLIP_TRANSPORT, TransportControlsFlipped());
         ::CheckDlgButton(dialog, IDC_METER_COLORS, PeakMeterColorsEnabled());
         Style(dialog);
+        DialogLayout::Appearance(dialog);
         wtl::CenterDialog(dialog);
         return TRUE;
     }

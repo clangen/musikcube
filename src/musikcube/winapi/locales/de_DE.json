@@ -60,7 +60,7 @@
     "genre": "Genre",
     "artist": "Künstler",
     "album": "Album",
-    "rating": "Bewertung [aufsteigend]",
+    "rating": "Bewertung",
     "title": "Titel",
     "add_to_playlist": "Zur wiedergabeliste hinzufügen",
     "play_next": "Als nächstes abspielen",

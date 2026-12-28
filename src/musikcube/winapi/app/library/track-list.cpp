@@ -1,4 +1,5 @@
 #include "track-list.h"
+#include "shared/layout/measure.h"
 #include "shared/controls/dialog-input.h"
 #include "shared/theme/theme.h"
 #include "shared/text/encoding.h"
@@ -52,6 +53,33 @@ void TrackList::InsertColumns() {
     }
 
     list.Attach(control);
+}
+
+void TrackList::MeasureColumns(HFONT bold, int inset, size_t minuteDigits) {
+    const auto header = this->control.GetHeader();
+    const auto heading = [&](const wchar_t* key) {
+        return wtl::ListView::HeaderWidth(header, Localize(key).c_str());
+    };
+    std::vector<int> widths;
+    for (const auto& column : columns) {
+        widths.push_back(heading(column.labelKey));
+    }
+    widths.push_back(heading(L"library"));
+
+    /* the currently playing row uses the bold face. measure both fonts,
+    including their fallback glyphs for ratings. */
+    const wtl::TextMetrics normal(this->control);
+    const wtl::TextMetrics active(this->control, bold);
+    const auto width = [&](std::wstring_view text) {
+        return std::max(normal.Width(text), active.Width(text));
+    };
+    widths[0] = std::max(widths[0], width(L"999") + inset);
+    auto& time = widths[TrackSortRows::TimeColumn];
+    time = std::max(time, width(std::wstring(minuteDigits, L'8') + L":88") + inset);
+    auto& rating = widths[TrackSortRows::RatingColumn];
+    rating = std::max(rating, 5 * width(L"\u2605") + inset);
+    this->list.SetColumnMinimums(std::move(widths));
+    this->list.FitColumns(this->list.FittedWidth());
 }
 
 void TrackList::ShowLibraryColumn(bool show) {

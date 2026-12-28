@@ -1,4 +1,5 @@
 #include "list-view.h"
+#include "layout/measure.h"
 #include <commctrl.h>
 #include "drawing/buffered-paint.h"
 #include "drawing/frame.h"
@@ -9,6 +10,9 @@
 
 namespace wtl {
     namespace {
+        constexpr int HeaderInset = 5;
+        constexpr int SortSpace = 10;
+
         LRESULT CALLBACK HeaderPaint(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
             if (message == WM_MOUSEMOVE && wtl::Theme::IsDark() && GetCapture() != window) {
                 TRACKMOUSEEVENT tracking { sizeof(tracking), TME_LEAVE, window, 0 };
@@ -87,8 +91,8 @@ namespace wtl {
                         data.cchTextMax = static_cast<int>(std::size(label));
                         Header_GetItem(window, i, &data);
                         RECT text = item;
-                        text.left += 5;
-                        text.right -= 5;
+                        text.left += HeaderInset;
+                        text.right -= HeaderInset;
 
                         if (data.fmt & (HDF_SORTUP | HDF_SORTDOWN)) {
                             const int middle = (item.top + item.bottom) / 2;
@@ -104,7 +108,7 @@ namespace wtl {
                             SetDCBrushColor(dc, palette.foreground);
                             SelectObject(dc, brush);
                             Polygon(dc, arrow, 3);
-                            text.right -= 10;
+                            text.right -= SortSpace;
                         }
 
                         const auto align = data.fmt & HDF_RIGHT ? DT_RIGHT
@@ -165,6 +169,7 @@ namespace wtl {
             fittedCount = 0;
             proportions.clear();
             appliedWidths.clear();
+            this->minimumWidths.clear();
         }
     }
 
@@ -216,6 +221,17 @@ namespace wtl {
         }
     }
 
+    int ListView::HeaderWidth(HWND header, const wchar_t* text) {
+        return TextMetrics(header).Width(text) + 2 * HeaderInset + SortSpace;
+    }
+
+    void ListView::SetColumnMinimums(std::vector<int> widths) {
+        if (this->minimumWidths != widths) {
+            this->minimumWidths = std::move(widths);
+            this->fittedCount = 0;
+        }
+    }
+
     void ListView::FitColumns(int available) {
         if (!window || available <= 0) {
             return;
@@ -257,6 +273,27 @@ namespace wtl {
         appliedWidths.resize(current.size());
         for (int i = 0; i < count; ++i) {
             appliedWidths[i] = MulDiv(proportions[i], available, total);
+        }
+
+        /* take space for short columns from the surplus of the others.
+        preserve the user's proportions for when the window grows again. */
+        if (this->minimumWidths.size() >= size_t(count)) {
+            int room = available;
+            int surplus = 0;
+            for (int i = 0; i < count; ++i) {
+                room -= this->minimumWidths[i];
+                surplus += std::max(0, appliedWidths[i] - this->minimumWidths[i]);
+            }
+            for (int i = 0; i < count; ++i) {
+                const int extra = std::max(0, appliedWidths[i] - this->minimumWidths[i]);
+                const int share = surplus && room > 0 ? MulDiv(extra, room, surplus) : 0;
+                appliedWidths[i] = this->minimumWidths[i] + share;
+                room -= share;
+                surplus -= extra;
+            }
+        }
+
+        for (int i = 0; i < count; ++i) {
             if (this->appliedWidths[i] != current[i]) {
                 ListView_SetColumnWidth(this->window, i, this->appliedWidths[i]);
             }

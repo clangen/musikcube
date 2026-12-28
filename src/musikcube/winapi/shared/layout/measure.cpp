@@ -5,10 +5,12 @@
 
 namespace wtl {
     /* keep the control font selected while measuring a list of choices. */
-    TextMetrics::TextMetrics(HWND control)
+    TextMetrics::TextMetrics(HWND control, HFONT font)
     : control(control)
     , dc(GetDC(control)) {
-        auto font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
+        if (!font) {
+            font = reinterpret_cast<HFONT>(SendMessageW(control, WM_GETFONT, 0, 0));
+        }
         if (this->dc && font) {
             this->previous = SelectObject(this->dc, font);
         }
@@ -52,13 +54,14 @@ namespace wtl {
         return TextMetrics(control).Caption().cx;
     }
 
-    int ButtonWidth(HWND button) {
+    int ButtonWidth(HWND button, std::wstring_view alternate) {
         const auto scale = DisplayScale::For(button);
         const auto style = GetWindowLongPtrW(button, GWL_STYLE) & BS_TYPEMASK;
         const bool check =
             style == BS_AUTOCHECKBOX || style == BS_CHECKBOX || style == BS_3STATE || style == BS_AUTO3STATE;
         constexpr int mark = 13, gap = 4, padding = 8;
-        return CaptionWidth(button) + (check ? scale.Pixels(mark) + scale.Pixels(gap) : 2 * scale.Pixels(padding));
+        const int width = alternate.empty() ? CaptionWidth(button) : TextMetrics(button).Width(alternate);
+        return width + (check ? scale.Pixels(mark) + scale.Pixels(gap) : 2 * scale.Pixels(padding));
     }
 
     int FitComboDropDown(HWND combo) {

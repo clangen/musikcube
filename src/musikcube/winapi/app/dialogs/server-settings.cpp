@@ -1,3 +1,4 @@
+#include "app/dialogs/dialog-layout.h"
 #include "dialogs.h"
 #include "app/settings/localization.h"
 #include "resources/resources.h"
@@ -158,6 +159,7 @@ namespace {
                 SetWindowLongPtrW(dialog, DWLP_USER, l);
                 LocalizeDialog(dialog);
                 wtl::ApplyCaptionTheme(dialog);
+                DialogLayout::ServerSettings(dialog);
                 wtl::CenterDialog(dialog);
                 reinterpret_cast<Editor*>(l)->Load(dialog);
                 return TRUE;

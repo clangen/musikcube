@@ -16,6 +16,7 @@ namespace {
         if (msg == WM_INITDIALOG) {
             LocalizeDialog(h);
             wtl::ApplyCaptionTheme(h);
+            DialogLayout::Name(h);
             wtl::CenterDialog(h);
             SetWindowLongPtr(h, DWLP_USER, l);
             SetDlgItemTextW(h, IDC_NAME, reinterpret_cast<std::wstring*>(l)->c_str());

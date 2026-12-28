@@ -3,6 +3,22 @@
 #include <cassert>
 
 int main() {
+    /* restore the short bottom strip and narrow side split that used to
+    cut off the sliders and the translated reset button. */
+    DockTree player;
+    const SIZE minimumEq { 215, 125 };
+    for (const auto* saved :
+        { L"H1700(0,V2200(H3333(1,H5000(2,3)),V9000(4,5)))", L"H1700(0,V2200(H3333(1,H5000(2,3)),H8800(4,5)))" })
+    {
+        assert(player.Deserialize(saved));
+        player.Arrange({ 0, 0, 686, 379 }, true, true, 198, minimumEq);
+        auto eq = player.Bounds(DockItem::Equalizer);
+        auto sidebar = player.Bounds(DockItem::Sources);
+        assert(eq.right - eq.left >= minimumEq.cx && eq.bottom - eq.top >= minimumEq.cy);
+        assert(sidebar.right - sidebar.left >= 198);
+        assert(player.Serialize() == saved);
+    }
+
     DockTree tree;
     tree.Arrange({ 0, 0, 1000, 700 }, true, true);
     assert(tree.Hit({ 50, 50 }) == DockItem::Sources);

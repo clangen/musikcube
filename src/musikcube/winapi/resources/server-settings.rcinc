@@ -5,15 +5,15 @@ FONT 8, "Segoe UI"
 BEGIN
     CONTROL "allow_incoming", IDC_ALLOW_INCOMING, "Button", BS_3STATE | WS_TABSTOP, 7, 6, 264, 12
 
-    RTEXT "metadata_port", -1, 7, 26, 154, 11
+    RTEXT "metadata_port", IDC_METADATA_PORT_LABEL, 7, 26, 154, 11
     EDITTEXT IDC_METADATA_PORT, 167, 23, 104, 14, ES_NUMBER
-    RTEXT "audio_port", -1, 7, 44, 154, 11
+    RTEXT "audio_port", IDC_AUDIO_PORT_LABEL, 7, 44, 154, 11
     EDITTEXT IDC_AUDIO_PORT, 167, 41, 104, 14, ES_NUMBER
-    RTEXT "password", -1, 7, 62, 154, 11
+    RTEXT "password", IDC_PASSWORD_LABEL, 7, 62, 154, 11
     EDITTEXT IDC_SERVER_PASSWORD, 167, 59, 104, 14, ES_AUTOHSCROLL | ES_PASSWORD
-    RTEXT "transcode_cache_count", -1, 7, 80, 154, 11
+    RTEXT "transcode_cache_count", IDC_CACHE_LABEL, 7, 80, 154, 11
     EDITTEXT IDC_CACHE_COUNT, 167, 77, 104, 14, ES_NUMBER
-    RTEXT "transcode_limit", -1, 7, 98, 154, 11
+    RTEXT "transcode_limit", IDC_TRANSCODE_LABEL, 7, 98, 154, 11
     EDITTEXT IDC_TRANSCODE_LIMIT, 167, 95, 104, 14, ES_NUMBER
 
     CONTROL "use_ipv6", IDC_USE_IPV6, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 7, 113, 264, 11

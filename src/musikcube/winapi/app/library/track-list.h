@@ -29,6 +29,7 @@ public:
     bool SelectSort(int column, bool manual);
     void ResetLibrarySort();
     void InsertColumns();
+    void MeasureColumns(HFONT bold, int inset, size_t minuteDigits);
     void FitColumns(int available) { list.FitColumns(available); }
     static COLORREF RowColor(int row, bool playing, bool selected, bool unavailable);
     void Install(musik::core::api::Context&, musik::core::api::TrackList, std::function<void(mc_result)>);

@@ -35,6 +35,13 @@ namespace docking {
         DockTree& operator=(DockTree&&) noexcept = default;
 
         void Arrange(Rect bounds, const HiddenPanes& hidden = {}, Size minimumPane = {}) {
+            ArrangeWithMinimums(bounds, hidden, [minimumPane](Pane) {
+                return minimumPane;
+            });
+        }
+
+        template<class Measure>
+        void ArrangeWithMinimums(Rect bounds, const HiddenPanes& hidden, const Measure& minimumPane) {
             ArrangeNode(*root, bounds, hidden, minimumPane);
         }
 
@@ -264,18 +271,25 @@ namespace docking {
         }
 
         /* nested splits need room for every visible heading along the split axis. */
-        static int MinimumExtent(const Node& node, const HiddenPanes& hidden, bool horizontal, int extent) {
+        template<class Measure>
+        static int MinimumExtent(
+            const Node& node, const HiddenPanes& hidden, bool horizontal, const Measure& minimumPane) {
             if (!node.split) {
-                return Visible(node, hidden) ? extent : 0;
+                if (!Visible(node, hidden)) {
+                    return 0;
+                }
+                const auto size = minimumPane(node.item);
+                return horizontal ? size.cx : size.cy;
             }
 
-            const int a = MinimumExtent(*node.first, hidden, horizontal, extent);
-            const int b = MinimumExtent(*node.second, hidden, horizontal, extent);
+            const int a = MinimumExtent(*node.first, hidden, horizontal, minimumPane);
+            const int b = MinimumExtent(*node.second, hidden, horizontal, minimumPane);
 
             return a && b && node.horizontal == horizontal ? a + SplitterGap + b : std::max(a, b);
         }
 
-        static void ArrangeNode(Node& node, Rect bounds, const HiddenPanes& hidden, Size minimumPane) {
+        template<class Measure>
+        static void ArrangeNode(Node& node, Rect bounds, const HiddenPanes& hidden, const Measure& minimumPane) {
             node.bounds = bounds;
 
             if (!node.split) {
@@ -312,13 +326,9 @@ namespace docking {
 
             int position = static_cast<int>(static_cast<long long>(available) * node.ratio / RatioScale);
 
-            const int minimum = node.horizontal ? minimumPane.cx : minimumPane.cy;
-
-            if (minimum > 0) {
-                const int a = MinimumExtent(*node.first, hidden, node.horizontal, minimum);
-                const int b = MinimumExtent(*node.second, hidden, node.horizontal, minimum);
-                position = a + b > available ? available * a / (a + b) : std::clamp(position, a, available - b);
-            }
+            const int a = MinimumExtent(*node.first, hidden, node.horizontal, minimumPane);
+            const int b = MinimumExtent(*node.second, hidden, node.horizontal, minimumPane);
+            position = a + b > available ? available * a / (a + b) : std::clamp(position, a, available - b);
 
             if (node.horizontal) {
                 first.right = first.left + position;

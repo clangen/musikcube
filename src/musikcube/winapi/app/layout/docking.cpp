@@ -36,7 +36,7 @@ wtl::Docking::Preview MainWindow::PanePreview(int index) {
     return wtl::Docking::Pane(
         PaneTitle(index), frameLayout.tree, PaneItem(index), DockPaneSize(index),
         [this](DockTree& next) {
-            frameLayout.ArrangeDockTree(next, m_hWnd, showGenres, navigation.BrowseVisible());
+            frameLayout.ArrangeDockTree(next, m_hWnd, this->equalizer, showGenres, navigation.BrowseVisible());
         },
         [this, index](DockTree next) {
             UnhostPane(index);

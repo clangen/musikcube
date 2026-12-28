@@ -1,4 +1,5 @@
 #include "app/main-window.h"
+#include "app/dialogs/dialogs.h"
 #include "app/playback/transport-layout.h"
 
 
@@ -106,6 +107,14 @@ void MainWindow::FloatPane(int index, POINT point) {
     };
 
     pane->fixedHeadingHeight = index < PaneIndex::Sources ? FrameLayout::HeadingHeight : 0;
+
+    if (index == PaneIndex::Equalizer) {
+        pane->minimumClient = [this, host = pane.get()] {
+            auto size = EqualizerMinimum(this->equalizer);
+            size.cy += host->scale(FrameLayout::HeadingHeight);
+            return size;
+        };
+    }
 
     if (index == PaneIndex::Playback) {
         pane->clientHeight = [this, host = pane.get()](int width) {

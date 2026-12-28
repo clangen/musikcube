@@ -45,9 +45,9 @@ namespace {
                 }
 
                 const auto& snapshot = notification.payload.snapshot;
-                const wchar_t* states[] = { L"Stopped", L"Buffering", L"Playing", L"Paused", L"Finished", L"Failed" };
-                SetDlgItemTextW(
-                    h, IDC_URI_STATUS, snapshot.state <= MC_PLAYER_FAILED ? states[snapshot.state] : L"Unknown");
+                SetDlgItemTextW(h, IDC_URI_STATUS,
+                    snapshot.state <= MC_PLAYER_FAILED ? DialogLayout::UriStates[snapshot.state]
+                                                       : DialogLayout::UnknownState);
 
                 if (GetCapture() != GetDlgItem(h, IDC_URI_POSITION)) {
                     SendDlgItemMessage(h, IDC_URI_POSITION, TBM_SETPOS, TRUE,
