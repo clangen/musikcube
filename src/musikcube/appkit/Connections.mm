@@ -13,6 +13,9 @@ constexpr CGFloat listWidth = 190, checkWidth = 24, titleWidth = 150;
 constexpr CGFloat portWidth = 75, connectionFieldWidth = 270;
 constexpr CGFloat topMargin = 16, bottomMargin = 18;
 constexpr CGFloat sectionSpacing = 14, formSpacing = 18, buttonSpacing = 10;
+NSString *const invalidEndpoint = @"Enter a host and ports from 1 to 65535.";
+NSString *const duplicateName = @"Connection names must be unique.";
+NSString *const passwordNotice = @"Passwords are saved as plain text.";
 constexpr CGFloat headingSize = 15, applyWidth = 80;
 constexpr CGFloat failureTitleSize = 16, failureDetailSize = 13, failureLineGap = 5;
 } // namespace
@@ -222,8 +225,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     message = [NSTextField wrappingLabelWithString:@""];
     message.identifier = @"message";
     message.font = [NSFont systemFontOfSize:appkit::secondaryFontSize];
-    message.maximumNumberOfLines = 2;
-    message.lineBreakMode = NSLineBreakByTruncatingTail;
+
     NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelOperation:)];
     cancel.identifier = @"cancel";
     cancel.keyEquivalent = @"\e";
@@ -233,8 +235,25 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     [apply.widthAnchor constraintGreaterThanOrEqualToConstant:applyWidth].active = YES;
     NSStackView *buttons = [NSStackView stackViewWithViews:@[ cancel, apply ]];
 
+    /* keep the sheet steady while editing. leave room for every validation
+    message, and wrap server errors using the full space between the buttons. */
+    CGFloat messageWidth = 0;
+    for (NSString *text in @[ invalidEndpoint, duplicateName, passwordNotice ]) {
+        message.stringValue = text;
+        messageWidth = std::max(messageWidth, message.intrinsicContentSize.width);
+    }
+    message.stringValue = @"";
+    CGFloat buttonWidth = actions.fittingSize.width + buttons.fittingSize.width + 2 * buttonSpacing;
+    CGFloat formWidth = scroll.fittingSize.width + formSpacing + form.fittingSize.width;
+    CGFloat width = std::max({formWidth, heading.intrinsicContentSize.width, buttonWidth + messageWidth});
+    message.preferredMaxLayoutWidth = width - buttonWidth;
+    [message.widthAnchor constraintEqualToConstant:message.preferredMaxLayoutWidth].active = YES;
+    NSStackView *footer = [NSStackView stackViewWithViews:@[ actions, message, buttons ]];
+    footer.spacing = buttonSpacing;
+    footer.alignment = NSLayoutAttributeCenterY;
+
     NSView *content = self.contentView;
-    for (NSView *view in @[ heading, scroll, form, actions, buttons, message ]) {
+    for (NSView *view in @[ heading, scroll, form, footer ]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [content addSubview:view];
     }
@@ -246,19 +265,9 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         [form.topAnchor constraintEqualToAnchor:scroll.topAnchor],
         [form.leadingAnchor constraintEqualToAnchor:scroll.trailingAnchor constant:formSpacing],
         [scroll.bottomAnchor constraintEqualToAnchor:form.bottomAnchor],
-        [actions.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
-        [actions.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:sectionSpacing],
-        [buttons.centerYAnchor constraintEqualToAnchor:actions.centerYAnchor],
-        [buttons.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-appkit::panelMargin],
-        [message.leadingAnchor constraintEqualToAnchor:form.leadingAnchor],
-        [message.trailingAnchor constraintEqualToAnchor:buttons.leadingAnchor constant:-buttonSpacing],
-        [message.centerYAnchor constraintEqualToAnchor:buttons.centerYAnchor]
+        [footer.leadingAnchor constraintEqualToAnchor:scroll.leadingAnchor],
+        [footer.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:sectionSpacing]
     ]];
-    [self layoutIfNeeded];
-    CGFloat right = std::max({NSMaxX(heading.frame), NSMaxX(form.frame),
-                              NSMinX(form.frame) + buttonSpacing + buttons.fittingSize.width});
-    [self setContentSize:NSMakeSize(right + appkit::panelMargin,
-                                    NSHeight(content.bounds) - NSMinY(actions.frame) + bottomMargin)];
     [list reloadData];
     if (!profiles.count) {
         [self addProfile:nil];
@@ -271,6 +280,9 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         message.toolTip = error;
         message.textColor = NSColor.systemRedColor;
     }
+    [self layoutIfNeeded];
+    [self setContentSize:NSMakeSize(width + 2 * appkit::panelMargin,
+                                    NSHeight(content.bounds) - NSMinY(footer.frame) + bottomMargin)];
     return self;
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table {
@@ -379,18 +391,18 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     for (NSDictionary *profile in profiles) {
         NSString *title = connectionName(profile).lowercaseString;
         if (!trim(profile[@"host"]).length || !validPort(profile[@"ws"]) || !validPort(profile[@"http"])) {
-            error = @"Enter a host and ports from 1 to 65535.";
+            error = invalidEndpoint;
             break;
         }
         if ([names containsObject:title]) {
-            error = @"Connection names must be unique.";
+            error = duplicateName;
             break;
         }
         [names addObject:title];
     }
     apply.enabled = !error;
     message.textColor = error ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
-    message.stringValue = error ?: @"Passwords are saved as plain text.";
+    message.stringValue = error ?: passwordNotice;
     message.toolTip = message.stringValue;
 }
 - (void)addProfile:(id)sender {

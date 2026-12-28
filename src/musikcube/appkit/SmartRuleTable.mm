@@ -71,6 +71,7 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
 - (void)remove:(Row)row;
 - (void)changed;
 - (BOOL)unfiltered;
+- (void)requireRowWidth:(CGFloat)width;
 @end
 
 @interface SmartRuleRow : NSTableCellView <NSMenuDelegate, NSTextFieldDelegate>
@@ -102,6 +103,7 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
         input = [NSTextField textFieldWithString:@""];
         input.delegate = self;
         unit = [NSTextField labelWithString:@""];
+        unit.identifier = @"ruleUnit";
         unit.textColor = NSColor.secondaryLabelColor;
         caption = [NSTextField labelWithString:@""];
         date = [NSDatePicker new];
@@ -292,13 +294,25 @@ the text or selection in a live field editor. */
         control.frame = NSMakeRect(x, floor((ruleHeight - height) / 2), width, height);
     };
 
+    /* AppKit's intrinsic width excludes a label's alignment insets.
+    manually positioned controls need the entire cell. */
+    auto labelWidth = [](NSTextField *label) { return ceil(label.cell.cellSize.width); };
     CGFloat x = inset + std::min(row.depth, maxVisualDepth) * indent;
-    CGFloat right = NSWidth(self.bounds) - inset;
-    if (!remove.hidden) {
-        right -= removeWidth;
-        place(remove, right, removeWidth);
-        right -= valueGap;
-    }
+    auto trailingEdge = [&](CGFloat required) {
+        CGFloat width = NSWidth(self.bounds);
+        if (remove.hidden) {
+            return width - inset;
+        }
+        CGFloat minimum = required + valueGap + removeWidth + inset;
+        if (minimum > width) {
+            width = ceil(minimum);
+            [owner requireRowWidth:width];
+        }
+        CGFloat removeX = width - inset - removeWidth;
+        place(remove, removeX, removeWidth);
+        return removeX - valueGap;
+    };
+
     if (!negate.hidden) {
         CGFloat width = std::max(minimumNegateWidth, negate.intrinsicContentSize.width);
         place(negate, inset, width);
@@ -310,20 +324,18 @@ the text or selection in a live field editor. */
         if (mode.hidden) {
             return;
         }
-        CGFloat width = std::max(minimumModeWidth, mode.intrinsicContentSize.width);
+        CGFloat measured = test.hidden ? labelWidth(caption) : test.intrinsicContentSize.width;
+        CGFloat width = std::max(minimumModeWidth, measured);
         place(mode, x + (test.hidden ? captionInset : 0), width);
         if (!add.hidden) {
             x += width + inset;
             place(add, x, add.intrinsicContentSize.width);
             place(group, x + NSWidth(add.frame) + groupGap, group.intrinsicContentSize.width);
+            trailingEdge(NSMaxX(group.frame));
+        } else {
+            trailingEdge(NSMaxX(mode.frame));
         }
         return;
-    }
-
-    if (!unit.hidden) {
-        right -= unit.intrinsicContentSize.width;
-        place(unit, right, unit.intrinsicContentSize.width);
-        right -= inset;
     }
 
     NSControl *operand = nil;
@@ -337,11 +349,22 @@ the text or selection in a live field editor. */
 
     /* opening the field menu adds every tag in the library. keep the width
     measured for the selected key so a long unrelated tag can't move the editor. */
-    CGFloat comparison = std::max(minimumTestWidth, test.intrinsicContentSize.width);
-    CGFloat reserved = operand ? std::max(minimumValueWidth, operand.intrinsicContentSize.width) : 0;
-    CGFloat available = right - x - fieldGap - comparison - testGap - reserved;
     CGFloat measured = field.numberOfItems > 1 ? NSWidth(field.frame) : field.intrinsicContentSize.width;
-    CGFloat fieldWidth = std::clamp(measured, preferredFieldWidth, std::max(preferredFieldWidth, available));
+    BOOL custom = [field.selectedItem.representedObject hasPrefix:@"tag:"];
+    CGFloat fieldWidth = custom ? preferredFieldWidth : std::max(preferredFieldWidth, measured);
+    CGFloat comparison = std::max(minimumTestWidth, test.intrinsicContentSize.width);
+    CGFloat operandWidth = operand == caption ? labelWidth(caption) : operand.intrinsicContentSize.width;
+    CGFloat reserved = operand ? std::max(minimumValueWidth, operandWidth) : 0;
+    CGFloat units = unit.hidden ? 0 : labelWidth(unit) + inset;
+    CGFloat fixed = x + fieldGap + comparison + testGap + reserved;
+    CGFloat right = trailingEdge(fixed + fieldWidth + units);
+    if (!unit.hidden) {
+        place(unit, right - units + inset, units - inset);
+        right -= units;
+    }
+    if (custom) {
+        fieldWidth = std::clamp(measured, preferredFieldWidth, std::max(preferredFieldWidth, right - fixed));
+    }
     place(field, x, fieldWidth);
     x += fieldWidth + fieldGap;
     place(test, x, comparison);
@@ -422,11 +445,14 @@ the text or selection in a live field editor. */
         notify = [changed copy];
         header = [[SmartRuleRow alloc]
             initWithFrame:NSMakeRect(0, frame.size.height - ruleHeight, frame.size.width, ruleHeight)];
+        header.autoresizingMask = NSViewMinYMargin | NSViewWidthSizable;
         header.hidden = YES;
         [self addSubview:header];
         NSScrollView *scroll = [[NSScrollView alloc]
             initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height - ruleHeight - headerGap)];
-        scroll.hasVerticalScroller = YES;
+        scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        scroll.hasHorizontalScroller = scroll.hasVerticalScroller = YES;
+        scroll.autohidesScrollers = YES;
         scroll.borderType = NSBezelBorder;
         /* the scroll view has no clip width until its first layout. size the
         column from the actual viewport before allocating reusable cells. */
@@ -453,6 +479,17 @@ the text or selection in a live field editor. */
         [table sizeLastColumnToFit];
     }
     return self;
+}
+
+/* a translated comparison and date picker can exceed the viewport together.
+keep the widest row reachable without moving controls as rows are recycled. */
+- (void)requireRowWidth:(CGFloat)width {
+    NSTableColumn *column = table.tableColumns.firstObject;
+    if (width > column.width) {
+        /* setting the minimum first silently clamps the width without resizing live rows. */
+        column.width = width;
+        column.minWidth = width;
+    }
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)sender {

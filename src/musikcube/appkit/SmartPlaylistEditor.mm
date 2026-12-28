@@ -10,7 +10,7 @@ constexpr CGFloat sheetMargin = 16;
 constexpr CGFloat controlGap = 8;
 constexpr CGFloat minimumNameWidth = 180;
 constexpr CGFloat limitWidth = 90;
-constexpr CGFloat rulesBottom = 54;
+constexpr CGFloat minimumFooterHeight = 54;
 constexpr CGFloat rulesTopGap = 12;
 constexpr CGFloat minimumButtonWidth = 90;
 constexpr CGFloat minimumMessageWidth = 260;
@@ -200,17 +200,36 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
                      forOrientation:NSLayoutConstraintOrientationHorizontal];
 
         message = [NSTextField wrappingLabelWithString:@""];
-        message.maximumNumberOfLines = 2;
         configure(message, @"smartMessage", @"Matching tracks");
         [message setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
         [message setContentCompressionResistancePriority:1
                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
 
+        /* a wrapped error can borrow height from the scrollable list of rules.
+        leave the controls and their keyboard focus in place when the count changes. */
+        NSStackView *footer = [NSStackView stackViewWithViews:@[ message, actions ]];
+        footer.spacing = controlGap;
+        footer.distribution = NSStackViewDistributionFill;
+        footer.alignment = NSLayoutAttributeCenterY;
+        footer.edgeInsets = NSEdgeInsetsMake(controlGap, 0, controlGap, 0);
+
         NSSize formSize = form.fittingSize;
         CGFloat footerWidth = actions.fittingSize.width + controlGap + minimumMessageWidth;
         CGFloat width = std::max(minimumWidth, std::max(formSize.width, footerWidth) + 2 * sheetMargin);
         [panel setContentSize:NSMakeSize(width, sheetHeight)];
-        for (NSView *view in @[ form, message, actions ]) {
+
+        __weak SmartPlaylistEditor *weak = self;
+        CGFloat rulesTop = sheetHeight - sheetMargin - formSize.height - rulesTopGap;
+        rules = [[SmartRuleTable alloc]
+            initWithFrame:NSMakeRect(sheetMargin, minimumFooterHeight, width - 2 * sheetMargin,
+                                     rulesTop - minimumFooterHeight)
+                    draft:draft
+                   schema:schema
+                  changed:^{
+                      [weak changed:nil];
+                  }];
+
+        for (NSView *view in @[ form, rules, footer ]) {
             view.translatesAutoresizingMaskIntoConstraints = NO;
             [body addSubview:view];
         }
@@ -218,23 +237,15 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
             [form.topAnchor constraintEqualToAnchor:body.topAnchor constant:sheetMargin],
             [form.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:sheetMargin],
             [form.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-sheetMargin],
-            [actions.trailingAnchor constraintEqualToAnchor:form.trailingAnchor],
-            [actions.centerYAnchor constraintEqualToAnchor:body.bottomAnchor constant:-rulesBottom / 2],
-            [message.leadingAnchor constraintEqualToAnchor:form.leadingAnchor],
-            [message.trailingAnchor constraintEqualToAnchor:actions.leadingAnchor constant:-controlGap],
-            [message.centerYAnchor constraintEqualToAnchor:actions.centerYAnchor]
+            [rules.leadingAnchor constraintEqualToAnchor:form.leadingAnchor],
+            [rules.trailingAnchor constraintEqualToAnchor:form.trailingAnchor],
+            [rules.topAnchor constraintEqualToAnchor:form.bottomAnchor constant:rulesTopGap],
+            [rules.bottomAnchor constraintEqualToAnchor:footer.topAnchor],
+            [footer.leadingAnchor constraintEqualToAnchor:form.leadingAnchor],
+            [footer.trailingAnchor constraintEqualToAnchor:form.trailingAnchor],
+            [footer.bottomAnchor constraintEqualToAnchor:body.bottomAnchor],
+            [footer.heightAnchor constraintGreaterThanOrEqualToConstant:minimumFooterHeight]
         ]];
-
-        __weak SmartPlaylistEditor *weak = self;
-        CGFloat rulesTop = sheetHeight - sheetMargin - formSize.height - rulesTopGap;
-        rules = [[SmartRuleTable alloc]
-            initWithFrame:NSMakeRect(sheetMargin, rulesBottom, width - 2 * sheetMargin, rulesTop - rulesBottom)
-                    draft:draft
-                   schema:schema
-                  changed:^{
-                      [weak changed:nil];
-                  }];
-        [body addSubview:rules];
         panel.initialFirstResponder = name;
     }
     return self;

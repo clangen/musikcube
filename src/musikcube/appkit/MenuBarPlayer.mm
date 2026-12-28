@@ -457,30 +457,50 @@ continues to draw live levels even during a long color transition. */
                   opacity:.8];
 }
 
-- (void)buildTimeline:(Browser *)owner {
+/* reserve the larger time on both sides. monospaced digits keep the thumb
+still as the elapsed time gains a digit during a long track. */
+- (void)layoutTimeline {
     constexpr CGFloat timelineY = 84;
-    constexpr CGFloat timeWidth = 46;
-    constexpr CGFloat timeHeight = 16;
+    constexpr CGFloat minimumTimeWidth = 46;
     constexpr CGFloat timeInset = 12;
     constexpr CGFloat seekHeight = 22;
     constexpr CGFloat sliderPadding = 4;
-    constexpr CGFloat seekInset = timeInset + timeWidth - sliderPadding;
-    constexpr CGFloat timeSize = 11, timeY = timelineY - timeHeight / 2;
-    constexpr CGFloat endX = panelWidth - timeInset - timeWidth;
 
+    /* these frames include the insets on both sides of the text. */
+    NSSize left = elapsed.cell.cellSize;
+    NSSize right = duration.cell.cellSize;
+    CGFloat width = ceil(std::max({minimumTimeWidth, left.width, right.width}));
+    if (NSWidth(elapsed.frame) == width || seek.cell.highlighted) {
+        return;
+    }
+
+    CGFloat height = ceil(std::max(left.height, right.height));
+    CGFloat y = floor(timelineY - height / 2);
+    elapsed.frame = NSMakeRect(timeInset, y, width, height);
+    duration.frame = NSMakeRect(panelWidth - timeInset - width, y, width, height);
+
+    CGFloat inset = timeInset + width - sliderPadding;
+    seek.frame = NSMakeRect(inset, timelineY - seekHeight / 2, panelWidth - 2 * inset, seekHeight);
+}
+
+- (void)buildTimeline:(Browser *)owner {
+    constexpr CGFloat timeSize = 11;
     NSFont *digits = [NSFont monospacedDigitSystemFontOfSize:timeSize weight:NSFontWeightMedium];
-    elapsed = [self labelIn:NSMakeRect(timeInset, timeY, timeWidth, timeHeight) font:digits opacity:.9];
-    duration = [self labelIn:NSMakeRect(endX, timeY, timeWidth, timeHeight) font:digits opacity:.9];
+    elapsed = [self labelIn:NSZeroRect font:digits opacity:.9];
+    duration = [self labelIn:NSZeroRect font:digits opacity:.9];
+    elapsed.identifier = @"miniElapsed";
+    duration.identifier = @"miniDuration";
     elapsed.alignment = duration.alignment = NSTextAlignmentCenter;
+    elapsed.stringValue = duration.stringValue = @"—";
 
     seek = [NSSlider sliderWithValue:0 minValue:0 maxValue:1 target:owner action:@selector(seek:)];
     seek.identifier = @"miniSeek";
-    seek.frame = NSMakeRect(seekInset, timelineY - seekHeight / 2, panelWidth - 2 * seekInset, seekHeight);
     seek.controlSize = NSControlSizeSmall;
     seek.continuous = NO;
     seek.trackFillColor = rgb(0xb1d5ff);
     [seek setAccessibilityLabel:@"Playback position"];
     [surface addSubview:seek];
+    [self layoutTimeline];
 }
 
 - (void)buildControls:(Browser *)owner {
@@ -669,6 +689,7 @@ continues to draw live levels even during a long color transition. */
         seek.enabled = NO;
         seek.doubleValue = 0;
         elapsed.stringValue = duration.stringValue = @"—";
+        [self layoutTimeline];
     }
 }
 
@@ -683,5 +704,6 @@ continues to draw live levels even during a long color transition. */
     }
 
     duration.stringValue = seek.enabled ? Time(state.duration) : @"—";
+    [self layoutTimeline];
 }
 @end

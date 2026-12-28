@@ -197,11 +197,10 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     enabled = [NSButton checkboxWithTitle:@"Enable on next launch" target:self action:@selector(togglePlugin:)];
     enabled.identifier = @"pluginEnabled";
     [self addArrangedSubview:enabled];
-    feedback = [NSTextField labelWithString:@""];
+    feedback = [NSTextField wrappingLabelWithString:@""];
     feedback.textColor = NSColor.systemRedColor;
     feedback.identifier = @"pluginError";
     feedback.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    feedback.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addArrangedSubview:feedback];
     [NSLayoutConstraint activateConstraints:@[
         scrollWidth, scrollHeight, [picker.widthAnchor constraintEqualToAnchor:scroll.widthAnchor],
@@ -310,7 +309,9 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     CGFloat width = std::max(minimumFormWidth - scrollbarAllowance, ceil(size.width) + 2 * formInset);
     NSScreen *screen = self.window.screen ?: NSScreen.mainScreen;
     CGFloat available = NSWidth(screen.visibleFrame) - 2 * appkit::panelMargin;
-    scrollWidth.constant = std::min(width + scrollbarAllowance, std::max(minimumFormWidth, available));
+    CGFloat desired = std::max(width + scrollbarAllowance, picker.intrinsicContentSize.width);
+    scrollWidth.constant = std::min(desired, std::max(minimumFormWidth, available));
+    feedback.preferredMaxLayoutWidth = scrollWidth.constant;
     document.frame = NSMakeRect(0, 0, width, height);
     body.frame = NSMakeRect(grid ? formInset : (width - size.width) / 2, formInset, size.width, size.height);
     [document addSubview:body];

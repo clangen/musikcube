@@ -71,6 +71,10 @@ static NSMutableArray<NSEvent *> *mouseEvents;
 @end
 @interface SmartPlaylistEditor (RequestTests)
 - (void)countMatches;
+- (void)status:(NSString *)text error:(BOOL)error;
+@end
+@interface NSStackView (PluginFeedbackTests)
+- (void)showError:(NSString *)text;
 @end
 @interface TrackResults (SummaryTests)
 + (NSString *)summaryForCount:(size_t)count seconds:(double)seconds bytes:(uint64_t)bytes;
@@ -137,6 +141,16 @@ static NSView *findView(NSView *view, NSString *identifier) {
 static NSControl *findControl(NSView *view, NSString *identifier) {
     NSView *found = findView(view, identifier);
     return [found isKindOfClass:NSControl.class] ? (NSControl *)found : nil;
+}
+
+/* measure unconstrained lines independently of any truncation on the actual field. */
+static bool showsEntireMessage(NSTextField *field) {
+    [field.window layoutIfNeeded];
+    NSTextField *probe = [NSTextField wrappingLabelWithString:field.stringValue];
+    probe.font = field.font;
+    probe.preferredMaxLayoutWidth = NSWidth(field.bounds);
+    return NSHeight(field.bounds) >= probe.intrinsicContentSize.height &&
+           NSContainsRect(field.window.contentView.bounds, [field convertRect:field.bounds toView:nil]);
 }
 
 /* keep inspection of private application state in the native test target. */
@@ -398,6 +412,11 @@ static void checkPluginSettings(Browser *app) {
     }
 
     check(control(@"pluginError").stringValue.length, "invalid input shows feedback");
+    NSTextField *feedback = (NSTextField *)control(@"pluginError");
+    [(NSStackView *)save.target showError:@"Die Einstellungen für diese Erweiterung konnten nicht gespeichert "
+                                          @"werden. Bitte überprüfen Sie die Schreibberechtigungen und versuchen "
+                                          @"Sie es erneut."];
+    check(showsEntireMessage(feedback), "expanded plugin errors wrap inside the panel");
     select(@"libopenmpt decoder");
     CGFloat smallHeight = NSHeight(app->settingsPanel.frame);
     check(smallHeight < largeHeight && !NSIsEmptyRect(control(@"default_artist_name").visibleRect),
@@ -620,6 +639,16 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     check(std::abs(rightEdge(@"smartSave") - rightEdge(@"smartOwner")) < 2,
           "a short match count leaves the action buttons at the trailing edge");
 
+    NSTextField *status = (NSTextField *)control(@"smartMessage");
+    [app->smartEditor status:@"Diese Wiedergabeliste wurde an anderer Stelle geändert. Laden Sie die "
+                              @"gespeicherten Regeln erneut, um den aktuellen Entwurf zu verwerfen und "
+                              @"mit der neuesten Version der Wiedergabeliste fortzufahren."
+                        error:YES];
+    check(showsEntireMessage(status) &&
+              NSMaxY([status convertRect:status.bounds toView:nil]) <=
+                  NSMinY([control(@"rules") convertRect:control(@"rules").bounds toView:nil]),
+          "expanded smart playlist errors fit below the rule editor");
+
     type(@"smartName", @"Draft");
     click(@"addGroup");
     NSTableView *table = (NSTableView *)control(@"rules");
@@ -653,6 +682,21 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     check(NSWidth(comparison.frame) >= comparison.intrinsicContentSize.width &&
               NSMaxX(comparison.frame) <= NSMinX(value.frame) && NSWidth(value.frame) > 0,
           "an unselected translated comparison fits beside the editable value");
+    NSButton *negation = (NSButton *)findControl(row(0), @"negate");
+    NSString *originalNegation = negation.title;
+    negation.title = @"Bedingung ausschließen";
+    [comparison addItemWithTitle:@"stimmt nicht mit dem angegebenen Vergleichswert überein"];
+    row(0).needsLayout = YES;
+    [sheet() layoutIfNeeded];
+    waitFor(app, "the rule column grows to include the remove button", ^bool {
+        return NSContainsRect(row(0).bounds, findControl(row(0), @"removeRule").frame);
+    });
+    NSRect removeFrame = findControl(row(0), @"removeRule").frame;
+    check(NSWidth(value.frame) >= 90 && NSMaxX(value.frame) < NSMinX(removeFrame) &&
+              NSWidth(table.bounds) > NSWidth(table.visibleRect),
+          "expanded rule controls leave room to enter a value");
+    negation.title = originalNegation;
+    [comparison removeItemAtIndex:comparison.numberOfItems - 1];
     [comparison removeItemAtIndex:comparison.numberOfItems - 1];
     row(0).needsLayout = YES;
 
@@ -663,6 +707,14 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     check(sheet().firstResponder == responder && value.currentEditor == responder,
           "adding a sibling preserves input focus");
     NSPopUpButton *field = (NSPopUpButton *)findControl(row(1), @"field");
+    [field.menu.delegate menuNeedsUpdate:field.menu];
+    [field selectItemWithTitle:@"Duration"];
+    [NSApp sendAction:field.action to:field.target from:field];
+    [sheet() layoutIfNeeded];
+    NSControl *units = findControl(row(1), @"ruleUnit");
+    check([units.stringValue isEqual:@"seconds"] && !units.hidden &&
+              NSWidth([units alignmentRectForFrame:units.frame]) >= units.intrinsicContentSize.width,
+          "expanded rule units include the text field insets");
     [field.menu.delegate menuNeedsUpdate:field.menu];
     [field selectItemWithTitle:@"Play Count"];
     [NSApp sendAction:field.action to:field.target from:field];
@@ -1961,6 +2013,23 @@ static void checkMenuBarPlayer(Browser *app) {
               [grid colorAtX:peakColumn y:grid.pixelsHigh - 1].alphaComponent == 0,
           "the mini-player spectrum fades to transparent toward the seek bar");
 
+    auto current = app->playback->State();
+    check(current.has_value(), "a paused track supplies the timeline state");
+    auto longTrack = *current;
+    longTrack.duration = 10000 * 60;
+    [mini displayTime:longTrack];
+    NSControl *duration = findControl(mini.contentView, @"miniDuration");
+    NSControl *elapsed = findControl(mini.contentView, @"miniElapsed");
+    check([duration.stringValue isEqual:Time(longTrack.duration)] &&
+              NSWidth([duration alignmentRectForFrame:duration.frame]) >= duration.intrinsicContentSize.width &&
+              NSWidth(elapsed.frame) == NSWidth(duration.frame) && NSWidth(slider.frame) > 0,
+          "expanded time readouts fit the mini-player timeline");
+    NSRect seekFrame = slider.frame;
+    longTrack.position = longTrack.duration - 1;
+    [mini displayTime:longTrack];
+    check(NSEqualRects(slider.frame, seekFrame), "a wider elapsed time keeps the seek bar still");
+    [mini displayTime:*current];
+
     [pause performClick:nil];
     waitFor(app, "mini-player resumes playback", ^{
         return app->spectrumCapturing && [pause.toolTip isEqual:@"Pause"];
@@ -2463,6 +2532,8 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     check(!reconnect.hidden && offline(1) && app->activeRemote == failed && app->remoteTabs.count == 1,
           "failed retry restores Reconnect on the same tab");
     openEditor();
+    check(showsEntireMessage((NSTextField *)field(@"message")),
+          "expanded server errors fit the connection sheet");
     check([field(@"password").stringValue isEqual:@"test-only"], "failed profile remains editable");
     toggle(0);
     type(@"password", @"");
