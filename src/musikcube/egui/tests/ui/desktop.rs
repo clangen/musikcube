@@ -281,7 +281,7 @@ pub fn run(plugins: &Path) -> Result<()> {
     }
     let ctx = egui::Context::default();
     ctx.set_zoom_factor(0.9);
-    let app = Browser::new(&ctx, plugins, Screen::Library, None, None)?;
+    let app = Browser::new(&ctx, plugins, Screen::Library, None, None, false)?;
     let mut d = Driver {
         app,
         ctx,

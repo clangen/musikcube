@@ -71,6 +71,7 @@ struct PlaylistDraft {
 
 pub struct Browser {
     appearance: crate::appearance::Appearance,
+    blurred: bool,
     queue_menu: Option<::musikcore::PlayQueue>,
     pub(crate) playback: Rc<RefCell<::musikcore::Playback>>,
     pub(crate) library: Library,
@@ -119,6 +120,7 @@ impl Browser {
         screen: Screen,
         remote: Option<&str>,
         search: Option<&str>,
+        blurred: bool,
     ) -> Result<Self> {
         widgets::theme(ctx);
         let reduced_motion = reduce_motion();
@@ -167,6 +169,7 @@ impl Browser {
         let eq_enabled = library.core().equalizer().state().is_ok_and(|eq| eq.enabled);
         let app = Self {
             appearance,
+            blurred,
             queue_menu: None,
             playback,
             library,
@@ -393,8 +396,12 @@ impl eframe::App for Browser {
         self.dialogs.poll(&mut self.library, ctx);
     }
 
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        [0.0; 4]
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.blurred {
+            [0.0; 4]
+        } else {
+            visuals.panel_fill.to_normalized_gamma_f32()
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
@@ -474,14 +481,21 @@ impl Browser {
         #[cfg(feature = "ui-tests")]
         self.apply_capture_fixture();
         let available = ui.available_rect_before_wrap();
-        let glass = |color: Color32| Frame::new().fill(color.gamma_multiply(0.82));
+        let blurred = self.blurred;
+        let surface = |color: Color32| {
+            Frame::new().fill(if blurred {
+                color.gamma_multiply(0.82)
+            } else {
+                color
+            })
+        };
         egui::Panel::bottom("transport")
             .exact_size(crate::geometry::TRANSPORT_HEIGHT)
-            .frame(glass(colors.panel))
+            .frame(surface(colors.panel))
             .show(ui, |ui| self.transport(ui));
         egui::Panel::top("library-tabs")
             .exact_size(tabs::BAR_HEIGHT)
-            .frame(glass(colors.base))
+            .frame(surface(colors.base))
             .show(ui, |ui| self.top_bar(ui));
         let selected = self.library.profiles().selected;
         if !self.library.ready(selected) {
@@ -540,7 +554,7 @@ impl Browser {
             .default_size(self.sidebar_width)
             .size_range(144.0..=420.0_f32.min(available.width() - 360.0))
             .resizable(true)
-            .frame(glass(colors.panel).inner_margin(egui::Margin::symmetric(8, 12)))
+            .frame(surface(colors.panel).inner_margin(egui::Margin::symmetric(8, 12)))
             .show(ui, |ui| self.sidebar(ui));
         let new_width = panel.response.rect.width();
         if (new_width - self.sidebar_width).abs() > 2.0 {

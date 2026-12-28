@@ -1699,6 +1699,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "wayland-client",
  "winit",
 ]
 

@@ -17,6 +17,10 @@ objc2-app-kit = { version = "0.2.2", features = ["NSView", "NSWindow"] }
 objc2-quartz-core = { version = "0.2.2", features = ["CATransaction"] }
 raw-window-handle = "0.6"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6"
+wayland-client = { version = "0.31", features = ["system"] }
+
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.15", default-features = false }
 winit = { version = "0.30.13", default-features = false }

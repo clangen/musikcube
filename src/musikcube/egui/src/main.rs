@@ -7,6 +7,8 @@ mod activity_log;
 mod app_icon;
 mod appearance;
 mod artwork;
+#[cfg(target_os = "linux")]
+mod backdrop;
 mod browser;
 mod dialogs;
 mod geometry;
@@ -281,6 +283,11 @@ fn main() -> Result<()> {
             disable_window_animation(cc);
             cc.egui_ctx.set_zoom_factor(0.9);
             if browse {
+                #[cfg(target_os = "linux")]
+                let blurred = backdrop::enable(cc);
+                #[cfg(not(target_os = "linux"))]
+                let blurred = true;
+                #[cfg(not(target_os = "linux"))]
                 if let Some(window) = cc.winit_window() {
                     #[cfg(windows)]
                     {
@@ -301,6 +308,7 @@ fn main() -> Result<()> {
                     },
                     remote.as_deref(),
                     initial_search.as_deref(),
+                    blurred,
                 )?))
             } else {
                 Ok(Box::new(PlayerWindow::new(&cc.egui_ctx, &plugins, source)?))
