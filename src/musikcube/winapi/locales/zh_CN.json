@@ -17,7 +17,8 @@
     "all_artists": "所有艺术家",
     "all_albums": "所有专辑",
     "layout": "布局",
-    "appearance_action": "外观设置…",
+    "audio_settings_action": "音频…",
+    "appearance_action": "外观…",
     "appearance_settings": "外观设置",
     "theme": "主题",
     "show_musikcube": "显示 musikcube",
@@ -47,6 +48,7 @@
     "genre_pane": "流派面板",
     "dock_sources_on_right": "来源停靠右侧",
     "dock_playback_at_top": "播放控制停靠顶部",
+    "dock_tabs_at_bottom": "将标签页停靠在底部",
     "reset_layout": "重置布局",
     "activity_log": "活动日志",
     "settings": "设置",
@@ -89,8 +91,13 @@
     "rename_playlist_action": "重命名播放列表...",
     "delete_playlist_action": "删除播放列表...",
     "plugins": "配置插件",
-    "plugins_action": "配置插件...",
+    "connections": "连接",
+    "server_settings_action": "本地服务器…",
+    "plugins_action": "插件…",
+    "advanced_settings_action": "高级…",
     "music_folders": "选择音乐目录",
-    "music_folders_action": "选择音乐目录..."
+    "music_folders_action": "音乐文件夹…",
+    "scan_library": "重新扫描音乐库",
+    "stop_scan": "停止扫描"
   }
 }

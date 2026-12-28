@@ -28,6 +28,29 @@ namespace DialogLayout {
         int Button(HWND dialog, int id) {
             return std::max(Width(dialog, id), wtl::ButtonWidth(GetDlgItem(dialog, id)));
         }
+
+        template<size_t Count> int PlaceButtons(wtl::ChildLayout& layout, const int (&buttons)[Count]) {
+            static_assert(Count >= 2);
+            const auto dialog = layout.Parent();
+            const auto first = Bounds(dialog, buttons[0]);
+            const int gap = Bounds(dialog, buttons[1]).left - first.right;
+            int left = first.left;
+            for (int id : buttons) {
+                const int width = Button(dialog, id);
+                Place(layout, id, left, width);
+                left += width + gap;
+            }
+            return left;
+        }
+
+        void Grow(HWND dialog, int width, int height = 0) {
+            if (width || height) {
+                RECT outer {};
+                GetWindowRect(dialog, &outer);
+                SetWindowPos(dialog, nullptr, 0, 0, outer.right - outer.left + width, outer.bottom - outer.top + height,
+                    SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+            }
+        }
     }
 
     void Audio(HWND dialog) {
@@ -48,9 +71,8 @@ namespace DialogLayout {
             label = std::max(label, wtl::CaptionWidth(GetDlgItem(dialog, id)));
         }
 
-        RECT client {}, outer {};
+        RECT client {};
         GetClientRect(dialog, &client);
-        GetWindowRect(dialog, &outer);
         const int originalRight = client.right - margin;
         const int input = margin + label + gap;
         const bool stack = input + mode + gainLabel + gain + 3 * gap > originalRight;
@@ -64,8 +86,7 @@ namespace DialogLayout {
         const int required = std::max({ mode, gain, edit + set + equalizer + 2 * gap });
         const int right = std::max(originalRight, start + required);
         const int extra = stack ? row : 0;
-        SetWindowPos(dialog, nullptr, 0, 0, outer.right - outer.left + right - originalRight,
-            outer.bottom - outer.top + extra, SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+        Grow(dialog, right - originalRight, extra);
 
         wtl::ChildLayout layout(dialog);
         for (int id : labels) {
@@ -89,24 +110,28 @@ namespace DialogLayout {
         layout.Apply();
     }
 
+    void Folders(HWND dialog) {
+        wtl::ChildLayout layout(dialog);
+        const auto list = Bounds(dialog, IDC_FOLDER_LIST);
+        const int left = PlaceButtons(layout, { IDC_ADD_FOLDER, IDC_REMOVE_FOLDER, IDC_SCAN_FOLDERS, IDC_STOP_SCAN });
+        const int close = Button(dialog, IDOK);
+        const int right = std::max<int>(list.right, left + close);
+        if (right > list.right) {
+            Grow(dialog, right - list.right);
+            Place(layout, IDC_FOLDER_LIST, list.left, right - list.left);
+        }
+        Place(layout, IDOK, right - close, close);
+        layout.Apply();
+    }
+
     void Uri(HWND dialog) {
         wtl::ChildLayout layout(dialog);
-        const auto first = Bounds(dialog, IDC_URI_PLAY);
-        const int gap = Bounds(dialog, IDC_URI_PAUSE).left - first.right;
         const auto source = Bounds(dialog, IDC_URI_SOURCE);
-        int left = first.left;
-        for (int id : { IDC_URI_PLAY, IDC_URI_PAUSE, IDC_URI_STOP }) {
-            const int width = Button(dialog, id);
-            Place(layout, id, left, width);
-            left += width + gap;
-        }
+        const int left = PlaceButtons(layout, { IDC_URI_PLAY, IDC_URI_PAUSE, IDC_URI_STOP });
         const int status = wtl::CaptionWidth(GetDlgItem(dialog, IDC_URI_STATUS));
         const int right = std::max<int>(source.right, left + status);
         if (right > source.right) {
-            RECT outer {};
-            GetWindowRect(dialog, &outer);
-            SetWindowPos(dialog, nullptr, 0, 0, outer.right - outer.left + right - source.right,
-                outer.bottom - outer.top, SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+            Grow(dialog, right - source.right);
             for (int id : { IDC_URI_SOURCE, IDC_URI_POSITION }) {
                 Place(layout, id, source.left, right - source.left);
             }

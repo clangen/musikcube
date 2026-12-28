@@ -17,7 +17,8 @@
     "all_artists": "Alle Interpreten",
     "all_albums": "Alle Alben",
     "layout": "Layout",
-    "appearance_action": "Darstellungseinstellungen…",
+    "audio_settings_action": "Audio…",
+    "appearance_action": "Darstellung…",
     "appearance_settings": "Darstellungseinstellungen",
     "theme": "Design",
     "show_musikcube": "musikcube anzeigen",
@@ -47,6 +48,7 @@
     "genre_pane": "Genrebereich",
     "dock_sources_on_right": "Quellen rechts andocken",
     "dock_playback_at_top": "Wiedergabe oben andocken",
+    "dock_tabs_at_bottom": "Tabs unten andocken",
     "reset_layout": "Layout zurücksetzen",
     "activity_log": "Aktivitätsprotokoll",
     "settings": "Einstellungen",
@@ -89,8 +91,13 @@
     "rename_playlist_action": "Wiedergabeliste umbenennen...",
     "delete_playlist_action": "Wiedergabeliste löschen...",
     "plugins": "Plugins konfigurieren",
-    "plugins_action": "Plugins konfigurieren...",
+    "connections": "Verbindungen",
+    "server_settings_action": "Lokaler Server…",
+    "plugins_action": "Plugins…",
+    "advanced_settings_action": "Erweitert…",
     "music_folders": "Musikverzeichnis auswählen",
-    "music_folders_action": "Musikverzeichnis auswählen..."
+    "music_folders_action": "Musikordner…",
+    "scan_library": "Bibliothek neu einlesen",
+    "stop_scan": "Scan stoppen"
   }
 }

@@ -17,7 +17,8 @@
     "all_artists": "すべてのアーティスト",
     "all_albums": "すべてのアルバム",
     "layout": "レイアウト",
-    "appearance_action": "外観設定…",
+    "audio_settings_action": "オーディオ…",
+    "appearance_action": "外観…",
     "appearance_settings": "外観設定",
     "theme": "テーマ",
     "show_musikcube": "musikcube を表示",
@@ -47,6 +48,7 @@
     "genre_pane": "ジャンル欄",
     "dock_sources_on_right": "ソースを右に配置",
     "dock_playback_at_top": "再生を上に配置",
+    "dock_tabs_at_bottom": "タブを下部に配置",
     "reset_layout": "レイアウトをリセット",
     "activity_log": "アクティビティログ",
     "settings": "設定",
@@ -89,8 +91,13 @@
     "rename_playlist_action": "プレイリスト名の変更...",
     "delete_playlist_action": "プレイリストの削除...",
     "plugins": "プラグインの構成",
-    "plugins_action": "プラグインの構成...",
+    "connections": "接続",
+    "server_settings_action": "ローカルサーバー…",
+    "plugins_action": "プラグイン…",
+    "advanced_settings_action": "詳細設定…",
     "music_folders": "ルート ディレクトリーの選択",
-    "music_folders_action": "ルート ディレクトリーの選択..."
+    "music_folders_action": "音楽フォルダー…",
+    "scan_library": "ライブラリを再スキャン",
+    "stop_scan": "スキャンを停止"
   }
 }

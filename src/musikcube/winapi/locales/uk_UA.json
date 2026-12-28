@@ -17,7 +17,8 @@
     "all_artists": "Усі виконавці",
     "all_albums": "Усі альбоми",
     "layout": "Розташування",
-    "appearance_action": "Налаштування вигляду…",
+    "audio_settings_action": "Звук…",
+    "appearance_action": "Вигляд…",
     "appearance_settings": "Налаштування вигляду",
     "theme": "Тема",
     "show_musikcube": "Показати musikcube",
@@ -47,6 +48,7 @@
     "genre_pane": "Панель жанрів",
     "dock_sources_on_right": "Джерела праворуч",
     "dock_playback_at_top": "Керування вгорі",
+    "dock_tabs_at_bottom": "Закріпити вкладки внизу",
     "reset_layout": "Скинути розташування",
     "activity_log": "Журнал подій",
     "settings": "Налаштування",
@@ -89,8 +91,13 @@
     "rename_playlist_action": "Перейменувати грайлист...",
     "delete_playlist_action": "Видалити грайлист...",
     "plugins": "Налаштувати плагіни",
-    "plugins_action": "Налаштувати плагіни...",
+    "connections": "Підключення",
+    "server_settings_action": "Локальний сервер…",
+    "plugins_action": "Плагіни…",
+    "advanced_settings_action": "Додатково…",
     "music_folders": "Виберіть директорію з музикою",
-    "music_folders_action": "Виберіть директорію з музикою..."
+    "music_folders_action": "Папки з музикою…",
+    "scan_library": "Повторно сканувати медіатеку",
+    "stop_scan": "Зупинити сканування"
   }
 }

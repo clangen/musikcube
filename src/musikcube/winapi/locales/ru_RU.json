@@ -17,7 +17,8 @@
     "all_artists": "Все исполнители",
     "all_albums": "Все альбомы",
     "layout": "Расположение",
-    "appearance_action": "Настройки оформления…",
+    "audio_settings_action": "Звук…",
+    "appearance_action": "Оформление…",
     "appearance_settings": "Настройки оформления",
     "theme": "Тема",
     "show_musikcube": "Показать musikcube",
@@ -47,6 +48,7 @@
     "genre_pane": "Панель жанров",
     "dock_sources_on_right": "Источники справа",
     "dock_playback_at_top": "Управление сверху",
+    "dock_tabs_at_bottom": "Закрепить вкладки внизу",
     "reset_layout": "Сбросить расположение",
     "activity_log": "Журнал событий",
     "settings": "Настройки",
@@ -89,8 +91,13 @@
     "rename_playlist_action": "Переименовать плейлист...",
     "delete_playlist_action": "Удалить плейлист...",
     "plugins": "Выбор плагинов",
-    "plugins_action": "Выбор плагинов...",
+    "connections": "Подключения",
+    "server_settings_action": "Локальный сервер…",
+    "plugins_action": "Плагины…",
+    "advanced_settings_action": "Дополнительно…",
     "music_folders": "Выбрать папку с музыкой",
-    "music_folders_action": "Выбрать папку с музыкой..."
+    "music_folders_action": "Папки с музыкой…",
+    "scan_library": "Пересканировать медиатеку",
+    "stop_scan": "Остановить сканирование"
   }
 }

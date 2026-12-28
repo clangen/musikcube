@@ -90,64 +90,34 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
         return 0;
     }
 
-    HMENU menu = CreatePopupMenu();
+    CMenu menu;
+    menu.CreatePopupMenu();
     try {
         AppendMenuW(menu, MF_STRING, IDM_AUDIO_SETTINGS, Localize(L"audio_settings_action").c_str());
-        AppendMenuW(menu, MF_STRING, IDM_SERVER_SETTINGS, Localize(L"server_settings_action").c_str());
-        AppendMenuW(menu, MF_STRING, IDM_ADVANCED_SETTINGS, Localize(L"advanced_settings_action").c_str());
-        AppendMenuW(menu, MF_STRING, IDM_PLUGINS, Localize(L"plugins_action").c_str());
-        AppendMenuW(menu, MF_STRING, IDM_REMOTE_LIBRARY, (Localize(L"connections") + L"...").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_APPEARANCE, Localize(L"appearance_action").c_str());
+        this->AppendLayoutMenu(menu);
+        this->AppendLanguageMenu(menu);
+
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        UINT flags = MF_STRING | (navigation.BrowsingRemote() ? MF_GRAYED : MF_ENABLED);
+        const UINT flags = MF_STRING | (this->navigation.BrowsingRemote() ? MF_GRAYED : MF_ENABLED);
         AppendMenuW(menu, flags, Folders, Localize(L"music_folders_action").c_str());
         AppendMenuW(menu, flags, Scan, Localize(L"scan_library").c_str());
         AppendMenuW(menu, flags, CancelScan, Localize(L"stop_scan").c_str());
+
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        HMENU layout = CreatePopupMenu();
-        AppendMenuW(
-            layout, MF_STRING | (showGenres ? MF_CHECKED : 0), IDM_TOGGLE_GENRES, Localize(L"genre_pane").c_str());
-        const wchar_t* paneNames[] { L"show_genres", L"show_artists", L"show_albums" };
+        AppendMenuW(menu, MF_STRING, IDM_REMOTE_LIBRARY, (Localize(L"connections") + L"\u2026").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_SERVER_SETTINGS, Localize(L"server_settings_action").c_str());
 
-        for (int i = 0; i < 3; ++i) {
-            if (!frameLayout.tree.Contains(PaneItem(i)) && !dock.floating[i]) {
-                AppendMenuW(layout, MF_STRING, IDM_VIEW_GENRES + i, Localize(paneNames[i]).c_str());
-            }
-        }
-
-        AppendMenuW(layout, MF_STRING | (frameLayout.sourcesRight ? MF_CHECKED : 0), IDM_DOCK_SOURCES,
-            Localize(L"dock_sources_on_right").c_str());
-        AppendMenuW(layout, MF_STRING | (frameLayout.playbackTop ? MF_CHECKED : 0), IDM_DOCK_PLAYBACK,
-            Localize(L"dock_playback_at_top").c_str());
-        AppendMenuW(layout, MF_STRING | (frameLayout.tabsBottom ? MF_CHECKED : 0), IDM_DOCK_TABS,
-            Localize(L"dock_tabs_at_bottom").c_str());
-        AppendMenuW(layout, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(layout, MF_STRING, IDM_RESET_LAYOUT, Localize(L"reset_layout").c_str());
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(layout), Localize(L"layout").c_str());
-        AppendMenuW(menu, MF_STRING, IDM_APPEARANCE, Localize(L"appearance_action").c_str());
-        HMENU languages = CreatePopupMenu();
-        availableLocales = api::ReadLocales();
-        std::sort(availableLocales.begin(), availableLocales.end());
-        const auto selectedLocale = api::ReadSelectedLocale();
-
-        for (size_t i = 0; i < availableLocales.size() && i <= IDM_LANGUAGE_LAST - IDM_LANGUAGE_FIRST; ++i) {
-            auto localeName = wtl::Wide(availableLocales[i]);
-            std::replace(localeName.begin(), localeName.end(), L'_', L'-');
-            wchar_t nativeName[LOCALE_NAME_MAX_LENGTH * 4] {};
-
-            if (!GetLocaleInfoEx(localeName.c_str(), LOCALE_SNATIVEDISPLAYNAME, nativeName, std::size(nativeName))) {
-                wcsncpy_s(nativeName, localeName.c_str(), _TRUNCATE);
-            }
-
-            AppendMenuW(languages, MF_STRING | (availableLocales[i] == selectedLocale ? MF_CHECKED : 0),
-                IDM_LANGUAGE_FIRST + i, nativeName);
-        }
-
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(languages), Localize(L"language").c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, IDM_PLUGINS, Localize(L"plugins_action").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_ADVANCED_SETTINGS, Localize(L"advanced_settings_action").c_str());
         AppendMenuW(menu, MF_STRING, IDM_ACTIVITY_LOG, Localize(L"activity_log").c_str());
+
         if (this->tray.CloseToTray()) {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
             AppendMenuW(menu, MF_STRING, IDM_EXIT, Localize(L"exit").c_str());
         }
+
         RECT rect {};
         ::GetWindowRect(this->settingsButton, &rect);
         const bool above = this->frameLayout.tabsBottom;
@@ -162,8 +132,52 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
         Report(error.Result());
     }
 
-    DestroyMenu(menu);
     return 0;
+}
+
+void MainWindow::AppendLayoutMenu(HMENU menu) const {
+    HMENU layout = CreatePopupMenu();
+    AppendMenuW(
+        layout, MF_STRING | (this->showGenres ? MF_CHECKED : 0), IDM_TOGGLE_GENRES, Localize(L"genre_pane").c_str());
+    const wchar_t* paneNames[] { L"show_genres", L"show_artists", L"show_albums" };
+
+    for (int i = 0; i < 3; ++i) {
+        if (!this->frameLayout.tree.Contains(PaneItem(i)) && !this->dock.floating[i]) {
+            AppendMenuW(layout, MF_STRING, IDM_VIEW_GENRES + i, Localize(paneNames[i]).c_str());
+        }
+    }
+
+    AppendMenuW(layout, MF_STRING | (this->frameLayout.sourcesRight ? MF_CHECKED : 0), IDM_DOCK_SOURCES,
+        Localize(L"dock_sources_on_right").c_str());
+    AppendMenuW(layout, MF_STRING | (this->frameLayout.playbackTop ? MF_CHECKED : 0), IDM_DOCK_PLAYBACK,
+        Localize(L"dock_playback_at_top").c_str());
+    AppendMenuW(layout, MF_STRING | (this->frameLayout.tabsBottom ? MF_CHECKED : 0), IDM_DOCK_TABS,
+        Localize(L"dock_tabs_at_bottom").c_str());
+    AppendMenuW(layout, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(layout, MF_STRING, IDM_RESET_LAYOUT, Localize(L"reset_layout").c_str());
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(layout), Localize(L"layout").c_str());
+}
+
+void MainWindow::AppendLanguageMenu(HMENU menu) {
+    this->availableLocales = api::ReadLocales();
+    std::sort(this->availableLocales.begin(), this->availableLocales.end());
+    const auto selectedLocale = api::ReadSelectedLocale();
+
+    HMENU languages = CreatePopupMenu();
+    for (size_t i = 0; i < this->availableLocales.size() && i <= IDM_LANGUAGE_LAST - IDM_LANGUAGE_FIRST; ++i) {
+        auto localeName = wtl::Wide(this->availableLocales[i]);
+        std::replace(localeName.begin(), localeName.end(), L'_', L'-');
+        wchar_t nativeName[LOCALE_NAME_MAX_LENGTH * 4] {};
+
+        if (!GetLocaleInfoEx(localeName.c_str(), LOCALE_SNATIVEDISPLAYNAME, nativeName, std::size(nativeName))) {
+            wcsncpy_s(nativeName, localeName.c_str(), _TRUNCATE);
+        }
+
+        AppendMenuW(languages, MF_STRING | (this->availableLocales[i] == selectedLocale ? MF_CHECKED : 0),
+            IDM_LANGUAGE_FIRST + i, nativeName);
+    }
+
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(languages), Localize(L"language").c_str());
 }
 
 LRESULT MainWindow::OnLanguage(WORD, WORD id, HWND, BOOL&) {

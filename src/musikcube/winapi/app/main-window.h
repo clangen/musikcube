@@ -329,6 +329,8 @@ private:
     // Menus and commands
     LRESULT OnLog(WORD, WORD, HWND, BOOL&);
     LRESULT OnView(WORD, WORD id, HWND, BOOL&);
+    void AppendLayoutMenu(HMENU menu) const;
+    void AppendLanguageMenu(HMENU menu);
     LRESULT OnTools(WORD, WORD id, HWND, BOOL&);
     LRESULT OnLanguage(WORD, WORD id, HWND, BOOL&);
     LRESULT OnSettings(WORD, WORD id, HWND, BOOL&);

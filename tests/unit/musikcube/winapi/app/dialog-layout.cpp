@@ -34,8 +34,9 @@ namespace {
             GetClientRect(child, &box);
             const auto style = GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK;
             const bool check = button && style == BS_AUTOCHECKBOX;
-            const int needed =
-                check || (button && resource == IDD_URI) ? wtl::ButtonWidth(child) : wtl::CaptionWidth(child);
+            const int needed = check || (button && (resource == IDD_URI || resource == IDD_FOLDERS))
+                ? wtl::ButtonWidth(child)
+                : wtl::CaptionWidth(child);
             if (needed > box.right || wcsstr(text, L"_TSTR_")) {
                 fprintf(stderr, "%s dialog %d control %d needs %d px in %ld px\n", locale.c_str(), resource,
                     GetDlgCtrlID(child), needed, box.right);
@@ -72,6 +73,11 @@ namespace {
             assert(Bounds(dialog, IDC_ENABLE).right < preset.left && preset.left < preset.right);
             assert(preset.right < Bounds(dialog, IDC_EQ_RESET).left);
             assert(SendDlgItemMessageW(dialog, IDC_EQ_PRESET, CB_GETDROPPEDWIDTH, 0, 0) > preset.right - preset.left);
+        }
+        else if (resource == IDD_FOLDERS) {
+            DialogLayout::Folders(dialog);
+            assert(Bounds(dialog, IDC_STOP_SCAN).right < Bounds(dialog, IDOK).left);
+            assert(Bounds(dialog, IDOK).right == Bounds(dialog, IDC_FOLDER_LIST).right);
         }
         else if (resource == IDD_URI) {
             DialogLayout::Uri(dialog);
