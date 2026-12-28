@@ -3,6 +3,12 @@ package uses the same aliases to map dylibs to their final framework paths. */
 const { execFileSync } = require('node:child_process');
 const { existsSync, rmSync, symlinkSync } = require('node:fs');
 const { basename, join } = require('node:path');
+const { source } = require('./vendor-packages/sources');
+
+/* GME and TagLib use the full release version in their installed filenames.
+the other libraries below use ABI versions that can differ from the release. */
+const gmeVersion = source('gme', 'darwin').version;
+const taglibVersion = source('taglib', 'darwin').version;
 
 const symlinks = [
   ['libavcodec-musikcube.63.dylib', 'libavcodec-musikcube.dylib'],
@@ -15,16 +21,13 @@ const symlinks = [
   ['libopenmpt.0.dylib', 'libopenmpt.dylib'],
   ['libssl.4.dylib', 'libssl.dylib'],
   ['libswresample-musikcube.7.dylib', 'libswresample-musikcube.dylib'],
-  ['libtag.2.3.2.dylib', 'libtag.dylib'],
-  ['libgme.0.6.4.dylib', 'libgme.dylib'],
+  [`libtag.${taglibVersion}.dylib`, 'libtag.dylib'],
+  [`libgme.${gmeVersion}.dylib`, 'libgme.dylib'],
 ];
 
 /* the vendor audit also checks loadable modules outside the main library set. */
 const auxiliaryLibraries = [
-  'libtag_c.2.3.2.dylib',
-  'engines-3/capi.dylib',
-  'engines-3/loader_attic.dylib',
-  'engines-3/padlock.dylib',
+  `libtag_c.${taglibVersion}.dylib`,
   'ossl-modules/legacy.dylib',
 ];
 

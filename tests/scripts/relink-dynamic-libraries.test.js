@@ -1,21 +1,31 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { mkdirSync, mkdtempSync, rmSync } = require('node:fs');
+const { copyFileSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
-const { relinkLibraries } = require('../../script/relink-dynamic-libraries');
+const { relinkLibraries, symlinks } = require('../../script/relink-dynamic-libraries');
+const { source } = require('../../script/vendor-packages/sources');
 
-test('a Mach-O bundle can list a local dependency first', { skip: process.platform !== 'darwin' }, t => {
+test('macOS staging uses the full release versions installed by GME and TagLib', () => {
+  const targets = new Map(symlinks.map(([file, alias]) => [alias, file]));
+  assert.equal(targets.get('libgme.dylib'), `libgme.${source('gme', 'darwin').version}.dylib`);
+  assert.equal(targets.get('libtag.dylib'), `libtag.${source('taglib', 'darwin').version}.dylib`);
+});
+
+test('macOS relinks the first dependency of the OpenSSL 4 provider without engines', {
+  skip: process.platform !== 'darwin',
+}, t => {
   const build = resolve(__dirname, '../../build');
   mkdirSync(build, { recursive: true });
 
   const directory = mkdtempSync(join(build, 'relink bundle-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
 
-  /* OpenSSL engines are bundles. unlike a dylib, a bundle has no install
-  name of its own, so the first entry from `otool -L` is already a dependency. */
-  const library = join(directory, 'libcrypto.3.dylib');
-  const bundle = join(directory, 'engine.dylib');
+  /* a bundle has no install name of its own. its first entry from
+  `otool -L` is already a dependency. */
+  const library = join(directory, 'libcrypto.4.dylib');
+  mkdirSync(join(directory, 'ossl-modules'));
+  const bundle = join(directory, 'ossl-modules/legacy.dylib');
   execFileSync('clang', ['-dynamiclib', '-x', 'c', '-', '-o', library], {
     input: 'int value(void) { return 42; }',
   });
@@ -29,7 +39,9 @@ test('a Mach-O bundle can list a local dependency first', { skip: process.platfo
   }
 
   assert.equal(firstDependency(), library);
-  relinkLibraries(directory, ['libcrypto.3.dylib'], ['engine.dylib']);
-  assert.equal(firstDependency(), '@rpath/libcrypto.3.dylib');
+  /* exercise the default auxiliary file list, including TagLib's C library. */
+  copyFileSync(library, join(directory, `libtag_c.${source('taglib', 'darwin').version}.dylib`));
+  relinkLibraries(directory, ['libcrypto.4.dylib']);
+  assert.equal(firstDependency(), '@rpath/libcrypto.4.dylib');
   execFileSync('codesign', ['--verify', bundle]);
 });
