@@ -1,4 +1,5 @@
 #include "resources/resources.h"
+#include "app/dialogs/dialog-layout.h"
 #include "shared/theme/caption-theme.h"
 #include "shared/layout/window-placement.h"
 #include "app/settings/localization.h"
@@ -70,6 +71,7 @@ namespace {
         try {
             if (msg == WM_INITDIALOG) {
                 LocalizeDialog(h);
+                DialogLayout::Uri(h);
                 wtl::ApplyCaptionTheme(h);
                 wtl::CenterDialog(h);
                 SetWindowLongPtr(h, DWLP_USER, l);

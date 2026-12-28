@@ -3,6 +3,7 @@
 #include "shared/controls/dialog-input.h"
 #include "shared/theme/caption-theme.h"
 #include "shared/layout/window-placement.h"
+#include "shared/layout/measure.h"
 #include "app/settings/localization.h"
 #include <windows.h>
 #include <commctrl.h>
@@ -21,16 +22,16 @@ namespace {
 
     // Dialog units match the picker and footer in configuration.rcinc. Each extra
     // setting adds one row between them, up to the available monitor height.
-    constexpr int DialogWidth = 278;
+    constexpr int MinimumWidth = 278;
     constexpr int Margin = 7;
     constexpr int RowHeight = 18;
     constexpr int ViewportTop = 22;
     constexpr int RowInset = 2;
     constexpr int FooterHeight = 22;
-    constexpr int EditorLeft = 138;
-    constexpr int SetWidth = 36;
+    constexpr int MinimumEditorWidth = 70;
+    constexpr int Indent = 12;
     constexpr int ButtonGap = 4;
-    constexpr int CloseWidth = 48;
+    constexpr int MinimumCloseWidth = 48;
     constexpr int ScrollbarWidth = 12;
 
     enum class Source { Plugins, Advanced };
@@ -252,43 +253,84 @@ namespace {
 
         const bool scrolling = count > visible;
         const int editorInset = scrolling ? ScrollbarWidth : 0;
-        const int viewportWidth = DialogWidth - editorInset;
+        /* plugin fields are supplied at runtime. convert measured pixels
+        back to the template's dialog units, rounding outward at any dpi. */
+        const int base = Units(h, 0, 0, 4, 0).right;
+        const auto units = [base](int pixels) {
+            return (4 * pixels + base - 1) / base;
+        };
+        const wtl::TextMetrics metrics(h);
+        const auto measure = [&](const std::wstring& text) {
+            return units(metrics.Width(text));
+        };
+        const auto setLabel = Localize(L"set");
+        const int setWidth = measure(setLabel) + 2 * Margin;
+        int labelWidth = 0, checkWidth = 0;
+        for (const auto& field : c.fields) {
+            const int width = measure(field.label);
+            if (std::holds_alternative<bool>(field.value)) {
+                checkWidth = std::max(checkWidth, width + (field.enabledBy.empty() ? 0 : Indent) + 2 * Margin);
+            }
+            else {
+                labelWidth = std::max(labelWidth, width);
+            }
+        }
+
+        const int decoration = outer.right - outer.left - client.right;
+        const int limit = units(monitor.rcWork.right - monitor.rcWork.left - decoration) - 2 * Margin;
+        const int editorSpace = MinimumEditorWidth + (advanced ? 0 : setWidth + ButtonGap);
+        const int required = std::max(checkWidth, labelWidth + ButtonGap + editorSpace);
+        const int dialogWidth =
+            std::clamp(required + 2 * Margin + editorInset, MinimumWidth, std::max(MinimumWidth, limit));
+        const int viewportWidth = dialogWidth - editorInset;
         const int right = viewportWidth - Margin;
-        const int setLeft = right - SetWidth;
+        const int setLeft = right - setWidth;
+        const int editorLeft = std::min(Margin + labelWidth + ButtonGap, right - editorSpace);
+
+        if (!advanced) {
+            auto label = GetDlgItem(h, IDC_PLUGIN_LABEL);
+            auto enabled = GetDlgItem(h, IDC_PLUGIN_ENABLED);
+            const int pickerLeft = Margin + units(wtl::CaptionWidth(label)) + ButtonGap;
+            const int enabledWidth = units(wtl::ButtonWidth(enabled));
+            const int enabledLeft = dialogWidth - Margin - enabledWidth;
+            Place(h, label, Margin, 9, pickerLeft - Margin - ButtonGap, 11);
+            Place(h, c.pluginPicker, pickerLeft, 6, enabledLeft - pickerLeft - ButtonGap, 120);
+            Place(h, enabled, enabledLeft, 7, enabledWidth, 13);
+        }
         for (int i = 0; i < count; ++i) {
             const auto& f = c.fields[i];
             const int y = RowInset + i * RowHeight;
             const auto& name = f.label;
 
             if (std::holds_alternative<bool>(f.value)) {
-                const int left = Margin + (f.enabledBy.empty() ? 0 : 12);
+                const int left = Margin + (f.enabledBy.empty() ? 0 : Indent);
                 HWND box =
                     Add(h, c, L"BUTTON", name, WS_TABSTOP | BS_AUTOCHECKBOX, Editor + i * 2, left, y, right - left, 14);
                 SendMessageW(box, BM_SETCHECK, std::get<bool>(f.value), 0);
                 continue;
             }
 
-            Add(h, c, L"STATIC", name, SS_NOPREFIX | SS_ENDELLIPSIS, -1, Margin, y + 3, EditorLeft - Margin - ButtonGap,
+            Add(h, c, L"STATIC", name, SS_NOPREFIX | SS_ENDELLIPSIS, -1, Margin, y + 3, editorLeft - Margin - ButtonGap,
                 11);
             auto value = Display(f);
 
             if (!f.choices.empty()) {
                 HWND combo = Add(h, c, L"COMBOBOX", L"", WS_VSCROLL | WS_TABSTOP | CBS_DROPDOWNLIST, Editor + i * 2,
-                    EditorLeft, y, right - EditorLeft, 120);
+                    editorLeft, y, right - editorLeft, 120);
                 for (auto& choice : f.choices) {
                     SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM) wtl::Wide(choice).c_str());
                 }
 
+                wtl::FitComboDropDown(combo);
                 SendMessageW(
                     combo, CB_SETCURSEL, SendMessageW(combo, CB_FINDSTRINGEXACT, -1, (LPARAM) value.c_str()), 0);
             }
             else {
                 const DWORD style = WS_TABSTOP | ES_AUTOHSCROLL | (f.masked ? ES_PASSWORD : 0);
                 const int end = advanced ? right : setLeft - ButtonGap;
-                Add(h, c, L"EDIT", value, style, Editor + i * 2, EditorLeft, y, end - EditorLeft, 14, WS_EX_CLIENTEDGE);
+                Add(h, c, L"EDIT", value, style, Editor + i * 2, editorLeft, y, end - editorLeft, 14, WS_EX_CLIENTEDGE);
                 if (!advanced) {
-                    Add(h, c, L"BUTTON", Localize(L"set"), WS_TABSTOP, Editor + i * 2 + 1, setLeft, y - 1, SetWidth,
-                        16);
+                    Add(h, c, L"BUTTON", setLabel, WS_TABSTOP, Editor + i * 2 + 1, setLeft, y - 1, setWidth, 16);
                 }
             }
         }
@@ -311,13 +353,15 @@ namespace {
         info.nMax = c.scrollLimit ? contentHeight - 1 : std::max(0L, viewportClient.bottom - 1);
         SetScrollInfo(c.scrollbar, SB_CTL, &info, TRUE);
         const int footer = top + visibleHeight;
+        const int closeWidth = std::max(MinimumCloseWidth, units(wtl::ButtonWidth(GetDlgItem(h, IDOK))));
+        const int closeLeft = dialogWidth - Margin - closeWidth;
         if (advanced) {
-            Place(
-                h, GetDlgItem(h, IDCANCEL), DialogWidth - Margin - CloseWidth * 2 - ButtonGap, footer, CloseWidth, 16);
+            const int cancelWidth = std::max(MinimumCloseWidth, units(wtl::ButtonWidth(GetDlgItem(h, IDCANCEL))));
+            Place(h, GetDlgItem(h, IDCANCEL), closeLeft - ButtonGap - cancelWidth, footer, cancelWidth, 16);
         }
-        Place(h, GetDlgItem(h, IDOK), DialogWidth - Margin - CloseWidth, footer, CloseWidth, 16);
-        RECT desired = Units(h, 0, 0, DialogWidth, footer + FooterHeight);
-        SetWindowPos(h, nullptr, 0, 0, outer.right - outer.left, desired.bottom + chrome,
+        Place(h, GetDlgItem(h, IDOK), closeLeft, footer, closeWidth, 16);
+        RECT desired = Units(h, 0, 0, dialogWidth, footer + FooterHeight);
+        SetWindowPos(h, nullptr, 0, 0, desired.right + decoration, desired.bottom + chrome,
             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         wtl::ApplyCaptionTheme(h);
         ShowWindow(c.scrollbar, c.scrollLimit > 0 ? SW_SHOWNA : SW_HIDE);
@@ -488,6 +532,7 @@ namespace {
                         (LPARAM) wtl::Wide(p.name.empty() ? p.filename : p.name).c_str());
                 }
 
+                wtl::FitComboDropDown(c->pluginPicker);
                 SendDlgItemMessageW(h, IDC_PLUGIN_PICKER, CB_SETCURSEL, 0, 0);
                 Load(h, *c);
 

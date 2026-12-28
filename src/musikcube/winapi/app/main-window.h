@@ -312,7 +312,6 @@ private:
     LRESULT SelectSidebar(SidebarIntent intent = SidebarIntent::Select, int64_t revealTrack = 0);
 
     // Local and remote libraries
-    void SizeLibraryTabs();
     void SyncLibraryTabs();
     void SelectLibraryTab(int index);
     void ShowLibraryTabMenu(ServerId id);

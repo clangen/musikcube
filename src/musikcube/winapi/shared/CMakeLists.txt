@@ -23,6 +23,7 @@ add_library(wtl-shared STATIC
     layout/docking.cpp
     layout/floating-pane.cpp
     layout/linear-layout.cpp
+    layout/measure.cpp
     text/encoding.cpp
     text/localization.cpp
     theme/menu.cpp

@@ -43,6 +43,7 @@ namespace smart {
             RECT bounds;
             std::wstring label;
             std::wstring unit;
+            int unitRight = 0;
         };
 
         static LRESULT CALLBACK InputProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);

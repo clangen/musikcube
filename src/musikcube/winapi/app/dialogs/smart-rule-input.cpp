@@ -1,6 +1,7 @@
 #include "smart-rule-rows.h"
 #include "app/settings/localization.h"
 #include "resources/resources.h"
+#include "shared/layout/measure.h"
 #include "shared/theme/theme.h"
 #include <commctrl.h>
 
@@ -144,6 +145,7 @@ namespace smart {
         SetWindowPos(input, HWND_TOP, box.left, box.top, box.right - box.left, height, SWP_NOACTIVATE);
         if (choice) {
             FillChoices(cell, rule);
+            wtl::FitComboDropDown(input);
         }
         else if (timestamp) {
             SYSTEMTIME local {};

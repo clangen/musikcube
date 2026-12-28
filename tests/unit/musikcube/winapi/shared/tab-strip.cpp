@@ -54,8 +54,8 @@ int main() {
 
     const auto instance = GetModuleHandleW(nullptr);
     HWND host = CreateWindowW(L"STATIC", nullptr, WS_POPUP, 0, 0, 600, 60, nullptr, nullptr, instance, nullptr);
-    HWND tabs = CreateWindowW(
-        WC_TABCONTROLW, nullptr, WS_CHILD | TCS_FIXEDWIDTH, 0, 0, 600, 60, host, nullptr, instance, nullptr);
+    HWND tabs = CreateWindowW(WC_TABCONTROLW, nullptr, WS_CHILD | TCS_FIXEDWIDTH | TCS_TOOLTIPS, 0, 0, 600, 60, host,
+        nullptr, instance, nullptr);
     assert(host && tabs);
 
     // Use the native rectangles so the test follows the current Windows metrics.
@@ -142,6 +142,26 @@ int main() {
     SendMessageW(tabs, WM_MBUTTONDOWN, MK_MBUTTON, point);
     SendMessageW(tabs, WM_MBUTTONUP, 0, point);
     assert(closed.size() == 3 && closed.back() == 2 && selected == -1);
+
+    /* a rename can change the width without changing the tab count. */
+    auto rename = [&](const std::wstring& title) {
+        strip.SetItems({ { L"Local" }, { title, L"network-server", true } }, 0);
+        strip.FitItems();
+        RECT tab {};
+        assert(TabCtrl_GetItemRect(tabs, 1, &tab));
+        return tab.right - tab.left;
+    };
+    const auto narrow = rename(L"A");
+    assert(rename(L"Listening room library") > narrow);
+    const auto capped = rename(std::wstring(200, L'W'));
+    const std::wstring name(300, L'W');
+    assert(rename(name) == capped);
+    NMTTDISPINFOW tip {};
+    tip.hdr = { TabCtrl_GetToolTips(tabs), 1, TTN_GETDISPINFOW };
+    assert(tip.hdr.hwndFrom);
+    SendMessageW(tabs, WM_NOTIFY, 1, reinterpret_cast<LPARAM>(&tip));
+    assert(tip.lpszText && tip.lpszText == name);
+
     DestroyWindow(host);
     BufferedPaintUnInit();
     Gdiplus::GdiplusShutdown(token);

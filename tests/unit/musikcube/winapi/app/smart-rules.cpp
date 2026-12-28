@@ -359,13 +359,14 @@ namespace {
         Check(draft.root->negations == 1, "Not precedes the outer group");
         click(175, 10);
         Check(draft.root->children.size() == 12, "outer group remains pinned");
-        click(275, 150);
+        constexpr int valueColumn = 320;
+        click(valueColumn, 150);
         auto input = GetDlgItem(viewport, IDC_VALUE);
         Check(input != nullptr, "activate value in scrolled row");
         SetWindowTextW(input, L"last");
         Check(draft.root->children.back()->value == "last", "update the visible rule");
         SendMessageW(viewport, WM_VSCROLL, SB_TOP, 0);
-        click(275, 30);
+        click(valueColumn, 30);
         Check(GetDlgItem(viewport, IDC_VALUE) == input, "reuse value input");
         SetWindowTextW(input, L"first");
         Check(draft.root->children.front()->value == "first" && draft.root->children.back()->value == "last",
@@ -379,7 +380,7 @@ namespace {
         SendMessageW(viewport, WM_KEYDOWN, VK_UP, 0);
         SendMessageW(viewport, WM_KEYDOWN, VK_SPACE, 0);
         Check(draft.root->children.front()->negations == 1, "move up in the same column");
-        click(275, 50);
+        click(valueColumn, 50);
         SetWindowTextW(input, L"second");
         SendMessageW(input, WM_KEYDOWN, VK_ESCAPE, 0);
         Check(draft.root->children[1]->value == "second" && !(GetWindowLongPtrW(input, GWL_STYLE) & WS_VISIBLE),

@@ -118,7 +118,7 @@ namespace smart {
                 if (!cell.unit.empty()) {
                     RECT unit = box;
                     unit.left = box.right + padding;
-                    unit.right = unit.left + height * 3;
+                    unit.right = cell.unitRight;
                     Label(dc, unit, cell.unit);
                 }
             }

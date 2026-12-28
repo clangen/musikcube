@@ -1,4 +1,6 @@
 #include "smart-playlist.h"
+#include "dialog-layout.h"
+#include "shared/layout/measure.h"
 #include "smart-rule-rows.h"
 #include "app/settings/localization.h"
 #include "resources/resources.h"
@@ -168,14 +170,14 @@ namespace {
             : status == MC_ERROR_REQUEST_TOO_LARGE ? Localize(L"smart_too_large")
             : diagnostic.empty()                   ? wtl::Wide(api::Error(status).what())
                                                    : wtl::Wide(diagnostic);
-        Set(IDC_MESSAGE, message);
+        DialogLayout::Message(window, message);
         Present();
     }
 
     void Editor::Load(bool refreshFields) {
         Cancel();
         SetEditable(false);
-        Set(IDC_MESSAGE, Localize(L"smart_loading"));
+        DialogLayout::Message(window, Localize(L"smart_loading"));
         // A refresh discovers newly indexed tags without replacing unsaved rules.
         reloadDefinition = id && !refreshFields;
         if (!reloadDefinition) {
@@ -208,6 +210,7 @@ namespace {
             }
         }
 
+        wtl::FitComboDropDown(Control(IDC_OWNER));
         auto owner = Owner();
         pending = library.GetTrackPredicateQuerySchema(
             context, &owner, Completion([this](api::TrackPredicateQuerySchema result) {
@@ -240,6 +243,7 @@ namespace {
             }
         }
 
+        wtl::FitComboDropDown(Control(IDC_ORDER));
         CheckDlgButton(window, IDC_LIMIT, draft.limited);
         Set(IDC_MAX_TRACKS, wtl::Wide(draft.limit));
         rows.Populate(draft, schema);
@@ -247,7 +251,7 @@ namespace {
 
         Validate();
         if (reloadDefinition && !valid) {
-            Set(IDC_MESSAGE, Localize(L"smart_unsupported"));
+            DialogLayout::Message(window, Localize(L"smart_unsupported"));
             Present();
             return;
         }
@@ -290,10 +294,10 @@ namespace {
         }
         Enable(IDOK, valid && editable && named);
         if (valid) {
-            Set(IDC_MESSAGE, Localize(L"smart_checking"));
+            DialogLayout::Message(window, Localize(L"smart_checking"));
         }
         else {
-            Set(IDC_MESSAGE, promptName ? Localize(L"smart_name_required") : message);
+            DialogLayout::Message(window, promptName ? Localize(L"smart_name_required") : message);
         }
     }
 
@@ -313,7 +317,7 @@ namespace {
             if (Text(IDC_NAME).empty()) {
                 message += L"  \u00b7  " + Localize(L"smart_name_required");
             }
-            Set(IDC_MESSAGE, message);
+            DialogLayout::Message(window, message);
         }));
     }
 
@@ -329,7 +333,7 @@ namespace {
         }
         writing = true;
         SetEditable(false);
-        Set(IDC_MESSAGE, Localize(L"smart_saving"));
+        DialogLayout::Message(window, Localize(L"smart_saving"));
         auto complete = Completion([this](int64_t target) {
             saved = { target, source };
             EndDialog(window, IDOK);

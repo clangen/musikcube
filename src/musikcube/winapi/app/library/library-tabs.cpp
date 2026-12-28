@@ -1,13 +1,6 @@
 #include "app/main-window.h"
 #include "shared/theme/menu.h"
 
-void MainWindow::SizeLibraryTabs() {
-    constexpr int SingleWidth = 88;
-    constexpr int TabWidth = 130;
-    constexpr int TabHeight = 27;
-    TabCtrl_SetItemSize(libraryChoice, Scale(libraryTabs.size() == 1 ? SingleWidth : TabWidth), Scale(TabHeight));
-}
-
 void MainWindow::SyncLibraryTabs() {
     std::vector<wtl::TabStrip::Item> items;
     const auto& order = connections->TabOrder();
@@ -23,9 +16,6 @@ void MainWindow::SyncLibraryTabs() {
 
     const bool resize = libraryTabs.size() != order.size();
     libraryTabs = order;
-    if (resize) {
-        SizeLibraryTabs();
-    }
 
     int selected = 0;
     for (const auto id : order) {
@@ -68,6 +58,7 @@ void MainWindow::SyncLibraryTabs() {
     }
 
     tabs.SetItems(std::move(items), selected);
+    const bool resizedTabs = this->tabs.FitItems();
     if (!this->connections->Ready()) {
         /* an offline tab has no library refresh to update the transport. */
         this->UpdatePlayback();
@@ -78,7 +69,7 @@ void MainWindow::SyncLibraryTabs() {
     }
 
     // A background tab can open or close without changing the active library.
-    if (resize) {
+    if (resize || resizedTabs) {
         wtl::ChildLayout layout(m_hWnd);
         ArrangeToolbar(layout);
         layout.Apply();

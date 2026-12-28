@@ -3,6 +3,7 @@
 #include "playback-panel.h"
 #include "shared/layout/display-scale.h"
 #include "shared/layout/linear-layout.h"
+#include "shared/layout/measure.h"
 #include <algorithm>
 #include <cmath>
 
@@ -64,7 +65,11 @@ namespace TransportLayout {
         const int infoLeft = compact ? left + pixels(2) : coverLeft + coverSpace;
         const int infoRight = flipped && !compact ? gridLeft - gap : right;
         const int available = compact ? right - left : infoRight - infoLeft;
-        const int volumeWidth = std::clamp(available / 3, pixels(24), pixels(76));
+        const int labelWidth = wtl::CaptionWidth(transport.volumeLabel);
+        const int percentWidth = wtl::TextMetrics(transport.volumePercent).Width(L"100%");
+        const int gapWidth = pixels(4);
+        const int room = std::max(0, available - labelWidth - percentWidth - 3 * gapWidth);
+        const int volumeWidth = std::min(room, std::clamp(available / 3, pixels(24), pixels(76)));
         const int volumeCenter = bounds.top + pixels(compact ? 73 : 20);
         const auto field = [&](HWND control, int fieldWidth, int fieldHeight) {
             return Box::Control(control, Visibility::Visible)
@@ -74,12 +79,12 @@ namespace TransportLayout {
         };
 
         RECT text {};
-        auto information = Box::Row(pixels(4),
+        auto information = Box::Row(gapWidth,
             {
                 Box::Region(text).Flex(),
-                field(transport.volumeLabel, pixels(24), 16),
+                field(transport.volumeLabel, labelWidth, 16),
                 field(transport.volume, volumeWidth, 20),
-                field(transport.volumePercent, pixels(34), 16),
+                field(transport.volumePercent, percentWidth, 16),
             });
         information.Arrange(layout, { infoLeft, volumeCenter - pixels(10), infoRight, volumeCenter + pixels(10) });
 
@@ -95,11 +100,16 @@ namespace TransportLayout {
             });
         captions.Arrange(layout, text);
 
+        /* both clocks must fit the end of the track. reserve the digit
+        count up front so dragging across a minute never moves the bar. */
+        constexpr int secondsLength = 3;
+        const auto sample = std::wstring(std::max(1, transport.ClockLength() - secondsLength), L'8') + L":88";
+        const int clockWidth = wtl::TextMetrics(transport.elapsed).Width(sample) + gapWidth;
         auto timeline = Box::Row(0,
             {
-                Box::Control(transport.elapsed, Visibility::Visible).Width(pixels(compact ? 32 : 34)),
+                Box::Control(transport.elapsed, Visibility::Visible).Width(clockWidth),
                 Box::Control(transport.position, Visibility::Visible).Flex(),
-                Box::Control(transport.durationLabel, Visibility::Visible).Width(pixels(compact ? 34 : 37)),
+                Box::Control(transport.durationLabel, Visibility::Visible).Width(clockWidth),
             });
         timeline.Arrange(layout, { infoLeft, seekTop, infoRight, seekTop + pixels(SeekHeight) });
     }

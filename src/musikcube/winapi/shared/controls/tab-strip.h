@@ -24,6 +24,7 @@ namespace wtl {
         void SetItems(std::vector<Item> items, int selected);
         void Invalidate();
         void SetMetrics(int zoomPercent, int paneEdge);
+        bool FitItems();
         // Position the entire strip in frame coordinates. Bottom tabs face up
         // toward the content while labels and icons remain upright.
         void Arrange(ChildLayout& layout, HWND addButton, RECT area, bool bottom = false);

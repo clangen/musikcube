@@ -27,7 +27,7 @@ void MainWindow::CreateToolbar() {
     eqButton.Create(m_hWnd, rcDefault, L"Equalizer", ToolbarStyle, 0, IDC_EQUALIZER);
     visualsButton.Create(m_hWnd, rcDefault, L"Visualizers", ToolbarStyle, 0, IDC_VISUALIZERS);
     libraryChoice.Create(m_hWnd, CWindow::rcDefault, nullptr,
-        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | TCS_FIXEDWIDTH, 0, IDC_LIBRARY_CHOICE);
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | TCS_FIXEDWIDTH | TCS_TOOLTIPS, 0, IDC_LIBRARY_CHOICE);
 
     tabs.Attach(
         libraryChoice,
@@ -142,7 +142,7 @@ void MainWindow::SetFonts() {
 
     status.SetFont(boldFont);
     tabs.SetMetrics(frameLayout.zoomPercent, TabPaneEdge());
-    SizeLibraryTabs();
+    this->tabs.FitItems();
     connectionMessage.SetFonts(regularFont, Scale(16), Scale(13), Scale(5));
 
     // The themes include native 16, 20, 24, 28 and 32 px icons. Round the

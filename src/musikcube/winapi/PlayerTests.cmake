@@ -13,6 +13,11 @@ endfunction()
 
 winapi_unit_test(dock-tree app/layout/dock-tree.cpp)
 
+winapi_unit_test(dialog-layout app/dialogs/dialog-layout.cpp app/settings/localization.cpp resources/app.rc)
+target_compile_definitions(musikcube-winapi-dialog-layout-test PRIVATE WINAPI_LOCALES="${CMAKE_CURRENT_SOURCE_DIR}/locales")
+target_link_libraries(musikcube-winapi-dialog-layout-test PRIVATE musikcore::musikcore)
+target_link_options(musikcube-winapi-dialog-layout-test PRIVATE /MANIFEST:NO)
+
 winapi_unit_test(transport-layout shared/controls.manifest)
 target_link_libraries(musikcube-winapi-transport-layout-test PRIVATE musikcore::musikcore)
 

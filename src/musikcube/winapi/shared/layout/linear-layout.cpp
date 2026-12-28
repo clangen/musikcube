@@ -1,43 +1,13 @@
 #include "linear-layout.h"
+#include "measure.h"
 
 #include <algorithm>
-#include <string>
 #include <utility>
 
 namespace wtl {
     namespace {
         int Pixels(long long value) {
             return static_cast<int>(std::clamp<long long>(value, 0, INT_MAX));
-        }
-
-        SIZE MeasureCaption(HWND window, int wrapWidth = 0) {
-            const int length = GetWindowTextLengthW(window);
-            if (!length) {
-                return {};
-            }
-
-            std::wstring caption(length + 1, L'\0');
-            const int copied = GetWindowTextW(window, caption.data(), length + 1);
-            HDC dc = GetDC(window);
-            if (!dc) {
-                return {};
-            }
-
-            auto font = reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0));
-            auto previous = font ? SelectObject(dc, font) : nullptr;
-
-            RECT bounds { 0, 0, wrapWidth, 0 };
-            UINT flags = DT_CALCRECT | (wrapWidth ? DT_WORDBREAK : DT_SINGLELINE);
-            if (GetWindowLongPtrW(window, GWL_STYLE) & SS_NOPREFIX) {
-                flags |= DT_NOPREFIX;
-            }
-            DrawTextW(dc, caption.data(), copied, &bounds, flags);
-
-            if (previous) {
-                SelectObject(dc, previous);
-            }
-            ReleaseDC(window, dc);
-            return { bounds.right, bounds.bottom };
         }
 
         /* divide what remains at each step. independently rounding the two
@@ -165,7 +135,7 @@ namespace wtl {
             child.MeasureWidths();
         });
 
-        const SIZE caption = this->kind == Kind::Text ? MeasureCaption(this->window) : SIZE {};
+        const SIZE caption = this->kind == Kind::Text ? TextMetrics(this->window).Caption() : SIZE {};
         this->height.desired = caption.cy;
         MeasureDimension(Axis::Horizontal, caption.cx);
     }
@@ -181,7 +151,7 @@ namespace wtl {
         int content = this->height.desired;
         if (this->kind == Kind::Text && this->flow == TextFlow::Wrap) {
             const int available = std::max(1, Pixels(this->width.extent - 2LL * this->width.padding));
-            content = MeasureCaption(this->window, available).cy;
+            content = TextMetrics(this->window).Caption(available).cy;
         }
         MeasureDimension(Axis::Vertical, content);
     }

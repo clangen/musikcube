@@ -101,5 +101,42 @@ int main() {
         }
     }
 
+    /* both clocks must fit the full duration even in a floating player.
+    change the font as well as the available space at each scale. */
+    panel.elapsed.SetWindowText(L"0:00");
+    panel.volumeLabel.SetWindowText(L"Volume:");
+    panel.volumePercent.SetWindowText(L"100%");
+    const auto fits = [](HWND control, HWND sample) {
+        const auto rect = Bounds(control);
+        assert(rect.right - rect.left >= wtl::LinearLayout::Text(sample).Measure(1000).cx);
+    };
+    for (int dpi : { 96, 120, 144, 168, 192 }) {
+        const wtl::DisplayScale scale(dpi);
+        LOGFONTW font {};
+        font.lfHeight = scale.FontHeight(8);
+        wcscpy_s(font.lfFaceName, L"Tahoma");
+        const auto face = CreateFontIndirectW(&font);
+        assert(face);
+        for (auto control : controls) {
+            control->SetFont(face);
+        }
+        for (int width : { 270, 900 }) {
+            panel.durationLabel.SetWindowText(width < TransportLayout::CompactThreshold ? L"100:00" : L"1000:00");
+            wtl::ChildLayout layout(host);
+            TransportLayout::Arrange(
+                layout, { 0, 0, scale.Pixels(width), scale.Pixels(120) }, scale, cover, visualizer, panel, 0, false);
+            layout.Apply();
+            fits(panel.elapsed, panel.durationLabel);
+            fits(panel.durationLabel, panel.durationLabel);
+            fits(panel.volumeLabel, panel.volumeLabel);
+            fits(panel.volumePercent, panel.volumePercent);
+            assert(Bounds(panel.position).right > Bounds(panel.position).left);
+        }
+        for (auto control : controls) {
+            control->SetFont(nullptr);
+        }
+        DeleteObject(face);
+    }
+
     DestroyWindow(host);
 }

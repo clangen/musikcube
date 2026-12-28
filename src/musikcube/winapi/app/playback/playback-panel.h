@@ -2,6 +2,7 @@
 #include "shared/wtl-controls.h"
 #include "app/button-icons.h"
 #include "spectrum.h"
+#include <algorithm>
 #include <musikcore/musikcore.hpp>
 
 class PlaybackPanel {
@@ -29,6 +30,10 @@ public:
     void DisplayVolume(int percent);
     void DrawTrackInfo(const DRAWITEMSTRUCT& item, HFONT regular, HFONT bold) const;
     static std::wstring Time(double seconds);
+    int ClockLength() const {
+        return std::max(this->elapsed.GetWindowTextLength(), this->durationLabel.GetWindowTextLength());
+    }
+
     CStatic elapsed, durationLabel, credits, nowPlaying, volumeLabel, volumePercent;
     CButton previous, playPause, stop, next, shuffle, repeat, mute;
     CTrackBarCtrl position, volume;

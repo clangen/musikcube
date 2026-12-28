@@ -75,6 +75,7 @@ add_executable(musikcube-winapi WIN32
 
     app/dialogs/appearance.cpp
     app/dialogs/configuration.cpp
+    app/dialogs/dialog-layout.cpp
     app/dialogs/dialogs.cpp
     app/dialogs/folders.cpp
     app/dialogs/server-settings.cpp

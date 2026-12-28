@@ -1,4 +1,5 @@
 #include "layout/display-scale.h"
+#include "layout/measure.h"
 #include "tab-strip.h"
 #include "drawing/panel.h"
 #include "drawing/icon-cache.h"
@@ -14,6 +15,10 @@ namespace wtl {
         constexpr UINT_PTR DragScrollTimer = 0x574C;
         constexpr UINT DragScrollIntervalMs = 240;
         constexpr UINT SlideDurationMs = 170;
+        constexpr int TabInset = 9;
+        constexpr int IconSize = 16;
+        constexpr int IconGap = 4;
+        constexpr int CloseGap = 3;
 
         Gdiplus::Color TabColor(COLORREF value, BYTE alpha = 255) {
             return Gdiplus::Color(alpha, GetRValue(value), GetGValue(value), GetBValue(value));
@@ -213,6 +218,23 @@ namespace wtl {
         paneEdge = edge;
     }
 
+    bool TabStrip::FitItems() {
+        /* the pager scrolls by whole tabs, so all titles share one width.
+        leave room for other tabs even when a server name is very long. */
+        constexpr int MinimumWidth = 72, MaximumWidth = 210, TabHeight = 27;
+        const TextMetrics metrics(this->window);
+        int width = Scale(MinimumWidth);
+        for (const auto& item : this->items) {
+            const int end = item.closable ? Scale(CloseGap) - CloseBounds({}).left : Scale(TabInset);
+            const int icon = item.icon.empty() ? 0 : Scale(IconSize) + Scale(IconGap);
+            width = std::max(width, Scale(TabInset) + icon + metrics.Width(item.text) + end);
+        }
+
+        width = std::min(width, Scale(MaximumWidth));
+        const auto previous = TabCtrl_SetItemSize(this->window, width, Scale(TabHeight));
+        return LOWORD(previous) != width;
+    }
+
     RECT TabStrip::PaintBackground(HDC dc, const RECT& bounds) const {
         const auto& palette = Theme::Current();
         FillPanel(window, dc, bounds, palette.tabStrip);
@@ -248,6 +270,16 @@ namespace wtl {
 
         if (message == TCM_GETITEMRECT) {
             return DefSubclassProc(hwnd, message, w, l);
+        }
+
+        if (message == WM_NOTIFY) {
+            auto* info = reinterpret_cast<NMTTDISPINFOW*>(l);
+            if (info->hdr.code == TTN_GETDISPINFOW && info->hdr.hwndFrom == TabCtrl_GetToolTips(hwnd) &&
+                info->hdr.idFrom < self.items.size())
+            {
+                info->lpszText = self.items[info->hdr.idFrom].text.data();
+                return 0;
+            }
         }
 
         if (message == WM_NCDESTROY) {
@@ -547,8 +579,8 @@ namespace wtl {
                     const auto* label = item.text.c_str();
                     UINT textFlags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
                     RECT textRect = rect;
-                    textRect.left += scale(9);
-                    textRect.right -= scale(9);
+                    textRect.left += scale(TabInset);
+                    textRect.right -= scale(TabInset);
 
                     if (item.closable) {
                         RECT button = self.CloseBounds(rect);
@@ -569,15 +601,15 @@ namespace wtl {
                         Gdiplus::Pen stroke(TabColor(color), CloseWeight * arm / CloseArm);
                         graphics.DrawLine(&stroke, x - arm, y - arm, x + arm, y + arm);
                         graphics.DrawLine(&stroke, x - arm, y + arm, x + arm, y - arm);
-                        textRect.right = button.left - scale(3);
+                        textRect.right = button.left - scale(CloseGap);
                     }
 
-                    const int size = scale(16);
+                    const int size = scale(IconSize);
                     HICON icon = item.icon.empty() ? nullptr : LoadThemedIcon(item.icon.c_str(), size, active);
                     if (icon) {
                         SIZE textSize {};
                         GetTextExtentPoint32W(dc, label, lstrlenW(label), &textSize);
-                        const int gap = scale(4);
+                        const int gap = scale(IconGap);
                         const int x =
                             std::max(textRect.left, (textRect.left + textRect.right - size - gap - textSize.cx) / 2);
                         const int y = (rect.top + rect.bottom - size) / 2;

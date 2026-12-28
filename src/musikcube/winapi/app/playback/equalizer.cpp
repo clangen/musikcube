@@ -4,6 +4,8 @@
 #include "app/settings/localization.h"
 #include "shared/theme/theme.h"
 #include "app/dialogs/dialogs.h"
+#include "app/dialogs/dialog-layout.h"
+#include "shared/layout/measure.h"
 #include "resources/resources.h"
 #include "shared/controls/slider.h"
 #include <musikcore/equalizer.hpp>
@@ -29,11 +31,6 @@ namespace {
     constexpr int HertzPerKHz = 1000;
 
     constexpr int BandWidth = 20; // Initial dialog units, before the first layout.
-    constexpr int StackControlsBelow = 340;
-    constexpr int ResetButtonWidth = 112;
-    constexpr int EnableCheckboxWidth = 148;
-    constexpr int DefaultPresetWidth = 120;
-
     struct EqualizerDialog {
         explicit EqualizerDialog(api::Context& context)
         : context(context)
@@ -48,6 +45,8 @@ namespace {
         int frequencyWidth = 0;
         int gainWidth = 0;
         int presetWidth = 0;
+        int enableWidth = 0;
+        int resetWidth = 0;
     };
 
     HWND BandControl(HWND dialog, LPCWSTR type, LPCWSTR label, DWORD style, int id, RECT rect) {
@@ -122,42 +121,6 @@ namespace {
         }
 
         SendDlgItemMessageW(dialog, IDC_EQ_PRESET, CB_SETCURSEL, 0, 0);
-    }
-
-    int PresetControlWidth(HWND combo) {
-        const int dpi = GetDpiForWindow(combo);
-        HDC dc = GetDC(combo);
-
-        if (!dc) {
-            return MulDiv(DefaultPresetWidth, dpi, USER_DEFAULT_SCREEN_DPI);
-        }
-
-        auto font = reinterpret_cast<HFONT>(SendMessageW(combo, WM_GETFONT, 0, 0));
-        auto previous = font ? SelectObject(dc, font) : nullptr;
-        int width = 0;
-        const auto count = SendMessageW(combo, CB_GETCOUNT, 0, 0);
-
-        for (LRESULT i = 0; i < count; ++i) {
-            const auto length = SendMessageW(combo, CB_GETLBTEXTLEN, i, 0);
-
-            if (length < 0) {
-                continue;
-            }
-
-            std::wstring text(static_cast<size_t>(length) + 1, L'\0');
-            SendMessageW(combo, CB_GETLBTEXT, i, reinterpret_cast<LPARAM>(text.data()));
-            SIZE extent {};
-            GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(length), &extent);
-            width = std::max(width, int(extent.cx));
-        }
-
-        if (previous) {
-            SelectObject(dc, previous);
-        }
-
-        ReleaseDC(combo, dc);
-
-        return width + GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) + MulDiv(14, dpi, USER_DEFAULT_SCREEN_DPI);
     }
 
     void AlignModalFrequencyLabels(HWND dialog) {
@@ -274,18 +237,7 @@ namespace {
             }
 
             if (!(GetWindowLongPtrW(dialog, GWL_STYLE) & WS_CHILD)) {
-                HWND combo = GetDlgItem(dialog, IDC_EQ_PRESET);
-                RECT bounds {};
-                GetWindowRect(combo, &bounds);
-                const int width = std::min(int(bounds.right - bounds.left), PresetControlWidth(combo));
-                RECT reset {};
-                GetWindowRect(GetDlgItem(dialog, IDC_EQ_RESET), &reset);
-                const int comboHeight = bounds.bottom - bounds.top;
-                POINT anchor { reset.left - MulDiv(8, GetDpiForWindow(dialog), USER_DEFAULT_SCREEN_DPI),
-                    reset.top + (reset.bottom - reset.top - comboHeight) / 2 };
-                ScreenToClient(dialog, &anchor);
-                SetWindowPos(
-                    combo, nullptr, anchor.x - width, anchor.y, width, comboHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+                DialogLayout::Equalizer(dialog);
                 AlignModalFrequencyLabels(dialog);
             }
 
@@ -316,13 +268,6 @@ namespace {
             int buttonHeight = MulDiv(23, dpi, USER_DEFAULT_SCREEN_DPI);
             int width = std::max(0L, bounds.right);
             int innerWidth = std::max(0, width - padding * 2);
-            bool stacked = innerWidth < MulDiv(StackControlsBelow, dpi, USER_DEFAULT_SCREEN_DPI);
-            int buttonWidth = std::min(MulDiv(ResetButtonWidth, dpi, USER_DEFAULT_SCREEN_DPI), innerWidth / 2);
-            int enableWidth = stacked ? innerWidth : MulDiv(EnableCheckboxWidth, dpi, USER_DEFAULT_SCREEN_DPI);
-            int presetLeft = stacked ? padding : padding * 2 + enableWidth;
-            int presetWidth = std::max(0, width - presetLeft - buttonWidth - padding * 2);
-            int controlTop = stacked ? padding * 2 + buttonHeight : padding;
-            int top = controlTop + buttonHeight + padding;
             int label = MulDiv(14, GetDpiForWindow(dialog), USER_DEFAULT_SCREEN_DPI);
             int bandWidth = width / MC_EQUALIZER_BAND_COUNT;
 
@@ -344,11 +289,22 @@ namespace {
                 GetTextExtentPoint32W(dc, L"-20.0", 5, &gainExtent);
                 data->gainWidth = gainExtent.cx;
                 data->frequencyWidth += MulDiv(8, dpi, USER_DEFAULT_SCREEN_DPI);
-                data->presetWidth = PresetControlWidth(GetDlgItem(dialog, IDC_EQ_PRESET));
+                data->presetWidth = wtl::FitComboDropDown(GetDlgItem(dialog, IDC_EQ_PRESET));
+                data->enableWidth = wtl::ButtonWidth(GetDlgItem(dialog, IDC_ENABLE));
+                data->resetWidth = wtl::ButtonWidth(GetDlgItem(dialog, IDC_EQ_RESET));
                 data->measuredDpi = dpi;
                 SelectObject(dc, previous);
                 ReleaseDC(dialog, dc);
             }
+
+            /* only stack the controls once the localized row stops fitting. */
+            const bool stacked = innerWidth < data->enableWidth + data->presetWidth + data->resetWidth + 2 * padding;
+            const int buttonWidth = std::min(data->resetWidth, innerWidth / 2);
+            const int enableWidth = stacked ? innerWidth : data->enableWidth;
+            const int presetLeft = stacked ? padding : padding * 2 + enableWidth;
+            const int presetWidth = std::max(0, width - presetLeft - buttonWidth - padding * 2);
+            const int controlTop = stacked ? padding * 2 + buttonHeight : padding;
+            const int top = controlTop + buttonHeight + padding;
 
             int frequencyWidth = data->frequencyWidth;
             // Keep the slider for every band. When labels no longer fit,

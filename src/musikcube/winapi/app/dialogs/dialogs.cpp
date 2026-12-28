@@ -2,6 +2,8 @@
 #include "shared/layout/window-placement.h"
 #include "app/settings/localization.h"
 #include "dialogs.h"
+#include "dialog-layout.h"
+#include "shared/layout/measure.h"
 #include "resources/resources.h"
 #include "shared/text/encoding.h"
 #include <commctrl.h>
@@ -69,6 +71,9 @@ namespace {
             for (auto& device : output.devices) {
                 add(IDC_DEVICE, device.name, device.id == output.selectedDevice.id);
             }
+
+            wtl::FitComboDropDown(GetDlgItem(h, IDC_DRIVER));
+            wtl::FitComboDropDown(GetDlgItem(h, IDC_DEVICE));
         }
     };
 
@@ -84,20 +89,19 @@ namespace {
             if (msg == WM_INITDIALOG) {
                 LocalizeDialog(h);
                 wtl::ApplyCaptionTheme(h);
-                wtl::CenterDialog(h);
                 SetWindowLongPtr(h, DWLP_USER, l);
                 a = reinterpret_cast<Audio*>(l);
 
                 a->PopulateOutput(h);
 
-                for (auto label : { L"Gapless", L"Crossfade" }) {
-                    SendDlgItemMessageW(h, IDC_TRANSPORT, CB_ADDSTRING, 0, (LPARAM) label);
+                for (auto label : { L"gapless", L"crossfade" }) {
+                    SendDlgItemMessageW(h, IDC_TRANSPORT, CB_ADDSTRING, 0, (LPARAM) Localize(label).c_str());
                 }
 
                 SendDlgItemMessageW(h, IDC_TRANSPORT, CB_SETCURSEL, a->output.transport, 0);
 
-                for (auto label : { L"Off", L"Track", L"Album" }) {
-                    SendDlgItemMessageW(h, IDC_REPLAY_GAIN, CB_ADDSTRING, 0, (LPARAM) label);
+                for (auto label : { L"off", L"track", L"album" }) {
+                    SendDlgItemMessageW(h, IDC_REPLAY_GAIN, CB_ADDSTRING, 0, (LPARAM) Localize(label).c_str());
                 }
 
                 mc_playback_gain_settings settings {};
@@ -106,6 +110,8 @@ namespace {
                 wchar_t preamp[32] {};
                 swprintf_s(preamp, L"%.2f", settings.preamp_db);
                 SetDlgItemTextW(h, IDC_PREAMP, preamp);
+                DialogLayout::Audio(h);
+                wtl::CenterDialog(h);
             }
             else if (msg == WM_COMMAND && a) {
                 int id = LOWORD(w);

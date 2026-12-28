@@ -227,6 +227,7 @@ void MainWindow::UpdatePlayback() {
         const bool available = this->transport.available;
         auto previousId = transport.playingId;
         auto hadActiveTrack = transport.hasActiveTrack;
+        const auto previousLength = this->transport.ClockLength();
         const bool hadTrackLine = transport.hasMetadata || transport.loadingTrack;
         this->transport.Update(
             *this->session.musikcore, this->connections->PlaybackForTab(), this->m_hWnd, this->status);
@@ -238,7 +239,9 @@ void MainWindow::UpdatePlayback() {
         this->mini.Update();
         this->SyncMeters();
 
-        if ((transport.hasMetadata || transport.loadingTrack) != hadTrackLine) {
+        if ((transport.hasMetadata || transport.loadingTrack) != hadTrackLine ||
+            previousLength != this->transport.ClockLength())
+        {
             Relayout();
         }
 
@@ -296,7 +299,11 @@ void MainWindow::UpdatePlaybackClock() {
     try {
         if (auto* playback = this->connections->PlaybackForTab()) {
             if (auto state = playback->State()) {
+                const auto previousLength = this->transport.ClockLength();
                 this->transport.DisplayTime(*state);
+                if (previousLength != this->transport.ClockLength()) {
+                    this->Relayout();
+                }
                 this->mini.Update();
             }
         }

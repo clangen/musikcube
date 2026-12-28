@@ -2,6 +2,7 @@
 #include "app/settings/localization.h"
 #include "resources/resources.h"
 #include "shared/layout/child-layout.h"
+#include "shared/layout/measure.h"
 #include <algorithm>
 #include <commctrl.h>
 #include <windowsx.h>
@@ -9,23 +10,14 @@
 namespace smart {
     namespace {
         constexpr int RowHeight = 20;
+        constexpr int CellInset = 3;
         constexpr int MinimumRows = 2;
         constexpr int MaximumRows = 8;
         constexpr int Indent = 12;
         constexpr int MaxInset = 56;
 
-        // Horizontal dialog units, measured from the left of IDC_RULES.
-        constexpr int RuleWidth = 430;
-        constexpr int NotWidth = 32;
-        constexpr int FieldStart = NotWidth + 4;
-        constexpr int FieldEnd = 155;
-        constexpr int OperatorStart = 159;
-        constexpr int OperatorEnd = 251;
-        constexpr int ValueStart = 255;
-        constexpr int NumberEnd = 345;
-        constexpr int ValueEnd = 388;
-        constexpr int RemoveStart = 392;
-        constexpr int GroupButtonWidth = 44;
+        constexpr int ColumnGap = 4;
+        constexpr int ButtonPadding = 6;
 
         int Pixels(HWND dialog, int units) {
             RECT r { 0, 0, units, 0 };
@@ -139,15 +131,50 @@ namespace smart {
     }
 
     void RuleRows::Layout() {
-        // Horizontal positions use the same dialog units as the header.
-        // Anchor the action columns on the right. Only the field name shrinks
-        // when a scrollbar appears or a nested group increases the inset.
         RECT client {};
-        GetClientRect(viewport, &client);
-        const int shift = client.right - Pixels(dialog, RuleWidth);
-        const auto x = [&](int units) {
-            return Pixels(dialog, units) + shift;
-        };
+        GetClientRect(this->viewport, &client);
+        const int width = client.right;
+        const int gap = Pixels(this->dialog, ColumnGap);
+        const int buttonPadding = Pixels(this->dialog, ButtonPadding);
+        const wtl::TextMetrics metrics(this->dialog);
+
+        /* the same boxes drive drawing, mouse input and the native editor.
+        allow space for the check mark and drop arrows drawn inside them. */
+        RECT entry { 0, CellInset, 0, RowHeight - CellInset };
+        MapDialogRect(this->dialog, &entry);
+        const int height = entry.bottom - entry.top;
+        const int padding = height / 4;
+        const int arrowSpace = 2 * padding + height / 2;
+        const auto negate = Localize(L"smart_not");
+        const auto addRule = Localize(L"smart_add_rule");
+        const auto addGroup = Localize(L"smart_add_group");
+        const auto remove = Localize(L"remove");
+        const int notWidth = 2 * (height / 3) + padding + metrics.Width(negate);
+        const int buttonWidth = std::max(metrics.Width(addRule), metrics.Width(addGroup)) + 2 * buttonPadding;
+        const int removeStart = width - metrics.Width(remove) - 2 * buttonPadding;
+        const int valueEnd = removeStart - gap;
+
+        /* keep the operator and value columns aligned across nested groups.
+        a long custom tag can borrow space without squeezing out the date. */
+        int operatorWidth = 2 * buttonWidth + gap;
+        for (const auto& test : this->schema->tests) {
+            operatorWidth = std::max(operatorWidth, metrics.Width(OperatorName(test.op)) + arrowSpace);
+        }
+        int fieldWidth = 0;
+        for (const auto& row : this->rows) {
+            if (row.rule && !row.rule->Group()) {
+                fieldWidth = std::max(
+                    fieldWidth, row.depth * this->indent + metrics.Width(FieldName(row.rule->field)) + arrowSpace);
+            }
+        }
+        const int fieldStart = notWidth + gap;
+        const int available = valueEnd - fieldStart - operatorWidth - 2 * gap;
+        const int dateWidth = metrics.Width(L"2000-12-31 23:59:59") + arrowSpace + height;
+        const int fieldEnd =
+            fieldStart + std::clamp(fieldWidth, available / 2, std::max(available / 2, available - dateWidth));
+        const int operatorStart = fieldEnd + gap;
+        const int operatorEnd = operatorStart + operatorWidth;
+        const int valueStart = operatorEnd + gap;
 
         cells.clear();
         hover = pressed = -1;
@@ -157,60 +184,57 @@ namespace smart {
             const int inset = row.depth * indent;
             auto add = [&](int id, int left, int right, std::wstring label, std::wstring unit = {}) {
                 const bool button = id == IDC_ADD_RULE || id == IDC_ADD_GROUP || id == IDC_REMOVE_RULE;
-                const int pad = button ? 2 : 3;
+                const int pad = button ? 2 : CellInset;
                 RECT box { 0, pad, 0, RowHeight - pad };
                 MapDialogRect(dialog, &box);
                 box.left = left;
                 box.right = right;
-                cells.push_back({ i, id, box, std::move(label), std::move(unit) });
+                cells.push_back({ i, id, box, std::move(label), std::move(unit), valueEnd });
             };
 
             // Insert in reading order so keyboard traversal follows the row.
             const bool header = !rule || (i == 0 && draft->Unfiltered());
             if (!header) {
-                add(IDC_NEGATE, inset, inset + Pixels(dialog, NotWidth), Localize(L"smart_not"));
+                add(IDC_NEGATE, inset, inset + notWidth, negate);
             }
-            const int fieldLeft = inset + Pixels(dialog, FieldStart);
+            const int fieldLeft = inset + fieldStart;
             if (header || rule->Group()) {
                 if (rule && rule->Group()) {
-                    add(IDC_GROUP, fieldLeft, inset + Pixels(dialog, FieldEnd), OperatorName(rule->op));
+                    add(IDC_GROUP, fieldLeft, fieldEnd, OperatorName(rule->op));
                 }
                 else {
-                    add(IDC_NO_RULES, inset, inset + Pixels(dialog, FieldEnd),
-                        Localize(rule ? L"smart_no_rules" : L"smart_rules"));
+                    add(IDC_NO_RULES, inset, fieldEnd, Localize(rule ? L"smart_no_rules" : L"smart_rules"));
                 }
-                add(IDC_ADD_RULE, inset + Pixels(dialog, OperatorStart),
-                    inset + Pixels(dialog, OperatorStart + GroupButtonWidth), Localize(L"smart_add_rule"));
-                add(IDC_ADD_GROUP, inset + Pixels(dialog, OperatorEnd - GroupButtonWidth),
-                    inset + Pixels(dialog, OperatorEnd), Localize(L"smart_add_group"));
+                add(IDC_ADD_RULE, operatorStart, operatorStart + buttonWidth, addRule);
+                add(IDC_ADD_GROUP, operatorEnd - buttonWidth, operatorEnd, addGroup);
                 if (!rule || !rule->Group()) {
                     continue;
                 }
             }
             else if (rule->op == MC_PRED_MATCH_ALL) {
-                add(IDC_NO_RULES, fieldLeft, x(FieldEnd), Localize(L"all_tracks"));
+                add(IDC_NO_RULES, fieldLeft, fieldEnd, Localize(L"all_tracks"));
             }
             else {
-                add(IDC_FIELD, fieldLeft, x(FieldEnd), FieldName(rule->field));
-                add(IDC_OPERATOR, x(OperatorStart), x(OperatorEnd), OperatorName(rule->op));
+                add(IDC_FIELD, fieldLeft, fieldEnd, FieldName(rule->field));
+                add(IDC_OPERATOR, operatorStart, operatorEnd, OperatorName(rule->op));
 
                 const auto* test = schema->FindTest(rule->field, rule->op);
                 if (test && test->operand == MC_OPERAND_RATING) {
                     const auto number = Number(rule->value);
-                    add(IDC_RATING, x(ValueStart), x(ValueEnd), number ? Rating(*number) : L"");
+                    add(IDC_RATING, valueStart, valueEnd, number ? Rating(*number) : L"");
                 }
                 else if (test && test->operand == MC_OPERAND_UTC_SECONDS) {
-                    add(IDC_DATE, x(ValueStart), x(ValueEnd), DateLabel(rule->value));
+                    add(IDC_DATE, valueStart, valueEnd, DateLabel(rule->value));
                 }
                 else if (test && test->operand != MC_OPERAND_NONE) {
                     auto unit = Unit(test->operand);
-                    const auto right = unit.empty() ? x(ValueEnd) : x(NumberEnd);
-                    add(IDC_VALUE, x(ValueStart), right, {}, std::move(unit));
+                    const auto right = unit.empty() ? valueEnd : valueEnd - metrics.Width(unit) - padding;
+                    add(IDC_VALUE, valueStart, right, {}, std::move(unit));
                 }
             }
 
             if (i > 0) {
-                add(IDC_REMOVE_RULE, x(RemoveStart), x(RuleWidth), Localize(L"remove"));
+                add(IDC_REMOVE_RULE, removeStart, width, remove);
             }
         }
         InvalidateRect(viewport, nullptr, FALSE);
