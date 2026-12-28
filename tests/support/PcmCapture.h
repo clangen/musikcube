@@ -10,6 +10,7 @@ namespace playback_fixture {
 
     inline constexpr char stalledDecoderInput[] = "fixture://stalled-decoder.bytes";
 
+    inline constexpr char stalledDuringSeek[] = "fixture://seek-stall.bytes";
     inline constexpr char stalledDuringPlayback[] = "fixture://playing-stall.bytes";
     inline constexpr char failedDuringPlayback[] = "fixture://playing-output-error.bytes";
 

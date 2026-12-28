@@ -258,17 +258,23 @@ void Player::WriteTrack() {
             /* take the request and clear its wakeup together. a second
             request for the same position must still wake a blocked seek. */
             double seek;
+            double previousPosition;
             {
                 std::lock_guard lock(this->mixPointMutex);
-                seek = this->seekToPosition.exchange(-1.0);
+                seek = this->seekToPosition.load();
+
+                /* output is empty and the decoder can block on I/O. keep
+                `GetPosition()` at the requested time across that handoff. */
+                previousPosition = this->currentPosition.exchange(seek);
+                this->seekToPosition.store(-1.0);
                 this->stream->SetSeekPending(false);
             }
             const auto actual = this->stream->SetPosition(seek);
+            this->currentPosition.store(actual >= 0 ? actual : previousPosition);
             if (this->HasPendingSeek()) {
                 continue;
             }
             if (actual >= 0) {
-                this->currentPosition.store(actual);
                 if (this->streamState == StreamState::AlmostDone && !this->Exited()) {
                     this->streamState = StreamState::Playing;
                     this->listener.OnPlayerStarted(this);

@@ -453,10 +453,10 @@ namespace {
         return capture;
     }
 
-    /* the URI chooses the cancellation boundary. one test holds open, while
-    another lets the byte decoder open successfully and holds its first read. */
+    /* the URI chooses whether the source blocks on open, read or seek. */
     struct GatedSource {
         bool playing = false;
+        bool holdSeek = false;
         size_t frames = 0;
     };
 
@@ -466,7 +466,8 @@ namespace {
         .open = [](void* instance, const char* uri, mc_stream_open_flags, mc_error**) -> mc_result {
             const std::string_view path(uri);
             auto& source = *static_cast<GatedSource*>(instance);
-            source.playing = path == stalledDuringPlayback || path == failedDuringPlayback;
+            source.holdSeek = path == stalledDuringSeek;
+            source.playing = source.holdSeek || path == stalledDuringPlayback || path == failedDuringPlayback;
             if (source.playing || path == stalledDecoderInput) {
                 std::lock_guard lock(capture().mutex);
                 capture().failOnStall = path == failedDuringPlayback;
@@ -480,7 +481,11 @@ namespace {
         .get_info = [](void* instance, mc_stream_info* info) -> mc_result {
             *info = MC_STREAM_INFO_DEFAULT;
             info->flags = MC_STREAM_READABLE | MC_STREAM_LENGTH_KNOWN;
-            const bool playing = static_cast<GatedSource*>(instance)->playing;
+            const auto& source = *static_cast<GatedSource*>(instance);
+            const bool playing = source.playing;
+            if (source.holdSeek) {
+                info->flags |= MC_STREAM_SEEKABLE;
+            }
             if (playing) {
                 info->flags |= MC_STREAM_CAN_PREFETCH;
             }
@@ -491,7 +496,7 @@ namespace {
         },
         .read = [](void* instance, void* data, size_t size, size_t* count, mc_read_state* state, mc_error**) -> mc_result {
             auto& source = *static_cast<GatedSource*>(instance);
-            if (source.playing && source.frames < 2 * sampleRate) {
+            if (source.holdSeek || (source.playing && source.frames < 2 * sampleRate)) {
                 std::fill_n(static_cast<unsigned char*>(data), size, 64);
                 source.frames += size;
                 *count = size;
@@ -503,7 +508,13 @@ namespace {
             return MC_ERROR_CANCELLED;
         },
         .write = [](void*, const void*, size_t, size_t*, mc_error**) -> mc_result { return MC_ERROR_UNSUPPORTED; },
-        .seek = [](void*, uint64_t, mc_error**) -> mc_result { return MC_ERROR_UNSUPPORTED; },
+        .seek = [](void* instance, uint64_t, mc_error**) -> mc_result {
+            if (!static_cast<GatedSource*>(instance)->holdSeek) {
+                return MC_ERROR_UNSUPPORTED;
+            }
+            capture().GateSourceOpen();
+            return MC_ERROR_CANCELLED;
+        },
         .tell = [](void*, uint64_t*) -> mc_result { return MC_ERROR_UNSUPPORTED; },
     };
 
@@ -514,7 +525,7 @@ namespace {
         .can_handle = [](void*, const mc_media_hint* hint, uint32_t* supported) -> mc_result {
             const std::string_view uri(hint->uri.data, hint->uri.length);
             *supported = uri == stalledSource || uri == stalledDecoderInput ||
-                uri == stalledDuringPlayback || uri == failedDuringPlayback;
+                uri == stalledDuringSeek || uri == stalledDuringPlayback || uri == failedDuringPlayback;
             return MC_OK;
         },
         .create = [](void*, const mc_plugin_services*, void** instance, mc_error**) -> mc_result {

@@ -896,6 +896,32 @@ namespace {
         });
     }
 
+    bool checkStalledSeek(WaitCapture wait) {
+        CoreRuntime runtime;
+        GaplessTransport transport;
+        transport.Start(stalledDuringSeek, {}, ITransport::StartMode::Immediate);
+        if (!wait(CaptureEvent::FirstFrame, Observation::Await)) {
+            std::fputs("No PCM before seek\n", stderr);
+            return false;
+        }
+
+        /* sample the same position the UI reads after output has flushed
+        but before the decoder can tell us where it landed. */
+        constexpr double target = 12;
+        transport.SetPosition(target);
+        if (!wait(CaptureEvent::SourceOpening, Observation::Await)) {
+            std::fputs("Decoder never reached the seek gate\n", stderr);
+            return false;
+        }
+        const auto position = transport.Position();
+        transport.Stop();
+        if (position != target) {
+            std::fprintf(stderr, "Position jumped back to %.2f during seek to %.2f\n", position, target);
+            return false;
+        }
+        return true;
+    }
+
     bool checkStalledPlayback(bool fail, WaitCapture wait) {
         CoreRuntime runtime;
         CrossfadeTransport transport;
@@ -1459,7 +1485,7 @@ int main(int argc, char** argv) {
     const bool failedNextFade = mode == "failed_next_crossfade" || mode == "slow_skip";
     const bool outgoingInput = mode == "late_outgoing" || mode == "failed_outgoing" ||
         mode == "outgoing_seek" || mode == "replaced_write" || mode == "overlapping_write";
-    const bool stalledPlayback = mode == "stalled_stop" || mode == "stalled_failure";
+    const bool stalledPlayback = mode == "stalled_seek" || mode == "stalled_stop" || mode == "stalled_failure";
     if (!stalledPlayback && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
         !seekEof && !seekTail && !stress && !benchmark && !pausedFade && !sourceOpen && !outputFailure && !retiredFade && !failedNextFade &&
         !controlFailure && !blockedControl && !pausedReplacement && !pausedSeek)
@@ -1496,6 +1522,9 @@ int main(int argc, char** argv) {
     }
     if (stalledPlayback) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
+        if (mode == "stalled_seek") {
+            return wait && checkStalledSeek(wait) ? 0 : 1;
+        }
         return wait && checkStalledPlayback(mode == "stalled_failure", wait) ? 0 : 1;
     }
     if (mode == "decoder_drain") {
