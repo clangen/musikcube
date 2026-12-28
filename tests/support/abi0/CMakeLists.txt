@@ -10,6 +10,10 @@ target_include_directories(musikcore_abi0_sqlite PUBLIC "${sqlite_SOURCE_DIR}/sq
 target_compile_definitions(musikcore_abi0_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION)
 set_source_files_properties("${sqlean_SOURCE_DIR}/src/unicode/extension.c" PROPERTIES COMPILE_DEFINITIONS SQLITE_CORE)
 target_link_libraries(musikcore_abi0_sqlite PRIVATE Threads::Threads)
+if(UNIX AND NOT APPLE)
+  # pure C test executables need SQLite's math functions, including FreeBSD's __signbit.
+  target_link_libraries(musikcore_abi0_sqlite PRIVATE m)
+endif()
 set_target_properties(musikcore_abi0_sqlite PROPERTIES
   POSITION_INDEPENDENT_CODE ON
   C_VISIBILITY_PRESET hidden
