@@ -16,7 +16,7 @@ include_directories(
   "${PROJECT_SOURCE_DIR}/include"
   "${PROJECT_SOURCE_DIR}/src"
   "${PROJECT_SOURCE_DIR}/src/3rdparty/include"
-  "${asio_SOURCE_DIR}/asio/include"
+  "${asio_SOURCE_DIR}/include"
 )
 
 add_compile_definitions(

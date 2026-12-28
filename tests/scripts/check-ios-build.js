@@ -151,7 +151,7 @@ test('a prepared prefix must contain the complete, unchanged dependency set', t 
   for (const [file, damage] of [
     ['lib/libcurl.4.dylib', fs.truncateSync],
     ['include/openssl/crypto.h', fs.unlinkSync],
-    ['lib/libssl.3.dylib', fs.unlinkSync],
+    ['lib/libssl.4.dylib', fs.unlinkSync],
   ]) {
     const path = join(root, sdk, 'iphoneos/vendor', file);
     const original = fs.readFileSync(path);

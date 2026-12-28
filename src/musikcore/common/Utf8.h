@@ -25,6 +25,12 @@
 inline std::wstring u8to16(const std::string& u8) {
     std::wstring result;
     utf8::utf8to16(u8.begin(), u8.end(), std::back_inserter(result));
+    /* preserve the display-safe replacement for control characters that wcwidth rejects. */
+    for (auto& ch : result) {
+        if (ch < 32 || (ch >= 0x7f && ch < 0xa0)) {
+            ch = L'?';
+        }
+    }
     return result;
 }
 

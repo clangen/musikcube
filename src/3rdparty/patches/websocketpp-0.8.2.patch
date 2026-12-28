@@ -175,7 +175,7 @@ index b945fe1..8d980ad 100644
   */
  namespace asio {
 diff --git a/websocketpp/transport/asio/connection.hpp b/websocketpp/transport/asio/connection.hpp
-index 57dda74..8adcbcf 100644
+index 57dda74..a6a0690 100644
 --- a/websocketpp/transport/asio/connection.hpp
 +++ b/websocketpp/transport/asio/connection.hpp
 @@ -85,10 +85,10 @@ public:
@@ -202,7 +202,7 @@ index 57dda74..8adcbcf 100644
      explicit connection(bool is_server, const lib::shared_ptr<alog_type> & alog, const lib::shared_ptr<elog_type> & elog)
        : m_is_server(is_server)
        , m_alog(alog)
-@@ -313,7 +313,7 @@ public:
+@@ -313,12 +313,12 @@ public:
      timer_ptr set_timer(long duration, timer_handler callback) {
          timer_ptr new_timer(
              new lib::asio::steady_timer(
@@ -211,6 +211,12 @@ index 57dda74..8adcbcf 100644
                  lib::asio::milliseconds(duration))
          );
  
+         if (config::enable_multithreading) {
+-            new_timer->async_wait(m_strand->wrap(lib::bind(
++            new_timer->async_wait(lib::asio::bind_executor(*m_strand, lib::bind(
+                 &type::handle_timer, get_shared(),
+                 new_timer,
+                 callback,
 @@ -393,7 +393,7 @@ public:
      /// Initialize transport for reading
      /**
@@ -257,6 +263,15 @@ index 57dda74..8adcbcf 100644
          {
              m_alog->write(log::alevel::devel,"post_init cancelled");
              return;
+@@ -629,7 +629,7 @@ protected:
+             lib::asio::async_write(
+                 socket_con_type::get_next_layer(),
+                 m_bufs,
+-                m_strand->wrap(lib::bind(
++                lib::asio::bind_executor(*m_strand, lib::bind(
+                     &type::handle_proxy_write, get_shared(),
+                     callback,
+                     lib::placeholders::_1
 @@ -679,7 +679,7 @@ protected:
          // Whatever aborted it will be issuing the callback so we are safe to
          // return
@@ -266,6 +281,15 @@ index 57dda74..8adcbcf 100644
          {
              m_elog->write(log::elevel::devel,"write operation aborted");
              return;
+@@ -713,7 +713,7 @@ protected:
+                 socket_con_type::get_next_layer(),
+                 m_proxy_data->read_buf,
+                 "\r\n\r\n",
+-                m_strand->wrap(lib::bind(
++                lib::asio::bind_executor(*m_strand, lib::bind(
+                     &type::handle_proxy_read, get_shared(),
+                     callback,
+                     lib::placeholders::_1, lib::placeholders::_2
 @@ -751,7 +751,7 @@ protected:
          // Whatever aborted it will be issuing the callback so we are safe to
          // return
@@ -275,12 +299,39 @@ index 57dda74..8adcbcf 100644
          {
              m_elog->write(log::elevel::devel,"read operation aborted");
              return;
+@@ -841,7 +841,7 @@ protected:
+                 socket_con_type::get_socket(),
+                 lib::asio::buffer(buf,len),
+                 lib::asio::transfer_at_least(num_bytes),
+-                m_strand->wrap(make_custom_alloc_handler(
++                lib::asio::bind_executor(*m_strand, make_custom_alloc_handler(
+                     m_read_handler_allocator,
+                     lib::bind(
+                         &type::handle_async_read, get_shared(),
+@@ -910,7 +910,7 @@ protected:
+             lib::asio::async_write(
+                 socket_con_type::get_socket(),
+                 m_bufs,
+-                m_strand->wrap(make_custom_alloc_handler(
++                lib::asio::bind_executor(*m_strand, make_custom_alloc_handler(
+                     m_write_handler_allocator,
+                     lib::bind(
+                         &type::handle_async_write, get_shared(),
+@@ -947,7 +947,7 @@ protected:
+             lib::asio::async_write(
+                 socket_con_type::get_socket(),
+                 m_bufs,
+-                m_strand->wrap(make_custom_alloc_handler(
++                lib::asio::bind_executor(*m_strand, make_custom_alloc_handler(
+                     m_write_handler_allocator,
+                     lib::bind(
+                         &type::handle_async_write, get_shared(),
 @@ -1012,18 +1012,18 @@ protected:
       */
      lib::error_code interrupt(interrupt_handler handler) {
          if (config::enable_multithreading) {
 -            m_io_service->post(m_strand->wrap(handler));
-+            lib::asio::post(m_io_context->get_executor(), m_strand->wrap(handler));
++            lib::asio::post(*m_strand, handler);
          } else {
 -            m_io_service->post(handler);
 +            lib::asio::post(m_io_context->get_executor(), handler);
@@ -291,7 +342,7 @@ index 57dda74..8adcbcf 100644
      lib::error_code dispatch(dispatch_handler handler) {
          if (config::enable_multithreading) {
 -            m_io_service->post(m_strand->wrap(handler));
-+            lib::asio::post(m_io_context->get_executor(), m_strand->wrap(handler));
++            lib::asio::post(*m_strand, handler);
          } else {
 -            m_io_service->post(handler);
 +            lib::asio::post(m_io_context->get_executor(), handler);
@@ -317,7 +368,7 @@ index 57dda74..8adcbcf 100644
      connection_hdl  m_connection_hdl;
  
 diff --git a/websocketpp/transport/asio/endpoint.hpp b/websocketpp/transport/asio/endpoint.hpp
-index 94509ad..7af0915 100644
+index 94509ad..ab5cc94 100644
 --- a/websocketpp/transport/asio/endpoint.hpp
 +++ b/websocketpp/transport/asio/endpoint.hpp
 @@ -77,25 +77,25 @@ public:
@@ -665,6 +716,15 @@ index 94509ad..7af0915 100644
               lib::asio::milliseconds(duration)
          );
  
+@@ -779,7 +777,7 @@ public:
+         if (config::enable_multithreading) {
+             m_acceptor->async_accept(
+                 tcon->get_raw_socket(),
+-                tcon->get_strand()->wrap(lib::bind(
++                lib::asio::bind_executor(*tcon->get_strand(), lib::bind(
+                     &type::handle_accept,
+                     this,
+                     callback,
 @@ -851,7 +849,7 @@ protected:
  
          // Create a resolver
@@ -683,16 +743,18 @@ index 94509ad..7af0915 100644
          if (m_alog->static_test(log::alevel::devel)) {
              m_alog->write(log::alevel::devel,
                  "starting async DNS resolve for "+host+":"+port);
-@@ -905,7 +901,8 @@ protected:
+@@ -905,8 +901,9 @@ protected:
  
          if (config::enable_multithreading) {
              m_resolver->async_resolve(
 -                query,
+-                tcon->get_strand()->wrap(lib::bind(
 +                host,
 +                port,
-                 tcon->get_strand()->wrap(lib::bind(
++                lib::asio::bind_executor(*tcon->get_strand(), lib::bind(
                      &type::handle_resolve,
                      this,
+                     tcon,
 @@ -918,7 +915,8 @@ protected:
              );
          } else {
@@ -727,15 +789,17 @@ index 94509ad..7af0915 100644
                  s << (*it).endpoint() << " ";
              }
  
-@@ -1014,7 +1012,7 @@ protected:
+@@ -1014,8 +1012,8 @@ protected:
          if (config::enable_multithreading) {
              lib::asio::async_connect(
                  tcon->get_raw_socket(),
 -                iterator,
+-                tcon->get_strand()->wrap(lib::bind(
 +                endpoints,
-                 tcon->get_strand()->wrap(lib::bind(
++                lib::asio::bind_executor(*tcon->get_strand(), lib::bind(
                      &type::handle_connect,
                      this,
+                     tcon,
 @@ -1027,7 +1025,7 @@ protected:
          } else {
              lib::asio::async_connect(
@@ -818,7 +882,7 @@ index 6c7d352..ff19d5c 100644
          if (m_socket_init_handler) {
              m_socket_init_handler(m_hdl, *m_socket);
 diff --git a/websocketpp/transport/asio/security/tls.hpp b/websocketpp/transport/asio/security/tls.hpp
-index 04ac379..8b27656 100644
+index 04ac379..07651c0 100644
 --- a/websocketpp/transport/asio/security/tls.hpp
 +++ b/websocketpp/transport/asio/security/tls.hpp
 @@ -71,10 +71,10 @@ public:
@@ -869,6 +933,24 @@ index 04ac379..8b27656 100644
          m_strand = strand;
          m_is_server = is_server;
  
+@@ -266,7 +266,7 @@ protected:
+         if (m_strand) {
+             m_socket->async_handshake(
+                 get_handshake_type(),
+-                m_strand->wrap(lib::bind(
++                lib::asio::bind_executor(*m_strand, lib::bind(
+                     &type::handle_init, get_shared(),
+                     callback,
+                     lib::placeholders::_1
+@@ -326,7 +326,7 @@ protected:
+ 
+     void async_shutdown(socket::shutdown_handler callback) {
+         if (m_strand) {
+-            m_socket->async_shutdown(m_strand->wrap(callback));
++            m_socket->async_shutdown(lib::asio::bind_executor(*m_strand, callback));
+         } else {
+             m_socket->async_shutdown(callback);
+         }
 @@ -381,7 +381,7 @@ private:
          }
      }

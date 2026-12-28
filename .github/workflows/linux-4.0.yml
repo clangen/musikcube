@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update
           sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential clang libclang-dev binutils nasm cmake ninja-build ccache pkg-config patchelf \
-            libexpat1-dev libsndio7.0 sqlite3 perl patch git wget ca-certificates tar gzip bzip2 xz-utils rpm
+            libexpat1-dev libgl1 libsndio7.0 sqlite3 perl patch git wget ca-certificates tar gzip bzip2 xz-utils rpm
 
       - name: Compute vendor cache key
         id: vendor-key

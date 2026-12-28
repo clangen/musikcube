@@ -10,15 +10,11 @@ mkdir -p bin/lib/
 
 echo "[stage-vendor-libraries] staging Linux .so files..."
 
-cp "$VENDOR_DIR"/bin/lib/libavcodec-musikcube.so.62 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libavformat-musikcube.so.62 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libavutil-musikcube.so.60 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libswresample-musikcube.so.6 ./bin/lib
-if [[ -f "$VENDOR_DIR"/bin/lib/libssl.so.3 ]]; then
-    cp "$VENDOR_DIR"/bin/lib/lib{crypto,ssl}.so.3 ./bin/lib
-else
-    cp "$VENDOR_DIR"/bin/lib/lib{crypto,ssl}.so.1.1 ./bin/lib
-fi
+cp "$VENDOR_DIR"/bin/lib/libavcodec-musikcube.so.63 ./bin/lib
+cp "$VENDOR_DIR"/bin/lib/libavformat-musikcube.so.63 ./bin/lib
+cp "$VENDOR_DIR"/bin/lib/libavutil-musikcube.so.61 ./bin/lib
+cp "$VENDOR_DIR"/bin/lib/libswresample-musikcube.so.7 ./bin/lib
+cp "$VENDOR_DIR"/bin/lib/lib{crypto,ssl}.so.4 ./bin/lib
 cp "$VENDOR_DIR"/bin/lib/libcurl.so.4 ./bin/lib
 cp "$VENDOR_DIR"/bin/lib/libmp3lame.so.0 ./bin/lib
 cp "$VENDOR_DIR"/bin/lib/libmicrohttpd.so.12 ./bin/lib

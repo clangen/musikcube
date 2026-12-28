@@ -58,7 +58,7 @@ To check startup and tray restoration, close the player and run
 `./tests/ui/winapi/single-instance.ps1 -Player ./bin/Release/musikcube-winapi.exe`
 from an interactive Windows desktop with the notification area available.
 
-With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 22.1.3 in
+With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 23.1.8 in
 `build/third-party`. Local and CI runs of `wtl-format` use that copy regardless
 of which LLVM version is on `PATH`.
 

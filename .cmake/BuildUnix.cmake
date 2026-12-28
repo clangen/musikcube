@@ -34,7 +34,7 @@ list(
   "${musikcube_SOURCE_DIR}/src/musikcube/tui"
   "${musikcube_SOURCE_DIR}/src/musikcube/tui/cursespp"
   "${musikcube_SOURCE_DIR}/src/3rdparty/include"
-  "${asio_SOURCE_DIR}/asio/include")
+  "${asio_SOURCE_DIR}/include")
 
 include_directories(${PROJECT_INCLUDE_DIRECTORIES})
 

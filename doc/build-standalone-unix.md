@@ -81,6 +81,8 @@ Native Linux x86-64 builds can run on a current Linux host. Install Node.js, CMa
 
 On Ubuntu 24.04, use the package list in the [Linux CI workflow](../.github/workflows/linux-4.0.yml) to install the host tools for the Zig vendor build and DEB/RPM packaging. Install Node.js separately if it is missing.
 
+The projectM integration test loads `libGL.so.1` from the host's `libgl1` package, even on a headless machine. To run the optional PipeWire and PulseAudio integration tests, install `dbus-daemon`, `pipewire`, `pipewire-bin`, `pipewire-pulse`, `wireplumber`, and `pulseaudio-utils` before configuring CMake.
+
 ### Debian Buster setup for the legacy toolchain
 
 It's probably easiest to just install a `docker` image and use that, but an install straight to physical hardware (or a virtual machine) will work just fine.

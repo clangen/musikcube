@@ -10,7 +10,6 @@ include_directories(
   ..
   ../3rdparty/include
   "${kissfft_SOURCE_DIR}"
-  "${kissfft_SOURCE_DIR}/tools"
   ../3rdparty/include/md5
   "${sqlean_SOURCE_DIR}/src"
   "${sqlite_SOURCE_DIR}/sqlite"
@@ -20,7 +19,7 @@ add_library(musikcore_objects OBJECT ${musikcore_sources}
   "${sqlean_SOURCE_DIR}/src/unicode/extension.c"
   "${sqlite_SOURCE_DIR}/sqlite/sqlite3.c"
   "${kissfft_SOURCE_DIR}/kiss_fft.c"
-  "${kissfft_SOURCE_DIR}/tools/kiss_fftr.c"
+  "${kissfft_SOURCE_DIR}/kiss_fftr.c"
   ../3rdparty/src/md5.c)
 
 set_target_properties(musikcore_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)

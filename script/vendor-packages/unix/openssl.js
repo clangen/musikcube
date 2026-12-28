@@ -2,8 +2,6 @@ exports.packages = require('../sources').packages('openssl');
 
 const configureOptions = [
   '--libdir=lib',
-  'no-ssl3',
-  'no-ssl3-method',
   'no-zlib',
 ];
 const installOptions = ['install_sw'];

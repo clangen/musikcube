@@ -7,10 +7,10 @@
       "sha256": "879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4"
     },
     "ffmpeg": {
-      "version": "8.0.4",
+      "version": "9.1",
       "directory": "ffmpeg-{version}",
       "url": "https://ffmpeg.org/releases/ffmpeg-{version}.tar.bz2",
-      "sha256": "4c5116ea7d16c79d7c89ae8e3cfde438af3980f68ca449cf4e61dff4534d47c9"
+      "sha256": "1ba978f21a9cdf3506a98afb6b410f62c42a7225b08952ff437204156dfe7bef"
     },
     "glew": {
       "version": "2.3.1",
@@ -19,16 +19,16 @@
       "sha256": "b64790f94b926acd7e8f84c5d6000a86cb43967bd1e688b03089079799c9e889"
     },
     "gme": {
-      "version": "0.6.4",
+      "version": "0.6.6",
       "directory": "game-music-emu-{version}",
       "file": "game-music-emu-{version}.tar.gz",
       "url": "https://codeload.github.com/libgme/game-music-emu/tar.gz/refs/tags/{version}",
-      "sha256": "f2360feb5a32ace226c583df4faf6eff74145c81264aaea11e17a1af2f6f101a"
+      "sha256": "26cc300d0259b694fa228502a51e5cda9c9897d6a82389fb93ce7a261511708d"
     },
     "jom": {
-      "version": "1_1_4",
+      "version": "1_1_7",
       "url": "https://download.qt.io/official_releases/jom/jom_{version}.zip",
-      "sha256": "d533c1ef49214229681e90196ed2094691e8c4a0a0bef0b2c901debcb562682b"
+      "sha256": "4c8af345586a9a08fbfd2f613fcac748226d91a75627aa3581b297dd513046fe"
     },
     "lame": {
       "version": "4.0",
@@ -74,15 +74,15 @@
       "sha256": "e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad"
     },
     "msys2": {
-      "version": "2025-12-13",
+      "version": "2026-12-16",
       "directory": "msys2-{version}",
-      "url": "https://github.com/msys2/msys2-installer/releases/download/{version}/msys2-base-x86_64-20251213.tar.xz",
-      "sha256": "999f63c2fc7525af5cd41b55e9ea704471a4f9d0278a257fff3b0d1183c441b9"
+      "url": "https://github.com/msys2/msys2-installer/releases/download/{version}/msys2-base-x86_64-20261216.tar.xz",
+      "sha256": "4fc0648206189b7a97146dcd52ab305e26f64475910d7933f2e905d3d5c2b702"
     },
     "nasm": {
-      "version": "2.16.03",
+      "version": "3.02",
       "url": "https://www.nasm.us/pub/nasm/releasebuilds/{version}/win64/nasm-{version}-win64.zip",
-      "sha256": "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6"
+      "sha256": "161d0bfaff53c2f9e9f3e69fd0672323ebabafd1268976a5cec11be92a19aee7"
     },
     "ncurses": {
       "version": "6.6",
@@ -97,10 +97,10 @@
       "sha256": "83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638"
     },
     "openssl": {
-      "version": "3.5.10",
+      "version": "4.1.1",
       "directory": "openssl-{version}",
       "url": "https://github.com/openssl/openssl/releases/download/openssl-{version}/openssl-{version}.tar.gz",
-      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+      "sha256": "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62"
     },
     "opus": {
       "version": "1.6.1",
@@ -109,9 +109,9 @@
       "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
     },
     "perl": {
-      "version": "5.42.0.1",
-      "url": "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54201_64bit/strawberry-perl-{version}-64bit-portable.zip",
-      "sha256": "a1cde185656cf307b51670eed69f648b9eff15b5c518cb136e027c628e650b71"
+      "version": "5.42.3.2",
+      "url": "https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54232_64bit/strawberry-perl-{version}-64bit-portable.zip",
+      "sha256": "102f1c85d0b12e3e03931e07bf755a12d556726fac2f1a5f18f64f09f74f1cca"
     },
     "projectm": {
       "version": "4.1.8",
@@ -121,18 +121,18 @@
       "sha256": "885134837a50123517e1936549024eaad461e16a984c5f9eb0f6aad74e5133c6"
     },
     "projectm_eval": {
-      "version": "e8c311e86f4d8c082e96e02b6a33525034eee6d4",
+      "version": "1.0.8",
       "directory": "projectm-eval-{version}",
       "file": "projectm-eval-{version}.tar.gz",
-      "url": "https://codeload.github.com/projectM-visualizer/projectm-eval/tar.gz/{version}",
-      "sha256": "9e22b6d5bbbf2af9383d3f19bb6ef4956289cfa1608fefcadf149eb3180e4918"
+      "url": "https://codeload.github.com/projectM-visualizer/projectm-eval/tar.gz/refs/tags/v{version}",
+      "sha256": "f47e0a8b12f19c5399e47b03f50e03d9b7ae43d7b390166a786000016f407a3b"
     },
     "projectm_imgui": {
-      "version": "1.91.9b",
+      "version": "1.93.1",
       "directory": "imgui-{version}",
       "file": "imgui-{version}.tar.gz",
       "url": "https://codeload.github.com/ocornut/imgui/tar.gz/refs/tags/v{version}",
-      "sha256": "8e1bbc76c71d74fef2fb85db7e7ca8eba13d6a86623c54992b60162db554ffdb"
+      "sha256": "ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af"
     },
     "projectm_presets": {
       "version": "c9a433306d8d4d24c0a0b091324ec2e4492d1828",
@@ -149,18 +149,11 @@
       "sha256": "8d375719ebfa36b6f2968096fdf0bfa7d39ba110b7956c0032e395e7e012f332"
     },
     "sdl": {
-      "version": "2.30.11",
+      "version": "2.32.10",
       "directory": "SDL-release-{version}",
       "file": "SDL2-{version}.tar.gz",
       "url": "https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-{version}",
-      "sha256": "cc6136dd964854e8846c679703322f3e2a341d27a06a53f8b3f642c26f1b0cfd",
-      "win32": {
-        "version": "2.32.10",
-        "directory": "SDL-release-{version}",
-        "file": "release-{version}.tar.gz",
-        "url": "https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-{version}",
-        "sha256": "03f9d7c191a837525c9cda6406af2f2e48be02b5e7eb03d949cc9f1e9ca41c8b"
-      }
+      "sha256": "03f9d7c191a837525c9cda6406af2f2e48be02b5e7eb03d949cc9f1e9ca41c8b"
     },
     "taglib": {
       "version": "2.3.2",
@@ -190,7 +183,7 @@
     "asio": {
       "method": "git",
       "url": "https://github.com/chriskohlhoff/asio.git",
-      "pin": "231cb29bab30f82712fcd54faaea42424cc6e710"
+      "pin": "b06b5eaf695e255bf3e3807a5596118615c76da6"
     },
     "wintls": {
       "method": "git",
@@ -200,12 +193,12 @@
     "kissfft": {
       "method": "git",
       "url": "https://github.com/mborgerding/kissfft.git",
-      "pin": "918336beac80868ad3011cb283063bb224e3e5da"
+      "pin": "7bce4153c6bc8aba2db0e889e576f9d00505cbe1"
     },
     "utfcpp": {
       "method": "git",
       "url": "https://github.com/nemtrif/utfcpp.git",
-      "pin": "735b8b73738054e234177c534d92b6c6f32c5a1e"
+      "pin": "7cfa8e2da3fe70422d36b939ff857c24f781d6d7"
     },
     "websocketpp": {
       "method": "git",
@@ -219,13 +212,13 @@
     },
     "sqlite": {
       "method": "amalgamation",
-      "url": "https://www.sqlite.org/2022/sqlite-amalgamation-3390000.zip",
-      "pin": "35109dd6e4f062f4d76b48bd7614eec35abae9d2da70351c7ef936876b064b5f"
+      "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+      "pin": "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"
     },
     "sqlean": {
       "method": "git",
       "url": "https://github.com/nalgeon/sqlean.git",
-      "pin": "61100a8a6920e7d399be9dfccfa8e6baed949ea3"
+      "pin": "c873e81cbe5ac951410ed11e2746d723ede5ec26"
     },
     "pdcurses": {
       "method": "git",
@@ -239,8 +232,8 @@
     },
     "clang_format": {
       "method": "archive",
-      "url": "https://files.pythonhosted.org/packages/86/07/e5a31c0865e1e10d591c4e511e0db79873c0cf48bb62c3934543295b6f5a/clang_format-22.1.3-py2.py3-none-win_amd64.whl",
-      "pin": "426453233bea583775542da9b859de6e088bf32b4f393527fc5b05bbc7d33ae3"
+      "url": "https://files.pythonhosted.org/packages/8a/e1/810fcf95de967f8c47a9bdbc0f40193da8f18682d330a4f808f9e6d7c177/clang_format-23.1.8-py2.py3-none-win_amd64.whl",
+      "pin": "3d78c191de383c77c5e43d7405e15a2851220a1e2b99fb8626033612556d35f7"
     }
   },
   "assets": {
@@ -256,12 +249,12 @@
       "sha256": "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
     },
     "xTools": {
-      "release": "1.1.0",
-      "gcc": "14",
+      "release": "1.3.0",
+      "gcc": "16",
       "archiveBase": "https://github.com/tttapa/docker-arm-cross-toolchain/releases/download",
       "checksums": {
-        "armv6-rpi-linux-gnueabihf": "d09311dea9b01445c60f8e2a610e1dea8da03e41fd61976ef1850b2855b94b59",
-        "armv8-rpi3-linux-gnueabihf": "b61d880d1f989fdb40ea2eaec16161ada709832a7bdf3bd738f8c76596d4aac4"
+        "armv6-rpi-linux-gnueabihf": "3075a8859809fdf6e1cfbdc0da67d2eb717957cc05c71fe60c62c1079eefdfa5",
+        "armv8-rpi3-linux-gnueabihf": "102bb6f9cb5525e6dea5c3d42feef7fe0f2900a19747027d81c3cb887e7013c2"
       }
     }
   },

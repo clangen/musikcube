@@ -103,24 +103,18 @@ exports.build = function(context) {
     cpSync(join(sources.projectm_imgui, file), join(imgui, file));
   }
 
-  /* keep fullscreen pointer coordinates in window points, matching the controls. */
-  run('patch', [
-    '--batch', '-p1', '-i',
-    join(__dirname, 'patches/imgui-1.91.9b-fullscreen-mouse.patch'),
-  ], { cwd: imgui, env: config.env });
-
   const sdlSource = sources.sdl;
   /* Cocoa can stop delivering vsync when a Mac locks. keep the visualizer
   responsive to audio and shutdown while its display link is suspended. */
   if (process.platform === 'darwin') {
-    run('patch', ['--batch', '-p1', '-i', join(__dirname, 'patches/sdl2-2.30.11-cocoa-swap-timeout.patch')],
+    run('patch', ['--batch', '-p1', '-i', join(__dirname, 'patches/sdl2-2.32.10-cocoa-swap-timeout.patch')],
       { cwd: sdlSource, env: config.env });
   }
   const sdlBuild = join(sdlSource, 'build');
   mkdirSync(sdlBuild, { recursive: true });
 
-  /* the protocol generator runs on the build machine, even when SDL targets
-  another architecture. use the host compiler and host libraries for it. */
+  /* build the scanner for the host, matching the target Wayland headers.
+  newer scanners emit wl_proxy_marshal_flags, unavailable in Wayland 1.18. */
   const scannerOptions = [];
   if (process.platform !== 'darwin') {
     const scannerSource = join(sources.projectm_wayland_scanner, 'src');

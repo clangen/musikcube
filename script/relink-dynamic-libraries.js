@@ -5,16 +5,16 @@ const { existsSync, rmSync, symlinkSync } = require('node:fs');
 const { basename, join } = require('node:path');
 
 const symlinks = [
-  ['libavcodec-musikcube.62.dylib', 'libavcodec-musikcube.dylib'],
-  ['libavformat-musikcube.62.dylib', 'libavformat-musikcube.dylib'],
-  ['libavutil-musikcube.60.dylib', 'libavutil-musikcube.dylib'],
-  ['libcrypto.3.dylib', 'libcrypto.dylib'],
+  ['libavcodec-musikcube.63.dylib', 'libavcodec-musikcube.dylib'],
+  ['libavformat-musikcube.63.dylib', 'libavformat-musikcube.dylib'],
+  ['libavutil-musikcube.61.dylib', 'libavutil-musikcube.dylib'],
+  ['libcrypto.4.dylib', 'libcrypto.dylib'],
   ['libcurl.4.dylib', 'libcurl.dylib'],
   ['libmicrohttpd.12.dylib', 'libmicrohttpd.dylib'],
   ['libmp3lame.0.dylib', 'libmp3lame.dylib'],
   ['libopenmpt.0.dylib', 'libopenmpt.dylib'],
-  ['libssl.3.dylib', 'libssl.dylib'],
-  ['libswresample-musikcube.6.dylib', 'libswresample-musikcube.dylib'],
+  ['libssl.4.dylib', 'libssl.dylib'],
+  ['libswresample-musikcube.7.dylib', 'libswresample-musikcube.dylib'],
   ['libtag.2.3.2.dylib', 'libtag.dylib'],
   ['libgme.0.6.4.dylib', 'libgme.dylib'],
 ];

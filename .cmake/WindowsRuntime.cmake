@@ -8,7 +8,15 @@ file(GLOB windows_dlls CONFIGURE_DEPENDS "${windows_vendor}/win64/dll/*/*.dll")
 list(FILTER windows_dlls EXCLUDE REGEX "/(lame|libopenmpt)/")
 
 set(windows_excluded_dlls "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libmp3lame.DLL"
-  "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openmpt.dll")
+  "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/openmpt.dll"
+  "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libssl-3-x64.dll"
+  "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libcrypto-3-x64.dll")
+
+# remove the previous ABI from existing build trees when upgrading FFmpeg.
+foreach(dll avcodec-musikcube-62 avformat-musikcube-62 avutil-musikcube-60 swresample-musikcube-6)
+  list(APPEND windows_excluded_dlls "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${dll}.dll"
+    "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/plugins/${dll}.dll")
+endforeach()
 
 set(windows_core_dlls)
 
@@ -21,12 +29,12 @@ endif()
 
 if(MUSIKCORE_USE_ASIO_WINTLS)
   list(FILTER windows_dlls EXCLUDE REGEX "/openssl/[^/]+[.]dll$")
-  list(APPEND windows_excluded_dlls "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libssl-3-x64.dll"
-    "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libcrypto-3-x64.dll")
+  list(APPEND windows_excluded_dlls "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libssl-4-x64.dll"
+    "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/libcrypto-4-x64.dll")
 else()
   list(APPEND windows_core_dlls
-    "${windows_vendor}/win64/dll/openssl/libcrypto-3-x64.dll"
-    "${windows_vendor}/win64/dll/openssl/libssl-3-x64.dll")
+    "${windows_vendor}/win64/dll/openssl/libcrypto-4-x64.dll"
+    "${windows_vendor}/win64/dll/openssl/libssl-4-x64.dll")
 endif()
 
 # FFmpeg DLLs live beside the plugins that load them. remove stale copies from
