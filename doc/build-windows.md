@@ -24,7 +24,8 @@ on a fresh checkout. Pass `--verbose` to the vendor script to stream build outpu
 Run `node script/doctor.js` to check the Windows build environment before building.
 The vendor build installs NASM for FFmpeg and Yasm for mpg123 in portable MSYS2.
 If supplying your own MSYS2 with `--msys-root`, run
-`pacman -S --needed make pkgconf diffutils nasm yasm` in its MSYS shell.
+`pacman -S --needed make pkgconf diffutils nasm mingw-w64-ucrt-x86_64-yasm`
+in its MSYS shell. The build uses `ucrt64/bin/yasm.exe` directly.
 The vendor script also accepts `--preflight` for vendor-specific checks and `--help` for its options.
 
 Windows uses WinHTTP and Schannel by default. To build with the optional curl or OpenSSL backends, first run the vendor script with `--library curl` or `--library openssl`, then configure with `MUSIKCORE_USE_WINDOWS_HTTP_CLIENT=OFF` or `MUSIKCORE_USE_ASIO_WINTLS=OFF`, respectively.

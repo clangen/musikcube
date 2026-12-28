@@ -74,11 +74,17 @@ function download(url, path) {
   ]));
 }
 
-const ffmpegTools = { make: 'make.exe', pkgconf: 'pkg-config.exe', diffutils: 'diff.exe', nasm: 'nasm.exe' };
+const ffmpegTools = {
+  make: 'usr/bin/make.exe',
+  pkgconf: 'usr/bin/pkg-config.exe',
+  diffutils: 'usr/bin/diff.exe',
+  nasm: 'usr/bin/nasm.exe',
+};
+const yasmPackage = 'mingw-w64-ucrt-x86_64-yasm';
 
 function missingMsysTools(root, packages) {
-  return ['bash.exe', ...Object.values(packages)]
-    .filter(tool => !existsSync(join(root, 'usr', 'bin', tool)));
+  return ['usr/bin/bash.exe', ...Object.values(packages)]
+    .filter(tool => !existsSync(join(root, tool)));
 }
 
 function provisionMsys2(root, portable, builder, packages) {
@@ -289,12 +295,12 @@ function main() {
   const portable = !values['msys-root'];
   const msys = portable ? portableMsysRoot : resolve(values['msys-root']);
 
-  /* mpg123 needs Yasm even when reusing FFmpeg. use the MSYS2 package
-  because the standalone Yasm executable requires the Visual C++ 2010 runtime. */
-  const packages = {
-    ...(needsFfmpeg && !reuse ? ffmpegTools : {}),
-    ...(library === 'all' || library === 'libopenmpt' ? { yasm: 'yasm.exe' } : {}),
-  };
+  /* mpg123 needs Yasm even when reusing FFmpeg. MSYS2 ships it in
+  the UCRT64 repository, outside the MSYS tools used by FFmpeg. */
+  const packages = needsFfmpeg && !reuse ? { ...ffmpegTools } : {};
+  if (library === 'all' || library === 'libopenmpt') {
+    packages[yasmPackage] = 'ucrt64/bin/yasm.exe';
+  }
   const needsMsys = Object.keys(packages).length > 0;
   const env = loadMsvcEnvironment(tools);
   if (values.preflight) {
@@ -311,7 +317,7 @@ function main() {
   }
 
   const omitDebugInfo = values['no-debug-info'];
-  const yasm = packages.yasm && join(msys, 'usr', 'bin', packages.yasm);
+  const yasm = packages[yasmPackage] && join(msys, packages[yasmPackage]);
   const builder = createBuild({
     work, env, download, omitDebugInfo, verbose: values.verbose, version: tools.version, yasm,
   });
