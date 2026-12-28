@@ -134,10 +134,11 @@ const vendorConfigurations = new Map([
 ]);
 
 async function configuration(out, compiler, sysroot, pkgConfig) {
-  /* Vendor release flags also keep Zig from enabling UBSan at -O0. */
+  /* configure and make builds need NDEBUG separately from optimization.
+  optimization also keeps Zig from enabling UBSan at -O0. */
   const config = buildConfiguration(compiler, buildDirectory, {
-    CFLAGS: '-fPIC -O2',
-    CXXFLAGS: '-fPIC -O2 -std=c++17',
+    CFLAGS: '-fPIC -O2 -DNDEBUG',
+    CXXFLAGS: '-fPIC -O2 -DNDEBUG -std=c++17',
   });
   const { arch, env } = config;
   env.PKG_CONFIG = pkgConfig;
@@ -157,6 +158,8 @@ async function configuration(out, compiler, sysroot, pkgConfig) {
   });
 
   await vendorConfigurations.get(compiler)?.(config, out, sysroot);
+  /* apply this after cross-compilers have selected their CMake toolchain. */
+  config.cmake.push('-DCMAKE_BUILD_TYPE=Release');
   return config;
 }
 

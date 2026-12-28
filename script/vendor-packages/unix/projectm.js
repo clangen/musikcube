@@ -12,7 +12,6 @@ const presetsRevision = exports.packages.projectm_presets.version;
 /* keep the engine static inside the optional plugin/helper. playback does not
 need SDL audio, and the app supplies its own preset selection controls. */
 const configureOptions = [
-  '-DCMAKE_BUILD_TYPE=Release',
   '-DBUILD_SHARED_LIBS=OFF',
   '-DBUILD_TESTING=OFF',
   '-DENABLE_PLAYLIST=OFF',
@@ -56,7 +55,6 @@ const imguiFiles = [
 ];
 
 const sdlOptions = [
-  '-DCMAKE_BUILD_TYPE=Release',
   '-DSDL_SHARED=OFF',
   '-DSDL_STATIC=ON',
   '-DSDL_STATIC_PIC=ON',
@@ -167,8 +165,8 @@ exports.build = function(context) {
     mkdirSync(protocols, { recursive: true });
   }
 
-  run('cmake', ['--build', sdlBuild, '--parallel', config.jobs.slice(2)], buildOptions);
-  run('cmake', ['--install', sdlBuild], buildOptions);
+  run('cmake', ['--build', sdlBuild, '--config', 'Release', '--parallel', config.jobs.slice(2)], buildOptions);
+  run('cmake', ['--install', sdlBuild, '--config', 'Release'], buildOptions);
 
   buildCmake(context, 'projectm', configureOptions);
 };

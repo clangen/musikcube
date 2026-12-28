@@ -10,6 +10,7 @@ module.exports = function buildCmake({ sources, out, config, run }, name, option
     ...options,
     '.'
   ], { cwd: sources[name], env });
-  run('cmake', ['--build', '.', '--parallel', jobs.slice(2)], { cwd: sources[name], env });
-  run('cmake', ['--install', '.'], { cwd: sources[name], env });
+  /* multi-config generators ignore CMAKE_BUILD_TYPE. */
+  run('cmake', ['--build', '.', '--config', 'Release', '--parallel', jobs.slice(2)], { cwd: sources[name], env });
+  run('cmake', ['--install', '.', '--config', 'Release'], { cwd: sources[name], env });
 };

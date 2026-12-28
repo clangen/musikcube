@@ -132,8 +132,8 @@ function iosBuildConfiguration(sdk, root) {
       ...coreEnv,
       CC: 'clang ' + flags,
       CXX: 'clang++ ' + flags,
-      CFLAGS: '-O2 -fPIC',
-      CXXFLAGS: '-O2 -fPIC',
+      CFLAGS: '-O2 -fPIC -DNDEBUG',
+      CXXFLAGS: '-O2 -fPIC -DNDEBUG',
     },
     configure: ['--build=aarch64-apple-darwin' + release(), '--host=aarch64-apple-darwin'],
 

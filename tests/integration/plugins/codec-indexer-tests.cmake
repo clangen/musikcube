@@ -47,6 +47,19 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
         LABELS "integration;musikcore;plugins;audio;contract" TIMEOUT 20)
     endif()
   endforeach()
+
+  # only the bundled builds control GME's debug output.
+  if(TARGET gmedecoder AND (BUILD_STANDALONE OR WIN32))
+    set_tests_properties(musikcore.integration.plugins.subsong_gme PROPERTIES
+      FAIL_REGULAR_EXPRESSION "write_unmapped")
+  endif()
+
+  # the video-only MP4 should be skipped without printing to the terminal.
+  if(UNIX AND BUILD_STANDALONE AND TARGET taglibreader)
+    set_tests_properties(musikcore.integration.plugins.taglib_metadata PROPERTIES
+      FAIL_REGULAR_EXPRESSION "TagLib:")
+  endif()
+
   if(TARGET ffmpegdecoder AND TARGET stockencoders)
     add_dependencies(musikcore_codec_providers_test stockencoders)
     foreach(format IN ITEMS flac opus ogg aac mp3)

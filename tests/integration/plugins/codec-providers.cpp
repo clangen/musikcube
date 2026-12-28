@@ -52,10 +52,14 @@ namespace {
         }
     }
 
-    /* a two-track NES sound file needs only a returning init/play routine to
-    produce silence. track one proves the virtual URI survives the nested open. */
+    /* track one proves the virtual URI survives the nested open. */
     std::vector<char> silentNsf() {
-        std::vector<char> bytes(129);
+        /* init stores the track number at an unmapped address (STA $5000).
+        debug builds of GME print this write over the TUI. play skips straight
+        to the shared return instruction (RTS) so the track stays silent. */
+        constexpr unsigned char program[] = { 0x8d, 0x00, 0x50, 0x60 };
+        constexpr size_t headerSize = 128;
+        std::vector<char> bytes(headerSize + sizeof(program));
         std::memcpy(bytes.data(), "NESM\x1a", 5);
         bytes[5] = 1;
         bytes[6] = 2;
@@ -63,9 +67,10 @@ namespace {
         for (size_t highByte : { 9, 11, 13 }) {
             bytes[highByte] = static_cast<char>(0x80);
         }
+        bytes[12] = sizeof(program) - 1;
         bytes[110] = 0x1a;
         bytes[111] = 0x41;
-        bytes.back() = 0x60;
+        std::memcpy(bytes.data() + headerSize, program, sizeof(program));
         return bytes;
     }
 
