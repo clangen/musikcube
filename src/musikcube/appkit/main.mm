@@ -173,9 +173,35 @@ static void drawPlaceholder(NSString *column, NSInteger index, NSRect frame, NSC
     [[NSBezierPath bezierPathWithRoundedRect:pill xRadius:height / 2 yRadius:height / 2] fill];
 }
 
+@interface CategoryHeaderCorner : NSView
+@end
+
+@implementation CategoryHeaderCorner
+- (void)drawRect:(NSRect)dirty {
+    [ListHeaderColor(ListHeader::Category) setFill];
+    NSRectFill(self.bounds);
+}
+@end
+
 @interface ListTable : NSTableView
 @end
-@implementation ListTable
+@implementation ListTable {
+    CategoryHeaderCorner *categoryCorner;
+}
+
+- (NSView *)cornerView {
+    /* let AppKit decide when the scrollbar needs a corner. installing one
+    unconditionally covers the end of the header with overlay scrollbars. */
+    NSView *corner = [super cornerView];
+    if (!corner || self.numberOfColumns != 1) {
+        return corner;
+    }
+    if (!categoryCorner) {
+        categoryCorner = [CategoryHeaderCorner new];
+    }
+    return categoryCorner;
+}
+
 - (void)drawRow:(NSInteger)row clipRect:(NSRect)clip {
     /* playback takes precedence over selection without changing the selected rows. */
     BOOL playing = [(Browser *)self.dataSource isPlayingRow:row inTable:self];

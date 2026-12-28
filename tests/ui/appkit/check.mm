@@ -1643,9 +1643,51 @@ static void checkLibraryScrolling(Browser *app) {
     waitForHome();
 }
 
+static void checkCategoryHeaderWidth(NSTableView *table) {
+    NSScrollView *scroll = table.enclosingScrollView;
+    NSScrollerStyle originalStyle = scroll.scrollerStyle;
+    BOOL autohides = scroll.autohidesScrollers;
+
+    /* capture the whole strip. drawing just the header misses the area
+    above a scrollbar that takes up space beside the table. */
+    scroll.autohidesScrollers = NO;
+    for (NSScrollerStyle style : { NSScrollerStyleLegacy, NSScrollerStyleOverlay }) {
+        scroll.scrollerStyle = style;
+        [scroll tile];
+        [scroll.window layoutIfNeeded];
+        NSRect strip = [table.headerView convertRect:table.headerView.bounds toView:scroll];
+        strip.origin.x = NSMinX(scroll.bounds);
+        strip.size.width = NSWidth(scroll.bounds);
+        NSBitmapImageRep *image = [scroll bitmapImageRepForCachingDisplayInRect:strip];
+        [scroll cacheDisplayInRect:strip toBitmapImageRep:image];
+
+        NSInteger middle = image.pixelsHigh / 2;
+        NSColor *background = [image colorAtX:1 y:middle];
+        check(matchesColor(background, [image colorAtX:image.pixelsWide - 2 y:middle]),
+              "the category header background reaches both edges with either scrollbar style");
+        bool titleVisible = false;
+        for (NSInteger x = 0; x < image.pixelsWide; ++x) {
+            if (!matchesColor(background, [image colorAtX:x y:middle])) {
+                titleVisible = true;
+                break;
+            }
+        }
+        check(titleVisible, "the scrollbar corner does not paint over the category title");
+        if (scroll.scrollerStyle == NSScrollerStyleOverlay) {
+            NSPoint edge = NSMakePoint(NSMaxX(strip) - 1, NSMidY(strip));
+            check([scroll hitTest:[scroll convertPoint:edge toView:scroll.superview]] == table.headerView,
+                  "the full header remains draggable with overlay scrollbars");
+        }
+    }
+    scroll.scrollerStyle = originalStyle;
+    scroll.autohidesScrollers = autohides;
+    [scroll tile];
+}
+
 static void checkTheme(Browser *app) {
     [app->window layoutIfNeeded];
     [app->window displayIfNeeded];
+    checkCategoryHeaderWidth(app->panes[1]);
     NSTableHeaderView *header = app->tracks.headerView;
     NSRect frame = [header headerRectOfColumn:1];
     NSTableHeaderView *categories = app->panes[1].headerView;
