@@ -46,11 +46,17 @@ cmake --build --preset windows-debug
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`.
 
-The default build also stages [egui](../src/musikcube/egui) when CMake finds
-working `rustc` and `cargo` commands. Use the x64 MSVC Rust toolchain and
-install LLVM for libclang. Set `LIBCLANG_PATH` to the directory containing
-`libclang.dll` if bindgen cannot find it. Reconfigure after installing Rust,
-or pass `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip egui.
+The default build stages `musikcube-egui.exe` alongside the native players
+when CMake finds working `rustc` and `cargo` commands. Use the x64 MSVC Rust
+toolchain and install LLVM for libclang. CMake checks the normal program
+paths first, then `%CARGO_HOME%\bin` (default `%USERPROFILE%\.cargo\bin`).
+For a checkout-local rustup installation, use `build\tooling\cargo` and
+`build\tooling\rustup` as the Cargo and rustup homes.
+
+Set `LIBCLANG_PATH` to the directory containing `libclang.dll` if bindgen
+cannot find it. A local copy under `build\tooling\libclang\runtimes\win-x64\native`
+is also detected. Reconfigure after installing Rust and check the `[egui]`
+line for the selected tools. Pass `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip egui.
 
 CMake fetches pinned WTL headers on first use or uses a checkout at `WTL_ROOT`.
 To build just the terminal frontends without ATL or WTL, run

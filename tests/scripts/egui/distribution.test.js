@@ -27,6 +27,34 @@ test('platform plans select native names and archive formats', () => {
     assert.throws(() => platformPlan('unknown'), /Unsupported/);
 });
 
+test('CMake discovers a private Rust toolchain outside PATH', t => {
+    const root = fixture(t);
+    const bin = path.join(root, 'build/tooling/cargo/bin');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(path.join(root, 'build/tooling/rustup'));
+    /* Node supports the same --version probe. only configure the target here. */
+    for (const name of ['cargo', 'rustc']) {
+        fs.copyFileSync(process.execPath, path.join(bin, name + (process.platform === 'win32' ? '.exe' : '')));
+    }
+    fs.writeFileSync(path.join(root, 'CMakeLists.txt'), `
+        cmake_minimum_required(VERSION 3.21)
+        project(probe NONE)
+        set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)
+        set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH OFF)
+        set(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY "${root.replaceAll('\\', '/')}/runtime")
+        add_library(musikcore SHARED IMPORTED)
+        set_target_properties(musikcore PROPERTIES IMPORTED_LOCATION "/lib/core" IMPORTED_IMPLIB "/lib/core.lib")
+        add_custom_target(${process.platform === 'win32' ? 'musikcube_runtime' : 'musikcube_assets'})
+        add_subdirectory("${project.replaceAll('\\', '/')}" egui)
+        if(NOT TARGET musikcube-egui)
+            message(FATAL_ERROR "Missing egui target")
+        endif()
+    `);
+    execFileSync('cmake', ['-S', '.', '-B', 'out'], {
+        cwd: root, env: { ...process.env, CARGO_HOME: path.join(root, 'empty') },
+    });
+});
+
 test('CMake builds egui with the local runtime and skips unusable Rust tools', t => {
     if (['cmake', 'rustc', 'cargo'].some(tool => spawnSync(tool, ['--version']).status !== 0)) {
         t.skip('requires CMake, Rust and Cargo');
