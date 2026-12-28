@@ -21,7 +21,13 @@ The first CMake configure also stages the manifest's CMake inputs, including
 the PDCurses fork, under `build/third-party`. Both steps need network access
 on a fresh checkout. Pass `--verbose` to the vendor script to stream build output.
 
-Run `node script/doctor.js` to check the Windows build environment before building. The vendor build installs NASM in portable MSYS2 for FFmpeg. If supplying your own MSYS2 with `--msys-root`, install the `nasm` package there. The vendor script also accepts `--preflight` for vendor-specific checks and `--help` for its options. Windows uses WinHTTP and Schannel by default. To build with the optional curl or OpenSSL backends, first run the vendor script with `--library curl` or `--library openssl`, then configure with `MUSIKCORE_USE_WINDOWS_HTTP_CLIENT=OFF` or `MUSIKCORE_USE_ASIO_WINTLS=OFF`, respectively.
+Run `node script/doctor.js` to check the Windows build environment before building.
+The vendor build installs NASM for FFmpeg and Yasm for mpg123 in portable MSYS2.
+If supplying your own MSYS2 with `--msys-root`, run
+`pacman -S --needed make pkgconf diffutils nasm yasm` in its MSYS shell.
+The vendor script also accepts `--preflight` for vendor-specific checks and `--help` for its options.
+
+Windows uses WinHTTP and Schannel by default. To build with the optional curl or OpenSSL backends, first run the vendor script with `--library curl` or `--library openssl`, then configure with `MUSIKCORE_USE_WINDOWS_HTTP_CLIENT=OFF` or `MUSIKCORE_USE_ASIO_WINTLS=OFF`, respectively.
 
 Pass `--clean-work` to remove `vendor/.build/` after the script publishes the headers, libraries, and DLLs. This also removes cached downloads and portable build tools. A later vendor rebuild will download them again.
 

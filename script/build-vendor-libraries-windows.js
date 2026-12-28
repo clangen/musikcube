@@ -74,13 +74,15 @@ function download(url, path) {
   ]));
 }
 
-function missingMsysTools(root) {
-  return ['bash.exe', 'make.exe', 'pkg-config.exe', 'diff.exe', 'nasm.exe']
+const ffmpegTools = { make: 'make.exe', pkgconf: 'pkg-config.exe', diffutils: 'diff.exe', nasm: 'nasm.exe' };
+
+function missingMsysTools(root, packages) {
+  return ['bash.exe', ...Object.values(packages)]
     .filter(tool => !existsSync(join(root, 'usr', 'bin', tool)));
 }
 
-function provisionMsys2(root, portable, builder) {
-  const missing = missingMsysTools(root);
+function provisionMsys2(root, portable, builder, packages) {
+  const missing = missingMsysTools(root, packages);
 
   if (!missing.length) return;
   if (!portable) throw new Error('MSYS2 tools missing under ' + root + ': ' + missing.join(', '));
@@ -99,12 +101,13 @@ function provisionMsys2(root, portable, builder) {
 
   run(bash, ['--login', '-c', [
     "trap 'gpgconf --homedir /etc/pacman.d/gnupg --kill all' EXIT",
-    'pacman -Sy --noconfirm --needed msys2-keyring && pacman -S --noconfirm --needed make pkgconf diffutils nasm',
+    'pacman -Sy --noconfirm --needed msys2-keyring && ' +
+      'pacman -S --noconfirm --needed ' + Object.keys(packages).join(' '),
   ].join('; ')], {
     env: { ...process.env, MSYSTEM: 'MSYS', CHERE_INVOKING: '1', MSYS2_PATH_TYPE: 'minimal' },
   });
 
-  const stillMissing = missingMsysTools(root);
+  const stillMissing = missingMsysTools(root, packages);
   if (stillMissing.length) throw new Error('Portable MSYS2 is missing ' + stillMissing.join(', '));
 }
 
@@ -286,14 +289,21 @@ function main() {
   const portable = !values['msys-root'];
   const msys = portable ? portableMsysRoot : resolve(values['msys-root']);
 
+  /* mpg123 needs Yasm even when reusing FFmpeg. use the MSYS2 package
+  because the standalone Yasm executable requires the Visual C++ 2010 runtime. */
+  const packages = {
+    ...(needsFfmpeg && !reuse ? ffmpegTools : {}),
+    ...(library === 'all' || library === 'libopenmpt' ? { yasm: 'yasm.exe' } : {}),
+  };
+  const needsMsys = Object.keys(packages).length > 0;
   const env = loadMsvcEnvironment(tools);
   if (values.preflight) {
     console.log('Visual Studio x64 tools: ' + tools.native);
     for (const command of ['git.exe', 'cmake.exe', 'ninja.exe']) {
       console.log(command + ' ' + run(command, ['--version'], { env, capture: true }).split(/\r?\n/)[0]);
     }
-    if (needsFfmpeg && !reuse) {
-      const missing = missingMsysTools(msys);
+    if (needsMsys) {
+      const missing = missingMsysTools(msys, packages);
       if (missing.length && !portable) throw new Error('Missing MSYS2 tools: ' + missing.join(', '));
       console.log((missing.length ? 'MSYS2 will be provisioned under ' : 'MSYS2 build tools: ') + msys);
     }
@@ -301,10 +311,18 @@ function main() {
   }
 
   const omitDebugInfo = values['no-debug-info'];
-  const builder = createBuild({ work, env, download, omitDebugInfo, verbose: values.verbose, version: tools.version });
-  if (needsFfmpeg && !reuse) {
-    provisionMsys2(msys, portable, builder);
+  const yasm = packages.yasm && join(msys, 'usr', 'bin', packages.yasm);
+  const builder = createBuild({
+    work, env, download, omitDebugInfo, verbose: values.verbose, version: tools.version, yasm,
+  });
+
+  if (needsMsys) {
+    provisionMsys2(msys, portable, builder, packages);
   }
+  if (yasm) {
+    builder.execute('yasm-version', yasm, ['--version']);
+  }
+
   const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(builder, msys, tools, env) : null;
   const stage = stageBundle(builder, ffmpeg, library, tools.dumpbin);
   if (binariesIn(stage.dll).length) auditImports(tools.dumpbin, stage.dll);

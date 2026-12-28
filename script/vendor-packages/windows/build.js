@@ -34,7 +34,7 @@ const recipes = {
     '-DCURL_BROTLI=OFF', '-DCURL_ZSTD=OFF', '-DUSE_NGHTTP2=OFF', '-DCURL_USE_LIBSSH2=OFF'],
 };
 
-module.exports = function createBuild({ work, env, download, omitDebugInfo, verbose, version }) {
+module.exports = function createBuild({ work, env, download, omitDebugInfo, verbose, version, yasm }) {
   const downloads = join(work, 'downloads');
   const patchFiles = patches.map(name => join(__dirname, '..', 'unix', 'patches', name));
   /* a changed source or patch needs a fresh CMake cache and install tree. */
@@ -127,7 +127,7 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
       ...(recipes[name] ?? [])];
     if (name === 'mpg123') {
       directory = join(src, 'ports', 'cmake');
-      options.push('-DYASM_ASSEMBLER=' + archive('yasm'));
+      options.push('-DYASM_ASSEMBLER:FILEPATH=' + yasm);
     }
     if (['libopenmpt', 'lame', 'glew'].includes(name)) {
       directory = join(__dirname, name);

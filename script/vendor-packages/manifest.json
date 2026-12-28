@@ -167,11 +167,6 @@
       "url": "https://downloads.xiph.org/releases/vorbis/libvorbis-{version}.tar.gz",
       "sha256": "0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab"
     },
-    "yasm": {
-      "version": "1.3.0",
-      "url": "https://www.tortall.net/projects/yasm/releases/yasm-{version}-win64.exe",
-      "sha256": "d160b1d97266f3f28a71b4420a0ad2cd088a7977c2dd3b25af155652d8d8d91f"
-    },
     "zlib": {
       "version": "1.4",
       "directory": "zlib-{version}",
