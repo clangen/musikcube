@@ -9,18 +9,17 @@
     NSPopUpButton *picker;
     NSButton *enabled;
     NSScrollView *scroll;
-    NSLayoutConstraint *scrollHeight;
+    NSLayoutConstraint *scrollWidth, *scrollHeight;
     NSGridView *grid;
     NSTextField *feedback;
 }
 - (instancetype)initWithContext:(api::Context &)runtime;
 @end
 
-static constexpr CGFloat formWidth = 540;
+static constexpr CGFloat minimumFormWidth = 540;
 static constexpr CGFloat formInset = 12;
 static constexpr CGFloat sectionGap = 12;
 static constexpr CGFloat fieldGap = 10;
-static constexpr CGFloat labelWidth = 248;
 static constexpr CGFloat editorWidth = 170;
 static constexpr CGFloat serverFieldWidth = 136;
 static constexpr CGFloat scrollbarAllowance = 20;
@@ -135,15 +134,13 @@ static std::optional<api::SettingValue> readValue(NSControl *editor, const api::
 static NSControl *settingEditor(const api::SettingField &field, NSString *name, BOOL masked) {
     NSControl *editor;
     if (std::holds_alternative<bool>(field.value)) {
-        NSButton *box = [NSButton checkboxWithTitle:name target:nil action:nil];
-        box.lineBreakMode = NSLineBreakByTruncatingTail;
-        [box.widthAnchor constraintLessThanOrEqualToConstant:formWidth - 4 * formInset].active = YES;
-        editor = box;
+        editor = [NSButton checkboxWithTitle:name target:nil action:nil];
     } else if (!field.choices.empty()) {
         auto popup = [NSPopUpButton new];
         for (const auto &choice : field.choices) {
             [popup.menu addItemWithTitle:Text(choice) action:nil keyEquivalent:@""];
         }
+        [popup.widthAnchor constraintGreaterThanOrEqualToConstant:editorWidth].active = YES;
         editor = popup;
     } else {
         NSTextField *input = masked ? [NSSecureTextField new] : [NSTextField new];
@@ -154,10 +151,8 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
             input.formatter = format;
         }
         input.usesSingleLineMode = YES;
+        [input.widthAnchor constraintEqualToConstant:editorWidth].active = YES;
         editor = input;
-    }
-    if (!std::holds_alternative<bool>(field.value)) {
-        [editor.widthAnchor constraintEqualToConstant:editorWidth].active = YES;
     }
     editor.identifier = editor.toolTip = Text(field.key);
     [editor setAccessibilityLabel:name];
@@ -193,8 +188,10 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
 
     scroll = [NSScrollView new];
     scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.borderType = NSBezelBorder;
+    scrollWidth = [scroll.widthAnchor constraintEqualToConstant:minimumFormWidth];
     scrollHeight = [scroll.heightAnchor constraintEqualToConstant:maxFormHeight];
     [self addArrangedSubview:scroll];
     enabled = [NSButton checkboxWithTitle:@"Enable on next launch" target:self action:@selector(togglePlugin:)];
@@ -207,9 +204,8 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     feedback.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addArrangedSubview:feedback];
     [NSLayoutConstraint activateConstraints:@[
-        [scroll.widthAnchor constraintEqualToConstant:formWidth], scrollHeight,
-        [picker.widthAnchor constraintEqualToAnchor:scroll.widthAnchor],
-        [feedback.widthAnchor constraintEqualToConstant:formWidth]
+        scrollWidth, scrollHeight, [picker.widthAnchor constraintEqualToAnchor:scroll.widthAnchor],
+        [feedback.widthAnchor constraintEqualToAnchor:scroll.widthAnchor]
     ]];
     [picker setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [picker setContentCompressionResistancePriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -253,9 +249,7 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
             continue;
         }
         NSTextField *label = SettingsLabel(name);
-        label.lineBreakMode = NSLineBreakByTruncatingTail;
         label.toolTip = Text(field.key);
-        [label.widthAnchor constraintEqualToConstant:labelWidth].active = YES;
         NSView *submit = NSGridCell.emptyContentView;
         if (field.choices.empty()) {
             NSButton *button = [NSButton buttonWithTitle:@"Set" target:self action:@selector(save:)];
@@ -304,13 +298,19 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     grid = fields.empty() ? nil : [self form];
     NSView *body = grid;
     if (!grid) {
-        NSTextField *label = [NSTextField labelWithString:empty];
+        NSTextField *label = [NSTextField wrappingLabelWithString:empty];
+        label.preferredMaxLayoutWidth = minimumFormWidth - scrollbarAllowance - 2 * formInset;
         label.textColor = NSColor.secondaryLabelColor;
         body = label;
     }
     NSSize size = body.fittingSize;
     CGFloat height = ceil(size.height) + 2 * formInset;
-    CGFloat width = formWidth - scrollbarAllowance;
+    /* measure the whole grid, including the longest menu choices and Set buttons.
+    very wide third-party forms can still scroll on a smaller display. */
+    CGFloat width = std::max(minimumFormWidth - scrollbarAllowance, ceil(size.width) + 2 * formInset);
+    NSScreen *screen = self.window.screen ?: NSScreen.mainScreen;
+    CGFloat available = NSWidth(screen.visibleFrame) - 2 * appkit::panelMargin;
+    scrollWidth.constant = std::min(width + scrollbarAllowance, std::max(minimumFormWidth, available));
     document.frame = NSMakeRect(0, 0, width, height);
     body.frame = NSMakeRect(grid ? formInset : (width - size.width) / 2, formInset, size.width, size.height);
     [document addSubview:body];

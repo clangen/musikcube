@@ -591,6 +591,35 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
           "plus offers inline creation and smart playlist builder");
     [app newSmartPlaylist:menu.itemArray.lastObject];
     matches(@"150 tracks match");
+
+    /* exercise the actual layout with longer translations, including the space
+    AppKit needs for the checkbox and button bezels. */
+    auto checkTitle = ^(NSString *key, NSString *title, NSString *next) {
+        NSButton *button = (NSButton *)control(key);
+        NSString *original = button.title;
+        button.title = title;
+        button.superview.needsLayout = YES;
+        [sheet() layoutIfNeeded];
+        NSRect frame = [button convertRect:button.bounds toView:nil];
+        NSControl *neighbor = control(next);
+        NSRect adjacent = [neighbor convertRect:neighbor.bounds toView:nil];
+        check(NSWidth(frame) >= button.intrinsicContentSize.width && NSMaxX(frame) <= NSMinX(adjacent) &&
+                  NSContainsRect(sheet().contentView.bounds, adjacent),
+              "translated smart playlist controls fit without overlapping their neighbors");
+        button.title = original;
+        button.superview.needsLayout = YES;
+        [sheet() layoutIfNeeded];
+    };
+    checkTitle(@"smartLimited", @"Anzahl begrenzen auf", @"smartLimit");
+    checkTitle(@"smartCancel", @"Änderungen verwerfen", @"smartSave");
+    checkTitle(@"addRule", @"+ Regel hinzufügen", @"addGroup");
+    auto rightEdge = ^CGFloat(NSString *key) {
+        NSControl *view = control(key);
+        return NSMaxX([view convertRect:view.bounds toView:nil]);
+    };
+    check(std::abs(rightEdge(@"smartSave") - rightEdge(@"smartOwner")) < 2,
+          "a short match count leaves the action buttons at the trailing edge");
+
     type(@"smartName", @"Draft");
     click(@"addGroup");
     NSTableView *table = (NSTableView *)control(@"rules");
@@ -617,6 +646,16 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     matches(@"4 tracks match");
     click(@"addRule");
     NSTextField *value = (NSTextField *)findControl(row(0), @"value");
+    NSPopUpButton *comparison = (NSPopUpButton *)findControl(row(0), @"test");
+    [comparison addItemWithTitle:@"stimmt vollständig überein mit"];
+    row(0).needsLayout = YES;
+    [sheet() layoutIfNeeded];
+    check(NSWidth(comparison.frame) >= comparison.intrinsicContentSize.width &&
+              NSMaxX(comparison.frame) <= NSMinX(value.frame) && NSWidth(value.frame) > 0,
+          "an unselected translated comparison fits beside the editable value");
+    [comparison removeItemAtIndex:comparison.numberOfItems - 1];
+    row(0).needsLayout = YES;
+
     check([sheet() makeFirstResponder:value] && value.currentEditor, "keyboard focus enters value");
     [value.currentEditor insertText:@"sample"];
     NSResponder *responder = sheet().firstResponder;
@@ -703,7 +742,13 @@ static void checkSmartPlaylists(Browser *app, bool interactive) {
     NSPopUpButton *tag = (NSPopUpButton *)findControl(loadedRow(0), @"field");
     check([tag.title isEqual:@"tag:MissingKey"] && tag.numberOfItems == 1,
           "lazy field menu keeps undiscovered key");
+    CGFloat tagWidth = NSWidth(tag.frame);
     [tag.menu.delegate menuNeedsUpdate:tag.menu];
+    [tag addItemWithTitle:@"tag:Another much longer name from this library"];
+    loadedRow(0).needsLayout = YES;
+    [sheet() layoutIfNeeded];
+    check(NSWidth(tag.frame) == tagWidth, "opening the tag menu keeps the selected field and value in place");
+    [tag removeItemAtIndex:tag.numberOfItems - 1];
     check(tag.numberOfItems > 1 && [tag.title isEqual:@"tag:MissingKey"], "field discovery keeps absent tag");
     NSButton *leafNot = (NSButton *)findControl(loadedRow(0), @"negate");
     NSButton *groupNot = (NSButton *)findControl(loadedRow(1), @"negate");

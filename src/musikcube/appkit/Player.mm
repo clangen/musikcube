@@ -12,7 +12,7 @@ constexpr CGFloat transportVerticalInset = 6;
 constexpr CGFloat transportHeight = 64;
 constexpr CGFloat transportButtonHeight = 24, transportButtonsWidth = 160;
 constexpr CGFloat titleFontSize = 13;
-constexpr CGFloat volumeWidth = 100, volumeReadoutWidth = 34;
+constexpr CGFloat volumeWidth = 100, minimumReadoutWidth = 34;
 constexpr size_t maximumArtworkBytes = 32 * 1024 * 1024;
 constexpr NSTimeInterval playbackTick = 0.2;
 constexpr NSTimeInterval visualizerCheckInterval = 0.2;
@@ -293,7 +293,9 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     volumePercent = [NSTextField labelWithString:@"100%"];
     volumePercent.font = clockLabel.font;
     volumePercent.alignment = NSTextAlignmentRight;
-    [volumePercent.widthAnchor constraintEqualToConstant:volumeReadoutWidth].active = YES;
+    /* reserve the widest percentage so volume changes don't move the slider. */
+    CGFloat readoutWidth = std::max(minimumReadoutWidth, volumePercent.intrinsicContentSize.width);
+    [volumePercent.widthAnchor constraintEqualToConstant:readoutWidth].active = YES;
     NSTextField *volumeLabel = [NSTextField labelWithString:@"vol:"];
     for (NSTextField *label in @[ song, credits, clockLabel, durationLabel, volumeLabel, volumePercent ]) {
         label.textColor = ThemeColor(@"foreground");
@@ -327,7 +329,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     for (NSView *row in @[ upper, timeline ]) {
         [row.widthAnchor constraintEqualToAnchor:display.widthAnchor].active = YES;
     }
-    [durationLabel.widthAnchor constraintEqualToAnchor:volumePercent.widthAnchor].active = YES;
+    [durationLabel.widthAnchor constraintGreaterThanOrEqualToAnchor:volumePercent.widthAnchor].active = YES;
     durationLabel.alignment = NSTextAlignmentRight;
     visualizerButton =
         button(self, @"view-media-visualization", @"Show or hide visualizer", @selector(visualize:));

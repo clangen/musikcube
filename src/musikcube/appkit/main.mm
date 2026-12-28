@@ -375,8 +375,8 @@ static NSScrollView *tablePane(Browser *app, NSArray<NSString *> *headers, NSArr
         cell.usesSingleLineMode = YES;
         column.dataCell = cell;
         column.title = headers[i];
-        column.width = widths[i].doubleValue;
         column.minWidth = columnMinWidth;
+        column.width = std::max(widths[i].doubleValue, ceil(column.headerCell.cellSize.width));
         [table addTableColumn:column];
     }
     Class scrollClass = headers.count > 1 ? TrackScrollView.class : NSScrollView.class;

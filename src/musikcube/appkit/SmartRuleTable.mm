@@ -10,19 +10,15 @@ constexpr CGFloat inset = 6;
 constexpr CGFloat indent = 13;
 constexpr int maxVisualDepth = 6;
 constexpr CGFloat removeWidth = 28;
-constexpr CGFloat negateWidth = 52;
+constexpr CGFloat minimumNegateWidth = 52;
 constexpr CGFloat negateGap = 4;
 constexpr CGFloat valueGap = 8;
-constexpr CGFloat popupHeight = 22;
-constexpr CGFloat labelHeight = 18;
-constexpr CGFloat fieldWidth = 140;
+constexpr CGFloat preferredFieldWidth = 140;
+constexpr CGFloat minimumValueWidth = 90;
 constexpr CGFloat fieldGap = 5;
-constexpr CGFloat testWidth = 138;
+constexpr CGFloat minimumTestWidth = 138;
 constexpr CGFloat testGap = 7;
-constexpr CGFloat unitWidth = 60;
-constexpr CGFloat modeWidth = 126;
-constexpr CGFloat addWidth = 68;
-constexpr CGFloat groupWidth = 76;
+constexpr CGFloat minimumModeWidth = 126;
 constexpr CGFloat groupGap = 2;
 constexpr CGFloat captionInset = 4;
 constexpr CGFloat invalidRadius = 3;
@@ -194,22 +190,16 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
         control.hidden = YES;
     }
     auto *rule = row.rule;
-    const CGFloat ruleStart = rule ? inset + negateWidth + negateGap : inset;
-    CGFloat x = ruleStart + std::min(row.depth, maxVisualDepth) * indent;
-    const CGFloat removeX = self.bounds.size.width - inset - removeWidth;
-    auto show = [](NSView *control, CGFloat left, CGFloat width, CGFloat h = popupHeight) {
-        control.frame = NSMakeRect(left, floor((ruleHeight - h) / 2), width, h);
-        control.hidden = NO;
-    };
+    self.needsLayout = YES;
     self.accessibilityLabel = [NSString
         stringWithFormat:@"%@, level %d", !rule || rule->Group() ? @"Rule group" : fieldName(rule->field),
                          row.depth + 1];
     if (!pinned) {
-        show(remove, removeX, removeWidth);
+        remove.hidden = NO;
         remove.accessibilityLabel = rule->Group() ? @"Remove group" : @"Remove rule";
     }
     if (rule) {
-        show(negate, inset, negateWidth, negate.intrinsicContentSize.height);
+        negate.hidden = NO;
         negate.state = rule->negations % 2 ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [test removeAllItems];
@@ -221,31 +211,29 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
                 test.lastItem.tag = op;
             }
             [test selectItemWithTag:rule->op];
-            show(test, x, modeWidth);
+            test.hidden = NO;
         } else {
             caption.stringValue = [view unfiltered] ? @"All tracks" : @"Rules";
-            show(caption, x + captionInset, modeWidth, labelHeight);
+            caption.hidden = NO;
         }
-        x += modeWidth + inset;
-        show(add, x, addWidth);
-        show(group, x + addWidth + groupGap, groupWidth);
+        add.hidden = group.hidden = NO;
         return;
     }
     if (rule->op == MC_PRED_MATCH_ALL) {
         caption.stringValue = @"All tracks";
-        show(caption, x + captionInset, modeWidth, labelHeight);
+        caption.hidden = NO;
         return;
     }
     [field removeAllItems];
     [self addField:rule->field];
-    show(field, x, fieldWidth);
-    x += fieldWidth + fieldGap;
+    field.hidden = NO;
+    field.toolTip = field.title;
     identify(test, @"test", @"Comparison");
     for (auto &choice : fields.TestsFor(rule->field)) {
         [test addItemWithTitle:testName(choice.op)];
         test.lastItem.tag = choice.op;
     }
-    show(test, x, testWidth);
+    test.hidden = NO;
     auto spec = fields.FindTest(rule->field, rule->op);
     if (!spec) {
         [test addItemWithTitle:@"Unsupported"];
@@ -253,8 +241,6 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
         return;
     }
     [test selectItemWithTag:rule->op];
-    x += testWidth + testGap;
-    CGFloat width = removeX - valueGap - x;
     auto number = smart::Number(rule->value);
     if (spec->operand == MC_OPERAND_NONE) {
         return;
@@ -271,16 +257,16 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
             }
         }
         [rating selectItemWithTag:number.value_or(noRating)];
-        show(rating, x, width);
+        rating.hidden = NO;
     } else if (spec->operand == MC_OPERAND_UTC_SECONDS) {
         if (number && *number >= firstPickerSecond && *number <= lastPickerSecond) {
             date.dateValue = [NSDate dateWithTimeIntervalSince1970:*number];
-            show(date, x, width, appkit::ruleFieldHeight);
+            date.hidden = NO;
         } else if (!number) {
-            show(chooseDate, x, chooseDate.intrinsicContentSize.width);
+            chooseDate.hidden = NO;
         } else {
             caption.stringValue = [NSString stringWithFormat:@"%@ UTC seconds", Text(rule->value)];
-            show(caption, x, width, labelHeight);
+            caption.hidden = NO;
         }
     } else {
         input.stringValue = Text(rule->value);
@@ -289,12 +275,84 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
                                                                 : @"";
         if (units.length) {
             unit.stringValue = units;
-            width -= unitWidth + inset;
-            show(unit, x + width + inset, unitWidth, labelHeight);
+            unit.hidden = NO;
         }
         input.accessibilityLabel = units.length ? units : @"Value";
         input.placeholderString = spec->operand == MC_OPERAND_TEXT ? @"Text" : @"Number";
-        show(input, x, width, appkit::ruleFieldHeight);
+        input.hidden = NO;
+    }
+}
+
+/* measure after binding the menu choices. resizing a row must never replace
+the text or selection in a live field editor. */
+- (void)layout {
+    [super layout];
+    auto place = [](NSControl *control, CGFloat x, CGFloat width) {
+        CGFloat height = control.intrinsicContentSize.height;
+        control.frame = NSMakeRect(x, floor((ruleHeight - height) / 2), width, height);
+    };
+
+    CGFloat x = inset + std::min(row.depth, maxVisualDepth) * indent;
+    CGFloat right = NSWidth(self.bounds) - inset;
+    if (!remove.hidden) {
+        right -= removeWidth;
+        place(remove, right, removeWidth);
+        right -= valueGap;
+    }
+    if (!negate.hidden) {
+        CGFloat width = std::max(minimumNegateWidth, negate.intrinsicContentSize.width);
+        place(negate, inset, width);
+        x += width + negateGap;
+    }
+
+    if (field.hidden) {
+        NSControl *mode = test.hidden ? caption : test;
+        if (mode.hidden) {
+            return;
+        }
+        CGFloat width = std::max(minimumModeWidth, mode.intrinsicContentSize.width);
+        place(mode, x + (test.hidden ? captionInset : 0), width);
+        if (!add.hidden) {
+            x += width + inset;
+            place(add, x, add.intrinsicContentSize.width);
+            place(group, x + NSWidth(add.frame) + groupGap, group.intrinsicContentSize.width);
+        }
+        return;
+    }
+
+    if (!unit.hidden) {
+        right -= unit.intrinsicContentSize.width;
+        place(unit, right, unit.intrinsicContentSize.width);
+        right -= inset;
+    }
+
+    NSControl *operand = nil;
+    NSControl *candidates[] = { input, rating, date, chooseDate, caption };
+    for (NSControl *candidate : candidates) {
+        if (!candidate.hidden) {
+            operand = candidate;
+            break;
+        }
+    }
+
+    /* opening the field menu adds every tag in the library. keep the width
+    measured for the selected key so a long unrelated tag can't move the editor. */
+    CGFloat comparison = std::max(minimumTestWidth, test.intrinsicContentSize.width);
+    CGFloat reserved = operand ? std::max(minimumValueWidth, operand.intrinsicContentSize.width) : 0;
+    CGFloat available = right - x - fieldGap - comparison - testGap - reserved;
+    CGFloat measured = field.numberOfItems > 1 ? NSWidth(field.frame) : field.intrinsicContentSize.width;
+    CGFloat fieldWidth = std::clamp(measured, preferredFieldWidth, std::max(preferredFieldWidth, available));
+    place(field, x, fieldWidth);
+    x += fieldWidth + fieldGap;
+    place(test, x, comparison);
+    x += comparison + testGap;
+
+    if (operand) {
+        CGFloat width = std::max(0., right - x);
+        if (operand == chooseDate) {
+            width = std::min(width, chooseDate.intrinsicContentSize.width);
+        }
+        place(operand, x, width);
     }
 }
 
@@ -410,6 +468,7 @@ void identify(NSControl *view, NSString *identifier, NSString *name) {
     }
     cell.frame = NSMakeRect(0, 0, column.width, ruleHeight);
     [cell bind:items.at(index) inView:self schema:*schema pinned:NO];
+    [cell layoutSubtreeIfNeeded];
     [cell setEditable:self.editable];
     [cell markInvalid:invalid];
     return cell;

@@ -4,39 +4,16 @@
 namespace {
 constexpr NSTimeInterval countDelay = 0.3;
 constexpr NSInteger allSourcesTag = -1;
-constexpr CGFloat sheetWidth = 760;
+constexpr CGFloat minimumWidth = 760;
 constexpr CGFloat sheetHeight = 412;
 constexpr CGFloat sheetMargin = 16;
-constexpr CGFloat formTop = 16;
-constexpr CGFloat rowStep = 31;
-constexpr CGFloat nameY = sheetHeight - formTop - appkit::ruleFieldHeight;
-constexpr CGFloat orderY = nameY - rowStep;
-constexpr CGFloat labelX = 12;
-constexpr CGFloat labelWidth = 62;
-constexpr CGFloat labelGap = 8;
-constexpr CGFloat labelHeight = 18;
-constexpr CGFloat labelOffset = 1;
-constexpr CGFloat nameX = labelX + labelWidth + labelGap;
-constexpr CGFloat nameWidth = 310;
-constexpr CGFloat ownerLabelX = nameX + nameWidth + labelX;
-constexpr CGFloat ownerX = ownerLabelX + labelWidth + labelGap;
-constexpr CGFloat popupInset = 3;
-constexpr CGFloat popupHeight = 23;
-constexpr CGFloat popupOffset = (popupHeight - appkit::ruleFieldHeight) / 2;
-constexpr CGFloat limitX = ownerX + 82;
+constexpr CGFloat controlGap = 8;
+constexpr CGFloat minimumNameWidth = 180;
 constexpr CGFloat limitWidth = 90;
-constexpr CGFloat unitGap = 5, unitWidth = 48;
 constexpr CGFloat rulesBottom = 54;
 constexpr CGFloat rulesTopGap = 12;
-constexpr CGFloat buttonWidth = 90;
-constexpr CGFloat buttonHeight = 26;
-constexpr CGFloat buttonY = 12;
-constexpr CGFloat buttonStep = buttonWidth + 7;
-constexpr CGFloat saveX = sheetWidth - sheetMargin - buttonWidth + 2;
-constexpr CGFloat refreshX = saveX - 2 * buttonStep;
-constexpr CGFloat messageX = sheetMargin + 2;
-constexpr CGFloat messageWidth = refreshX - labelGap - messageX;
-constexpr CGFloat messageMaxHeight = 2 * labelHeight;
+constexpr CGFloat minimumButtonWidth = 90;
+constexpr CGFloat minimumMessageWidth = 260;
 
 enum class Phase { Loading, Ready, Saving, Retry, Reload, Unknown, Closed };
 
@@ -131,7 +108,7 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
                         sources:(const std::vector<api::SourceEntry> &)sources
                      playlistID:(int64_t)playlistID
                          source:(std::optional<int32_t>)owner {
-    NSWindow *panel = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, sheetWidth, sheetHeight)
+    NSWindow *panel = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, minimumWidth, sheetHeight)
                                                   styleMask:NSWindowStyleMaskTitled
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
@@ -145,35 +122,36 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
         panel.title = identity ? @"Edit Smart Playlist" : @"New Smart Playlist";
         panel.autorecalculatesKeyViewLoop = YES;
         NSView *body = panel.contentView;
-        auto place = [&](NSControl *control, NSString *key, NSString *label, NSRect frame,
-                         SEL action = nullptr) {
+        NSFont *font = [NSFont systemFontOfSize:appkit::bodyFontSize];
+        auto configure = [&](NSControl *control, NSString *key, NSString *label, SEL action = nullptr) {
             control.controlSize = NSControlSizeSmall;
-            control.font = [NSFont systemFontOfSize:appkit::bodyFontSize];
-            control.frame = frame;
+            control.font = font;
             control.identifier = key;
             control.accessibilityLabel = label;
             if (action) {
                 control.target = self;
                 control.action = action;
             }
-            [body addSubview:control];
         };
-        auto label = [&](NSString *title, CGFloat x, CGFloat y, CGFloat width) {
+        auto label = [&](NSString *title) {
             NSTextField *text = SettingsLabel(title);
-            text.font = [NSFont systemFontOfSize:appkit::bodyFontSize];
-            text.frame = NSMakeRect(x, y + labelOffset, width, labelHeight);
-            [body addSubview:text];
+            text.font = font;
+            return text;
         };
-        label(@"Name", labelX, nameY, labelWidth);
+
         name = [NSTextField textFieldWithString:@""];
         name.placeholderString = @"Playlist name";
         name.delegate = self;
-        place(name, @"smartName", @"Playlist name",
-              NSMakeRect(nameX, nameY, nameWidth, appkit::ruleFieldHeight));
-        label(@"Owner", ownerLabelX, nameY, labelWidth);
+        configure(name, @"smartName", @"Playlist name");
         owners = [NSPopUpButton new];
+        configure(owners, @"smartOwner", @"Playlist owner", @selector(changeOwner:));
         [owners addItemWithTitle:@"All sources"];
         owners.lastItem.tag = allSourcesTag;
+        /* reserve the built-in choice, but don't expand the sheet for arbitrary source paths. */
+        [owners.widthAnchor constraintGreaterThanOrEqualToConstant:owners.intrinsicContentSize.width].active =
+            YES;
+        [owners setContentCompressionResistancePriority:1
+                                         forOrientation:NSLayoutConstraintOrientationHorizontal];
         for (const auto &entry : sources) {
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:Text(entry.label)
                                                           action:nil
@@ -181,46 +159,82 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
             item.tag = entry.id;
             [owners.menu addItem:item];
         }
-        place(owners, @"smartOwner", @"Playlist owner",
-              NSMakeRect(ownerX, nameY - popupOffset, sheetWidth - sheetMargin - ownerX, popupHeight),
-              @selector(changeOwner:));
-        label(@"Order by", labelX, orderY, labelWidth);
         orders = [NSPopUpButton new];
-        place(orders, @"smartOrder", @"Order by",
-              NSMakeRect(nameX - popupInset, orderY - popupOffset, nameWidth + 2 * popupInset, popupHeight),
-              @selector(changed:));
+        configure(orders, @"smartOrder", @"Order by", @selector(changed:));
         limited = [NSButton checkboxWithTitle:@"Limit to" target:self action:@selector(changed:)];
-        place(limited, @"smartLimited", @"Limit tracks",
-              NSMakeRect(ownerX, orderY, limitX - ownerX - unitGap, appkit::ruleFieldHeight));
+        configure(limited, @"smartLimited", @"Limit tracks");
         limit = [NSTextField textFieldWithString:Text(draft.limit)];
         limit.delegate = self;
-        place(limit, @"smartLimit", @"Maximum tracks",
-              NSMakeRect(limitX, orderY, limitWidth, appkit::ruleFieldHeight));
-        label(@"tracks", limitX + limitWidth + unitGap, orderY, unitWidth);
+        configure(limit, @"smartLimit", @"Maximum tracks");
+        [limit.widthAnchor constraintEqualToConstant:limitWidth].active = YES;
+
+        /* the name and order share the space left after measuring both label columns
+        and the complete limit phrase in the current font. */
+        NSStackView *limitRow = [NSStackView stackViewWithViews:@[ limited, limit, label(@"tracks") ]];
+        NSGridView *form = [NSGridView gridViewWithViews:@[
+            @[ label(@"Name"), name, label(@"Owner"), owners ],
+            @[ label(@"Order by"), orders, NSGridCell.emptyContentView, limitRow ]
+        ]];
+        form.columnSpacing = form.rowSpacing = controlGap;
+        form.yPlacement = NSGridCellPlacementCenter;
+        [form columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+        [form columnAtIndex:2].xPlacement = NSGridCellPlacementTrailing;
+        [form cellAtColumnIndex:3 rowIndex:1].xPlacement = NSGridCellPlacementLeading;
+        [name.widthAnchor constraintGreaterThanOrEqualToConstant:minimumNameWidth].active = YES;
+        [orders setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [owners setContentHuggingPriority:2 forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        auto button = [&](NSString *title, NSString *key, SEL action) {
+            auto view = [NSButton buttonWithTitle:title target:self action:action];
+            configure(view, key, title);
+            [view.widthAnchor constraintGreaterThanOrEqualToConstant:minimumButtonWidth].active = YES;
+            return view;
+        };
+        refresh = button(@"Refresh", @"smartRefresh", @selector(refresh:));
+        cancel = button(@"Cancel", @"smartCancel", @selector(cancelOperation:));
+        cancel.keyEquivalent = @"\e";
+        save = button(@"Save", @"smartSave", @selector(save:));
+        save.keyEquivalent = @"\r";
+        NSStackView *actions = [NSStackView stackViewWithViews:@[ refresh, cancel, save ]];
+        [actions setHuggingPriority:NSLayoutPriorityRequired
+                     forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        message = [NSTextField wrappingLabelWithString:@""];
+        message.maximumNumberOfLines = 2;
+        configure(message, @"smartMessage", @"Matching tracks");
+        [message setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [message setContentCompressionResistancePriority:1
+                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        NSSize formSize = form.fittingSize;
+        CGFloat footerWidth = actions.fittingSize.width + controlGap + minimumMessageWidth;
+        CGFloat width = std::max(minimumWidth, std::max(formSize.width, footerWidth) + 2 * sheetMargin);
+        [panel setContentSize:NSMakeSize(width, sheetHeight)];
+        for (NSView *view in @[ form, message, actions ]) {
+            view.translatesAutoresizingMaskIntoConstraints = NO;
+            [body addSubview:view];
+        }
+        [NSLayoutConstraint activateConstraints:@[
+            [form.topAnchor constraintEqualToAnchor:body.topAnchor constant:sheetMargin],
+            [form.leadingAnchor constraintEqualToAnchor:body.leadingAnchor constant:sheetMargin],
+            [form.trailingAnchor constraintEqualToAnchor:body.trailingAnchor constant:-sheetMargin],
+            [actions.trailingAnchor constraintEqualToAnchor:form.trailingAnchor],
+            [actions.centerYAnchor constraintEqualToAnchor:body.bottomAnchor constant:-rulesBottom / 2],
+            [message.leadingAnchor constraintEqualToAnchor:form.leadingAnchor],
+            [message.trailingAnchor constraintEqualToAnchor:actions.leadingAnchor constant:-controlGap],
+            [message.centerYAnchor constraintEqualToAnchor:actions.centerYAnchor]
+        ]];
 
         __weak SmartPlaylistEditor *weak = self;
+        CGFloat rulesTop = sheetHeight - sheetMargin - formSize.height - rulesTopGap;
         rules = [[SmartRuleTable alloc]
-            initWithFrame:NSMakeRect(sheetMargin, rulesBottom, sheetWidth - 2 * sheetMargin,
-                                     orderY - rulesTopGap - rulesBottom)
+            initWithFrame:NSMakeRect(sheetMargin, rulesBottom, width - 2 * sheetMargin, rulesTop - rulesBottom)
                     draft:draft
                    schema:schema
                   changed:^{
                       [weak changed:nil];
                   }];
         [body addSubview:rules];
-        message = [NSTextField wrappingLabelWithString:@""];
-        message.maximumNumberOfLines = 2;
-        place(message, @"smartMessage", @"Matching tracks", NSZeroRect);
-        auto button = [&](NSString *title, NSString *key, CGFloat x, SEL action) {
-            auto view = [NSButton buttonWithTitle:title target:self action:action];
-            place(view, key, title, NSMakeRect(x, buttonY, buttonWidth, buttonHeight));
-            return view;
-        };
-        refresh = button(@"Refresh", @"smartRefresh", refreshX, @selector(refresh:));
-        cancel = button(@"Cancel", @"smartCancel", saveX - buttonStep, @selector(cancelOperation:));
-        cancel.keyEquivalent = @"\e";
-        save = button(@"Save", @"smartSave", saveX, @selector(save:));
-        save.keyEquivalent = @"\r";
         panel.initialFirstResponder = name;
     }
     return self;
@@ -282,9 +296,6 @@ template <class F> auto completion(SmartPlaylistEditor *editor, uint64_t version
 }
 - (void)status:(NSString *)text error:(BOOL)error {
     message.stringValue = text;
-    const NSSize size = [message.cell cellSizeForBounds:NSMakeRect(0, 0, messageWidth, messageMaxHeight)];
-    const CGFloat height = std::min(messageMaxHeight, ceil(size.height));
-    message.frame = NSMakeRect(messageX, floor(buttonY + (buttonHeight - height) / 2), messageWidth, height);
     message.toolTip = text;
     message.textColor = error ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
     message.accessibilityLabel = text;

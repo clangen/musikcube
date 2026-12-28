@@ -150,13 +150,15 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.documentView = list;
-    [scroll.widthAnchor constraintEqualToConstant:listWidth].active = YES;
 
     NSButton *add = [NSButton buttonWithTitle:@"New" target:self action:@selector(addProfile:)];
     remove = [NSButton buttonWithTitle:@"Remove…" target:self action:@selector(removeProfile:)];
     add.identifier = @"new";
     remove.identifier = @"remove";
     NSStackView *actions = [NSStackView stackViewWithViews:@[ add, remove ]];
+
+    /* keep both profile actions inside the list column when their titles grow. */
+    [scroll.widthAnchor constraintEqualToConstant:std::max(listWidth, actions.fittingSize.width)].active = YES;
 
     name = [self field:@"name" label:@"Connection name"];
     name.placeholderString = @"Defaults to host";
@@ -209,8 +211,9 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         @[ SettingsLabel(@"Streaming"), transcode ], @[ SettingsLabel(@"Encoder"), encoding ],
         @[ NSGridCell.emptyContentView, tls ], @[ NSGridCell.emptyContentView, server ]
     ]);
+    CGFloat fieldWidth = std::max(connectionFieldWidth, transcode.intrinsicContentSize.width);
     for (NSView *v in @[ name, host, password, transcode ]) {
-        [v.widthAnchor constraintEqualToConstant:connectionFieldWidth].active = YES;
+        [v.widthAnchor constraintEqualToConstant:fieldWidth].active = YES;
     }
 
     NSTextField *heading = [NSTextField labelWithString:@"Connections"];
@@ -252,7 +255,9 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         [message.centerYAnchor constraintEqualToAnchor:buttons.centerYAnchor]
     ]];
     [self layoutIfNeeded];
-    [self setContentSize:NSMakeSize(NSMaxX(form.frame) + appkit::panelMargin,
+    CGFloat right = std::max({NSMaxX(heading.frame), NSMaxX(form.frame),
+                              NSMinX(form.frame) + buttonSpacing + buttons.fittingSize.width});
+    [self setContentSize:NSMakeSize(right + appkit::panelMargin,
                                     NSHeight(content.bounds) - NSMinY(actions.frame) + bottomMargin)];
     [list reloadData];
     if (!profiles.count) {
