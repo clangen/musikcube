@@ -1,5 +1,4 @@
-stage_source(pdcurses git https://github.com/clangen/PDCurses.git
-  57fba3be99399fa8ba18cf9384050fddabc4bf67)
+stage_source(pdcurses)
 
 # MSVC links the staged vendor .lib files and places runnable targets in a
 # configuration-specific directory. component directories create the targets.
@@ -80,7 +79,6 @@ endif()
 
 # register the codec, metadata and server dependencies by their MSVC library names.
 windows_vendor_library(lame libmp3lame libmp3lameD)
-windows_vendor_library(mpghip libmpghip libmpghipD)
 windows_vendor_library(openmpt libopenmpt libopenmptD)
 windows_vendor_library(mpg123 mpg123 mpg123D)
 windows_vendor_library(ogg ogg oggD)
@@ -88,7 +86,7 @@ windows_vendor_library(vorbis vorbis vorbisD)
 windows_vendor_library(vorbisfile vorbisfile vorbisfileD)
 windows_vendor_library(gme gme gmeD)
 windows_vendor_library(taglib tag tagD)
-windows_vendor_library(zlib zlibstatic zlibstaticd)
+windows_vendor_library(zlib zlibstatic zlibstaticD)
 windows_vendor_library(microhttpd libmicrohttpd libmicrohttpdD)
 
 foreach(component avcodec avformat avutil swresample)

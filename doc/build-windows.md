@@ -1,6 +1,6 @@
 # Building musikcube on Windows
 
-Install Git, Node.js, and Visual Studio 2026 with the Desktop development with C++ workload, including the x64 compiler, C++ ATL for x64 and a Windows SDK. Keep the checkout path free of spaces for the FFmpeg build. The supported Visual Studio configurations are **Debug x64** and **Release x64**.
+Install Git, Node.js, and Visual Studio 2026 with the Desktop development with C++ workload, including the x64 compiler, C++ ATL for x64, C++ CMake tools for Windows (CMake and Ninja), and a Windows SDK. Keep the checkout path free of spaces for the FFmpeg build. The supported Visual Studio configurations are **Debug x64** and **Release x64**.
 
 From the checkout root, run the vendor build once before building the solution.
 
@@ -10,7 +10,16 @@ Set-Location musikcube
 node .\script\build-vendor-libraries.js
 ```
 
-The first CMake configure stages pinned third-party sources under `build/third-party` and needs internet access. This includes the PDCurses fork used to build the GUI and console frontends. The vendor script downloads pinned sources and portable build tools, so the first run needs internet access. It uses MSVC to compile the libraries and a repo-local MSYS2 shell for FFmpeg's build. It installs no system-wide tools. Sources, caches, headers, libraries, and runtime DLLs are stored under the ignored `vendor\` directory.
+Windows builds the vendor libraries from source with MSVC, CMake, Ninja and MSBuild.
+The vendor script verifies downloaded archives against the
+[shared dependency manifest](../script/vendor-packages/manifest.json).
+It keeps the downloads, build directories, logs and portable tools under
+`vendor/.build`. FFmpeg uses a local MSYS2 shell and MSVC.
+The optional OpenSSL build uses local copies of Perl, NASM and Jom.
+
+The first CMake configure also stages the manifest's CMake inputs, including
+the PDCurses fork, under `build/third-party`. Both steps need network access
+on a fresh checkout. Pass `--verbose` to the vendor script to stream build output.
 
 Run `node script/doctor.js` to check the Windows build environment before building. The vendor build installs NASM in portable MSYS2 for FFmpeg. If supplying your own MSYS2 with `--msys-root`, install the `nasm` package there. The vendor script also accepts `--preflight` for vendor-specific checks and `--help` for its options. Windows uses WinHTTP and Schannel by default. To build with the optional curl or OpenSSL backends, first run the vendor script with `--library curl` or `--library openssl`, then configure with `MUSIKCORE_USE_WINDOWS_HTTP_CLIENT=OFF` or `MUSIKCORE_USE_ASIO_WINTLS=OFF`, respectively.
 
@@ -91,7 +100,7 @@ ctest --preset windows-tests-ninja
 
 Windows and Unix use the same component CMake files. Add shared plugin sources and dependencies under `src/plugins/<plugin>/`. Windows dependency setup lives in `.cmake/BuildWindows.cmake` and runtime staging and SDK installation in `.cmake/WindowsRuntime.cmake`.
 
-All repository C and C++ targets use the multithreaded static MSVC runtime (`/MTd` for Debug and `/MT` for Release). The Windows vendor triplets select the static CRT as well. The `musikcube.integration.windows_static_runtime` test audits the staged executables and DLLs for dynamic runtime imports.
+Repository C and C++ targets and vendor libraries use the multithreaded static MSVC runtime (`/MTd` for Debug and `/MT` for Release). The `musikcube.integration.windows_static_runtime` test audits the staged executables and DLLs for dynamic runtime imports.
 
 Both frontends import the C API from the same `musikcore.dll` in their configuration's runtime directory. The corresponding import library is `build/windows-x64/lib/<configuration>/musikcore.lib`.
 
@@ -109,9 +118,10 @@ node .\script\build-vendor-libraries.js --audit-directory .\bin\Debug
 Both configurations use the same shared dependency DLLs. The static libraries used by plugins are built for the corresponding Release or Debug CRT.
 
 The projectM visualizer and its presets are included in the Windows build. Its
-OpenGL window requires a graphics driver that supports OpenGL 3.3. The vendor
-build currently uses the pinned vcpkg projectM 4.1.4 and SDL 2.32.10 packages;
-the Linux vendor build uses projectM 4.1.8 and SDL 2.30.11.
+OpenGL window requires a graphics driver that supports OpenGL 3.3.
+Windows and Unix apply the same projectM patches. The manifest selects a
+separate SDL2 release for Windows because the Unix build includes a
+version-specific Cocoa patch.
 
 Each projectM build fetches the current `HEAD` of
 [projectM-presets](https://github.com/clangen/projectM-presets) and adds its
@@ -122,6 +132,12 @@ configuration and print a warning. The directory's `README.md` lists both revisi
 The external MilkDrop2 plugin is optional. To build it from a neighboring
 `milkdrop2-musikcube` checkout, pass `--with-milkdrop` to the build and archive
 script to build and include the plugin, its resources, and its legacy DirectX DLLs.
+
+To update a dependency, edit its version and SHA-256 in
+[the manifest](../script/vendor-packages/manifest.json). A platform override
+can supply a different archive for the same version, as libopenmpt does.
+Update each affected checksum. Keep build options and staging rules in
+[the Windows recipes](../script/vendor-packages/windows/).
 
 After changing dependency versions or build flags, rerun the vendor script, run `script\clean-win.bat` to clear the old build and staged DLLs, and rebuild. FFmpeg's codec and format options are in `script/vendor-packages/ffmpeg-options.js`.
 

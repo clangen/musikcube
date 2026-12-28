@@ -1,12 +1,9 @@
 const { copyFileSync, mkdirSync, readdirSync, rmSync } = require('fs');
 const { join } = require('path');
 
-const zlib = 'zlib-1.4';
-const staticOptions = ['--static'];
+exports.packages = require('../sources').packages('zlib');
 
-exports.packages = {
-  zlib: [zlib, zlib + '.tar.gz', `https://github.com/madler/zlib/releases/download/v1.4/${zlib}.tar.gz`],
-};
+const staticOptions = ['--static'];
 
 exports.build = function({ sources, config, run }) {
   const { zlib, sourceSysroot, env, jobs } = config;

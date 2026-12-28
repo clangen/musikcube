@@ -1,12 +1,4 @@
-const libmicrohttpd = 'libmicrohttpd-1.0.5';
-
-exports.packages = {
-  libmicrohttpd: [
-    libmicrohttpd,
-    libmicrohttpd + '.tar.gz',
-    `https://ftp.gnu.org/gnu/libmicrohttpd/${libmicrohttpd}.tar.gz`
-  ],
-};
+exports.packages = require('../sources').packages('libmicrohttpd');
 
 const configureOptions = [
   '--enable-shared',

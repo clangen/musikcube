@@ -5,7 +5,7 @@ musikcube_add_plugin(stockencoders
 )
 
 if(WIN32)
-  set(MP3LAME vendor::lame vendor::mpghip)
+  set(MP3LAME vendor::lame)
 elseif(BUILD_STANDALONE)
   find_vendor_library(MP3LAME mp3lame)
 else()

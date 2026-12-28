@@ -1,29 +1,19 @@
-// Load the x64 MSVC environment, build packages with vcpkg, and build FFmpeg in portable MSYS2.
-// Keep tools, downloads, source trees, and staging directories under vendor/.build/.
-// Audit staged binaries, then publish headers to vendor/include/ and libraries to vendor/win64/{lib,dll}/.
-// --clean-work removes vendor/.build/ after publishing.
-
 const run = require('./run');
-const { createHash } = require('node:crypto');
 const {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync,
-  readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync,
+  readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync,
 } = require('node:fs');
 const { delimiter, dirname, extname, join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
 const retryDownload = require('./retry-download');
-const sanitizePresets = require('./vendor-packages/unix/sanitize-projectm-presets');
+const { source } = require('./vendor-packages/sources');
+const createBuild = require('./vendor-packages/windows/build');
 
 const script = __dirname;
 const support = join(script, 'vendor-packages', 'windows');
 const vendor = join(script, '..', 'vendor');
 const work = join(vendor, '.build');
-const triplet = 'musikcube-x64';
-const vcpkgTag = '2025.10.17';
-const ffmpegTag = 'n8.0';
-const msysVersion = '2025-12-13';
-const portableMsysRoot = join(work, 'msys2-' + msysVersion, 'msys64');
-const projectmPresetsRevision = 'c9a433306d8d4d24c0a0b091324ec2e4492d1828';
+const portableMsysRoot = join(work, source('msys2').directory, 'msys64');
 
 const ffmpegOptions = [
   ...require('./vendor-packages/ffmpeg-options'),
@@ -32,26 +22,9 @@ const ffmpegOptions = [
   '--enable-decoder=pcm_zork',
 ];
 
-const sharedPackages = {
-  curl: 'curl[core,ssl]', openssl: 'openssl', lame: 'mp3lame', libopenmpt: 'libopenmpt',
-};
-const staticPackages = ['libgme', 'taglib', 'zlib', 'libmicrohttpd', 'projectm', 'sdl2'];
 const sharedLibraries = {
   curl: [['libcurl', 'libcurl', 'libcurl_imp', 'curl']],
   openssl: [['openssl', 'libssl', 'ssl'], ['openssl', 'libcrypto', 'crypto']],
-};
-const staticLibraries = {
-  'gme.lib': ['lib/gme.lib'],
-  'gmeD.lib': ['debug/lib/gme.lib', 'debug/lib/gmed.lib'],
-  'tag.lib': ['lib/tag.lib'],
-  'tagD.lib': ['debug/lib/tag.lib', 'debug/lib/tagd.lib'],
-  'zlibstatic.lib': ['lib/zlib.lib', 'lib/zlibstatic.lib'],
-  'zlibstaticd.lib': ['debug/lib/zlibd.lib', 'debug/lib/zlib.lib', 'debug/lib/zlibstaticd.lib'],
-  'libmicrohttpd.lib': ['lib/libmicrohttpd.lib', 'lib/microhttpd.lib'],
-  'libmicrohttpdD.lib': [
-    'debug/lib/libmicrohttpd_d.lib', 'debug/lib/libmicrohttpd.lib',
-    'debug/lib/libmicrohttpdd.lib', 'debug/lib/microhttpd.lib',
-  ],
 };
 
 function runBatch(command, options) {
@@ -76,10 +49,11 @@ function findVisualStudio() {
   const native = join(root, 'VC', 'Tools', 'MSVC', version, 'bin', 'Hostx64', 'x64');
   const cmake = join(root, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'CMake', 'bin');
 
-  return { version, auxiliary, native, cmake, dumpbin: join(native, 'dumpbin.exe') };
+  const ninja = join(cmake, '..', '..', 'Ninja');
+  return { version, auxiliary, native, cmake, ninja, dumpbin: join(native, 'dumpbin.exe') };
 }
 
-function loadMsvcEnvironment(tools, omitDebugInfo) {
+function loadMsvcEnvironment(tools) {
   const output = runBatch('call vcvars64.bat >nul && set', { cwd: tools.auxiliary, capture: true });
 
   const entries = output.split(/\r?\n/).flatMap(line => {
@@ -88,29 +62,15 @@ function loadMsvcEnvironment(tools, omitDebugInfo) {
   });
 
   const env = Object.fromEntries(entries);
-  if (existsSync(join(tools.cmake, 'cmake.exe'))) env.PATH = tools.cmake + delimiter + env.PATH;
-  env.VCPKG_DISABLE_METRICS = '1';
-  env.VCPKG_DEFAULT_BINARY_CACHE = join(work, omitDebugInfo ? 'binary-cache-no-debug-info' : 'binary-cache');
-  mkdirSync(env.VCPKG_DEFAULT_BINARY_CACHE, { recursive: true });
-
+  env.PATH = [tools.cmake, tools.ninja, env.PATH].join(delimiter);
+  delete env.CMAKE_TOOLCHAIN_FILE;
+  delete env.CMAKE_PREFIX_PATH;
   return env;
-}
-
-function readDigest(file) {
-  const digest = readFileSync(file, 'utf8').trim().split(/\s+/)[0].toLowerCase();
-  if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('Invalid SHA-256 checksum: ' + file);
-  return digest;
-}
-
-function verifyArchive(file, expected) {
-  if (createHash('sha256').update(readFileSync(file)).digest('hex') !== expected) {
-    throw new Error('MSYS2 archive failed the SHA-256 check: ' + file);
-  }
 }
 
 function download(url, path) {
   retryDownload(() => run(join(process.env.SystemRoot, 'System32', 'curl.exe'), [
-    '--fail', '--location', '--output', path, url,
+    '--fail', '--silent', '--show-error', '--location', '--output', path, url,
   ]));
 }
 
@@ -119,7 +79,7 @@ function missingMsysTools(root) {
     .filter(tool => !existsSync(join(root, 'usr', 'bin', tool)));
 }
 
-function provisionMsys2(root, portable) {
+function provisionMsys2(root, portable, builder) {
   const missing = missingMsysTools(root);
 
   if (!missing.length) return;
@@ -127,30 +87,7 @@ function provisionMsys2(root, portable) {
 
   const bash = join(root, 'usr', 'bin', 'bash.exe');
   if (!existsSync(bash)) {
-    const name = 'msys2-base-x86_64-' + msysVersion.replaceAll('-', '') + '.tar.xz';
-    const release = 'https://github.com/msys2/msys2-installer/releases/download/' + msysVersion;
-    const downloads = join(work, 'downloads');
-    const archive = join(downloads, name);
-    const checksum = archive + '.sha256';
-
-    mkdirSync(downloads, { recursive: true });
-
-    if (!existsSync(checksum)) {
-      download(release + '/' + name + '.sha256', checksum + '.part');
-      readDigest(checksum + '.part');
-      renameSync(checksum + '.part', checksum);
-    }
-
-    const digest = readDigest(checksum);
-
-    if (!existsSync(archive)) {
-      download(release + '/' + name, archive + '.part');
-      verifyArchive(archive + '.part', digest);
-      renameSync(archive + '.part', archive);
-    } else {
-      verifyArchive(archive, digest);
-    }
-
+    const archive = builder.archive('msys2');
     const extraction = mkdtempSync(join(work, 'msys2-extract-'));
     run(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', extraction]);
 
@@ -171,86 +108,19 @@ function provisionMsys2(root, portable) {
   if (stillMissing.length) throw new Error('Portable MSYS2 is missing ' + stillMissing.join(', '));
 }
 
-function cloneTag(url, tag, destination) {
-  if (!existsSync(join(destination, '.git'))) {
-    run('git.exe', ['clone', '--depth', '1', '--branch', tag, url, destination]);
+function buildFfmpeg(builder, msys, tools, env) {
+  for (const name of ['ogg', 'vorbis', 'opus']) {
+    builder.cmake(name, 'Release');
   }
-}
-
-function omitEmbeddedDebugInfo(root) {
-  const toolchain = join(root, 'scripts', 'toolchains', 'windows.cmake');
-  const original = readFileSync(toolchain, 'utf8');
-  const withoutDebugInfo = original.replace(
-    /^(\s*set\(CMAKE_(?:C|CXX)_FLAGS_(?:DEBUG|RELEASE) "[^"\r\n]*?) \/Z7(?= )/gm,
-    '$1',
-  );
-  if (original !== withoutDebugInfo) writeFileSync(toolchain, withoutDebugInfo);
-
-  const targets = join(root, 'ports', 'vcpkg-msbuild', 'vcpkg_msbuild.targets.in');
-  const msbuild = readFileSync(targets, 'utf8');
-  const setting = '<DebugInformationFormat>None</DebugInformationFormat>';
-  if (!msbuild.includes(setting)) {
-    writeFileSync(targets, msbuild.replace(/(<ClCompile>)(\r?\n)/, '$1$2        ' + setting + '$2'));
-  }
-}
-
-function buildPackages(packages, env, omitDebugInfo, targetTriplet = triplet) {
-  const root = join(work, 'vcpkg-' + vcpkgTag + (omitDebugInfo ? '-no-debug-info' : ''));
-  cloneTag('https://github.com/microsoft/vcpkg.git', vcpkgTag, root);
-  // The pinned Windows toolchain enables /Z7 even for Release.
-  if (omitDebugInfo) omitEmbeddedDebugInfo(root);
-
-  const vcpkg = join(root, 'vcpkg.exe');
-  if (!existsSync(vcpkg)) {
-    runBatch('call bootstrap-vcpkg.bat -disableMetrics', { cwd: root, env });
-  }
-
-  // Replace older DLL builds when switching these ports to static linkage.
-  for (const [port, archive] of [['libopenmpt', 'openmpt.lib'], ['mp3lame', 'libmp3lame.lib']]) {
-    const path = join(root, 'installed', targetTriplet, 'lib', archive);
-    if (packages.includes(port) && existsSync(path) &&
-        readFileSync(path).includes(Buffer.from('__IMPORT_DESCRIPTOR_'))) {
-      run(vcpkg, ['remove', '--classic', '--vcpkg-root=' + root, port + ':' + targetTriplet], { cwd: root, env });
-    }
-  }
-
-  const overlayPorts = join(work, 'overlay-ports');
-  // libgme backports microsoft/vcpkg#55637 until we update the vcpkg pin.
-  const overlays = readdirSync(join(support, 'ports')).filter(name => packages.includes(name));
-  for (const name of overlays) {
-    cpSync(join(support, 'ports', name), join(overlayPorts, name), { recursive: true });
-  }
-  if (packages.includes('projectm')) {
-    const port = join(overlayPorts, 'projectm');
-    const patches = join(script, 'vendor-packages', 'unix', 'patches');
-    for (const name of readdirSync(patches).filter(name => name.startsWith('projectm-4.1.8-'))) {
-      copyFileSync(join(patches, name), join(port, name));
-    }
-    const header = join(root, 'installed', targetTriplet, 'include', 'projectM-4', 'render_opengl.h');
-    if (existsSync(header) && !readFileSync(header, 'utf8').includes('PROJECTM_HAS_FROZEN_OUTGOING_TRANSITION')) {
-      run(vcpkg, ['remove', '--classic', '--vcpkg-root=' + root, 'projectm:' + targetTriplet], { cwd: root, env });
-    }
-  }
-
-  run(vcpkg, [
-    'install', '--classic', '--triplet=' + targetTriplet, '--host-triplet=x64-windows',
-    '--vcpkg-root=' + root, '--overlay-triplets=' + join(support, 'triplets'),
-    ...(overlays.length ? ['--overlay-ports=' + overlayPorts] : []), ...packages,
-  ], { cwd: root, env });
-
-  return join(root, 'installed', targetTriplet);
-}
-
-function buildFfmpeg(msys, installed, tools, env) {
-  const source = join(work, 'ffmpeg-' + ffmpegTag);
-  cloneTag('https://github.com/FFmpeg/FFmpeg.git', ffmpegTag, source);
-
+  const installed = builder.prefix('Release');
+  const source = builder.source('ffmpeg');
+  console.log('Building FFmpeg');
   const build = mkdtempSync(join(work, 'ffmpeg-stage-'));
   const install = join(build, 'install');
   mkdirSync(install);
 
   const bin = join(msys, 'usr', 'bin');
-  run(join(bin, 'bash.exe'), [
+  builder.execute('ffmpeg', join(bin, 'bash.exe'), [
     join(support, 'build-ffmpeg.sh'), source, install, installed, build, tools.native,
     ...ffmpegOptions,
   ], { env: { ...env, PATH: bin + delimiter + env.PATH } });
@@ -277,7 +147,7 @@ function stageShared(stage, dumpbin, prefix, [group, name, ...aliases]) {
   copyFileSync(library, join(stage.lib, name + '.lib'));
 }
 
-function stageBundle(installed, ffmpeg, library, dumpbin, debugCodecs) {
+function stageBundle(builder, ffmpeg, library, dumpbin) {
   const dir = mkdtempSync(join(work, 'stage-'));
   const stage = {
     headers: mkdir(join(dir, 'include')),
@@ -285,92 +155,18 @@ function stageBundle(installed, ffmpeg, library, dumpbin, debugCodecs) {
     dll: mkdir(join(dir, 'win64', 'dll')),
   };
 
-  const includes = name => library === 'all' ? name !== 'curl' && name !== 'openssl' : library === name;
-  if (installed) cpSync(join(installed, 'include'), stage.headers, { recursive: true });
-
-  for (const [packageName, libraries] of Object.entries(sharedLibraries)) {
-    if (!includes(packageName)) continue;
-    for (const spec of libraries) stageShared(stage, dumpbin, installed, spec);
-  }
-
-  const staticCodecs = [];
-  if (includes('lame')) {
-    staticCodecs.push(['libmp3lame.lib', 'libmp3lame-static.lib'], ['libmpghip.lib', 'libmpghip-static.lib']);
-  }
-  if (includes('libopenmpt')) {
-    staticCodecs.push(['libopenmpt.lib', 'openmpt.lib'], ['mpg123.lib', 'mpg123.lib'],
-      ['ogg.lib', 'ogg.lib'], ['vorbis.lib', 'vorbis.lib'], ['vorbisfile.lib', 'vorbisfile.lib']);
-  }
-  for (const [target, name] of staticCodecs) {
-    const source = join(installed, 'lib', name);
-    if (!existsSync(source)) throw new Error('Missing static archive: ' + source);
-    if (readFileSync(source).includes(Buffer.from('__IMPORT_DESCRIPTOR_'))) {
-      throw new Error('Expected a static archive, found an import library: ' + source);
+  if (library !== 'ffmpeg') {
+    builder.buildLibraries(library, stage);
+    for (const spec of sharedLibraries[library] ?? []) {
+      stageShared(stage, dumpbin, builder.prefix('Release'), spec);
     }
-    copyFileSync(source, join(stage.lib, target));
   }
-  const debugLibraries = [];
-  if (includes('lame')) {
-    debugLibraries.push(['libmp3lameD.lib', ['libmp3lame-static.lib']],
-      ['libmpghipD.lib', ['libmpghip-static.lib']]);
-  }
-  if (includes('libopenmpt')) {
-    debugLibraries.push(['libopenmptD.lib', ['openmpt.lib', 'openmptd.lib']],
-      ['mpg123D.lib', ['mpg123.lib', 'mpg123d.lib']], ['oggD.lib', ['oggd.lib', 'ogg.lib']],
-      ['vorbisD.lib', ['vorbisd.lib', 'vorbis.lib']], ['vorbisfileD.lib', ['vorbisfiled.lib', 'vorbisfile.lib']]);
-  }
-  for (const [target, candidates] of debugLibraries) {
-    const source = candidates.map(name => join(debugCodecs, 'debug', 'lib', name)).find(existsSync);
-    if (!source) throw new Error('Missing debug archive for ' + target);
-    if (readFileSync(source).includes(Buffer.from('__IMPORT_DESCRIPTOR_'))) {
-      throw new Error('Expected a static archive, found an import library: ' + source);
-    }
-    copyFileSync(source, join(stage.lib, target));
-  }
-
   if (ffmpeg) {
     for (const name of ['avcodec', 'avformat', 'avutil', 'swresample']) {
       stageShared(stage, dumpbin, ffmpeg, ['ffmpeg', name + '-musikcube', name]);
     }
     cpSync(join(ffmpeg, 'include'), stage.headers, { recursive: true });
   }
-
-  if (includes('static')) {
-    for (const [name, candidates] of Object.entries(staticLibraries)) {
-      const source = candidates.map(path => join(installed, path)).find(existsSync);
-      if (!source) throw new Error('Missing static archive for ' + name + ' under ' + installed);
-      copyFileSync(source, join(stage.lib, name));
-    }
-    for (const config of ['lib', 'debug/lib']) {
-      const suffix = config === 'lib' ? '' : 'D';
-      for (const [name, releaseName, debugName] of [
-        ['projectM-4', 'libprojectM-4', 'libprojectM-4d'],
-        ['projectM-eval', 'projectM_eval', 'projectM_eval'],
-        ['projectM-eel', 'projectM_ns-eel2', 'projectM_ns-eel2'],
-        ['glew32', 'glew32', 'glew32d'], ['SDL2', 'SDL2-static', 'SDL2-staticd'],
-      ]) {
-        const source = join(installed, config, (suffix ? debugName : releaseName) + '.lib');
-        if (!existsSync(source)) throw new Error('Missing static archive: ' + source);
-        copyFileSync(source, join(stage.lib, name + suffix + '.lib'));
-      }
-    }
-    const imgui = join(work, 'imgui-1.91.9b');
-    const presets = join(work, 'milkdrop2-musikcube-' + projectmPresetsRevision);
-    cloneTag('https://github.com/ocornut/imgui.git', 'v1.91.9b', imgui);
-    if (!existsSync(join(presets, '.git'))) {
-      run('git.exe', ['init', presets]);
-      run('git.exe', ['-C', presets, 'fetch', '--depth', '1', 'https://github.com/clangen/milkdrop2-musikcube.git',
-        projectmPresetsRevision]);
-      run('git.exe', ['-C', presets, 'checkout', '--detach', 'FETCH_HEAD']);
-    }
-    cpSync(imgui, join(stage.headers, 'projectm-imgui'), { recursive: true, filter: path => !path.includes(join(imgui, '.git')) });
-    stage.presets = join(dir, 'projectM');
-    cpSync(join(presets, 'resources', 'Milkdrop2', 'presets'), stage.presets, { recursive: true });
-    sanitizePresets(stage.presets);
-    writeFileSync(join(stage.presets, 'README.md'),
-      `Milkdrop2 presets from https://github.com/clangen/milkdrop2-musikcube, revision ${projectmPresetsRevision}.\n`);
-  }
-
   return stage;
 }
 
@@ -451,6 +247,7 @@ function main() {
       'audit-directory': { type: 'string' },
       'clean-work': { type: 'boolean' },
       'no-debug-info': { type: 'boolean' },
+      verbose: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -464,7 +261,8 @@ function main() {
       '  --preflight              Check tools without downloading or building',
       '  --audit-directory <path> Check an existing set of Windows binaries',
       '  --clean-work             Remove vendor/.build/ after publishing',
-      '  --no-debug-info          Omit embedded debug information from vcpkg libraries',
+      '  --no-debug-info          Omit embedded debug information from static libraries',
+      '  --verbose                Stream compiler and build tool output',
     ].join('\n'));
     return;
   }
@@ -472,7 +270,7 @@ function main() {
   if (process.platform !== 'win32') throw new Error('This entry point builds Windows vendor libraries.');
 
   const library = values.library.toLowerCase();
-  if (!['all', 'static', 'ffmpeg', ...Object.keys(sharedPackages)].includes(library)) {
+  if (!['all', 'static', 'ffmpeg', 'curl', 'openssl', 'lame', 'libopenmpt'].includes(library)) {
     throw new Error('Unknown library: ' + values.library);
   }
 
@@ -488,9 +286,12 @@ function main() {
   const portable = !values['msys-root'];
   const msys = portable ? portableMsysRoot : resolve(values['msys-root']);
 
+  const env = loadMsvcEnvironment(tools);
   if (values.preflight) {
     console.log('Visual Studio x64 tools: ' + tools.native);
-    console.log('Git: ' + run('git.exe', ['--version'], { capture: true }).trim());
+    for (const command of ['git.exe', 'cmake.exe', 'ninja.exe']) {
+      console.log(command + ' ' + run(command, ['--version'], { env, capture: true }).split(/\r?\n/)[0]);
+    }
     if (needsFfmpeg && !reuse) {
       const missing = missingMsysTools(msys);
       if (missing.length && !portable) throw new Error('Missing MSYS2 tools: ' + missing.join(', '));
@@ -500,22 +301,12 @@ function main() {
   }
 
   const omitDebugInfo = values['no-debug-info'];
-  const env = loadMsvcEnvironment(tools, omitDebugInfo);
-  if (needsFfmpeg && !reuse) provisionMsys2(msys, portable);
-
-  /* Build the selected packages and any codecs FFmpeg needs. */
-  const packages = library === 'all' ? [sharedPackages.lame, sharedPackages.libopenmpt, ...staticPackages]
-    : library === 'static' ? [...staticPackages] : sharedPackages[library] ? [sharedPackages[library]] : [];
-  if (needsFfmpeg && !reuse) packages.push('opus', 'libvorbis');
-
-  const installed = packages.length ? buildPackages(packages, env, omitDebugInfo) : null;
-  const debugPackages = packages.filter(name => name === 'libopenmpt' || name === 'mp3lame');
-  const debugCodecs = debugPackages.length
-    ? buildPackages(debugPackages, env, omitDebugInfo, 'musikcube-x64-codec-debug') : null;
-  const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(msys, installed, tools, env) : null;
-
-  /* Audit the staged DLLs before publishing the vendor bundle. */
-  const stage = stageBundle(installed, ffmpeg, library, tools.dumpbin, debugCodecs);
+  const builder = createBuild({ work, env, download, omitDebugInfo, verbose: values.verbose, version: tools.version });
+  if (needsFfmpeg && !reuse) {
+    provisionMsys2(msys, portable, builder);
+  }
+  const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(builder, msys, tools, env) : null;
+  const stage = stageBundle(builder, ffmpeg, library, tools.dumpbin);
   if (binariesIn(stage.dll).length) auditImports(tools.dumpbin, stage.dll);
   publishBundle(stage);
 

@@ -4,12 +4,11 @@ const { installToolchain } = require('./install-crosscompile-toolkits');
 const { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('fs');
 const { join, resolve } = require('path');
 
-const version = '0.17.1';
+const { version, archiveBase, sha256 } = require('./vendor-packages/manifest.json').toolchains.zig;
 /* Match Debian Buster's glibc ABI without using Buster as the build host. */
 const glibcVersion = '2.28';
 const target = `x86_64-linux-gnu.${glibcVersion}`;
 const release = `zig-x86_64-linux-${version}`;
-const checksum = '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a';
 
 function quote(value) {
   return "'" + value.replace(/'/g, "'\\''") + "'";
@@ -17,8 +16,8 @@ function quote(value) {
 
 async function stage(root) {
   const toolchain = await installToolchain(root, {
-    url: `https://ziglang.org/download/${version}/${release}.tar.xz`,
-    checksum,
+    url: `${archiveBase}/${version}/${release}.tar.xz`,
+    checksum: sha256,
     directory: release,
     destination: release,
   });

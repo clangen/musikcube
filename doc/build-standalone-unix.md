@@ -24,6 +24,12 @@ Regular build instructions can be found on the [Github project page, here](https
 
 # Instructions
 
+The [dependency manifest](../script/vendor-packages/manifest.json) supplies
+the archive versions and SHA-256 checksums shared with Windows and iOS,
+the sources staged by CMake, and the Linux linker packages for each target.
+Update source pins there. Keep configure and compiler options in the
+[Unix recipes](../script/vendor-packages/unix/).
+
 ## Compiler requirements
 
 Building musikcube 4.0 from source requires CMake 3.21 or newer and a C++20

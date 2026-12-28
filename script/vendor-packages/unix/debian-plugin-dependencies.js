@@ -1,8 +1,7 @@
-const { createHash } = require('crypto');
-const { mkdtempSync, readFileSync, rmSync } = require('fs');
+const { mkdtempSync, rmSync } = require('fs');
 const { basename, join } = require('path');
 
-const manifests = require('./debian-plugin-manifests');
+const manifests = require('../manifest.json').linux;
 const extractOptions = [
   '--exclude=./usr/share',
   /* These linker symlinks belong to client libraries the plugins never use. */
@@ -17,11 +16,7 @@ exports.stage = function({ destination, download, run, work, target = 'amd64' })
 
   try {
     for (const [path, expected] of packages) {
-      const file = download(archive + '/' + path, cachePrefix + basename(path));
-      const actual = createHash('sha256').update(readFileSync(file)).digest('hex');
-      if (actual !== expected) {
-        throw new Error(`Checksum mismatch for ${file}`);
-      }
+      const file = download(archive + '/' + path, cachePrefix + basename(path), expected);
 
       /* Extract the data archive without running package scripts. */
       const payload = run('ar', ['t', file], { capture: true })

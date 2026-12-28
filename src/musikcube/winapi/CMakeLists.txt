@@ -16,10 +16,7 @@ include("${root}/.cmake/StageSource.cmake")
 set(WTL_ROOT "$ENV{WTL_ROOT}" CACHE PATH "WTL checkout")
 
 if(NOT WTL_ROOT)
-    stage_source(wtl git
-        https://github.com/Win32-WTL/WTL.git
-        065ef5597383c1231bd4892cf8e94331b29bdb97
-    )
+    stage_source(wtl)
     set(WTL_ROOT "${wtl_SOURCE_DIR}")
 endif()
 

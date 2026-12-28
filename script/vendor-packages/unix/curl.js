@@ -1,12 +1,4 @@
-const curl = 'curl-8.23.0';
-
-exports.packages = {
-  curl: [
-    curl,
-    curl + '.tar.gz',
-    `https://curl.se/download/${curl}.tar.gz`
-  ],
-};
+exports.packages = require('../sources').packages('curl');
 
 const curlOptions = [
   '--enable-shared',

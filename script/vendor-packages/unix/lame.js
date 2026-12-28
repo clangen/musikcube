@@ -1,13 +1,4 @@
-const version = '4.0';
-const lame = 'lame-' + version;
-
-exports.packages = {
-  lame: [
-    lame,
-    lame + '.tar.gz',
-    `https://downloads.sourceforge.net/project/lame/lame/${version}/${lame}.tar.gz`
-  ],
-};
+exports.packages = require('../sources').packages('lame');
 
 const configureOptions = [
   '--disable-dependency-tracking',

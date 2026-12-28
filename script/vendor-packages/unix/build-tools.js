@@ -5,6 +5,7 @@ const {
   openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, symlinkSync,
 } = require('fs');
 const { basename, join } = require('path');
+const { verifyArchive } = require('../sources');
 const retryDownload = require('../../retry-download');
 
 function cleanLibraries(lib, versionedLibraries) {
@@ -82,15 +83,12 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
     }
   }
 
-  function download(url, file) {
+  function download(url, file, sha256) {
     const archive = join(cache, file);
-    if (existsSync(archive)) {
-      return archive;
-    }
-
-    for (const folder of fallbackArchives) {
+    for (const folder of [cache, ...fallbackArchives]) {
       const path = join(folder, file);
       if (existsSync(path)) {
+        verifyArchive(path, sha256);
         return path;
       }
     }
@@ -105,6 +103,7 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
 
     try {
       retryDownload(() => run('wget', ['--tries=1', '-O', pending, url]));
+      verifyArchive(pending, sha256);
       renameSync(pending, archive);
     } finally {
       rmSync(temp, { recursive: true, force: true });
@@ -115,12 +114,10 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
 
   function resolvePackages(recipes) {
     const packages = Object.assign({}, ...recipes.map(recipe => recipe.packages));
-    return Object.entries(packages).map(([name, [directory, file, url]]) => ({
-      name,
-      directory,
-      file,
-      archive: download(url, file),
-    }));
+    return Object.entries(packages).map(([name, { directory, file, url, sha256 }]) => {
+      const archive = download(url, file, sha256);
+      return { name, directory, file, archive };
+    });
   }
 
   function extractPackages(work, packages) {

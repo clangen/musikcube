@@ -1,14 +1,6 @@
 const mac = process.platform === 'darwin';
 
-const libopenmpt = 'libopenmpt-0.8.10+release';
-
-exports.packages = {
-  libopenmpt: [
-    mac ? libopenmpt + '.autotools' : libopenmpt,
-    libopenmpt + (mac ? '.autotools' : '.makefile') + '.tar.gz',
-    `https://lib.openmpt.org/files/libopenmpt/src/${libopenmpt}.${mac ? 'autotools' : 'makefile'}.tar.gz`
-  ],
-};
+exports.packages = require('../sources').packages('libopenmpt');
 
 const libopenmptConfigureOptions = [
   '--disable-dependency-tracking',

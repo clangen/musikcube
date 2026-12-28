@@ -4,7 +4,7 @@ const { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rm
 const { dirname, join } = require('node:path');
 const sanitizePresets = require('./vendor-packages/unix/sanitize-projectm-presets');
 
-const repository = 'https://github.com/clangen/projectM-presets.git';
+const { url: repository, ref } = require('./vendor-packages/manifest.json').assets.additionalPresets;
 const [work, vendor, plugins] = process.argv.slice(2);
 const source = join(work, 'source');
 const assets = join(work, 'assets');
@@ -22,7 +22,7 @@ if (!existsSync(join(source, '.git'))) {
 
 let revision;
 try {
-  git('fetch', '--quiet', '--depth=1', '--no-tags', repository, 'HEAD');
+  git('fetch', '--quiet', '--depth=1', '--no-tags', repository, ref);
   revision = 'FETCH_HEAD';
 } catch (error) {
   try {

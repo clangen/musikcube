@@ -1,12 +1,4 @@
-const openssl = 'openssl-3.5.9';
-
-exports.packages = {
-  openssl: [
-    openssl,
-    openssl + '.tar.gz',
-    `https://github.com/openssl/openssl/releases/download/${openssl}/${openssl}.tar.gz`
-  ],
-};
+exports.packages = require('../sources').packages('openssl');
 
 const configureOptions = [
   '--libdir=lib',

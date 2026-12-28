@@ -24,6 +24,9 @@ To work on one dependency set, run
 `--sdk iphonesimulator`. [The iOS profiles](../script/ios-build-config.js)
 select the target, toolchain, dependency recipes and packaging settings.
 Each compiler and SDK combination uses its own CMake build directory.
+The SDK shares the desktop [dependency manifest](../script/vendor-packages/manifest.json)
+for FFmpeg, its codecs, curl and OpenSSL. Archive checksums are verified before extraction.
+
 The vendor cache under `build/ios/` uses the same key as
 `node script/vendor-cache-key.js ios iphoneos` or
 `node script/vendor-cache-key.js ios iphonesimulator`. The local build also

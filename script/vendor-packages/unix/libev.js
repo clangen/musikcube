@@ -1,8 +1,4 @@
-const libev = 'libev-4.33';
-
-exports.packages = {
-  libev: [libev, libev + '.tar.gz', `https://dist.schmorp.de/libev/${libev}.tar.gz`],
-};
+exports.packages = require('../sources').packages('libev');
 
 const configureOptions = [
   '--prefix=/usr',

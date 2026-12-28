@@ -100,9 +100,9 @@ function windowsProfile(source, compiler, ...buildOptions) {
     inputFiles: [
       'script/build-vendor-libraries.js',
       'script/build-vendor-libraries-windows.js',
+      'script/vendor-packages/unix/projectm.js',
       'script/vendor-packages/unix/sanitize-projectm-presets.js',
-      ...filesIn(source, 'script/vendor-packages/unix/patches')
-        .filter(path => path.split('/').pop().startsWith('projectm-4.1.8-')),
+      ...require('./vendor-packages/unix/projectm').patches.map(name => 'script/vendor-packages/unix/patches/' + name),
     ],
     inputDirectories: ['script/vendor-packages/windows'],
     outputRoot: join(source, 'vendor'),
@@ -133,6 +133,8 @@ function cacheKey(source, profile) {
     'script/vendor-cache-key.js',
     'script/run.js',
     'script/vendor-packages/ffmpeg-options.js',
+    'script/vendor-packages/manifest.json',
+    'script/vendor-packages/sources.js',
     ...profile.inputFiles,
     ...profile.inputDirectories.flatMap(directory => filesIn(source, directory)),
   ];

@@ -201,7 +201,7 @@ test('a changed source archive invalidates a warm cache without replacing good l
   fs.writeFileSync(join(downloads, packages[0].file), 'invalid replacement archive');
   const result = prepare();
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /tar .*failed/);
+  assert.match(result.stderr, /SHA-256 mismatch/);
 
   const cached = build(root);
   assert.equal(cached.status, 0, cached.stderr);

@@ -1,11 +1,7 @@
 const { readFileSync, writeFileSync } = require('fs');
 const { join } = require('path');
 
-const ncurses = 'ncurses-6.6';
-
-exports.packages = {
-  ncurses: [ncurses, ncurses + '.tar.gz', `https://ftp.gnu.org/gnu/ncurses/${ncurses}.tar.gz`],
-};
+exports.packages = require('../sources').packages('ncurses');
 
 const configureOptions = [
   '--prefix=/usr',

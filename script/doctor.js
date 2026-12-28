@@ -66,6 +66,9 @@ function main(args) {
     const bundledCmake = tools && join(tools.cmake, 'cmake.exe');
     check('CMake', (bundledCmake && probe(bundledCmake)) || probe('cmake'),
       'Install CMake or the Visual Studio CMake tools.');
+    const bundledNinja = tools && join(tools.ninja, 'ninja.exe');
+    check('Ninja', (bundledNinja && probe(bundledNinja)) || probe('ninja'),
+      'Install Ninja or the Visual Studio CMake tools.');
     if (process.env.SystemRoot) {
       for (const program of ['curl', 'tar']) {
         check(program, probe(join(process.env.SystemRoot, 'System32', program + '.exe')),
@@ -85,7 +88,8 @@ function main(args) {
     for (const program of ['make', 'wget', 'tar', 'perl']) check(program, probe(program));
   }
 
-  for (const program of ['ninja', 'ccache']) {
+  const recommended = process.platform === 'win32' ? ['ccache'] : ['ninja', 'ccache'];
+  for (const program of recommended) {
     const version = probe(program);
     if (version) check(program, version);
     else console.log(color(program + ': recommended, unavailable', 33));

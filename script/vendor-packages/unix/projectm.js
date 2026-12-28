@@ -3,49 +3,11 @@ const { join } = require('node:path');
 const buildCmake = require('./build-with-cmake');
 const sanitizePresets = require('./sanitize-projectm-presets');
 
-const version = '4.1.8';
-const evalRevision = 'e8c311e86f4d8c082e96e02b6a33525034eee6d4';
-const sdlVersion = '2.30.11';
-const imguiVersion = '1.91.9b';
-const presetsRevision = 'c9a433306d8d4d24c0a0b091324ec2e4492d1828';
-
-exports.packages = {
-  projectm: [
-    `projectm-${version}`,
-    `projectm-${version}.tar.gz`,
-    `https://codeload.github.com/projectM-visualizer/projectm/tar.gz/refs/tags/v${version}`,
-  ],
-  projectm_eval: [
-    `projectm-eval-${evalRevision}`,
-    `projectm-eval-${evalRevision}.tar.gz`,
-    `https://codeload.github.com/projectM-visualizer/projectm-eval/tar.gz/${evalRevision}`,
-  ],
-  projectm_sdl_headers: [
-    `SDL-release-${sdlVersion}`,
-    `SDL2-${sdlVersion}.tar.gz`,
-    `https://codeload.github.com/libsdl-org/SDL/tar.gz/refs/tags/release-${sdlVersion}`,
-  ],
-  projectm_imgui: [
-    `imgui-${imguiVersion}`,
-    `imgui-${imguiVersion}.tar.gz`,
-    `https://codeload.github.com/ocornut/imgui/tar.gz/refs/tags/v${imguiVersion}`,
-  ],
-  projectm_wayland_scanner: [
-    'wayland-1.18.0',
-    'wayland-1.18.0.tar.gz',
-    'https://codeload.github.com/wayland-mirror/wayland/tar.gz/refs/tags/1.18.0',
-  ],
-  projectm_presets: [
-    `milkdrop2-musikcube-${presetsRevision}`,
-    `milkdrop2-musikcube-${presetsRevision}.tar.gz`,
-    `https://codeload.github.com/clangen/milkdrop2-musikcube/tar.gz/${presetsRevision}`,
-  ],
-};
-
-/* macOS uses Cocoa and does not need the Linux Wayland protocol generator. */
-if (process.platform === 'darwin') {
-  delete exports.packages.projectm_wayland_scanner;
-}
+exports.packages = require('../sources').packages(
+  'projectm', 'projectm_eval', 'sdl', 'projectm_imgui', 'projectm_presets',
+  ...(process.platform === 'darwin' ? [] : ['projectm_wayland_scanner']),
+);
+const presetsRevision = exports.packages.projectm_presets.version;
 
 /* keep the engine static inside the optional plugin/helper. playback does not
 need SDL audio, and the app supplies its own preset selection controls. */
@@ -70,6 +32,8 @@ const patches = [
   'projectm-4.1.8-custom-shapes.patch',
   'projectm-4.1.8-animate-outgoing-snapshot.patch',
 ];
+
+exports.patches = patches;
 
 /* compile Dear ImGui with the plugin so its C++ ABI stays inside that binary. */
 const imguiFiles = [
@@ -145,7 +109,7 @@ exports.build = function(context) {
     join(__dirname, 'patches/imgui-1.91.9b-fullscreen-mouse.patch'),
   ], { cwd: imgui, env: config.env });
 
-  const sdlSource = sources.projectm_sdl_headers;
+  const sdlSource = sources.sdl;
   /* Cocoa can stop delivering vsync when a Mac locks. keep the visualizer
   responsive to audio and shutdown while its display link is suspended. */
   if (process.platform === 'darwin') {
@@ -161,12 +125,14 @@ exports.build = function(context) {
   if (process.platform !== 'darwin') {
     const scannerSource = join(sources.projectm_wayland_scanner, 'src');
     const scanner = join(sdlBuild, 'wayland-scanner');
+    const { version } = exports.packages.projectm_wayland_scanner;
+    const [major, minor, micro] = version.split('.');
 
     writeFileSync(join(sdlBuild, 'wayland-version.h'), [
-      '#define WAYLAND_VERSION_MAJOR 1',
-      '#define WAYLAND_VERSION_MINOR 18',
-      '#define WAYLAND_VERSION_MICRO 0',
-      '#define WAYLAND_VERSION "1.18.0"',
+      '#define WAYLAND_VERSION_MAJOR ' + major,
+      '#define WAYLAND_VERSION_MINOR ' + minor,
+      '#define WAYLAND_VERSION_MICRO ' + micro,
+      '#define WAYLAND_VERSION "' + version + '"',
       '',
     ].join('\n'));
 

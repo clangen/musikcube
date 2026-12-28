@@ -5,14 +5,8 @@ const { chmodSync, createReadStream, existsSync, mkdirSync, mkdtempSync, renameS
 const { basename, dirname, join, resolve } = require('path');
 const retryDownload = require('./retry-download');
 
-const release = '1.1.0';
-const gcc = '14';
+const { release, gcc, archiveBase, checksums } = require('./vendor-packages/manifest.json').toolchains.xTools;
 const glibcVersion = '2.31';
-const archiveBase = 'https://github.com/tttapa/docker-arm-cross-toolchain/releases/download';
-const checksums = {
-  'armv6-rpi-linux-gnueabihf': 'd09311dea9b01445c60f8e2a610e1dea8da03e41fd61976ef1850b2855b94b59',
-  'armv8-rpi3-linux-gnueabihf': 'b61d880d1f989fdb40ea2eaec16161ada709832a7bdf3bd738f8c76596d4aac4',
-};
 
 /* both Zig and x-tools arrive as tar.xz archives. verify cached downloads
 too, then publish the extracted directory in a single rename. */

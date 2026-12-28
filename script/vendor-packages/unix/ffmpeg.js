@@ -1,33 +1,7 @@
 const { readFileSync, writeFileSync } = require('fs');
 const { join } = require('path');
 
-const ffmpeg = 'ffmpeg-8.0.3';
-const ogg = 'libogg-1.3.6';
-const vorbis = 'libvorbis-1.3.7';
-const opus = 'opus-1.6.1';
-
-exports.packages = {
-  ffmpeg: [
-    ffmpeg,
-    ffmpeg + '.tar.bz2',
-    `https://ffmpeg.org/releases/${ffmpeg}.tar.bz2`
-  ],
-  ogg: [
-    ogg,
-    ogg + '.tar.gz',
-    `https://downloads.xiph.org/releases/ogg/${ogg}.tar.gz`
-  ],
-  vorbis: [
-    vorbis,
-    vorbis + '.tar.gz',
-    `https://downloads.xiph.org/releases/vorbis/${vorbis}.tar.gz`
-  ],
-  opus: [
-    opus,
-    opus + '.tar.gz',
-    `https://downloads.xiph.org/releases/opus/${opus}.tar.gz`
-  ],
-};
+exports.packages = require('../sources').packages('ffmpeg', 'ogg', 'vorbis', 'opus');
 
 const ffmpegOptions = [
   ...require('../ffmpeg-options'),
