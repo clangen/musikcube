@@ -36,11 +36,16 @@ constexpr CGFloat textEnd = openX - textGap;
 constexpr CGFloat modeIconSize = 15;
 constexpr CGFloat playIconSize = 20;
 
-constexpr int meterRows = 18;
-constexpr CGFloat cellHeight = 9;
+/* match the Windows tray meter. the bottom third stays clear for the
+transport controls. round the pitch once so every row has the same height. */
+constexpr int meterRows = 15;
+constexpr CGFloat meterDepth = 2. / 3.;
+constexpr CGFloat meterTopInset = 10;
 constexpr CGFloat gap = 2;
-constexpr CGFloat rowPitch = cellHeight + gap;
-constexpr CGFloat meterHeight = meterRows * rowPitch - gap;
+const CGFloat meterBottom = std::round(bodyHeight * (1 - meterDepth));
+const CGFloat rowPitch = std::round((bodyHeight - meterBottom - meterTopInset) / meterRows);
+const CGFloat cellHeight = rowPitch - gap;
+const CGFloat meterHeight = meterRows * rowPitch - gap;
 
 /* the first three colors run up the meter. the remaining colors include
 the opacity of each gradient so the glass can fade to the no-art theme. */
@@ -245,7 +250,7 @@ NSImage *symbol(NSString *name, CGFloat size) {
     /* whole cells on a fixed pitch keep the gaps equal at both backing scales.
     fade below the metadata so the timeline and transport stay legible. */
     constexpr CGFloat peakCenter = panelWidth * .69, peakSpread = panelWidth * .17;
-    constexpr CGFloat fullStrength = .78, fadeExponent = 3.2;
+    constexpr CGFloat fullStrength = .78, fadeExponent = 2;
     constexpr CGFloat tintStart = .52, tintSpan = .5;
     constexpr CGFloat onAlpha = .83, offAlpha = .08, edgeAlpha = .15;
 
@@ -405,7 +410,7 @@ continues to draw live levels even during a long color transition. */
         [self.contentView addSubview:surface];
     }
 
-    _meter = [[MenuBarSpectrum alloc] initWithFrame:NSMakeRect(0, 0, panelWidth, meterHeight)];
+    _meter = [[MenuBarSpectrum alloc] initWithFrame:NSMakeRect(0, meterBottom, panelWidth, meterHeight)];
     [surface addSubview:_meter];
 }
 

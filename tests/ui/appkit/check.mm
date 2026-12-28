@@ -1939,16 +1939,27 @@ static void checkMenuBarPlayer(Browser *app) {
     });
 
     /* the glass fades the rows, but each visible cell stays the same height. */
+    auto slider = (NSSlider *)findControl(mini.contentView, @"miniSeek");
     NSView *meter = mini.meter;
     NSBitmapImageRep *grid = render(meter, meter.bounds, ^{
         [meter drawRect:meter.bounds];
     });
-    constexpr NSInteger peakColumn = 246, rowHeight = 9, gap = 2, upperRows = 8;
+    check(NSMinY(meter.frame) > NSMaxY(pause.frame) && NSMinY(meter.frame) < NSMidY(slider.frame),
+          "the mini-player spectrum ends at the timeline and clears the transport buttons");
+    constexpr NSInteger peakColumn = 246, rowHeight = 7, gap = 2, upperRows = 8;
     for (NSInteger y = 0; y < upperRows * (rowHeight + gap); ++y) {
         bool cell = y % (rowHeight + gap) < rowHeight;
         check(([grid colorAtX:peakColumn y:y].alphaComponent > 0) == cell,
               "mini-player rows have equal height and spacing");
     }
+
+    /* the Windows tray fade leaves about 41 percent of the peak opacity
+    halfway down the grid. allow for rounding of faint, unlit cells. */
+    CGFloat peakAlpha = [grid colorAtX:peakColumn y:0].alphaComponent;
+    CGFloat middleAlpha = [grid colorAtX:peakColumn y:grid.pixelsHigh / 2].alphaComponent;
+    check(middleAlpha > peakAlpha * .35 && middleAlpha < peakAlpha * .5 &&
+              [grid colorAtX:peakColumn y:grid.pixelsHigh - 1].alphaComponent == 0,
+          "the mini-player spectrum fades to transparent toward the seek bar");
 
     [pause performClick:nil];
     waitFor(app, "mini-player resumes playback", ^{
@@ -1956,7 +1967,6 @@ static void checkMenuBarPlayer(Browser *app) {
     });
 
     /* seek backwards so the playback clock cannot pass the test on its own. */
-    auto slider = (NSSlider *)findControl(mini.contentView, @"miniSeek");
     waitFor(app, "both timelines advance during playback", ^{
         return slider.doubleValue >= 1 && app->seek.doubleValue >= 1;
     });
