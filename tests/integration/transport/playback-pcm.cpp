@@ -922,9 +922,138 @@ namespace {
         return true;
     }
 
-    bool checkStalledPlayback(bool fail, WaitCapture wait) {
+    bool checkReadAhead(SetCaptureWindow window, WaitCapture wait, WaitCaptureFrames frames, ReadCapture read) {
+        CoreRuntime runtime;
+        GaplessTransport transport;
+
+        /* hold the device after its first pull. the source stalls at two
+        seconds, beyond the startup prebuffer and the device queue. */
+        window(0, [](const CapturedFrame&) {
+            return true;
+        });
+        transport.Start(stalledDuringPlayback, {}, ITransport::StartMode::Immediate);
+        wait(CaptureEvent::FirstFrame, Observation::Await);
+        std::fputs("Waiting for read-ahead while the output queue is full\n", stderr);
+        wait(CaptureEvent::SourceOpening, Observation::Await);
+
+        /* leave the read blocked. audio decoded after startup must be
+        playable without waiting for another byte from the source. */
+        window(0, nullptr);
+        constexpr auto beyondStartup = sampleRate * 7 / 4;
+        std::fputs("Waiting for queued PCM while the decoder is blocked\n", stderr);
+        frames(beyondStartup);
+        std::vector<CapturedFrame> captured(beyondStartup);
+        read(captured.data(), captured.size());
+        transport.Stop();
+        wait(CaptureEvent::SourceInterrupted, Observation::Await);
+        wait(CaptureEvent::SourceReleased, Observation::Await);
+        return std::all_of(captured.begin(), captured.end(), [](const CapturedFrame& frame) {
+            return !frame.underrun && frame.left > 0 && frame.right > 0;
+        });
+    }
+
+    /* the byte decoder maps one unsigned byte to one mono float. */
+    constexpr float expectedSample(size_t frame) {
+        return readAheadByte(frame) / 256.0f;
+    }
+
+    bool checkSustainedReadAhead(
+        bool seek, SetCaptureWindow window, WaitCapture wait, WaitCaptureFrames frames, ReadCapture read) {
+        CoreRuntime runtime;
+        GaplessTransport transport;
+
+        /* hold on the marker at six seconds. the reader must use returned
+        slices to reach the ten-second gate without more device pulls. */
+        window(0, [](const CapturedFrame& frame) {
+            return frame.left == expectedSample(holdOutputFrame);
+        });
+        transport.Start(readAheadSource, {}, ITransport::StartMode::Immediate);
+        frames(holdOutputFrame + 1);
+        wait(CaptureEvent::SourceOpening, Observation::Await);
+        const auto held = read(nullptr, 0);
+        constexpr auto minimumReserve = 3 * sampleRate;
+        if (held > blockedReadFrame - minimumReserve) {
+            std::fprintf(stderr, "Device advanced past the hold marker to frame %zu\n", held);
+            return false;
+        }
+
+        size_t first = 0;
+        size_t expected = 0;
+        size_t end = blockedReadFrame - sampleRate / 2;
+        if (seek) {
+            /* only the pending seek can wake the read. keep the device
+            still until the old queue is flushed, then check the first
+            new sample and the following second. */
+            constexpr int targetSeconds = 12;
+            transport.SetPosition(targetSeconds);
+            wait(CaptureEvent::Stop, Observation::Await);
+            first = held;
+            expected = targetSeconds * sampleRate;
+            end = first + sampleRate;
+        }
+
+        window(0, nullptr);
+        frames(end);
+        std::vector<CapturedFrame> captured(end);
+        read(captured.data(), captured.size());
+        transport.Stop();
+        wait(CaptureEvent::SourceReleased, Observation::Await);
+
+        for (size_t i = first; i < end; ++i, ++expected) {
+            const auto sample = expectedSample(expected);
+            const auto& frame = captured[i];
+            if (frame.underrun || frame.left != sample || frame.right != sample) {
+                std::fprintf(stderr, "Incorrect PCM at output frame %zu, expected source frame %zu\n", i, expected);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /* check the stream handoff directly. stopping a failed player can
+    discard buffers already accepted by the device. */
+    bool checkReadAheadFailure(WaitCapture wait, void (*release)()) {
+        CoreRuntime runtime;
+        auto output = outputs::SelectedOutput();
+        auto stream = Stream::Create();
+        if (!stream->OpenStream(readAheadSource, output.get())) {
+            return false;
+        }
+
+        size_t frame = 0;
+        bool released = false;
+        while (auto* buffer = stream->GetNextPlaybackBuffer()) {
+            if (!released && frame >= holdOutputFrame) {
+                /* several seconds of PCM are still queued. let the read
+                fail partway through the last slice. */
+                wait(CaptureEvent::SourceOpening, Observation::Await);
+                release();
+                released = true;
+            }
+            bool valid = stream->DecodeStatus() == MC_OK;
+            for (long i = 0; i < buffer->Samples(); ++i) {
+                if (buffer->BufferPointer()[i] != expectedSample(frame++)) {
+                    valid = false;
+                    break;
+                }
+            }
+            stream->RecycleBuffer(buffer);
+            if (!valid) {
+                std::fprintf(stderr, "Incorrect queued PCM or premature decoder failure at frame %zu\n", frame);
+                return false;
+            }
+        }
+        if (!released || frame != blockedReadFrame || stream->DecodeStatus() != MC_ERROR_IO) {
+            std::fprintf(stderr, "Read failed after %zu frames with status %d\n", frame, stream->DecodeStatus());
+            return false;
+        }
+        return true;
+    }
+
+    bool checkStalledPlayback(WaitCapture wait, void (*failOutput)()) {
         CoreRuntime runtime;
         CrossfadeTransport transport;
+        std::promise<void> playing;
         std::promise<void> stopped;
         std::atomic<bool> destroyed = false;
         std::atomic<bool> failed = false;
@@ -937,16 +1066,26 @@ namespace {
             }
         });
         auto playback = transport.PlaybackEvent.Subscribe([&](PlaybackState state, auto) {
-            if (state == PlaybackState::Stopped) {
+            if (state == PlaybackState::Playing) {
+                playing.set_value();
+            }
+            else if (state == PlaybackState::Stopped) {
                 stopped.set_value();
             }
         });
-        transport.Start(fail ? failedDuringPlayback : stalledDuringPlayback, {}, ITransport::StartMode::Immediate);
+        transport.Start(failOutput ? failedDuringPlayback : stalledDuringPlayback, {}, ITransport::StartMode::Immediate);
+        /* read-ahead can reach the stall before the first device completion.
+        stopping then would leave the transport in its initial stopped state
+        without a state change to observe. */
+        playing.get_future().get();
         if (!wait(CaptureEvent::SourceOpening, Observation::Await)) {
             std::fputs("Decoder never reached its mid-track read gate\n", stderr);
             return false;
         }
-        if (!fail) {
+        if (failOutput) {
+            failOutput();
+        }
+        else {
             transport.Stop();
             if (!wait(CaptureEvent::SourceInterrupted, Observation::Current)) {
                 std::fputs("Explicit Stop returned before interrupting the reader\n", stderr);
@@ -956,7 +1095,7 @@ namespace {
         stopped.get_future().get();
         if (!wait(CaptureEvent::SourceInterrupted, Observation::Await) ||
             !wait(CaptureEvent::Balanced, Observation::Await) || !wait(CaptureEvent::SourceReleased, Observation::Await) ||
-            !destroyed || (fail && !failed))
+            !destroyed || (failOutput && !failed))
         {
             std::fputs("Blocked decoder outlived Stop or device failure, or missed terminal events\n", stderr);
             return false;
@@ -1485,7 +1624,10 @@ int main(int argc, char** argv) {
     const bool failedNextFade = mode == "failed_next_crossfade" || mode == "slow_skip";
     const bool outgoingInput = mode == "late_outgoing" || mode == "failed_outgoing" ||
         mode == "outgoing_seek" || mode == "replaced_write" || mode == "overlapping_write";
-    const bool stalledPlayback = mode == "stalled_seek" || mode == "stalled_stop" || mode == "stalled_failure";
+    const bool readAhead = mode == "read_ahead" || mode == "read_ahead_sustained" ||
+        mode == "read_ahead_seek" || mode == "read_ahead_failure";
+    const bool stalledPlayback = readAhead || mode == "stalled_seek" || mode == "stalled_stop" ||
+        mode == "stalled_failure";
     if (!stalledPlayback && !outgoingInput && !manualGapless && !crossfade && mode != "gapless" && mode != "decoder_contract" && mode != "decoder_drain" &&
         !seekEof && !seekTail && !stress && !benchmark && !pausedFade && !sourceOpen && !outputFailure && !retiredFade && !failedNextFade &&
         !controlFailure && !blockedControl && !pausedReplacement && !pausedSeek)
@@ -1522,10 +1664,28 @@ int main(int argc, char** argv) {
     }
     if (stalledPlayback) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
+        if (mode == "read_ahead_failure") {
+            const auto release = moduleSymbol<void (*)()>(module.get(), "ReleasePcmSourceOpen");
+            return wait && release && checkReadAheadFailure(wait, release) ? 0 : 1;
+        }
+        if (readAhead) {
+            const auto frames = moduleSymbol<WaitCaptureFrames>(module.get(), "WaitPcmCaptureFrames");
+            if (!wait || !frames) {
+                return 1;
+            }
+            if (mode == "read_ahead") {
+                return checkReadAhead(window, wait, frames, read) ? 0 : 1;
+            }
+            return checkSustainedReadAhead(mode == "read_ahead_seek", window, wait, frames, read) ? 0 : 1;
+        }
         if (mode == "stalled_seek") {
             return wait && checkStalledSeek(wait) ? 0 : 1;
         }
-        return wait && checkStalledPlayback(mode == "stalled_failure", wait) ? 0 : 1;
+        if (mode == "stalled_failure") {
+            const auto fail = moduleSymbol<void (*)()>(module.get(), "FailPcmCompletion");
+            return wait && fail && checkStalledPlayback(wait, fail) ? 0 : 1;
+        }
+        return wait && checkStalledPlayback(wait, nullptr) ? 0 : 1;
     }
     if (mode == "decoder_drain") {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");

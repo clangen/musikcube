@@ -33,7 +33,6 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include <mutex>
 
 #include <musikcore/config.h>
 #include <musikcore/plugin/media.h>
@@ -43,80 +42,86 @@
 #include <musikcore/audio/Dsp.h>
 #include <musikcore/audio/PlaybackTypes.h>
 
+#include <condition_variable>
 #include <deque>
-#include <list>
 #include <mutex>
+#include <thread>
 
 namespace musik { namespace core { namespace audio {
 
     class Stream {
+    public:
+        using Shared = std::shared_ptr<Stream>;
 
-        public:
-            using Shared = std::shared_ptr<Stream>;
+        static Shared Create(
+            int samplesPerChannel = 2048, double bufferLengthSeconds = 5, StreamFlags options = StreamFlags::None);
 
-            static Shared Create(
-                int samplesPerChannel = 2048,
-                double bufferLengthSeconds = 5,
-                musik::core::audio::StreamFlags options = musik::core::audio::StreamFlags::None);
+        ~Stream();
 
-        private:
-            Stream(int samplesPerChannel, double bufferLengthSeconds, musik::core::audio::StreamFlags options);
+        /* playback keeps the pool full. analyzers pull only what they need. */
+        Buffer* GetNextPlaybackBuffer();
+        Buffer* GetNextProcessedOutputBuffer();
+        void RecycleBuffer(Buffer* buffer);
 
-        public:
-            ~Stream();
+        void SetSeekPending(bool pending);
+        void WaitForReadAhead();
+        double SetPosition(double seconds);
+        double GetDuration();
+        bool OpenStream(std::string uri, musik::core::audio::Output* output);
+        bool OpenDecoder(std::string uri, musik::core::audio::Output* output);
+        bool Prebuffer();
+        void Interrupt();
+        int GetCapabilities();
+        bool GetInitialFormat(mc_audio_format& format) const;
 
-            Buffer* GetNextProcessedOutputBuffer();
-            void RecycleBuffer(Buffer* buffer);
-            void SetSeekPending(bool pending);
-            double SetPosition(double seconds);
-            double GetDuration();
-            bool OpenStream(std::string uri, musik::core::audio::Output* output);
-            bool OpenDecoder(std::string uri, musik::core::audio::Output* output);
-            bool Prebuffer();
-            void Interrupt();
-            int GetCapabilities();
-            bool GetInitialFormat(mc_audio_format& format) const;
-            mc_result DecodeStatus() const { return this->decodeStatus; }
-            bool Eof() { return this->done; }
+        /* the reader owns decoder state until the last queued slice is taken. */
+        mc_result DecodeStatus() const { return this->reader.joinable() ? MC_OK : this->decodeStatus; }
+        bool Eof() const { return !this->reader.joinable() && this->done; }
 
-        private:
-            bool GetNextBufferFromDecoder();
-            Buffer* GetEmptyBuffer();
-            void RefillInternalBuffers();
+    private:
+        using BufferList = std::deque<Buffer*>;
 
-            typedef std::deque<Buffer*> BufferList;
-            typedef std::shared_ptr<Dsp> DspPtr;
-            typedef std::vector<DspPtr> Dsps;
+        Stream(int samplesPerChannel, double bufferLengthSeconds, StreamFlags options);
 
-            long decoderSampleRate;
-            long decoderChannels;
-            mc_stream dataStream = MC_STREAM_DEFAULT;
-            mc_decoder decoder = MC_DECODER_DEFAULT;
-            std::mutex sourceMutex;
-            bool sourceInterrupted {};
+        bool GetNextBufferFromDecoder();
+        Buffer* DecodeBuffer();
+        void ReadAhead();
+        Buffer* TakeBuffer();
 
-            BufferList recycledBuffers;
-            BufferList filledBuffers;
+        long decoderSampleRate;
+        long decoderChannels;
+        mc_stream dataStream = MC_STREAM_DEFAULT;
+        mc_decoder decoder = MC_DECODER_DEFAULT;
+        std::mutex sourceMutex;
+        bool sourceInterrupted {};
+        bool seekPending {};
 
-            mc_audio_scratch_buffer* scratch = nullptr;
-            mc_pcm_view decoded = MC_PCM_VIEW_DEFAULT;
-            bool decoderEnded = false;
-            mc_result decodeStatus = MC_OK;
-            long decoderSampleOffset;
-            long decoderSamplesRemain;
-            uint64_t decoderPosition;
+        std::thread reader;
+        std::condition_variable changed;
+        bool readerFinished {};
 
-            musik::core::audio::StreamFlags options;
-            int samplesPerChannel;
-            long samplesPerBuffer;
-            int bufferCount;
-            bool done;
-            double bufferLengthSeconds;
-            int capabilities;
+        BufferList recycledBuffers;
+        BufferList filledBuffers;
 
-            float* rawBuffer;
+        mc_audio_scratch_buffer* scratch = nullptr;
+        mc_pcm_view decoded = MC_PCM_VIEW_DEFAULT;
+        bool decoderEnded = false;
+        mc_result decodeStatus = MC_OK;
+        long decoderSampleOffset;
+        long decoderSamplesRemain;
+        uint64_t decoderPosition;
 
-            Dsps dsps;
+        musik::core::audio::StreamFlags options;
+        int samplesPerChannel;
+        long samplesPerBuffer;
+        int bufferCount;
+        bool done;
+        double bufferLengthSeconds;
+        int capabilities;
+
+        float* rawBuffer;
+
+        std::vector<std::shared_ptr<Dsp>> dsps;
     };
 
 } } }

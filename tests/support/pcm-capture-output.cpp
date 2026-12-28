@@ -155,11 +155,23 @@ namespace {
 
         ControlFailure controlFailure = ControlFailure::None;
 
-        void GateSourceOpen() {
+        mc_result GateSourceOpen() {
             std::unique_lock lock(this->mutex);
             this->sourceOpening = true;
             this->changed.notify_all();
-            this->changed.wait(lock, [&] { return this->releaseSource || this->sourceInterrupted; });
+            this->changed.wait(lock, [&] {
+                return this->releaseSource || this->sourceInterrupted || this->seekPending;
+            });
+            if (this->sourceInterrupted) {
+                return MC_ERROR_CANCELLED;
+            }
+            return this->seekPending ? MC_ERROR_BUSY : MC_ERROR_IO;
+        }
+
+        void SetSeekPending(bool pending) {
+            std::lock_guard lock(this->mutex);
+            this->seekPending = pending;
+            this->changed.notify_all();
         }
 
         void ReleaseSourceOpen() {
@@ -223,7 +235,7 @@ namespace {
             {
                 std::lock_guard lock(this->mutex);
                 outcome = pending.owner->stopped ? MC_ERROR_CANCELLED : MC_OK;
-                if (outcome == MC_OK && this->failOnStall && this->sourceOpening) {
+                if (outcome == MC_OK && this->failCompletion) {
                     outcome = MC_ERROR_IO;
                 }
             }
@@ -254,7 +266,8 @@ namespace {
         bool holdFlush {};
         bool flushing {};
         std::size_t submitted {};
-        bool failOnStall {};
+        bool deferCompletion {};
+        bool failCompletion {};
         bool secondPrepared {};
         bool holdPrepare {};
         bool preparing {};
@@ -266,7 +279,7 @@ namespace {
     private:
         bool DeferredCompletionReady() const {
             return this->deferredCompletion &&
-                (this->sourceOpening || this->deferredCompletion->owner->stopped);
+                (this->failCompletion || this->deferredCompletion->owner->stopped);
         }
 
         /* the UI driver owns this device clock. one completed block is enough
@@ -381,9 +394,9 @@ namespace {
                     pending.offset += count;
                     if (pending.offset == pending.pcm.frame_count * count) {
                         ++channel->callbacksInFlight;
-                        // Hold the latest token for fault injection at the read gate.
-                        // Return older tokens in order so the writer keeps making progress.
-                        if (this->failOnStall && !this->sourceOpening) {
+                        /* keep one token for fault injection even if the
+                        device catches up before the test signals failure. */
+                        if (this->deferCompletion && !this->failCompletion) {
                             if (this->deferredCompletion) {
                                 complete.push_back(*this->deferredCompletion);
                             }
@@ -443,6 +456,7 @@ namespace {
         bool sourceOpening {};
         bool releaseSource {};
         bool sourceInterrupted {};
+        bool seekPending {};
         bool holdCompletion {};
         bool heldCompletion {};
         std::jthread worker;
@@ -457,33 +471,45 @@ namespace {
     struct GatedSource {
         bool playing = false;
         bool holdSeek = false;
+        bool readAhead = false;
         size_t frames = 0;
     };
 
     const mc_stream_vtable gatedMethods {
         .struct_size = sizeof(mc_stream_vtable),
-        .destroy = [](void* instance) { delete static_cast<GatedSource*>(instance); capture().ReleaseSource(); },
+        .destroy =
+            [](void* instance) {
+                delete static_cast<GatedSource*>(instance);
+                capture().ReleaseSource();
+            },
         .open = [](void* instance, const char* uri, mc_stream_open_flags, mc_error**) -> mc_result {
             const std::string_view path(uri);
             auto& source = *static_cast<GatedSource*>(instance);
             source.holdSeek = path == stalledDuringSeek;
-            source.playing = source.holdSeek || path == stalledDuringPlayback || path == failedDuringPlayback;
+            source.readAhead = path == readAheadSource;
+            source.playing = source.holdSeek || source.readAhead ||
+                path == stalledDuringPlayback || path == failedDuringPlayback;
             if (source.playing || path == stalledDecoderInput) {
                 std::lock_guard lock(capture().mutex);
-                capture().failOnStall = path == failedDuringPlayback;
+                capture().deferCompletion = path == failedDuringPlayback;
                 return MC_OK;
             }
             capture().GateSourceOpen();
             return MC_ERROR_CANCELLED;
         },
-        .close = [](void*) -> mc_result { return MC_OK; },
-        .interrupt = [](void*) { capture().InterruptSource(); },
+        .close = [](void*) -> mc_result {
+            return MC_OK;
+        },
+        .interrupt =
+            [](void*) {
+                capture().InterruptSource();
+            },
         .get_info = [](void* instance, mc_stream_info* info) -> mc_result {
             *info = MC_STREAM_INFO_DEFAULT;
             info->flags = MC_STREAM_READABLE | MC_STREAM_LENGTH_KNOWN;
             const auto& source = *static_cast<GatedSource*>(instance);
             const bool playing = source.playing;
-            if (source.holdSeek) {
+            if (source.holdSeek || source.readAhead) {
                 info->flags |= MC_STREAM_SEEKABLE;
             }
             if (playing) {
@@ -494,8 +520,24 @@ namespace {
             info->extension = { "bytes", 5 };
             return MC_OK;
         },
-        .read = [](void* instance, void* data, size_t size, size_t* count, mc_read_state* state, mc_error**) -> mc_result {
+        .read = [](void* instance, void* data, size_t size, size_t* count, mc_read_state* state,
+                    mc_error**) -> mc_result {
             auto& source = *static_cast<GatedSource*>(instance);
+            if (source.readAhead) {
+                if (source.frames == blockedReadFrame) {
+                    *count = 0;
+                    return capture().GateSourceOpen();
+                }
+                if (source.frames < blockedReadFrame) {
+                    size = std::min(size, blockedReadFrame - source.frames);
+                }
+                for (size_t i = 0; i < size; ++i) {
+                    static_cast<unsigned char*>(data)[i] = readAheadByte(source.frames++);
+                }
+                *count = size;
+                *state = MC_READ_MORE;
+                return MC_OK;
+            }
             if (source.holdSeek || (source.playing && source.frames < 2 * sampleRate)) {
                 std::fill_n(static_cast<unsigned char*>(data), size, 64);
                 source.frames += size;
@@ -507,15 +549,30 @@ namespace {
             capture().GateSourceOpen();
             return MC_ERROR_CANCELLED;
         },
-        .write = [](void*, const void*, size_t, size_t*, mc_error**) -> mc_result { return MC_ERROR_UNSUPPORTED; },
-        .seek = [](void* instance, uint64_t, mc_error**) -> mc_result {
-            if (!static_cast<GatedSource*>(instance)->holdSeek) {
+        .write = [](void*, const void*, size_t, size_t*, mc_error**) -> mc_result {
+            return MC_ERROR_UNSUPPORTED;
+        },
+        .seek = [](void* instance, uint64_t frame, mc_error**) -> mc_result {
+            auto& source = *static_cast<GatedSource*>(instance);
+            if (source.readAhead) {
+                source.frames = static_cast<size_t>(frame);
+                return MC_OK;
+            }
+            if (!source.holdSeek) {
                 return MC_ERROR_UNSUPPORTED;
             }
             capture().GateSourceOpen();
             return MC_ERROR_CANCELLED;
         },
-        .tell = [](void*, uint64_t*) -> mc_result { return MC_ERROR_UNSUPPORTED; },
+        .tell = [](void*, uint64_t*) -> mc_result {
+            return MC_ERROR_UNSUPPORTED;
+        },
+        .set_seek_pending =
+            [](void* instance, uint32_t pending) {
+                if (static_cast<GatedSource*>(instance)->readAhead) {
+                    capture().SetSeekPending(pending != 0);
+                }
+            },
     };
 
     const mc_stream_factory gatedFactory {
@@ -525,7 +582,8 @@ namespace {
         .can_handle = [](void*, const mc_media_hint* hint, uint32_t* supported) -> mc_result {
             const std::string_view uri(hint->uri.data, hint->uri.length);
             *supported = uri == stalledSource || uri == stalledDecoderInput ||
-                uri == stalledDuringSeek || uri == stalledDuringPlayback || uri == failedDuringPlayback;
+                uri == stalledDuringSeek || uri == stalledDuringPlayback || uri == failedDuringPlayback ||
+                uri == readAheadSource;
             return MC_OK;
         },
         .create = [](void*, const mc_plugin_services*, void** instance, mc_error**) -> mc_result {
@@ -791,6 +849,13 @@ extern "C" MC_PLUGIN_API void ReleasePcmSourceOpen() {
 
 extern "C" MC_PLUGIN_API void SetPcmControlFailure(ControlFailure failure) {
     capture().SetControlFailure(failure);
+}
+
+extern "C" MC_PLUGIN_API void FailPcmCompletion() {
+    auto& sink = capture();
+    std::lock_guard lock(sink.mutex);
+    sink.failCompletion = true;
+    sink.changed.notify_all();
 }
 
 extern "C" MC_PLUGIN_API void GateRetiredPcmQueue() {

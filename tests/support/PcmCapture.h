@@ -14,6 +14,16 @@ namespace playback_fixture {
     inline constexpr char stalledDuringPlayback[] = "fixture://playing-stall.bytes";
     inline constexpr char failedDuringPlayback[] = "fixture://playing-output-error.bytes";
 
+    /* freeze the device after the initial pool has turned over. the next
+    four seconds must be playable while the source waits for a seek or error. */
+    inline constexpr char readAheadSource[] = "fixture://read-ahead.bytes";
+    inline constexpr std::size_t holdOutputFrame = 6 * sampleRate;
+    inline constexpr std::size_t blockedReadFrame = 10 * sampleRate;
+
+    inline constexpr unsigned char readAheadByte(std::size_t frame) {
+        return frame == holdOutputFrame ? 255 : static_cast<unsigned char>(1 + frame % 127);
+    }
+
     struct CapturedFrame {
         float left {};
         float right {};

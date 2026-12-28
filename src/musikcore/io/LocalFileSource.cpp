@@ -283,7 +283,3 @@ mc_result musik::core::io::CreateLocalFileSource(mc_stream& stream) {
     };
     return MC_OK;
 }
-
-bool musik::core::io::IsLocalFileSource(const mc_stream& stream) noexcept {
-    return stream.api == &methods;
-}

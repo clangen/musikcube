@@ -35,7 +35,7 @@
 #include "pch.hpp"
 
 #include "Stream.h"
-#include <musikcore/io/LocalFileSource.h>
+#include <musikcore/common/Contract.h>
 #include <musikcore/audio/PlaybackMath.h>
 #include "Dsp.h"
 #include <musikcore/api-impl/plugin/PluginRuntime.h>
@@ -50,7 +50,7 @@ namespace scratchBuffers = musik::core::ffi::audio_scratch_buffers;
 static std::string TAG = "Stream";
 
 static constexpr int MinimumBufferCount = 30;
-static constexpr int FileRefillBuffers = 8;
+static constexpr int StartupBufferDivisor = 4;
 
 Stream::Stream(int samplesPerChannel, double bufferLengthSeconds, StreamFlags options)
 : decoderSampleRate(0)
@@ -66,12 +66,16 @@ Stream::Stream(int samplesPerChannel, double bufferLengthSeconds, StreamFlags op
 , capabilities(0)
 , rawBuffer(nullptr) {
     if (((int) this->options & (int) StreamFlags::NoDSP) == 0) {
-        dsps = musik::core::plugin::CreateDsps();
+        this->dsps = musik::core::plugin::CreateDsps();
     }
 }
 
 Stream::~Stream() {
-    delete[] rawBuffer;
+    if (this->reader.joinable()) {
+        this->Interrupt();
+        this->WaitForReadAhead();
+    }
+    delete[] this->rawBuffer;
     if (this->decoder.instance) {
         this->decoder.api->destroy(this->decoder.instance);
     }
@@ -95,6 +99,12 @@ Stream::Shared Stream::Create(int samplesPerChannel, double bufferLengthSeconds,
 }
 
 void Stream::SetSeekPending(bool pending) {
+    {
+        std::lock_guard lock(this->sourceMutex);
+        this->seekPending = pending;
+    }
+    this->changed.notify_all();
+
     /* the player publishes Buffered only after both handles are stable. */
     const auto* api = this->dataStream.api;
     if (api && api->struct_size >= offsetof(mc_stream_vtable, set_seek_pending) + sizeof(api->set_seek_pending) &&
@@ -105,6 +115,7 @@ void Stream::SetSeekPending(bool pending) {
 }
 
 double Stream::SetPosition(double requestedSeconds) {
+    musik::contract::Assert(!this->reader.joinable(), "cannot seek while the decoder is reading ahead");
     double actualSeconds = -1;
     if (!this->decoder.instance ||
         this->decoder.api->seek(this->decoder.instance, requestedSeconds, &actualSeconds, nullptr) != MC_OK ||
@@ -249,7 +260,13 @@ bool Stream::OpenDecoder(std::string uri, Output* output) {
 
 bool Stream::Prebuffer() {
     if (this->capabilities & (int) Capability::Prebuffer) {
-        this->RefillInternalBuffers();
+        /* the first decode sizes the pool. keep the existing startup
+        reserve so playback can begin before the whole pool fills. */
+        do {
+            if (auto* buffer = this->DecodeBuffer()) {
+                this->filledBuffers.push_back(buffer);
+            }
+        } while (!this->done && this->filledBuffers.size() < this->bufferCount / StartupBufferDivisor);
     }
     if (this->decodeStatus != MC_OK) {
         if (this->decodeStatus != MC_ERROR_CANCELLED) {
@@ -272,6 +289,7 @@ void Stream::Interrupt() {
         source = this->dataStream;
         codec = this->decoder;
     }
+    this->changed.notify_all();
     if (source.instance) {
         source.api->interrupt(source.instance);
     }
@@ -281,7 +299,11 @@ void Stream::Interrupt() {
 }
 
 void Stream::RecycleBuffer(Buffer* buffer) {
-    this->recycledBuffers.push_back(buffer);
+    {
+        std::lock_guard lock(this->sourceMutex);
+        this->recycledBuffers.push_back(buffer);
+    }
+    this->changed.notify_one();
 }
 
 bool Stream::GetNextBufferFromDecoder() {
@@ -322,16 +344,16 @@ bool Stream::GetNextBufferFromDecoder() {
     if (!this->rawBuffer) {
         this->decoderSampleRate = pcm.format.sample_rate;
         this->decoderChannels = pcm.format.channels;
-        this->samplesPerBuffer = samplesPerChannel * decoderChannels;
+        this->samplesPerBuffer = this->samplesPerChannel * this->decoderChannels;
 
         this->bufferCount = pcmBufferCount(this->bufferLengthSeconds, this->decoderSampleRate,
             this->samplesPerChannel, MinimumBufferCount);
 
         /* allocate playback storage once and recycle fixed slices. decoder
         scratch storage is separate; output releases each slice before reuse. */
-        this->rawBuffer = new float[static_cast<size_t>(bufferCount) * this->samplesPerBuffer];
+        this->rawBuffer = new float[static_cast<size_t>(this->bufferCount) * this->samplesPerBuffer];
         size_t offset = 0;
-        for (int i = 0; i < bufferCount; i++) {
+        for (int i = 0; i < this->bufferCount; i++) {
             auto buffer = new Buffer(this->rawBuffer + offset, this->samplesPerBuffer);
             buffer->SetSampleRate(this->decoderSampleRate);
             buffer->SetChannels(this->decoderChannels);
@@ -343,124 +365,128 @@ bool Stream::GetNextBufferFromDecoder() {
     return true;
 }
 
-inline Buffer* Stream::GetEmptyBuffer() {
-    if (recycledBuffers.size()) {
-        Buffer* target = recycledBuffers.front();
-        recycledBuffers.pop_front();
-        return target;
-    }
-    return nullptr;
-}
-
-Buffer* Stream::GetNextProcessedOutputBuffer() {
-    /* hand off already decoded PCM before reading more. */
-    if (this->filledBuffers.empty()) {
-        this->RefillInternalBuffers();
-    }
-
-    /* in the normal case we have buffers available in the filled queue. */
-    if (this->filledBuffers.size()) {
-        Buffer* buffer = this->filledBuffers.front();
-        this->filledBuffers.pop_front();
-
-        for (const auto& dsp : this->dsps) {
-            const auto status = dsp->Process(*buffer);
-            if (status != MC_OK) {
-                /* a processor can fail after changing samples. never send
-                that partial block to the output. */
-                this->decodeStatus = status;
-                this->done = true;
-                this->recycledBuffers.push_back(buffer);
-                return nullptr;
-            }
-        }
-
-        return buffer;
-    }
-
-    return nullptr;
-}
-
-void Stream::RefillInternalBuffers() {
-    int recycled = (int) this->recycledBuffers.size();
-    int count = 0;
-
-    if (!this->rawBuffer) { /* not initialized */
-        count = -1;
-    }
-    else {
-        /* decode filesystem reads in batches. for plugin streams, hand off the
-        first block before another read can stall on the network. keep a slice
-        free for the decoder remainder. */
-        const int limit = musik::core::io::IsLocalFileSource(this->dataStream) ? FileRefillBuffers : 1;
-        count = std::clamp(recycled - 1, 0, limit);
-    }
-
+/* startup and analysis decode on the caller. during playback only the
+reader touches decoder state, including any remainder in scratch. */
+Buffer* Stream::DecodeBuffer() {
     Buffer* target = nullptr;
-    long targetSampleOffset = 0;
-    long targetSamplesRemain = 0;
-
-    while (!this->done && (count > 0 || count == -1)) {
-        /* get the next buffer, if the last one has been consumed... */
-        if (this->decoderSamplesRemain <= 0) {
-            if (!GetNextBufferFromDecoder()) {
-                if (target) { /* very last buffer for this stream. */
-                    target->SetSamples(targetSampleOffset);
-                }
+    long offset = 0;
+    do {
+        if (!this->decoderSamplesRemain) {
+            if (!this->GetNextBufferFromDecoder()) {
                 this->done = true;
                 break;
             }
-
             this->decoderSamplesRemain = static_cast<long>(this->decoded.frame_count * this->decoderChannels);
             this->decoderSampleOffset = 0;
         }
 
-        /* count will be < 0 on the very first pass through. let's try to
-        fill 1/4 of our buffers */
-        if (count < 0) {
-            count = bufferCount / 4;
-        }
-
-        /* we're going to write to this guy... */
         if (!target) {
-            target = this->GetEmptyBuffer();
-
-            if (!target) {
-                break; /* no available buffers. break out. */
-            }
-
+            std::lock_guard lock(this->sourceMutex);
+            musik::contract::Assert(!this->recycledBuffers.empty(), "decoder has no free PCM buffer");
+            target = this->recycledBuffers.front();
+            this->recycledBuffers.pop_front();
             target->SetSamples(0);
-
             target->SetPosition(
-                ((double) this->decoderPosition) /
-                ((double) this->decoderChannels) /
-                ((double) this->decoderSampleRate));
-
-            filledBuffers.push_back(target);
+                static_cast<double>(this->decoderPosition) / this->decoderChannels / this->decoderSampleRate);
         }
 
-        /* write to the target, from the decoder buffer. note that after the
-        write the target may not be full, or the decoder buffer may not be
-        empty. we'll go through the loop again... */
-        targetSamplesRemain = this->samplesPerBuffer - targetSampleOffset;
-        if (targetSamplesRemain > 0) {
-            long samplesToCopy = std::min(this->decoderSamplesRemain, targetSamplesRemain);
-            if (samplesToCopy > 0) {
-                const float* src = this->decoded.data + this->decoderSampleOffset;
-                target->Copy(src, samplesToCopy, targetSampleOffset);
+        const auto count = std::min(this->decoderSamplesRemain, this->samplesPerBuffer - offset);
+        target->Copy(this->decoded.data + this->decoderSampleOffset, count, offset);
+        this->decoderPosition += count;
+        this->decoderSampleOffset += count;
+        this->decoderSamplesRemain -= count;
+        offset += count;
+    } while (offset < this->samplesPerBuffer);
+    return target;
+}
 
-                this->decoderPosition += samplesToCopy;
-                this->decoderSampleOffset += samplesToCopy;
-                this->decoderSamplesRemain -= samplesToCopy;
+void Stream::ReadAhead() {
+    std::unique_lock lock(this->sourceMutex);
+    while (!this->done) {
+        this->changed.wait(lock, [this] {
+            return this->sourceInterrupted || this->seekPending || !this->recycledBuffers.empty();
+        });
+        if (this->sourceInterrupted || this->seekPending) {
+            break;
+        }
 
-                targetSampleOffset += samplesToCopy;
+        /* the player can consume every finished slice even if the next
+        read stalls. never expose a slice while the decoder is filling it. */
+        lock.unlock();
+        auto* buffer = this->DecodeBuffer();
+        lock.lock();
+        if (buffer) {
+            this->filledBuffers.push_back(buffer);
+            this->changed.notify_one();
+        }
+    }
+    this->readerFinished = true;
+    this->changed.notify_one();
+}
 
-                if (targetSampleOffset == this->samplesPerBuffer) {
-                    targetSampleOffset = 0;
-                    target = nullptr;
-                    --count; /* target buffer has been filled. */
-                }
+void Stream::WaitForReadAhead() {
+    if (this->reader.joinable()) {
+        this->reader.join();
+    }
+}
+
+Buffer* Stream::GetNextPlaybackBuffer() {
+    /* start only after the player has read the format and duration. idle
+    gapless tracks and library analyzers do not need another worker. */
+    if (!this->reader.joinable() && !this->done && this->rawBuffer &&
+        (this->capabilities & (int) Capability::Prebuffer))
+    {
+        this->readerFinished = false;
+        this->reader = std::thread(&Stream::ReadAhead, this);
+    }
+    return this->GetNextProcessedOutputBuffer();
+}
+
+Buffer* Stream::TakeBuffer() {
+    std::unique_lock lock(this->sourceMutex);
+    if (this->reader.joinable()) {
+        /* if the device owns the pool, the player must collect completions
+        before the reader can get another slice. */
+        this->changed.wait(lock, [this] {
+            return !this->filledBuffers.empty() || this->recycledBuffers.empty() || this->readerFinished ||
+                this->sourceInterrupted || this->seekPending;
+        });
+        if (this->sourceInterrupted || this->seekPending || this->filledBuffers.empty()) {
+            if (this->readerFinished) {
+                lock.unlock();
+                this->WaitForReadAhead();
+            }
+            return nullptr;
+        }
+    }
+
+    if (!this->filledBuffers.empty()) {
+        auto* buffer = this->filledBuffers.front();
+        this->filledBuffers.pop_front();
+        return buffer;
+    }
+    if (this->done || (this->rawBuffer && this->recycledBuffers.empty())) {
+        return nullptr;
+    }
+    lock.unlock();
+    return this->DecodeBuffer();
+}
+
+Buffer* Stream::GetNextProcessedOutputBuffer() {
+    auto* buffer = this->TakeBuffer();
+    if (buffer) {
+        for (const auto& dsp : this->dsps) {
+            const auto status = dsp->Process(*buffer);
+            if (status != MC_OK) {
+                /* the processor may have changed only part of the block. */
+                this->Interrupt();
+                this->WaitForReadAhead();
+                this->decodeStatus = status;
+                this->done = true;
+                this->RecycleBuffer(buffer);
+                return nullptr;
             }
         }
     }
+    return buffer;
 }

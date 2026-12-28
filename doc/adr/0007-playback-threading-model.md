@@ -21,6 +21,19 @@ selection. It can revoke a worker's permission to write more audio while the
 device finishes playing buffers it already accepted. That lets consecutive
 tracks share a device without a gap.
 
+## Why give a stream a read-ahead worker?
+
+When a source supports prefetching, the track opens the decoder and fills a
+startup reserve. During playback a reader replenishes the same bounded PCM
+pool as the output returns slices. The track can keep applying effects and
+feeding the device while a filesystem or network read blocks. It joins the
+reader before seeking or finishing the track.
+
+Refilling earlier on the track worker would still leave queued samples
+stranded during a slow read. Increasing the device queue would move gain
+and mixing decisions further ahead of playback. The separate reader costs
+one thread per active prefetchable stream and shares the existing pool.
+
 ## What if a visualizer falls behind?
 
 The output gives its visualization worker a limited amount of copied audio.

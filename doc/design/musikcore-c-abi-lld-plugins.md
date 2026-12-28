@@ -189,8 +189,24 @@ calls the retired C++ `GetPlugin()` entry point.
 #### Output integration mechanics
 
 Each transport owns its joinable track jobs ([ADR-0007. Playback worker lifetime](../adr/0007-playback-threading-model.md)).
-The track worker opens and reads the decoder, applies gain and owns the fixed PCM
-pool. The transport reads duration and capabilities from snapshots. Closing the
+The track worker opens the decoder and owns the fixed PCM pool. On prefetchable
+streams it prepares the first quarter of the pool, then starts a reader on
+the first playback pull. The reader publishes each completed slice separately.
+The track worker applies DSP and gain as it takes slices. It joins the reader
+before clearing the source's pending seek signal. Analyzers and sources
+without prefetch support decode synchronously.
+
+The [read-ahead tests](../../tests/integration/transport/playback-pcm.cpp)
+use source and output gates to check the following behavior.
+
+| Transport test | Guarantee |
+| --- | --- |
+| `read_ahead_pcm` | The reader can fill the pool while the device queue is full. Playback can use those samples during a blocked read. |
+| `read_ahead_sustained_pcm` | After the first pool has been recycled, playback continues in sample order for several seconds during a blocked read. |
+| `read_ahead_seek_pcm` | A seek wakes the blocked read and the first sample after the flush belongs to the requested position. |
+| `read_ahead_failure_pcm` | The stream hands off every decoded sample, including the last partial slice, before reporting the read error. |
+
+The transport reads duration and capabilities from snapshots. Closing the
 session interrupts active, prepared and retired jobs before joining any one of
 them. Independent URI sessions remain usable while a peer is stalled.
 

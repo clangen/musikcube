@@ -221,6 +221,7 @@ void Player::Run() {
         }
     }
 
+    this->stream->WaitForReadAhead();
     if (!this->playbackFailed && !this->Exited() && this->streamState != StreamState::OpenFailed) {
         this->streamState = StreamState::Finished;
         this->listener.OnPlayerFinished(this);
@@ -255,6 +256,13 @@ void Player::WriteTrack() {
                 break;
             }
 
+            /* keep the source wakeup set until the old read returns. stop
+            and newer seeks must still be able to reach the decoder. */
+            this->stream->WaitForReadAhead();
+            if (this->Exited()) {
+                break;
+            }
+
             /* take the request and clear its wakeup together. a second
             request for the same position must still wake a blocked seek. */
             double seek;
@@ -286,7 +294,7 @@ void Player::WriteTrack() {
         }
 
         if (!buffer) {
-            buffer = this->stream->GetNextProcessedOutputBuffer();
+            buffer = this->stream->GetNextPlaybackBuffer();
             if (!buffer) {
                 /* stop may have interrupted a blocked decode. leave accepted
                 audio on the device when the caller requested a drain. */
@@ -294,7 +302,7 @@ void Player::WriteTrack() {
                     break;
                 }
                 const auto status = this->stream->DecodeStatus();
-                if (status == MC_ERROR_BUSY && this->HasPendingSeek()) {
+                if ((status == MC_OK || status == MC_ERROR_BUSY) && this->HasPendingSeek()) {
                     continue;
                 }
                 if (status != MC_OK) {
@@ -364,6 +372,7 @@ void Player::FailPlayback(mc_result status, const char* operation, StreamState f
         return;
     }
     this->playbackFailed = true;
+    this->stream->Interrupt();
     const auto stopped = this->writer->StopAfterFailure();
     if (stopped != MC_ERROR_CANCELLED && !this->Exited()) {
         musik::debug::error(TAG, std::string(operation) + " failed (" + std::to_string(status) + ")");

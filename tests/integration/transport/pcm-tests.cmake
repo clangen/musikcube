@@ -63,7 +63,8 @@ if(TARGET ffmpegdecoder)
       LABELS "integration;musikcore;transport;playback" TIMEOUT 35)
   endforeach()
   add_dependencies(musikcore_playback_pcm_test musikcore_byte_decoder)
-  foreach(mode IN ITEMS decoder_contract decoder_drain stalled_seek stalled_stop stalled_failure uri_control_failure)
+  foreach(mode IN ITEMS decoder_contract decoder_drain read_ahead read_ahead_sustained read_ahead_seek
+      read_ahead_failure stalled_seek stalled_stop stalled_failure uri_control_failure)
     add_test(NAME musikcore.integration.transport.${mode}_pcm COMMAND ${isolated_test_command}
       "$<TARGET_FILE:musikcore_playback_pcm_test>" --stage --plugin "$<TARGET_FILE:musikcore_byte_decoder>"
       --plugin "$<TARGET_FILE:musikcore_pcm_capture_output>" ${mode}
