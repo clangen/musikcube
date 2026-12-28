@@ -67,6 +67,7 @@ void MainWindow::ApplyTheme() {
     if (libraryChoice.IsWindow()) {
         tabs.Invalidate();
         transport.toolIcons.Refresh();
+        this->UpdateTaskbar();
     }
 
     if (::IsWindow(equalizer)) {
@@ -89,30 +90,11 @@ void MainWindow::ApplyTheme() {
 LRESULT MainWindow::OnTheme(UINT, WPARAM, LPARAM, BOOL& handled) {
     wtl::Theme::Refresh();
     this->ApplyTheme();
+    this->mini.Dismiss(true);
+    if (this->tray.CloseToTray()) {
+        this->tray.RefreshIcon();
+    }
     handled = FALSE;
-    return 0;
-}
-
-LRESULT MainWindow::OnAppearance(WORD, WORD id, HWND, BOOL&) {
-    bool saved;
-    if (id == IDM_FLIP_TRANSPORT_CONTROLS) {
-        saved = SetTransportControlsFlipped(!TransportControlsFlipped());
-        Relayout();
-    }
-    else if (id == IDM_PEAK_METER_COLORS) {
-        saved = SetPeakMeterColorsEnabled(!PeakMeterColorsEnabled());
-        status.Invalidate(FALSE);
-    }
-    else {
-        saved = id == IDM_ACRYLIC ? SetAcrylicEnabled(!AcrylicEnabled())
-                                  : SetApplicationTheme(static_cast<wtl::Theme::Mode>(id - IDM_THEME_SYSTEM));
-        ApplyTheme();
-    }
-
-    if (!saved) {
-        ::MessageBoxW(this->m_hWnd, Localize(L"theme_save_failed").c_str(), L"musikcube", MB_OK | MB_ICONWARNING);
-    }
-
     return 0;
 }
 
@@ -207,6 +189,11 @@ LRESULT MainWindow::OnDpi(UINT, WPARAM, LPARAM l, BOOL&) {
     SetWindowIcons();
     SetFonts();
     wtl::ApplyDpiBounds(m_hWnd, l);
+    this->UpdateTaskbar();
+    if (this->tray.CloseToTray()) {
+        this->tray.RefreshIcon();
+    }
+
     // A DPI change can leave a maximized window at its previous pixel size.
     ArrangeChildren();
     RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);

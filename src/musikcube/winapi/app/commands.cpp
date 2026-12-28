@@ -1,6 +1,5 @@
 #include "main-window.h"
 #include "app/dialogs/dialogs.h"
-#include "app/settings/theme-settings.h"
 #include "shared/theme/menu.h"
 
 LRESULT MainWindow::OnLog(WORD, WORD, HWND, BOOL&) {
@@ -54,118 +53,109 @@ LRESULT MainWindow::OnTools(WORD, WORD id, HWND, BOOL&) {
         return 0;
     }
 
+    if (id == IDC_VISUALIZERS) {
+        try {
+            const auto providers = api::ListVisualizers(*this->session.musikcore);
+            if (providers.empty()) {
+                ::MessageBoxW(
+                    this->m_hWnd, Localize(L"no_visualizers_available").c_str(), L"musikcube", MB_ICONINFORMATION);
+            }
+            else if (providers.size() == 1) {
+                this->Report(api::ShowVisualizer(*this->session.musikcore, 0));
+            }
+            else {
+                CMenu menu;
+                menu.CreatePopupMenu();
+
+                /* zero means the menu was dismissed. provider indices start at zero. */
+                for (size_t i = 0; i < providers.size(); ++i) {
+                    menu.AppendMenu(MF_STRING, i + 1, wtl::Wide(providers[i]).c_str());
+                }
+
+                RECT bounds {};
+                this->visualsButton.GetWindowRect(&bounds);
+                const bool above = !this->frameLayout.playbackTop;
+                const UINT flags = TPM_RETURNCMD | TPM_LEFTALIGN | (above ? TPM_BOTTOMALIGN : TPM_TOPALIGN);
+                const int command =
+                    wtl::Theme::TrackMenu(menu, flags, bounds.left, above ? bounds.top : bounds.bottom, this->m_hWnd);
+
+                if (command) {
+                    this->Report(api::ShowVisualizer(*this->session.musikcore, command - 1));
+                }
+            }
+        }
+        catch (const api::Error& error) {
+            this->Report(error.Result());
+        }
+        return 0;
+    }
+
     HMENU menu = CreatePopupMenu();
-    auto button = id == IDC_SETTINGS ? settingsButton.m_hWnd : visualsButton.m_hWnd;
-
     try {
-        if (id == IDC_SETTINGS) {
-            AppendMenuW(menu, MF_STRING, IDM_AUDIO_SETTINGS, Localize(L"audio_settings_action").c_str());
-            AppendMenuW(menu, MF_STRING, IDM_SERVER_SETTINGS, Localize(L"server_settings_action").c_str());
-            AppendMenuW(menu, MF_STRING, IDM_ADVANCED_SETTINGS, Localize(L"advanced_settings_action").c_str());
-            AppendMenuW(menu, MF_STRING, IDM_PLUGINS, Localize(L"plugins_action").c_str());
-            AppendMenuW(menu, MF_STRING, IDM_REMOTE_LIBRARY, (Localize(L"connections") + L"...").c_str());
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            UINT flags = MF_STRING | (navigation.BrowsingRemote() ? MF_GRAYED : MF_ENABLED);
-            AppendMenuW(menu, flags, Folders, Localize(L"music_folders_action").c_str());
-            AppendMenuW(menu, flags, Scan, Localize(L"scan_library").c_str());
-            AppendMenuW(menu, flags, CancelScan, Localize(L"stop_scan").c_str());
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-            HMENU layout = CreatePopupMenu();
-            AppendMenuW(
-                layout, MF_STRING | (showGenres ? MF_CHECKED : 0), IDM_TOGGLE_GENRES, Localize(L"genre_pane").c_str());
-            const wchar_t* paneNames[] { L"show_genres", L"show_artists", L"show_albums" };
+        AppendMenuW(menu, MF_STRING, IDM_AUDIO_SETTINGS, Localize(L"audio_settings_action").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_SERVER_SETTINGS, Localize(L"server_settings_action").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_ADVANCED_SETTINGS, Localize(L"advanced_settings_action").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_PLUGINS, Localize(L"plugins_action").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_REMOTE_LIBRARY, (Localize(L"connections") + L"...").c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        UINT flags = MF_STRING | (navigation.BrowsingRemote() ? MF_GRAYED : MF_ENABLED);
+        AppendMenuW(menu, flags, Folders, Localize(L"music_folders_action").c_str());
+        AppendMenuW(menu, flags, Scan, Localize(L"scan_library").c_str());
+        AppendMenuW(menu, flags, CancelScan, Localize(L"stop_scan").c_str());
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        HMENU layout = CreatePopupMenu();
+        AppendMenuW(
+            layout, MF_STRING | (showGenres ? MF_CHECKED : 0), IDM_TOGGLE_GENRES, Localize(L"genre_pane").c_str());
+        const wchar_t* paneNames[] { L"show_genres", L"show_artists", L"show_albums" };
 
-            for (int i = 0; i < 3; ++i) {
-                if (!frameLayout.tree.Contains(PaneItem(i)) && !dock.floating[i]) {
-                    AppendMenuW(layout, MF_STRING, IDM_VIEW_GENRES + i, Localize(paneNames[i]).c_str());
-                }
-            }
-
-            AppendMenuW(layout, MF_STRING | (frameLayout.sourcesRight ? MF_CHECKED : 0), IDM_DOCK_SOURCES,
-                Localize(L"dock_sources_on_right").c_str());
-            AppendMenuW(layout, MF_STRING | (frameLayout.playbackTop ? MF_CHECKED : 0), IDM_DOCK_PLAYBACK,
-                Localize(L"dock_playback_at_top").c_str());
-            AppendMenuW(layout, MF_STRING | (frameLayout.tabsBottom ? MF_CHECKED : 0), IDM_DOCK_TABS,
-                Localize(L"dock_tabs_at_bottom").c_str());
-            AppendMenuW(layout, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(layout, MF_STRING, IDM_RESET_LAYOUT, Localize(L"reset_layout").c_str());
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(layout), Localize(L"layout").c_str());
-            HMENU appearance = CreatePopupMenu();
-            const auto mode = wtl::Theme::GetMode();
-            AppendMenuW(appearance, MF_STRING | (mode == wtl::Theme::Mode::System ? MF_CHECKED : 0), IDM_THEME_SYSTEM,
-                Localize(L"use_windows_setting").c_str());
-            AppendMenuW(appearance, MF_STRING | (mode == wtl::Theme::Mode::Light ? MF_CHECKED : 0), IDM_THEME_LIGHT,
-                Localize(L"light").c_str());
-            AppendMenuW(appearance, MF_STRING | (mode == wtl::Theme::Mode::Dark ? MF_CHECKED : 0), IDM_THEME_DARK,
-                Localize(L"dark").c_str());
-            AppendMenuW(appearance, MF_STRING | (mode == wtl::Theme::Mode::GruvboxDarkMedium ? MF_CHECKED : 0),
-                IDM_THEME_GRUVBOX, Localize(L"gruvbox_dark_medium").c_str());
-            AppendMenuW(appearance, MF_SEPARATOR, 0, nullptr);
-            if (frame.AcrylicAvailable()) {
-                AppendMenuW(appearance, MF_STRING | (AcrylicEnabled() ? MF_CHECKED : 0), IDM_ACRYLIC,
-                    Localize(L"acrylic_panels").c_str());
-            }
-            AppendMenuW(appearance, MF_STRING | (TransportControlsFlipped() ? MF_CHECKED : 0),
-                IDM_FLIP_TRANSPORT_CONTROLS, Localize(L"flip_transport_controls").c_str());
-            AppendMenuW(appearance, MF_STRING | (PeakMeterColorsEnabled() ? MF_CHECKED : 0), IDM_PEAK_METER_COLORS,
-                Localize(L"peak_meter_colors").c_str());
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(appearance), Localize(L"appearance").c_str());
-            this->tray.AppendSettings(menu);
-            HMENU languages = CreatePopupMenu();
-            availableLocales = api::ReadLocales();
-            std::sort(availableLocales.begin(), availableLocales.end());
-            const auto selectedLocale = api::ReadSelectedLocale();
-
-            for (size_t i = 0; i < availableLocales.size() && i <= IDM_LANGUAGE_LAST - IDM_LANGUAGE_FIRST; ++i) {
-                auto localeName = wtl::Wide(availableLocales[i]);
-                std::replace(localeName.begin(), localeName.end(), L'_', L'-');
-                wchar_t nativeName[LOCALE_NAME_MAX_LENGTH * 4] {};
-
-                if (!GetLocaleInfoEx(localeName.c_str(), LOCALE_SNATIVEDISPLAYNAME, nativeName, std::size(nativeName)))
-                {
-                    wcsncpy_s(nativeName, localeName.c_str(), _TRUNCATE);
-                }
-
-                AppendMenuW(languages, MF_STRING | (availableLocales[i] == selectedLocale ? MF_CHECKED : 0),
-                    IDM_LANGUAGE_FIRST + i, nativeName);
-            }
-
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(languages), Localize(L"language").c_str());
-            AppendMenuW(menu, MF_STRING, IDM_ACTIVITY_LOG, Localize(L"activity_log").c_str());
-            if (this->tray.CloseToTray()) {
-                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(menu, MF_STRING, IDM_EXIT, Localize(L"exit").c_str());
-            }
-        }
-        else {
-            const auto visualizers = api::ListVisualizers(*session.musikcore);
-
-            if (visualizers.size() == 1) {
-                Report(api::ShowVisualizer(*session.musikcore, 0));
-                DestroyMenu(menu);
-                return 0;
-            }
-
-            int index = 0;
-
-            for (const auto& name : visualizers) {
-                AppendMenuW(menu, MF_STRING, ++index, wtl::Wide(name).c_str());
+        for (int i = 0; i < 3; ++i) {
+            if (!frameLayout.tree.Contains(PaneItem(i)) && !dock.floating[i]) {
+                AppendMenuW(layout, MF_STRING, IDM_VIEW_GENRES + i, Localize(paneNames[i]).c_str());
             }
         }
 
+        AppendMenuW(layout, MF_STRING | (frameLayout.sourcesRight ? MF_CHECKED : 0), IDM_DOCK_SOURCES,
+            Localize(L"dock_sources_on_right").c_str());
+        AppendMenuW(layout, MF_STRING | (frameLayout.playbackTop ? MF_CHECKED : 0), IDM_DOCK_PLAYBACK,
+            Localize(L"dock_playback_at_top").c_str());
+        AppendMenuW(layout, MF_STRING | (frameLayout.tabsBottom ? MF_CHECKED : 0), IDM_DOCK_TABS,
+            Localize(L"dock_tabs_at_bottom").c_str());
+        AppendMenuW(layout, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(layout, MF_STRING, IDM_RESET_LAYOUT, Localize(L"reset_layout").c_str());
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(layout), Localize(L"layout").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_APPEARANCE, Localize(L"appearance_action").c_str());
+        HMENU languages = CreatePopupMenu();
+        availableLocales = api::ReadLocales();
+        std::sort(availableLocales.begin(), availableLocales.end());
+        const auto selectedLocale = api::ReadSelectedLocale();
+
+        for (size_t i = 0; i < availableLocales.size() && i <= IDM_LANGUAGE_LAST - IDM_LANGUAGE_FIRST; ++i) {
+            auto localeName = wtl::Wide(availableLocales[i]);
+            std::replace(localeName.begin(), localeName.end(), L'_', L'-');
+            wchar_t nativeName[LOCALE_NAME_MAX_LENGTH * 4] {};
+
+            if (!GetLocaleInfoEx(localeName.c_str(), LOCALE_SNATIVEDISPLAYNAME, nativeName, std::size(nativeName))) {
+                wcsncpy_s(nativeName, localeName.c_str(), _TRUNCATE);
+            }
+
+            AppendMenuW(languages, MF_STRING | (availableLocales[i] == selectedLocale ? MF_CHECKED : 0),
+                IDM_LANGUAGE_FIRST + i, nativeName);
+        }
+
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(languages), Localize(L"language").c_str());
+        AppendMenuW(menu, MF_STRING, IDM_ACTIVITY_LOG, Localize(L"activity_log").c_str());
+        if (this->tray.CloseToTray()) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, IDM_EXIT, Localize(L"exit").c_str());
+        }
         RECT rect {};
-        ::GetWindowRect(button, &rect);
-        const bool settings = id == IDC_SETTINGS;
-        const bool above = settings ? frameLayout.tabsBottom : !frameLayout.playbackTop;
-        const UINT flags =
-            TPM_RETURNCMD | (settings ? TPM_RIGHTALIGN : TPM_LEFTALIGN) | (above ? TPM_BOTTOMALIGN : TPM_TOPALIGN);
-        const int command = wtl::Theme::TrackMenu(
-            menu, flags, settings ? rect.right : rect.left, above ? rect.top : rect.bottom, m_hWnd);
-        if (command && id == IDC_SETTINGS) {
+        ::GetWindowRect(this->settingsButton, &rect);
+        const bool above = this->frameLayout.tabsBottom;
+        const UINT menuFlags = TPM_RETURNCMD | TPM_RIGHTALIGN | (above ? TPM_BOTTOMALIGN : TPM_TOPALIGN);
+        const int command =
+            wtl::Theme::TrackMenu(menu, menuFlags, rect.right, above ? rect.top : rect.bottom, this->m_hWnd);
+        if (command) {
             PostMessage(WM_COMMAND, command);
-        }
-        else if (command) {
-            Report(api::ShowVisualizer(*session.musikcore, command - 1));
         }
     }
     catch (const api::Error& error) {

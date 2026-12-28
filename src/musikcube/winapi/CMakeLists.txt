@@ -73,6 +73,7 @@ add_executable(musikcube-winapi WIN32
     app/button-icons.cpp
     app/commands.cpp
 
+    app/dialogs/appearance.cpp
     app/dialogs/configuration.cpp
     app/dialogs/dialogs.cpp
     app/dialogs/folders.cpp
@@ -117,6 +118,9 @@ add_executable(musikcube-winapi WIN32
     app/playback/artwork.cpp
     app/playback/commands.cpp
     app/playback/equalizer.cpp
+    app/playback/mini-backdrop.cpp
+    app/playback/mini-player.cpp
+    app/playback/mini-visual.cpp
     app/playback/playback-panel.cpp
     app/playback/spectrum.cpp
 
@@ -125,6 +129,7 @@ add_executable(musikcube-winapi WIN32
     app/settings/server-store.cpp
     app/settings/server.cpp
     app/settings/theme-settings.cpp
+    app/taskbar.cpp
     app/tray.cpp
     app/uri.cpp
 
@@ -132,12 +137,21 @@ add_executable(musikcube-winapi WIN32
 )
 
 target_include_directories(musikcube-winapi PRIVATE . resources)
+
+if(MSVC)
+    # C++/WinRT uses the experimental coroutine header in C++17.
+    set_source_files_properties(app/playback/mini-backdrop.cpp PROPERTIES
+        COMPILE_DEFINITIONS _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+endif()
+
 target_link_libraries(musikcube-winapi PRIVATE
     musikcore::musikcore
     smart-rules
     wtl-shared
     shlwapi
     crypt32
+    shcore
+    CoreMessaging
     windowscodecs
 )
 

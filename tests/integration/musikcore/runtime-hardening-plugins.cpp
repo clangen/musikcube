@@ -28,7 +28,7 @@ namespace runtime_tests {
     bool checkWindowsPlugins() {
         const std::string_view modules[] = {
             "nullout.dll", "directsoundout.dll", "wasapiout.dll",
-            "win32gdivis.dll", "win32globalhotkeys.dll", "cddadecoder.dll",
+            "win32globalhotkeys.dll", "cddadecoder.dll",
         };
         auto options = mc_context_options MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_PLUGINS;
@@ -37,7 +37,7 @@ namespace runtime_tests {
         const auto check = [&](bool enabled, bool nextEnabled) -> bool {
             api::Context context(options);
             const auto plugins = api::ListPlugins(context);
-            /* Windows outputs and both remaining integrations use C factories. */
+            /* Windows outputs and global hotkeys use C factories. */
             {
                 const auto outputs = audio::outputs::GetAllOutputs();
                 if (!TEST_CHECK(outputs.size() == (enabled ? 3u : 0u))) {
@@ -50,17 +50,11 @@ namespace runtime_tests {
                 if (enabled && !TEST_CHECK(std::string_view(outputs.back()->Name()) == "WASAPI")) {
                     return false;
                 }
-                const auto providers = plugin::ListVisualizerCapabilities();
-                const bool hasGdi = std::any_of(providers.begin(), providers.end(), [](const auto& provider) {
-                    return provider.id == "4b0f37f7-96fe-438c-acf2-bbdd53ce1ddf";
-                });
-                if (!TEST_CHECK(hasGdi == enabled) ||
-                    !TEST_CHECK(static_cast<bool>(plugin::FindPlaybackRemoteFactory(
+                if (!TEST_CHECK(static_cast<bool>(plugin::FindPlaybackRemoteFactory(
                         "e2678930-ecd4-43b8-85e0-e41d634445b2")) == enabled)) {
                     return false;
                 }
-                const auto visualizers = api::ListVisualizers(context);
-                if (!TEST_CHECK((std::find(visualizers.begin(), visualizers.end(), "GdiVis") != visualizers.end()) == enabled)) {
+                if (!TEST_CHECK(api::ListVisualizers(context).empty())) {
                     return false;
                 }
             }

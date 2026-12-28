@@ -442,8 +442,8 @@ private:
 
     LRESULT OnTray(WORD, WORD id, HWND, BOOL&) {
         if (id == HideToTray) {
-            if (this->tray.Show(
-                    this->m_hWnd, LoadIcon(nullptr, IDI_APPLICATION), L"WTL motion demo", RestoreDemo, this->trayMenu))
+            if (this->tray.Show(this->m_hWnd, LoadIcon(nullptr, IDI_APPLICATION), L"WTL motion demo", { RestoreDemo },
+                    this->trayMenu))
             {
                 ::ShowOwnedPopups(this->m_hWnd, FALSE);
                 ShowWindow(SW_HIDE);

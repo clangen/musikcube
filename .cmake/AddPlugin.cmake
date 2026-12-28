@@ -24,7 +24,7 @@ function(windows_configure_plugin target)
     # preserve the GUI subsystem in the PE headers of these DLLs.
     set(gui_subsystem_plugins
         directsoundout gmedecoder nullout supereqdsp taglib_plugin
-        wasapiout win32gdivis win32globalhotkeys)
+        wasapiout win32globalhotkeys)
     if(target IN_LIST gui_subsystem_plugins)
         target_link_options(${target} PRIVATE /SUBSYSTEM:WINDOWS)
     endif()

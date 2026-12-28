@@ -54,6 +54,8 @@
 
 ## Implementation
 
+- Default to compact layouts for new and revised dialogs. Match the platform's existing compact dialogs for font size, control heights, row spacing, and outer margins. Align labels and fields, keep related controls close together, and size the window to its contents. Leave room for translated text, display scaling, and keyboard focus. For WinAPI, use `IDD_AUDIO` and `IDD_APPEARANCE` in `src/musikcube/winapi/resources/app.rc` as the starting point.
+- Size text from the displayed strings, font, and display scale. Prefer layout helpers such as `wtl::LinearLayout::Text()` for native labels. For custom drawing, measure with the same renderer used to paint the text. Give flexible controls the remaining space and use the same layout for drawing and hit testing.
 - Avoid `friend` declarations for classes and functions unless absolutely necessary. Keep operations with the type that owns the state. Document why any exception needs private access.
 - Keep each class's stored state to the minimum its behavior requires. Keep temporary values local and give each fact one authoritative owner. Derive values from that owner when practical. Retain a second representation only for a concrete need, such as a consistent snapshot or a measured performance constraint.
 - Treat new nested bookkeeping types, especially those collected in containers and guarded by locks, as a warning sign during refactors. Trace the underlying need and prefer a simpler design that addresses it at its source; add the machinery only when its benefits justify the complexity.

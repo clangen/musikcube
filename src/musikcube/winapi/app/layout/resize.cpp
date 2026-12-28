@@ -3,6 +3,7 @@
 
 LRESULT MainWindow::OnSize(UINT, WPARAM, LPARAM value, BOOL&) {
     ArrangeChildren();
+    this->SyncMeters();
     return 0;
 }
 

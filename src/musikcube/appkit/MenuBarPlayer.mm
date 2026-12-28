@@ -531,7 +531,7 @@ continues to draw live levels even during a long color transition. */
     open.layer.borderColor = [NSColor.whiteColor colorWithAlphaComponent:.3].CGColor;
     open.layer.borderWidth = .75;
     open.contentTintColor = NSColor.whiteColor;
-    open.toolTip = @"Open full player";
+    open.toolTip = @"Show musikcube";
     [open setAccessibilityLabel:open.toolTip];
     [surface addSubview:open];
 }

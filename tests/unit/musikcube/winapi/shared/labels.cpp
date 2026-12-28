@@ -23,6 +23,7 @@ namespace {
 
     struct Owner {
         int labels = 0;
+        int commits = 0;
         int rows = 0;
         int screenRows = 0;
         int focusedRows = 0;
@@ -33,6 +34,9 @@ namespace {
     };
 
     LRESULT CALLBACK OwnerInput(HWND window, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR data) {
+        if (message == WM_HSCROLL && LOWORD(w) == TB_ENDTRACK) {
+            ++reinterpret_cast<Owner*>(data)->commits;
+        }
         if (message == WM_DRAWITEM) {
             auto& owner = *reinterpret_cast<Owner*>(data);
             auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(l);
@@ -405,7 +409,7 @@ namespace {
         owner.branches = false;
     }
 
-    void CheckToolbar(HWND parent, HDC dc) {
+    void CheckToolbar(HWND parent, HDC dc, Owner& owner) {
         const auto button = Child(parent, WC_BUTTONW, BS_OWNERDRAW | BS_ICON);
         assert(wtl::IconButton::Attach(button));
         assert(!wtl::Slider::Attach(button));
@@ -426,8 +430,19 @@ namespace {
         assert(!wtl::IconButton::Attach(slider));
         SendMessageW(slider, TBM_SETRANGE, FALSE, MAKELONG(-50, 50));
         SendMessageW(slider, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(0, 16));
+        SendMessageW(slider, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(50, 16));
+        assert(owner.commits == 0 && wtl::Slider::Tracking(slider));
         SendMessageW(slider, WM_LBUTTONUP, 0, MAKELPARAM(0, 16));
+        assert(owner.commits == 1);
         assert(SendMessageW(slider, TBM_GETPOS, 0, 0) == -50);
+        assert(!wtl::Slider::Tracking(slider));
+
+        SendMessageW(slider, WM_KEYDOWN, VK_RIGHT, 0);
+        assert(wtl::Slider::Tracking(slider));
+        SendMessageW(slider, WM_KEYUP, VK_RIGHT, 0);
+        assert(owner.commits == 2);
+        assert(!wtl::Slider::Tracking(slider));
+
         SendMessageW(slider, TBM_SETPOS, TRUE, 0);
         NMCUSTOMDRAW draw {};
         draw.hdr.hwndFrom = slider;
@@ -632,7 +647,7 @@ int main() {
     CheckHoverFade(parent, dc, false);
     CheckHoverFade(parent, dc, true);
     CheckBranches(parent, dc, owner);
-    CheckToolbar(parent, dc);
+    CheckToolbar(parent, dc, owner);
     CheckAcrylicControls(parent, dc);
     const wtl::SidebarMetrics metrics(16);
     assert(metrics.iconLeft == 12 && metrics.textLeft == 34);

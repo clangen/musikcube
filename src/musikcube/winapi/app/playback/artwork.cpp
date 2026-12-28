@@ -130,6 +130,9 @@ void Artwork::Dismiss(HWND owner) {
 }
 
 void Artwork::SetImage(HWND owner, Picture next) {
+    if (this->imageChanged) {
+        this->imageChanged(next.get());
+    }
     if (!next) {
         this->FadeCover(owner);
 
@@ -310,13 +313,18 @@ void Artwork::Read(api::Context& context, api::Playback& playback, HWND owner) {
         (state->transport_state == MC_PLAYBACK_STOPPED && state->stream != MC_PLAYBACK_STREAM_BUFFERING &&
             state->stream != MC_PLAYBACK_STREAM_BUFFERED))
     {
+        this->SetImage(owner, {});
         return;
     }
 
     auto track = playback.CurrentTrack();
 
     if (!track) {
-        this->SetImage(owner, {});
+        /* buffering can precede the new track identity. keep the last
+        accepted cover until the lookup has a definite result. */
+        if (state->stream != MC_PLAYBACK_STREAM_BUFFERING) {
+            this->SetImage(owner, {});
+        }
         return;
     }
 
@@ -331,7 +339,11 @@ void Artwork::Read(api::Context& context, api::Playback& playback, HWND owner) {
     const auto source = library->GetStatus().uuid;
     track->Read(context, { MC_TRACK_FIELD_THUMBNAIL_ID, MC_TRACK_FIELD_ALBUM, MC_TRACK_FIELD_ALBUM_ARTIST },
         [this, &context, owner, version, library, source](mc_result result, api::TrackPage page, std::string_view) {
-            if (version != revision || result != MC_OK || !page.Size()) {
+            if (version != this->revision) {
+                return;
+            }
+            if (result != MC_OK || !page.Size()) {
+                this->SetImage(owner, {});
                 return;
             }
 
@@ -367,14 +379,11 @@ void Artwork::Read(api::Context& context, api::Playback& playback, HWND owner) {
                             return;
                         }
 
-                        if (r == MC_ERROR_NOT_FOUND || (r == MC_OK && (!data.length || data.length > Limit))) {
+                        if (r != MC_OK || !data.length || data.length > Limit) {
                             state->target.SetImage(state->owner, {});
                             return;
                         }
 
-                        if (r != MC_OK) {
-                            return;
-                        }
 
                         state->target.Decode(GetAncestor(state->owner, GA_ROOTOWNER), state->file,
                             Bytes(data.data, data.data + data.length));
@@ -383,7 +392,7 @@ void Artwork::Read(api::Context& context, api::Playback& playback, HWND owner) {
                 if (r == MC_OK) {
                     state.release();
                 }
-                else if (r == MC_ERROR_NOT_FOUND) {
+                else {
                     this->SetImage(owner, {});
                 }
             });

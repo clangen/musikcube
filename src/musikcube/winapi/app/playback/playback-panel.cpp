@@ -1,7 +1,11 @@
 #include "shared/theme/theme.h"
 #include "shared/drawing/panel.h"
 #include <cwctype>
+#include <dwmapi.h>
 #include "playback-panel.h"
+#include "mini-visual.h"
+#include "shared/controls/slider.h"
+#include "app/settings/localization.h"
 #include "shared/text/encoding.h"
 #include <algorithm>
 #include <cmath>
@@ -35,13 +39,14 @@ std::wstring PlaybackPanel::Time(double seconds) {
 }
 
 void PlaybackPanel::DisplayTime(const mc_playback_state& playbackState) {
-    if (GetCapture() != position.m_hWnd) {
+    this->snapshot = playbackState;
+    if (!wtl::Slider::Tracking(this->position)) {
         SetTextIfChanged(elapsed, Time(playbackState.position));
     }
 
     SetTextIfChanged(durationLabel, Time(playbackState.duration));
 
-    if (GetCapture() != position.m_hWnd) {
+    if (!wtl::Slider::Tracking(this->position)) {
         position.SetPos(
             playbackState.duration > 0 ? (int) (SeekSteps * playbackState.position / playbackState.duration) : 0);
     }
@@ -50,13 +55,15 @@ void PlaybackPanel::DisplayTime(const mc_playback_state& playbackState) {
 void PlaybackPanel::Update(api::Context& context, api::Playback* playback, CWindow frame, CWindow status) {
     const auto state = playback ? playback->State() : std::nullopt;
     for (HWND control : { this->previous.m_hWnd, this->playPause.m_hWnd, this->stop.m_hWnd, this->next.m_hWnd,
-             this->shuffle.m_hWnd, this->repeat.m_hWnd, this->mute.m_hWnd, this->position.m_hWnd, this->volume.m_hWnd })
+             this->shuffle.m_hWnd, this->repeat.m_hWnd, this->mute.m_hWnd, this->volume.m_hWnd })
     {
         ::EnableWindow(control, state.has_value());
     }
 
     const mc_playback_state stopped = MC_PLAYBACK_STATE_DEFAULT;
     const auto playbackState = state.value_or(stopped);
+    this->available = state.has_value();
+    this->position.EnableWindow(this->available && playbackState.duration > 0);
     auto labelText = playbackState.transport_state == MC_PLAYBACK_PLAYING ? L"Pause" : L"Play";
 
     if (labelText != playbackLabel) {
@@ -81,11 +88,6 @@ void PlaybackPanel::Update(api::Context& context, api::Playback* playback, CWind
         else {
             frame.KillTimer(ClockTimer);
         }
-    }
-
-    if (playing != spectrumActive && mc_visualizer_set_spectrum_enabled(context.Get(), playing) == MC_OK) {
-        spectrumActive = playing;
-        frame.SetTimer(SpectrumTimer, SpectrumIntervalMs);
     }
 
     DisplayTime(playbackState);
@@ -133,7 +135,7 @@ void PlaybackPanel::Update(api::Context& context, api::Playback* playback, CWind
     const bool titlePresenceChanged = metadata.has_value() != this->hasMetadata;
     this->hasMetadata = metadata.has_value();
     this->loadingTrack = loading;
-    auto label = metadata ? wtl::Wide(metadata->Title()) : loading ? L"Loading\u2026" : L"nothing playing";
+    auto label = metadata ? wtl::Wide(metadata->Title()) : Localize(loading ? L"loading_track" : L"nothing_playing");
     auto trimCredit = [](std::wstring name) {
         size_t first = 0;
         size_t end = name.size();
@@ -194,6 +196,7 @@ void PlaybackPanel::Update(api::Context& context, api::Playback* playback, CWind
 
     if (label != songLabel || creditsChanged || loadingChanged || titlePresenceChanged) {
         songLabel = label;
+        DwmInvalidateIconicBitmaps(frame);
         this->nowPlaying.SetWindowText(label.c_str());
         this->nowPlaying.Invalidate(FALSE);
         frame.SetWindowText(metadata
@@ -203,13 +206,55 @@ void PlaybackPanel::Update(api::Context& context, api::Playback* playback, CWind
     }
 }
 
-void PlaybackPanel::TickSpectrum(api::Context& context, CWindow frame, CWindow status) {
-    RECT bounds {};
-    status.GetClientRect(&bounds);
-    bool active = spectrum.Update(context.Get(), MulDiv(bounds.right, 96, GetDpiForWindow(frame)), spectrumActive);
-    status.Invalidate(FALSE);
+void PlaybackPanel::SyncMeters(
+    api::Context& context, CWindow frame, bool mainVisible, bool miniVisible, bool thumbnailVisible) {
+    const bool compactMeter = miniVisible || thumbnailVisible;
+    if (!mainVisible && this->mainMeter) {
+        this->spectrum.Clear();
+    }
+    if (!compactMeter && this->miniMeter) {
+        this->miniSpectrum.Clear();
+    }
+    this->mainMeter = mainVisible;
+    this->miniMeter = compactMeter;
 
-    if (!spectrumActive && !active) {
+    /* keep one FFT stream. use the faster cadence only while Explorer
+    requests frames, then return to the normal player refresh rate. */
+    const UINT interval = thumbnailVisible ? ThumbnailIntervalMs : SpectrumIntervalMs;
+    const bool visible = mainVisible || compactMeter;
+    const bool capture = visible && this->isPlaying;
+    const bool changed = capture != this->spectrumActive;
+    if (changed && mc_visualizer_set_spectrum_enabled(context.Get(), capture) == MC_OK) {
+        this->spectrumActive = capture;
+    }
+
+    if (!visible) {
+        frame.KillTimer(SpectrumTimer);
+    }
+    else if (changed || interval != this->meterInterval) {
+        this->meterInterval = interval;
+        frame.SetTimer(SpectrumTimer, interval);
+    }
+}
+
+void PlaybackPanel::TickSpectrum(api::Context& context, CWindow frame, CWindow status) {
+    /* read the FFT once per tick. the two panels use different band
+    widths and decay independently after capture stops. */
+    SpectrumSample sample;
+    if (this->spectrumActive && !sample.Read(context.Get())) {
+        return;
+    }
+    bool active = false;
+    if (this->mainMeter) {
+        RECT bounds {};
+        status.GetClientRect(&bounds);
+        active = this->spectrum.Update(sample, MulDiv(bounds.right, USER_DEFAULT_SCREEN_DPI, GetDpiForWindow(frame)));
+        status.Invalidate(FALSE);
+    }
+    if (this->miniMeter) {
+        active |= this->miniSpectrum.Update(sample, mini::Width, true);
+    }
+    if (!this->spectrumActive && !active) {
         frame.KillTimer(SpectrumTimer);
     }
 }

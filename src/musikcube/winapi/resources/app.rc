@@ -47,6 +47,20 @@ END
 #include "server-settings.rcinc"
 
 #include "configuration.rcinc"
+
+IDD_APPEARANCE DIALOGEX 0,0,248,100
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_SETFONT
+CAPTION "appearance_settings"
+FONT 8,"Segoe UI"
+BEGIN
+    LTEXT "theme",-1,7,9,60,11
+    COMBOBOX IDC_THEME,69,6,172,96,CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    CONTROL "acrylic_panels",IDC_ACRYLIC,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,24,234,12
+    CONTROL "close_to_tray",IDC_CLOSE_TO_TRAY,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,37,234,12
+    CONTROL "flip_transport_controls",IDC_FLIP_TRANSPORT,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,50,234,12
+    CONTROL "peak_meter_colors",IDC_METER_COLORS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,7,63,234,12
+    DEFPUSHBUTTON "close",IDOK,191,78,50,16
+END
 IDI_MUSIKCUBE ICON "icons/musikCube.ico"
 
 #include "folders.rcinc"

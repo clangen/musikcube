@@ -7,19 +7,29 @@ namespace wtl {
     on the owner's UI thread. the owner receives ordinary WM_COMMANDs. */
     class TrayIcon {
     public:
-        TrayIcon() = default;
+        using Notify = decltype(&Shell_NotifyIconW);
+
+        explicit TrayIcon(Notify notify = Shell_NotifyIconW)
+        : notify(notify) {}
         TrayIcon(const TrayIcon&) = delete;
 
         ~TrayIcon() { Remove(); }
 
         TrayIcon& operator=(const TrayIcon&) = delete;
 
-        /* borrow the icon and optional popup menu until `Remove()` or owner teardown.
-        only hide the owner if this succeeds. activation (including keyboard
-        activation) and failed recovery after Explorer restarts send openCommand. */
-        bool Show(HWND owner, HICON icon, const wchar_t* tooltip, WORD openCommand, HMENU menu = nullptr);
+        /* the owner keeps the icon and menu alive until removal. on shell
+        recovery failure, fall back to activation unless a separate restore
+        command was supplied. */
+        struct Commands {
+            WORD activate;
+            WORD restore = 0;
+            WORD dismiss = 0;
+            WORD refresh = 0;
+        };
+        bool Show(HWND owner, HICON icon, const wchar_t* tooltip, Commands commands, HMENU menu = nullptr);
         bool Installed() const { return this->installed; }
-        bool Notify(const wchar_t* title, const wchar_t* message) const;
+        bool SetIcon(HICON icon);
+        RECT Bounds() const;
         void Remove();
 
     private:
@@ -27,9 +37,11 @@ namespace wtl {
         bool Install();
         void Popup(POINT point);
 
+        Notify notify;
         NOTIFYICONDATAW data {};
         bool installed = false;
-        WORD openCommand = 0;
+        Commands commands {};
+        POINT activation { -1, -1 };
         HMENU menu = nullptr;
     };
 }

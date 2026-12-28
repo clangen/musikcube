@@ -10,6 +10,7 @@ const systemDlls = [
   'combase.dll',
   'comctl32.dll',
   'comdlg32.dll',
+  'coremessaging.dll',
   'crypt32.dll',
   'd3d9.dll',
   'd3d11.dll',

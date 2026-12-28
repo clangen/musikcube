@@ -1,12 +1,16 @@
 #include "app/playback/spectrum.h"
+#include "app/playback/mini-visual.h"
 #include "shared/drawing/rounded.h"
 #include "shared/theme/theme.h"
 #include <musikcore/visualizer.h>
 #undef NDEBUG
 #include <cassert>
 
+static int reads = 0;
+
 /* light every row without requiring a playback device. */
 mc_result MC_CALL mc_visualizer_read_spectrum(const mc_context*, float* bins, size_t capacity, uint32_t* rate) {
+    ++reads;
     std::fill_n(bins, capacity, 85.f);
     *rate = 48000;
     return MC_OK;
@@ -25,7 +29,14 @@ int main() {
     auto previous = SelectObject(dc, bitmap);
     const auto background = wtl::Theme::Current().background;
     Spectrum spectrum;
-    assert(spectrum.Update(nullptr, 192, true));
+    SpectrumSample sample;
+    assert(sample.Read(nullptr));
+    assert(spectrum.Update(sample, 192));
+    Spectrum popup;
+    popup.Update(sample, mini::Width, true);
+    assert(reads == 1 && popup.Levels().size() == mini::Bands);
+    popup.Clear();
+    assert(popup.Levels().empty());
 
     for (int height = 15; height <= 80; ++height) {
         const RECT bounds { 3, 5, 195, 5 + height };

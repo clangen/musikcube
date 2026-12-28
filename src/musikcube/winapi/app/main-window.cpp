@@ -20,6 +20,13 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
     if (!frame.Attach(m_hWnd, paintTabs)) {
         return -1;
     }
+
+    /* the thumbnail belongs to the frame for its entire lifetime. the
+    toolbar buttons must wait until Explorer creates a taskbar entry. */
+    const BOOL enabled = TRUE;
+    DwmSetWindowAttribute(this->m_hWnd, DWMWA_HAS_ICONIC_BITMAP, &enabled, sizeof(enabled));
+    DwmSetWindowAttribute(this->m_hWnd, DWMWA_FORCE_ICONIC_REPRESENTATION, &enabled, sizeof(enabled));
+
     ApplyCaptionTheme();
     frameLayout.LoadDocking();
 
@@ -58,6 +65,13 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
     {
         return -1;
     }
+    this->mini.Initialize(this->m_hWnd, this->transport, [this]() {
+        this->SyncMeters();
+    });
+    this->cover.imageChanged = [this](CImage* image) {
+        this->mini.SetCover(image);
+        DwmInvalidateIconicBitmaps(this->m_hWnd);
+    };
     cover.revealChanged = [this] {
         Relayout();
     };
@@ -90,7 +104,6 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
 
         LoadCollection();
         this->tray.Initialize(this->m_hWnd);
-        this->UpdateTrayPlayback(false);
 
         if (frameLayout.tree.Contains(DockItem::Equalizer)) {
             equalizer = CreateDockedEqualizer(*session.musikcore, m_hWnd);
@@ -113,17 +126,6 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
 void MainWindow::ListenForUpdates() {
     session.playbackListener = session.playback->RegisterListener([this](const mc_playback_event& notification) {
         this->UpdatePlayback();
-
-        if (!this->closing && this->tray.NotificationsEnabled()) {
-            if (notification.type == MC_PLAYBACK_CHANGED_TARGET) {
-                this->UpdateTrayPlayback(false);
-            }
-            else if (notification.type == MC_PLAYBACK_CHANGED_TRACK || notification.type == MC_PLAYBACK_CHANGED_STATE) {
-                /* a track transition can publish stop, track and play in succession. */
-                constexpr UINT settleMs = 250;
-                this->SetTimer(NotificationTimer, settleMs);
-            }
-        }
 
         if (notification.type == MC_PLAYBACK_CHANGED_TRACK || notification.type == MC_PLAYBACK_CHANGED_TARGET) {
             this->ReadCover();
@@ -190,33 +192,67 @@ LRESULT MainWindow::OnMinimum(UINT, WPARAM, LPARAM l, BOOL&) {
     return 0;
 }
 
-void MainWindow::UpdateTrayPlayback(bool notify) {
-    this->KillTimer(NotificationTimer);
-    try {
-        this->tray.UpdatePlayback(this->connections->PlaybackForTab(), notify);
-    }
-    catch (const api::Error& error) {
-        this->Report(error.Result());
+void MainWindow::SyncMeters(bool showing) {
+    if (!this->closing && this->session.musikcore) {
+        if (!showing || !this->transport.isPlaying) {
+            this->thumbnail = Thumbnail::Idle;
+        }
+        this->transport.SyncMeters(*this->session.musikcore, this->m_hWnd,
+            showing && !this->IsIconic() && this->status.IsWindowVisible(), this->mini.Visible(),
+            this->thumbnail != Thumbnail::Idle);
     }
 }
 
-LRESULT MainWindow::OnTray(WORD, WORD id, HWND, BOOL&) {
-    if (id == IDM_EXIT) {
-        this->ShowWindow(SW_HIDE);
+LRESULT MainWindow::OnVisibility(UINT, WPARAM shown, LPARAM, BOOL& handled) {
+    this->SyncMeters(shown != 0);
+    handled = FALSE;
+    return 0;
+}
+
+LRESULT MainWindow::OnEndSession(UINT, WPARAM ending, LPARAM, BOOL& handled) {
+    if (ending) {
         this->DestroyWindow();
     }
-    else if (id == IDM_TRAY_RESTORE) {
-        this->tray.Restore();
+    handled = FALSE;
+    return 0;
+}
+
+LRESULT MainWindow::OnTray(WORD event, WORD id, HWND, BOOL&) {
+    if (!this->IsWindowEnabled() && (id == IDM_TRAY_TOGGLE || id == IDM_TRAY_RESTORE)) {
+        ::SetForegroundWindow(::GetLastActivePopup(this->m_hWnd));
+        return 0;
+    }
+
+    if (id == IDM_TRAY_TOGGLE && this->tray.CloseToTray()) {
+        this->mini.Toggle(this->tray.Bounds(), event == NIN_KEYSELECT, this->frame.AcrylicActive());
     }
     else {
-        this->tray.Toggle(id);
-        this->UpdateTrayPlayback(false);
+        this->mini.Dismiss(true);
+
+        if (id == IDM_EXIT) {
+            this->ShowWindow(SW_HIDE);
+            this->DestroyWindow();
+        }
+        else if (id == IDM_TRAY_RESTORE) {
+            this->tray.Restore();
+            this->SyncMeters();
+            if (!this->tray.CloseToTray()) {
+                this->session.activityLog.Append(Localize(L"tray_unavailable"));
+            }
+        }
+        else if (id == IDM_TRAY_REFRESH) {
+            this->tray.RefreshIcon();
+        }
     }
     return 0;
 }
 
 LRESULT MainWindow::OnClose(UINT, WPARAM, LPARAM, BOOL&) {
-    if (!this->tray.Hide()) {
+    if (this->tray.CloseToTray()) {
+        this->mini.Dismiss();
+        this->tray.Hide();
+    }
+    else {
         this->SendMessage(WM_COMMAND, IDM_EXIT);
     }
     return 0;
@@ -226,7 +262,8 @@ LRESULT MainWindow::OnDestroy(UINT, WPARAM, LPARAM, BOOL&) {
     // Callbacks can still run while panes are being torn down. Make them
     // ignore late results before releasing controls and closing the session.
     closing = true;
-    this->KillTimer(NotificationTimer);
+    this->taskbar.Release();
+    this->mini.Shutdown();
     this->tray.Remove();
 
     for (int i = 0; i < PaneIndex::Count; ++i) {
@@ -271,10 +308,6 @@ LRESULT MainWindow::OnWake(UINT, WPARAM, LPARAM, BOOL&) {
 
 LRESULT MainWindow::OnTimer(UINT, WPARAM id, LPARAM, BOOL&) {
     switch (id) {
-        case NotificationTimer:
-            this->UpdateTrayPlayback(true);
-            break;
-
         case CategoryRetryTimer:
             KillTimer(CategoryRetryTimer);
             categories.RetryPages();
@@ -286,6 +319,18 @@ LRESULT MainWindow::OnTimer(UINT, WPARAM id, LPARAM, BOOL&) {
 
         case PlaybackPanel::SpectrumTimer:
             transport.TickSpectrum(*session.musikcore, m_hWnd, status);
+            this->mini.Update();
+
+            /* only ask for another frame after Explorer has consumed the
+            previous one. if it stops asking, release the preview's meter. */
+            if (this->thumbnail == Thumbnail::Ready) {
+                this->thumbnail = Thumbnail::Waiting;
+                DwmInvalidateIconicBitmaps(this->m_hWnd);
+            }
+            else if (this->thumbnail == Thumbnail::Waiting) {
+                this->thumbnail = Thumbnail::Idle;
+                this->SyncMeters();
+            }
             break;
 
         case SummaryRetryTimer:
@@ -333,6 +378,9 @@ int RunMainWindow(int show, bool indexer, std::wstring remoteHost) {
     MSG message {};
 
     while (GetMessage(&message, nullptr, 0, 0) > 0) {
+        if (window.TranslateMini(message)) {
+            continue;
+        }
         if (message.message == WM_KEYDOWN || message.message == WM_LBUTTONDOWN || message.message == WM_RBUTTONDOWN ||
             message.message == WM_MBUTTONDOWN || message.message == WM_MOUSEWHEEL)
         {

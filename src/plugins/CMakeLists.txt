@@ -43,7 +43,7 @@ if(WIN32)
   set(tag_reader taglib_plugin)
   set(openmpt_decoder libopenmptdecoder)
 
-  foreach(plugin IN ITEMS asioout cddadecoder directsoundout wasapiout win32globalhotkeys win32gdivis)
+  foreach(plugin IN ITEMS asioout cddadecoder directsoundout wasapiout win32globalhotkeys)
     musikcube_visit_plugin(${plugin})
   endforeach()
 else()

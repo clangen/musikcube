@@ -10,11 +10,19 @@ public:
     static constexpr UINT SpectrumTimer = 2;
     static constexpr UINT ClockTimer = 3;
     static constexpr UINT ClockIntervalMs = 200;
-    static constexpr UINT SpectrumIntervalMs = 67; // About 15 updates per second.
+    static constexpr UINT SpectrumIntervalMs = 67;
+    static constexpr UINT ThumbnailIntervalMs = 33;
 
+    void SyncMeters(
+        musik::core::api::Context& context, CWindow frame, bool mainVisible, bool miniVisible, bool thumbnailVisible);
     void TickSpectrum(musik::core::api::Context& context, CWindow frame, CWindow status);
     void StopTimers(musik::core::api::Context& context, CWindow frame);
-    Spectrum spectrum;
+    Spectrum spectrum, miniSpectrum;
+    const std::wstring& Title() const { return this->songLabel; }
+    const std::wstring& Artist() const { return this->creditArtist; }
+    const std::wstring& Album() const { return this->creditAlbum; }
+    bool available = false;
+    mc_playback_state snapshot = MC_PLAYBACK_STATE_DEFAULT;
     void Update(
         musik::core::api::Context& context, musik::core::api::Playback* playback, CWindow frame, CWindow status);
     void DisplayTime(const mc_playback_state& playbackState);
@@ -32,6 +40,8 @@ public:
     bool shuffleActive = false, repeatActive = false, muteActive = false;
 
 private:
+    bool mainMeter = false, miniMeter = false;
+    UINT meterInterval = SpectrumIntervalMs;
     int displayedVolume = -1;
     std::wstring playbackLabel, songLabel, creditArtist, creditAlbum;
 };

@@ -10,9 +10,9 @@ namespace wtl {
         const UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     }
 
-    bool TrayIcon::Show(HWND owner, HICON icon, const wchar_t* tooltip, WORD command, HMENU popup) {
+    bool TrayIcon::Show(HWND owner, HICON icon, const wchar_t* tooltip, Commands commands, HMENU popup) {
         DWORD_PTR existing = 0;
-        if (this->data.hWnd || !icon || !command || !callback || !taskbarCreated ||
+        if (this->data.hWnd || !icon || !commands.activate || !callback || !taskbarCreated ||
             GetWindowThreadProcessId(owner, nullptr) != GetCurrentThreadId() || GetAncestor(owner, GA_ROOT) != owner ||
             GetWindowSubclass(owner, Input, callback, &existing) ||
             !SetWindowSubclass(owner, Input, callback, reinterpret_cast<DWORD_PTR>(this)))
@@ -27,7 +27,7 @@ namespace wtl {
         this->data.uCallbackMessage = callback;
         this->data.hIcon = icon;
         wcsncpy_s(this->data.szTip, tooltip ? tooltip : L"", _TRUNCATE);
-        this->openCommand = command;
+        this->commands = commands;
         this->menu = popup;
         if (!Install()) {
             Remove();
@@ -37,33 +37,45 @@ namespace wtl {
     }
 
     bool TrayIcon::Install() {
-        this->installed = Shell_NotifyIconW(NIM_ADD, &this->data) != FALSE;
+        this->installed = this->notify(NIM_ADD, &this->data) != FALSE;
         if (!this->installed) {
             return false;
         }
         this->data.uVersion = NOTIFYICON_VERSION_4;
-        return Shell_NotifyIconW(NIM_SETVERSION, &this->data) != FALSE;
+        return this->notify(NIM_SETVERSION, &this->data) != FALSE;
     }
 
-    bool TrayIcon::Notify(const wchar_t* title, const wchar_t* message) const {
-        if (!this->installed || !message || !*message) {
+    bool TrayIcon::SetIcon(HICON icon) {
+        if (!this->installed || !icon) {
             return false;
         }
-        /* keep transient text out of the icon data used to recover after
-        Explorer restarts. stale playback messages can be discarded. */
-        auto notice = this->data;
-        notice.uFlags = NIF_INFO | NIF_REALTIME;
-        notice.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
-        wcsncpy_s(notice.szInfoTitle, title ? title : L"", _TRUNCATE);
-        wcsncpy_s(notice.szInfo, message, _TRUNCATE);
-        return Shell_NotifyIconW(NIM_MODIFY, &notice) != FALSE;
+        auto update = this->data;
+        update.hIcon = icon;
+        if (!this->notify(NIM_MODIFY, &update)) {
+            return false;
+        }
+        this->data.hIcon = icon;
+        return true;
+    }
+
+    RECT TrayIcon::Bounds() const {
+        NOTIFYICONIDENTIFIER id { sizeof(id), this->data.hWnd, this->data.uID };
+        RECT bounds {};
+        if (this->installed && SUCCEEDED(Shell_NotifyIconGetRect(&id, &bounds)) && !IsRectEmpty(&bounds)) {
+            return bounds;
+        }
+        POINT point = this->activation;
+        if (point.x == -1 && point.y == -1) {
+            GetCursorPos(&point);
+        }
+        return { point.x, point.y, point.x + 1, point.y + 1 };
     }
 
     void TrayIcon::Remove() {
         if (this->data.hWnd) {
             RemoveWindowSubclass(this->data.hWnd, Input, callback);
             if (this->installed) {
-                Shell_NotifyIconW(NIM_DELETE, &this->data);
+                this->notify(NIM_DELETE, &this->data);
                 this->installed = false;
             }
             this->data = {};
@@ -77,14 +89,11 @@ namespace wtl {
         }
         const HWND owner = this->data.hWnd;
         if (point.x == -1 && point.y == -1) {
-            NOTIFYICONIDENTIFIER id { sizeof(id), owner, this->data.uID };
-            RECT bounds {};
-            if (SUCCEEDED(Shell_NotifyIconGetRect(&id, &bounds))) {
-                point = { bounds.left, bounds.top };
-            }
-            else {
-                GetCursorPos(&point);
-            }
+            const auto bounds = this->Bounds();
+            point = { bounds.left, bounds.top };
+        }
+        if (this->commands.dismiss) {
+            SendMessageW(owner, WM_COMMAND, this->commands.dismiss, 0);
         }
         SetForegroundWindow(owner);
         const auto command =
@@ -100,19 +109,23 @@ namespace wtl {
         }
         else if (message == taskbarCreated) {
             /* a DPI change can also trigger this broadcast with the icon still present. */
-            if (!Shell_NotifyIconW(NIM_MODIFY, &self.data) && !self.Install()) {
-                const WORD command = self.openCommand;
+            if (!self.notify(NIM_MODIFY, &self.data) && !self.Install()) {
+                const WORD command = self.commands.restore ? self.commands.restore : self.commands.activate;
                 self.Remove();
                 PostMessageW(owner, WM_COMMAND, command, 0);
+            }
+            else if (self.commands.refresh) {
+                PostMessageW(owner, WM_COMMAND, self.commands.refresh, 0);
             }
         }
         else if (message == callback && HIWORD(l) == self.data.uID) {
             switch (LOWORD(l)) {
                 case NIN_SELECT:
                 case NIN_KEYSELECT:
-                case NIN_BALLOONUSERCLICK:
-                    PostMessageW(owner, WM_COMMAND, self.openCommand, 0);
+                    self.activation = { GET_X_LPARAM(w), GET_Y_LPARAM(w) };
+                    PostMessageW(owner, WM_COMMAND, MAKEWPARAM(self.commands.activate, LOWORD(l)), 0);
                     break;
+
                 case WM_CONTEXTMENU:
                     self.Popup({ GET_X_LPARAM(w), GET_Y_LPARAM(w) });
                     break;

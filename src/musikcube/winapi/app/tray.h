@@ -1,38 +1,32 @@
 #pragma once
 #include "shared/wtl-controls.h"
 #include "shared/controls/tray-icon.h"
+#include "shared/animation/animation.h"
 #include <atluser.h>
-#include <musikcore/playback.hpp>
-#include <string>
 
-struct PlaybackNotice {
-    mc_playback_transport_state state = MC_PLAYBACK_STOPPED;
-    int64_t track = 0;
-    std::wstring title, artist;
-
-    bool ChangedFrom(const PlaybackNotice& previous, bool tracks, bool states) const;
-};
+COLORREF TaskbarInk();
 
 class PlayerTray {
 public:
+    explicit PlayerTray(wtl::TrayIcon::Notify notify = Shell_NotifyIconW)
+    : icon(notify) {}
+    ~PlayerTray();
     void Initialize(HWND window);
-    void AppendSettings(HMENU menu) const;
-    void Toggle(WORD command);
-    bool CloseToTray() const { return this->closeToTray; }
-    bool NotificationsEnabled() const { return this->notifyTrack || this->notifyState; }
-    bool Hide();
+    bool CloseToTray() const { return this->icon.Installed(); }
+    bool SetEnabled(bool enabled);
+    void RefreshIcon();
+    RECT Bounds() const { return this->icon.Bounds(); }
+    void Hide();
     void Restore();
-    void Remove() { this->icon.Remove(); }
-    void UpdatePlayback(musik::core::api::Playback* playback, bool notify);
+    void Remove();
 
 private:
-    bool EnsureIcon();
-
+    bool Install();
+    void Fade(bool show);
     HWND owner = nullptr;
     CMenu menu;
+    HICON mark = nullptr;
     wtl::TrayIcon icon;
-    bool closeToTray = false;
-    bool notifyTrack = false;
-    bool notifyState = false;
-    PlaybackNotice previous;
+    wtl::Animation fade;
+    double opacity = 1;
 };

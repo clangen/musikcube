@@ -7,6 +7,8 @@
 
 namespace wtl {
     namespace {
+        constexpr wchar_t KeyboardSeek[] = L"wtl.Slider.KeyboardSeek";
+
         struct Track {
             RECT bounds;
             bool vertical;
@@ -38,6 +40,16 @@ namespace wtl {
         }
 
         LRESULT CALLBACK BarInput(HWND bar, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+            /* native trackbars send line and page notifications on key
+            down and TB_ENDTRACK on release. keep clock updates from
+            resetting a keyboard seek while the key is held. */
+            if (message == WM_KEYDOWN && w >= VK_PRIOR && w <= VK_DOWN) {
+                SetPropW(bar, KeyboardSeek, bar);
+            }
+            else if (message == WM_KEYUP || message == WM_KILLFOCUS || message == WM_NCDESTROY) {
+                RemovePropW(bar, KeyboardSeek);
+            }
+
             if (message == WM_ERASEBKGND) {
                 return 1;
             }
@@ -81,6 +93,14 @@ namespace wtl {
                 MAKEWPARAM(finished ? TB_ENDTRACK : TB_THUMBTRACK, position), (LPARAM) bar);
             return 0;
         }
+    }
+
+    bool Slider::Tracking(HWND bar) {
+        return GetCapture() == bar || GetPropW(bar, KeyboardSeek) != nullptr;
+    }
+
+    RECT Slider::TrackBounds(HWND bar) {
+        return Channel(bar).bounds;
     }
 
     bool Slider::Attach(HWND bar) {

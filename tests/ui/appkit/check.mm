@@ -1780,7 +1780,7 @@ static void checkMenuBarPlayer(Browser *app) {
           "close hides the library and stops capture while playback continues");
 
     NSMenu *commands = [app menuBarCommands];
-    check([commands itemWithTitle:@"Open full player"].action == @selector(restorePlayer:) &&
+    check([commands itemWithTitle:@"Show musikcube"].action == @selector(restorePlayer:) &&
               [commands itemWithTitle:@"Quit"].action == @selector(terminate:) &&
               [commands itemWithTitle:@"Quit"].target == NSApp,
           "menu bar commands restore the window or quit the app");
@@ -1923,7 +1923,9 @@ static void checkMenuBarPlayer(Browser *app) {
         return state && state->position == 0 && app->seek.doubleValue == 0;
     });
 
-    [findControl(mini.contentView, @"openFullPlayer") performClick:nil];
+    NSControl *chevron = findControl(mini.contentView, @"openFullPlayer");
+    check([chevron.toolTip isEqualToString:@"Show musikcube"], "the chevron matches the menu bar command");
+    [chevron performClick:nil];
     check(app->window.visible && app->menuBarItem == item && !app->miniPlayer,
           "the chevron restores the library without removing the icon");
 

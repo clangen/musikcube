@@ -66,7 +66,7 @@ To replace a whole row, override `DrawRow()` and return true. Use `row.bounds` f
 
 ### Notification area
 
-Keep a [TrayIcon](controls/tray-icon.h) on the window's UI thread. Call `tray.Show(hwnd, icon, tooltip, restoreId, popup)` and hide the window only if it succeeds. Keep the icon and optional popup menu alive until `tray.Remove()` or window destruction. Call `tray.Notify(title, message)` to request a silent Windows notification. Clicking the icon or notification sends the restore command via `WM_COMMAND`. Keep the icon installed while notifications are enabled. If Explorer restarts, the icon registers again or posts the restore command if registration fails.
+Keep a [TrayIcon](controls/tray-icon.h) on the owner's UI thread. Keep its icon and menu alive until removal. Pass separate commands for activation, restoring the owner after failed Explorer recovery, dismissing a popup before the context menu opens and refreshing the icon after shell changes. Use `Bounds()` to anchor a popup. Hide the owner only after `Show()` succeeds.
 
 ## Resize, dock and animate
 

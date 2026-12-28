@@ -158,17 +158,30 @@ LRESULT MainWindow::OnScroll(UINT, WPARAM event, LPARAM control, BOOL&) {
         return 0;
     }
 
-    if ((HWND) control == transport.position.m_hWnd) {
+    const HWND slider = reinterpret_cast<HWND>(control);
+    if (slider && (slider == this->transport.position.m_hWnd || slider == this->mini.Slider())) {
         auto playbackState = playback->State();
 
         if (playbackState && playbackState->duration > 0) {
-            double target = playbackState->duration * transport.position.GetPos() / double(PlaybackPanel::SeekSteps);
+            const auto step = ::SendMessageW(slider, TBM_GETPOS, 0, 0);
+            const double target = playbackState->duration * step / double(PlaybackPanel::SeekSteps);
 
-            if (LOWORD(event) == TB_THUMBTRACK) {
-                transport.elapsed.SetWindowText(PlaybackPanel::Time(target).c_str());
+            /* the mouse and keyboard both finish with TB_ENDTRACK. line
+            and page notifications only preview the new position. */
+            if (LOWORD(event) != TB_ENDTRACK) {
+                if (slider == this->transport.position.m_hWnd) {
+                    this->transport.elapsed.SetWindowText(PlaybackPanel::Time(target).c_str());
+                }
+                this->mini.Update();
             }
             else {
-                this->Report(playback->Seek(target));
+                const auto result = playback->Seek(target);
+                if (result == MC_OK) {
+                    playbackState->position = target;
+                }
+                this->transport.DisplayTime(*playbackState);
+                this->mini.Update();
+                this->Report(result);
             }
         }
     }
@@ -210,11 +223,20 @@ void MainWindow::UpdatePlayback() {
     }
 
     try {
+        const bool playing = this->transport.isPlaying;
+        const bool available = this->transport.available;
         auto previousId = transport.playingId;
         auto hadActiveTrack = transport.hasActiveTrack;
         const bool hadTrackLine = transport.hasMetadata || transport.loadingTrack;
         this->transport.Update(
             *this->session.musikcore, this->connections->PlaybackForTab(), this->m_hWnd, this->status);
+
+        if (playing != this->transport.isPlaying || available != this->transport.available) {
+            this->UpdateTaskbar();
+        }
+
+        this->mini.Update();
+        this->SyncMeters();
 
         if ((transport.hasMetadata || transport.loadingTrack) != hadTrackLine) {
             Relayout();
@@ -275,6 +297,7 @@ void MainWindow::UpdatePlaybackClock() {
         if (auto* playback = this->connections->PlaybackForTab()) {
             if (auto state = playback->State()) {
                 this->transport.DisplayTime(*state);
+                this->mini.Update();
             }
         }
     }

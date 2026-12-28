@@ -20,7 +20,9 @@ winapi_unit_test(theme app/settings/theme-settings.cpp)
 target_link_libraries(musikcube-winapi-theme-test PRIVATE musikcore::musikcore)
 
 winapi_unit_test(tray app/tray.cpp app/settings/localization.cpp)
-target_link_libraries(musikcube-winapi-tray-test PRIVATE musikcore::musikcore)
+target_link_libraries(musikcube-winapi-tray-test PRIVATE musikcore::musikcore shcore)
+
+winapi_unit_test(mini-visual app/playback/mini-visual.cpp)
 
 # these tests only need SDK declarations. importing the DLL would conflict
 # with the spectrum test's own `mc_visualizer_read_spectrum()` implementation.

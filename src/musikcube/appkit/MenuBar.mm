@@ -161,7 +161,7 @@ and the mini-player can also sit above the library. */
 
 - (NSMenu *)menuBarCommands {
     NSMenu *menu = [NSMenu new];
-    NSMenuItem *open = [menu addItemWithTitle:@"Open full player"
+    NSMenuItem *open = [menu addItemWithTitle:@"Show musikcube"
                                        action:@selector(restorePlayer:)
                                 keyEquivalent:@""];
     open.target = self;

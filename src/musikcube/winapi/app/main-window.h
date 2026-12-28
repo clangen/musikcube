@@ -8,6 +8,7 @@
 #include "shared/text/encoding.h"
 #include "session.h"
 #include "app/tray.h"
+#include "app/playback/mini-player.h"
 #include "app/navigation/navigation.h"
 #include "app/library/track-selection.h"
 #include "../../shared/queue-removal.h"
@@ -22,6 +23,8 @@
 #include "resources/resources.h"
 #include "app/settings/localization.h"
 #include <windowsx.h>
+#include <dwmapi.h>
+#include <shobjidl.h>
 #include <shlwapi.h>
 #include <algorithm>
 #include <atlgdi.h>
@@ -70,6 +73,8 @@ public:
     // clang-format off
     BEGIN_MSG_MAP(MainWindow)
         MESSAGE_HANDLER(WM_CREATE, OnCreate)
+        MESSAGE_HANDLER(taskbarCreated, OnTaskbarCreated)
+        MESSAGE_HANDLER(WM_DWMSENDICONICTHUMBNAIL, OnThumbnail)
         MESSAGE_HANDLER(CloseLibraryTab, OnCloseLibraryTab)
         COMMAND_ID_HANDLER(IDC_CONNECTIONS, OnCollection)
         COMMAND_ID_HANDLER(IDC_RECONNECT, OnCollection)
@@ -79,7 +84,13 @@ public:
         MESSAGE_HANDLER(FloatingMoved, OnFloatingMoveEnd)
         MESSAGE_HANDLER(FloatingClose, OnFloatingClose)
         COMMAND_ID_HANDLER(IDM_ACTIVITY_LOG, OnLog)
-        COMMAND_RANGE_HANDLER(IDM_CLOSE_TO_TRAY, IDM_EXIT, OnTray)
+        COMMAND_ID_HANDLER(IDM_TRAY_TOGGLE, OnTray)
+        COMMAND_ID_HANDLER(IDM_TRAY_RESTORE, OnTray)
+        COMMAND_ID_HANDLER(IDM_TRAY_DISMISS, OnTray)
+        COMMAND_ID_HANDLER(IDM_TRAY_REFRESH, OnTray)
+        COMMAND_ID_HANDLER(IDM_EXIT, OnTray)
+        MESSAGE_HANDLER(WM_SHOWWINDOW, OnVisibility)
+        MESSAGE_HANDLER(WM_ENDSESSION, OnEndSession)
         COMMAND_RANGE_HANDLER(IDM_LANGUAGE_FIRST, IDM_LANGUAGE_LAST, OnLanguage)
         MESSAGE_HANDLER(WM_GETMINMAXINFO, OnMinimum)
         MESSAGE_HANDLER(WM_DPICHANGED, OnDpi)
@@ -123,10 +134,7 @@ public:
         COMMAND_RANGE_HANDLER(IDM_DOCK_SOURCES, IDM_DOCK_PLAYBACK, OnDockCommand)
         COMMAND_ID_HANDLER(IDM_DOCK_TABS, OnDockCommand)
         COMMAND_ID_HANDLER(IDM_RESET_LAYOUT, OnResetLayout)
-        COMMAND_RANGE_HANDLER(IDM_THEME_SYSTEM, IDM_THEME_GRUVBOX, OnAppearance)
-        COMMAND_ID_HANDLER(IDM_ACRYLIC, OnAppearance)
-        COMMAND_ID_HANDLER(IDM_FLIP_TRANSPORT_CONTROLS, OnAppearance)
-        COMMAND_ID_HANDLER(IDM_PEAK_METER_COLORS, OnAppearance)
+        COMMAND_ID_HANDLER(IDM_APPEARANCE, OnAppearance)
         COMMAND_ID_HANDLER(IDM_AUDIO_SETTINGS, OnSettings)
         COMMAND_ID_HANDLER(IDM_ADVANCED_SETTINGS, OnSettings)
         COMMAND_ID_HANDLER(IDM_SERVER_SETTINGS, OnSettings)
@@ -164,6 +172,7 @@ public:
     // clang-format on
 
     void Show(int command) { frame.Show(command); }
+    bool TranslateMini(MSG& msg) { return this->mini.Translate(msg); }
     void Zoom(int delta);
     bool CancelDrag();
     void RestoreLibrarySelection(const std::wstring& remoteHost);
@@ -187,7 +196,6 @@ private:
     static constexpr UINT SearchTimer = 1;
     static constexpr UINT SummaryRetryTimer = 4;
     static constexpr UINT CategoryRetryTimer = 7;
-    static constexpr UINT NotificationTimer = 8;
 
     static constexpr UINT SearchDebounceMs = 300;
     static constexpr UINT CategoryRetryMs = 250;
@@ -204,7 +212,17 @@ private:
     LRESULT OnMinimum(UINT, WPARAM, LPARAM l, BOOL&);
     LRESULT OnClose(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTray(WORD, WORD id, HWND, BOOL&);
-    void UpdateTrayPlayback(bool notify);
+    inline static const UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
+    LRESULT OnTaskbarCreated(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnThumbnail(UINT, WPARAM, LPARAM, BOOL&);
+    void UpdateTaskbar(bool install = false);
+    CComPtr<ITaskbarList3> taskbar;
+    enum class Thumbnail { Idle, Ready, Waiting };
+    Thumbnail thumbnail = Thumbnail::Idle;
+    void SyncMeters(bool showing = true);
+    LRESULT OnVisibility(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnEndSession(UINT, WPARAM, LPARAM, BOOL&);
+    static INT_PTR CALLBACK AppearanceProc(HWND, UINT, WPARAM, LPARAM);
     LRESULT OnDestroy(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnWake(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnTimer(UINT, WPARAM id, LPARAM, BOOL&);
@@ -414,6 +432,7 @@ private:
     wtl::WindowZoom windowZoom;
     wtl::PaneHost sourcePane;
     PlaybackPanel transport;
+    MiniPlayer mini;
     TrackList trackList;
     CategoryBrowser categories;
     ResultSummary summary;

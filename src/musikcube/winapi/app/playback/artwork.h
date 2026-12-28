@@ -16,6 +16,7 @@ public:
     void Draw(HDC dc, RECT rect);
     double Reveal() const { return this->reveal; }
     std::function<void()> revealChanged;
+    std::function<void(CImage*)> imageChanged;
     void Dismiss(HWND owner);
     void Clear();
     static constexpr UINT Ready = WM_APP + 10;

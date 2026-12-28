@@ -15,17 +15,28 @@ namespace {
     }
 }
 
-bool Spectrum::Update(const mc_context* context, int logicalWidth, bool playing) {
+bool SpectrumSample::Read(const mc_context* context) {
+    const auto result = mc_visualizer_read_spectrum(context, this->bins, MC_VISUALIZER_SPECTRUM_BINS, &this->rate);
+    if (result != MC_OK) {
+        this->rate = 0;
+    }
+    return result != MC_ERROR_BUSY;
+}
+
+void Spectrum::Clear() {
+    this->levels.clear();
+    this->last = std::chrono::steady_clock::now();
+}
+
+bool Spectrum::Update(const SpectrumSample& sample, int logicalWidth, bool smooth) {
     auto now = std::chrono::steady_clock::now();
     float elapsed = std::chrono::duration<float>(now - last).count();
     last = now;
     const int count = BandCount(logicalWidth);
     levels.resize(count);
-    float bins[MC_VISUALIZER_SPECTRUM_BINS] {};
-    uint32_t rate = 0;
-    bool frame =
-        playing && mc_visualizer_read_spectrum(context, bins, MC_VISUALIZER_SPECTRUM_BINS, &rate) == MC_OK && rate;
-    if (frame && (edges.size() != count + 1 || rate != sampleRate)) {
+    const auto& bins = sample.bins;
+    const auto rate = sample.rate;
+    if (rate && (edges.size() != count + 1 || rate != sampleRate)) {
         sampleRate = rate;
         edges.resize(count + 1);
         edges.front() = 1;
@@ -40,12 +51,13 @@ bool Spectrum::Update(const mc_context* context, int logicalWidth, bool playing)
     }
 
     bool active = false;
+    constexpr float attackSeconds = .033f;
     constexpr float fallPerSecond = 0.044f / 0.045f;
 
     for (int band = 0; band < count; ++band) {
         float level = 0.f;
 
-        if (frame) {
+        if (rate) {
             for (int i = edges[band]; i < edges[band + 1]; ++i) {
                 if (std::isfinite(bins[i])) {
                     level = std::max(level, std::clamp((bins[i] - 26.f) / 59.f, 0.f, 1.f));
@@ -53,7 +65,13 @@ bool Spectrum::Update(const mc_context* context, int logicalWidth, bool playing)
             }
         }
 
-        levels[band] = std::max(level, levels[band] - elapsed * fallPerSecond);
+        auto& prior = this->levels[band];
+        if (smooth && level > prior) {
+            prior += (level - prior) * (1 - std::exp(-elapsed / attackSeconds));
+        }
+        else {
+            prior = std::max(level, prior - elapsed * fallPerSecond);
+        }
         active |= levels[band] > 0.f;
     }
 
