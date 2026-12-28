@@ -32,8 +32,8 @@ function buildApp(config, vendor, clean, tests) {
   if (clean) {
     console.log('Cleaning the application build');
     if (buildDirectory === source) {
-      /* leave other configurations and the separately built egui player intact. */
-      for (const entry of ['musikcube', 'musikcubed', 'libmusikcore' + config.extension,
+      /* leave the other configurations intact. */
+      for (const entry of ['musikcube', 'musikcubed', 'musikcube-egui', 'libmusikcore' + config.extension,
         'lib', 'plugins', 'locales', 'themes', 'share/terminfo']) {
         rmSync(join(config.runtime, entry), { recursive: true, force: true });
       }

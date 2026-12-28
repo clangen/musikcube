@@ -125,6 +125,8 @@ else()
   include(InstallUnix)
 endif()
 
+add_subdirectory(src/musikcube/egui)
+
 if(GENERATE_LINUX_PACKAGES)
   include(GenerateLinuxPackages)
 endif()

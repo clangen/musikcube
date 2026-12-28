@@ -7,6 +7,9 @@ set(CMAKE_CXX_COMPILER "${MUSIKCUBE_ZIG_WRAPPERS}/c++")
 set(CMAKE_AR "${MUSIKCUBE_ZIG_WRAPPERS}/ar")
 set(CMAKE_RANLIB "${MUSIKCUBE_ZIG_WRAPPERS}/ranlib")
 
+# use the native x86-64 wrapper for the Rust link so egui shares the core's glibc baseline.
+set(MUSIKCUBE_EGUI_CARGO_ENV "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=${CMAKE_C_COMPILER}")
+
 # Zig supplies glibc. The dependency sysroot is for CMake and pkg-config discovery.
 set(CMAKE_FIND_ROOT_PATH "${MUSIKCUBE_DEPENDENCY_ROOT}")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

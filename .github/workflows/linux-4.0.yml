@@ -82,11 +82,11 @@ jobs:
         if: matrix.target == 'x64'
         uses: ./.github/actions/test-bindings
 
-      - name: Build and package egui on x64
+      - name: Package the CMake-built egui player on x64
         if: matrix.target == 'x64'
         run: |
           version=$(node -p "require('./script/archive-version')()")
-          node script/build-egui.js --zig --output "dist/$version"
+          node script/build-egui.js --package-only --zig --output "dist/$version"
 
       - name: Cross-build and package musikcube on ARM
         if: matrix.target != 'x64'

@@ -44,12 +44,18 @@ cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
-Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`. The [egui player](../src/musikcube/egui) builds separately.
+Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`.
+
+The default build also stages [egui](../src/musikcube/egui) when CMake finds
+working `rustc` and `cargo` commands. Use the x64 MSVC Rust toolchain and
+install LLVM for libclang. Set `LIBCLANG_PATH` to the directory containing
+`libclang.dll` if bindgen cannot find it. Reconfigure after installing Rust,
+or pass `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip egui.
 
 CMake fetches pinned WTL headers on first use or uses a checkout at `WTL_ROOT`.
 To build just the terminal frontends without ATL or WTL, run
-`node script/generate-windows-solution.js -DMUSIKCUBE_BUILD_NATIVE_APP=OFF`.
-Pass `ON` to include the WinAPI player again.
+`node script/generate-windows-solution.js -DMUSIKCUBE_BUILD_NATIVE_APP=OFF -DMUSIKCUBE_BUILD_EGUI=OFF`.
+Set either option back to `ON` to include that player again.
 
 Launching the WinAPI player again brings the running window forward, including
 when minimized or closed to the tray. The standalone URI player is independent.
@@ -109,7 +115,7 @@ Windows and Unix use the same component CMake files. Add shared plugin sources a
 
 Repository C and C++ targets and vendor libraries use the multithreaded static MSVC runtime (`/MTd` for Debug and `/MT` for Release). The `musikcube.integration.windows_static_runtime` test audits the staged executables and DLLs for dynamic runtime imports.
 
-Both frontends import the C API from the same `musikcore.dll` in their configuration's runtime directory. The corresponding import library is `build/windows-x64/lib/<configuration>/musikcore.lib`.
+The frontends import the C API from the same `musikcore.dll` in their configuration's runtime directory. The corresponding import library is `build/windows-x64/lib/<configuration>/musikcore.lib`.
 
 To build and stage the SDK and runtime plugins for another application, run
 `node script/build-and-stage-sdk.js --output=build/sdk`. The same command works

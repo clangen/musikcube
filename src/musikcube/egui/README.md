@@ -4,8 +4,12 @@
 The egui desktop player uses the [Rust bindings](../../../bindings/rust) on Windows, Linux and macOS.
 
 Install Rust, libclang and the [Windows](../../../doc/build-windows.md) or
-[Unix](../../../doc/build-standalone-unix.md) build dependencies. Build the native players first, then run this command
-from the repository root.
+[Unix](../../../doc/build-standalone-unix.md) build dependencies. The regular
+CMake build includes egui when it finds working `rustc` and `cargo` commands.
+Reconfigure after installing Rust. Set `-DMUSIKCUBE_BUILD_EGUI=OFF` to opt out.
+
+To build egui separately on any supported platform, build the native players
+first, then run this command from the repository root.
 
 ```sh
 node script/build-egui.js

@@ -68,6 +68,12 @@ With a multi-configuration generator, select the configuration at build time
 with `--config Release` or `--config Debug`. Unix SDK and test builds can set
 `MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY` to an exact private staging directory.
 
+On Linux and macOS, the default build includes [egui](egui.md#local-builds)
+when `rustc --version` and `cargo --version` succeed during configuration.
+Install libclang for the Rust bindings. Reconfigure after installing Rust,
+or pass `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip egui. The Linux x86-64 standalone
+build links egui with Zig. Raspberry Pi cross-builds skip it.
+
 ### Custom dependency prefixes for native builds
 
 If you installed dependencies outside the system paths, pass their installation
@@ -187,14 +193,14 @@ For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crossco
 
 ### macOS standalone builds
 
-The regular root build includes both the terminal and
+The regular root build includes the terminal and
 [AppKit](../src/musikcube/appkit/README.md) players. Run `cmake . && make`
 and then `open bin/release/musikcube.app`. Keep the development bundle in its build directory so
 it can share the terminal player's musikcore library and plugins.
 Configure with `-DMUSIKCUBE_BUILD_NATIVE_APP=OFF` to omit AppKit.
 
-Run `node script/build-and-archive.js` to build both players and package a
-self-contained bundle for distribution. Creating the DMG requires macOS 14 or
+Run `node script/build-and-archive.js` to package the terminal player and a
+self-contained AppKit bundle. Creating the DMG requires macOS 14 or
 later and Python 3.11 or later with pip (`brew install python`). The first
 build downloads pinned Finder layout tools under `build/`. The app itself
 doesn’t need Python.

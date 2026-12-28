@@ -77,7 +77,7 @@ jobs:
       - name: Build and stage musikcore SDK
         run: node script/build-and-stage-sdk.js
 
-      - name: Build the terminal and WinAPI players
+      - name: Build the terminal, WinAPI and egui players
         run: |
           # reuse the SDK build with the standard application output directory.
           cmake -S . -B build/sdk-windows -U MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY -DMUSIKCUBE_BUILD_NATIVE_APP=ON
@@ -112,9 +112,6 @@ jobs:
 
       - name: Run WinAPI tests
         run: ctest --verbose --test-dir build/winapi -C Release --output-on-failure --no-tests=error
-
-      - name: Build egui
-        run: node script/build-egui.js --stage-only --stage-bin
 
       - name: Package the applications
         run: node script/package-windows-clients.js build/sdk/bin bin/release build/windows-archives

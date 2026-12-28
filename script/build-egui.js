@@ -138,6 +138,10 @@ function parseOptions(args, env = process.env) {
 
     for (let index = 0; index < args.length; ++index) {
         const option = args[index];
+        if (option === '--package-only') {
+            options.packageOnly = true;
+            continue;
+        }
         if (option === '--zig' || option === '--stage-only' || option === '--stage-bin') {
             if (option === '--zig') options.zig = true;
             else if (option === '--stage-only') options.stageOnly = true;
@@ -146,7 +150,7 @@ function parseOptions(args, env = process.env) {
         }
         const value = args[++index];
         if (!['--sdk', '--output', '--max-glibc'].includes(option) || !value || value.startsWith('--')) {
-            throw new Error('Usage: node script/build-egui.js --debug | [--sdk PREFIX] [--output DIRECTORY] [--stage-only [--stage-bin]] [--zig] [--max-glibc VERSION]');
+            throw new Error('Usage: node script/build-egui.js --debug | [--package-only] [--sdk PREFIX] [--output DIRECTORY] [--stage-only [--stage-bin]] [--zig] [--max-glibc VERSION]');
         }
         if (option === '--max-glibc') {
             if (!versionPattern.test(value)) throw new Error('--max-glibc expects a version such as 2.34');
@@ -157,6 +161,9 @@ function parseOptions(args, env = process.env) {
     }
     if (options.stageBin && !options.stageOnly) {
         throw new Error('--stage-bin requires --stage-only');
+    }
+    if (options.stageBin && options.packageOnly) {
+        throw new Error('--stage-bin would overwrite the --package-only input in bin/release.');
     }
     return options;
 }
@@ -175,7 +182,9 @@ async function main(args) {
     if (!fs.existsSync(path.join(options.sdk, 'include', 'musikcore', 'musikcore.h'))) {
         throw new Error(`SDK public headers are missing: ${options.sdk}`);
     }
-    if (!local && process.platform === 'win32' && !fs.existsSync(path.join(options.sdk, 'lib', 'musikcore.lib'))) {
+    if (!local && !options.packageOnly && process.platform === 'win32' &&
+        !fs.existsSync(path.join(options.sdk, 'lib', 'musikcore.lib')))
+    {
         throw new Error(`Windows SDK import library is missing: ${path.join(options.sdk, 'lib', 'musikcore.lib')}`);
     }
     const log = path.join(workspace, 'build', 'distribution.log');
@@ -233,28 +242,41 @@ async function main(args) {
     if (path.dirname(stage) !== stageRoot) {
         throw new Error(`Invalid package directory: ${stage}`);
     }
-    const cargoEnv = {
-        MUSIKCORE_RUNTIME_DIR: runtime,
-        MUSIKCORE_LINK_DIR: local?.link ?? (plan.name === 'windows' ? path.join(options.sdk, 'lib') : runtime),
-    };
     if (options.zig) {
-        const zig = require('./stage-zig-toolchain');
-        const { wrappers } = await zig.stage(path.dirname(workspace));
-        cargoEnv.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = path.join(wrappers, 'cc');
-        options.maxGlibc ??= zig.glibcVersion;
+        options.maxGlibc ??= require('./stage-zig-toolchain').glibcVersion;
     }
 
-    console.log(`Building ${options.configuration} frontend...`);
-    const profile = options.configuration === 'Release'
-        ? ['--release', '--config', 'profile.release.strip="symbols"']
-        : [];
-    const messages = run(cargo, ['build', '--locked', ...profile, '-p', egui,
-        '--message-format=json-render-diagnostics'], cargoEnv);
-    const artifacts = messages.split('\n').filter(Boolean).map(line => JSON.parse(line))
-        .filter(message => message.reason === 'compiler-artifact' && message.executable);
-    const source = artifacts.find(message => message.target.name === egui)?.executable;
-    if (!source) {
-        throw new Error('Cargo did not report the egui executable.');
+    /* CI packages the executable from the same build that produced the SDK.
+    keep all stripping, loader changes and signing confined to the staged copy. */
+    let source;
+    if (options.packageOnly) {
+        source = path.join(playerDirectory(workspace), plan.executable);
+        if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) {
+            throw new Error(`Missing ${source}. Build the musikcube-egui Release target first.`);
+        }
+    } else {
+        const cargoEnv = {
+            MUSIKCORE_RUNTIME_DIR: runtime,
+            MUSIKCORE_LINK_DIR: local?.link ?? (plan.name === 'windows' ? path.join(options.sdk, 'lib') : runtime),
+        };
+        if (options.zig) {
+            const zig = require('./stage-zig-toolchain');
+            const { wrappers } = await zig.stage(path.dirname(workspace));
+            cargoEnv.CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = path.join(wrappers, 'cc');
+        }
+
+        console.log(`Building ${options.configuration} frontend...`);
+        const profile = options.configuration === 'Release'
+            ? ['--release', '--config', 'profile.release.strip="symbols"']
+            : [];
+        const messages = run(cargo, ['build', '--locked', ...profile, '-p', egui,
+            '--message-format=json-render-diagnostics'], cargoEnv);
+        const artifacts = messages.split('\n').filter(Boolean).map(line => JSON.parse(line))
+            .filter(message => message.reason === 'compiler-artifact' && message.executable);
+        source = artifacts.find(message => message.target.name === egui)?.executable;
+        if (!source) {
+            throw new Error('Cargo did not report the egui executable.');
+        }
     }
     if (local) {
         const executable = path.join(runtime, plan.executable);

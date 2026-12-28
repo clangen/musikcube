@@ -8,7 +8,7 @@ const test = require('node:test');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { platformPlan, findRuntime, localBuild, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions } = require('../../../script/build-egui');
 const { auditLinuxRuntime } = require('../../../script/audit-egui-linux');
-const { build } = require('./paths');
+const { build, project } = require('./paths');
 
 /* temporary SDK layouts contain marker files rather than native code. */
 function fixture(t) {
@@ -27,6 +27,61 @@ test('platform plans select native names and archive formats', () => {
     assert.throws(() => platformPlan('unknown'), /Unsupported/);
 });
 
+test('CMake builds egui with the local runtime and skips unusable Rust tools', t => {
+    if (['cmake', 'rustc', 'cargo'].some(tool => spawnSync(tool, ['--version']).status !== 0)) {
+        t.skip('requires CMake, Rust and Cargo');
+        return;
+    }
+
+    /* build a dependency-free crate through the real CMake target. a private
+    runtime catches accidental writes to the checkout's shared bin directory. */
+    const root = fixture(t);
+    const windows = process.platform === 'win32';
+    const runtime = path.join(root, 'private runtime').replaceAll('\\', '/');
+    const executable = path.join(runtime, platformPlan(process.platform).executable);
+    const link = windows ? runtime + '/import' : runtime;
+    fs.writeFileSync(path.join(root, 'CMakeLists.txt'), `
+        cmake_minimum_required(VERSION 3.21)
+        project(player NONE)
+        set(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY "${runtime}")
+        add_library(musikcore SHARED IMPORTED)
+        set_target_properties(musikcore PROPERTIES
+            IMPORTED_LOCATION "${runtime}/${platformPlan(process.platform).library}"
+            IMPORTED_IMPLIB "${link}/musikcore.lib")
+        add_custom_target(${windows ? 'musikcube_runtime' : 'musikcube_assets'}
+            COMMAND "\${CMAKE_COMMAND}" -E make_directory "${runtime}" VERBATIM)
+        add_subdirectory("${project.replaceAll('\\', '/')}" egui)
+    `);
+    fs.writeFileSync(path.join(root, 'Cargo.toml'), `
+        [workspace]
+        [package]
+        name = "musikcube-egui"
+        version = "0.1.0"
+        edition = "2024"
+    `);
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src/main.rs'),
+        'fn main() { print!("{} {} {}", cfg!(debug_assertions), env!("MUSIKCORE_RUNTIME_DIR"), env!("MUSIKCORE_LINK_DIR")); }');
+    execFileSync('cargo', ['generate-lockfile', '--offline'], { cwd: root });
+
+    const cmake = (...args) => execFileSync('cmake', args, { cwd: root, stdio: 'pipe' });
+    for (const config of ['Debug', 'Release']) {
+        cmake('-S', '.', '-B', 'out', '-DCMAKE_BUILD_TYPE=' + config);
+        cmake('--build', 'out', '--config', config);
+        assert.equal(execFileSync(executable, { encoding: 'utf8' }), `${config === 'Debug'} ${runtime} ${link}`);
+        fs.unlinkSync(executable);
+    }
+    for (const [directory, option] of [
+        ['disabled', '-DMUSIKCUBE_BUILD_EGUI=OFF'],
+        ['no-rustc', '-DMUSIKCUBE_RUSTC=missing-rust-command'],
+        ['no-cargo', '-DMUSIKCUBE_CARGO=missing-rust-command'],
+    ]) {
+        cmake('-S', '.', '-B', directory, option);
+        cmake('--build', directory);
+        assert.equal(fs.existsSync(executable), false);
+    }
+});
+
 test('SDK discovery requires a matching core and plugin directory', t => {
     /* reject incomplete SDKs before compiling an application that cannot run. */
     const root = fixture(t);
@@ -41,6 +96,11 @@ test('SDK discovery requires a matching core and plugin directory', t => {
 test('the default build uses the shared runtime and keeps SDK packaging explicit', () => {
     assert.equal(parseOptions([], {}).local, true);
     assert.equal(parseOptions([], {}).configuration, 'Release');
+    const archive = parseOptions(['--package-only', '--zig', '--output', 'dist'], {});
+    assert.equal(archive.packageOnly, true);
+    assert.equal(archive.local, false);
+    assert.throws(() => parseOptions(['--package-only', '--debug'], {}), /--debug/);
+    assert.throws(() => parseOptions(['--package-only', '--stage-only', '--stage-bin'], {}), /overwrite/);
     assert.equal(parseOptions(['--debug'], {}).configuration, 'Debug');
     assert.throws(() => parseOptions(['--debug', '--stage-only'], {}), /--debug/);
     assert.equal(parseOptions([], { MUSIKCORE_SDK: 'other' }).sdk, path.resolve('other'));

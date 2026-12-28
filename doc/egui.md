@@ -202,7 +202,13 @@ MUSIKCUBE_GUI_CONFIG=/path/to/frontend-profile \
 
 ## Local builds
 
-After building the native players, run `node script/build-egui.js` to build
+On Windows, Linux and macOS, CMake includes egui when `rustc` and `cargo`
+are available at configure time. The Rust bindings also require libclang.
+Run `cmake --build <build-directory> --config Release --target musikcube-egui`
+to build just the player and its dependencies. Configure with
+`-DMUSIKCUBE_BUILD_EGUI=OFF` to skip it.
+
+After building the native players, you can also run `node script/build-egui.js` to build
 egui in `bin/release/`. For Debug, build the native Debug configuration first
 and run `node script/build-egui.js --debug`. Both builds use the checkout's
 headers and share the core and plugins in the matching directory. Windows
@@ -217,7 +223,12 @@ For a standalone archive, supply an installed SDK with `--sdk` or set
 node script/build-egui.js --sdk build/sdk
 ```
 
-The script builds a release frontend with Cargo symbol stripping, stages it
+To package an existing CMake Release build, use `--package-only` with the
+SDK from the same build. This takes the executable from `bin/release/` and
+applies packaging changes to a copy. Linux x86-64 CI combines it with `--zig`
+to check the glibc ceiling without linking the player again.
+
+By default the script builds a release frontend with Cargo symbol stripping, stages it
 under `build/package-stage/`, and archives it under `build/dist/`. Use `--sdk PREFIX` to select
 another installed SDK and `--output DIRECTORY` for another archive destination.
 Pass `--stage-only` to build the same runnable folder and skip compression.
