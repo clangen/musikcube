@@ -91,6 +91,9 @@ pub struct Appearance {
     pub mode: ThemeMode,
     #[serde(default)]
     pub flip_transport_controls: bool,
+    #[cfg(target_os = "linux")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blur_background: bool,
 }
 
 pub fn palette(ctx: &egui::Context) -> &'static Palette {
@@ -121,7 +124,7 @@ impl Appearance {
             .map_err(|e| e.to_string())
     }
 
-    pub fn menu(&mut self, ui: &mut egui::Ui) {
+    pub fn menu(&mut self, ui: &mut egui::Ui, _blur_available: bool) {
         ui.menu_button("Appearance", |ui| {
             for (mode, label) in [
                 (ThemeMode::System, "System"),
@@ -133,6 +136,10 @@ impl Appearance {
             }
             ui.separator();
             ui.checkbox(&mut self.flip_transport_controls, "Flip transport controls");
+            #[cfg(target_os = "linux")]
+            if _blur_available {
+                ui.checkbox(&mut self.blur_background, "Blur background");
+            }
         });
     }
 

@@ -284,7 +284,11 @@ fn main() -> Result<()> {
             cc.egui_ctx.set_zoom_factor(0.9);
             if browse {
                 #[cfg(target_os = "linux")]
-                let blurred = backdrop::enable(cc);
+                let blurred = false;
+                #[cfg(target_os = "linux")]
+                if let Some(window) = cc.winit_window() {
+                    window.set_transparent(false);
+                }
                 #[cfg(not(target_os = "linux"))]
                 let blurred = true;
                 #[cfg(not(target_os = "linux"))]
@@ -298,7 +302,7 @@ fn main() -> Result<()> {
                     #[cfg(not(windows))]
                     window.set_blur(true);
                 }
-                Ok(Box::new(browser::Browser::new(
+                let app = browser::Browser::new(
                     &cc.egui_ctx,
                     &plugins,
                     match source.as_str() {
@@ -309,7 +313,14 @@ fn main() -> Result<()> {
                     remote.as_deref(),
                     initial_search.as_deref(),
                     blurred,
-                )?))
+                )?;
+                #[cfg(target_os = "linux")]
+                let app = {
+                    let mut app = app;
+                    app.backdrop = backdrop::Backdrop::detect(cc);
+                    app
+                };
+                Ok(Box::new(app))
             } else {
                 Ok(Box::new(PlayerWindow::new(&cc.egui_ctx, &plugins, source)?))
             }

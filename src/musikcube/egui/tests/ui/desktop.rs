@@ -1134,6 +1134,7 @@ fn sidebar_checks(d: &mut Driver) -> Result<()> {
         d.click("Appearance")?;
         d.until("palette choices", |d| d.text("Gruvbox").is_some())?;
         assert!(d.text("Glass").is_none());
+        assert!(d.text("Blur background").is_none());
         d.click(name)?;
         d.until("closed settings menu", |d| d.text("Appearance").is_none())
     };

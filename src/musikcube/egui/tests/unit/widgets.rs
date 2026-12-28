@@ -90,6 +90,19 @@ fn older_appearance_files_keep_the_palette_and_leave_transport_controls_on_the_l
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn background_blur_is_opt_in_and_persists() {
+    use crate::appearance::Appearance;
+
+    let mut appearance: Appearance = serde_json::from_str(r#"{"mode":"System"}"#).unwrap();
+    assert!(!appearance.blur_background);
+    appearance.blur_background = true;
+
+    let saved = serde_json::to_vec(&appearance).unwrap();
+    assert!(serde_json::from_slice::<Appearance>(&saved).unwrap().blur_background);
+}
+
 #[test]
 fn light_transport_keeps_dark_icons_on_highlighted_buttons() {
     use crate::appearance::{Appearance, ThemeMode};

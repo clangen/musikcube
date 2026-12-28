@@ -40,7 +40,12 @@ impl Browser {
                 egui::Popup::menu(&settings).show(|ui| {
                     ui.spacing_mut().button_padding.x = MENU_HORIZONTAL_PADDING;
                     ui.set_min_width(182.);
-                    self.appearance.menu(ui);
+                    #[cfg(target_os = "linux")]
+                    let blur_available =
+                        self.backdrop.as_ref().is_some_and(crate::backdrop::Backdrop::available);
+                    #[cfg(not(target_os = "linux"))]
+                    let blur_available = false;
+                    self.appearance.menu(ui, blur_available);
                     if ui.button("Audio settings…").clicked() {
                         let result = self.dialogs.settings(self.library.core());
                         self.library.action(result);

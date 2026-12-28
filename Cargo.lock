@@ -1700,6 +1700,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wayland-client",
+ "wayland-protocols",
  "winit",
 ]
 

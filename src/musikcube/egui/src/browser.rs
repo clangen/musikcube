@@ -72,6 +72,8 @@ struct PlaylistDraft {
 pub struct Browser {
     appearance: crate::appearance::Appearance,
     blurred: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) backdrop: Option<crate::backdrop::Backdrop>,
     queue_menu: Option<::musikcore::PlayQueue>,
     pub(crate) playback: Rc<RefCell<::musikcore::Playback>>,
     pub(crate) library: Library,
@@ -170,6 +172,8 @@ impl Browser {
         let app = Self {
             appearance,
             blurred,
+            #[cfg(target_os = "linux")]
+            backdrop: None,
             queue_menu: None,
             playback,
             library,
@@ -388,6 +392,22 @@ impl eframe::App for Browser {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if crate::hide_if_closing(ctx) {
             return;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(backdrop) = &mut self.backdrop {
+            backdrop.refresh();
+            let blurred = backdrop.available() && self.appearance.blur_background;
+            if blurred != self.blurred
+                && let Some(window) = _frame.winit_window()
+            {
+                backdrop.apply(window, blurred);
+                self.blurred = blurred;
+                ctx.request_repaint();
+            }
+            // Wayland capability events can arrive while the interface is idle.
+            if self.blurred {
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
         }
         /* minimized windows do not draw. dispatch native commands here so
         media keys and completions are handled on the owner thread. */
