@@ -22,6 +22,11 @@ int main() {
         NSApplication *app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
         [app finishLaunching];
+        NSString *terminalName = @"Terminal für die ausgewählte Musiksammlung";
+        [NSUserDefaults.standardUserDefaults setVolatileDomain:@{
+            @"PreferredTerminal" : @"custom",
+            @"TerminalCommand" : [terminalName stringByAppendingPathExtension:@"app"]
+        } forName:NSArgumentDomain];
         Launcher *launcher = [Launcher new];
         [launcher startWithInterface:nil];
         NSWindow *window = nil;
@@ -37,6 +42,11 @@ int main() {
             std::fprintf(stderr, "expected the player chooser\n");
             return 1;
         }
+        NSButton *terminal = visibleButton(window.contentView, [@"Open in " stringByAppendingString:terminalName]);
+        if (!terminal || NSWidth(terminal.frame) < terminal.attributedTitle.size.width + terminal.image.size.width) {
+            std::fprintf(stderr, "expected the terminal name and icon to fit beside the dropdown\n");
+            return 1;
+        }
 
         /* a second attempt must still be cancellable after restoring the choices. */
         for (bool escape : { false, true }) {
@@ -48,6 +58,17 @@ int main() {
                 visibleButton(window.contentView, desktop))
             {
                 std::fprintf(stderr, "expected inline cancellation in the original window\n");
+                return 1;
+            }
+
+            NSTextField *status = nil;
+            for (NSView *view in cancel.superview.subviews) {
+                if ([view isKindOfClass:NSTextField.class]) {
+                    status = (NSTextField *) view;
+                }
+            }
+            if (!status || NSWidth([status alignmentRectForFrame:status.frame]) < status.intrinsicContentSize.width) {
+                std::fprintf(stderr, "expected the full terminal name beside the spinner\n");
                 return 1;
             }
 
@@ -73,6 +94,19 @@ int main() {
                 return 1;
             }
         }
+
+        [launcher editCustom:nil];
+        NSWindow *sheet = window.attachedSheet;
+        NSButton *browse = visibleButton(sheet.contentView, @"Browse…");
+        browse.title = @"Datei auswählen…";
+        [sheet layoutIfNeeded];
+        if (!browse || NSWidth(browse.frame) < browse.intrinsicContentSize.width ||
+            !NSContainsRect(sheet.contentView.bounds, [browse convertRect:browse.bounds toView:nil]))
+        {
+            std::fprintf(stderr, "expected the translated Browse button to fit in the terminal sheet\n");
+            return 1;
+        }
+        [launcher cancelOperation:nil];
     }
     return 0;
 }
