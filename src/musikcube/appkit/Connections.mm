@@ -526,7 +526,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
             }
             if (unavailable) {
                 [floating[part] orderOut:nil];
-            } else {
+            } else if (!hiddenToMenuBar) {
                 [floating[part] orderFront:nil];
             }
         }

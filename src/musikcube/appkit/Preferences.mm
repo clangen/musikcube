@@ -149,8 +149,8 @@ bool validUI(NSDictionary *ui) {
         }
     }
     for (NSString *key in @[
-             @"ZoomStep", @"LiquidGlass", @"FlipTransportControls", @"PeakMeterColors", @"HideGenres",
-             @"TabsAtBottom", @"PlaybackAtTop", @"SourcesPosition"
+             @"ZoomStep", @"LiquidGlass", @"FlipTransportControls", @"PeakMeterColors",
+             appkit::closeToMenuBarKey, @"HideGenres", @"TabsAtBottom", @"PlaybackAtTop", @"SourcesPosition"
          ]) {
         if (ui[key] && ![ui[key] isKindOfClass:NSNumber.class]) {
             return false;

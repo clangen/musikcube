@@ -96,7 +96,9 @@ static void redraw(NSView *view) {
 - (void)showAppearance:(id)sender {
     appearanceChoice = choices(AppKitThemes(), self, @selector(themeChanged:));
     [appearanceChoice selectItemAtIndex:AppKitThemeIndex()];
+
     NSColorWell *well = [NSColorWell new];
+    well.identifier = @"colorTint";
     well.color = AppKitTint() ?: ThemeColor(@"accent");
     well.target = self;
     well.action = @selector(tintChanged:);
@@ -104,6 +106,7 @@ static void redraw(NSView *view) {
     NSStackView *tint = [NSStackView stackViewWithViews:@[ well, reset ]];
     [well.widthAnchor constraintEqualToConstant:tintSize.width].active = YES;
     [well.heightAnchor constraintEqualToConstant:tintSize.height].active = YES;
+
     visualizerChoice = choices(@[], self, @selector(providerChanged:));
     for (auto &name : api::ListVisualizers(*core)) {
         [visualizerChoice addItemWithTitle:Text(name)];
@@ -113,6 +116,7 @@ static void redraw(NSView *view) {
         [visualizerChoice selectItemWithTitle:saved];
     }
     visualizerChoice.enabled = visualizerChoice.numberOfItems > 0;
+
     NSMutableArray *fields = [@[ row(@"Theme", appearanceChoice), row(@"Color tint", tint) ] mutableCopy];
     if (AppKitSupportsGlass()) {
         NSButton *glass = [NSButton checkboxWithTitle:@"Liquid Glass"
@@ -120,30 +124,42 @@ static void redraw(NSView *view) {
                                                action:@selector(toggleLiquidGlass:)];
         glass.identifier = @"liquidGlass";
         glass.state = AppKitLiquidGlass();
-        glassChoice = glass;
         [fields addObject:row(@"Effects", glass)];
     }
+
+    NSButton *close = [NSButton checkboxWithTitle:@"Close to menu bar"
+                                          target:self
+                                          action:@selector(toggleCloseToMenuBar:)];
+    close.identifier = @"closeToMenuBar";
+    close.state = menuBarItem != nil;
+    [fields addObject:row(@"Window", close)];
+
     NSButton *flip = [NSButton checkboxWithTitle:@"Flip transport controls"
                                           target:self
                                           action:@selector(toggleTransportControls:)];
     flip.identifier = @"flipTransportControls";
     flip.state = self.transportControlsFlipped;
-    flipTransportChoice = flip;
     [fields addObject:row(@"Playback", flip)];
+
     NSButton *meter = [NSButton checkboxWithTitle:@"Peak meter colors"
                                            target:self
                                            action:@selector(togglePeakMeterColors:)];
     meter.identifier = @"peakMeterColors";
     meter.state = PeakMeterColorsEnabled();
-    peakMeterChoice = meter;
     [fields addObject:row(@"Status bar", meter)];
     [fields addObject:row(@"Visualizer", visualizerChoice)];
     [self settings:@"Appearance" fields:fields];
 }
+
+- (void)toggleCloseToMenuBar:(NSButton *)sender {
+    [self setMenuBarEnabled:sender.state == NSControlStateValueOn];
+    sender.state = menuBarItem != nil;
+    appkit::SetPreference(appkit::closeToMenuBarKey, @(menuBarItem != nil));
+}
+
 - (void)togglePeakMeterColors:(id)sender {
     BOOL enabled = !PeakMeterColorsEnabled();
     appkit::SetPreference(peakMeterPreference, @(enabled));
-    peakMeterChoice.state = enabled;
     spectrumView.needsDisplay = YES;
 }
 - (void)applyLiquidGlass {
@@ -157,18 +173,10 @@ static void redraw(NSView *view) {
 - (void)toggleLiquidGlass:(id)sender {
     BOOL enabled = !AppKitLiquidGlass();
     appkit::SetPreference(glassPreference, @(enabled));
-    glassChoice.state = enabled;
     [self applyLiquidGlass];
 }
 - (void)themeChanged:(NSPopUpButton *)sender {
-    [self selectTheme:sender.indexOfSelectedItem];
-}
-- (void)chooseTheme:(NSMenuItem *)sender {
-    [self selectTheme:sender.tag];
-}
-- (void)selectTheme:(NSInteger)index {
-    ApplyAppKitTheme(index);
-    [appearanceChoice selectItemAtIndex:index];
+    ApplyAppKitTheme(sender.indexOfSelectedItem);
     [self redrawTheme];
 }
 - (void)applyTint:(NSColor *)color {

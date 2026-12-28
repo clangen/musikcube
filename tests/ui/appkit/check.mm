@@ -1,6 +1,6 @@
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
-#import "Browser.h"
+#import "MenuBarPlayer.h"
 #import "LauncherPreferences.h"
 #import "TerminalArguments.h"
 #include "shared/fixture.h"
@@ -76,8 +76,13 @@ static NSMutableArray<NSEvent *> *mouseEvents;
 + (NSString *)summaryForCount:(size_t)count seconds:(double)seconds bytes:(uint64_t)bytes;
 @end
 
+@interface MenuBarPlayer (ArtworkTests)
+- (NSAnimation *)transitionToCover:(CGImageRef)cover animated:(BOOL)animate;
+@end
+
 @interface Browser (TransportTests)
 - (NSMenu *)settingsMenu;
+- (NSMenu *)menuBarCommands;
 - (void)displayArtwork:(NSImage *)image;
 - (void)displayTrack:(mc_playback_transport_state)state stream:(mc_playback_stream_state)stream;
 @end
@@ -1751,6 +1756,189 @@ static void checkPeakMeter(NSView *view, bool dark) {
           "only the edges of the caption backing fade");
 }
 
+static void checkMenuBarPlayer(Browser *app) {
+    if (AppKitSupportsGlass()) {
+        [app toggleLiquidGlass:nil];
+    }
+
+    NSStatusItem *item = app->menuBarItem;
+    NSTimer *clock = app->spectrumTimer;
+    [item.button performClick:nil];
+    auto panel = app->miniPlayer;
+    check(panel.visible && app->window.visible && app->spectrumTimer == clock,
+          "the mini-player opens alongside the library on one spectrum clock");
+    [panel cancelOperation:nil];
+    check(!app->miniPlayer && app->spectrumTimer == clock && app->spectrumCapturing,
+          "dismissing the mini-player leaves the library spectrum running");
+
+    [app->window performClose:nil];
+    waitFor(app, "the library finishes hiding", ^{
+        return !app->window.visible;
+    });
+    check(item.button && app->menuBarItem == item && !app->spectrumTimer &&
+              ![app applicationShouldTerminateAfterLastWindowClosed:NSApp],
+          "close hides the library and stops capture while playback continues");
+
+    NSMenu *commands = [app menuBarCommands];
+    check([commands itemWithTitle:@"Open full player"].action == @selector(restorePlayer:) &&
+              [commands itemWithTitle:@"Quit"].action == @selector(terminate:) &&
+              [commands itemWithTitle:@"Quit"].target == NSApp,
+          "menu bar commands restore the window or quit the app");
+
+    [app->menuBarItem.button performClick:nil];
+    MenuBarPlayer *first = app->miniPlayer;
+    [first cancelOperation:nil];
+    check(!app->miniPlayer && !app->spectrumTimer, "Escape stops capture immediately");
+
+    /* reopen before the old panel has finished fading. its dismissal
+    must leave the new player and its controls alone. */
+    [app->menuBarItem.button performClick:nil];
+    auto mini = app->miniPlayer;
+    waitFor(app, "the previous mini-player finishes hiding", ^{
+        return !first.visible;
+    });
+    check(mini && mini != first && mini == app->miniPlayer, "reopening keeps the new panel");
+
+    check(mini.visible && app->spectrumTimer && app->spectrumCapturing, "mini-player resumes capture");
+    auto miniTitle = (NSTextField *)findControl(mini.contentView, @"miniTitle");
+    check([miniTitle.stringValue isEqual:@"Song 123"], "mini-player follows the current track");
+
+    /* a single tone exercises the actual FFT, the same clock as the main
+    window, and the transition from idle to visible peaks and back. */
+    auto meterPixels = ^NSData * {
+        NSView *view = mini.meter;
+        NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
+        return [NSData dataWithBytes:bitmap.bitmapData length:bitmap.bytesPerRow * bitmap.pixelsHigh];
+    };
+
+    NSData *quiet = meterPixels();
+    waitFor(app, "mini-player responds to the playing tone", ^{
+        return ![meterPixels() isEqual:quiet];
+    });
+
+    auto pause = (NSButton *)findControl(mini.contentView, @"miniPlay");
+    [pause performClick:nil];
+    waitFor(app, "mini-player pauses the shared playback service", ^{
+        return !app->spectrumCapturing && [pause.toolTip isEqual:@"Play"];
+    });
+    check(app->spectrumTimer && ![meterPixels() isEqual:quiet], "mini-player keeps the decay tail");
+    waitFor(app, "mini-player decays to idle", ^{
+        return !app->spectrumTimer && [meterPixels() isEqual:quiet];
+    });
+
+    /* step the animation explicitly with the meter at rest. any changes
+    to its pixels now come from the palette, not the playing tone. */
+    auto solidCover = [](NSColor *color) {
+        return [NSImage imageWithSize:NSMakeSize(90, 90) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+            [color setFill];
+            NSRectFill(rect);
+            return YES;
+        }];
+    };
+    NSImage *red = solidCover(NSColor.redColor);
+    NSImage *blue = solidCover(NSColor.blueColor);
+    auto changeCover = [&](NSImage *image, BOOL animate) {
+        return [mini transitionToCover:[image CGImageForProposedRect:nullptr context:nil hints:nil]
+                              animated:animate];
+    };
+    NSView *cover = findView(mini.contentView, @"miniCover");
+    auto centerPixel = [&] {
+        NSBitmapImageRep *bitmap = [cover bitmapImageRepForCachingDisplayInRect:cover.bounds];
+        [cover cacheDisplayInRect:cover.bounds toBitmapImageRep:bitmap];
+        return [[bitmap colorAtX:bitmap.pixelsWide / 2 y:bitmap.pixelsHigh / 2]
+            colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    };
+
+    CGFloat titleWidth = miniTitle.frame.size.width;
+    changeCover(red, NO);
+    NSData *redMeter = meterPixels();
+    check(!cover.hidden && ![redMeter isEqual:quiet] && miniTitle.frame.size.width < titleWidth,
+          "a cover tints the meter and makes room beside the title");
+
+    NSAnimation *fade = changeCover(blue, YES);
+    check(fade.duration == 0.75 && [meterPixels() isEqual:redMeter], "the fade starts at the previous palette");
+    fade.currentProgress = .5;
+    NSColor *middle = centerPixel();
+    NSData *mixedMeter = meterPixels();
+    check(middle.redComponent > .3 && middle.blueComponent > .3 && middle.alphaComponent > .99 &&
+              ![mixedMeter isEqual:redMeter] && ![mixedMeter isEqual:quiet],
+          "the cover and meter blend together without exposing the background");
+
+    NSAnimation *reverse = changeCover(red, YES);
+    check(matchesColor(centerPixel(), middle) && [meterPixels() isEqual:mixedMeter],
+          "a rapid skip starts at the current blend");
+    reverse.currentProgress = 1;
+    check([meterPixels() isEqual:redMeter] && centerPixel().redComponent > .8,
+          "the last requested cover and palette win");
+
+    NSAnimation *remove = changeCover(nil, YES);
+    remove.currentProgress = .5;
+    check(!cover.hidden && centerPixel().alphaComponent < 1 && NSMaxX(cover.frame) <= NSMinX(miniTitle.frame),
+          "the text stays clear of the fading artwork");
+    remove.currentProgress = 1;
+    check(cover.hidden && [meterPixels() isEqual:quiet] && miniTitle.frame.size.width == titleWidth,
+          "missing artwork restores the default spectrum and full title width");
+
+    /* the fixture has no artwork. retain the previous colors until the
+    asynchronous thumbnail lookup actually confirms that. */
+    [app displayArtwork:red];
+    waitFor(app, "the mini-player receives the current album artwork", ^{
+        return [meterPixels() isEqual:redMeter];
+    });
+    [app updateArt];
+    check(!app->art.contents && [meterPixels() isEqual:redMeter],
+          "clearing the main artwork slot leaves the mini-player palette in place");
+    waitFor(app, "missing artwork fades back to the default palette", ^{
+        return cover.hidden && [meterPixels() isEqual:quiet];
+    });
+
+    /* the glass fades the rows, but each visible cell stays the same height. */
+    NSView *meter = mini.meter;
+    NSBitmapImageRep *grid = render(meter, meter.bounds, ^{
+        [meter drawRect:meter.bounds];
+    });
+    constexpr NSInteger peakColumn = 246, rowHeight = 9, gap = 2, upperRows = 8;
+    for (NSInteger y = 0; y < upperRows * (rowHeight + gap); ++y) {
+        bool cell = y % (rowHeight + gap) < rowHeight;
+        check(([grid colorAtX:peakColumn y:y].alphaComponent > 0) == cell,
+              "mini-player rows have equal height and spacing");
+    }
+
+    [pause performClick:nil];
+    waitFor(app, "mini-player resumes playback", ^{
+        return app->spectrumCapturing && [pause.toolTip isEqual:@"Pause"];
+    });
+
+    /* seek backwards so the playback clock cannot pass the test on its own. */
+    auto slider = (NSSlider *)findControl(mini.contentView, @"miniSeek");
+    waitFor(app, "both timelines advance during playback", ^{
+        return slider.doubleValue >= 1 && app->seek.doubleValue >= 1;
+    });
+
+    slider.doubleValue = 0;
+    check([slider sendAction:slider.action to:slider.target], "mini-player sends the seek command");
+    waitFor(app, "seeking in the mini-player rewinds playback and the main timeline", ^{
+        auto state = app->playback->State();
+        return state && state->position == 0 && app->seek.doubleValue == 0;
+    });
+
+    [findControl(mini.contentView, @"openFullPlayer") performClick:nil];
+    check(app->window.visible && app->menuBarItem == item && !app->miniPlayer,
+          "the chevron restores the library without removing the icon");
+
+    waitFor(app, "the chevron dismisses the mini-player", ^{
+        return !mini.visible;
+    });
+
+    [app->window performClose:nil];
+    check(![app applicationShouldHandleReopen:NSApp hasVisibleWindows:NO] && app->window.visible &&
+              app->menuBarItem == item, "Dock reopen preserves the menu bar icon");
+    if (AppKitSupportsGlass()) {
+        [app toggleLiquidGlass:nil];
+    }
+}
+
 static void checkSettingsMenu(Browser *app) {
     NSMenu *menu = [app settingsMenu];
     [menu update];
@@ -1766,50 +1954,62 @@ static void checkSettingsMenu(Browser *app) {
     if ([app browsingRemote]) {
         return;
     }
-    auto entry = [&](NSString *section, NSString *name) {
-        NSMenu *submenu = [[app settingsMenu] itemWithTitle:section].submenu;
+    auto layoutItem = [&](NSString *name) {
+        NSMenu *submenu = [[app settingsMenu] itemWithTitle:@"Layout"].submenu;
         [submenu update];
         NSMenuItem *item = [submenu itemWithTitle:name];
         check(item.enabled, name.UTF8String);
         return item;
     };
-    auto choose = [&](NSString *section, NSString *name) {
-        NSMenuItem *item = entry(section, name);
-        check([NSApp sendAction:item.action to:item.target from:item], "perform settings menu command");
+    auto chooseLayout = [&](NSString *name) {
+        NSMenuItem *item = layoutItem(name);
+        check([NSApp sendAction:item.action to:item.target from:item], "perform layout command");
         [app->window layoutIfNeeded];
     };
-    NSString *meter = @"Peak meter colors";
-    NSButton *colors = (NSButton *)findView(app->settingsPanel.contentView, @"peakMeterColors");
-    check(colors && !colors.state && !entry(@"Appearance", meter).state,
-          "the status spectrum defaults to monochrome");
-    choose(@"Appearance", meter);
-    check(colors.state && entry(@"Appearance", meter).state, "the menu enables peak meter colors in settings");
-    [colors performClick:nil];
-    check(!entry(@"Appearance", meter).state, "the settings checkbox restores the monochrome spectrum");
+    auto chooseTheme = [&](NSString *name) {
+        NSPopUpButton *themes = app->appearanceChoice;
+        [themes selectItemWithTitle:name];
+        check([themes.titleOfSelectedItem isEqual:name] && [themes sendAction:themes.action to:themes.target],
+              "select a theme in Appearance Settings");
+        [app->window layoutIfNeeded];
+    };
+    auto toggle = [&](NSButton *button) {
+        [button performClick:nil];
+        [app->window layoutIfNeeded];
+    };
 
-    NSString *flip = @"Flip transport controls";
+    NSView *fields = app->settingsPanel.contentView;
+    check([findView(fields, @"colorTint") isKindOfClass:NSColorWell.class] &&
+              [app->appearanceChoice.itemTitles isEqual:AppKitThemes()] &&
+              app->visualizerChoice.window == app->settingsPanel,
+          "the dialog includes every theme, the tint picker and the visualizer selector");
+    NSButton *colors = (NSButton *)findControl(fields, @"peakMeterColors");
+    check(colors && !colors.state && !PeakMeterColorsEnabled(), "the status spectrum defaults to monochrome");
+    toggle(colors);
+    check(colors.state && PeakMeterColorsEnabled(), "the dialog enables peak meter colors");
+    toggle(colors);
+    check(!PeakMeterColorsEnabled(), "the dialog restores the monochrome spectrum");
+
     auto grid = app->transportContent.arrangedSubviews.firstObject;
     auto display = app->transportContent.arrangedSubviews.lastObject;
-    check(!entry(@"Appearance", flip).state, "a fresh profile places playback controls on the left");
-    choose(@"Appearance", flip);
-    NSButton *choice = (NSButton *)findView(app->settingsPanel.contentView, @"flipTransportControls");
-    check(choice.state && entry(@"Appearance", flip).state &&
-              app->transportContent.arrangedSubviews.lastObject == grid &&
+    NSButton *choice = (NSButton *)findControl(fields, @"flipTransportControls");
+    check(choice && !choice.state, "a fresh profile places playback controls on the left");
+    toggle(choice);
+    check(choice.state && app->transportContent.arrangedSubviews.lastObject == grid &&
               std::abs(NSMaxX(grid.frame) - NSWidth(app->transportContent.bounds) + 12) <= 1 &&
               std::abs(NSMinX(display.frame) - 12) <= 1 &&
               std::abs(NSMinX(grid.frame) - NSMaxX(display.frame) - 12) <= 1,
           "flipping moves the grid to the right without reserving space for hidden artwork");
-    [choice performClick:nil];
-    [app->window layoutIfNeeded];
-    check(!entry(@"Appearance", flip).state && app->transportContent.arrangedSubviews.firstObject == grid,
+    toggle(choice);
+    check(!choice.state && app->transportContent.arrangedSubviews.firstObject == grid,
           "the appearance panel restores the original transport controls");
-    choose(@"Layout", @"Dock Sources on Right");
-    choose(@"Layout", @"Dock Playback at Top");
+    chooseLayout(@"Dock Sources on Right");
+    chooseLayout(@"Dock Playback at Top");
     dragRightOf(app, 0, 1);
-    choose(@"Layout", @"Genre Pane");
+    chooseLayout(@"Genre Pane");
     check(app->dockView.sourcesRight && app->root.arrangedSubviews[1] == app->transport &&
-              app->panes[0].enclosingScrollView.hidden && entry(@"Layout", @"Dock Sources on Right").state &&
-              entry(@"Layout", @"Dock Playback at Top").state && !entry(@"Layout", @"Genre Pane").state,
+              app->panes[0].enclosingScrollView.hidden && layoutItem(@"Dock Sources on Right").state &&
+              layoutItem(@"Dock Playback at Top").state && !layoutItem(@"Genre Pane").state,
           "layout checkmarks reflect the current dock positions and genre visibility");
     NSScrollView *artists = app->panes[1].enclosingScrollView;
     NSScrollView *albums = app->panes[2].enclosingScrollView;
@@ -1817,24 +2017,24 @@ static void checkSettingsMenu(Browser *app) {
           "hiding a reordered genre pane leaves one divider between artists and albums");
     dragDivider(app, artists);
     dragRightOf(app, 1, 2);
-    choose(@"Layout", @"Genre Pane");
+    chooseLayout(@"Genre Pane");
     check(NSMaxX(albums.frame) < NSMinX(app->panes[0].enclosingScrollView.frame) &&
               NSMaxX(app->panes[0].enclosingScrollView.frame) < NSMinX(artists.frame),
           "restoring Genres preserves its slot and the new order of the other categories");
     check(NSWidth(app->panes[0].enclosingScrollView.frame) > 90, "restored genre pane has usable width");
     [app floatPane:@"category1" at:NSMakePoint(100, 500)];
     [app floatPane:@"player" at:NSMakePoint(200, 500)];
-    choose(@"Layout", @"Dock Playback at Top");
+    chooseLayout(@"Dock Playback at Top");
     check(app->panes[1].window == app->floating[@"category1"] && app->floating.count == 1,
           "docking playback leaves the detached artist pane alone");
-    choose(@"Layout", @"Dock Tabs at Bottom");
-    check(entry(@"Layout", @"Dock Tabs at Bottom").state &&
+    chooseLayout(@"Dock Tabs at Bottom");
+    check(layoutItem(@"Dock Tabs at Bottom").state &&
               app->root.arrangedSubviews.lastObject == app->libraryBar.superview,
           "the layout menu moves the tab bar and reflects its position");
-    choose(@"Layout", @"Reset Layout");
-    check(!entry(@"Layout", @"Dock Tabs at Bottom").state && !app->floating.count &&
+    chooseLayout(@"Reset Layout");
+    check(!layoutItem(@"Dock Tabs at Bottom").state && !app->floating.count &&
               !app->dockView.sourcesRight && app->root.arrangedSubviews.lastObject == app->transport &&
-              entry(@"Layout", @"Genre Pane").state,
+              layoutItem(@"Genre Pane").state,
           "reset returns floating panes and restores the default dock positions");
     for (NSUInteger i = 0; i < app->panes.count; ++i) {
         check((!i || NSMaxX(app->panes[i - 1].enclosingScrollView.frame) <
@@ -1842,9 +2042,9 @@ static void checkSettingsMenu(Browser *app) {
                   NSWidth(app->panes[i].enclosingScrollView.frame) > 90,
               "reset restores the category order and widths");
     }
-    choose(@"Appearance", @"Light");
+    chooseTheme(@"Light");
     checkTheme(app);
-    choose(@"Appearance", @"Dark");
+    chooseTheme(@"Dark");
     checkTheme(app);
     NSColorSpace *rgb = NSColorSpace.sRGBColorSpace;
     NSColor *darkBackground = [ThemeColor(@"background") colorUsingColorSpace:rgb];
@@ -1870,8 +2070,10 @@ static void checkSettingsMenu(Browser *app) {
     check(accent.blueComponent > accent.redComponent &&
               rowHasColor(app->sidebar, app->sidebar.selectedRow, @"accent", 0),
           "dark Sources selection has a blue accent band");
+    NSButton *glass = (NSButton *)findView(fields, @"liquidGlass");
     if (AppKitSupportsGlass()) {
-        choose(@"Appearance", @"Liquid Glass");
+        check(glass != nil, "Liquid Glass is configurable on supported systems");
+        toggle(glass);
         checkGlassThumbs(app, @"foreground");
         checkTransportButton(app, YES);
         checkGlassTint(app, NO);
@@ -1879,35 +2081,34 @@ static void checkSettingsMenu(Browser *app) {
         check(rowHasColor(app->sidebar, app->sidebar.selectedRow, @"accent",
                           appkit::ControlStyle::current().sidebarInset + 3),
               "the glass selection keeps the blue Sources accent");
-        choose(@"Appearance", @"Light");
+        chooseTheme(@"Light");
         checkGlassTint(app, YES);
-        choose(@"Appearance", @"Dark");
+        chooseTheme(@"Dark");
         checkGlassTint(app, NO);
-        choose(@"Appearance", @"Liquid Glass");
+        toggle(glass);
     }
-    choose(@"Appearance", @"Gruvbox Dark Medium");
+    chooseTheme(@"Gruvbox Dark Medium");
     NSColor *gruvboxBackground = [ThemeColor(@"background") colorUsingColorSpace:rgb];
     check(darkBackground.brightnessComponent < gruvboxBackground.brightnessComponent &&
               !matchesColor(darkText, ThemeColor(@"foreground")),
           "switching from Dark to Gruvbox lightens the background and changes the text color");
     check([NSApp.appearance.name isEqual:NSAppearanceNameDarkAqua] &&
-              entry(@"Appearance", @"Gruvbox Dark Medium").state &&
+              [app->appearanceChoice.titleOfSelectedItem isEqual:@"Gruvbox Dark Medium"] &&
               app->appearanceChoice.indexOfSelectedItem == 3,
-          "the menu and appearance panel share the selected theme");
+          "the selected theme applies to the app");
     checkTheme(app);
     if (AppKitSupportsGlass()) {
-        NSButton *glass = (NSButton *)findControl(app->settingsPanel.contentView, @"liquidGlass");
-        check(glass && !glass.state && !entry(@"Appearance", @"Liquid Glass").state &&
+        check(!glass.state && !AppKitLiquidGlass() &&
                   app->tabBackdrop.hidden && app->sidebarBackdrop.hidden && app->playbackBackdrop.hidden &&
                   app->summaryBackdrop.hidden,
-              "the appearance panel and menu reflect the solid setting");
+              "the appearance panel reflects the solid setting");
         NSInteger selection = app->sidebar.selectedRow;
-        choose(@"Appearance", @"Liquid Glass");
+        toggle(glass);
         checkGlassPanes(app);
-        choose(@"Layout", @"Dock Playback at Top");
-        choose(@"Layout", @"Dock Tabs at Bottom");
-        choose(@"Layout", @"Dock Sources on Right");
-        choose(@"Appearance", @"Light");
+        chooseLayout(@"Dock Playback at Top");
+        chooseLayout(@"Dock Tabs at Bottom");
+        chooseLayout(@"Dock Sources on Right");
+        chooseTheme(@"Light");
         checkGlassThumbs(app, @"surface");
         checkTransportButton(app, YES);
         checkGlassTint(app, YES);
@@ -1920,7 +2121,7 @@ static void checkSettingsMenu(Browser *app) {
                           appkit::ControlStyle::current().sidebarInset + 3),
               "the light glass selection uses the same surface as the solid Sources selection");
         checkGlassPanes(app);
-        check(glass.state && entry(@"Appearance", @"Liquid Glass").state &&
+        check(glass.state && AppKitLiquidGlass() &&
                   app->sidebar.selectedRow == selection,
               "moving both panes and changing themes preserves glass and the selected row");
 
@@ -1929,13 +2130,13 @@ static void checkSettingsMenu(Browser *app) {
         [app->floating[@"player"] layoutIfNeeded];
         [app->floating[@"sources"] layoutIfNeeded];
         checkGlassPanes(app);
-        choose(@"Appearance", flip);
+        toggle(choice);
         [app->floating[@"player"] layoutIfNeeded];
         check(app->transportContent.arrangedSubviews.lastObject == grid &&
                   std::abs(NSMaxX(grid.frame) - NSWidth(app->transportContent.bounds) + 12) <= 1,
               "the floating player can flip its controls");
         [glass performClick:nil];
-        check(!entry(@"Appearance", @"Liquid Glass").state &&
+        check(!AppKitLiquidGlass() &&
                   app->playButton.window == app->floating[@"player"] &&
                   app->search.window == app->floating[@"sources"] && app->sidebarBackdrop.hidden &&
                   app->tabBackdrop.hidden && app->playbackBackdrop.hidden && app->summaryBackdrop.hidden &&
@@ -1943,15 +2144,15 @@ static void checkSettingsMenu(Browser *app) {
               "the panel can turn off glass while both panes are detached");
         [app->floating[@"player"] close];
         [app->floating[@"sources"] close];
-        choose(@"Layout", @"Reset Layout");
+        chooseLayout(@"Reset Layout");
         check(app->playButton.window == app->window && NSHeight(app->transport.frame) == 64 &&
-                  app->search.window == app->window && entry(@"Appearance", @"Light").state,
+                  app->search.window == app->window && [app->appearanceChoice.titleOfSelectedItem isEqual:@"Light"],
               "redocking restores the original panes without changing the theme");
         check(choice.state && app->transportContent.arrangedSubviews.lastObject == grid,
               "docking and theme changes preserve the transport preference");
-        choose(@"Appearance", flip);
+        toggle(choice);
     }
-    choose(@"Appearance", @"Follow System");
+    chooseTheme(@"Follow System");
     check(!NSApp.appearance && app->appearanceChoice.indexOfSelectedItem == 0, "restore the system theme");
 }
 
@@ -2681,6 +2882,8 @@ static void checkTerminalArguments() {
               "durations and their column heading align to the right");
         if (restoreRemote || restoreLocal) {
             if (restoreRemote) {
+                check(app->menuBarItem.button && app->window.visible,
+                      "the icon returns at launch before closing the library");
                 check(PeakMeterColorsEnabled(), "peak meter colors survive restart");
                 [app togglePeakMeterColors:nil];
             }
@@ -2892,9 +3095,14 @@ static void checkTerminalArguments() {
                     return !app->rows.count;
                 });
             }
+            [app->window performClose:nil];
+            waitFor(app, "close to menu bar works after restart", ^{
+                return app->menuBarItem && !app->window.visible;
+            });
             [app applicationWillTerminate:[NSNotification
                                               notificationWithName:NSApplicationWillTerminateNotification
                                                             object:application]];
+            check(!app->menuBarItem && !app->miniPlayer, "quit removes the status item while hidden");
             return 0;
         }
         check([app->window.title isEqual:@"musikcube"] &&
@@ -2916,8 +3124,26 @@ static void checkTerminalArguments() {
         checkDockIcon();
         checkDocking(app);
         checkConnections(test, interactive);
-        [app showAppearance:nil];
+        NSMenu *settings = [app settingsMenu];
+        NSMenuItem *appearance = [settings itemWithTitle:@"Appearance Settings…"];
+        NSMenuItem *shortcut = [NSApp.mainMenu.itemArray.firstObject.submenu itemWithTitle:@"Appearance Settings…"];
+        check(![settings itemWithTitle:@"Appearance"] && appearance && !appearance.submenu &&
+                  appearance.action == @selector(showAppearance:) && shortcut.action == appearance.action &&
+                  [shortcut.keyEquivalent isEqual:@","],
+              "Settings and Command-comma open the same dialog without a submenu");
+        check([NSApp sendAction:appearance.action to:appearance.target from:appearance] &&
+                  app->settingsPanel.visible && [app->settingsPanel.title isEqual:@"Appearance Settings"],
+              "the settings command opens Appearance Settings directly");
         check(centered(app->settingsPanel, app->window), "settings open centered over the library");
+        auto closeChoice = (NSButton *)findControl(app->settingsPanel.contentView, @"closeToMenuBar");
+        check(closeChoice && !closeChoice.state, "close to menu bar defaults to off");
+        check([app->window.delegate windowShouldClose:app->window] && !app->menuBarItem,
+              "closing exits normally until the user opts in");
+        [closeChoice performClick:nil];
+        check(app->menuBarItem.button && app->window.visible, "enabling the setting adds the icon immediately");
+        [closeChoice performClick:nil];
+        check(!app->menuBarItem && app->window.visible, "disabling the setting removes only the icon");
+        [closeChoice performClick:nil];
         checkSettingsMenu(app);
         check(app->appearanceChoice.window == app->settingsPanel, "theme control in settings dialog");
         check(NSApp.appearance == nil && app->appearanceChoice.indexOfSelectedItem == 0,
@@ -3522,6 +3748,9 @@ static void checkTerminalArguments() {
         waitFor(app, "PCM tone changes analyzer pixels", ^{
             return app->spectrumTimer && ![pixels() isEqual:idle];
         });
+
+        checkMenuBarPlayer(app);
+
         auto obscure = [&](BOOL obscured) {
             test.obscured = obscured;
             [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidChangeOcclusionStateNotification
@@ -4170,9 +4399,9 @@ static void checkTerminalArguments() {
             }
             return false;
         };
-        NSMenuItem *flipItem =
-            [[[app settingsMenu] itemWithTitle:@"Appearance"].submenu itemWithTitle:@"Flip transport controls"];
-        check([NSApp sendAction:flipItem.action to:flipItem.target from:flipItem], "save the flipped layout");
+        [app showAppearance:nil];
+        [findControl(app->settingsPanel.contentView, @"flipTransportControls") performClick:nil];
+        [app->settingsPanel close];
         check(app->window.visible && (!interactive || onScreen()), "the library window is open before quit");
         [app showConnections:nil];
         NSTableView *servers =

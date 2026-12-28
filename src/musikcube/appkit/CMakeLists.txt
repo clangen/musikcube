@@ -70,6 +70,8 @@ set(appkit_sources
     TrackResults.mm
 
     Player.mm
+    MenuBar.mm
+    MenuBarPlayer.mm
     PlaylistEditor.mm
     SmartPlaylistEditor.mm
     SmartRuleTable.mm

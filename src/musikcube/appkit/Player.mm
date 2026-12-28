@@ -1,4 +1,4 @@
-#import "Browser.h"
+#import "MenuBarPlayer.h"
 #import <QuartzCore/QuartzCore.h>
 #include <algorithm>
 #include <charconv>
@@ -196,6 +196,8 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     item(file, @"Save as Regular Playlist…", self, @selector(saveFixedCopy:));
     item(file, @"Rename Playlist…", self, @selector(renamePlaylist:));
     item(file, @"Delete Playlist…", self, @selector(deletePlaylist:));
+    [file addItem:NSMenuItem.separatorItem];
+    item(file, @"Close Window", nil, @selector(performClose:), @"w");
     NSMenu *edit = submenu(main, @"Edit");
     item(edit, @"Cut", nil, @selector(cut:), @"x");
     item(edit, @"Copy", nil, @selector(copy:), @"c");
@@ -246,7 +248,6 @@ static constexpr NSTimeInterval coverTransition = 0.18;
 - (void)toggleTransportControls:(id)sender {
     BOOL flipped = !self.transportControlsFlipped;
     appkit::SetPreference(flipPreference, @(flipped));
-    flipTransportChoice.state = flipped;
     [self positionTransportButtons];
 }
 - (void)buildTransport {
@@ -379,6 +380,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
 - (NSMenu *)settingsMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Settings"];
     item(menu, @"Audio Settings…", self, @selector(configureOutput:));
+    item(menu, @"Appearance Settings…", self, @selector(showAppearance:), @",");
     item(menu, @"Server Settings…", self, @selector(serverSettings:));
     item(menu, @"Advanced Settings…", self, @selector(advancedSettings:));
     item(menu, @"Plugins…", self, @selector(plugins:));
@@ -405,20 +407,6 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     [layout addItem:NSMenuItem.separatorItem];
     item(layout, @"Reset Layout", self, @selector(resetLayout:));
 
-    NSMenu *appearance = submenu(menu, @"Appearance");
-    for (NSString *name in AppKitThemes()) {
-        item(appearance, name, self, @selector(chooseTheme:), @"", appearance.numberOfItems);
-    }
-    [appearance itemAtIndex:AppKitThemeIndex()].state = NSControlStateValueOn;
-    [appearance addItem:NSMenuItem.separatorItem];
-    if (AppKitSupportsGlass()) {
-        item(appearance, @"Liquid Glass", self, @selector(toggleLiquidGlass:)).state = AppKitLiquidGlass();
-    }
-    item(appearance, @"Flip transport controls", self, @selector(toggleTransportControls:)).state =
-        self.transportControlsFlipped;
-    item(appearance, @"Peak meter colors", self, @selector(togglePeakMeterColors:)).state =
-        PeakMeterColorsEnabled();
-    item(appearance, @"Appearance Settings…", self, @selector(showAppearance:), @",");
     item(menu, @"Activity Log", self, @selector(showActivity:));
     return menu;
 }
@@ -489,9 +477,9 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     }
     [self report:result];
 }
-- (void)seek:(id)sender {
-    if (playback && seek.enabled) {
-        [self report:playback->Seek(seek.doubleValue)];
+- (void)seek:(NSSlider *)sender {
+    if (playback && seek.enabled && sender.enabled) {
+        [self report:playback->Seek(sender.doubleValue)];
     }
 }
 - (void)volume:(id)sender {
@@ -500,6 +488,9 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     }
 }
 - (void)displayTime:(const mc_playback_state &)playbackState {
+    if (miniPlayer.visible) {
+        [miniPlayer displayTime:playbackState];
+    }
     durationLabel.stringValue = Time(playbackState.duration);
     seek.enabled = playbackState.duration > 0;
     seek.maxValue = std::max(1., playbackState.duration);
@@ -528,6 +519,10 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     CGImageRef cover = [image CGImageForProposedRect:nullptr context:nil hints:nil];
     [self fadeToCover:cover];
 
+    /* only send the result of a lookup to the mini-player. clearing the
+    main artwork slot during loading would flash the default colors. */
+    [miniPlayer displayCover:cover];
+
     const CGFloat width = cover ? coverSize + transportContent.spacing : 0;
     if (artWidth.constant != width) {
         const bool animate = AnimateWindow(window);
@@ -551,6 +546,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
         /* the old stream can stop before its replacement starts. keep the frame open. */
         ++artVersion;
         [self fadeToCover:nullptr];
+        [miniPlayer displayCover:nullptr];
     }
     if (current.has_value() != activeTrack.has_value() ||
         (current && (current->Id() != activeTrack->Id() || current->Title() != activeTrack->Title() ||
@@ -620,6 +616,11 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     repeatButton.state = repeat != MC_PLAYBACK_REPEAT_OFF;
     repeatButton.image = ThemeIcon(repeat == MC_PLAYBACK_REPEAT_TRACK ? @"media-playlist-repeat-song"
                                                                       : @"media-playlist-repeat");
+    if (miniPlayer.visible) {
+        [miniPlayer displayTrack:activeTrack ? &*activeTrack : nullptr
+                         loading:loadingTrack
+                           state:playbackState ? &*playbackState : nullptr];
+    }
     muteButton.state = muted;
     muteButton.image = ThemeIcon(muted ? @"audio-volume-muted" : @"audio-volume-high");
     if (!playbackState) {
@@ -650,7 +651,11 @@ static constexpr NSTimeInterval coverTransition = 0.18;
         auto trackLibrary = std::make_shared<api::Library>(ref->GetLibrary());
         ref->Read(*core, {MC_TRACK_FIELD_THUMBNAIL_ID},
                   [self, trackLibrary, token](mc_result r, api::TrackPage page, std::string_view) {
-                      if (closing || token != artVersion || r != MC_OK || !page.Size()) {
+                      if (closing || token != artVersion) {
+                          return;
+                      }
+                      if (r != MC_OK || !page.Size()) {
+                          [self displayArtwork:nil];
                           return;
                       }
                       auto value = page.Track(0).Value(MC_TRACK_FIELD_THUMBNAIL_ID);
@@ -671,8 +676,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
                           core->Get(), trackLibrary->Get(), id,
                           [](mc_result result, mc_byte_view bytes, const mc_error *, void *user) {
                               std::unique_ptr<Read> read(static_cast<Read *>(user));
-                              if (read->owner->artVersion != read->token ||
-                                  (result != MC_OK && result != MC_ERROR_NOT_FOUND)) {
+                              if (read->owner->closing || read->owner->artVersion != read->token) {
                                   return;
                               }
                               NSImage *image = nil;
@@ -685,11 +689,12 @@ static constexpr NSTimeInterval coverTransition = 0.18;
                           state.get(), &request);
                       if (r == MC_OK) {
                           state.release();
-                      } else if (r == MC_ERROR_NOT_FOUND) {
+                      } else {
                           [self displayArtwork:nil];
                       }
                   });
     } catch (const api::Error &error) {
+        [self displayArtwork:nil];
         [self report:error.Result()];
     }
 }

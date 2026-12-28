@@ -1,4 +1,4 @@
-#import "Browser.h"
+#import "MenuBarPlayer.h"
 
 static constexpr NSTimeInterval spectrumInterval = 1. / 15;
 namespace {
@@ -6,6 +6,7 @@ constexpr double attackSeconds = 0.033;
 constexpr double decayPerSecond = 0.044 / 0.045;
 constexpr double lowHz = 65, highHz = 11050;
 constexpr int binCount = MC_VISUALIZER_SPECTRUM_BINS;
+using SpectrumBins = std::array<float, binCount>;
 constexpr int fftSize = 2 * binCount;
 constexpr float noiseFloorDb = 26, displayRangeDb = 59;
 constexpr NSUInteger activityLimit = 512;
@@ -14,15 +15,6 @@ constexpr CGFloat activityColumnWidth = 1100;
 constexpr CGFloat uriWidth = 400;
 } // namespace
 
-@interface Spectrum : NSView {
-    appkit::SpectrumLevels levels;
-    NSInteger bands;
-    NSTimeInterval lastUpdate;
-}
-@property(nonatomic, weak) NSTextField *caption;
-- (BOOL)updateFrame:(BOOL)playing context:(const mc_context *)context;
-- (void)clear;
-@end
 @implementation Spectrum
 - (void)captionResized:(NSNotification *)notification {
     /* the duration and size arrive after the initial track count, even when the timer is idle. */
@@ -33,15 +25,12 @@ constexpr CGFloat uriWidth = 400;
     lastUpdate = 0;
     self.needsDisplay = YES;
 }
-- (BOOL)updateFrame:(BOOL)playing context:(const mc_context *)context {
-    std::array<float, MC_VISUALIZER_SPECTRUM_BINS> bins{};
-    uint32_t rate = 0;
-    auto result =
-        playing ? mc_visualizer_read_spectrum(context, bins.data(), bins.size(), &rate) : MC_ERROR_NOT_FOUND;
-    if (result == MC_ERROR_BUSY) {
-        return YES;
-    }
-    bool available = result == MC_OK && rate;
+- (int)litRows:(float)level {
+    return appkit::litRows(level);
+}
+
+- (BOOL)updateFrame:(const SpectrumBins &)bins sampleRate:(uint32_t)rate {
+    bool available = rate != 0;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     double elapsed = lastUpdate ? std::clamp(now - lastUpdate, 0., 1.) : spectrumInterval;
     float attack = -std::expm1(-elapsed / attackSeconds);
@@ -71,7 +60,7 @@ constexpr CGFloat uriWidth = 400;
         float previous = levels[band];
         levels[band] =
             peak > previous ? previous + attack * (peak - previous) : std::max(peak, previous - fall);
-        if (appkit::litRows(previous) != appkit::litRows(levels[band])) {
+        if ([self litRows:previous] != [self litRows:levels[band]]) {
             changed = true;
         }
     }
@@ -137,9 +126,40 @@ constexpr CGFloat uriWidth = 400;
         [self setSpectrumPlaying:state && state->transport_state == MC_PLAYBACK_PLAYING];
     }
 }
+
+- (BOOL)librarySpectrumVisible {
+    return !hiddenToMenuBar && !dockView.hidden && [self spectrumVisible];
+}
+
+- (void)advanceSpectrum:(NSTimer *)timer {
+    /* take one sample for both windows. each meter groups the same bins
+    into as many bands as fit its width. */
+    SpectrumBins bins {};
+    uint32_t rate = 0;
+    if (spectrumCapturing) {
+        auto result = mc_visualizer_read_spectrum(core->Get(), bins.data(), bins.size(), &rate);
+        if (result == MC_ERROR_BUSY) {
+            return;
+        }
+        if (result != MC_OK) {
+            rate = 0;
+        }
+    }
+
+    BOOL libraryActive = [self librarySpectrumVisible] &&
+                         [(Spectrum *)spectrumView updateFrame:bins sampleRate:rate];
+    BOOL miniActive = [miniPlayer.meter updateFrame:bins sampleRate:rate];
+
+    /* on pause both meters finish their decay before the clock stops. */
+    if (!spectrumCapturing && !libraryActive && !miniActive) {
+        [timer invalidate];
+        spectrumTimer = nil;
+    }
+}
+
 - (void)setSpectrumPlaying:(BOOL)playing {
-    Spectrum *view = (Spectrum *)spectrumView;
-    BOOL visible = !dockView.hidden && [self spectrumVisible];
+    BOOL libraryVisible = [self librarySpectrumVisible];
+    BOOL visible = libraryVisible || miniPlayer.visible;
     BOOL capture = playing && visible;
     if (spectrumCapturing != capture) {
         if (mc_visualizer_set_spectrum_enabled(core->Get(), capture) != MC_OK) {
@@ -147,27 +167,26 @@ constexpr CGFloat uriWidth = 400;
         }
         spectrumCapturing = capture;
     }
-    /* let the bars fade on pause or stop, but discard the tail when nobody can see it. */
-    if (!visible && spectrumTimer) {
+
+    if (!libraryVisible && spectrumTimer) {
+        [(Spectrum *)spectrumView clear];
+    }
+    if (!visible) {
         [spectrumTimer invalidate];
         spectrumTimer = nil;
-        [view clear];
-    }
-    if (!capture || spectrumTimer) {
         return;
     }
-    spectrumTimer = [NSTimer timerWithTimeInterval:spectrumInterval
-                                           repeats:YES
-                                             block:^(NSTimer *timer) {
-                                                 BOOL active = [view updateFrame:spectrumCapturing
-                                                                         context:core->Get()];
-                                                 if (!spectrumCapturing && !active) {
-                                                     [timer invalidate];
-                                                     spectrumTimer = nil;
-                                                 }
-                                             }];
-    [NSRunLoop.mainRunLoop addTimer:spectrumTimer forMode:NSRunLoopCommonModes];
+
+    if (capture && !spectrumTimer) {
+        spectrumTimer = [NSTimer timerWithTimeInterval:spectrumInterval
+                                               target:self
+                                             selector:@selector(advanceSpectrum:)
+                                             userInfo:nil
+                                              repeats:YES];
+        [NSRunLoop.mainRunLoop addTimer:spectrumTimer forMode:NSRunLoopCommonModes];
+    }
 }
+
 - (void)record:(NSString *)line {
     BOOL follow = activityPanel.visible &&
                   (!activity.count || NSMaxY(activityTable.visibleRect) >=

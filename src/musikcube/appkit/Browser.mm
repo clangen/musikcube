@@ -235,16 +235,18 @@ id TrackRow::Value(NSString *column) const {
     /* prepare the themed frame, including the docked headers, before ordering the window. */
     [window layoutIfNeeded];
     [window displayIfNeeded];
-    ShowWindow(window);
+    ShowPlayerWindow(window);
+    [self setMenuBarEnabled:[appkit::Preferences()[appkit::closeToMenuBarKey] boolValue]];
     if (NSApp.activationPolicy == NSApplicationActivationPolicyRegular) {
         [NSApp activateIgnoringOtherApps:YES];
     }
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app {
-    return YES;
+    return menuBarItem == nil;
 }
 - (void)applicationWillTerminate:(NSNotification *)note {
     closing = true;
+    [self setMenuBarEnabled:NO];
     [sidebar resetAnimations];
     /* send the hide to WindowServer before audio teardown blocks the main thread. */
     for (NSWindow *panel in NSApp.windows) {

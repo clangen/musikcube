@@ -12,6 +12,8 @@
 namespace api = musik::core::api;
 
 namespace appkit {
+inline NSString *const closeToMenuBarKey = @"CloseToMenuBar";
+
 NSDictionary *Preferences();
 NSString *NewConnectionID();
 void SetPreference(NSString *key, id value);
@@ -96,6 +98,7 @@ inline void ShowWindow(NSWindow *window) {
     [window makeKeyAndOrderFront:nil];
 }
 
+void ShowPlayerWindow(NSWindow *window);
 void Confirm(NSWindow *window, NSAlert *alert, NSString *action, void (^accept)(void));
 void CenterDialog(NSWindow *dialog, NSWindow *parent, NSSize size);
 NSTextField *SettingsLabel(NSString *title);
@@ -195,10 +198,10 @@ struct TrackRow {
 - (void)layoutActions;
 @end
 
-@class RemoteTab;
+@class RemoteTab, MenuBarPlayer;
 
 @interface Browser : NSObject <NSApplicationDelegate, NSTableViewDelegate, NSTableViewDataSource,
-                               NSSearchFieldDelegate, NSMenuDelegate> {
+                               NSSearchFieldDelegate, NSMenuDelegate, NSWindowDelegate> {
   @private
     std::unique_ptr<api::Context> core;
     std::unique_ptr<api::Playback> playback;
@@ -211,6 +214,9 @@ struct TrackRow {
     bool closing;
 
     NSWindow *window;
+    NSStatusItem *menuBarItem;
+    MenuBarPlayer *miniPlayer;
+    BOOL hiddenToMenuBar;
     DockView *dockView;
     NSStackView *root, *transportContent, *transportButtons;
     NSView *transport, *sideView;
@@ -276,7 +282,6 @@ struct TrackRow {
     NSPanel *settingsPanel;
     NSStackView *equalizer;
     NSButton *eqEnabled;
-    __weak NSButton *glassChoice, *flipTransportChoice, *peakMeterChoice;
     NSPopUpButton *eqPreset, *appearanceChoice, *visualizerChoice;
     NSArray<NSSlider *> *eqSliders;
     NSArray<NSTextField *> *eqReadouts;
@@ -322,7 +327,15 @@ struct TrackRow {
 - (void)zoomInterface:(NSMenuItem *)sender;
 @end
 
+@interface Browser (MenuBar)
+- (void)restorePlayer:(id)sender;
+- (void)dismissMiniPlayer;
+- (void)setMenuBarEnabled:(BOOL)enabled;
+@end
+
 @interface Browser (Player)
+- (void)command:(id)sender;
+- (void)seek:(NSSlider *)sender;
 - (void)updateTransport;
 - (void)updateArt;
 - (void)buildTransport;
@@ -410,7 +423,6 @@ struct TrackRow {
 - (void)applyLiquidGlass;
 - (void)toggleLiquidGlass:(id)sender;
 - (void)togglePeakMeterColors:(id)sender;
-- (void)chooseTheme:(NSMenuItem *)sender;
 - (void)configureOutput:(id)sender;
 - (void)settings:(NSString *)name view:(NSView *)view;
 - (void)librarySettings:(id)sender;

@@ -460,6 +460,7 @@ static NSVisualEffectView *addBackdrop(NSView *pane, NSView *content, NSString *
                                              defer:NO];
     /* the close animation would stall while audio fades on exit. */
     window.animationBehavior = NSWindowAnimationBehaviorNone;
+    window.delegate = self;
     window.title = @"musikcube";
     window.backgroundColor = ThemeColor(@"background");
     window.minSize = minimumWindowSize;
