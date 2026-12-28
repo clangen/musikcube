@@ -1,5 +1,6 @@
 #include <musikcore/musikcore.hpp>
 #include <musikcore/common/Filesystem.h>
+#include "../../support/FatalScope.h"
 #include "../../support/host-wakeup.h"
 #include <sqlite3.h>
 
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace {
@@ -141,6 +143,10 @@ int main(int argc, char** argv) {
     require(argc == 2, "expected indexer fixture mode");
     const std::string_view mode(argv[1]);
     const bool createFailure = mode == "create-fail";
+    std::optional<FatalScope> fatal;
+    if (createFailure || mode.starts_with("label-")) {
+        fatal.emplace();
+    }
 #ifdef WIN32
     _putenv_s("MUSIKCORE_TEST_INDEX_MODE", createFailure ? "fail" : argv[1]);
 #else

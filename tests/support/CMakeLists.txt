@@ -56,3 +56,21 @@ include("${CMAKE_CURRENT_LIST_DIR}/../integration/plugins/dsp-analyzer-tests.cma
 include("${CMAKE_CURRENT_LIST_DIR}/../integration/plugins/remote-tests.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../integration/plugins/unix-audio-tests.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../integration/transport/output-timing-tests.cmake")
+
+if(MSVC)
+  # a static CRT belongs to its DLL. relink the same core objects with the
+  # abort dialog disabled only for children that must die inside musikcore.
+  add_library(musikcore_abort_fixture MODULE $<TARGET_OBJECTS:musikcore_objects> abort-fixture.cpp)
+  target_link_libraries(musikcore_abort_fixture PRIVATE ${MUSIKCORE_PLATFORM_LIBRARIES} Threads::Threads)
+  set_target_properties(musikcore_abort_fixture PROPERTIES
+    OUTPUT_NAME musikcore
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/abort"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/fixtures/abort")
+  add_dependencies(musikcube_integration_tests musikcore_abort_fixture)
+  foreach(scenario IN ITEMS analyzer playback_remote_factory_throws playback_remote_start_throws)
+    if(TEST musikcore.integration.plugins.${scenario})
+      set_tests_properties(musikcore.integration.plugins.${scenario} PROPERTIES
+        ENVIRONMENT "MUSIKCORE_TEST_ABORT_RUNTIME=$<$<CONFIG:Debug>:$<TARGET_FILE:musikcore_abort_fixture>>")
+    endif()
+  endforeach()
+endif()

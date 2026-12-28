@@ -24,7 +24,7 @@ if (expectAbort) args.shift();
    can run directly with their existing shared-library search paths. */
 if (args[0] === '--stage' || args[0] === '--stage-minimal') {
   const includeDefaultPlugins = args.shift() === '--stage';
-  command = stageTestRuntime(resolve(executable), root, includeDefaultPlugins);
+  command = stageTestRuntime(resolve(executable), root, { includeDefaultPlugins, expectAbort });
 }
 
 if (args[0] === '--locale') {

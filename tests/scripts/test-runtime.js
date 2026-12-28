@@ -36,7 +36,7 @@ function copyRuntimeLibraries(source, destination, stage = copyFileSync) {
 
 /* Stage an executable and its runtime libraries in an isolated root, using only the required test
    plugins. */
-function stageTestRuntime(executable, root, includeDefaultPlugins = true) {
+function stageTestRuntime(executable, root, { includeDefaultPlugins = true, expectAbort = false } = {}) {
   const runtime = join(root, 'runtime');
   mkdirSync(join(runtime, 'plugins'), { recursive: true });
 
@@ -46,6 +46,9 @@ function stageTestRuntime(executable, root, includeDefaultPlugins = true) {
 
   /* Preserve the loader paths used by the executable and its plugins. */
   copyRuntimeLibraries(source, runtime, stageImmutableFile);
+  if (expectAbort && process.platform === 'win32' && process.env.MUSIKCORE_TEST_ABORT_RUNTIME) {
+    copyFileSync(process.env.MUSIKCORE_TEST_ABORT_RUNTIME, join(runtime, 'musikcore.dll'));
+  }
   const libraries = join(source, 'lib');
   if (existsSync(libraries)) {
     copyRuntimeLibraries(libraries, join(runtime, 'lib'), stageImmutableFile);

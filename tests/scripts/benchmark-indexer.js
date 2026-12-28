@@ -106,7 +106,7 @@ const media = join(fixture, 'media');
 const profile = join(fixture, 'profile');
 mkdirSync(media);
 mkdirSync(profile);
-const staged = stageTestRuntime(executable, fixture, false);
+const staged = stageTestRuntime(executable, fixture, { includeDefaultPlugins: false });
 const plugins = join(fixture, 'runtime', 'plugins');
 const sourcePlugins = join(dirname(executable), 'plugins');
 let tagReader = false;

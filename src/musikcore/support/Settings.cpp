@@ -41,6 +41,7 @@
 #include <musikcore/api-impl/common/error.h>
 #include <musikcore/debug.h>
 #include <musikcore/common/ServerSettings.h>
+#include <musikcore/common/String.h>
 #include <cerrno>
 #include <cmath>
 #include <optional>
@@ -107,10 +108,8 @@ static std::string pluginFilename(std::string name) {
     if (name == serverprefs::PluginName) {
         return ServerStore;
     }
-    name.erase(std::remove_if(name.begin(), name.end(), ::isspace), name.end());
-    std::transform(name.begin(), name.end(), name.begin(), ::tolower);
-    name = "plugin_" + name; /* filename = nowhitespace(tolower(name)).json */
-    return name;
+    name.erase(std::remove_if(name.begin(), name.end(), sdk::str::IsSpace), name.end());
+    return "plugin_" + sdk::str::ToLowerCopy(name);
 }
 
 void Settings::SavePluginSettings() {

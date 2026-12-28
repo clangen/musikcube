@@ -44,7 +44,7 @@ try {
     wav.writeUInt32LE(frames * 2, 40);
     writeFileSync(join(media, 'track.wav'), wav);
 
-    const executable = stageTestRuntime(seeder, scenario);
+    const executable = stageTestRuntime(seeder, scenario, { expectAbort: mode === 'null-create' });
     copyFileSync(plugin, join(scenario, 'runtime', 'plugins', basename(plugin)));
     if (fail) {
       copyFileSync(failingPlugin, join(scenario, 'runtime', 'plugins', basename(failingPlugin)));

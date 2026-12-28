@@ -69,7 +69,8 @@ async function main() {
     await Promise.allSettled(children.map(client => client.done));
     server.closeAllConnections();
     server.close();
-    rmSync(root, { recursive: true, force: true });
+    /* windows can briefly retain the plugin file after the client exits. */
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 

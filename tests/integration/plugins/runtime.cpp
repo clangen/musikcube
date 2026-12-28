@@ -188,7 +188,8 @@ int main(int argc, char** argv) {
         if (run == 4) {
             Settings restored;
             require(mc_plugin_read_settings(context, "org.musikcube.fixture", recordSetting, &restored) == MC_OK &&
-                restored.count == 3, "re-enabled candidate publishes its settings after restart");
+                restored.count == 3 && restored.label == "saved",
+                "the UTF-8 plugin name must retain saved settings after restart");
         }
         if (run == 2) {
             require(mc_plugins_list(context, [](void* data, const mc_plugin_info* row) {

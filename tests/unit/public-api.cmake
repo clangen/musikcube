@@ -10,6 +10,11 @@ target_include_directories(musikcore_abi_header_test PRIVATE
   "${PROJECT_SOURCE_DIR}/include"
   "${PROJECT_SOURCE_DIR}/src/musikcore/api-impl/common"
 )
+if(MSVC)
+  # keep allocation fault injection out of the debug iterator proxy created
+  # by the noexcept std::string constructor.
+  target_compile_definitions(musikcore_abi_header_test PRIVATE _ITERATOR_DEBUG_LEVEL=0)
+endif()
 set_target_properties(musikcore_abi_header_test PROPERTIES
   C_STANDARD 11
   C_STANDARD_REQUIRED ON
