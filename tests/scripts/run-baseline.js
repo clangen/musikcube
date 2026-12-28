@@ -89,13 +89,12 @@ try {
       if (rebuilt.error || rebuilt.status !== 0) throw new Error('Could not build production baseline fixtures');
 
       /* Resolve the production runtime and seed its private two-track library. */
-      const configuredRuntime = /^MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY:PATH=(.+)$/m.exec(cache)?.[1];
-      const runtime = process.platform === 'win32' ? join(configuredRuntime || join(source, 'bin'), values.config)
-        : configuredRuntime || join(source, 'bin');
+      const indexer = readFileSync(join(production, 'tests/bin', `seed-library-${values.config}.txt`), 'utf8').trim();
+      const runtime = dirname(indexer);
       const extension = process.platform === 'win32' ? '.exe' : '';
 
       const seeded = run([join(__dirname, 'seed-test-library.js'), '--embedded-lyrics', '--indexer',
-        join(runtime, `musikcube_seed_library${extension}`), production], process.env, true);
+        indexer, production], process.env, true);
       const database = seeded.trimEnd().split(/\r?\n/).pop();
       const config = resolve(dirname(database), '../..');
 

@@ -10,7 +10,7 @@ repository root, run
 ```powershell
 node script/generate-windows-solution.js
 cmake --build --preset windows-release
-.\bin\Release\musikcube-winapi.exe
+.\bin\release\musikcube-winapi.exe
 ```
 
 Add `--target musikcube-winapi` to the build command to build just the WinAPI
@@ -22,5 +22,5 @@ To test against an installed SDK separately, run
 node script/build-and-stage-sdk.js
 cmake -S src/musikcube/winapi -B build/winapi -A x64
 cmake --build build/winapi --config Release
-.\build\winapi\bin\Release\musikcube-winapi.exe
+.\build\winapi\bin\release\musikcube-winapi.exe
 ```

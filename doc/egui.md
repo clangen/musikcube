@@ -200,20 +200,28 @@ MUSIKCUBE_GUI_CONFIG=/path/to/frontend-profile \
   cargo run --locked --features checks -- --verify-remote
 ```
 
+## Local builds
+
+After building the native players, run `node script/build-egui.js` to build
+egui in `bin/release/`. For Debug, build the native Debug configuration first
+and run `node script/build-egui.js --debug`. Both builds use the checkout's
+headers and share the core and plugins in the matching directory. Windows
+also needs the import library from the corresponding CMake build.
+
 ## Distribution archives
 
-Run from the repository root.
+For a standalone archive, supply an installed SDK with `--sdk` or set
+`MUSIKCORE_SDK`. Packaging options default to the SDK in `build/sdk`.
 
 ```sh
-node script/build-egui.js
+node script/build-egui.js --sdk build/sdk
 ```
 
 The script builds a release frontend with Cargo symbol stripping, stages it
 under `build/package-stage/`, and archives it under `build/dist/`. Use `--sdk PREFIX` to select
 another installed SDK and `--output DIRECTORY` for another archive destination.
 Pass `--stage-only` to build the same runnable folder and skip compression.
-Use `--stage-only --stage-bin` to put the player alongside the TUI in `bin/` on
-Linux and macOS or `bin/Release/` on Windows.
+Use `--stage-only --stage-bin` to stage the packaged player in `bin/release/`.
 The SDK must include its public headers, core library, plugins, and runtime
 dependencies. Headers and build caches are not included in the app archive.
 Diagnostics are retained in `build/distribution.log`.
@@ -229,11 +237,11 @@ musikcube-egui-<version>-<platform>-<arch>/
   README.txt
 ```
 
-At runtime the macOS/Linux loader checks the executable's parent, then the
-adjacent `musikcore/` directory, then `musikcore/share/musikcube/` for an unpacked
-SDK. The development SDK path is the final build-time fallback; archives remove
-that absolute path. Plugin discovery follows the same order and reports a
-missing plugin directory rather than mixing two runtime versions.
+On macOS and Linux the loader checks the executable's directory first,
+followed by `musikcore/` and `musikcore/share/musikcube/` inside it. Development
+builds can also use the parent directory and the SDK path recorded at build time.
+Archives omit the absolute SDK path. Plugin discovery follows the same order and
+reports a missing plugin directory so the app never mixes two runtime versions.
 `MUSIKCORE_PLUGIN_DIR` remains an explicit plugin override.
 
 macOS archives use tar.gz, verify bundled dependencies, and apply ad hoc signing.

@@ -63,16 +63,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
-    let runtime = if windows {
-        sdk.join("bin")
-    } else {
-        sdk.join("share").join("musikcube")
-    };
-    let link_directory = if windows {
-        sdk.join("lib")
-    } else {
-        runtime.clone()
-    };
+    /* the in-tree player links against the existing CMake output. installed
+    SDK consumers use the platform's normal layout under the SDK prefix. */
+    println!("cargo:rerun-if-env-changed=MUSIKCORE_RUNTIME_DIR");
+    println!("cargo:rerun-if-env-changed=MUSIKCORE_LINK_DIR");
+    let runtime = env::var_os("MUSIKCORE_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        if windows {
+            sdk.join("bin")
+        } else {
+            sdk.join("share").join("musikcube")
+        }
+    });
+    let link_directory =
+        env::var_os("MUSIKCORE_LINK_DIR").map(PathBuf::from).unwrap_or_else(|| {
+            if windows {
+                sdk.join("lib")
+            } else {
+                runtime.clone()
+            }
+        });
     if windows {
         for file in [runtime.join("musikcore.dll"), link_directory.join("musikcore.lib")] {
             if !file.is_file() {

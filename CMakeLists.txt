@@ -69,6 +69,9 @@ endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/.cmake")
 
+include(RuntimeOutput)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}")
+
 if(WIN32)
   include(BuildWindows)
   include(WindowsRuntime)

@@ -4,18 +4,18 @@ const { basename, dirname, isAbsolute, join } = require('node:path');
 const { symlinks } = require('./relink-dynamic-libraries');
 
 /* use the same ELF staging steps in the SDK and standalone builds. */
-exports.linuxRuntime = function linuxRuntime(build, vendor) {
+exports.linuxRuntime = function linuxRuntime(runtime, vendor) {
   return {
-    prepare: run => run('bash', [join(__dirname, 'stage-vendor-libraries.sh'), vendor], { cwd: build }),
-    finish: run => run('sh', [join(__dirname, 'patch-rpath.sh')], { cwd: build }),
+    prepare: run => run('bash', [join(__dirname, 'stage-vendor-libraries.sh'), vendor, runtime]),
+    finish: run => run('sh', [join(__dirname, 'patch-rpath.sh'), runtime]),
   };
 };
 
 /* CMake sets the executable search paths. populate them with the same
 versioned dylibs that were relinked when the vendor tree was built. */
-exports.stageMacLibraries = function stageMacLibraries(build, vendor) {
-  const lib = join(build, 'bin/lib');
-  const terminfo = join(build, 'bin/share/terminfo');
+exports.stageMacLibraries = function stageMacLibraries(runtime, vendor) {
+  const lib = join(runtime, 'lib');
+  const terminfo = join(runtime, 'share/terminfo');
   rmSync(lib, { recursive: true, force: true });
   mkdirSync(lib, { recursive: true });
   for (const [file] of symlinks) {

@@ -50,6 +50,7 @@ if(PROJECT_IS_TOP_LEVEL)
     set(MUSIKCORE_SDK "${root}/build/sdk" CACHE PATH "Installed Windows musikcore SDK")
     set(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
         CACHE PATH "Windows application output directory")
+    include("${root}/.cmake/RuntimeOutput.cmake")
     set(plugins "${MUSIKCORE_SDK}/bin/plugins")
 
     if(NOT IS_DIRECTORY "${plugins}")
@@ -159,7 +160,7 @@ target_link_options(musikcube-winapi PRIVATE /MANIFEST:NO)
 
 # share the runtime with both terminal executables. refresh assets even when
 # no C++ sources have changed.
-set(runtime "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>")
+set(runtime "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}")
 set_target_properties(musikcube-winapi PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${runtime}")
 
 add_custom_target(winapi-assets

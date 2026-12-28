@@ -240,6 +240,10 @@ Install Rust and libclang for bindgen, and add the SDK's `bin` directory to
 `PATH` on Windows. On macOS, [egui's build script](../../src/musikcube/egui/build.rs)
 uses `DEP_MUSIKCORE_RUNTIME_DIR` to set the development runtime search path.
 
+For local egui builds, `node script/build-egui.js` uses the checkout's headers
+and sets `MUSIKCORE_RUNTIME_DIR` and `MUSIKCORE_LINK_DIR` to the native build
+outputs. Direct Cargo builds default to the installed SDK.
+
 Run the following checks from the repository root.
 
 ```sh

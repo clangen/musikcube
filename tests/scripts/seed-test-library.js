@@ -3,14 +3,13 @@
    exercise real indexed metadata without depending on a user's music collection. */
 
 const { spawnSync } = require('child_process');
-const { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } = require('fs');
+const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } = require('fs');
 const { join, resolve } = require('path');
 const { parseArgs } = require('util');
 const { stageTestRuntime } = require('./test-runtime');
 
 const source = resolve(__dirname, '../..');
 const windows = process.platform === 'win32';
-const config = 'Release';
 const tracksPerAlbum = 10;
 const albumsPerArtist = 10;
 const genres = ['Ambient', 'Electronic', 'Jazz', 'Rock', 'Classical'];
@@ -195,9 +194,15 @@ function main() {
      the TUI runner); avoid reconfiguring that caller's build in this path. */
   const build = buildDir ? resolve(buildDir) : windows ? join(source, 'build/windows-x64') : source;
   if (!existsSync(join(build, 'CMakeCache.txt'))) throw new Error(`Configure the build first: ${build}`);
-  if (!values.indexer) {
+  let executable;
+  if (values.indexer) {
+    executable = resolve(values.indexer);
+  } else {
     run('cmake', ['-S', source, '-B', build]);
+    const cache = readFileSync(join(build, 'CMakeCache.txt'), 'utf8');
+    const config = /^CMAKE_BUILD_TYPE:STRING=(.+)$/m.exec(cache)?.[1] || 'Release';
     run('cmake', ['--build', build, '--config', config, '--target', 'musikcube_seed_library']);
+    executable = readFileSync(join(build, 'tests/bin', `seed-library-${config}.txt`), 'utf8').trim();
   }
 
   /* Give the indexer a fresh config root and deterministic local media. */
@@ -212,9 +217,6 @@ function main() {
 
   /* Stage plugins and redirect settings before starting production code so
      indexing cannot discover user paths or unrelated installed audio plugins. */
-  const executable = values.indexer ? resolve(values.indexer) : windows
-    ? join(source, 'bin', config, 'musikcube_seed_library.exe')
-    : join(build, 'bin', 'musikcube_seed_library');
   run(stageTestRuntime(executable, root), [media, String(count)], { ...process.env, APPDATA: root, XDG_CONFIG_HOME: root });
 
   const database = findDatabase(join(root, 'musikcube'));

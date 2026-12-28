@@ -1,4 +1,4 @@
-/* keep loader search paths and plugin discovery in the same order. packaged
-runtimes take precedence over the development SDK embedded at build time. */
+/* a previous build may have left an older core in bin/. search the selected
+configuration and its bundled runtime before falling back to the parent. */
 pub(crate) const RELATIVE_RUNTIME_DIRS: &[&[&str]] =
-    &[&[".."], &["musikcore"], &["musikcore", "share", "musikcube"]];
+    &[&["."], &["musikcore"], &["musikcore", "share", "musikcube"], &[".."]];

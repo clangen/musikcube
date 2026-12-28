@@ -117,7 +117,7 @@ jobs:
         run: node script/build-egui.js --stage-only --stage-bin
 
       - name: Package the applications
-        run: node script/package-windows-clients.js build/sdk/bin bin/Release build/windows-archives
+        run: node script/package-windows-clients.js build/sdk/bin bin/release build/windows-archives
 
       - name: Stamp download filenames
         run: node script/stamp-ci-artifacts.js windows

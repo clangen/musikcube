@@ -2,11 +2,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY "${musikcube_SOURCE_DIR}/bin" CACHE PATH
-  "Production runtime directory; test builds select a private directory under their build root")
-set(MUSIKCUBE_PLUGIN_OUTPUT_DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/plugins")
-set(LIBRARY_OUTPUT_PATH "${MUSIKCUBE_PLUGIN_OUTPUT_DIRECTORY}")
-set (EXECUTABLE_OUTPUT_PATH ${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${MUSIKCUBE_PLUGIN_OUTPUT_DIRECTORY}")
 
 include(Colors)
 include(CMakeToolsHelpers OPTIONAL)
@@ -38,7 +34,7 @@ list(
 
 include_directories(${PROJECT_INCLUDE_DIRECTORIES})
 
-link_directories("${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/plugins")
+link_directories("${MUSIKCUBE_PLUGIN_OUTPUT_DIRECTORY}")
 
 message(STATUS "[vendor-link-directories] ${VENDOR_LINK_DIRECTORIES}")
 message(STATUS "[vendor-include-directories] ${VENDOR_INCLUDE_DIRECTORIES}")

@@ -32,13 +32,10 @@ function buildApp(config, vendor, clean, tests) {
   if (clean) {
     console.log('Cleaning the application build');
     if (buildDirectory === source) {
-      if (existsSync(join(buildDirectory, 'CMakeCache.txt'))) {
-        run('cmake', ['--build', buildDirectory, '--target', 'clean'], { env });
-      }
-      /* other players and Windows configurations share bin/. */
+      /* leave other configurations and the separately built egui player intact. */
       for (const entry of ['musikcube', 'musikcubed', 'libmusikcore' + config.extension,
         'lib', 'plugins', 'locales', 'themes', 'share/terminfo']) {
-        rmSync(join(buildDirectory, 'bin', entry), { recursive: true, force: true });
+        rmSync(join(config.runtime, entry), { recursive: true, force: true });
       }
     } else {
       rmSync(buildDirectory, { recursive: true, force: true });
@@ -59,12 +56,15 @@ function buildApp(config, vendor, clean, tests) {
     '-DENABLE_PCH=true',
     ...config.packageCmake,
   ];
-  if (buildDirectory !== source) {
-    args.push('-DMUSIKCUBE_VENDOR_ROOT=' + vendor, '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + join(buildDirectory, 'bin'));
+  if (buildDirectory === source) {
+    args.push('-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + join(source, 'bin'));
+  } else {
+    args.push('-DMUSIKCUBE_VENDOR_ROOT=' + vendor, '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + config.runtime);
   }
   execute('cmake', [...args, '-S', source, '-B', buildDirectory]);
-  const build = ['--build', buildDirectory, '--parallel', config.jobs.slice(2)];
-  execute('cmake', build);
+  const build = ['--build', buildDirectory, '--config', 'Release', '--parallel', config.jobs.slice(2)];
+  /* select Release before cleaning so a previous Debug build stays runnable. */
+  execute('cmake', clean ? [...build, '--clean-first'] : build);
 
   config.finish?.(execute);
   if (tests) {
@@ -76,7 +76,7 @@ function buildApp(config, vendor, clean, tests) {
 
 function stageArchive(config, output) {
   const { extension, strip, stripArguments } = config;
-  const bin = join(config.buildDirectory, 'bin');
+  const bin = config.runtime;
   const files = runtimeFiles(config.buildDirectory, extension);
   if (config.generatePackages) {
     for (const name of readdirSync(join(bin, 'lib'))) {
@@ -132,7 +132,7 @@ function packageAppKit(destination, runtime, config, version) {
 
   /* install the player with bundle-relative library paths and add the terminal distribution. */
   rmSync(app, { recursive: true, force: true });
-  run('cmake', ['--install', buildDirectory, '--component', 'appkit', '--prefix', destination,
+  run('cmake', ['--install', buildDirectory, '--config', 'Release', '--component', 'appkit', '--prefix', destination,
     '--strip'], { env, capture: true });
   cpSync(runtime, join(contents, 'Resources/musikcore'), { recursive: true, verbatimSymlinks: true });
   run('plutil', ['-replace', 'CFBundleExecutable', '-string', 'musikcube-launcher', plist], { env });
@@ -195,6 +195,7 @@ exports.options = {
 async function configuration({ compiler, tests, sysroot }) {
   const config = buildArchiveConfiguration(root, compiler);
   config.buildDirectory = config.rpi ? join(source, 'build', 'standalone', config.variant) : source;
+  config.runtime = join(config.buildDirectory, 'bin', 'release');
 
   if (tests && (config.rpi || config.compiler === 'x86')) {
     throw new Error('--tests requires a build executable on the host architecture.');
@@ -217,10 +218,10 @@ async function configuration({ compiler, tests, sysroot }) {
   mkdirSync(config.env.TMPDIR, { recursive: true });
 
   if (config.generatePackages) {
-    Object.assign(config, linuxRuntime(config.buildDirectory, vendor), { package: createPackages });
+    Object.assign(config, linuxRuntime(config.runtime, vendor), { package: createPackages });
   } else {
     config.packageCmake.push('-DMUSIKCUBE_BUILD_NATIVE_APP=ON');
-    config.prepare = () => stageMacLibraries(config.buildDirectory, vendor);
+    config.prepare = () => stageMacLibraries(config.runtime, vendor);
     config.package = packageAppKit;
   }
   return { config, vendor };

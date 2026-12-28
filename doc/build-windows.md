@@ -44,7 +44,7 @@ cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
-Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\Release` or `bin\Debug`. The [egui player](../src/musikcube/egui) builds separately.
+Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`. The [egui player](../src/musikcube/egui) builds separately.
 
 CMake fetches pinned WTL headers on first use or uses a checkout at `WTL_ROOT`.
 To build just the terminal frontends without ATL or WTL, run
@@ -58,11 +58,11 @@ activation in both directions. Set `APPDATA` for the test process separately
 to isolate its library and settings.
 
 ```powershell
-.\bin\Release\musikcube-winapi.exe --allow-multiple-instances --library
+.\bin\release\musikcube-winapi.exe --allow-multiple-instances --library
 ```
 
 To check startup and tray restoration, close the player and run
-`./tests/ui/winapi/single-instance.ps1 -Player ./bin/Release/musikcube-winapi.exe`
+`./tests/ui/winapi/single-instance.ps1 -Player ./bin/release/musikcube-winapi.exe`
 from an interactive Windows desktop with the notification area available.
 
 With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 23.1.8 in
@@ -118,8 +118,8 @@ is refreshed with the current SDK so obsolete plugins and DLLs do not linger.
 Add `--clean` to clean the SDK build before rebuilding it.
 
 ```powershell
-node .\script\build-vendor-libraries.js --audit-directory .\bin\Release
-node .\script\build-vendor-libraries.js --audit-directory .\bin\Debug
+node .\script\build-vendor-libraries.js --audit-directory .\bin\release
+node .\script\build-vendor-libraries.js --audit-directory .\bin\debug
 ```
 
 Both configurations use the same shared dependency DLLs. The static libraries used by plugins are built for the corresponding Release or Debug CRT.
@@ -173,8 +173,8 @@ To compare two Windows Release builds, generate a local library once and pass it
 ```powershell
 $build = 'build/windows-x64'
 $baselineBin = 'C:\path\to\baseline\bin'
-$library = node tests/scripts/seed-test-library.js --tracks 10000 --stereo --indexer bin/Release/musikcube_seed_library.exe $build | Select-Object -Last 1
-node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_conpty_host.exe" $library $baselineBin bin/Release "$build/performance/comparison"
+$library = node tests/scripts/seed-test-library.js --tracks 10000 --stereo --indexer bin/release/musikcube_seed_library.exe $build | Select-Object -Last 1
+node tests/scripts/benchmark-windows.js "$build/tests/ui/bin/Release/musikcube_conpty_host.exe" $library $baselineBin bin/release "$build/performance/comparison"
 ```
 
 The benchmark reports startup, search and filter latency, idle and playback CPU, and process memory. It writes raw samples to `results.json` in the specified output directory.

@@ -125,6 +125,17 @@ mod tests {
     }
 
     #[test]
+    fn shared_bin_precedes_a_previous_package() {
+        let fixture = Fixture::new();
+        let local = fixture.runtime("bin", true);
+        fixture.runtime("bin/musikcore", true);
+        assert_eq!(
+            locate(&local.join("musikcube-egui"), &fixture.0.join("absent/plugins")).unwrap(),
+            local.join("plugins")
+        );
+    }
+
+    #[test]
     fn adjacent_runtime_works_without_the_development_sdk() {
         /* distribution puts the native runtime inside binary-dir/musikcore. */
         let fixture = Fixture::new();
@@ -136,18 +147,19 @@ mod tests {
     }
 
     #[test]
-    fn parent_runtime_precedes_bundle_and_bundle_precedes_staged_sdk() {
+    fn bundle_precedes_an_old_flat_build_and_the_development_sdk() {
         /* match loader precedence so libraries and plugins cannot cross versions. */
         let fixture = Fixture::new();
         let staged = fixture.runtime("sdk", true);
-        let bundle = fixture.runtime("bin/musikcore", true);
-        let executable = fixture.0.join("bin/musikcube");
-        assert_eq!(locate(&executable, &staged.join("plugins")).unwrap(), bundle.join("plugins"));
-        let parent = fixture.runtime(".", true);
+        let parent = fixture.runtime("bin", true);
+        let executable = fixture.0.join("bin/release/musikcube-egui");
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
         assert_eq!(
             locate(&executable, &staged.join("plugins")).unwrap().canonicalize().unwrap(),
             parent.join("plugins").canonicalize().unwrap()
         );
+        let bundle = fixture.runtime("bin/release/musikcore", true);
+        assert_eq!(locate(&executable, &staged.join("plugins")).unwrap(), bundle.join("plugins"));
     }
 
     #[test]

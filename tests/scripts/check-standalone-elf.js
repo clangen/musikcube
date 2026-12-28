@@ -37,7 +37,7 @@ try {
   copyFileSync(join(root, 'musikcube'), join(root, 'musikcubed'));
 
   /* run the production patcher on a server-like plugin that depends on the core. */
-  const packageRoot = join(root, 'patched', 'bin');
+  const packageRoot = join(root, 'patched', 'bin', 'release');
   mkdirSync(join(packageRoot, 'lib'), { recursive: true });
   mkdirSync(join(packageRoot, 'plugins'));
   copyFileSync(join(lib, dependency), join(packageRoot, 'lib', dependency));

@@ -45,7 +45,7 @@ module.exports = async function sdkBuildConfiguration(build) {
     }
     await configureZigArchive(config, { root, vendor });
     cmake.push('-DMUSIKCUBE_VENDOR_ROOT=' + vendor);
-    Object.assign(profile, linuxRuntime(build, vendor));
+    Object.assign(profile, linuxRuntime(runtime, vendor));
   }
 
   mkdirSync(env.TMPDIR, { recursive: true });

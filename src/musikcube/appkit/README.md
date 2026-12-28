@@ -8,10 +8,11 @@ The regular macOS build includes both players. From the repository root, run
 ```sh
 cmake .
 make
-open bin/musikcube.app
+open bin/release/musikcube.app
 ```
 
-Keep the app in `bin/` beside the shared library and plugins. To rebuild only
+Debug builds put the app in `bin/debug/`. Keep each app beside its shared
+library and plugins. To rebuild only
 AppKit and its dependencies, run `cmake --build . --target musikcube-appkit`
 or `node script/build-appkit.js`. See the [macOS packaging guide](../../../doc/build-standalone-unix.md#macos-standalone-builds)
 for a self-contained app.

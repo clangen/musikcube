@@ -1,4 +1,4 @@
-/* build a stripped Rust frontend and bundle the installed musikcore runtime. */
+/* build egui beside the native players, or package it with an installed SDK. */
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -22,14 +22,42 @@ function platformPlan(platform) {
     return plans[platform];
 }
 
+function hasRuntime(directory, plan) {
+    return fs.statSync(path.join(directory, plan.library), { throwIfNoEntry: false })?.isFile()
+        && fs.statSync(path.join(directory, 'plugins'), { throwIfNoEntry: false })?.isDirectory();
+}
+
+function playerDirectory(root, configuration = 'Release') {
+    return path.join(root, 'bin', configuration.toLowerCase());
+}
+
+/* a local build shares the native players' core, plugins and vendor libraries.
+only Windows needs a separate import library from the CMake build tree. */
+function localBuild(root, plan, configuration = 'Release') {
+    const runtime = playerDirectory(root, configuration);
+    if (!hasRuntime(runtime, plan)) {
+        throw new Error(`Build musikcube first. Expected ${plan.library} and plugins/ in ${runtime}`);
+    }
+    if (plan.name !== 'windows') {
+        return { runtime, link: runtime };
+    }
+
+    for (const build of ['windows-x64', 'windows-x64-ninja', 'sdk-windows']) {
+        const link = path.join(root, 'build', build, 'lib', configuration);
+        if (fs.statSync(path.join(link, 'musikcore.lib'), { throwIfNoEntry: false })?.isFile()) {
+            return { runtime, link };
+        }
+    }
+    throw new Error(`Missing musikcore.lib. Build the windows-${configuration.toLowerCase()} preset.`);
+}
+
 /* accept installed SDK runtime layouts without copying
 headers, build caches, or another application's executables into the archive. */
 function findRuntime(sdk, plan) {
     const bin = path.join(sdk, 'bin');
     const candidates = plan.name === 'windows' ? [bin] : [path.join(sdk, 'share', 'musikcube'), bin, sdk];
     for (const runtime of candidates) {
-        if (fs.statSync(path.join(runtime, plan.library), { throwIfNoEntry: false })?.isFile()
-            && fs.statSync(path.join(runtime, 'plugins'), { throwIfNoEntry: false })?.isDirectory()) {
+        if (hasRuntime(runtime, plan)) {
             return runtime;
         }
     }
@@ -51,7 +79,7 @@ function stageWindowsRuntime(runtime, stage) {
 /* only publish runnable files. other players share bin/ and the Windows runtime. */
 function stagePlayer(root, stage, plan) {
     const windows = plan.name === 'windows';
-    const bin = path.join(root, 'bin', windows ? 'Release' : '');
+    const bin = playerDirectory(root);
     fs.mkdirSync(bin, { recursive: true });
     if (windows) {
         if (!fs.existsSync(path.join(bin, 'musikcube.exe')) || !fs.existsSync(path.join(bin, plan.library))) {
@@ -92,11 +120,22 @@ function walk(directory) {
     });
 }
 
-function parseOptions(args) {
+function parseOptions(args, env = process.env) {
+    if (args.includes('--debug') && args.length !== 1) {
+        throw new Error('--debug selects a local build and cannot be combined with SDK packaging options.');
+    }
+    const debug = args[0] === '--debug';
+    const local = debug || (!args.length && !env.MUSIKCORE_SDK);
     const options = {
-        sdk: path.resolve(process.env.MUSIKCORE_SDK || path.join(workspace, 'build/sdk')),
+        local,
+        configuration: debug ? 'Debug' : 'Release',
+        sdk: local ? workspace : path.resolve(env.MUSIKCORE_SDK || path.join(workspace, 'build/sdk')),
         output: path.join(workspace, 'build', 'dist'),
     };
+    if (local) {
+        return options;
+    }
+
     for (let index = 0; index < args.length; ++index) {
         const option = args[index];
         if (option === '--zig' || option === '--stage-only' || option === '--stage-bin') {
@@ -107,7 +146,7 @@ function parseOptions(args) {
         }
         const value = args[++index];
         if (!['--sdk', '--output', '--max-glibc'].includes(option) || !value || value.startsWith('--')) {
-            throw new Error('Usage: node script/build-egui.js [--sdk PREFIX] [--output DIRECTORY] [--stage-only [--stage-bin]] [--zig] [--max-glibc VERSION]');
+            throw new Error('Usage: node script/build-egui.js --debug | [--sdk PREFIX] [--output DIRECTORY] [--stage-only [--stage-bin]] [--zig] [--max-glibc VERSION]');
         }
         if (option === '--max-glibc') {
             if (!versionPattern.test(value)) throw new Error('--max-glibc expects a version such as 2.34');
@@ -131,11 +170,12 @@ async function main(args) {
     if (options.zig && (process.platform !== 'linux' || process.arch !== 'x64')) {
         throw new Error('--zig requires Linux x86-64');
     }
-    const runtime = findRuntime(options.sdk, plan);
+    const local = options.local ? localBuild(workspace, plan, options.configuration) : null;
+    const runtime = local?.runtime ?? findRuntime(options.sdk, plan);
     if (!fs.existsSync(path.join(options.sdk, 'include', 'musikcore', 'musikcore.h'))) {
         throw new Error(`SDK public headers are missing: ${options.sdk}`);
     }
-    if (process.platform === 'win32' && !fs.existsSync(path.join(options.sdk, 'lib', 'musikcore.lib'))) {
+    if (!local && process.platform === 'win32' && !fs.existsSync(path.join(options.sdk, 'lib', 'musikcore.lib'))) {
         throw new Error(`Windows SDK import library is missing: ${path.join(options.sdk, 'lib', 'musikcore.lib')}`);
     }
     const log = path.join(workspace, 'build', 'distribution.log');
@@ -193,7 +233,10 @@ async function main(args) {
     if (path.dirname(stage) !== stageRoot) {
         throw new Error(`Invalid package directory: ${stage}`);
     }
-    const cargoEnv = {};
+    const cargoEnv = {
+        MUSIKCORE_RUNTIME_DIR: runtime,
+        MUSIKCORE_LINK_DIR: local?.link ?? (plan.name === 'windows' ? path.join(options.sdk, 'lib') : runtime),
+    };
     if (options.zig) {
         const zig = require('./stage-zig-toolchain');
         const { wrappers } = await zig.stage(path.dirname(workspace));
@@ -201,13 +244,25 @@ async function main(args) {
         options.maxGlibc ??= zig.glibcVersion;
     }
 
-    console.log('Building stripped release frontend...');
-    const messages = run(cargo, ['build', '--locked', '--release', '-p', egui,
-        '--config', 'profile.release.strip="symbols"', '--message-format=json-render-diagnostics'], cargoEnv);
+    console.log(`Building ${options.configuration} frontend...`);
+    const profile = options.configuration === 'Release'
+        ? ['--release', '--config', 'profile.release.strip="symbols"']
+        : [];
+    const messages = run(cargo, ['build', '--locked', ...profile, '-p', egui,
+        '--message-format=json-render-diagnostics'], cargoEnv);
     const artifacts = messages.split('\n').filter(Boolean).map(line => JSON.parse(line))
         .filter(message => message.reason === 'compiler-artifact' && message.executable);
     const source = artifacts.find(message => message.target.name === egui)?.executable;
-    if (!source) throw new Error('Cargo did not report the egui executable.');
+    if (!source) {
+        throw new Error('Cargo did not report the egui executable.');
+    }
+    if (local) {
+        const executable = path.join(runtime, plan.executable);
+        fs.copyFileSync(source, executable);
+        console.log(`Launch: ${executable}\nLog: ${log}`);
+        return { stage: runtime };
+    }
+
     fs.rmSync(stage, { recursive: true, force: true });
     fs.mkdirSync(stage, { recursive: true });
     fs.copyFileSync(path.join(workspace, 'LICENSE.txt'), path.join(stage, 'LICENSE.txt'));
@@ -294,7 +349,7 @@ async function main(args) {
     return { stage, archive };
 }
 
-module.exports = { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions };
+module.exports = { platformPlan, findRuntime, localBuild, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions };
 if (require.main === module) {
     main(process.argv.slice(2)).catch(error => {
         console.error(error.message);

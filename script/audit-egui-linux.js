@@ -58,7 +58,8 @@ function auditLinuxRuntime(stage, executable, libraries, maxGlibc, run) {
     for (const file of [executable, ...libraries]) {
         /* each object resolves its own direct dependencies with DT_RUNPATH. */
         const origin = path.dirname(file);
-        const search = file === executable ? [runtime] : [...new Set([origin, runtime, runtimeLib])];
+        /* match plugin discovery when the packaged player is staged beside the TUI. */
+        const search = file === executable ? [origin, runtime] : [...new Set([origin, runtime, runtimeLib])];
         const runpath = search.map(directory => {
             const relative = path.relative(origin, directory);
             return relative ? '$ORIGIN/' + relative : '$ORIGIN';

@@ -18,14 +18,6 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# migrate the previous default in existing build trees.
-if(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY STREQUAL "${PROJECT_SOURCE_DIR}/bin64")
-  unset(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY CACHE)
-endif()
-set(MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin" CACHE PATH
-  "Production runtime directory; test builds can select a private directory under their build root")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>")
-set(MUSIKCUBE_PLUGIN_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/plugins")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib/$<CONFIG>")
 
 # Release packaging uses whole-program optimization by default.

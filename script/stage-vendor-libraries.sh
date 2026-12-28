@@ -3,24 +3,25 @@
 set -e
 
 VENDOR_DIR=${1:-vendor}
+RUNTIME_DIR=${2:-bin/release}
 
-rm -rf bin/lib/
-rm -f bin/plugins/lib
-mkdir -p bin/lib/
+rm -rf "$RUNTIME_DIR"/lib/
+rm -f "$RUNTIME_DIR"/plugins/lib
+mkdir -p "$RUNTIME_DIR"/lib/
 
 echo "[stage-vendor-libraries] staging Linux .so files..."
 
-cp "$VENDOR_DIR"/bin/lib/libavcodec-musikcube.so.63 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libavformat-musikcube.so.63 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libavutil-musikcube.so.61 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libswresample-musikcube.so.7 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/lib{crypto,ssl}.so.4 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libcurl.so.4 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libmp3lame.so.0 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libmicrohttpd.so.12 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libopenmpt.so.5 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libgme.so.0 ./bin/lib
-cp "$VENDOR_DIR"/bin/lib/libtag.so.2 ./bin/lib
+cp "$VENDOR_DIR"/bin/lib/libavcodec-musikcube.so.63 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libavformat-musikcube.so.63 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libavutil-musikcube.so.61 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libswresample-musikcube.so.7 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/lib{crypto,ssl}.so.4 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libcurl.so.4 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libmp3lame.so.0 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libmicrohttpd.so.12 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libopenmpt.so.5 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libgme.so.0 "$RUNTIME_DIR"/lib
+cp "$VENDOR_DIR"/bin/lib/libtag.so.2 "$RUNTIME_DIR"/lib
 
 # Search the configured target paths before using platform defaults.
 if [[ -n $MUSIKCUBE_RUNTIME_LIB_DIRS ]]; then
@@ -38,7 +39,7 @@ stage_system_library() {
     local name=$1 dir
     for dir in "${system_dirs[@]}"; do
         if [[ -f "$dir/$name" ]]; then
-            cp "$dir/$name" ./bin/lib/
+            cp "$dir/$name" "$RUNTIME_DIR"/lib/
             return
         fi
     done
@@ -58,6 +59,6 @@ for name in "${optional_libraries[@]}"; do
     stage_system_library "$name" optional
 done
 
-cmake -E remove_directory ./bin/share/terminfo
-mkdir -p ./bin/share/terminfo
-cp -Rp "$VENDOR_DIR/sysroot/usr/share/terminfo/." ./bin/share/terminfo/
+cmake -E remove_directory "$RUNTIME_DIR"/share/terminfo
+mkdir -p "$RUNTIME_DIR"/share/terminfo
+cp -Rp "$VENDOR_DIR/sysroot/usr/share/terminfo/." "$RUNTIME_DIR"/share/terminfo/

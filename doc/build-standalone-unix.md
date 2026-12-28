@@ -54,6 +54,20 @@ The standalone Linux x86-64 build uses its own Zig toolchain. Follow the
 [Zig vendor build instructions](#build-the-linux-x86-64-vendor-libraries-with-zig)
 for that build.
 
+Native builds stage the executables, shared library, plugins and resources in
+`bin/release/` or `bin/debug/` under the checkout. A plain `cmake .` defaults to
+Release with Makefiles or Ninja. To keep a separate Debug build, run
+
+```sh
+cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/debug --parallel
+./bin/debug/musikcube
+```
+
+With a multi-configuration generator, select the configuration at build time
+with `--config Release` or `--config Debug`. Unix SDK and test builds can set
+`MUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY` to an exact private staging directory.
+
 ### Custom dependency prefixes for native builds
 
 If you installed dependencies outside the system paths, pass their installation
@@ -175,7 +189,7 @@ For 32-bit ARM standalone packages, see [Raspberry Pi cross-compilation](crossco
 
 The regular root build includes both the terminal and
 [AppKit](../src/musikcube/appkit/README.md) players. Run `cmake . && make`
-and then `open bin/musikcube.app`. Keep the development bundle in `bin/` so
+and then `open bin/release/musikcube.app`. Keep the development bundle in its build directory so
 it can share the terminal player's musikcore library and plugins.
 Configure with `-DMUSIKCUBE_BUILD_NATIVE_APP=OFF` to omit AppKit.
 

@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { platformPlan, findRuntime, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions } = require('../../../script/build-egui');
+const { platformPlan, findRuntime, localBuild, copyRuntime, stageWindowsRuntime, stagePlayer, parseOptions } = require('../../../script/build-egui');
 const { auditLinuxRuntime } = require('../../../script/audit-egui-linux');
 const { build } = require('./paths');
 
@@ -37,6 +37,45 @@ test('SDK discovery requires a matching core and plugin directory', t => {
     fs.mkdirSync(path.join(runtime, 'plugins'));
     assert.equal(findRuntime(root, platformPlan('darwin')), runtime);
 });
+
+test('the default build uses the shared runtime and keeps SDK packaging explicit', () => {
+    assert.equal(parseOptions([], {}).local, true);
+    assert.equal(parseOptions([], {}).configuration, 'Release');
+    assert.equal(parseOptions(['--debug'], {}).configuration, 'Debug');
+    assert.throws(() => parseOptions(['--debug', '--stage-only'], {}), /--debug/);
+    assert.equal(parseOptions([], { MUSIKCORE_SDK: 'other' }).sdk, path.resolve('other'));
+    for (const args of [['--sdk', 'other'], ['--output', 'dist'], ['--stage-only'], ['--zig']]) {
+        assert.equal(parseOptions(args, {}).local, false);
+    }
+});
+
+for (const platform of ['darwin', 'linux', 'win32']) {
+    test(`local ${platform} builds link to the existing player runtime`, t => {
+        const root = fixture(t);
+        const plan = platformPlan(platform);
+        const bin = path.join(root, 'bin/release');
+        fs.mkdirSync(path.join(bin, 'plugins'), { recursive: true });
+        assert.throws(() => localBuild(root, plan), /Build musikcube/);
+        fs.writeFileSync(path.join(bin, plan.library), 'core');
+        let link = bin;
+        if (platform === 'win32') {
+            assert.throws(() => localBuild(root, plan), /musikcore\.lib/);
+            link = path.join(root, 'build/windows-x64/lib/Release');
+            fs.mkdirSync(link, { recursive: true });
+            fs.writeFileSync(path.join(link, 'musikcore.lib'), 'import');
+        }
+        assert.deepEqual(localBuild(root, plan), { runtime: bin, link });
+        assert.throws(() => localBuild(root, plan, 'Debug'), /Build musikcube/);
+        const debug = path.join(root, 'bin/debug');
+        fs.renameSync(bin, debug);
+        let debugLink = debug;
+        if (platform === 'win32') {
+            debugLink = path.join(root, 'build/windows-x64/lib/Debug');
+            fs.renameSync(link, debugLink);
+        }
+        assert.deepEqual(localBuild(root, plan, 'Debug'), { runtime: debug, link: debugLink });
+    });
+}
 
 test('runtime copy retains plugins and relative aliases without SDK headers', t => {
     /* relocation requires symlinks to retain their relative link targets. */
@@ -84,7 +123,7 @@ for (const platform of ['win32', 'linux', 'darwin']) {
         const windows = platform === 'win32';
         const stage = path.join(root, 'package');
         const runtime = windows ? stage : path.join(stage, 'musikcore');
-        const bin = path.join(root, windows ? 'bin/Release' : 'bin');
+        const bin = path.join(root, 'bin/release');
         fs.mkdirSync(path.join(runtime, 'plugins'), { recursive: true });
         fs.writeFileSync(path.join(runtime, plan.library), 'sdk');
         fs.writeFileSync(path.join(stage, plan.executable), 'egui');
@@ -147,7 +186,7 @@ test('Linux archive audit checks relative dependencies and the glibc ceiling', t
 
     const result = auditLinuxRuntime(root, executable, [core, dependency], undefined, run);
     assert.match(result.glibc, /^2\./);
-    assert.equal(run('patchelf', ['--print-rpath', executable]).trim(), '$ORIGIN/musikcore');
+    assert.equal(run('patchelf', ['--print-rpath', executable]).trim(), '$ORIGIN:$ORIGIN/musikcore');
     assert.throws(() => auditLinuxRuntime(root, executable, [core, dependency], '2.0', run), /above 2.0/);
     fs.renameSync(dependency, path.join(root, 'libaudit.so.1'));
     assert.throws(() => auditLinuxRuntime(root, executable, [core], undefined, run), /unbundled library libaudit.so.1/);
