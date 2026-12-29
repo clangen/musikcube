@@ -1,5 +1,6 @@
 #include "app/playback/mini-visual.h"
 #include "app/tray-transition.h"
+#include "shared/theme/theme.h"
 #include <cmath>
 #undef NDEBUG
 #include <cassert>
@@ -87,6 +88,81 @@ namespace {
         assert(std::abs(top + bottom + 1 - height) <= 2);
     }
 
+    void CheckTheme() {
+        using wtl::Theme::Mode;
+        const auto layout =
+            mini::Layout::Place({ 100, 1040, 120, 1060 }, { 0, 0, 1920, 1080 }, { 0, 0, 1920, 1040 }, 96);
+        const auto cover = Solid(Color::Red);
+        Color artwork;
+        for (auto mode : { Mode::Light, Mode::Dark, Mode::GruvboxDarkMedium }) {
+            wtl::Theme::SetMode(mode);
+            const auto& theme = wtl::Theme::Current();
+            Bitmap frame(layout.size.cx, layout.size.cy, PixelFormat32bppPARGB);
+            auto pixel = [&](int x, int y) {
+                Color result;
+                assert(frame.GetPixel(layout.body.x + x, layout.body.y + y, &result) == Ok);
+                return result;
+            };
+            mini::Display display;
+            display.available = true;
+            display.title = L"A long title across the entire spectrum";
+            mini::Paint(frame, layout, display, {}, {});
+            assert(pixel(156, 132).ToCOLORREF() == theme.foreground);
+            const auto idle = pixel(42, 19);
+            mini::Paint(frame, layout, display, {}, std::vector<float>(mini::Bands, 1.f));
+            const auto lit = pixel(42, 19);
+            const int contrast = std::abs(lit.GetR() - idle.GetR()) + std::abs(lit.GetG() - idle.GetG()) +
+                std::abs(lit.GetB() - idle.GetB());
+            assert(contrast > 70);
+
+            /* the taskbar preview shares the surface, even without a tray popup. */
+            Bitmap preview(240, 135, PixelFormat32bppPARGB);
+            mini::PaintThumbnail(preview, display, {}, {});
+            Color bottom;
+            assert(preview.GetPixel(120, 134, &bottom) == Ok);
+            assert(std::abs(bottom.GetR() - GetRValue(theme.surface)) < 5 &&
+                std::abs(bottom.GetG() - GetGValue(theme.surface)) < 5 &&
+                std::abs(bottom.GetB() - GetBValue(theme.surface)) < 5);
+
+            mini::Paint(frame, layout, display, cover, {});
+            if (mode == Mode::Light) {
+                artwork = pixel(210, 130);
+            }
+            assert(pixel(210, 130).GetValue() == artwork.GetValue());
+        }
+    }
+
+    void CheckIdle(UINT dpi) {
+        const RECT monitor { 0, 0, 1920, 1080 }, work { 0, 0, 1920, 1040 };
+        const RECT icon { 720, 1042, 744, 1066 };
+        const auto full = mini::Layout::Place(icon, monitor, work, dpi);
+        mini::Display display;
+        display.available = true;
+        display.title = L"Nessun brano in riproduzione";
+        const auto compact = mini::Layout::Place(icon, monitor, work, dpi, display.title);
+        assert(compact.Idle() && compact.size.cy < full.size.cy);
+        assert(compact.origin.y + compact.size.cy == full.origin.y + full.size.cy);
+        const RECT slider = compact.Control(mini::Seek);
+        assert(IsRectEmpty(&slider));
+        const auto play = compact.Control(mini::Play);
+        assert(compact.Control(mini::Open).bottom < play.top);
+        assert(std::abs(compact.origin.y + play.top - full.origin.y - full.Control(mini::Play).top) <= 1);
+
+        /* the hit target and painted button move together. a late cover
+        and the meter decay must not cover the stopped status. */
+        Bitmap frame(compact.size.cx, compact.size.cy, PixelFormat32bppPARGB);
+        mini::Paint(frame, compact, display, Solid(Color::Red), std::vector<float>(mini::Bands, 1.f));
+        Color pixel;
+        assert(frame.GetPixel((play.left + play.right) / 2, play.top + std::lround(7 * compact.scale), &pixel) == Ok);
+        assert(pixel.ToCOLORREF() == wtl::Theme::Current().foreground);
+
+        const auto longer = mini::Layout::Place(icon, monitor, work, dpi, display.title + L" " + display.title);
+        assert(longer.idleHeader > compact.idleHeader &&
+            longer.Control(mini::Open).bottom < longer.Control(mini::Play).top);
+        const auto side = mini::Layout::Place({ 0, 980, 24, 1000 }, monitor, monitor, dpi, display.title);
+        assert(side.edge == mini::Edge::Left && side.tip < side.BodyHeight() - mini::CornerRadius);
+    }
+
     void CheckGrid(UINT dpi) {
         const RECT monitor { -1920, 0, 0, 1080 }, work { -1920, 0, 0, 1040 };
         auto panel = mini::Layout::Place({ -24, 1041, -4, 1070 }, monitor, work, dpi);
@@ -161,11 +237,13 @@ int main() {
     ULONG_PTR token = 0;
     assert(Gdiplus::GdiplusStartup(&token, &input, nullptr) == Gdiplus::Ok);
     CheckTransition();
+    CheckTheme();
     CheckThumbnail(200, 148);
     CheckThumbnail(240, 135);
     CheckThumbnail(320, 100);
 
     for (UINT dpi : { 96, 120, 144, 168, 192 }) {
+        CheckIdle(dpi);
         CheckGrid(dpi);
     }
     Gdiplus::GdiplusShutdown(token);

@@ -1,4 +1,7 @@
 #include "mini-visual.h"
+#include "../../../shared/mini-spectrum.h"
+#include "shared/drawing/rounded.h"
+#include "shared/theme/theme.h"
 #include <algorithm>
 #include <cmath>
 
@@ -14,7 +17,6 @@ namespace mini {
 
         constexpr int TimelineY = 107;
         constexpr int TimeGap = 12;
-        constexpr int TransportY = 145;
         constexpr int PlayRadius = 20;
         constexpr int Center = Width / 2;
         constexpr int SkipOffset = 61;
@@ -48,6 +50,23 @@ namespace mini {
 
         Color Alpha(Color c, float opacity) {
             return Color(static_cast<BYTE>(Round(opacity * 255)), c.GetR(), c.GetG(), c.GetB());
+        }
+
+        constexpr float StatusSize = 15;
+        constexpr wchar_t StatusFace[] = L"Segoe UI Semibold";
+
+        int MeasureStatus(std::wstring_view text, float scale) {
+            Bitmap target(1, 1, PixelFormat32bppPARGB);
+            Graphics g(&target);
+            g.ScaleTransform(scale, scale);
+            g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            Font font(StatusFace, StatusSize, FontStyleRegular, UnitPixel);
+            StringFormat format(StringFormat::GenericTypographic());
+            RectF box;
+            g.MeasureString(
+                text.data(), int(text.size()), &font, RectF(Inset, 0, TextEnd - Inset, Height), &format, &box);
+            constexpr int padding = 10;
+            return std::max(OpenSize, int(std::ceil(box.Height))) + 2 * padding;
         }
 
         Palette Sample(Bitmap& image) {
@@ -116,10 +135,14 @@ namespace mini {
         }
     }
 
-    Layout Layout::Place(RECT icon, RECT monitor, RECT work, UINT dpi) {
+    Layout Layout::Place(RECT icon, RECT monitor, RECT work, UINT dpi, std::wstring_view idle) {
         Layout result;
         const float s = float(dpi) / USER_DEFAULT_SCREEN_DPI;
         result.scale = s;
+        if (!idle.empty()) {
+            result.idleHeader = MeasureStatus(idle, s);
+        }
+        const int height = result.BodyHeight();
         const int x = (icon.left + icon.right) / 2, y = (icon.top + icon.bottom) / 2;
 
         /* overflow icons can be inside the work area. prefer the taskbar's
@@ -156,7 +179,7 @@ namespace mini {
         const bool side = result.edge == Edge::Left || result.edge == Edge::Right;
         const int pad = Round(Shadow * s), depth = Round(Depth * s), margin = Round(ScreenMargin * s),
                   gap = Round(TaskbarGap * s);
-        const int w = Round(Width * s) + (side ? depth : 0), h = Round(Height * s) + (side ? 0 : depth);
+        const int w = Round(Width * s) + (side ? depth : 0), h = Round(height * s) + (side ? 0 : depth);
         int left = x - w / 2, top = y - h / 2;
 
         switch (result.edge) {
@@ -179,7 +202,7 @@ namespace mini {
 
         /* leave room for both shoulders of the caret before the corner. */
         constexpr float clearance = CornerRadius + CaretHalfWidth;
-        result.tip = std::clamp((side ? y - top : x - left) / s, clearance, (side ? Height : Width) - clearance);
+        result.tip = std::clamp((side ? y - top : x - left) / s, clearance, (side ? height : Width) - clearance);
         result.size = { w + pad * 2, h + pad * 2 };
         result.origin = { left - pad, top - pad };
         result.body = { pad + (result.edge == Edge::Left ? depth : 0), pad + (result.edge == Edge::Top ? depth : 0) };
@@ -193,10 +216,14 @@ namespace mini {
     RECT Layout::Control(int index) const {
         constexpr int seekRadius = 13;
         const int inset = this->TimelineInset();
-        const RECT rects[] { ButtonBox(OpenCenter, HeaderCenter),
-            { inset, TimelineY - seekRadius, Width - inset, TimelineY + seekRadius }, ButtonBox(ModeInset, TransportY),
-            ButtonBox(Center - SkipOffset, TransportY), ButtonBox(Center, TransportY, PlayRadius),
-            ButtonBox(Center + SkipOffset, TransportY), ButtonBox(Width - ModeInset, TransportY) };
+        if (index == Seek && this->Idle()) {
+            return {};
+        }
+        const int y = this->TransportY();
+        const RECT rects[] { ButtonBox(OpenCenter, this->OpenY()),
+            { inset, TimelineY - seekRadius, Width - inset, TimelineY + seekRadius }, ButtonBox(ModeInset, y),
+            ButtonBox(Center - SkipOffset, y), ButtonBox(Center, y, PlayRadius), ButtonBox(Center + SkipOffset, y),
+            ButtonBox(Width - ModeInset, y) };
         static_assert(std::size(rects) == Count);
         const auto& r = rects[index];
         return { this->body.x + Round(r.left * this->scale), this->body.y + Round(r.top * this->scale),
@@ -226,12 +253,18 @@ namespace mini {
     void Cover::Blend(const Cover& from, const Cover& to, float t) {
         const auto& a = from.palette;
         const auto& b = to.palette;
-        this->palette = { Mix(a.low, b.low, t), Mix(a.mid, b.mid, t), Mix(a.high, b.high, t),
-            a.cover + (b.cover - a.cover) * t };
-        if (!this->palette.cover) {
+        const float amount = a.cover + (b.cover - a.cover) * t;
+        if (!amount) {
+            this->palette = {};
             this->pixels.clear();
             return;
         }
+
+        /* keep only the artwork contribution here. the theme can change
+        while a cover is cached, so mix it in at paint time. */
+        const float weightB = b.cover * t / amount;
+        this->palette = { Mix(a.low, b.low, weightB), Mix(a.mid, b.mid, weightB), Mix(a.high, b.high, weightB),
+            amount };
         this->pixels.resize(Side * Side);
         const auto* first = reinterpret_cast<const BYTE*>(from.pixels.data());
         const auto* last = reinterpret_cast<const BYTE*>(to.pixels.data());
@@ -249,7 +282,8 @@ namespace mini {
     }
 
     void Outline(GraphicsPath& path, const Layout& layout) {
-        constexpr float r = CornerRadius, w = Width, h = Height;
+        constexpr float r = CornerRadius, w = Width;
+        const float h = float(layout.BodyHeight());
         constexpr float shoulder = 8, crown = 6;
 
         /* walk clockwise. the same curve follows any taskbar edge when
@@ -282,7 +316,29 @@ namespace mini {
     }
 
     namespace {
-        void Panel(Graphics& g, GraphicsPath& path, bool transparent) {
+        struct Colors {
+            Color base, rim, ink, play, active, progress;
+            Palette bars;
+        };
+
+        Colors Resolve(const Palette& art) {
+            const auto& theme = wtl::Theme::Current();
+            const auto surface = wtl::Tint(theme.surface), accent = wtl::Tint(theme.accent);
+            const float t = art.cover;
+            const bool useArtwork = t >= ArtworkInkThreshold;
+            return {
+                Mix(surface, PanelBase, t),
+                Mix(wtl::Tint(theme.border), PanelRim, t),
+                useArtwork ? Color(Color::White) : wtl::Tint(theme.foreground),
+                useArtwork ? Color(25, 34, 58) : surface,
+                useArtwork ? Color(150, 201, 255) : accent,
+                useArtwork ? Color(177, 213, 255) : accent,
+                { Mix(Mix(wtl::Tint(theme.graphBackground), accent, .75f), art.low, t),
+                    Mix(Mix(accent, surface, .14f), art.mid, t), Mix(accent, art.high, t), t },
+            };
+        }
+
+        void Panel(Graphics& g, GraphicsPath& path, bool transparent, Color background) {
             constexpr float glassOpacity = .74f;
             const Color shadowInk(9, 0, 0, 12);
 
@@ -293,48 +349,69 @@ namespace mini {
                 g.DrawPath(&shadow, &path);
             }
 
-            SolidBrush base(transparent ? Alpha(PanelBase, glassOpacity) : PanelBase);
+            SolidBrush base(transparent ? Alpha(background, glassOpacity) : background);
             g.FillPath(&base, &path);
         }
 
-        void Glass(Graphics& g, GraphicsPath& path, const Palette& p) {
-            constexpr float defaultTint = .18f, albumTint = .48f;
+        void Glass(Graphics& g, GraphicsPath& path, const Palette& p, int height = Height) {
+            constexpr float albumTint = .48f;
             constexpr float edgeOpacity = .22f, centerOpacity = .16f, footOpacity = .03f;
             constexpr float glowOpacity = .33f, sheenOpacity = .08f;
             constexpr int glowCenter = Inset + CoverSize / 2;
             constexpr int glowRadius = Width / 2;
             const Color coolBlue(57, 115, 174);
-            const PointF top(0, -Depth), bottom(0, Height + Depth);
+            const PointF top(0, -Depth), bottom(0, height + Depth);
 
-            /* increase the tint with the cover's opacity. keep the lower
-            edge cool and dark so the white controls stay legible. */
-            const float tint = defaultTint + (albumTint - defaultTint) * p.cover;
-            LinearGradientBrush wash(top, bottom, p.mid, p.low);
-            Color colors[] { Alpha(p.mid, tint), Alpha(Mix(p.high, p.low, p.cover), edgeOpacity),
-                Alpha(coolBlue, centerOpacity), Alpha(coolBlue, footOpacity) };
+            const auto& theme = wtl::Theme::Current();
+            const auto edge = wtl::Tint(theme.surfaceAlt);
+            const auto base = wtl::Tint(theme.surface);
+            const float t = p.cover;
+            const float strength = WashStrength(t);
+            Color colors[] {
+                Mix(Alpha(edge, .95f), Alpha(p.mid, albumTint), t),
+                Mix(Alpha(edge, .36f), Alpha(p.low, edgeOpacity), t),
+                Alpha(Mix(base, coolBlue, t), centerOpacity),
+                Alpha(Mix(base, coolBlue, t), footOpacity),
+            };
+            for (auto& color : colors) {
+                color = Alpha(color, color.GetAlpha() / 255.f * strength);
+            }
+            LinearGradientBrush wash(top, bottom, colors[0], colors[3]);
             constexpr float stops[] { 0, .35f, .66f, 1 };
             wash.SetInterpolationColors(colors, stops, std::size(stops));
             g.FillPath(&wash, &path);
 
+            g.SetClip(&path);
+            if (!t) {
+                return;
+            }
+
             GraphicsPath circle;
             circle.AddEllipse(glowCenter - glowRadius, -glowRadius, 2 * glowRadius, 2 * glowRadius);
             PathGradientBrush glow(&circle);
-            const auto highlight = Mix(p.low, p.high, p.cover);
-            glow.SetCenterColor(Alpha(highlight, glowOpacity));
+            const auto highlight = p.high;
+            glow.SetCenterColor(Alpha(highlight, glowOpacity * t * strength));
             Color outside = Alpha(highlight, 0);
             int count = 1;
             glow.SetSurroundColors(&outside, &count);
-            g.SetClip(&path);
             g.FillPath(&glow, &circle);
 
-            LinearGradientBrush sheen(top, bottom, Alpha(Color::White, sheenOpacity), Alpha(Color::White, 0));
+            LinearGradientBrush sheen(
+                top, bottom, Alpha(Color::White, sheenOpacity * t * strength), Alpha(Color::White, 0));
             g.FillPath(&sheen, &path);
         }
 
         enum class Surface { Tray, Taskbar };
 
-        void Meter(Graphics& g, RECT bounds, float scale, Surface surface, const Palette& p,
-            const std::vector<float>& levels) {
+        struct Meter {
+            RECT bounds;
+            float scale;
+            Surface surface;
+            const std::vector<float>& levels;
+        };
+
+        void DrawMeter(Graphics& g, const Meter& meter, const Palette& p, const MetadataBounds& labels) {
+            const auto& [bounds, scale, surface, levels] = meter;
             const auto state = g.Save();
             g.ResetTransform();
             g.SetSmoothingMode(SmoothingModeNone);
@@ -353,12 +430,9 @@ namespace mini {
             const float rowPitch = preview ? float(bottom - top - height) / (Rows - 1) : float(height + gap);
             const float pitch = float(bounds.right - bounds.left) / Bands;
 
-            constexpr float fullStrength = .78f, fadeExponent = 2.f;
-            constexpr float previewFloor = .18f, fadeDepth = 1.f / 3.f;
+            constexpr float fadeDepth = 1.f / 3.f;
             constexpr float tintStart = .52f, tintSpan = .5f;
-            constexpr float edgeAlpha = .15f;
-            constexpr float litAlpha = .83f, idleAlpha = .08f;
-            constexpr float peakCenter = .69f, peakSpread = .17f;
+            const float headerOffset = preview ? ((bottom - top) / scale - HeaderCenter * 2) / 2 : 0;
             SolidBrush brush(Color::Transparent);
 
             /* fade through the cells in the last third of the thumbnail.
@@ -369,18 +443,16 @@ namespace mini {
 
             for (int row = 0; row < Rows; ++row) {
                 const float h = row / float(Rows - 1);
-                const float vertical =
-                    std::clamp(std::pow(h / fullStrength, fadeExponent), preview ? previewFloor : 0.f, 1.f);
                 const float ramp = 2 * std::clamp((h - tintStart) / tintSpan, 0.f, 1.f);
                 const auto color = ramp < 1 ? Mix(p.low, p.mid, ramp) : Mix(p.mid, p.high, ramp - 1);
                 const int y = bottom - height - Round(row * rowPitch);
                 for (int band = 0; band < Bands; ++band) {
-                    const float u = (float(band) / Bands - peakCenter) / peakSpread;
-                    const float opacity = vertical * (edgeAlpha + (1 - edgeAlpha) * std::exp(-u * u));
                     const bool lit = band < int(levels.size()) && row < std::ceil(levels[band] * Rows);
                     const int x = Round(band * pitch);
                     const int width = Round((band + 1) * pitch) - x - gap;
-                    const auto ink = Alpha(color, opacity * (lit ? litAlpha : idleAlpha));
+                    const float opacity = BarOpacity(float(band) / Bands, h, lit, p.cover, labels,
+                        (x + width / 2.f) / scale, (y - bounds.top + height / 2.f) / scale - headerOffset, preview);
+                    const auto ink = Alpha(color, opacity);
                     if (preview && y >= fadeStart) {
                         fade.SetLinearColors(ink, Alpha(color, 0));
                         g.FillRectangle(&fade, bounds.left + x, y, width, std::min(height, bottom - 1 - y));
@@ -407,20 +479,65 @@ namespace mini {
         constexpr TextStyle Album { L"Segoe UI", 12, 17, 204 };
         constexpr TextStyle Time { Artist.face, 12, 16, 235, true };
 
-        void Text(Graphics& g, const std::wstring& label, const TextStyle& style, float x, float y, float width) {
-            Font font(style.face, style.size, FontStyleRegular, UnitPixel);
-            const RectF box(x, y, width, style.height);
-            StringFormat format(StringFormat::GenericTypographic());
+        void Configure(StringFormat& format, const TextStyle& style) {
             format.SetFormatFlags(StringFormatFlagsNoWrap);
             format.SetTrimming(StringTrimmingEllipsisCharacter);
             format.SetAlignment(style.centered ? StringAlignmentCenter : StringAlignmentNear);
             format.SetLineAlignment(StringAlignmentCenter);
-            SolidBrush ink(Color(style.opacity, 255, 255, 255));
+        }
+
+        void Text(Graphics& g, Color color, const std::wstring& label, const TextStyle& style, PointF at, float w) {
+            Font font(style.face, style.size, FontStyleRegular, UnitPixel);
+            const RectF box(at.X, at.Y, w, style.height);
+            StringFormat format(StringFormat::GenericTypographic());
+            Configure(format, style);
+            SolidBrush ink(Alpha(color, style.opacity / 255.f));
             g.DrawString(label.c_str(), -1, &font, box, &format, &ink);
         }
 
-        void Header(Graphics& g, const Display& d, const Cover& art, float end = TextEnd) {
+        template<typename Draw> void HeaderLines(const Display& d, float progress, float end, Draw draw) {
+            /* center only the lines with metadata. the artwork can slide
+            the block horizontally without moving the timeline below it. */
+            constexpr float titleSpacing = 3, creditSpacing = 1;
+            const bool artist = !d.artist.empty(), album = !d.album.empty();
+            const float blockHeight = Title.height + (artist || album ? titleSpacing : 0) +
+                (artist ? Artist.height : 0) + (artist && album ? creditSpacing : 0) + (album ? Album.height : 0);
+            const float x = Inset + progress * (CoverSize + CoverGap);
+            const float width = end - x;
+            float top = HeaderCenter - blockHeight / 2;
+
+            draw(d.title, Title, x, top, width);
+            top += Title.height + titleSpacing;
+
+            if (artist) {
+                draw(d.artist, Artist, x, top, width);
+                top += Artist.height + creditSpacing;
+            }
+
+            if (album) {
+                draw(d.album, Album, x, top, width);
+            }
+        }
+
+        void Header(Graphics& g, const Display& d, const Cover& art, const Colors& colors, const Meter& meter) {
             const float progress = art.palette.cover;
+            const float panelWidth = (meter.bounds.right - meter.bounds.left) / meter.scale;
+            const float end = meter.surface == Surface::Tray ? TextEnd : panelWidth - Inset;
+            MetadataBounds labels {};
+            if (progress < 1) {
+                size_t index = 0;
+                HeaderLines(d, progress, end,
+                    [&](const std::wstring& label, const TextStyle& style, float x, float y, float width) {
+                        Font font(style.face, style.size, FontStyleRegular, UnitPixel);
+                        StringFormat format(StringFormat::GenericTypographic());
+                        Configure(format, style);
+                        RectF box;
+                        g.MeasureString(label.c_str(), -1, &font, PointF(), &format, &box);
+                        labels[index++] = { x, y, x + std::min(width, box.Width), y + style.height };
+                    });
+            }
+            DrawMeter(g, meter, colors.bars, labels);
+
             if (!art.pixels.empty() && progress > 0) {
                 Bitmap bitmap(Cover::Side, Cover::Side, Cover::Side * 4, PixelFormat32bppPARGB,
                     reinterpret_cast<BYTE*>(const_cast<uint32_t*>(art.pixels.data())));
@@ -437,61 +554,54 @@ namespace mini {
                 g.FillPath(&sleeve, &clip);
             }
 
-            /* center only the lines with metadata. the artwork can slide
-            the block horizontally without moving the timeline below it. */
-            constexpr float titleSpacing = 3, creditSpacing = 1;
-            const bool artist = !d.artist.empty(), album = !d.album.empty();
-            const float blockHeight = Title.height + (artist || album ? titleSpacing : 0) +
-                (artist ? Artist.height : 0) + (artist && album ? creditSpacing : 0) + (album ? Album.height : 0);
-            const float x = Inset + progress * (CoverSize + CoverGap);
-            const float width = end - x;
-            float top = HeaderCenter - blockHeight / 2;
-
-            Text(g, d.title, Title, x, top, width);
-            top += Title.height + titleSpacing;
-
-            if (artist) {
-                Text(g, d.artist, Artist, x, top, width);
-                top += Artist.height + creditSpacing;
-            }
-
-            if (album) {
-                Text(g, d.album, Album, x, top, width);
-            }
+            HeaderLines(d, progress, end,
+                [&](const std::wstring& label, const TextStyle& style, float x, float y, float width) {
+                    Text(g, colors.ink, label, style, { x, y }, width);
+                });
         }
 
-        void Button(Graphics& g, const Display& d, Control index, float x, float y, float radius) {
+        void Button(Graphics& g, const Display& d, Color ink, Control index, float x, float y, float radius) {
             constexpr BYTE pressedAlpha = 72, hoverAlpha = 46, openAlpha = 26;
             const BYTE opacity = d.pressed == index ? pressedAlpha
                 : d.hover == index                  ? hoverAlpha
                 : index == Open                     ? openAlpha
                                                     : 0;
             const RectF bounds(x - radius, y - radius, 2 * radius, 2 * radius);
-            SolidBrush brush(Color(opacity, 255, 255, 255));
+            SolidBrush brush(Alpha(ink, opacity / 255.f));
             g.FillEllipse(&brush, bounds);
         }
 
-        void Chevron(Graphics& g, const Display& d) {
-            constexpr float arrowWidth = 2.1f;
-            Button(g, d, Open, OpenCenter, HeaderCenter, OpenSize / 2.f);
-
-            Pen arrow(Color::White, arrowWidth);
-            arrow.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-            g.DrawLine(&arrow, OpenCenter - 3, HeaderCenter - 5, OpenCenter + 2, HeaderCenter);
-            g.DrawLine(&arrow, OpenCenter + 2, HeaderCenter, OpenCenter - 3, HeaderCenter + 5);
+        void StatusLine(Graphics& g, const Layout& layout, const Display& d, Color ink) {
+            const float height = float(layout.idleHeader);
+            Font font(StatusFace, StatusSize, FontStyleRegular, UnitPixel);
+            StringFormat format(StringFormat::GenericTypographic());
+            format.SetLineAlignment(StringAlignmentCenter);
+            SolidBrush text(ink);
+            g.DrawString(d.title.c_str(), -1, &font, RectF(Inset, 0, TextEnd - Inset, height), &format, &text);
+            Pen line(Alpha(ink, .12f));
+            g.DrawLine(&line, Inset, layout.idleHeader, Width - Inset, layout.idleHeader);
         }
 
-        void Timeline(Graphics& g, const Layout& layout, const Display& d) {
+        void Chevron(Graphics& g, const Display& d, const Colors& colors, int y) {
+            constexpr float arrowWidth = 2.1f;
+            Button(g, d, colors.ink, Open, OpenCenter, y, OpenSize / 2.f);
+
+            Pen arrow(colors.ink, arrowWidth);
+            arrow.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&arrow, OpenCenter - 3, y - 5, OpenCenter + 2, y);
+            g.DrawLine(&arrow, OpenCenter + 2, y, OpenCenter - 3, y + 5);
+        }
+
+        void Timeline(Graphics& g, const Layout& layout, const Display& d, const Colors& colors) {
             constexpr float timeTop = TimelineY - Time.height / 2;
             constexpr float trackHeight = 4, thumbHeight = 8, hoverHeight = 10;
             constexpr float thumbExtension = 1;
-            const Color channel(32, 255, 255, 255);
-            const Color elapsed(177, 213, 255);
-            const Color thumb(220, 255, 255, 255);
+            const Color channel = Alpha(colors.ink, .23f - .105f * colors.bars.cover);
+            const Color thumb = Alpha(colors.ink, .86f);
 
             const float width = float(layout.timeWidth);
-            Text(g, d.elapsed, Time, Inset, timeTop, width);
-            Text(g, d.duration, Time, Width - Inset - width, timeTop, width);
+            Text(g, colors.ink, d.elapsed, Time, { Inset, timeTop }, width);
+            Text(g, colors.ink, d.duration, Time, { Width - Inset - width, timeTop }, width);
 
             /* the native trackbar reserves space at both ends for its
             thumb. use the same range when drawing the playback position. */
@@ -503,7 +613,7 @@ namespace mini {
             g.DrawLine(&line, start, float(TimelineY), end, float(TimelineY));
 
             if (d.seekable) {
-                line.SetColor(elapsed);
+                line.SetColor(colors.progress);
                 g.DrawLine(&line, start, float(TimelineY), marker, float(TimelineY));
                 line.SetWidth(d.hover == Seek || d.pressed == Seek ? hoverHeight : thumbHeight);
                 line.SetColor(thumb);
@@ -511,24 +621,23 @@ namespace mini {
             }
         }
 
-        void Transport(Graphics& g, const Display& d) {
-            constexpr float y = TransportY;
+        void Transport(Graphics& g, const Display& d, const Colors& colors, int centerY) {
+            const float y = float(centerY);
             constexpr float hoverRadius = ButtonRadius - 1;
             constexpr float playHoverPadding = 2;
             constexpr float modeStroke = 1.9f;
             constexpr BYTE disabledAlpha = 110, inactiveAlpha = 135;
-            const Color active(150, 201, 255);
-            const Color white(d.available ? 255 : disabledAlpha, 255, 255, 255);
-            const Color inactive(d.available ? inactiveAlpha : disabledAlpha, 255, 255, 255);
-            const Color playInk(25, 34, 58);
+            const Color active = colors.active;
+            const Color inactive = Alpha(colors.ink, (d.available ? inactiveAlpha : disabledAlpha) / 255.f);
+            const Color playInk = colors.play;
 
-            Button(g, d, Shuffle, ModeInset, y, hoverRadius);
-            Button(g, d, Previous, Center - SkipOffset, y, hoverRadius);
-            Button(g, d, Next, Center + SkipOffset, y, hoverRadius);
-            Button(g, d, Repeat, Width - ModeInset, y, hoverRadius);
-            Button(g, d, Play, Center, y, PlayRadius + playHoverPadding);
+            Button(g, d, colors.ink, Shuffle, ModeInset, y, hoverRadius);
+            Button(g, d, colors.ink, Previous, Center - SkipOffset, y, hoverRadius);
+            Button(g, d, colors.ink, Next, Center + SkipOffset, y, hoverRadius);
+            Button(g, d, colors.ink, Repeat, Width - ModeInset, y, hoverRadius);
+            Button(g, d, colors.ink, Play, Center, y, PlayRadius + playHoverPadding);
 
-            SolidBrush fill(white);
+            SolidBrush fill(d.available ? colors.ink : Alpha(colors.ink, disabledAlpha / 255.f));
             constexpr float triangleAspect = .86f, triangleStroke = 2.f;
             constexpr float skipSpacing = 5.5f, skipHalfHeight = 6, playHalfHeight = 9;
             auto triangle = [&](float cx, float direction, float half) {
@@ -548,16 +657,16 @@ namespace mini {
                 triangle(Center + SkipOffset + delta, 1, skipHalfHeight);
             }
 
-            g.FillEllipse(&fill, Center - PlayRadius, TransportY - PlayRadius, 2 * PlayRadius, 2 * PlayRadius);
+            g.FillEllipse(&fill, Center - PlayRadius, centerY - PlayRadius, 2 * PlayRadius, 2 * PlayRadius);
             fill.SetColor(playInk);
             if (d.playing) {
                 constexpr int barOffset = 4, barHalfHeight = 6, barWidth = 5;
                 Pen pause(playInk, barWidth);
                 pause.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-                g.DrawLine(&pause, Center - barOffset, TransportY - barHalfHeight, Center - barOffset,
-                    TransportY + barHalfHeight);
-                g.DrawLine(&pause, Center + barOffset, TransportY - barHalfHeight, Center + barOffset,
-                    TransportY + barHalfHeight);
+                g.DrawLine(
+                    &pause, Center - barOffset, centerY - barHalfHeight, Center - barOffset, centerY + barHalfHeight);
+                g.DrawLine(
+                    &pause, Center + barOffset, centerY - barHalfHeight, Center + barOffset, centerY + barHalfHeight);
             }
             else {
                 triangle(Center + 1, 1, playHalfHeight);
@@ -675,7 +784,8 @@ namespace mini {
 
     void PaintThumbnail(Bitmap& target, const Display& display, const Cover& cover, const std::vector<float>& levels) {
         Graphics g(&target);
-        g.Clear(PanelBase);
+        const auto colors = Resolve(cover.palette);
+        g.Clear(colors.base);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
         const int width = target.GetWidth(), height = target.GetHeight();
@@ -695,11 +805,9 @@ namespace mini {
         constexpr float headerHeight = HeaderCenter * 2;
         const float scale = std::min(width / preferredWidth, height / headerHeight);
 
-        Meter(g, { 0, 0, width, height }, scale, Surface::Taskbar, cover.palette, levels);
-
         g.TranslateTransform(0.f, (height - headerHeight * scale) / 2);
         g.ScaleTransform(scale, scale);
-        Header(g, display, cover, width / scale - Inset);
+        Header(g, display, cover, colors, { { 0, 0, width, height }, scale, Surface::Taskbar, levels });
     }
 
     void Paint(Bitmap& target, const Layout& layout, const Display& display, const Cover& cover,
@@ -713,19 +821,25 @@ namespace mini {
         g.ScaleTransform(layout.scale, layout.scale);
         GraphicsPath path;
         Outline(path, layout);
-        Panel(g, path, display.glass);
-        Glass(g, path, cover.palette);
+        /* a stop can arrive while the previous sleeve is still fading out. */
+        const auto palette = layout.Idle() ? Palette {} : cover.palette;
+        const auto colors = Resolve(palette);
+        Panel(g, path, display.glass, colors.base);
+        Glass(g, path, palette, layout.BodyHeight());
 
-        const RECT body { layout.body.x, layout.body.y, layout.body.x + Round(Width * layout.scale),
-            layout.body.y + Round(Height * layout.scale) };
-        Meter(g, body, layout.scale, Surface::Tray, cover.palette, levels);
-
-        Header(g, display, cover);
-        Chevron(g, display);
-        Timeline(g, layout, display);
-        Transport(g, display);
+        if (layout.Idle()) {
+            StatusLine(g, layout, display, colors.ink);
+        }
+        else {
+            const RECT body { layout.body.x, layout.body.y, layout.body.x + Round(Width * layout.scale),
+                layout.body.y + Round(Height * layout.scale) };
+            Header(g, display, cover, colors, { body, layout.scale, Surface::Tray, levels });
+            Timeline(g, layout, display, colors);
+        }
+        Chevron(g, display, colors, layout.OpenY());
+        Transport(g, display, colors, layout.TransportY());
         g.ResetClip();
-        Pen rim(PanelRim, RimWidth);
+        Pen rim(colors.rim, RimWidth);
         g.DrawPath(&rim, &path);
     }
 }

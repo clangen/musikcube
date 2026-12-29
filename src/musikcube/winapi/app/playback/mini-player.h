@@ -26,6 +26,7 @@ private:
     bool Create();
     void Position(RECT anchor, bool acrylic);
     void PositionControls();
+    void ShowBackdrop();
     void Animate(bool show);
     void FinishDismissal();
     void Present();

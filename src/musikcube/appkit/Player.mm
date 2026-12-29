@@ -498,9 +498,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     }
 }
 - (void)displayTime:(const mc_playback_state &)playbackState {
-    if (miniPlayer.visible) {
-        [miniPlayer displayTime:playbackState];
-    }
+    [miniPlayer displayTime:playbackState];
     durationLabel.stringValue = Time(playbackState.duration);
     seek.enabled = playbackState.duration > 0;
     seek.maxValue = std::max(1., playbackState.duration);
@@ -626,7 +624,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     repeatButton.state = repeat != MC_PLAYBACK_REPEAT_OFF;
     repeatButton.image = ThemeIcon(repeat == MC_PLAYBACK_REPEAT_TRACK ? @"media-playlist-repeat-song"
                                                                       : @"media-playlist-repeat");
-    if (miniPlayer.visible) {
+    if (miniPlayer) {
         [miniPlayer displayTrack:activeTrack ? &*activeTrack : nullptr
                          loading:loadingTrack
                            state:playbackState ? &*playbackState : nullptr];

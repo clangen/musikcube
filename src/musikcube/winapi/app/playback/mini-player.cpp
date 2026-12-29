@@ -10,6 +10,14 @@ namespace {
     constexpr UINT ArtworkFadeMs = 750;
     constexpr int TooltipWidth = 430;
 
+    std::wstring_view IdleStatus(const PlaybackPanel& panel) {
+        /* buffering can start before the transport leaves stopped. */
+        if (panel.hasActiveTrack || panel.loadingTrack) {
+            return {};
+        }
+        return panel.Title();
+    }
+
     /* keep the native child windows in the same order as mini::Control. */
     constexpr WORD Commands[] { IDM_TRAY_RESTORE, MainWindow::Position, MainWindow::Shuffle, MainWindow::Previous,
         MainWindow::PlayPause, MainWindow::Next, MainWindow::Repeat };
@@ -88,7 +96,7 @@ void MiniPlayer::Position(RECT anchor, bool acrylic) {
     GetMonitorInfoW(monitor, &info);
     UINT dpi = USER_DEFAULT_SCREEN_DPI, y = dpi;
     GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi, &y);
-    this->layout = mini::Layout::Place(anchor, info.rcMonitor, info.rcWork, dpi);
+    this->layout = mini::Layout::Place(anchor, info.rcMonitor, info.rcWork, dpi, IdleStatus(*this->panel));
     const auto& bounds = this->layout;
     if (this->backdrop) {
         DestroyWindow(this->backdrop);
@@ -106,16 +114,27 @@ void MiniPlayer::Position(RECT anchor, bool acrylic) {
 
 void MiniPlayer::PositionControls() {
     const bool initial = !this->layout.timeWidth;
+    if (initial) {
+        if (this->layout.Idle() && GetFocus() == this->Slider()) {
+            SetFocus(this->controls[this->display.available ? mini::Play : mini::Open]);
+        }
+        ShowWindow(this->Slider(), this->layout.Idle() ? SW_HIDE : SW_SHOWNA);
+    }
     this->layout.MeasureTimes(this->display.elapsed, this->display.duration);
 
     for (int i = 0; i < mini::Count; ++i) {
+        if (i == mini::Seek && this->layout.Idle()) {
+            continue;
+        }
         if (initial || i == mini::Seek) {
             const auto rect = this->layout.Control(i);
             SetWindowPos(this->controls[i], nullptr, rect.left, rect.top, rect.right - rect.left,
                 rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
-    this->display.trackInset = wtl::Slider::TrackBounds(this->Slider()).left / this->layout.scale;
+    if (!this->layout.Idle()) {
+        this->display.trackInset = wtl::Slider::TrackBounds(this->Slider()).left / this->layout.scale;
+    }
 }
 
 void MiniPlayer::Toggle(RECT anchor, bool keyboard, bool acrylic) {
@@ -147,6 +166,10 @@ void MiniPlayer::Toggle(RECT anchor, bool keyboard, bool acrylic) {
     this->visibilityChanged();
 }
 
+void MiniPlayer::ShowBackdrop() {
+    SetWindowPos(this->backdrop, this->popup, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
 void MiniPlayer::Animate(bool show) {
     const tray::Transition transition { show, this->opacity };
 
@@ -157,8 +180,7 @@ void MiniPlayer::Animate(bool show) {
         expose it only when the panel is stationary and fully visible. */
         if (this->backdrop) {
             if (show && t == 1) {
-                SetWindowPos(
-                    this->backdrop, this->popup, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                this->ShowBackdrop();
             }
             else if (!show) {
                 ShowWindow(this->backdrop, SW_HIDE);
@@ -271,8 +293,8 @@ void MiniPlayer::RefreshTips() {
     info.lpszText = this->metadata.data();
     const auto& origin = this->layout.body;
     const float scale = this->layout.scale;
-    info.rect = { origin.x, origin.y, origin.x + long(mini::TextEnd * scale),
-        origin.y + long((mini::HeaderCenter + mini::CoverSize / 2) * scale) };
+    const int bottom = this->layout.Idle() ? this->layout.idleHeader : mini::HeaderCenter + mini::CoverSize / 2;
+    info.rect = { origin.x, origin.y, origin.x + long(mini::TextEnd * scale), origin.y + long(bottom * scale) };
     SendMessageW(this->tips, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
 }
 
@@ -283,6 +305,21 @@ void MiniPlayer::Update() {
 
     const auto& panel = *this->panel;
     auto& d = this->display;
+    const bool idle = !IdleStatus(panel).empty();
+
+    /* rebuild the outline, hit targets and acrylic together. the taskbar
+    edge stays fixed when the timeline appears or disappears. */
+    if (this->layout.Idle() != idle) {
+        this->Position(this->anchor, this->backdrop != nullptr);
+        if (this->surface.IsNull()) {
+            this->Dismiss(true);
+            return;
+        }
+        if (this->backdrop && this->opacity == 1) {
+            this->ShowBackdrop();
+        }
+    }
+
     d.title = panel.Title();
     d.artist = panel.Artist();
     d.album = panel.Album();
@@ -293,7 +330,7 @@ void MiniPlayer::Update() {
     d.shuffle = panel.shuffleActive;
 
     const double duration = panel.snapshot.duration;
-    d.seekable = d.available && duration > 0;
+    d.seekable = !this->layout.Idle() && d.available && duration > 0;
     const auto slider = this->Slider();
     const bool dragging = wtl::Slider::Tracking(slider);
     d.position = !d.seekable ? 0.f

@@ -197,9 +197,10 @@ and the mini-player can also sit above the library. */
         [NSApp activateIgnoringOtherApps:YES];
     }
 
+    /* choose the panel height before the reveal captures its destination. */
+    [self updateTransport];
     [miniPlayer positionAtButton:button];
     ShowPlayerWindow(miniPlayer);
-    [self updateTransport];
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {

@@ -4,6 +4,7 @@
 #include <gdiplus.h>
 #include <vector>
 #include <string>
+#include <string_view>
 #include <cstdint>
 
 namespace mini {
@@ -35,14 +36,20 @@ namespace mini {
         Edge edge = Edge::Bottom;
         float tip = Width / 2;
         int timeWidth = 0;
+        int idleHeader = 0;
+
+        bool Idle() const { return this->idleHeader > 0; }
+        int BodyHeight() const { return this->Idle() ? this->idleHeader + 64 : Height; }
+        int OpenY() const { return this->Idle() ? this->idleHeader / 2 : HeaderCenter; }
+        int TransportY() const { return this->BodyHeight() - 35; }
         void MeasureTimes(const std::wstring& elapsed, const std::wstring& duration);
         int TimelineInset() const;
         RECT Control(int index) const;
-        static Layout Place(RECT icon, RECT monitor, RECT work, UINT dpi);
+        static Layout Place(RECT icon, RECT monitor, RECT work, UINT dpi, std::wstring_view idle = {});
     };
 
     struct Palette {
-        Gdiplus::Color low { 104, 244, 225 }, mid { 148, 184, 255 }, high { 228, 188, 255 };
+        Gdiplus::Color low, mid, high;
         float cover = 0;
     };
 

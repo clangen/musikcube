@@ -159,7 +159,8 @@ constexpr CGFloat uriWidth = 400;
 
 - (void)setSpectrumPlaying:(BOOL)playing {
     BOOL libraryVisible = [self librarySpectrumVisible];
-    BOOL visible = libraryVisible || miniPlayer.visible;
+    /* the panel is set up just before it appears and cleared before dismissal. */
+    BOOL visible = libraryVisible || miniPlayer != nil;
     BOOL capture = playing && visible;
     if (spectrumCapturing != capture) {
         if (mc_visualizer_set_spectrum_enabled(core->Get(), capture) != MC_OK) {

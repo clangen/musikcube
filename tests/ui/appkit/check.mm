@@ -84,6 +84,13 @@ static NSMutableArray<NSEvent *> *mouseEvents;
 - (NSAnimation *)transitionToCover:(CGImageRef)cover animated:(BOOL)animate;
 @end
 
+@implementation Spectrum (MiniPlayerTests)
+- (void)fillMeter:(float)level {
+    levels.fill(level);
+    self.needsDisplay = YES;
+}
+@end
+
 @interface Browser (TransportTests)
 - (NSMenu *)settingsMenu;
 - (NSMenu *)menuBarCommands;
@@ -1990,9 +1997,41 @@ static void checkMenuBarPlayer(Browser *app) {
     };
 
     CGFloat titleWidth = miniTitle.frame.size.width;
+    NSInteger savedTheme = AppKitThemeIndex();
+    auto slider = (NSSlider *)findControl(mini.contentView, @"miniSeek");
+    NSView *surface = mini.meter.superview;
+    for (NSInteger theme : { 1, 2, 3 }) {
+        ApplyAppKitTheme(theme);
+        changeCover(nil, NO);
+        auto background = render(surface, surface.bounds, ^{
+            [surface drawRect:surface.bounds];
+        });
+        [NSApp.effectiveAppearance performAsCurrentDrawingAppearance:^{
+            check(matchesColor([background colorAtX:180 y:200], ThemeColor(@"surface")) &&
+                      matchesColor(miniTitle.textColor, ThemeColor(@"foreground")) &&
+                      matchesColor(slider.trackFillColor, ThemeColor(@"accent")) &&
+                      matchesColor([NSColor colorWithCGColor:pause.layer.backgroundColor],
+                                   ThemeColor(@"foreground")) &&
+                      matchesColor(pause.contentTintColor, ThemeColor(@"surface")),
+                  "the coverless player uses the library text, accent and surface");
+        }];
+
+        [mini.meter fillMeter:1];
+        auto bars = render(mini.meter, mini.meter.bounds, ^{
+            [mini.meter drawRect:mini.meter.bounds];
+        });
+        CGFloat left = [bars colorAtX:42 y:3].alphaComponent;
+        CGFloat behindTitle = [bars colorAtX:42 y:30].alphaComponent;
+        check(left > .4 && behindTitle > .14 && behindTitle < .28,
+              "the left peaks stay visible and soften behind the title");
+        [mini.meter fillMeter:0];
+    }
+    ApplyAppKitTheme(savedTheme);
+    changeCover(nil, NO);
     changeCover(red, NO);
     NSData *redMeter = meterPixels();
-    check(!cover.hidden && ![redMeter isEqual:quiet] && miniTitle.frame.size.width < titleWidth,
+    check(!cover.hidden && ![redMeter isEqual:quiet] && miniTitle.frame.size.width < titleWidth &&
+              matchesColor(miniTitle.textColor, NSColor.whiteColor),
           "a cover tints the meter and makes room beside the title");
 
     NSAnimation *fade = changeCover(blue, YES);
@@ -2033,7 +2072,6 @@ static void checkMenuBarPlayer(Browser *app) {
     });
 
     /* the glass fades the rows, but each visible cell stays the same height. */
-    auto slider = (NSSlider *)findControl(mini.contentView, @"miniSeek");
     NSView *meter = mini.meter;
     NSBitmapImageRep *grid = render(meter, meter.bounds, ^{
         [meter drawRect:meter.bounds];
@@ -2072,6 +2110,29 @@ static void checkMenuBarPlayer(Browser *app) {
     check(NSEqualRects(slider.frame, seekFrame), "a wider elapsed time keeps the seek bar still");
     [mini displayTime:*current];
 
+    NSControl *chevron = findControl(mini.contentView, @"openFullPlayer");
+    NSRect fullFrame = mini.frame;
+    NSRect pausedSeek = slider.frame;
+    mc_playback_state stopped = MC_PLAYBACK_STATE_DEFAULT;
+    changeCover(red, NO);
+    [mini displayTrack:nullptr loading:NO state:&stopped];
+    [mini displayTime:stopped];
+    [mini layoutIfNeeded];
+    check(NSHeight(mini.frame) < .75 * NSHeight(fullFrame) && NSMaxY(mini.frame) == NSMaxY(fullFrame) &&
+              cover.hidden && meter.hidden && slider.hidden && duration.hidden && elapsed.hidden,
+          "stopping collapses the mini-player under the menu bar and removes the timeline");
+    check([miniTitle.stringValue isEqual:@"Nothing playing"] && NSMinY(miniTitle.frame) > NSMaxY(pause.frame) &&
+              NSMaxX(miniTitle.frame) < NSMinX(chevron.frame) && NSContainsRect(miniTitle.superview.bounds, chevron.frame) &&
+              NSWidth(miniTitle.frame) >= miniTitle.intrinsicContentSize.width && pause.enabled,
+          "the idle status, open button and play control fit the compact panel");
+    [mini displayTrack:nullptr loading:YES state:&stopped];
+    check(NSEqualRects(mini.frame, fullFrame) && !slider.hidden && !meter.hidden,
+          "buffering expands the player before the track arrives");
+    [app updateTransport];
+    check(NSEqualRects(mini.frame, fullFrame) && [miniTitle.stringValue isEqual:@"Song 123"] &&
+              !duration.hidden && !elapsed.hidden && NSEqualRects(slider.frame, pausedSeek),
+          "a paused track keeps the full mini-player");
+
     [pause performClick:nil];
     waitFor(app, "mini-player resumes playback", ^{
         return app->spectrumCapturing && [pause.toolTip isEqual:@"Pause"];
@@ -2089,7 +2150,6 @@ static void checkMenuBarPlayer(Browser *app) {
         return state && state->position == 0 && app->seek.doubleValue == 0;
     });
 
-    NSControl *chevron = findControl(mini.contentView, @"openFullPlayer");
     check([chevron.toolTip isEqualToString:@"Show musikcube"], "the chevron matches the menu bar command");
     [chevron performClick:nil];
     check(app->window.visible && app->menuBarItem == item && !app->miniPlayer,
@@ -4079,6 +4139,15 @@ static void checkTerminalArguments() {
         waitFor(app, "idle analyzer clears", ^{
             return !app->spectrumTimer && [pixels() isEqual:idle];
         });
+        [app->menuBarItem.button performClick:nil];
+        MenuBarPlayer *stoppedPanel = app->miniPlayer;
+        NSView *status = findControl(stoppedPanel.contentView, @"miniTitle");
+        [stoppedPanel layoutIfNeeded];
+        check(stoppedPanel.visible && stoppedPanel.meter.hidden && !app->spectrumTimer &&
+                  NSHeight(status.superview.bounds) == NSHeight(stoppedPanel.contentView.bounds) &&
+                  NSContainsRect(status.superview.bounds, status.frame),
+              "opening after Stop sizes the panel and its background to the compact controls");
+        [stoppedPanel cancelOperation:nil];
         [app togglePeakMeterColors:nil];
         check(!app->spectrumTimer && ![pixels() isEqual:idle],
               "the colored grid appears while idle without restarting capture");

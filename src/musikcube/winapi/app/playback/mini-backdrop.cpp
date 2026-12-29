@@ -40,7 +40,7 @@ namespace mini {
                 extends the tint over the caret and paints the shadow. */
                 const float radius = CornerRadius * bounds.scale;
                 auto shape = this->compositor.CreateRoundedRectangleGeometry();
-                shape.Size({ Width * bounds.scale, Height * bounds.scale });
+                shape.Size({ Width * bounds.scale, bounds.BodyHeight() * bounds.scale });
                 shape.CornerRadius({ radius, radius });
 
                 auto panel = this->compositor.CreateSpriteVisual();
