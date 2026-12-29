@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <latch>
 #include <memory>
 #include <mutex>
 #include <string_view>
@@ -1570,6 +1571,43 @@ namespace {
         return correct;
     }
 
+    bool concurrentInterrupt(WaitCapture wait, void (*hold)(bool)) {
+        auto stream = Stream::Create();
+        std::thread loader([&] {
+            stream->OpenStream(stalledSource, nullptr);
+        });
+        wait(CaptureEvent::SourceOpening, Observation::Await);
+
+        /* keep cancellation pending inside the provider as other callers
+        arrive. each must observe delivery as soon as `Interrupt()` returns. */
+        hold(true);
+        std::thread worker([&] {
+            stream->Interrupt();
+        });
+        wait(CaptureEvent::HeldSourceInterrupt, Observation::Await);
+
+        std::array<std::future<bool>, 3> callers;
+        std::latch ready { std::ssize(callers) };
+        for (auto& caller : callers) {
+            caller = std::async(std::launch::async, [&] {
+                ready.count_down();
+                stream->Interrupt();
+                return wait(CaptureEvent::SourceInterrupted, Observation::Current);
+            });
+        }
+        ready.wait();
+        hold(false);
+        worker.join();
+        loader.join();
+        for (auto& caller : callers) {
+            if (!caller.get()) {
+                std::fputs("Concurrent Interrupt returned before the source received cancellation\n", stderr);
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool cancelSourceOpen(WaitCapture wait, void (*release)()) {
         auto stream = Stream::Create();
         bool opened = false;
@@ -1611,7 +1649,7 @@ int main(int argc, char** argv) {
     const bool seekTail = mode == "seek_tail";
     const bool shortPaused = mode == "paused_short_runtime";
     const bool pausedFade = mode == "paused_crossfade" || mode == "paused_runtime" || shortPaused;
-    const bool sourceOpen = mode == "cancel_open";
+    const bool sourceOpen = mode == "cancel_open" || mode == "concurrent_interrupt";
     const bool outputFailure = mode == "output_queue_failure" || mode == "output_callback_failure";
     const bool controlFailure = mode == "gapless_control_failure" || mode == "crossfade_control_failure" ||
         mode == "uri_control_failure";
@@ -1858,6 +1896,10 @@ int main(int argc, char** argv) {
 
     if (sourceOpen) {
         const auto wait = moduleSymbol<WaitCapture>(module.get(), "WaitPcmCapture");
+        if (mode == "concurrent_interrupt") {
+            const auto hold = moduleSymbol<void (*)(bool)>(module.get(), "HoldPcmSourceInterrupt");
+            return wait && hold && concurrentInterrupt(wait, hold) ? 0 : 1;
+        }
         const auto release = moduleSymbol<void (*)()>(module.get(), "ReleasePcmSourceOpen");
         return wait && release && cancelSourceOpen(wait, release) ? 0 : 1;
     }

@@ -132,6 +132,8 @@ namespace {
                     case CaptureEvent::Balanced: return this->submitted == this->returned;
                     case CaptureEvent::Overlap: return this->overlap;
                     case CaptureEvent::SourceOpening: return this->sourceOpening;
+                    case CaptureEvent::HeldSourceInterrupt:
+                        return this->heldSourceInterrupt;
                     case CaptureEvent::SourceInterrupted: return this->sourceInterrupted;
                     case CaptureEvent::SecondPrepared: return this->secondPrepared;
                     case CaptureEvent::HeldRetiredQueue: return this->heldRetiredQueue;
@@ -180,8 +182,22 @@ namespace {
             this->changed.notify_all();
         }
 
-        void InterruptSource() {
+        void HoldSourceInterrupt(bool hold) {
             std::lock_guard lock(this->mutex);
+            this->holdSourceInterrupt = hold;
+            this->changed.notify_all();
+        }
+
+        void InterruptSource() {
+            std::unique_lock lock(this->mutex);
+            if (this->holdSourceInterrupt) {
+                this->heldSourceInterrupt = true;
+                this->changed.notify_all();
+                this->changed.wait(lock, [&] {
+                    return !this->holdSourceInterrupt;
+                });
+                this->heldSourceInterrupt = false;
+            }
             this->sourceInterrupted = true;
             this->changed.notify_all();
         }
@@ -455,6 +471,8 @@ namespace {
         bool overlap {};
         bool sourceOpening {};
         bool releaseSource {};
+        bool holdSourceInterrupt {};
+        bool heldSourceInterrupt {};
         bool sourceInterrupted {};
         bool seekPending {};
         bool holdCompletion {};
@@ -845,6 +863,10 @@ extern "C" MC_PLUGIN_API mc_result MC_CALL mc_plugin_get_api(
 
 extern "C" MC_PLUGIN_API void ReleasePcmSourceOpen() {
     capture().ReleaseSourceOpen();
+}
+
+extern "C" MC_PLUGIN_API void HoldPcmSourceInterrupt(bool hold) {
+    capture().HoldSourceInterrupt(hold);
 }
 
 extern "C" MC_PLUGIN_API void SetPcmControlFailure(ControlFailure failure) {

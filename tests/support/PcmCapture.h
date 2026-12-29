@@ -38,7 +38,7 @@ namespace playback_fixture {
 
     enum class CaptureEvent {
         FirstFrame, HeldCompletion, Stop, Resumed, Balanced, Overlap, SourceOpening, SourceInterrupted,
-        SecondPrepared, HeldRetiredQueue, SourceReleased, OnlyOneOutputPaused, Draining, Preparing
+        SecondPrepared, HeldRetiredQueue, SourceReleased, OnlyOneOutputPaused, Draining, Preparing, HeldSourceInterrupt
     };
     using HoldCompletion = void (*)(bool);
     enum class Observation { Current, Await };

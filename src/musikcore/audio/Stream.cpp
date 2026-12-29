@@ -206,7 +206,7 @@ bool Stream::OpenDecoder(std::string uri, Output* output) {
     {
         std::lock_guard lock(this->sourceMutex);
         this->dataStream = source;
-        if (this->sourceInterrupted) {
+        if (this->interruptRequested) {
             return false;
         }
     }
@@ -222,7 +222,7 @@ bool Stream::OpenDecoder(std::string uri, Output* output) {
     {
         std::lock_guard lock(this->sourceMutex);
         this->decoder = codec;
-        if (this->sourceInterrupted) {
+        if (this->interruptRequested) {
             return false;
         }
     }
@@ -278,24 +278,25 @@ bool Stream::Prebuffer() {
 }
 
 void Stream::Interrupt() {
-    mc_stream source;
-    mc_decoder codec;
-    {
-        std::lock_guard lock(this->sourceMutex);
-        if (this->sourceInterrupted) {
-            return;
+    /* a worker can start cancellation just before `RequestStop()`. both
+    callers must wait for delivery, even after the reader sees the request. */
+    std::call_once(this->deliverInterrupt, [this] {
+        mc_stream source;
+        mc_decoder codec;
+        {
+            std::lock_guard lock(this->sourceMutex);
+            this->interruptRequested = true;
+            source = this->dataStream;
+            codec = this->decoder;
         }
-        this->sourceInterrupted = true;
-        source = this->dataStream;
-        codec = this->decoder;
-    }
-    this->changed.notify_all();
-    if (source.instance) {
-        source.api->interrupt(source.instance);
-    }
-    if (codec.instance) {
-        codec.api->interrupt(codec.instance);
-    }
+        this->changed.notify_all();
+        if (source.instance) {
+            source.api->interrupt(source.instance);
+        }
+        if (codec.instance) {
+            codec.api->interrupt(codec.instance);
+        }
+    });
 }
 
 void Stream::RecycleBuffer(Buffer* buffer) {
@@ -404,9 +405,9 @@ void Stream::ReadAhead() {
     std::unique_lock lock(this->sourceMutex);
     while (!this->done) {
         this->changed.wait(lock, [this] {
-            return this->sourceInterrupted || this->seekPending || !this->recycledBuffers.empty();
+            return this->interruptRequested || this->seekPending || !this->recycledBuffers.empty();
         });
-        if (this->sourceInterrupted || this->seekPending) {
+        if (this->interruptRequested || this->seekPending) {
             break;
         }
 
@@ -449,9 +450,9 @@ Buffer* Stream::TakeBuffer() {
         before the reader can get another slice. */
         this->changed.wait(lock, [this] {
             return !this->filledBuffers.empty() || this->recycledBuffers.empty() || this->readerFinished ||
-                this->sourceInterrupted || this->seekPending;
+                this->interruptRequested || this->seekPending;
         });
-        if (this->sourceInterrupted || this->seekPending || this->filledBuffers.empty()) {
+        if (this->interruptRequested || this->seekPending || this->filledBuffers.empty()) {
             if (this->readerFinished) {
                 lock.unlock();
                 this->WaitForReadAhead();

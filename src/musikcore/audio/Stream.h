@@ -93,7 +93,8 @@ namespace musik { namespace core { namespace audio {
         mc_stream dataStream = MC_STREAM_DEFAULT;
         mc_decoder decoder = MC_DECODER_DEFAULT;
         std::mutex sourceMutex;
-        bool sourceInterrupted {};
+        std::once_flag deliverInterrupt;
+        bool interruptRequested {};
         bool seekPending {};
 
         std::thread reader;

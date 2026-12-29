@@ -52,7 +52,7 @@ if(TARGET ffmpegdecoder)
       paused_crossfade paused_runtime paused_short_runtime retired_crossfade failed_next_crossfade slow_skip
       late_outgoing failed_outgoing replaced_write overlapping_write outgoing_seek
       replace_paused_crossfade replace_stopped_crossfade replace_failed_crossfade seek_paused_crossfade
-      cancel_open output_queue_failure output_callback_failure
+      cancel_open concurrent_interrupt output_queue_failure output_callback_failure
       gapless_control_failure crossfade_control_failure blocked_control)
     add_test(NAME musikcore.integration.transport.${mode}_pcm COMMAND "${MUSIKCORE_TEST_NODE}"
       "${PROJECT_SOURCE_DIR}/tests/scripts/run-isolated-test.js" "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated"
@@ -62,6 +62,7 @@ if(TARGET ffmpegdecoder)
     set_tests_properties(musikcore.integration.transport.${mode}_pcm PROPERTIES
       LABELS "integration;musikcore;transport;playback" TIMEOUT 35)
   endforeach()
+  set_property(TEST musikcore.integration.transport.concurrent_interrupt_pcm APPEND PROPERTY LABELS contract)
   add_dependencies(musikcore_playback_pcm_test musikcore_byte_decoder)
   foreach(mode IN ITEMS decoder_contract decoder_drain read_ahead read_ahead_sustained read_ahead_seek
       read_ahead_failure stalled_seek stalled_stop stalled_failure uri_control_failure)
