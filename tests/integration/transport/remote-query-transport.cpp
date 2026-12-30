@@ -1509,20 +1509,30 @@ namespace {
 
         for (const auto& library : { local, remote }) {
             context.SetLibrary(*library);
-            auto matches = std::make_shared<std::optional<bool>>();
-            CategoryNameQuery initialCategory;
-            initialCategory.field = MC_TRACK_FIELD_ARTIST;
-            initialCategory.nameFilter = "Fixture";
-            context.FilterCategoriesByName(initialCategory, [matches](mc_result status, CategoryPage page, std::string_view) {
-                    const auto& categories = page.entries;
-                    *matches = status == MC_OK && categories.size() == 1 &&
-                        categories.front().value == "Fixture Artist";
+            const CategoryNameQuery initialCategory {
+                .field = MC_TRACK_FIELD_ARTIST,
+                .nameFilter = "Fixture",
+            };
+            const auto backend = library == local ? "local" : "remote";
+            const auto matches = std::make_shared<bool>(false);
+            const auto lookup = context.FilterCategoriesByName(initialCategory,
+                [backend, matches](mc_result status, CategoryPage page, std::string_view diagnostic) {
+                    const auto& rows = page.entries;
+                    *matches = status == MC_OK && rows.size() == 1 && rows.front().value == "Fixture Artist";
+                    if (!*matches) {
+                        std::fprintf(stderr, "%s artist lookup failed, status=%d rows=%zu first='%s' error='%s'\n",
+                            backend, static_cast<int>(status), rows.size(),
+                            rows.empty() ? "" : rows.front().value.c_str(), std::string(diagnostic).c_str());
+                    }
                 });
-            if (!host.Await([&] { return context.Dispatch() == MC_OK && matches->has_value(); }) ||
-                !matches->value())
-            {
+            if (const auto status = context.Wait(lookup); status != MC_OK) {
+                std::fprintf(stderr, "%s artist lookup wait failed, status=%d\n", backend, static_cast<int>(status));
                 return failure(__LINE__);
             }
+            if (!*matches) {
+                return failure(__LINE__);
+            }
+
             struct Categories {
                 mc_result status = MC_ERROR_INTERNAL;
                 std::vector<std::pair<int64_t, std::string>> rows;

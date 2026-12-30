@@ -139,13 +139,15 @@ async function checkUnsavedPlaylist(terminal) {
   terminal.send('e');
   await terminal.expect('M-s  save', { absent: 'e  edit' });
   terminal.send('\x1bs');
-  await terminal.expect('ENTER  select', { absent: 'M-s  save', timeoutMs: 1500 });
+  await terminal.expect('ESC  close', { absent: 'M-s  save', timeoutMs: 1500 });
   terminal.send('\r');
   await terminal.expect('unsaved playlist changes', { timeoutMs: 1500 });
+  /* both dialogs show ENTER select. their Escape actions distinguish them during a redraw. */
+  await terminal.expect('ESC  cancel', { timeoutMs: 1500 });
   terminal.send('\r');
-  await terminal.expect('ENTER  select', { absent: 'unsaved playlist changes', timeoutMs: 1500 });
+  await terminal.expect('ESC  close', { absent: 'ESC  cancel', timeoutMs: 1500 });
   terminal.send('\x1b');
-  await terminal.expect('musikcube version', { absent: 'ENTER  select' });
+  await terminal.expect('a  library', { absent: 'ESC  close' });
   terminal.send('a');
   await terminal.expect('M-s  save', { absent: FIRST_TRACK });
   assert(libraryTabSelected(terminal, 'local library'));
