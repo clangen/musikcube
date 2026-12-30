@@ -280,7 +280,8 @@ fn fields(
         let r = ui.add(
             egui::TextEdit::singleline(&mut s.name)
                 .hint_text("Defaults to host")
-                .desired_width(f32::INFINITY),
+                .desired_width(f32::INFINITY)
+                .select_on_tab(),
         );
         if focus {
             r.request_focus();
@@ -288,7 +289,11 @@ fn fields(
     });
     ui.add_enabled_ui(!s.connect_local, |ui| {
         row(ui, width, "Host", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut s.host).desired_width(f32::INFINITY));
+            ui.add(
+                egui::TextEdit::singleline(&mut s.host)
+                    .desired_width(f32::INFINITY)
+                    .select_on_tab(),
+            );
         });
         row(ui, width, "Password", |ui| {
             ui.add_enabled(
@@ -296,16 +301,20 @@ fn fields(
                 egui::TextEdit::singleline(&mut s.password)
                     .password(true)
                     .hint_text("Optional")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(f32::INFINITY)
+                    .select_on_tab(),
             );
         });
         row(ui, width, "WebSocket", |ui| {
             let port_width = (ui.available_width() - 54.) / 2.;
-            ui.add_sized(vec2(port_width, 28.), egui::TextEdit::singleline(&mut ports[0]));
+            ui.add_sized(
+                vec2(port_width, 28.),
+                egui::TextEdit::singleline(&mut ports[0]).select_on_tab(),
+            );
             ui.label("Audio");
             ui.add_sized(
                 vec2(ui.available_width(), 28.),
-                egui::TextEdit::singleline(&mut ports[1]),
+                egui::TextEdit::singleline(&mut ports[1]).select_on_tab(),
             );
             s.metadata_port = ports[0].trim().parse().unwrap_or_default();
             s.audio_port = ports[1].trim().parse().unwrap_or_default();

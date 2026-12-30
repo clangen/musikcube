@@ -1,7 +1,62 @@
 /* text already contained by its cell can share the table's GPU clip. */
-use crate::widgets;
+use crate::widgets::{self, TextEditExt};
 use eframe::egui::{self, Color32, FontId, Rect, pos2, vec2};
 use std::time::Instant;
+
+#[test]
+fn tab_selects_field_contents_but_clicks_place_the_caret() {
+    use egui::{Event, Key, Modifiers, PointerButton, TextEdit};
+
+    let ctx = egui::Context::default();
+    let mut name = String::from("Björk");
+    let mut password = String::from("音楽");
+    let mut frame = |events| {
+        let mut field = Rect::NOTHING;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                let first = ui.add(TextEdit::singleline(&mut name).select_on_tab());
+                field =
+                    ui.add(TextEdit::singleline(&mut password).password(true).select_on_tab()).rect;
+                if ctx.cumulative_pass_nr() == 0 {
+                    first.request_focus();
+                }
+            },
+        );
+        output.textures_delta.clear();
+        (name.clone(), password.clone(), field)
+    };
+    let tab = |modifiers, pressed| Event::Key {
+        key: Key::Tab,
+        physical_key: None,
+        modifiers,
+        pressed,
+        repeat: false,
+    };
+    frame(vec![]);
+    frame(vec![tab(Modifiers::NONE, true)]);
+    frame(vec![tab(Modifiers::NONE, false)]);
+    assert_eq!(frame(vec![Event::Text("new".into())]).1, "new");
+    frame(vec![tab(Modifiers::SHIFT, true)]);
+    frame(vec![tab(Modifiers::SHIFT, false)]);
+    let (name, _, field) = frame(vec![Event::Text("local".into())]);
+    assert_eq!(name, "local");
+
+    let pos = field.right_center() - vec2(8.0, 0.0);
+    let click = |pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    frame(vec![Event::PointerMoved(pos)]);
+    frame(vec![click(true)]);
+    frame(vec![click(false)]);
+    assert_eq!(frame(vec![Event::Text("!".into())]).1, "new!");
+}
 
 fn text_frame(ctx: &egui::Context) -> egui::FullOutput {
     let mut output = ctx.run_ui(

@@ -36,7 +36,8 @@ impl Browser {
             egui::TextEdit::singleline(&mut draft.name)
                 .id(Id::unique("inline-playlist"))
                 .align(egui::Align2::LEFT_CENTER)
-                .hint_text("Playlist name"),
+                .hint_text("Playlist name")
+                .select_on_tab(),
         );
         if draft.first_frame {
             response.request_focus();
@@ -499,7 +500,8 @@ impl Browser {
                     top: 1,
                     ..Default::default()
                 }))
-                .align(egui::Align2::LEFT_CENTER),
+                .align(egui::Align2::LEFT_CENTER)
+                .select_on_tab(),
         );
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
             response.request_focus();

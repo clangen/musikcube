@@ -401,7 +401,7 @@ impl Dialogs {
                                 ui.horizontal(|ui| {
                                     ui.add(
                                         egui::TextEdit::singleline(path)
-                                            .hint_text("Absolute folder path"),
+                                            .hint_text("Absolute folder path").select_on_tab(),
                                     );
                                     if ui.button("Add").clicked() {
                                         let result = library.index_path(path, true);

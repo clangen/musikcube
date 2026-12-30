@@ -33,6 +33,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use widgets::TextEditExt;
 
 fn state_name(state: ::musikcore::PlayerState) -> &'static str {
     match state {
@@ -127,7 +128,7 @@ impl eframe::App for PlayerWindow {
             ui.label("File path or URL");
             let source = ui.add_sized(
                 [ui.available_width(), 28.0],
-                egui::TextEdit::singleline(&mut self.source),
+                egui::TextEdit::singleline(&mut self.source).select_on_tab(),
             );
             ui.add_space(10.0);
 

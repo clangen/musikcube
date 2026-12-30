@@ -61,7 +61,11 @@ impl LocalServer {
         for (key, label) in NUMBERS {
             let field = self.field(key);
             connections::row(ui, 218., label, |ui| {
-                ui.add(egui::TextEdit::singleline(&mut field.number).desired_width(f32::INFINITY));
+                ui.add(
+                    egui::TextEdit::singleline(&mut field.number)
+                        .desired_width(f32::INFINITY)
+                        .select_on_tab(),
+                );
             });
             if key == PORTS[1]
                 && let Value::Text(text) = &mut self.field("password").value
@@ -70,7 +74,8 @@ impl LocalServer {
                     ui.add(
                         egui::TextEdit::singleline(text)
                             .password(true)
-                            .desired_width(f32::INFINITY),
+                            .desired_width(f32::INFINITY)
+                            .select_on_tab(),
                     );
                 });
             }

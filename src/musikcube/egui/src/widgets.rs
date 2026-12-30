@@ -6,6 +6,39 @@ use eframe::egui::{
 pub use crate::appearance::palette;
 pub use crate::icons::{Icon, glyph};
 
+pub trait TextEditExt {
+    fn select_on_tab(self) -> impl egui::Widget;
+}
+
+impl TextEditExt for egui::TextEdit<'_> {
+    fn select_on_tab(self) -> impl egui::Widget {
+        move |ui: &mut Ui| {
+            /* egui can transfer focus on the next pass when tabbing backwards
+            or wrapping from the last widget to the first. */
+            let tab = egui::Id::unique("text-field-tab");
+            let pass = ui.ctx().cumulative_pass_nr();
+            if ui.input(|i| {
+                i.key_pressed(egui::Key::Tab) && (i.modifiers.is_none() || i.modifiers.shift_only())
+            }) {
+                ui.data_mut(|data| data.insert_temp(tab, pass));
+            }
+
+            let mut output = self.show(ui);
+            let response = output.response.response;
+            if response.gained_focus()
+                && !ui.input(|i| i.pointer.any_pressed() || i.pointer.any_released())
+                && ui.data(|data| data.get_temp::<u64>(tab).is_some_and(|last| pass - last <= 1))
+            {
+                let range = egui::text::CCursorRange::select_all(&output.galley);
+                output.state.cursor.set_char_range(Some(range));
+                output.state.store(ui.ctx(), response.id);
+                ui.ctx().request_repaint();
+            }
+            response
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Symbol {
     Add,

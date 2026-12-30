@@ -679,9 +679,10 @@ pub fn run(plugins: &Path) -> Result<()> {
     let selected = fill_at(&d, title.center(), crate::appearance::palette(&d.ctx).selected)
         .ok_or("Missing connection selection")?;
     assert!(selected.left() < title.left() - 22., "Selection excludes the checkbox");
-    d.click("7905")?;
-    d.command(egui::Key::A);
+    d.click("Optional")?;
+    d.key(egui::Key::Tab);
     d.frame(vec![Event::Text("65536".into())]);
+    assert!(d.text("65536").is_some(), "Tab should select the entire WebSocket port");
     d.click("Apply")?;
     d.frame(vec![]);
     assert!(d.text("Enter a host and valid port numbers.").is_some());

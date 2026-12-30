@@ -188,7 +188,8 @@ pub(super) fn fields(ui: &mut egui::Ui, fields: &mut [Setting]) {
                         connections::row(ui, width, &field.label, |ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut field.number)
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(f32::INFINITY)
+                                    .select_on_tab(),
                             );
                         });
                     }
@@ -197,7 +198,8 @@ pub(super) fn fields(ui: &mut egui::Ui, fields: &mut [Setting]) {
                             ui.add(
                                 egui::TextEdit::singleline(text)
                                     .password(field.masked)
-                                    .desired_width(f32::INFINITY),
+                                    .desired_width(f32::INFINITY)
+                                    .select_on_tab(),
                             );
                         } else {
                             egui::ComboBox::from_id_salt("choice")

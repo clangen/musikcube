@@ -377,7 +377,8 @@ impl Editor {
                             } else {
                                 381.0
                             },
-                    ),
+                    )
+                    .select_on_tab(),
             );
             if self.focus_name && ui.is_enabled() {
                 input.request_focus();
@@ -437,7 +438,9 @@ impl Editor {
             changed |= ui
                 .add_enabled(
                     self.limited,
-                    egui::TextEdit::singleline(&mut self.limit).desired_width(112.0),
+                    egui::TextEdit::singleline(&mut self.limit)
+                        .desired_width(112.0)
+                        .select_on_tab(),
                 )
                 .changed();
             ui.label("tracks");

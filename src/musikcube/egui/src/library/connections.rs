@@ -197,7 +197,7 @@ impl Library {
     }
 
     pub fn apply_profiles(&mut self, profiles: Profiles, startup: bool) -> Result<()> {
-        profiles.validate().map_err(|e| e.to_string())?;
+        profiles.validate().map_err(|e| e.message)?;
         let old = self.profiles().clone();
         let mut focus = None;
         for server in &old.servers {

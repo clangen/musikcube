@@ -1,5 +1,5 @@
 use super::rules::*;
-use crate::appearance::palette;
+use crate::{appearance::palette, widgets::TextEditExt};
 use ::musikcore::{Sort, predicates::*};
 use eframe::egui::{self, RichText, Ui};
 
@@ -134,7 +134,7 @@ fn condition(ui: &mut Ui, leaf: &mut Condition, schema: &Schema, width: f32) -> 
             if kind == Operand::UtcSeconds {
                 value = value.hint_text("YYYY-MM-DD HH:MM:SS");
             }
-            let response = ui.add(value);
+            let response = ui.add(value.select_on_tab());
             changed |= response.changed();
             if kind == Operand::UtcSeconds {
                 response.on_hover_text("Local time. A date alone means midnight.");
