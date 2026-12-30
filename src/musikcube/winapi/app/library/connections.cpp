@@ -136,9 +136,7 @@ void Connections::Apply(Servers updated) {
         else if (prior.showTab && !next->showTab) {
             Disconnect(prior.id);
         }
-        else if (next->showTab && active == prior.id && Ready() &&
-            prior.controlPlayback != next->controlPlayback)
-        {
+        else if (next->showTab && active == prior.id && Ready() && prior.controlPlayback != next->controlPlayback) {
             refreshDestination = true;
         }
     }
