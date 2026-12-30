@@ -282,7 +282,7 @@ recorded before the experimental shared façade is introduced.
   play-from-result. `remote_audio` and `remote_transcode.*` separately exercise
   actual remote media streaming through the production server and decoder.
 - [x] **LIB-017** Configure streaming per remote session with the optional
-  `mc_remote_options` mode, format and bitrate fields. The default and callers
+  `mc_remote_session_options` mode, format and bitrate fields. The default and callers
   using the earlier struct size stream original files. Automatic mode checks
   the original extension against installed decoders before requesting audio.
   `musikcore.abi.remote_query_transport` covers defaults, invalid options and

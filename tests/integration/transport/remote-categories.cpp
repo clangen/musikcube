@@ -782,7 +782,7 @@ int main(int argc, char** argv) {
     Server server;
     runtime::MessageQueue host;
     Context context(TestHostOptions(host));
-    auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+    auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
     options.host = "127.0.0.1";
     options.websocket_port = server.Port();
     options.max_pending_queries = 1;

@@ -6,142 +6,14 @@
 #include <musikcore/log.hpp>
 #include <musikcore/playback.hpp>
 #include <algorithm>
-#include <limits>
 #include <utility>
 
 namespace api = musik::core::api;
 using namespace musik::cube;
 
-namespace {
-    constexpr auto storeName = "tui-libraries";
-    constexpr auto countKey = "Count";
-    constexpr auto selectedKey = "Selected";
-    constexpr auto nextIdKey = "NextId";
-    constexpr auto maxBitrate = 9998;
-
-    const std::map<std::string, mc_remote_transcoder_format> encoders {
-        { "mp3", MC_REMOTE_TRANSCODER_MP3 },
-        { "ogg", MC_REMOTE_TRANSCODER_OGG },
-        { "opus", MC_REMOTE_TRANSCODER_OPUS },
-        { "flac", MC_REMOTE_TRANSCODER_FLAC },
-        { "aac", MC_REMOTE_TRANSCODER_AAC },
-    };
-
-    bool validLabel(const std::string& label) {
-        /* terminal control characters can move the cursor outside the tab. */
-        return label.find_first_not_of(' ') != std::string::npos && std::ranges::none_of(label, [](unsigned char ch) {
-            return ch < ' ' || ch == 0x7f;
-        });
-    }
-
-    bool validProfile(const ServerProfile& profile) {
-        return validLabel(profile.name) && validLabel(profile.host) &&
-            profile.password.find('\0') == std::string::npos && profile.websocketPort > 0 &&
-            profile.websocketPort <= UINT16_MAX && profile.httpPort > 0 && profile.httpPort <= UINT16_MAX &&
-            profile.bitrate > 0 && profile.bitrate <= maxBitrate && encoders.contains(profile.format);
-    }
-
-    mc_remote_options optionsFor(const ServerProfile& profile) {
-        mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
-        options.host = profile.host.c_str();
-        options.password = profile.password.c_str();
-        options.websocket_port = static_cast<uint16_t>(profile.websocketPort);
-        options.http_port = static_cast<uint16_t>(profile.httpPort);
-        options.websocket_tls = options.http_tls = profile.tls;
-        options.http_tls_allow_untrusted_certificate = profile.allowUntrusted;
-        if (profile.transcode) {
-            options.transcode_mode = MC_REMOTE_TRANSCODE_ALWAYS;
-            options.transcoder_format = encoders.at(profile.format);
-            options.transcoder_bitrate_kbps = profile.bitrate;
-        }
-        return options;
-    }
-
-    ServerProfile readProfile(const api::Settings& store, size_t index) {
-        const auto key = "Server" + std::to_string(index);
-        ServerProfile profile;
-        profile.id = store.GetInt(key + "Id");
-        profile.name = store.GetString(key + "Name");
-        profile.host = store.GetString(key + "Host");
-        profile.password = store.GetString(key + "Password");
-        profile.websocketPort = store.GetInt(key + "WebsocketPort", profile.websocketPort);
-        profile.httpPort = store.GetInt(key + "HttpPort", profile.httpPort);
-        profile.tls = store.GetBool(key + "Tls");
-        profile.allowUntrusted = store.GetBool(key + "AllowUntrusted");
-        profile.transcode = store.GetBool(key + "Transcode");
-        profile.format = store.GetString(key + "Format", profile.format);
-        profile.bitrate = store.GetInt(key + "Bitrate", profile.bitrate);
-        profile.controlPlayback = store.GetBool(key + "ControlPlayback");
-        profile.showTab = store.GetBool(key + "ShowTab", true);
-        return profile;
-    }
-
-    void writeProfile(api::Settings& store, size_t index, const ServerProfile& profile) {
-        const auto key = "Server" + std::to_string(index);
-        store.SetInt(key + "Id", profile.id);
-        store.SetString(key + "Name", profile.name);
-        store.SetString(key + "Host", profile.host);
-        store.SetString(key + "Password", profile.password);
-        store.SetInt(key + "WebsocketPort", profile.websocketPort);
-        store.SetInt(key + "HttpPort", profile.httpPort);
-        store.SetBool(key + "Tls", profile.tls);
-        store.SetBool(key + "AllowUntrusted", profile.allowUntrusted);
-        store.SetBool(key + "Transcode", profile.transcode);
-        store.SetString(key + "Format", profile.format);
-        store.SetInt(key + "Bitrate", profile.bitrate);
-        store.SetBool(key + "ControlPlayback", profile.controlPlayback);
-        store.SetBool(key + "ShowTab", profile.showTab);
-    }
-
-    mc_result importSettings(api::Settings& store, const api::Settings& prefs) {
-        constexpr int legacyRemote = 2;
-        constexpr auto controlPlaybackKey = "ControlPlaybackOnServer";
-        constexpr auto defaultHost = "127.0.0.1";
-        ServerProfile profile;
-        profile.host = prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_HOSTNAME, defaultHost);
-        profile.websocketPort = prefs.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, profile.websocketPort);
-        profile.httpPort = prefs.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_PORT, profile.httpPort);
-
-        /* the old client also wrote defaults on a local-only startup. the
-        daemon reads its own plugin settings, never a saved server profile. */
-        if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED) && profile.host == defaultHost &&
-            profile.websocketPort == MC_REMOTE_DEFAULT_WEBSOCKET_PORT &&
-            profile.httpPort == MC_REMOTE_DEFAULT_HTTP_PORT)
-        {
-            return MC_OK;
-        }
-
-        profile.id = 1;
-        profile.name = profile.host;
-        profile.password = prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD);
-        profile.tls = prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_TLS) ||
-            prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_TLS);
-        profile.allowUntrusted = prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_HTTP_TLS_ALLOW_UNTRUSTED_CERTIFICATE);
-        profile.transcode = prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_TRANSCODER_ENABLED);
-        profile.format = prefs.GetString(MC_SETTING_KEY_REMOTE_LIBRARY_TRANSCODER_FORMAT, profile.format);
-        profile.bitrate = prefs.GetInt(MC_SETTING_KEY_REMOTE_LIBRARY_TRANSCODER_BITRATE, profile.bitrate);
-        profile.controlPlayback = prefs.GetBool(controlPlaybackKey);
-        if (!validProfile(profile)) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-        writeProfile(store, 0, profile);
-        store.SetInt(countKey, 1);
-        store.SetInt(nextIdKey, profile.id + 1);
-        store.SetInt(selectedKey, prefs.GetInt("LibraryType") == legacyRemote ? profile.id : LocalLibrary);
-        return store.Save();
-    }
-}
-
-bool ServerProfile::SameConnection(const ServerProfile& other) const {
-    return this->host == other.host && this->password == other.password && this->websocketPort == other.websocketPort &&
-        this->httpPort == other.httpPort && this->tls == other.tls && this->allowUntrusted == other.allowUntrusted &&
-        this->transcode == other.transcode &&
-        (!this->transcode || (this->format == other.format && this->bitrate == other.bitrate));
-}
-
 struct LibraryConnections::Connection {
-    explicit Connection(const ServerProfile& profile)
-    : session(optionsFor(profile)) {}
+    explicit Connection(const SavedRemoteLibrary& profile)
+    : session(profile.Options()) {}
 
     mc_result Disconnect() {
         const auto result = this->session.Disconnect();
@@ -170,45 +42,26 @@ LibraryConnections::LibraryConnections(api::Context& context, std::function<void
 LibraryConnections::~LibraryConnections() = default;
 
 bool LibraryConnections::HasRemoteTabs() const {
-    return std::ranges::any_of(this->profiles, &ServerProfile::showTab);
+    return this->TabOrder().size() > 1;
 }
 
-const ServerProfile* LibraryConnections::FindTab(ServerId id) const {
-    const auto found = std::ranges::find(this->profiles, id, &ServerProfile::id);
-    return found == this->profiles.end() || !found->showTab ? nullptr : &*found;
+const SavedRemoteLibrary* LibraryConnections::FindTab(ServerId id) const {
+    const auto found = std::ranges::find(this->Profiles(), id, &SavedRemoteLibrary::id);
+    return found == this->Profiles().end() || !found->showTab ? nullptr : &*found;
 }
 
 mc_result LibraryConnections::Restore() {
     try {
-        api::Settings store(storeName);
         const api::Settings prefs(MC_SETTINGS_APPLICATION);
-        if (store.GetInt(countKey, -1) == -1) {
-            const auto result = importSettings(store, prefs);
-            if (result != MC_OK) {
-                return result;
-            }
-        }
-        const auto count = store.GetInt(countKey);
-        std::vector<ServerProfile> saved;
-        for (int i = 0; i < count; ++i) {
-            auto profile = readProfile(store, i);
-            if (profile.id <= LocalLibrary || !validProfile(profile) ||
-                std::ranges::find(saved, profile.id, &ServerProfile::id) != saved.end())
-            {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            saved.push_back(std::move(profile));
-        }
-        this->profiles = std::move(saved);
-
-        const auto selected = store.GetInt(selectedKey);
+        *this->settings = RemoteLibrarySettings::Read("tui");
+        const auto selected = this->settings->selected;
         if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL) && this->FindTab(selected)) {
             this->active = selected;
         }
 
         /* background sessions can restore queued tracks without changing the
         selected library or leaving daemon mode. */
-        for (const auto& profile : this->profiles) {
+        for (const auto& profile : this->Profiles()) {
             if (profile.showTab && profile.id != this->active) {
                 this->Connect(profile);
             }
@@ -224,7 +77,7 @@ mc_result LibraryConnections::Restore() {
     }
 }
 
-bool LibraryConnections::WouldReopenLibrary(const ServerProfile& profile) const {
+bool LibraryConnections::WouldReopenLibrary(const SavedRemoteLibrary& profile) const {
     if (profile.id == LocalLibrary || profile.id != this->active) {
         return false;
     }
@@ -233,53 +86,28 @@ bool LibraryConnections::WouldReopenLibrary(const ServerProfile& profile) const 
         (!profile.showTab || current->controlPlayback != profile.controlPlayback || !current->SameConnection(profile));
 }
 
-mc_result LibraryConnections::Save(ServerProfile profile) {
-    if (!validProfile(profile) || profile.name == _TSTR("settings_library_type_local")) {
-        return MC_ERROR_INVALID_ARGUMENT;
-    }
-    for (const auto& existing : this->profiles) {
-        if (existing.id != profile.id && existing.name == profile.name) {
-            return MC_ERROR_INVALID_ARGUMENT;
-        }
-    }
-
+mc_result LibraryConnections::Save(SavedRemoteLibrary profile) {
     const bool adding = profile.id == LocalLibrary;
-    auto prior = std::ranges::find(this->profiles, profile.id, &ServerProfile::id);
-    if (!adding && prior == this->profiles.end()) {
+    auto draft = *this->settings;
+    const auto prior = std::ranges::find(draft.profiles, profile.id, &SavedRemoteLibrary::id);
+    if (!adding && prior == draft.profiles.end()) {
         return MC_ERROR_NOT_FOUND;
     }
-    try {
-        api::Settings store(storeName);
-        if (adding) {
-            profile.id = store.GetInt(nextIdKey, 1);
-            for (const auto& existing : this->profiles) {
-                if (existing.id == std::numeric_limits<ServerId>::max()) {
-                    return MC_ERROR_INVALID_ARGUMENT;
-                }
-                profile.id = std::max(profile.id, existing.id + 1);
-            }
-            if (profile.id <= LocalLibrary || profile.id == std::numeric_limits<ServerId>::max()) {
-                return MC_ERROR_INVALID_ARGUMENT;
-            }
-            store.SetInt(nextIdKey, profile.id + 1);
-            store.SetInt(countKey, static_cast<int>(this->profiles.size() + 1));
-        }
-        writeProfile(store, prior - this->profiles.begin(), profile);
-        if (!profile.showTab && this->active == profile.id) {
-            store.SetInt(selectedKey, LocalLibrary);
-        }
-        const auto saved = store.Save();
-        if (saved != MC_OK) {
-            return saved;
-        }
-    }
-    catch (const api::Error& error) {
-        return error.Result();
-    }
-
     const bool reopen = this->WouldReopenLibrary(profile);
     const bool replace = !adding && !prior->SameConnection(profile);
     const bool connect = profile.showTab && (adding || replace || !prior->showTab);
+    if (adding) {
+        profile.id = draft.NextId();
+        draft.profiles.push_back(profile);
+    }
+    else {
+        *prior = profile;
+    }
+    const auto result = draft.Save("tui");
+    if (result != MC_OK) {
+        return result;
+    }
+    *this->settings = std::move(draft);
     if (replace) {
         this->connections.erase(profile.id);
     }
@@ -292,48 +120,31 @@ mc_result LibraryConnections::Save(ServerProfile profile) {
         }
     }
 
-    auto& saved = adding ? this->profiles.emplace_back() : *prior;
-    saved = std::move(profile);
     if (reopen) {
-        if (!saved.showTab) {
+        if (!profile.showTab) {
             this->active = LocalLibrary;
         }
         return this->Activate();
     }
     if (connect) {
-        this->Connect(saved, true);
+        this->Connect(profile, true);
     }
     this->changed(false);
     return MC_OK;
 }
 
 mc_result LibraryConnections::Remove(ServerId id) {
-    auto it = std::ranges::find(this->profiles, id, &ServerProfile::id);
-    if (it == this->profiles.end()) {
+    auto draft = *this->settings;
+    if (!std::erase_if(draft.profiles, [id](const auto& row) { return row.id == id; })) {
         return MC_ERROR_NOT_FOUND;
     }
-    try {
-        api::Settings store(storeName);
-        for (auto next = it + 1; next != this->profiles.end(); ++next) {
-            writeProfile(store, next - this->profiles.begin() - 1, *next);
-        }
-        /* clear the unused slot too, including its password. */
-        writeProfile(store, this->profiles.size() - 1, {});
-        store.SetInt(countKey, static_cast<int>(this->profiles.size() - 1));
-        if (this->active == id) {
-            store.SetInt(selectedKey, LocalLibrary);
-        }
-        const auto saved = store.Save();
-        if (saved != MC_OK) {
-            return saved;
-        }
+    draft.layouts.erase(id);
+    const auto result = draft.Save("tui");
+    if (result != MC_OK) {
+        return result;
     }
-    catch (const api::Error& error) {
-        return error.Result();
-    }
-
+    *this->settings = std::move(draft);
     this->connections.erase(id);
-    this->profiles.erase(it);
     if (this->active == id) {
         this->active = LocalLibrary;
         return this->Activate();
@@ -349,16 +160,8 @@ mc_result LibraryConnections::Select(ServerId id) {
     if (id != LocalLibrary && !this->FindTab(id)) {
         return MC_ERROR_NOT_FOUND;
     }
-    try {
-        api::Settings store(storeName);
-        store.SetInt(selectedKey, id);
-        const auto saved = store.Save();
-        if (saved != MC_OK) {
-            return saved;
-        }
-    }
-    catch (const api::Error& error) {
-        return error.Result();
+    if (this->settings->Select(id, "tui") != MC_OK) {
+        api::WriteLog(MC_LOG_WARNING, "LibraryConnections", "could not save the selected library");
     }
 
     this->active = id;
@@ -388,7 +191,7 @@ mc_result LibraryConnections::Activate(bool retry) {
     return result;
 }
 
-mc_result LibraryConnections::Connect(const ServerProfile& profile, bool retry) {
+mc_result LibraryConnections::Connect(const SavedRemoteLibrary& profile, bool retry) {
     const auto id = profile.id;
     try {
         if (!this->connections.contains(id)) {
@@ -524,7 +327,7 @@ bool LibraryConnections::CanControlPlayback() const {
         this->context.GetPlayback().Status().destination == MC_PLAYBACK_DESTINATION_LOCAL;
 }
 
-std::optional<api::Settings> LibraryConnections::OpenLayoutSettings() const {
+std::optional<LayoutSettings> LibraryConnections::OpenLayoutSettings() const {
     /* during a switch the context can still point at the previous library. */
     if (!this->Ready()) {
         return std::nullopt;
@@ -534,12 +337,11 @@ std::optional<api::Settings> LibraryConnections::OpenLayoutSettings() const {
         return std::nullopt;
     }
 
-    const auto name = "tui-session-" + std::to_string(this->active) + "-" + status.uuid;
     try {
-        return api::Settings(name.c_str());
+        return LayoutSettings(this->settings, this->active, status.uuid);
     }
-    catch (const api::Error& error) {
-        api::WriteLog(MC_LOG_ERROR, "LibraryConnections", "could not open " + name + ": " + error.what());
+    catch (const api::Error&) {
+        api::WriteLog(MC_LOG_ERROR, "LibraryConnections", "could not open library layout");
         return std::nullopt;
     }
 }

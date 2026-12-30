@@ -29,8 +29,8 @@ void MainWindow::SyncLibraryTabs() {
         }
 
         const auto* profile = FindServer(connections->Profiles(), id);
-        const auto* icon = profile->controlPlaybackOnServer ? L"network-server" : L"network-live";
-        wtl::TabStrip::Item item { profile->Title(), icon, true };
+        const auto* icon = profile->controlPlayback ? L"network-server" : L"network-live";
+        wtl::TabStrip::Item item { wtl::Wide(profile->Title()), icon, true };
         const bool connecting = connections->IsConnecting(id);
         item.muted = !connections->IsOpen(id);
         if (!item.muted) {
@@ -119,7 +119,7 @@ void MainWindow::RestoreLibrarySelection(const std::wstring& remoteHost) {
 
 void MainWindow::ConnectionError(ServerId id, const std::wstring& message) {
     const auto* profile = FindServer(connections->Profiles(), id);
-    session.activityLog.Append(profile ? profile->Title() + L": " + message : message);
+    session.activityLog.Append(profile ? wtl::Wide(profile->Title()) + L": " + message : message);
     // Connection callbacks may arrive after another tab was selected. Never
     // open a modal window or replace a different server's status from here.
     if (id != LocalLibrary) {
@@ -140,7 +140,7 @@ void MainWindow::ShowConnections(ServerId selected) {
     }
 
     editingConnections = true;
-    auto draft = EditConnections(m_hWnd, connections->Profiles(), selected);
+    auto draft = EditConnections(m_hWnd, connections->Profiles(), selected, connections->NextId());
     editingConnections = false;
     if (!draft) {
         return;
@@ -166,7 +166,7 @@ void MainWindow::ShowConnections(ServerId selected) {
 
         for (auto it = connectionErrors.begin(); it != connectionErrors.end();) {
             const auto* profile = FindServer(connections->Profiles(), it->first);
-            if (!profile || !profile->open) {
+            if (!profile || !profile->showTab) {
                 it = connectionErrors.erase(it);
             }
             else {
@@ -224,7 +224,7 @@ void MainWindow::ShowLibraryTabMenu(ServerId id) {
     else {
         AppendMenuW(menu, MF_STRING, Reconnect, Localize(L"reconnect").c_str());
     }
-    const auto* action = profile->controlPlaybackOnServer ? L"stream_to_computer" : L"control_playback_on_server";
+    const auto* action = profile->controlPlayback ? L"stream_to_computer" : L"control_playback_on_server";
     AppendMenuW(menu, MF_STRING, TogglePlayback, Localize(action).c_str());
     AppendMenuW(menu, MF_STRING, Edit, Localize(L"edit_connection").c_str());
     const auto command = wtl::Theme::TrackMenu(menu, TPM_RETURNCMD, point.x, point.y, m_hWnd);
@@ -252,12 +252,12 @@ void MainWindow::ShowLibraryTabMenu(ServerId id) {
 LRESULT MainWindow::OnCloseLibraryTab(UINT, WPARAM value, LPARAM, BOOL&) {
     const auto id = static_cast<ServerId>(value);
     const auto* profile = FindServer(connections->Profiles(), id);
-    if (!profile || !profile->open) {
+    if (!profile || !profile->showTab) {
         return 0;
     }
 
     const auto title = Localize(L"connections");
-    const auto prompt = Localize(L"close_connection") + L" \u201c" + profile->Title() + L"\u201d?";
+    const auto prompt = Localize(L"close_connection") + L" \u201c" + wtl::Wide(profile->Title()) + L"\u201d?";
     const auto closeTab = Localize(L"close_tab_action");
     const auto detail = Localize(L"close_tab_detail");
     const TASKDIALOG_BUTTON button { IDYES, closeTab.c_str() };

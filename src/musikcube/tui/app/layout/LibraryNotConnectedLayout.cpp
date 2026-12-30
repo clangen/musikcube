@@ -124,12 +124,12 @@ bool LibraryNotConnectedLayout::KeyPress(const std::string& kn) {
 void LibraryNotConnectedLayout::UpdateErrorText() {
     if (this->connections.Active() != LocalLibrary) {
         const auto& profiles = this->connections.Profiles();
-        const auto selected = std::ranges::find(profiles, this->connections.Active(), &ServerProfile::id);
+        const auto selected = std::ranges::find(profiles, this->connections.Active(), &SavedRemoteLibrary::id);
         const auto error = this->connections.Error();
         const bool connecting = this->connections.Connecting();
         this->messageText->SetText(connecting
             ? _TSTR("library_connecting")
-            : u8fmt(_TSTR("library_not_connected_with_hostname"), selected->name.c_str()));
+            : u8fmt(_TSTR("library_not_connected_with_hostname"), selected->Title().c_str()));
         this->errorText->SetText(error.empty() && !connecting ? _TSTR("library_offline") : error);
         this->helpText->SetText(connecting
             ? _TSTR("library_configuration_in_settings")

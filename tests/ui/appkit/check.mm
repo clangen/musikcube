@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
+#include <sys/file.h>
 
 constexpr int scrollPlaylistCount = 24;
 
@@ -2534,8 +2535,8 @@ static void checkConnections(TestBrowser *test, bool interactive) {
               !app->window.attachedSheet,
           "a saved server does not override Local on startup");
     NSArray *saved = prefs[@"Connections"];
-    check(saved.count == 1 && [saved[0][@"password"] isEqual:@"test-only"] && !prefs[@"ServerPassword"],
-          "the original server and password migrate into a single saved profile");
+    check(saved.count == 1 && [saved[0][@"password"] isEqual:@"test-only"],
+          "load the closed profile and password from the shared library settings");
     openEditor();
     check(list().numberOfRows == 1 && [field(@"password").stringValue isEqual:@"test-only"],
           "the saved server can be edited without connecting");
@@ -2556,6 +2557,15 @@ static void checkConnections(TestBrowser *test, bool interactive) {
           "cancel discards connection and credential changes");
     openEditor();
     toggle(0);
+    NSString *root = NSProcessInfo.processInfo.environment[@"XDG_CONFIG_HOME"];
+    NSString *path = [root stringByAppendingPathComponent:@"musikcube/apps/remote-libraries.json.lock"];
+    FILE *lock = fopen(path.fileSystemRepresentation, "a");
+    check(lock && !flock(fileno(lock), LOCK_EX | LOCK_NB), "hold the shared settings writer lock");
+    press(@"apply");
+    fclose(lock);
+    check(app->window.attachedSheet && [field(@"message").stringValue containsString:@"Try again"] &&
+              !app->remoteTabs.count && ![prefs[@"OpenConnectionIDs"] count],
+          "a failed save keeps the draft open and leaves live tabs alone");
     finish(@"apply");
     waitFor(app, "failed attempt completes", ^bool {
         return !app->pendingRemote;
@@ -3107,13 +3117,6 @@ static void checkTerminalArguments() {
         check([[TrackResults summaryForCount:2 seconds:17 * day + 3600 + 65
                                        bytes:0] hasSuffix:@"running time: 2w 3d 1h 01m 05s"],
               "long running times show weeks and remaining days, hours, minutes and seconds");
-        /* an unused loopback endpoint lets the real session fail without a server. */
-        if (!restoreRemote && !restoreLocal) {
-            appkit::SetPreference(@"ServerHost", @"127.0.0.1");
-            appkit::SetPreference(@"RemoteLibrarySelected", @(NO));
-            appkit::SetPreference(@"WebSocketPort", @"1");
-            appkit::SetPreference(@"ServerPassword", @"test-only");
-        }
         TestBrowser *test = [TestBrowser new];
         Browser *app = test;
         [app applicationDidFinishLaunching:[NSNotification

@@ -41,6 +41,7 @@
 #include <app/window/CategoryListView.h>
 #include <app/util/Hotkeys.h>
 #include <app/window/TrackListView.h>
+#include <app/util/LayoutSettings.h>
 #include <musikcore/settings.hpp>
 
 #include <sigslot/sigslot.h>
@@ -63,8 +64,8 @@ namespace musik {
                 explicit BrowseLayout(musik::core::api::Context& context);
                 virtual ~BrowseLayout();
 
-                void LoadLayoutSettings(const musik::core::api::Settings& layoutSettings);
-                void SaveLayoutSettings(musik::core::api::Settings& layoutSettings) const;
+                void LoadLayoutSettings(const LayoutSettings::Browse& settings);
+                LayoutSettings::Browse GetLayoutSettings() const;
                 void OnIndexerProgress(int count);
                 void ProcessMessage(musik::core::runtime::IMessage& message) override;
                 void PlayFromTop();

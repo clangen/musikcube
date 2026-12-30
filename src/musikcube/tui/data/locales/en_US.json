@@ -204,7 +204,6 @@
     "settings_library_confirm_remove": "Remove this saved library?",
     "settings_library_confirm_remove_open": "Remove this saved library? Queued tracks may become unavailable.",
     "settings_library_confirm_disconnect": "Disconnect this library? Queued tracks may become unavailable.",
-    "settings_library_confirm_replace": "Replace this connection? Queued tracks may become unavailable.",
     "settings_library_name": "name:",
     "settings_library_invalid": "Enter a unique name, a hostname and ports from 1 to 65535.",
     "settings_library_save_failed": "Could not save the changes to this library.",

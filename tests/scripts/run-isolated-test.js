@@ -72,6 +72,7 @@ const result = spawnSync(command, expanded, {
   stdio: 'inherit',
   env: {
     ...process.env,
+    MUSIKCUBE_GUI_CONFIG: '',
     XDG_CONFIG_HOME: config,
     APPDATA: config,
     ...(expectAbort ? { MUSIKCORE_TEST_EXPECT_ABORT: '1' } : {}),

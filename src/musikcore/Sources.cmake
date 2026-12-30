@@ -1,82 +1,83 @@
 set(musikcore_sources
-  debug.cpp
+  api-impl/plugin/Analyzer.cpp
+  api-impl/plugin/IndexerSource.cpp
+  api-impl/plugin/PluginLibraryService.cpp
+  api-impl/plugin/PluginMediaService.cpp
+  api-impl/plugin/PluginPlaybackRemotes.cpp
+  api-impl/plugin/PluginRuntime.cpp
+  api-impl/plugin/TagReader.cpp
+  api-impl/sdk/equalizer.cpp
+  api-impl/sdk/online.cpp
+  api-impl/sdk/playback-events.cpp
+  api-impl/sdk/plugins.cpp
+  api-impl/sdk/remote-library-settings.cpp
+  api-impl/sdk/uri-player.cpp
+  audio/AudiblePlaybackPosition.cpp
   audio/Buffer.cpp
   audio/Crossfader.cpp
   audio/CrossfadeTransport.cpp
+  audio/Dsp.cpp
   audio/GaplessTransport.cpp
-  audio/Output.cpp
-  audio/AudiblePlaybackPosition.cpp
-  audio/Outputs.cpp
-  audio/PlaybackWorkers.cpp
   audio/LocalPlaybackService.cpp
-  runtime/ContextManagedServices.cpp
-  api-impl/sdk/online.cpp
-  audio/PlaybackQueue.cpp
+  audio/Output.cpp
+  audio/Outputs.cpp
   audio/PlaybackDestination.cpp
-  api-impl/sdk/playback-events.cpp
-  api-impl/sdk/uri-player.cpp
+  audio/PlaybackQueue.cpp
+  audio/PlaybackWorkers.cpp
   audio/Player.cpp
   audio/Stream.cpp
-  audio/Dsp.cpp
   audio/VisualizationAudioQueue.cpp
   audio/Visualizer.cpp
   db/Connection.cpp
   db/Connection.cpp
-  db/Statement.cpp
   db/ScopedTransaction.cpp
   db/SqliteExtensions.cpp
   db/Statement.cpp
+  db/Statement.cpp
+  debug.cpp
   i18n/Locale.cpp
   io/LocalFileSource.cpp
   library/Indexer.cpp
+  library/IndexerTrackMetadata.cpp
   library/LibraryServices.cpp
   library/LocalLibraryService.cpp
-  api-impl/plugin/PluginLibraryService.cpp
-  library/QueryRegistry.cpp
-  library/RemoteLibraryService.cpp
-  library/query/AllCategoriesQuery.cpp
-  library/query/CategoryListQuery.cpp
-  library/query/util/CategoryQueryUtil.cpp
-  library/query/util/CategorySerialization.cpp
   library/query/AlbumListQuery.cpp
   library/query/AllCategoriesQuery.cpp
+  library/query/AllCategoriesQuery.cpp
   library/query/AppendPlaylistQuery.cpp
-  library/query/GetPlaylistQuery.cpp
+  library/query/CategoryListQuery.cpp
   library/query/CategoryListQuery.cpp
   library/query/CategoryTrackListQuery.cpp
   library/query/DeletePlaylistQuery.cpp
   library/query/DirectoryTrackListQuery.cpp
+  library/query/GetPlaylistQuery.cpp
   library/query/LyricsQuery.cpp
   library/query/MarkTrackPlayedQuery.cpp
-  library/query/PersistedPlayQueueQuery.cpp
-  library/query/SavePlaylistQuery.cpp
-  library/query/SmartPlaylistQuery.cpp
-  library/query/TrackPredicateQuery.cpp
-  library/query/SearchTrackListQuery.cpp
   library/query/MovePlaylistRowsQuery.cpp
+  library/query/PersistedPlayQueueQuery.cpp
   library/query/RemovePlaylistRowsQuery.cpp
+  library/query/SavePlaylistQuery.cpp
+  library/query/SearchTrackListQuery.cpp
   library/query/SetTrackRatingQuery.cpp
+  library/query/SmartPlaylistQuery.cpp
   library/query/TrackMetadataBatchQuery.cpp
-  library/query/TrackProjectedPageQuery.cpp
   library/query/TrackMetadataQuery.cpp
+  library/query/TrackPredicateQuery.cpp
+  library/query/TrackProjectedPageQuery.cpp
   library/query/util/CategoryQueryUtil.cpp
-  library/query/util/Serialization.cpp
+  library/query/util/CategoryQueryUtil.cpp
   library/query/util/CategorySerialization.cpp
-  library/IndexerTrackMetadata.cpp
+  library/query/util/CategorySerialization.cpp
+  library/query/util/Serialization.cpp
+  library/QueryRegistry.cpp
+  library/RemoteLibraryService.cpp
   net/RawWebSocketClient.cpp
   net/RemotePlaybackService.cpp
   net/WebSocketClient.cpp
-  api-impl/plugin/PluginMediaService.cpp
-  api-impl/plugin/PluginPlaybackRemotes.cpp
-  api-impl/plugin/TagReader.cpp
-  api-impl/plugin/Analyzer.cpp
-  api-impl/plugin/IndexerSource.cpp
-  api-impl/plugin/PluginRuntime.cpp
-  api-impl/sdk/equalizer.cpp
-  api-impl/sdk/plugins.cpp
+  runtime/ContextManagedServices.cpp
   support/Auddio.cpp
   support/Common.cpp
   support/LastFm.cpp
-  support/Settings.cpp
   support/SettingKeys.cpp
+  support/Settings.cpp
 )

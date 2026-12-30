@@ -164,6 +164,8 @@ mc_plugin_set_enabled
 mc_plugin_write_setting
 mc_plugin_write_settings
 mc_plugins_list
+mc_remote_library_settings_read
+mc_remote_library_settings_save
 mc_remote_session_connect_async
 mc_remote_session_create
 mc_remote_session_destroy

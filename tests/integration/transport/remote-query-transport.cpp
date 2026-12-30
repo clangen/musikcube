@@ -550,7 +550,7 @@ namespace {
     }
 
     bool checkTranscoderOptions() {
-        mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
+        mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         options.host = "127.0.0.1";
         if (options.transcode_mode != MC_REMOTE_TRANSCODE_ORIGINAL || options.transcoder_bitrate_kbps ||
             options.transcoder_format != MC_REMOTE_TRANSCODER_MP3)
@@ -575,7 +575,7 @@ namespace {
         }
 
         /* an older caller has no transcoding fields. ignore everything past its declared size. */
-        options.struct_size = offsetof(mc_remote_options, transcode_mode);
+        options.struct_size = offsetof(mc_remote_session_options, transcode_mode);
         if (mc_remote_session_create(&options, &session) != MC_OK || !session) {
             return failure(__LINE__);
         }
@@ -1482,7 +1482,7 @@ namespace {
                 return failure(__LINE__);
             }
         }
-        mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
+        mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         constexpr std::string_view loopback = "127.0.0.1";
         options.host = loopback.data();
         options.websocket_port = server.Port();
@@ -2907,7 +2907,7 @@ namespace {
             displayed = playback.Queue();
         });
         Server first(true);
-        auto endpoint = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto endpoint = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         endpoint.host = "127.0.0.1";
         endpoint.websocket_port = first.Port();
         endpoint.max_pending_queries = 1;
@@ -3010,7 +3010,7 @@ namespace {
         with a query in flight. neither recovery needs another connect call. */
         std::atomic<unsigned> attempts = 0;
         Server server(true, {}, {}, false, false, {}, [&] { return ++attempts > 1; });
-        mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
+        mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         options.host = "127.0.0.1";
         options.websocket_port = server.Port();
         RemoteSession session(options);
@@ -3066,7 +3066,7 @@ namespace {
             std::string("invalid-version") })
         {
             Server server(false, {}, version, true);
-            auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+            auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
             options.host = "127.0.0.1";
             options.websocket_port = server.Port();
             auto session = std::make_unique<RemoteSession>(options);
@@ -3103,7 +3103,7 @@ namespace {
         {
             const auto version = std::to_string(MUSIKCUBE_VERSION_MAJOR + 2) + ".0.0";
             Server server(false, {}, version);
-            auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+            auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
             options.host = "127.0.0.1";
             options.websocket_port = server.Port();
             auto session = std::make_unique<RemoteSession>(options);
@@ -3138,7 +3138,7 @@ namespace {
                 resume.get_future().wait();
                 return true;
             });
-            auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+            auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
             options.host = "127.0.0.1";
             options.websocket_port = held.Port();
             RemoteSession session(options);
@@ -3159,7 +3159,7 @@ namespace {
         }
         for (const auto* uuid : { "", "invalid-uuid" }) {
             Server server(false, {}, {}, false, false, {}, {}, uuid);
-            auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+            auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
             options.host = "127.0.0.1";
             options.websocket_port = server.Port();
             RemoteSession session(options);
@@ -3172,7 +3172,7 @@ namespace {
             }
         }
         Server compatible(false, {}, required + ".999");
-        auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         options.host = "127.0.0.1";
         options.websocket_port = compatible.Port();
         RemoteSession session(options);
@@ -3250,7 +3250,7 @@ namespace {
         using namespace musik::core::api;
 
         Server server(true, {}, {}, false, true);
-        auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         options.host = "127.0.0.1";
         options.websocket_port = server.Port();
         options.http_port = server.Port();
@@ -3780,9 +3780,162 @@ namespace {
     }
 
 #ifdef MUSIKCUBE_TEST_TUI_LIBRARIES
+    bool checkLibraryFile(musik::core::api::Context& context, const std::filesystem::path& file) {
+        using namespace musik::cube;
+        std::filesystem::create_directories(file.parent_path());
+        if (std::filesystem::exists(file)) {
+            return failure(__LINE__);
+        }
+        auto saved = RemoteLibrarySettings::Read("tui");
+        uint64_t revision = 0;
+        auto remember = [](void* data, const mc_remote_library_settings* settings) {
+            *static_cast<uint64_t*>(data) = settings->revision;
+        };
+        if (mc_remote_library_settings_read(nullptr, remember, &revision) != MC_OK) {
+            return failure(__LINE__);
+        }
+        mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
+        options.host = "home.local";
+        mc_saved_remote_library rows[] {
+            { .id = 1, .name = "home", .options = &options },
+            { .id = 2, .name = "studio", .options = nullptr },
+        };
+        const int32_t order[] { 0, 1, 2 };
+        mc_remote_library_settings invalidSettings {
+            .servers = rows,
+            .server_count = 2,
+            .tabs = order,
+            .tab_count = 3,
+            .revision = revision,
+        };
+        if (mc_remote_library_settings_save(nullptr, &invalidSettings) != MC_ERROR_INVALID_ARGUMENT ||
+            invalidSettings.revision != revision || std::filesystem::exists(file))
+        {
+            return failure(__LINE__);
+        }
+        invalidSettings.server_count = SIZE_MAX;
+        if (mc_remote_library_settings_save(nullptr, &invalidSettings) != MC_ERROR_INVALID_ARGUMENT) {
+            return failure(__LINE__);
+        }
+        saved.profiles.push_back({
+            .id = 1,
+            .name = "A",
+            .host = "a",
+            .password = "fixture-secret",
+            .showTab = false,
+        });
+        saved.layouts[1] = R"({"db":{"filter":"tui"}})";
+        if (saved.Save("tui") != MC_OK) {
+            return failure(__LINE__);
+        }
+#ifdef _WIN32
+        /* a reader must not block atomic replacement on Windows. */
+        {
+            std::binary_semaphore started(0);
+            bool readFailed = false;
+            if (mc_remote_library_settings_read(nullptr, remember, &revision) != MC_OK) {
+                return failure(__LINE__);
+            }
+            std::jthread reader([&](std::stop_token stop) {
+                started.release();
+                while (!stop.stop_requested()) {
+                    uint64_t current = 0;
+                    if (mc_remote_library_settings_read(nullptr, remember, &current) != MC_OK || current != revision) {
+                        readFailed = true;
+                        return;
+                    }
+                }
+            });
+            started.acquire();
+            for (int i = 0; i < 32; ++i) {
+                if (saved.Save("tui") != MC_OK) {
+                    return failure(__LINE__);
+                }
+            }
+            reader.request_stop();
+            reader.join();
+            if (readFailed) {
+                return failure(__LINE__);
+            }
+        }
+        const auto disk = nlohmann::json::parse(std::ifstream(file));
+        if (!disk.contains("dpapi") || disk.dump().find("fixture-secret") != std::string::npos) {
+            return failure(__LINE__);
+        }
+#else
+        if ((std::filesystem::status(file).permissions() & std::filesystem::perms::all) !=
+            (std::filesystem::perms::owner_read | std::filesystem::perms::owner_write))
+        {
+            return failure(__LINE__);
+        }
+#endif
+        auto other = RemoteLibrarySettings::Read("test");
+        if (!other.layouts.empty() || other.profiles.front().password != "fixture-secret") {
+            return failure(__LINE__);
+        }
+        other.layouts[1] = R"({"db":{"filter":"other"}})";
+        if (other.Save("test") != MC_OK || saved.Save("tui") != MC_OK ||
+            RemoteLibrarySettings::Read("test").layouts != other.layouts)
+        {
+            return failure(__LINE__);
+        }
+        other.profiles.front().name = "Edited";
+        if (other.Save("test") != MC_OK || RemoteLibrarySettings::Read("tui").layouts != saved.layouts ||
+            saved.Save("tui") != MC_ERROR_STALE_SNAPSHOT)
+        {
+            return failure(__LINE__);
+        }
+        auto fresh = RemoteLibrarySettings::Read("tui");
+        other.profiles.clear();
+        if (other.Save("test") != MC_OK || fresh.Save("tui") != MC_ERROR_STALE_SNAPSHOT ||
+            !RemoteLibrarySettings::Read().profiles.empty())
+        {
+            return failure(__LINE__);
+        }
+        const SavedRemoteLibrary added {
+            .name = "New",
+            .host = "new.local",
+            .showTab = false,
+        };
+        for (const auto* invalid : { "[", "{}",
+                 R"({"servers":[{"id":1,"host":"a","sessionLayout":[]}],"tabs":[0],"selected":0})",
+                 R"({"servers":[{"id":1,"host":"a","audio_port":4294967297}],"tabs":[0],"selected":0})",
+                 R"({"servers":[{"id":1,"host":"a"},{"id":1,"host":"b"}],"tabs":[0],"selected":0})",
+                 R"({"servers":[{"id":1,"host":"a"}],"tabs":[0],"selected":1})" })
+        {
+            std::ofstream(file) << invalid;
+            LibraryConnections broken(context, [](bool) {
+            });
+            if (broken.Restore() != MC_ERROR_INVALID_ARGUMENT || broken.Save(added) == MC_OK ||
+                !broken.Profiles().empty())
+            {
+                return failure(__LINE__);
+            }
+            std::ifstream input(file);
+            std::string line;
+            if (!std::getline(input, line) || line != invalid) {
+                return failure(__LINE__);
+            }
+        }
+        /* editing a remote profile leaves egui's selected daemon alone. */
+        std::ofstream(file) << R"({"servers":[{"id":7,"host":"","connect_local":true},{"id":8,"host":"other"}],)"
+                               R"("tabs":[0,7,8],"selected":7})";
+        auto native = RemoteLibrarySettings::Read();
+        native.profiles.front().name = "Office";
+        if (native.VisibleSelection() != LocalLibrary || native.Save() != MC_OK ||
+            RemoteLibrarySettings::Read().selected != 7)
+        {
+            return failure(__LINE__);
+        }
+        std::filesystem::remove(file);
+        return true;
+    }
+
     bool checkTuiLibraries() {
         using namespace musik::core::api;
         using namespace musik::cube;
+        using Json = nlohmann::json;
+        constexpr int64_t categoryId = 9007199254740993LL; /* the first integer above 2^53 */
 
         std::atomic<unsigned> commands = 0;
         std::atomic<unsigned> attempts = 0;
@@ -3798,19 +3951,52 @@ namespace {
         Context context(options);
         Settings prefs(MC_SETTINGS_APPLICATION);
         prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
+        const auto apps = musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory()) / "apps";
+        const auto file = apps / "remote-libraries.json";
+        if (!checkLibraryFile(context, file)) {
+            return failure(__LINE__);
+        }
         {
             LibraryConnections initial(context, [](bool) {
             });
             if (initial.Restore() != MC_OK || !initial.Profiles().empty()) {
                 return failure(__LINE__);
             }
+            auto local = initial.OpenLayoutSettings();
+            if (!local || local->view != LayoutSettings::View::Browse || local->browse.categoryId != -1) {
+                return failure(__LINE__);
+            }
+            local->browse = {
+                .categoryType = "artist",
+                .categoryId = categoryId,
+                .filterVisible = true,
+                .filter = "local filter",
+            };
+            if (local->Save() != MC_OK) {
+                return failure(__LINE__);
+            }
+            local.reset();
+            const auto restored = initial.OpenLayoutSettings();
+            if (!restored || restored->browse.categoryType != "artist" || restored->browse.categoryId != categoryId ||
+                !restored->browse.filterVisible || restored->browse.filter != "local filter")
+            {
+                return failure(__LINE__);
+            }
         }
 
         prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
-        prefs.SetInt(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, studio.Port());
-        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED, true);
-        prefs.SetBool("ControlPlaybackOnServer", true);
-        prefs.SetString(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD, "test password");
+        auto savedProfiles = RemoteLibrarySettings::Read();
+        savedProfiles.profiles.push_back({
+            .id = 1,
+            .name = "Studio",
+            .host = "127.0.0.1",
+            .password = "test password",
+            .websocketPort = studio.Port(),
+            .controlPlayback = true,
+        });
+        if (savedProfiles.Save() != MC_OK) {
+            return failure(__LINE__);
+        }
         unsigned refreshes = 0;
         unsigned tabUpdates = 0;
         LibraryConnections tabs(context, [&](bool libraryChanged) {
@@ -3821,7 +4007,7 @@ namespace {
                 ++tabUpdates;
             }
         });
-        /* hold the imported server's login while local stays selected. */
+        /* hold the saved server's login while local stays selected. */
         studio.HoldNextReply();
         if (tabs.Restore() != MC_OK || tabs.Profiles().size() != 1 || !tabs.Profiles()[0].controlPlayback ||
             tabs.Profiles()[0].password != "test password" || tabs.Active() != LocalLibrary ||
@@ -3831,7 +4017,7 @@ namespace {
         }
 
         const auto first = tabs.Profiles()[0].id;
-        ServerProfile profile {
+        SavedRemoteLibrary profile {
             .name = "home",
             .host = "127.0.0.1",
             .websocketPort = home.Port(),
@@ -3896,12 +4082,27 @@ namespace {
         }
 
         /* the old view can save after the next library has become active. */
-        homeSettings->SetString("LastTrackFilter", "home filter");
+        homeSettings->browse.categoryId = categoryId;
+        homeSettings->view = LayoutSettings::View::TrackSearch;
+        homeSettings->trackSearch = {
+            .filter = "home filter",
+            .matchType = MC_TRACK_SEARCH_REGEX,
+        };
         const auto studioSettings = tabs.OpenLayoutSettings();
-        if (homeSettings->Save() != MC_OK || !studioSettings || !studioSettings->GetString("LastTrackFilter").empty()) {
+        if (homeSettings->Save() != MC_OK || !studioSettings || !studioSettings->trackSearch.filter.empty()) {
             return failure(__LINE__);
         }
         homeSettings.reset();
+        const auto entries = RemoteLibrarySettings::Read("tui");
+        if (entries.profiles.size() != 2 || entries.selected != first ||
+            Json::parse(entries.layouts.at(second)).at("12345678-1234-4123-8123-123456789abc").at("LastTrackFilter") !=
+                "home filter" ||
+            std::filesystem::exists(apps / "tui-libraries.json") ||
+            std::filesystem::exists(
+                apps / ("tui-session-" + std::to_string(second) + "-12345678-1234-4123-8123-123456789abc.json")))
+        {
+            return failure(__LINE__);
+        }
 
         auto renamed = tabs.Profiles()[0];
         renamed.name = "studio";
@@ -3922,7 +4123,11 @@ namespace {
         }
 
         const auto reopened = tabs.OpenLayoutSettings();
-        if (!reopened || reopened->GetString("LastTrackFilter") != "home filter") {
+        if (!reopened || reopened->view != LayoutSettings::View::TrackSearch ||
+            reopened->browse.categoryId != categoryId ||
+            reopened->trackSearch.filter != "home filter" || reopened->trackSearch.matchType != MC_TRACK_SEARCH_REGEX ||
+            !reopened->categorySearch.filter.empty() || reopened->categorySearch.matchType != MC_TRACK_SEARCH_SUBSTRING)
+        {
             return failure(__LINE__);
         }
 
@@ -3999,8 +4204,19 @@ namespace {
         }
         hidden.showTab = true;
         if (visible.Save(hidden) != MC_OK || !visible.IsOpen(second) || visible.Active() != LocalLibrary ||
-            visible.Select(second) != MC_OK || visible.Remove(second) != MC_OK || visible.Active() != LocalLibrary ||
-            visible.Remove(first) != MC_OK || visible.HasRemoteTabs())
+            visible.Select(second) != MC_OK)
+        {
+            return failure(__LINE__);
+        }
+        while (!visible.Ready()) {
+            if (context.WaitAndDispatch() != MC_OK) {
+                return failure(__LINE__);
+            }
+        }
+        auto closing = visible.OpenLayoutSettings();
+        if (!closing || closing->trackSearch.filter != "home filter" || visible.Remove(second) != MC_OK ||
+            visible.Active() != LocalLibrary || closing->Save() != MC_OK || visible.Remove(first) != MC_OK ||
+            visible.HasRemoteTabs())
         {
             return failure(__LINE__);
         }
@@ -4009,7 +4225,7 @@ namespace {
             ++refreshes;
         });
         if (restored.Restore() != MC_OK || !restored.Profiles().empty() ||
-            !Settings("tui-libraries").GetString("Server0Password").empty())
+            !RemoteLibrarySettings::Read().profiles.empty())
         {
             return failure(__LINE__);
         }
@@ -4018,6 +4234,15 @@ namespace {
         home.HoldNextReply();
         if (restored.Save(profile) != MC_OK || restored.Select(restored.Profiles()[0].id) != MC_OK ||
             !home.WaitForHeldReply(3))
+        {
+            return failure(__LINE__);
+        }
+        /* a competing edit must not trap the user on a remote tab. */
+        auto external = RemoteLibrarySettings::Read();
+        external.profiles.front().name = "Changed elsewhere";
+        if (external.Save() != MC_OK || restored.Select(LocalLibrary) != MC_OK || restored.Active() != LocalLibrary ||
+            !restored.Ready() || restored.Save(restored.Profiles().front()) != MC_ERROR_STALE_SNAPSHOT ||
+            RemoteLibrarySettings::Read().profiles.front().name != "Changed elsewhere")
         {
             return failure(__LINE__);
         }
@@ -4109,7 +4334,7 @@ namespace {
         const auto right = serve(GetDataDirectory() + "/second-server");
         Server firstServer(true, left);
         Server secondServer(true, right);
-        mc_remote_options endpoint = MC_REMOTE_OPTIONS_DEFAULT;
+        mc_remote_session_options endpoint = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         endpoint.host = "127.0.0.1";
         endpoint.websocket_port = firstServer.Port();
         RemoteSession first(endpoint);
@@ -4300,7 +4525,7 @@ namespace {
             }));
         runtime::MessageQueue host;
         Context context(TestHostOptions(host));
-        auto endpoint = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto endpoint = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         endpoint.host = "127.0.0.1";
         endpoint.websocket_port = server.Port();
         RemoteSession session(endpoint);
@@ -4474,7 +4699,7 @@ namespace {
         const auto wait = [&](auto ready) {
             return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && ready(); });
         };
-        auto options = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto options = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         options.host = "127.0.0.1";
         options.websocket_port = firstServer.Port();
         RemoteSession first(options);
@@ -4980,7 +5205,7 @@ namespace {
 
         /* A separately configured connection can own the managed playback queue. */
         Server explicitServer(true);
-        auto remoteOptions = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto remoteOptions = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         remoteOptions.host = "127.0.0.1";
         remoteOptions.websocket_port = explicitServer.Port();
         remoteOptions.max_pending_queries = 1;

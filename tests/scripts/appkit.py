@@ -81,6 +81,12 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
     # enable queue restoration from AppKit before the two relaunch checks.
     preferences = settings / 'settings.json'
     preferences.write_text(json.dumps({'SaveSessionOnExit': False, 'ResumePlaybackOnStartup': False}))
+    shared = settings / 'apps/remote-libraries.json'
+    shared.parent.mkdir(exist_ok=True)
+    shared.write_text(json.dumps({
+        'servers': [dict(id=1, name='127.0.0.1', host='127.0.0.1', metadata_port=1, password='test-only')],
+        'tabs': [0], 'selected': 0,
+    }))
     port, audio_port = server_ports()
     (settings / 'plugin_remoteserver.json').write_text(json.dumps({
         'websocket_server_enabled': False, 'websocket_server_port': port,
@@ -113,7 +119,6 @@ with tempfile.TemporaryDirectory(prefix='musikcube-appkit-') as root:
             env.pop('MUSIKCUBE_GUI_CONFIG', None)
             subprocess.run([str(executable), str(music)], env=env, check=True, timeout=50)
         ui = json.loads((settings / 'apps/appkit.json').read_text())
-        shared = settings / 'apps/connections.json'
         profiles = json.loads(shared.read_text())
         if not ui.get('TabsAtBottom') or not ui.get('WindowFrame') or not ui.get('TrackColumns'):
             raise RuntimeError('AppKit did not save its layout in the active profile')

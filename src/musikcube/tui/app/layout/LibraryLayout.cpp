@@ -69,15 +69,9 @@ namespace keys = musik::cube::prefs::keys;
     (this->visibleLayout == target) && \
         (this->shortcuts && !this->shortcuts->IsFocused())
 
-namespace type {
-    const std::string CategoryFilter = "CategoryFilter";
-    const std::string TrackFilter = "TrackFilter";
-    const std::string Browse = "Browse";
-    const std::string Directory = "Directory";
-    const std::string NowPlaying = "NowPlaying";
-};
+using LibraryView = LayoutSettings::View;
 
-LibraryLayout::LibraryLayout(api::Context& musikcore, std::optional<api::Settings> layoutSettings)
+LibraryLayout::LibraryLayout(api::Context& musikcore, std::optional<LayoutSettings> layoutSettings)
 : LayoutBase()
 , musikcore(musikcore)
 , layoutSettings(std::move(layoutSettings))
@@ -169,7 +163,7 @@ void LibraryLayout::ShowDirectories(const std::string& directory) {
     if (directory.size()) {
         this->directoryLayout->SetDirectory(directory);
         if (this->layoutSettings) {
-            this->layoutSettings->SetString(keys::LastBrowseDirectoryRoot, directory);
+            this->layoutSettings->directoryRoot = directory;
         }
     }
     this->ChangeMainLayout(this->directoryLayout);
@@ -218,15 +212,12 @@ void LibraryLayout::LoadLayoutSettings() {
     }
 
     const auto& settings = *this->layoutSettings;
-    const auto view = settings.GetString(keys::LastLibraryView, type::Browse);
-    if (view == type::Directory) {
-        const std::string lastDirectoryRoot = settings.GetString(keys::LastBrowseDirectoryRoot);
-
+    if (settings.view == LibraryView::Directory) {
         const auto paths = this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL
             ? api::Indexer(this->musikcore).Paths()
             : std::vector<std::string> {};
         for (const auto& path : paths) {
-            if (path == lastDirectoryRoot) {
+            if (path == settings.directoryRoot) {
                 this->ShowDirectories(path);
                 return;
             }
@@ -234,20 +225,20 @@ void LibraryLayout::LoadLayoutSettings() {
 
         this->ShowBrowse();
     }
-    else if (view == type::CategoryFilter) {
+    else if (settings.view == LibraryView::CategorySearch) {
         this->ShowCategorySearch();
-        this->categorySearchLayout->LoadLayoutSettings(settings);
+        this->categorySearchLayout->LoadLayoutSettings(settings.categorySearch);
     }
-    else if (view == type::TrackFilter) {
+    else if (settings.view == LibraryView::TrackSearch) {
         this->ShowTrackSearch();
-        this->trackSearchLayout->LoadLayoutSettings(settings);
+        this->trackSearchLayout->LoadLayoutSettings(settings.trackSearch);
     }
-    else if (view == type::NowPlaying) {
+    else if (settings.view == LibraryView::NowPlaying) {
         this->ShowNowPlaying();
     }
     else {
         this->ShowBrowse();
-        this->browseLayout->LoadLayoutSettings(settings);
+        this->browseLayout->LoadLayoutSettings(settings.browse);
     }
 }
 
@@ -258,22 +249,22 @@ void LibraryLayout::SaveLayoutSettings() {
 
     auto& settings = *this->layoutSettings;
     if (this->visibleLayout == this->browseLayout) {
-        settings.SetString(keys::LastLibraryView, type::Browse);
-        this->browseLayout->SaveLayoutSettings(settings);
+        settings.view = LibraryView::Browse;
+        settings.browse = this->browseLayout->GetLayoutSettings();
     }
     else if (this->visibleLayout == this->categorySearchLayout) {
-        settings.SetString(keys::LastLibraryView, type::CategoryFilter);
-        this->categorySearchLayout->SaveLayoutSettings(settings);
+        settings.view = LibraryView::CategorySearch;
+        settings.categorySearch = this->categorySearchLayout->GetLayoutSettings();
     }
     else if (this->visibleLayout == this->trackSearchLayout) {
-        settings.SetString(keys::LastLibraryView, type::TrackFilter);
-        this->trackSearchLayout->SaveLayoutSettings(settings);
+        settings.view = LibraryView::TrackSearch;
+        settings.trackSearch = this->trackSearchLayout->GetLayoutSettings();
     }
     else if (this->visibleLayout == this->directoryLayout) {
-        settings.SetString(keys::LastLibraryView, type::Directory);
+        settings.view = LibraryView::Directory;
     }
     else {
-        settings.SetString(keys::LastLibraryView, type::NowPlaying);
+        settings.view = LibraryView::NowPlaying;
     }
 
     if (settings.Save() != MC_OK) {

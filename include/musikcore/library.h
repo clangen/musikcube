@@ -243,8 +243,8 @@ typedef enum mc_remote_transcoder_format MC_ENUM_BASE {
 } mc_remote_transcoder_format;
 MC_CHECK_ENUM(mc_remote_transcoder_format);
 
-/** Connection settings for a musikcube server. */
-typedef struct mc_remote_options {
+/** Connection settings for one remote session. Creating a session does not save these settings. */
+typedef struct mc_remote_session_options {
     /** Size of this struct in bytes. */
     uint32_t struct_size;
     /** Required nonempty NUL-terminated UTF-8 hostname or address. Copied. */
@@ -275,11 +275,11 @@ typedef struct mc_remote_options {
      * Transcoding requires a matching server encoder. This does not affect playback on the server.
      */
     uint32_t transcoder_bitrate_kbps;
-} mc_remote_options;
+} mc_remote_session_options;
 
 /** Connect with default ports and stream original files. Set the host before connecting. */
-#define MC_REMOTE_OPTIONS_DEFAULT \
-    { sizeof(mc_remote_options), NULL, NULL, 0, 0, false, false, 0, 0, \
+#define MC_REMOTE_SESSION_OPTIONS_DEFAULT \
+    { sizeof(mc_remote_session_options), NULL, NULL, 0, 0, false, false, 0, 0, \
       MC_REMOTE_TRANSCODE_ORIGINAL, MC_REMOTE_TRANSCODER_MP3, 0 }
 
 /** Receive the result of a connection attempt and the resulting session state. */
@@ -322,7 +322,7 @@ typedef void (MC_CALL *mc_remote_state_fn)(void* user_data, const mc_remote_sess
  * @owner_caller{Session, release with mc_remote_session_destroy()}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_remote_session **out_session);
+MC_API mc_result MC_CALL mc_remote_session_create(const mc_remote_session_options *options, mc_remote_session **out_session);
 
 /**
  * Disconnect and release the session. Its library handles stay disconnected.
@@ -1113,7 +1113,7 @@ MC_API int64_t MC_CALL mc_track_list_get_id(const mc_track_list *tracks, size_t 
  * Copy a nonempty selection of positions, retaining each row's library and preserving order and duplicates.
  * The result has no playlist entry IDs or album grouping. No library I/O is performed.
  * @param source List containing the selected positions.
- * @param indices Array of zero-based positions borrowed for this call.
+ * @param indices Keep the array of zero-based positions valid until this call returns.
  * @param count Number of positions.
  * @param out_tracks Empty output slot. Left unchanged on failure.
  * @retval MC_ERROR_INVALID_ARGUMENT Invalid pointers, occupied output slot, zero count or overflowing count.

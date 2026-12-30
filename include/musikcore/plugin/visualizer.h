@@ -31,7 +31,7 @@ typedef struct mc_plugin_visualizer_vtable {
     window closes. do not wait for rendering, dispatch to the UI thread, or
     call host playback controls. audio callbacks do not call this operation. */
     mc_result (MC_CALL* is_visible)(void* instance, bool* visible);
-    /* Audio views are borrowed for the call only. Calls can originate from
+    /* audio views are valid only during the call. calls can originate from
     multiple playback workers and can overlap show/hide or a user closing the
     window. Providers must ignore frames while hidden, be thread-safe, and
     must not block playback workers on rendering or UI. */

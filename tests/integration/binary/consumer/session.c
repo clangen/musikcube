@@ -127,7 +127,7 @@ int main(int argc, char** argv) {
     CHECK(mc_context_set_library(state.context, writable) == MC_OK);
     CHECK(mc_library_open_local(argv[1], MC_LIBRARY_READ_ONLY, &local_library) == MC_OK);
 
-    mc_remote_options remote_options = MC_REMOTE_OPTIONS_DEFAULT;
+    mc_remote_session_options remote_options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
     remote_options.host = "127.0.0.1";
     remote_options.websocket_port = (uint16_t) port;
     CHECK(mc_remote_session_create(&remote_options, &session) == MC_OK);

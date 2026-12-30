@@ -20,7 +20,7 @@ typedef enum mc_log_level MC_ENUM_BASE {
 } mc_log_level;
 MC_CHECK_ENUM(mc_log_level);
 
-/** Delivered on the context dispatcher. Text is borrowed until the callback returns. */
+/** Delivered on the context dispatcher. Copy the text before the callback returns. */
 typedef void (MC_CALL *mc_log_fn)(void* user_data, mc_log_level level, mc_string_view tag, mc_string_view text);
 
 /**

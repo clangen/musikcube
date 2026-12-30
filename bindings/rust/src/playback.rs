@@ -609,7 +609,7 @@ impl PlayQueue {
         unsafe { ffi::mc_play_queue_get_revision(self.raw) }
     }
 
-    /// Borrow IDs when every row belongs to one library. Mixed and display-only
+    /// Return the queue’s IDs when every row belongs to one library. Mixed and display-only
     /// queues return an empty slice. Use len for size and tracks for row access.
     pub fn ids(&self) -> &[i64] {
         let mut count = 0;

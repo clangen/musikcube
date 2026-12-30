@@ -1,5 +1,4 @@
 set(musikcube_sources
-  Main.cpp
   app/layout/BrowseLayout.cpp
   app/layout/BrowseLayoutNavigation.cpp
   app/layout/BrowseLayoutPlaylists.cpp
@@ -39,13 +38,14 @@ set(musikcube_sources
   app/util/ConsoleLogger.cpp
   app/util/GlobalHotkeys.cpp
   app/util/Hotkeys.cpp
+  app/util/LayoutSettings.cpp
   app/util/LibraryConnections.cpp
   app/util/LibraryMode.cpp
   app/util/MagicConstants.cpp
-  app/util/SettingKeys.cpp
-  app/util/Rating.cpp
-  app/util/TrackRowRenderers.cpp
   app/util/OpenUrl.cpp
+  app/util/Rating.cpp
+  app/util/SettingKeys.cpp
+  app/util/TrackRowRenderers.cpp
   app/util/UpdateCheck.cpp
   app/util/WindowUtil.cpp
   app/window/CategoryListView.cpp
@@ -61,8 +61,8 @@ set(musikcube_sources
   cursespp/Checkbox.cpp
   cursespp/Colors.cpp
   cursespp/DialogOverlay.cpp
-  cursespp/InputOverlay.cpp
   cursespp/IMouseHandler.cpp
+  cursespp/InputOverlay.cpp
   cursespp/LayoutBase.cpp
   cursespp/ListOverlay.cpp
   cursespp/ListWindow.cpp
@@ -81,4 +81,5 @@ set(musikcube_sources
   cursespp/TextLabel.cpp
   cursespp/ToastOverlay.cpp
   cursespp/Window.cpp
+  Main.cpp
 )

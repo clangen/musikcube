@@ -23,6 +23,14 @@ std::unique_ptr<musik::core::ffi::ContextRuntime> musik::core::ffi::make_context
     return {};
 }
 
+mc_result MC_CALL mc_remote_library_settings_read(const char* frontend, mc_remote_library_settings_fn read, void*) {
+    return read && (!frontend || *frontend) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
+mc_result MC_CALL mc_remote_library_settings_save(const char* frontend, mc_remote_library_settings* profiles) {
+    return profiles && (!frontend || *frontend) ? MC_ERROR_UNSUPPORTED : MC_ERROR_INVALID_ARGUMENT;
+}
+
 mc_result MC_CALL mc_settings_read(mc_settings_scope scope, const char* key,
     const mc_setting_value* fallback, mc_setting_read_fn read, void*)
 {

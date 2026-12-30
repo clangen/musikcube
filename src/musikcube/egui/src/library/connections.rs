@@ -15,20 +15,8 @@ pub(super) struct Remote {
 
 impl Remote {
     fn start(owner: &mut Library, server: &Server) -> Result<Self> {
-        let endpoint = server.endpoint(owner.core())?;
-        let mut session = RemoteSession::new(::musikcore::RemoteOptions {
-            host: endpoint.host.trim(),
-            password: &endpoint.password,
-            websocket_port: endpoint.metadata_port,
-            http_port: endpoint.audio_port,
-            websocket_tls: endpoint.tls,
-            http_tls: endpoint.tls,
-            allow_untrusted_http_certificate: endpoint.tls && endpoint.allow_untrusted,
-            transcoding: server.transcoding(),
-            bitrate_kbps: server.bitrate,
-            ..Default::default()
-        })
-        .map_err(|e| e.to_string())?;
+        let endpoint = crate::profiles::endpoint(server, owner.core())?;
+        let mut session = RemoteSession::new(endpoint.options()).map_err(|e| e.to_string())?;
 
         /* a replacement can reuse the profile ID while callbacks from the
         old session are still queued. browsing revisions are independent. */
@@ -209,7 +197,7 @@ impl Library {
     }
 
     pub fn apply_profiles(&mut self, profiles: Profiles, startup: bool) -> Result<()> {
-        profiles.validate()?;
+        profiles.validate().map_err(|e| e.to_string())?;
         let old = self.profiles().clone();
         let mut focus = None;
         for server in &old.servers {

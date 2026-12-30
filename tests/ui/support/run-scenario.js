@@ -114,8 +114,8 @@ async function checkWorkflow(runtime, database, screenshots,
   if (scenario === 'term' || scenario === 'locale') {
     const apps = join(fixture, 'musikcube', 'apps');
     fs.mkdirSync(apps, { recursive: true });
-    fs.writeFileSync(join(apps, 'tui-libraries.json'), JSON.stringify({
-      Count: 1, Selected: 0, NextId: 2, Server0Id: 1, Server0Name: 'home', Server0Host: 'localhost',
+    fs.writeFileSync(join(apps, 'remote-libraries.json'), JSON.stringify({
+      servers: [{ id: 1, name: 'home', host: 'localhost' }], tabs: [0, 1], selected: 0,
     }));
   }
   if (scenario === 'term') {
@@ -139,9 +139,12 @@ async function checkWorkflow(runtime, database, screenshots,
     settings.DisableWindowTitleUpdates = false;
   }
   if (remotePort) {
-    settings.RemoteLibraryHostname = '127.0.0.1';
-    settings.RemoteLibraryWssPort = remotePort;
-    settings.RemoteLibraryViewed = true;
+    const apps = join(fixture, 'musikcube', 'apps');
+    fs.mkdirSync(apps, { recursive: true });
+    fs.writeFileSync(join(apps, 'remote-libraries.json'), JSON.stringify({
+      servers: [{ id: 1, name: '127.0.0.1', host: '127.0.0.1', metadata_port: remotePort }],
+      tabs: [0, 1], selected: 0,
+    }));
     fs.writeFileSync(join(fixture, 'musikcube', 'playback.json'), JSON.stringify({ Volume: 0.8 }));
   }
   if (scenario === 'untitled-tracks') {
@@ -193,6 +196,7 @@ async function checkWorkflow(runtime, database, screenshots,
     LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8',
   };
   if (localDaemon) env.MUSIKCUBED_LOCKFILE_OVERRIDE = join(runtime, 'daemon.lock');
+  delete env.MUSIKCUBE_GUI_CONFIG;
   delete env.LANGUAGE;
   if (scenario === 'term') {
     if (termValue === undefined) delete env.TERM;

@@ -3,7 +3,7 @@
 #include "../common/primitives.h"
 
 /* The SQLite-only fixture exports the complete ABI without a remote transport. */
-mc_result MC_CALL mc_remote_session_create(const mc_remote_options* options, mc_remote_session** out_session)
+mc_result MC_CALL mc_remote_session_create(const mc_remote_session_options* options, mc_remote_session** out_session)
 {
     using musik::core::ffi::valid_text;
     if (!out_session || *out_session || !options || options->struct_size < sizeof(*options) ||

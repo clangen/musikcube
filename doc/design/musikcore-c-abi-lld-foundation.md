@@ -755,7 +755,7 @@ release-candidate quality.
   `musikcube.ui.browse` exercises album queue insertion, and
   `musikcore.abi.remote_query_transport` holds an album reply across a reconnect.
 - [x] Bound pending typed queries per remote connection. The default is 64.
-  Explicit remote sessions can override it via `mc_remote_options.max_pending_queries`.
+  Explicit remote sessions can override it via `mc_remote_session_options.max_pending_queries`.
   `musikcore.abi.remote_query_transport` verifies default admission and
   `musikcore.integration.api.managed_remote` exercises a custom session limit.
 

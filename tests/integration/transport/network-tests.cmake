@@ -71,7 +71,8 @@ if(WIN32)
 endif()
 if(TARGET musikcube)
   target_sources(musikcore_remote_query_transport_test PRIVATE
-    "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LibraryConnections.cpp")
+    "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LibraryConnections.cpp"
+    "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LayoutSettings.cpp")
   target_compile_definitions(musikcore_remote_query_transport_test PRIVATE MUSIKCUBE_TEST_TUI_LIBRARIES)
   add_test(NAME musikcube.integration.tui.libraries COMMAND ${isolated_test_command}
     "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --tui-libraries)

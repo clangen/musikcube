@@ -27,7 +27,7 @@ namespace musik { namespace core { namespace ffi {
         }
         const std::string_view id(name, length);
         const auto alphanumeric = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
-        if (!alphanumeric(id.front()) || !alphanumeric(id.back())) {
+        if (id == "remote-libraries" || !alphanumeric(id.front()) || !alphanumeric(id.back())) {
             return false;
         }
         for (char c : id) {

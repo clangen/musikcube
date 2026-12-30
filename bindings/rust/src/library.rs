@@ -89,7 +89,7 @@ impl Library {
         })
     }
 
-    /// Borrow the native handle without transferring ownership.
+    /// The library owns this handle. Use it only while the library is alive.
     pub fn as_raw(&self) -> *mut ffi::mc_library {
         self.scope.as_raw()
     }
@@ -706,7 +706,7 @@ struct PlaylistRow {
 }
 
 impl PlaylistRow {
-    // Copy all borrowed data before dispatch returns to the SDK.
+    /* copy the data before the callback returns. */
     unsafe fn read(entry: &ffi::mc_playlist_entry) -> Result<Self> {
         let invalid =
             |message| Error::binding(ErrorKind::InvalidResponse, "read playlist", message);

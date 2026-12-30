@@ -261,7 +261,17 @@ async function checkLibraryTabs(terminal, restart, apps) {
     terminal.send('\x1b');
     await expectLibraryTab(terminal, 'local library');
     assert.equal(sockets.length, 2, 'renaming a profile preserves its session');
-    terminal = await restart();
+    terminal = await restart(() => {
+      const libraries = JSON.parse(fs.readFileSync(join(apps, 'remote-libraries.json'), 'utf8'));
+      if (process.platform === 'win32') {
+        assert(libraries.dpapi);
+      } else {
+        assert.deepEqual(libraries.servers.map(library => library.name), ['Studio One', longName]);
+        assert.equal(libraries.selected, 0);
+      }
+      assert(!fs.existsSync(join(apps, 'tui-libraries.json')));
+      assert(!fs.readdirSync(apps).some(name => /^tui-session-[1-9]/.test(name)));
+    });
     await connections.next();
     await connections.next();
     await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && commands(terminal).includes('^D  quit') &&
@@ -391,6 +401,14 @@ async function checkLibraryTabs(terminal, restart, apps) {
     assert(row().includes('Studio One') && !row().includes('音楽'));
     terminal.send('\r');
     await terminal.expect('SPACE  hide tab');
+    assert.equal(sockets.length, 5, 'rechecking a hidden library starts one login');
+    /* changing the password on an open profile should save immediately and start one new login. */
+    terminal.send('e');
+    await terminal.expect('M-s  save');
+    terminal.send('\t\t\t\tfixture-secret\x1bs');
+    await terminal.expect('e  edit', { absent: 'M-s  save', timeoutMs: 1500 });
+    await connections.next();
+    assert.equal(sockets.length, 6, 'saving the changed password starts one new login');
     for (const [name, next] of [['Studio One', 'name: 音楽'], ['音楽', 'no remote libraries']]) {
       await terminal.expect('name: ' + name);
       terminal.send('r');
@@ -404,12 +422,16 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await terminal.expect('no remote libraries');
     terminal.send('\x1b');
     await terminal.expect('musikcube version', { absent: 'no remote libraries' });
-    terminal = await restart();
+    terminal = await restart(() => {
+      const document = JSON.parse(fs.readFileSync(join(apps, 'remote-libraries.json'), 'utf8'));
+      if (process.platform === 'win32') assert(document.dpapi);
+      else assert.deepEqual(document.servers, []);
+    });
     await terminal.expect('playback is stopped', { absent: ' local library ' });
     await terminal.waitFor(() => row().startsWith('┌') && commands(terminal).includes('^D  quit'),
       'full-height pane and commands after the last removal');
     assert(!commands(terminal).includes('^T'));
-    assert.equal(sockets.length, 5, 'only rechecking a hidden library starts another login');
+    assert.equal(sockets.length, 6, 'removed libraries stay disconnected across restart');
 
     terminal.send('t');
     await expectSearchFocus(terminal);
@@ -423,6 +445,26 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await terminal.waitFor(() => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === FILTER,
       'saved filter in the local track search input');
     await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
+
+    /* another frontend may use the translated Local label as a server name. */
+    terminal = await restart(() => {
+      fs.writeFileSync(join(apps, 'remote-libraries.json'), JSON.stringify({
+        servers: [{ id: 1, name: 'local library', host: '127.0.0.1', metadata_port: Number(port) }],
+        tabs: [0, 1], selected: 0,
+      }));
+    });
+    await expectLibraryTab(terminal, 'local library');
+    await terminal.expect(FILTERED_FIRST);
+    await clickLabel(terminal, 's  settings');
+    await clickLabel(terminal, '> configure remote libraries');
+    await terminal.expect('[x] local library');
+    terminal.send(' ');
+    await terminal.expect('[ ] local library', { absent: 'SPACE  hide tab', timeoutMs: 1500 });
+    terminal.send(' ');
+    await terminal.expect('[x] local library');
+    terminal.send('\x1b');
+    await terminal.expect('musikcube version', { absent: 'SPACE  hide tab' });
+    assert(row().includes('local library (127.0.0.1)'), 'disambiguate the remote tab with its host');
   } finally {
     await connections.return();
     server.close();

@@ -7,9 +7,6 @@ NSString *const openKey = @"OpenConnectionIDs";
 NSString *const selectedKey = @"SelectedConnectionID";
 NSString *const orderKey = @"LibraryTabOrder";
 
-NSArray *streamingModes() { return @[ @"Original", @"Unrecognized", @"Always" ]; }
-NSArray *encoders() { return @[ @"Mp3", @"Opus", @"Vorbis", @"Flac", @"Aac" ]; }
-
 NSString *configRoot() {
     NSDictionary *env = NSProcessInfo.processInfo.environment;
     NSString *root = env[@"XDG_CONFIG_HOME"];
@@ -22,8 +19,7 @@ NSString *configRoot() {
 NSString *settingsPath(NSString *name) {
     NSString *override = NSProcessInfo.processInfo.environment[@"MUSIKCUBE_GUI_CONFIG"];
     if (override.length) {
-        return [override
-            stringByAppendingPathComponent:[name isEqual:@"connections.json"] ? @"server.conf" : name];
+        return [override stringByAppendingPathComponent:name];
     }
     return
         [[configRoot() stringByAppendingPathComponent:@"musikcube/apps"] stringByAppendingPathComponent:name];
@@ -32,7 +28,7 @@ NSString *settingsPath(NSString *name) {
 /* the JSON file and earlier defaults domains used the same prefixed keys. */
 void importCarbonKeys(NSDictionary *source, NSMutableDictionary *result) {
     for (NSString *key in @[ @"Appearance", @"ZoomStep", @"Tint", @"LiquidGlass", @"Visualizer",
-                             @"DockLayout", profilesKey, orderKey ]) {
+                             @"DockLayout" ]) {
         NSString *oldKey = [@"Carbon" stringByAppendingString:key];
         if (source[oldKey]) {
             result[key] = source[oldKey];
@@ -50,7 +46,7 @@ NSDictionary *legacyPreferences() {
     }
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary *command = [defaults persistentDomainForName:@"musikcube-carbon"];
-    NSDictionary *source = command[@"CarbonConnections"] || command[@"CarbonAppearance"] || command[@"ServerHost"]
+    NSDictionary *source = command[@"CarbonAppearance"]
                                ? command
                                : [defaults persistentDomainForName:@"io.musikcube.carbon"];
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
@@ -60,16 +56,7 @@ NSDictionary *legacyPreferences() {
              @"PlaybackAtTop",
              @"HideGenres",
              @"SourcesPosition",
-             @"CategoryOrder",
-             openKey,
-             selectedKey,
-             @"ServerHost",
-             @"ServerPassword",
-             @"ServerTLS",
-             @"RemotePlayback",
-             @"RemoteLibrarySelected",
-             @"WebSocketPort",
-             @"AudioPort"
+             @"CategoryOrder"
          ]) {
         result[key] = source[key];
     }
@@ -86,7 +73,7 @@ NSDictionary *legacyPreferences() {
     return result;
 }
 
-/* create the replacement with private permissions before writing any passwords. */
+/* create the replacement with private permissions before writing the UI preferences. */
 bool writeFile(NSString *path, NSDictionary *data) {
     NSError *error = nil;
     NSData *json = [NSJSONSerialization dataWithJSONObject:data
@@ -176,213 +163,45 @@ bool validUI(NSDictionary *ui) {
     return true;
 }
 
-bool isInteger(id value) {
-    return [value isKindOfClass:NSNumber.class] &&
-           CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID() &&
-           !CFNumberIsFloatType((__bridge CFNumberRef)value);
-}
-
-NSString *serverTitle(NSDictionary *server) {
-    NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
-    NSString *name = [server[@"name"] stringByTrimmingCharactersInSet:spaces];
-    if (name.length) {
-        return name;
-    }
-    return [server[@"connect_local"] boolValue] ? @"Local server"
-                                                : [server[@"host"] stringByTrimmingCharactersInSet:spaces];
-}
-
-bool validConnections(NSDictionary *document) {
-    if (![document[@"servers"] isKindOfClass:NSArray.class] ||
-        ![document[@"tabs"] isKindOfClass:NSArray.class]) {
-        return false;
-    }
-    NSMutableSet *ids = [NSMutableSet setWithObject:@0];
-    NSMutableSet *names = [NSMutableSet setWithObject:@"local"];
-    for (NSDictionary *server in document[@"servers"]) {
-        if (![server isKindOfClass:NSDictionary.class]) {
-            return false;
-        }
-        for (NSString *key in @[ @"id", @"metadata_port", @"audio_port", @"bitrate" ]) {
-            if (!isInteger(server[key])) {
-                return false;
-            }
-        }
-        for (NSString *key in
-             @[ @"tls", @"allow_untrusted", @"connect_local", @"control_playback_on_server" ]) {
-            if (!server[key] || CFGetTypeID((__bridge CFTypeRef)server[key]) != CFBooleanGetTypeID()) {
-                return false;
-            }
-        }
-        for (NSString *key in @[ @"host", @"name", @"password" ]) {
-            if (![server[key] isKindOfClass:NSString.class] || [server[key] containsString:@"\0"]) {
-                return false;
-            }
-        }
-        BOOL local = [server[@"connect_local"] boolValue];
-        NSString *title = serverTitle(server);
-        if ([server[@"name"] rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location !=
-                NSNotFound ||
-            [server[@"host"] rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location !=
-                NSNotFound) {
-            return false;
-        }
-        if ([ids containsObject:server[@"id"]] || [server[@"id"] longLongValue] < 1 ||
-            [names containsObject:title.lowercaseString] ||
-            ![streamingModes() containsObject:server[@"streaming"]] ||
-            ![encoders() containsObject:server[@"encoder"]] ||
-            ![@[ @64, @96, @128, @196, @256, @320 ] containsObject:server[@"bitrate"]]) {
-            return false;
-        }
-        for (NSString *key in @[ @"metadata_port", @"audio_port" ]) {
-            if ([server[key] unsignedLongLongValue] > UINT16_MAX ||
-                (!local &&
-                 (![[server[@"host"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet]
-                      length] ||
-                  ![server[key] integerValue]))) {
-                return false;
-            }
-        }
-        [ids addObject:server[@"id"]];
-        [names addObject:title.lowercaseString];
-    }
-    NSArray *tabs = document[@"tabs"];
-    for (id tab in tabs) {
-        if (!isInteger(tab)) {
-            return false;
-        }
-    }
-    return isInteger(document[@"selected"]) && [tabs containsObject:@0] &&
-           [tabs containsObject:document[@"selected"]] && [NSSet setWithArray:tabs].count == tabs.count &&
-           [[NSSet setWithArray:tabs] isSubsetOfSet:ids];
-}
-
 NSMutableDictionary *values;
-NSDictionary *lastConnections;
-bool uiFailed, connectionsFailed, uiDirty, connectionsDirty;
+musik::cube::RemoteLibrarySettings saved;
+bool uiFailed, connectionsFailed, uiDirty, connectionsDirty, saveScheduled;
 
 NSArray *connectionKeys() { return @[ profilesKey, selectedKey, openKey, orderKey ]; }
 
-void loadConnections(NSDictionary *document) {
+void loadConnections() {
+    saved = musik::cube::RemoteLibrarySettings::Read();
     NSMutableArray *profiles = [NSMutableArray array];
-    NSMutableDictionary *ids = [@{@0 : @"local"} mutableCopy];
-    for (NSDictionary *server in document[@"servers"]) {
-        /* only egui can resolve the local daemon from its plugin settings. */
-        if ([server[@"connect_local"] boolValue]) {
-            continue;
-        }
-        NSString *key = [server[@"id"] stringValue];
-        ids[server[@"id"]] = key;
+    NSMutableArray *open = [NSMutableArray array];
+    NSMutableArray *order = [NSMutableArray array];
+    for (const auto &server : saved.profiles) {
+        NSString *key = @(server.id).stringValue;
         [profiles addObject:@{
             @"id" : key,
-            @"name" : serverTitle(server),
-            @"host" : server[@"host"],
-            @"password" : server[@"password"],
-            @"ws" : [server[@"metadata_port"] stringValue],
-            @"http" : [server[@"audio_port"] stringValue],
-            @"tls" : server[@"tls"],
-            @"allow_untrusted" : server[@"allow_untrusted"],
-            @"playback" : server[@"control_playback_on_server"],
-            @"transcode" : @([streamingModes() indexOfObject:server[@"streaming"]]),
-            @"format" : @([encoders() indexOfObject:server[@"encoder"]]),
-            @"bitrate" : server[@"bitrate"]
+            @"name" : Text(server.name),
+            @"host" : Text(server.host),
+            @"password" : Text(server.password),
+            @"ws" : @(server.websocketPort).stringValue,
+            @"http" : @(server.httpPort).stringValue,
+            @"tls" : @(server.tls),
+            @"allow_untrusted" : @(server.allowUntrusted),
+            @"playback" : @(server.controlPlayback),
+            @"transcode" : @(static_cast<unsigned>(server.transcodeMode)),
+            @"format" : @(static_cast<unsigned>(server.encoder)),
+            @"bitrate" : @(server.bitrate)
         }];
-    }
-    NSMutableArray *tabs = [NSMutableArray array];
-    for (NSNumber *tab in document[@"tabs"]) {
-        if (ids[tab]) {
-            [tabs addObject:ids[tab]];
+        if (server.showTab) {
+            [open addObject:key];
         }
+    }
+    for (auto tab : saved.order) {
+        [order addObject:tab ? @(tab).stringValue : @"local"];
     }
     values[profilesKey] = profiles;
-    values[orderKey] = [tabs copy];
-    [tabs removeObject:@"local"];
-    values[openKey] = tabs;
-    values[selectedKey] = [document[@"selected"] isEqual:@0] ? nil : ids[document[@"selected"]];
-}
-
-NSDictionary *encodeConnections(NSDictionary *previous) {
-    NSMutableArray *servers = [NSMutableArray array];
-    NSMutableDictionary *ids = [@{@"local" : @0} mutableCopy];
-    for (NSDictionary *server in previous[@"servers"]) {
-        if ([server[@"connect_local"] boolValue]) {
-            [servers addObject:server];
-        }
-    }
-    for (NSDictionary *profile in values[profilesKey]) {
-        NSString *key = profile[@"id"];
-        /* convert the original AppKit UUIDs once during import. */
-        ids[key] = previous ? @(key.longLongValue) : @(servers.count + 1);
-        NSUInteger mode = [profile[@"transcode"] unsignedIntegerValue];
-        NSUInteger encoder = [profile[@"format"] unsignedIntegerValue];
-        if (mode >= streamingModes().count || encoder >= encoders().count) {
-            return nil;
-        }
-        [servers addObject:@{
-            @"id" : ids[key],
-            @"name" : profile[@"name"] ?: @"",
-            @"host" : profile[@"host"] ?: @"",
-            @"password" : profile[@"password"] ?: @"",
-            @"metadata_port" : @([profile[@"ws"] integerValue]),
-            @"audio_port" : @([profile[@"http"] integerValue]),
-            @"tls" : @([profile[@"tls"] boolValue]),
-            @"allow_untrusted" : @([profile[@"allow_untrusted"] boolValue]),
-            @"connect_local" : @NO,
-            @"control_playback_on_server" : @([profile[@"playback"] boolValue]),
-            @"streaming" : streamingModes()[mode],
-            @"encoder" : encoders()[encoder],
-            @"bitrate" : profile[@"bitrate"] ?: @128
-        }];
-    }
-    NSMutableOrderedSet *tabs = [NSMutableOrderedSet orderedSet];
-    NSArray *open = values[openKey] ?: (values[selectedKey] ? @[ values[selectedKey] ] : @[]);
-    for (NSString *key in values[orderKey]) {
-        if ([key isEqual:@"local"] || (ids[key] && [open containsObject:key])) {
-            [tabs addObject:ids[key]];
-        }
-    }
-    [tabs addObject:@0];
-    for (NSDictionary *profile in values[profilesKey]) {
-        if ([open containsObject:profile[@"id"]]) {
-            [tabs addObject:ids[profile[@"id"]]];
-        }
-    }
-    NSNumber *selected = ids[values[selectedKey] ?: @"local"];
-    /* keep egui-only daemon tabs open when editing another connection in AppKit. */
-    for (NSDictionary *server in previous[@"servers"]) {
-        NSNumber *key = server[@"id"];
-        NSUInteger index = [previous[@"tabs"] indexOfObject:key];
-        if ([server[@"connect_local"] boolValue] && index != NSNotFound) {
-            [tabs insertObject:key atIndex:MIN(index, tabs.count)];
-        }
-    }
-    return @{
-        @"servers" : servers,
-        @"tabs" : tabs.array,
-        @"selected" : [tabs containsObject:selected] ? selected : @0
-    };
-}
-
-/* on first launch keep AppKit's selection and add other saved connections as closed tabs. */
-NSDictionary *mergeProfiles(NSDictionary *appkit, NSDictionary *other) {
-    NSMutableDictionary *result = [appkit mutableCopy];
-    NSMutableArray *servers = [appkit[@"servers"] mutableCopy];
-    for (NSDictionary *server in other[@"servers"]) {
-        BOOL duplicate = NO;
-        for (NSDictionary *existing in servers) {
-            if ([serverTitle(existing) caseInsensitiveCompare:serverTitle(server)] == NSOrderedSame) {
-                duplicate = YES;
-                break;
-            }
-        }
-        if (!duplicate) {
-            NSMutableDictionary *copy = [server mutableCopy];
-            copy[@"id"] = @(servers.count + 1);
-            [servers addObject:copy];
-        }
-    }
-    result[@"servers"] = servers;
-    return result;
+    values[orderKey] = order;
+    values[openKey] = open;
+    const auto selected = saved.VisibleSelection();
+    values[selectedKey] = selected ? @(selected).stringValue : nil;
 }
 
 void loadPreferences() {
@@ -405,32 +224,12 @@ void loadPreferences() {
     }
     values = [(ui ?: (uiFailed ? @{} : legacyPreferences())) mutableCopy];
     uiDirty = importing && !uiFailed && (ui || values.count);
-    lastConnections = readFile(settingsPath(@"connections.json"), connectionsFailed);
-    NSDictionary *source = lastConnections;
-    if (!source && !connectionsFailed &&
-        ![NSProcessInfo.processInfo.environment[@"MUSIKCUBE_GUI_CONFIG"] length]) {
-        source = readFile([configRoot() stringByAppendingPathComponent:@"musikcube-egui/server.conf"],
-                          connectionsFailed);
-    }
-    if (source && !validConnections(source)) {
-        NSLog(@"Invalid connection settings. Leaving the existing file untouched.");
+    [values removeObjectsForKeys:connectionKeys()];
+    try {
+        loadConnections();
+    } catch (const api::Error &) {
+        NSLog(@"Could not read remote libraries. Leaving the existing file untouched.");
         connectionsFailed = true;
-        source = nil;
-    }
-    if (!ui && values[profilesKey]) {
-        NSDictionary *imported = encodeConnections(nil);
-        if (validConnections(imported)) {
-            source = mergeProfiles(imported, source);
-        } else {
-            NSLog(@"Cannot import the saved AppKit connections. Leaving the original preferences untouched.");
-        }
-    }
-    if (source) {
-        loadConnections(source);
-        if (!connectionsFailed && source != lastConnections &&
-            writeFile(settingsPath(@"connections.json"), source)) {
-            lastConnections = source;
-        }
     }
     if (uiDirty || connectionsDirty) {
         appkit::SavePreferences();
@@ -439,12 +238,26 @@ void loadPreferences() {
 } // namespace
 
 namespace appkit {
+musik::cube::SavedRemoteLibrary ServerProfileFromFields(NSDictionary *fields) {
+    musik::cube::SavedRemoteLibrary server;
+    server.id = [fields[@"id"] intValue];
+    server.name = [fields[@"name"] UTF8String] ?: "";
+    server.host = [fields[@"host"] UTF8String] ?: "";
+    server.password = [fields[@"password"] UTF8String] ?: "";
+    server.websocketPort = [fields[@"ws"] intValue];
+    server.httpPort = [fields[@"http"] intValue];
+    server.tls = [fields[@"tls"] boolValue];
+    server.allowUntrusted = [fields[@"allow_untrusted"] boolValue];
+    server.controlPlayback = [fields[@"playback"] boolValue];
+    server.transcodeMode = static_cast<mc_remote_transcode_mode>([fields[@"transcode"] unsignedIntValue]);
+    server.encoder = static_cast<mc_remote_transcoder_format>([fields[@"format"] unsignedIntValue]);
+    server.bitrate = [fields[@"bitrate"] unsignedIntValue] ?: 128;
+    return server;
+}
+
 NSString *NewConnectionID() {
     Preferences();
-    static unsigned long long next = 1;
-    for (NSDictionary *server in lastConnections[@"servers"]) {
-        next = std::max(next, [server[@"id"] unsignedLongLongValue] + 1);
-    }
+    static auto next = saved.NextId();
     return @(next++).stringValue;
 }
 
@@ -461,41 +274,60 @@ void SetPreference(NSString *key, id value) {
         return;
     }
     values[key] = [value copy];
-    bool pending = uiDirty || connectionsDirty;
     if ([connectionKeys() containsObject:key]) {
         connectionsDirty = true;
     } else {
         uiDirty = true;
     }
-    if (!pending) {
+    if (!saveScheduled) {
+        saveScheduled = true;
         dispatch_async(dispatch_get_main_queue(), ^{
             SavePreferences();
         });
     }
 }
 
+mc_result SaveConnections(NSArray<NSDictionary *> *profiles, NSArray<NSString *> *open) {
+    if (connectionsFailed) {
+        return MC_ERROR_IO;
+    }
+    auto draft = saved;
+    draft.profiles.clear();
+    draft.order.clear();
+    for (NSDictionary *fields in profiles) {
+        auto server = ServerProfileFromFields(fields);
+        server.showTab = [open containsObject:fields[@"id"]];
+        draft.profiles.push_back(std::move(server));
+    }
+    for (NSString *key in values[orderKey]) {
+        draft.order.push_back(key.intValue);
+    }
+    const auto selected = [values[selectedKey] intValue];
+    if (selected != saved.VisibleSelection()) {
+        draft.selected = selected;
+    }
+    const auto result = draft.Save();
+    if (result == MC_OK) {
+        saved = std::move(draft);
+        values[profilesKey] = [profiles copy];
+        values[openKey] = [open copy];
+        const auto active = saved.VisibleSelection();
+        values[selectedKey] = active ? @(active).stringValue : nil;
+        connectionsDirty = false;
+    }
+    return result;
+}
+
 void SavePreferences() {
-    if (connectionsDirty && !connectionsFailed) {
-        NSDictionary *document = encodeConnections(lastConnections ?: @{});
-        NSString *path = settingsPath(@"connections.json");
-        NSDictionary *current = readFile(path, connectionsFailed);
-        if (connectionsFailed || !validConnections(document) ||
-            (current != lastConnections && ![current isEqual:lastConnections])) {
-            NSLog(@"Invalid or externally modified connections. Leaving %@ untouched.", path);
-            connectionsFailed = true;
-        } else if (writeFile(path, document)) {
-            lastConnections = document;
-        }
+    saveScheduled = false;
+    if (connectionsDirty && SaveConnections(values[profilesKey], values[openKey]) != MC_OK) {
+        [(Browser *)NSApp.delegate presentError:@"Could not save remote libraries. Changes are unsaved."];
     }
     if (uiDirty && !uiFailed) {
         NSMutableDictionary *ui = [values mutableCopy];
         [ui removeObjectsForKeys:connectionKeys()];
-        [ui removeObjectsForKeys:@[
-            @"ServerHost", @"ServerPassword", @"ServerTLS", @"RemotePlayback", @"RemoteLibrarySelected",
-            @"WebSocketPort", @"AudioPort"
-        ]];
         writeFile(settingsPath(@"appkit.json"), ui);
     }
-    uiDirty = connectionsDirty = false;
+    uiDirty = false;
 }
 } // namespace appkit

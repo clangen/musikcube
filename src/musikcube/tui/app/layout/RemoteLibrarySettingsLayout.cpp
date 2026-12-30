@@ -48,6 +48,7 @@ using namespace musik::cube;
 using namespace cursespp;
 
 namespace {
+    const std::vector<std::string> formats { "mp3", "opus", "ogg", "flac", "aac" };
     constexpr auto arrow = "> ";
 
     int readPort(const std::string& text) {
@@ -138,9 +139,11 @@ RemoteLibrarySettingsLayout::RemoteLibrarySettingsLayout() {
     this->Load({});
 }
 
-void RemoteLibrarySettingsLayout::Load(const ServerProfile& profile) {
+void RemoteLibrarySettingsLayout::Load(const SavedRemoteLibrary& profile) {
     this->id = profile.id;
     this->showTab = profile.showTab;
+    this->savedPassword = profile.password;
+    this->onlyUnrecognized = profile.transcodeMode == MC_REMOTE_TRANSCODE_UNRECOGNIZED;
     this->nameInput->SetText(profile.name);
     this->hostInput->SetText(profile.host);
     this->wssPortInput->SetText(std::to_string(profile.websocketPort));
@@ -148,14 +151,14 @@ void RemoteLibrarySettingsLayout::Load(const ServerProfile& profile) {
     this->pwInput->SetText(profile.password);
     this->tlsCheckbox->SetChecked(profile.tls);
     this->untrustedHttpCheckbox->SetChecked(profile.allowUntrusted);
-    this->transcoderCheckbox->SetChecked(profile.transcode);
+    this->transcoderCheckbox->SetChecked(profile.transcodeMode);
     this->controlPlayback = profile.controlPlayback;
-    this->format = profile.format;
+    this->format = formats.at(profile.encoder);
     this->bitrate = profile.bitrate;
     this->UpdateChoices();
 }
 
-ServerProfile RemoteLibrarySettingsLayout::Profile() const {
+SavedRemoteLibrary RemoteLibrarySettingsLayout::Profile() const {
     return {
         .id = this->id,
         .name = this->nameInput->GetText(),
@@ -165,9 +168,10 @@ ServerProfile RemoteLibrarySettingsLayout::Profile() const {
         .httpPort = readPort(this->httpPortInput->GetText()),
         .tls = this->tlsCheckbox->IsChecked(),
         .allowUntrusted = this->untrustedHttpCheckbox->IsChecked(),
-        .transcode = this->transcoderCheckbox->IsChecked(),
-        .format = this->format,
-        .bitrate = this->bitrate,
+        .transcodeMode = !this->transcoderCheckbox->IsChecked() ? MC_REMOTE_TRANSCODE_ORIGINAL :
+            (this->onlyUnrecognized ? MC_REMOTE_TRANSCODE_UNRECOGNIZED : MC_REMOTE_TRANSCODE_ALWAYS),
+        .encoder = static_cast<mc_remote_transcoder_format>(std::ranges::find(formats, this->format) - formats.begin()),
+        .bitrate = static_cast<uint32_t>(this->bitrate),
         .controlPlayback = this->controlPlayback,
         .showTab = this->showTab,
     };
@@ -243,11 +247,24 @@ void RemoteLibrarySettingsLayout::OnLabelActivated(TextLabel* label) {
 void RemoteLibrarySettingsLayout::OnTextChanged(TextInput* input, std::string) {
     /* loading a preview also changes the inputs. only typing affects the unsaved indicator. */
     if (input->IsFocused()) {
+        if (input == this->hostInput.get() || input == this->wssPortInput.get() || input == this->httpPortInput.get()) {
+            this->EndpointChanged();
+        }
         this->GetParent()->Redraw();
     }
 }
 
+void RemoteLibrarySettingsLayout::EndpointChanged() {
+    this->untrustedHttpCheckbox->SetChecked(false);
+    if (!this->savedPassword.empty() && this->pwInput->GetText() == this->savedPassword) {
+        this->pwInput->SetText("");
+    }
+}
+
 void RemoteLibrarySettingsLayout::OnCheckboxChanged(Checkbox* checkbox, bool checked) {
+    if (checkbox == this->tlsCheckbox.get() && checkbox->IsFocused()) {
+        this->EndpointChanged();
+    }
     this->GetParent()->Redraw();
     if (checkbox == this->tlsCheckbox.get() && checked) {
         SettingsOverlays::CheckShowTlsWarningDialog();
@@ -255,7 +272,6 @@ void RemoteLibrarySettingsLayout::OnCheckboxChanged(Checkbox* checkbox, bool che
 }
 
 void RemoteLibrarySettingsLayout::OnActivateTranscoderFormat(TextLabel*) {
-    static const std::vector<std::string> formats { "mp3", "opus", "ogg", "flac", "aac" };
     const auto current = std::find(formats.begin(), formats.end(), this->format);
     showServerOptions(_TSTR("settings_library_type_remote_library_transcoder_format_overlay_title"), formats,
         current == formats.end() ? 0 : current - formats.begin(), [this](size_t index) {

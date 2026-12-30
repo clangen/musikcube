@@ -104,12 +104,12 @@ transcode only unrecognized formats, or always transcode. Pick an encoder and,
 for lossy formats, a bitrate.
 
 **Apply** saves connections, tab order and selection in
-`~/.config/musikcube/apps/connections.json`, shared with AppKit. The config
-root respects `XDG_CONFIG_HOME` and defaults to `APPDATA` on Windows.
-Passwords are plain text. Unix builds create the file with owner-only access.
-If the file is missing, egui reads the old `musikcube-egui/server.conf` and
-writes the shared file on the next save. Set `MUSIKCUBE_GUI_CONFIG` to use
-an isolated directory with its own `server.conf` instead.
+`apps/remote-libraries.json`, [shared with the TUI, WinAPI and AppKit](design/tui-library-tabs.md#shared-remote-libraries).
+The data directory is `%APPDATA%/musikcube` on Windows and
+`$XDG_CONFIG_HOME/musikcube` or `~/.config/musikcube` on Unix.
+Windows protects the file contents with DPAPI. Unix builds store passwords
+as plain text and create the file with owner-only access.
+Set `MUSIKCUBE_GUI_CONFIG` to use an isolated directory for the file.
 
 **Settings → Server settings** controls incoming connections to this computer. Enable
 both listeners together, set their ports and password, and configure IPv6,

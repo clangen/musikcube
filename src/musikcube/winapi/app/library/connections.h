@@ -27,8 +27,9 @@ public:
     void Move(ServerId id, ServerId destination);
     void Shutdown();
 
-    const Servers& Profiles() const { return profiles; }
-    const std::vector<ServerId>& TabOrder() const { return order; }
+    const Servers& Profiles() const { return this->saved.profiles; }
+    const std::vector<ServerId>& TabOrder() const { return this->saved.order; }
+    ServerId NextId() const { return this->saved.NextId(); }
     ServerId Active() const { return active; }
     bool Ready() const { return active == LocalLibrary || (IsOpen(active) && !IsConnecting(active)); }
     musik::core::api::Playback* PlaybackForTab() const;
@@ -48,8 +49,7 @@ private:
     };
 
     enum class Selection { Background, WhenConnected, Immediate };
-    ServerId EnsureHost(const std::wstring& host);
-    void SyncOrder();
+    void SaveHost(const std::wstring& host);
     void Open(const Server& profile, Selection selection);
     void Activate(ServerId id);
     void UseLocalLibrary();
@@ -63,9 +63,8 @@ private:
     Changed tabsChanged;
     Changed libraryChanged;
     Failure failure;
-    Servers profiles;
+    RemoteLibrarySettings saved;
     std::map<ServerId, Tab> tabs;
-    std::vector<ServerId> order { LocalLibrary };
     ServerId pending = LocalLibrary;
     ServerId active = LocalLibrary;
 };

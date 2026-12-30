@@ -76,7 +76,7 @@ namespace {
         mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
         options.services = MC_SERVICE_NONE;
         Context context(options);
-        mc_remote_options endpoint = MC_REMOTE_OPTIONS_DEFAULT;
+        mc_remote_session_options endpoint = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         endpoint.host = "127.0.0.1";
         endpoint.websocket_port = static_cast<uint16_t>(std::stoi(port));
         endpoint.password = std::getenv("MUSIKCORE_REMOTE_PASSWORD");

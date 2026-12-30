@@ -23,6 +23,7 @@ mod output;
 mod playback;
 mod player;
 mod plugins;
+mod profiles;
 mod remote;
 mod resources;
 mod settings;
@@ -51,8 +52,10 @@ pub use playback::{
 };
 pub use player::{Player, PlayerSnapshot, PlayerState};
 pub use plugins::{PluginInfo, PluginSetting, Plugins};
+pub use profiles::{RemoteLibrarySettings, SavedRemoteLibrary};
 pub use remote::{
-    RemoteEncoder, RemoteOptions, RemoteSession, RemoteState, RemoteSubscription, RemoteTranscoding,
+    RemoteEncoder, RemoteSession, RemoteSessionOptions, RemoteState, RemoteSubscription,
+    RemoteTranscoding,
 };
 pub use resources::{Locale, PathKind, SPECTRUM_BINS, Spectrum, Visualizers};
 pub use settings::{SettingKey, SettingScope, SettingValue, Settings};

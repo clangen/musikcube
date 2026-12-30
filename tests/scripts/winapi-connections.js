@@ -22,7 +22,7 @@ function environment(name, port) {
         use_ipv6: false,
         password: 'fixture-' + port,
     }));
-    return { ...process.env, WTL_CONNECTION_TEST: '1', APPDATA: directory, LOCALAPPDATA: directory, USERPROFILE: directory, HOME: directory };
+    return { ...process.env, WTL_CONNECTION_TEST: '1', MUSIKCUBE_GUI_CONFIG: '', APPDATA: directory, LOCALAPPDATA: directory, USERPROFILE: directory, HOME: directory };
 }
 
 async function serve(name, port) {

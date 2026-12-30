@@ -74,7 +74,7 @@ void RemoteLibrariesOverlay::Show(LibraryConnections& connections, BeforeLibrary
     auto overlay = std::shared_ptr<RemoteLibrariesOverlay>(
         new RemoteLibrariesOverlay(connections, std::move(beforeLibraryChange)));
     const auto& profiles = connections.Profiles();
-    const auto active = std::ranges::find(profiles, connections.Active(), &ServerProfile::id);
+    const auto active = std::ranges::find(profiles, connections.Active(), &SavedRemoteLibrary::id);
     overlay->Refresh(active == profiles.end() ? 0 : active - profiles.begin());
     App::Overlays().Push(overlay);
 }
@@ -116,7 +116,7 @@ void RemoteLibrariesOverlay::Refresh(size_t index) {
     this->editingFrom.reset();
     this->rows->Clear();
     for (const auto& profile : profiles) {
-        this->rows->AddEntry(std::string(profile.showTab ? checked : unchecked) + " " + profile.name);
+        this->rows->AddEntry(std::string(profile.showTab ? checked : unchecked) + " " + profile.Title());
     }
     if (profiles.empty()) {
         this->rows->AddEntry(_TSTR("settings_library_empty"));
@@ -355,11 +355,7 @@ void RemoteLibrariesOverlay::Save(std::optional<size_t> next) {
     profile.name = trim(profile.name);
     profile.host = trim(profile.host);
     const auto index = this->list->GetSelectedIndex();
-    const auto& profiles = this->connections.Profiles();
-    const bool replace =
-        index < profiles.size() && this->connections.IsOpen(profile.id) && !profiles[index].SameConnection(profile);
-    this->SaveProfile(
-        std::move(profile), next.value_or(index), replace ? _TSTR("settings_library_confirm_replace") : "");
+    this->SaveProfile(std::move(profile), next.value_or(index));
 }
 
 void RemoteLibrariesOverlay::ToggleTab(size_t index) {
@@ -368,7 +364,7 @@ void RemoteLibrariesOverlay::ToggleTab(size_t index) {
     this->SaveProfile(std::move(profile), index);
 }
 
-void RemoteLibrariesOverlay::SaveProfile(ServerProfile profile, size_t selected, const std::string& prompt) {
+void RemoteLibrariesOverlay::SaveProfile(SavedRemoteLibrary profile, size_t selected) {
     const bool reopen = this->connections.WouldReopenLibrary(profile);
     auto commit = [this, profile = std::move(profile), selected] {
         const auto result = this->connections.Save(profile);
@@ -380,7 +376,7 @@ void RemoteLibrariesOverlay::SaveProfile(ServerProfile profile, size_t selected,
                 result == MC_ERROR_INVALID_ARGUMENT ? "settings_library_invalid" : "settings_library_save_failed"));
         }
     };
-    this->ApplyChange(reopen, std::move(commit), prompt);
+    this->ApplyChange(reopen, std::move(commit));
 }
 
 IWindowPtr RemoteLibrariesOverlay::FocusFirst() {

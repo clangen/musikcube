@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
 
     mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
     options.services = MC_SERVICE_NONE;
-    mc_remote_options endpoint = MC_REMOTE_OPTIONS_DEFAULT;
+    mc_remote_session_options endpoint = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
     endpoint.host = "127.0.0.1";
     endpoint.websocket_port = (uint16_t) port;
     endpoint.password = getenv("MUSIKCORE_REMOTE_PASSWORD");

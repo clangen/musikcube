@@ -5,8 +5,13 @@ static NSString *const checkedKey = @"OpenConnectionIDs";
 static NSString *const selectedKey = @"SelectedConnectionID";
 
 namespace {
+void addItem(NSPopUpButton *button, NSString *title, NSInteger tag) {
+    [button addItemWithTitle:title];
+    button.lastItem.tag = tag;
+}
+
 constexpr NSInteger defaultBitrateKbps = 128;
-constexpr NSInteger bitratesKbps[] = {64, 96, defaultBitrateKbps, 196, 256, 320};
+constexpr NSInteger bitratesKbps[] = {64, 96, defaultBitrateKbps, 192, 196, 256, 320};
 constexpr NSSize initialEditorSize = {616, 304};
 constexpr CGFloat connectionRowHeight = 27;
 constexpr CGFloat listWidth = 190, checkWidth = 24, titleWidth = 150;
@@ -15,6 +20,8 @@ constexpr CGFloat topMargin = 16, bottomMargin = 18;
 constexpr CGFloat sectionSpacing = 14, formSpacing = 18, buttonSpacing = 10;
 NSString *const invalidEndpoint = @"Enter a host and ports from 1 to 65535.";
 NSString *const duplicateName = @"Connection names must be unique.";
+NSString *const saveFailed = @"Could not save connections. Try again.";
+NSString *const staleSettings = @"Connections changed. Restart before editing.";
 NSString *const passwordNotice = @"Passwords are saved as plain text.";
 constexpr CGFloat headingSize = 15, applyWidth = 80;
 constexpr CGFloat failureTitleSize = 16, failureDetailSize = 13, failureLineGap = 5;
@@ -188,10 +195,6 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         button.action = @selector(fieldsChanged:);
         return button;
     };
-    auto addItem = [](NSPopUpButton *button, NSString *title, NSInteger tag) {
-        [button addItemWithTitle:title];
-        button.lastItem.tag = tag;
-    };
     transcode = popup(@"transcode", @"Streaming mode");
     addItem(transcode, @"Original", MC_REMOTE_TRANSCODE_ORIGINAL);
     addItem(transcode, @"Transcode unrecognized formats", MC_REMOTE_TRANSCODE_UNRECOGNIZED);
@@ -238,7 +241,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     /* keep the sheet steady while editing. leave room for every validation
     message, and wrap server errors using the full space between the buttons. */
     CGFloat messageWidth = 0;
-    for (NSString *text in @[ invalidEndpoint, duplicateName, passwordNotice ]) {
+    for (NSString *text in @[ invalidEndpoint, duplicateName, passwordNotice, saveFailed, staleSettings ]) {
         message.stringValue = text;
         messageWidth = std::max(messageWidth, message.intrinsicContentSize.width);
     }
@@ -338,6 +341,10 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     tls.state = [profile[@"tls"] boolValue];
     server.state = [profile[@"playback"] boolValue];
     tls.enabled = server.enabled = remove.enabled = profile != nil;
+    NSInteger rate = [profile[@"bitrate"] integerValue];
+    if (rate > 0 && [bitrate indexOfItemWithTag:rate] == -1) {
+        addItem(bitrate, [NSString stringWithFormat:@"%ld kbps", (long)rate], rate);
+    }
     for (NSPopUpButton *popup in @[ transcode, format, bitrate ]) {
         if (![popup selectItemWithTag:[profile[popup.identifier] integerValue]]) {
             [popup selectItemWithTag:popup == bitrate ? defaultBitrateKbps : 0];
@@ -452,9 +459,16 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     }
     for (NSUInteger i = 0; i < profiles.count; ++i) {
         NSMutableDictionary *saved = [profiles[i] mutableCopy];
-        saved[@"name"] = connectionName(saved);
+        saved[@"name"] = trim(saved[@"name"]);
         saved[@"host"] = trim(saved[@"host"]);
         profiles[i] = saved;
+    }
+    const auto result = appkit::SaveConnections(profiles, checked.allObjects);
+    if (result != MC_OK) {
+        message.textColor = NSColor.systemRedColor;
+        message.stringValue = result == MC_ERROR_STALE_SNAPSHOT ? staleSettings : saveFailed;
+        message.toolTip = message.stringValue;
+        return;
     }
     [self.sheetParent endSheet:self returnCode:NSModalResponseOK];
 }
@@ -465,35 +479,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     remoteTabs = [NSMutableArray array];
     hiddenRemotes = [NSMutableArray array];
     NSDictionary *prefs = appkit::Preferences();
-    NSString *host = prefs[@"ServerHost"];
-    if (host.length && !prefs[profilesKey]) {
-        NSString *key = appkit::NewConnectionID();
-        NSDictionary *profile = @{
-            @"id" : key,
-            @"name" : host,
-            @"host" : host,
-            @"password" : prefs[@"ServerPassword"] ?: @"",
-            @"ws" : prefs[@"WebSocketPort"] ?: @(MC_REMOTE_DEFAULT_WEBSOCKET_PORT).stringValue,
-            @"http" : prefs[@"AudioPort"] ?: @(MC_REMOTE_DEFAULT_HTTP_PORT).stringValue,
-            @"tls" : @([prefs[@"ServerTLS"] boolValue]),
-            @"playback" : @([prefs[@"RemotePlayback"] boolValue])
-        };
-        appkit::SetPreference(profilesKey, @[ profile ]);
-        if ([prefs[@"RemoteLibrarySelected"] boolValue]) {
-            appkit::SetPreference(selectedKey, key);
-        }
-        for (NSString *old in @[
-                 @"ServerHost", @"ServerPassword", @"WebSocketPort", @"AudioPort", @"ServerTLS",
-                 @"RemotePlayback", @"RemoteLibrarySelected"
-             ]) {
-            appkit::SetPreference(old, nil);
-        }
-    }
     NSString *selected = prefs[selectedKey];
-    /* older profiles only recorded the selected server. */
-    if (selected && !prefs[checkedKey]) {
-        appkit::SetPreference(checkedKey, @[ selected ]);
-    }
     NSArray *checked = checkedConnections();
     for (NSDictionary *profile in connections()) {
         if ([checked containsObject:profile[@"id"]]) {
@@ -518,7 +504,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     for (NSArray *tabs in @[ remoteTabs, hiddenRemotes ]) {
         for (RemoteTab *tab in tabs) {
             if (tab->origin && tab->origin->SameLibrary(origin)) {
-                return tab->profile[@"name"];
+                return connectionName(tab->profile);
             }
         }
     }
@@ -588,7 +574,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         if (!tab->connecting && ![tab connected]) {
             reason = tab->failure ?: @"The server disconnected.";
         }
-        NSString *name = tab->profile[@"name"];
+        NSString *name = connectionName(tab->profile);
         NSString *title = tab->connecting ? [name stringByAppendingString:@"…"] : name;
         items.push_back({tab->profile[@"id"], title, reason, [tab->profile[@"playback"] boolValue] != NO});
     }
@@ -612,7 +598,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         NSString *title = [NSString stringWithFormat:@"%@ is disconnected", items[selected].title];
         [self showConnectionMessage:title detail:activeRemote->failure];
     } else if (activeRemote && activeRemote->connecting) {
-        NSString *title = [NSString stringWithFormat:@"Connecting to %@…", activeRemote->profile[@"name"]];
+        NSString *title = [NSString stringWithFormat:@"Connecting to %@…", connectionName(activeRemote->profile)];
         [self showConnectionMessage:title detail:nil];
     } else {
         [self showConnectionMessage:nil detail:nil];
@@ -695,12 +681,6 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         }
     }
 
-    NSDictionary *prefs = appkit::Preferences();
-    appkit::SetPreference(profilesKey, profiles);
-    appkit::SetPreference(checkedKey, checked.allObjects);
-    if (![checked containsObject:prefs[selectedKey]]) {
-        appkit::SetPreference(selectedKey, nil);
-    }
     for (NSUInteger i = 0; i < remoteTabs.count; ++i) {
         RemoteTab *tab = remoteTabs[i];
         NSDictionary *updated = profileWithID(profiles, tab->profile[@"id"]);
@@ -987,7 +967,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     }
     RemoteTab *tab = remoteTabs[sender.tag - 1];
     NSAlert *alert = [NSAlert new];
-    alert.messageText = [NSString stringWithFormat:@"Close “%@”?", tab->profile[@"name"]];
+    alert.messageText = [NSString stringWithFormat:@"Close “%@”?", connectionName(tab->profile)];
     alert.informativeText = @"Closing this tab disconnects the server. You can reopen it from Connections.";
     [alert addButtonWithTitle:@"Close Tab"];
     [alert addButtonWithTitle:@"Cancel"];
@@ -1008,7 +988,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     [self reloadQueueMetadata];
     if (pendingRemote == tab) {
         pendingRemote = nil;
-        [self presentError:[NSString stringWithFormat:@"%@ · %@", tab->profile[@"name"], message]];
+        [self presentError:[NSString stringWithFormat:@"%@ · %@", connectionName(tab->profile), message]];
     }
     [self syncTabs];
 }
@@ -1057,7 +1037,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     }
     if (selection != TabSelection::Background) {
         pendingRemote = tab;
-        status.stringValue = [NSString stringWithFormat:@"Connecting to %@…", profile[@"name"]];
+        status.stringValue = [NSString stringWithFormat:@"Connecting to %@…", connectionName(profile)];
     }
     if (tab->connecting) {
         [self syncTabs];
@@ -1071,18 +1051,8 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
                 [self connectionFailed:tab message:@"Enter valid ports (1–65535)."];
                 return;
             }
-            mc_remote_options options = MC_REMOTE_OPTIONS_DEFAULT;
-            options.host = [profile[@"host"] UTF8String];
-            options.password = [profile[@"password"] UTF8String];
-            options.websocket_port = [profile[@"ws"] integerValue];
-            options.http_port = [profile[@"http"] integerValue];
-            options.websocket_tls = options.http_tls = [profile[@"tls"] boolValue];
-            options.transcode_mode =
-                static_cast<mc_remote_transcode_mode>([profile[@"transcode"] unsignedIntValue]);
-            options.transcoder_bitrate_kbps = [profile[@"bitrate"] unsignedIntValue];
-            options.transcoder_format =
-                static_cast<mc_remote_transcoder_format>([profile[@"format"] unsignedIntValue]);
-            auto session = std::make_unique<api::RemoteSession>(options);
+            const auto server = appkit::ServerProfileFromFields(profile);
+            auto session = std::make_unique<api::RemoteSession>(server.Options());
             __weak Browser *weakSelf = self;
             __weak RemoteTab *weakTab = tab;
             tab->listener =

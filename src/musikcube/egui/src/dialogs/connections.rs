@@ -173,6 +173,7 @@ impl Manager {
             });
         });
         ui.add_space(6.);
+        #[cfg(not(windows))]
         ui.colored_label(colors.muted, "Passwords are saved as plain text.");
     }
 

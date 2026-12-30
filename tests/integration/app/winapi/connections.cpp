@@ -1,6 +1,6 @@
 #include "app/library/connections.h"
 #include "shared/queue-removal.h"
-#include <wincrypt.h>
+#include "shared/text/encoding.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -37,72 +37,13 @@ namespace {
         input.join();
     }
 
-    void SaveLegacyFixture(std::string legacy, const char* key = "WtlProtectedServer") {
-        DATA_BLOB plain { static_cast<DWORD>(legacy.size()), reinterpret_cast<BYTE*>(legacy.data()) };
-        DATA_BLOB encrypted {};
-        Check(CryptProtectData(&plain, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &encrypted),
-            "protect fixture");
-
-        std::string encoded(encrypted.cbData * 2 + 4, '\0');
-        DWORD size = static_cast<DWORD>(encoded.size());
-        Check(CryptBinaryToStringA(
-                  encrypted.pbData, encrypted.cbData, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, encoded.data(), &size),
-            "encode fixture");
-        LocalFree(encrypted.pbData);
-
-        api::Settings settings(MC_SETTINGS_APPLICATION);
-        settings.SetString(key, encoded.c_str());
-        settings.SetBool("WtlRemoteLibrarySelected", true);
-        Check(settings.Save() == MC_OK, "save fixture");
-    }
-
-    void CheckMigration() {
-        // Old daemon profiles could contain stale values from the disabled fields.
-        SaveLegacyFixture(R"("unused" 0 0 1 1 "unused" 1 1)");
-        const auto daemon = LoadConnections();
-        Check(daemon.profiles.size() == 1 && daemon.selected == LocalLibrary, "retire automatic daemon login");
-        const auto& local = daemon.profiles.front();
-        Check(!local.open && local.host == L"localhost" && local.password.empty() && !local.allowUntrusted &&
-                ValidateServers(daemon.profiles).empty(),
-            "convert daemon to a disconnected loopback profile");
-
-        api::Settings settings(MC_SETTINGS_APPLICATION);
-        settings.SetString("WtlProtectedConnections", "");
-        SaveLegacyFixture(R"("localhost" 7905 7906 1 1 "test only" 0 1)");
-        const auto migrated = LoadConnections();
-        Check(migrated.profiles.size() == 1 && migrated.selected == Studio, "restore original selection");
-        const auto& first = migrated.profiles.front();
-        Check(first.password == L"test only" && first.open && first.controlPlaybackOnServer && first.allowUntrusted,
-            "keep saved options and password");
-        Check(settings.GetString("WtlProtectedServer").empty(), "retire the legacy setting");
-
-        // Multi-server profiles written before streaming options have no
-        // version tag and the next token belongs to the next connection.
-        SaveLegacyFixture(R"(1 1 "Studio" "localhost" 7905 7906 0 0 "one" 0 1
-2 0 "Home" "localhost" 8105 8106 0 0 "two" 0 0
-)",
-            "WtlProtectedConnections");
-        const auto previous = LoadConnections();
-        Check(previous.profiles.size() == 2 && previous.profiles[1].password == L"two" &&
-                previous.profiles[0].controlPlaybackOnServer && !previous.profiles[1].open,
-            "preserve each old profile and its playback settings");
-        for (const auto& profile : previous.profiles) {
-            Check(profile.transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL &&
-                    profile.encoder == MC_REMOTE_TRANSCODER_MP3 && profile.bitrateKbps == 128,
-                "existing profiles stream originals by default");
-        }
-
-        SaveConnections({}, LocalLibrary);
-        Check(LoadConnections().profiles.empty(), "deleting the last profile does not resurrect it");
-    }
-
     Server MakeServer(ServerId id, const wchar_t* name, UINT port) {
         Server profile;
         profile.id = id;
-        profile.name = name;
-        profile.host = L"127.0.0.1";
-        profile.metadata = port;
-        profile.password = L"fixture-" + std::to_wstring(port);
+        profile.name = wtl::Utf8(name);
+        profile.host = "127.0.0.1";
+        profile.websocketPort = port;
+        profile.password = "fixture-" + std::to_string(port);
         return profile;
     }
 
@@ -172,21 +113,29 @@ namespace {
         };
 
         if (mode == L"setup") {
-            CheckMigration();
             manager.Restore();
+            bool rejected = false;
+            try {
+                manager.OpenHost(L"bad\nhost");
+            }
+            catch (const api::Error& error) {
+                rejected = error.Result() == MC_ERROR_INVALID_ARGUMENT;
+            }
+            Check(rejected && manager.Profiles().empty() && manager.Active() == LocalLibrary,
+                "failed host requests leave the saved profiles intact");
             auto studio = MakeServer(Studio, L"Studio", firstPort);
-            studio.controlPlaybackOnServer = true;
+            studio.controlPlayback = true;
             auto home = MakeServer(Home, L"studio", secondPort);
             Check(!ValidateServers({ studio, home }).empty(), "reject duplicate names");
-            home.name = L"Home";
-            const auto validPort = home.metadata;
-            home.metadata = UINT16_MAX + 1;
+            home.name = "Home";
+            const auto validPort = home.websocketPort;
+            home.websocketPort = UINT16_MAX + 1;
             Check(!ValidateServers({ studio, home }).empty(), "reject ports outside the wire format");
-            home.metadata = validPort;
-            home.bitrateKbps = 0;
+            home.websocketPort = validPort;
+            home.bitrate = 0;
             Check(!ValidateServers({ studio, home }).empty(), "reject bitrates the editor cannot restore");
-            home.bitrateKbps = 128;
-            home.open = false;
+            home.bitrate = 128;
+            home.showTab = false;
 
             manager.Apply({ studio, home });
             Check(manager.Active() == LocalLibrary && manager.Ready() && manager.IsConnecting(Studio),
@@ -214,24 +163,24 @@ namespace {
             Check(playback.Status().destination == MC_PLAYBACK_DESTINATION_REMOTE, "control the first server");
             CheckQueueEdits(context, playback);
 
-            studio.name = L"Office";
+            studio.name = "Office";
             manager.Apply({ studio, home });
             Check(!manager.IsConnecting(Studio) && reloads == beforeRename, "renaming keeps the session");
 
-            studio.controlPlaybackOnServer = false;
+            studio.controlPlayback = false;
             manager.Apply({ studio, home });
             Check(playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
                 "apply a playback change to the active tab without reconnecting");
             CheckQueueEdits(context, playback);
 
-            studio.controlPlaybackOnServer = true;
+            studio.controlPlayback = true;
             manager.Apply({ studio, home });
 
             // Replace a pending endpoint before the dispatcher gets its reply.
             // Only the replacement may open the Home tab or report errors.
-            home.open = true;
+            home.showTab = true;
             auto replaced = home;
-            replaced.metadata = firstPort;
+            replaced.websocketPort = firstPort;
             replaced.password = studio.password;
             manager.Apply({ studio, replaced });
             manager.Apply({ studio, home });
@@ -247,7 +196,7 @@ namespace {
             const auto shared = playback.Queue();
             Check(shared && shared->Size() == 2, "a streaming tab shares the local queue");
             manager.ToggleServerPlayback(Home);
-            Check(FindServer(LoadConnections().profiles, Home)->controlPlaybackOnServer,
+            Check(FindServer(RemoteLibrarySettings::Read().profiles, Home)->controlPlayback,
                 "the tab action saves the server playback preference");
             WaitForQueue(context, playback, 0);
             const auto track = context.GetLibrary()->MakeTrackList(ids, 1);
@@ -285,10 +234,10 @@ namespace {
             const auto beforeEncoding = reloads;
             manager.ToggleServerPlayback(Home);
             Check(manager.Active() == Studio && reloads == beforeEncoding && manager.IsOpen(Home) &&
-                    FindServer(manager.Profiles(), Home)->controlPlaybackOnServer,
+                    FindServer(manager.Profiles(), Home)->controlPlayback,
                 "the background tab changes mode without switching libraries");
             manager.ToggleServerPlayback(Home);
-            ++home.audio;
+            ++home.httpPort;
             manager.Apply({ studio, home });
             wait();
             Check(manager.Active() == Studio && reloads == beforeEncoding &&
@@ -303,7 +252,7 @@ namespace {
                 "editing background encoding keeps the active library and playback destination");
 
             home.encoder = MC_REMOTE_TRANSCODER_OPUS;
-            home.bitrateKbps = 96;
+            home.bitrate = 96;
             manager.Apply({ studio, home });
             Check(!manager.IsConnecting(Home), "inactive encoder preferences do not restart original streaming");
 
@@ -330,7 +279,7 @@ namespace {
                 "closed tabs stay unchecked after restart");
             auto updated = manager.Profiles();
             for (auto& profile : updated) {
-                profile.open = true;
+                profile.showTab = true;
             }
             manager.Apply(updated);
             manager.Select(Home);
@@ -374,15 +323,22 @@ namespace {
                 "the selected library recovers automatically");
         }
         else {
-            manager.Restore();
+            if (mode == L"remote") {
+                manager.Restore(L"bad\nhost");
+                Check(!failure.empty(), "report the rejected startup host");
+                failure.clear();
+            }
+            else {
+                manager.Restore();
+            }
             wait();
             Check(manager.IsOpen(Studio) && manager.IsOpen(Home), "restore both sessions");
             const auto& home = manager.Profiles().back();
             Check(home.transcodeMode == MC_REMOTE_TRANSCODE_UNRECOGNIZED && home.encoder == MC_REMOTE_TRANSCODER_OPUS &&
-                    home.bitrateKbps == 96 && manager.Profiles().front().transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL,
+                    home.bitrate == 96 && manager.Profiles().front().transcodeMode == MC_REMOTE_TRANSCODE_ORIGINAL,
                 "restore independent streaming settings after restart");
             Check(manager.TabOrder() == std::vector<ServerId> { Home, Studio, LocalLibrary } &&
-                    manager.Profiles().front().name == L"Office",
+                    manager.Profiles().front().name == "Office",
                 "restore tab order and the edited title");
             if (mode == L"local") {
                 manager.Move(Home, Studio);
@@ -420,7 +376,7 @@ namespace {
                     "streaming uses local playback after a failed retry");
 
                 failure.clear();
-                edited.back().password = L"fixture-" + std::to_wstring(secondPort);
+                edited.back().password = "fixture-" + std::to_string(secondPort);
                 manager.Apply(edited);
                 wait();
                 Check(manager.Active() == Home, "retry the corrected connection");
@@ -432,7 +388,7 @@ namespace {
                 const auto online = playback.Queue();
                 Check(online && online->Size() == 1, "show the remote row in Now Playing");
                 const auto queued = online->Tracks().Ref(0).GetLibrary();
-                edited.back().open = false;
+                edited.back().showTab = false;
                 manager.Apply(edited);
                 Check(manager.Active() == LocalLibrary && !manager.IsOpen(Home) && manager.IsOpen(Studio),
                     "unchecking a server disconnects only that session");
@@ -446,7 +402,7 @@ namespace {
 
                 // Cancel a pending reconnect and reopen before it can deliver
                 // its old completion. Neither cancellation should report a failure.
-                edited.back().open = true;
+                edited.back().showTab = true;
                 manager.Apply(edited);
                 manager.Close(Home);
                 manager.Apply(edited);
@@ -493,8 +449,8 @@ namespace {
                 Check(manager.Active() == LocalLibrary && manager.Ready() && manager.TabOrder().size() == 1 &&
                         queued.GetStatus().state != MC_LIBRARY_CONNECTED,
                     "closing the selected tab disconnects it and returns to Local");
-                const auto saved = LoadConnections();
-                Check(saved.profiles.size() == 2 && !saved.profiles[0].open && !saved.profiles[1].open,
+                const auto saved = RemoteLibrarySettings::Read();
+                Check(saved.profiles.size() == 2 && !saved.profiles[0].showTab && !saved.profiles[1].showTab,
                     "closed servers remain saved and unchecked");
             }
         }

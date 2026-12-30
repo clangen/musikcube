@@ -113,7 +113,7 @@ typedef struct mc_plugin_settings_service {
     void* context;
 
     /** Accept only whole numbers within the declared bounds. Use the default
-     * for an absent or incompatible value. The descriptor is borrowed for this call. */
+     * for an absent or incompatible value. Keep the descriptor valid until the call returns. */
     mc_result(MC_CALL* read_integer)(void* context, const mc_integer_setting* setting, int32_t* value);
 
     /* read a saved boolean, using fallback if it is absent or invalid. */
@@ -128,7 +128,7 @@ typedef struct mc_plugin_settings_service {
         mc_setting_text_fn read, void* user_data);
 
     /* validate a batch and persist it before publishing the in-memory update.
-    inputs are borrowed only for this call. zero entries are valid; later
+    keep inputs valid until the call returns. zero entries are valid. later
     duplicate keys win. invalid entries return MC_ERROR_INVALID_ARGUMENT;
     persistence failures return MC_ERROR_IO. both leave in-memory values
     unchanged; physical file replacement is not guaranteed atomic on I/O

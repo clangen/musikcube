@@ -46,6 +46,7 @@
 #include <app/layout/CategorySearchLayout.h>
 #include <app/layout/TrackSearchLayout.h>
 #include <app/window/TransportWindow.h>
+#include <app/util/LayoutSettings.h>
 #include <musikcore/settings.hpp>
 #include <musikcore/indexer.hpp>
 
@@ -60,7 +61,7 @@ namespace musik { namespace cube {
         public:
             DELETE_CLASS_DEFAULTS(LibraryLayout)
 
-            LibraryLayout(core::api::Context& musikcore, std::optional<core::api::Settings> layoutSettings);
+            LibraryLayout(core::api::Context& musikcore, std::optional<LayoutSettings> layoutSettings);
 
             void Shutdown();
             void OnIndexerEvent(mc_indexer_event_type event, int updates);
@@ -111,7 +112,7 @@ namespace musik { namespace cube {
 
             AsyncCallbackScope playlistWork;
             musik::core::api::Context& musikcore;
-            std::optional<core::api::Settings> layoutSettings;
+            std::optional<LayoutSettings> layoutSettings;
             musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
             std::shared_ptr<BrowseLayout> browseLayout;
             std::shared_ptr<DirectoryLayout> directoryLayout;

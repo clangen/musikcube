@@ -511,7 +511,7 @@ impl Library {
     }
 
     /// Discover fields, tests and orders for the given owner. Copies the
-    /// callback's borrowed data before returning control to the library.
+    /// data before the callback returns.
     pub fn track_predicate_query_schema(
         &self,
         context: &Context,

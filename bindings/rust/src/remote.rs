@@ -39,8 +39,9 @@ impl RemoteState {
 }
 
 /// Server encoder for audio streamed to the local playback service.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum RemoteEncoder {
+    #[default]
     /// MPEG Layer III.
     Mp3,
     /// Opus.
@@ -53,6 +54,18 @@ pub enum RemoteEncoder {
     Aac,
 }
 
+impl RemoteEncoder {
+    fn raw(self) -> u32 {
+        match self {
+            RemoteEncoder::Mp3 => ffi::MC_REMOTE_TRANSCODER_MP3,
+            RemoteEncoder::Opus => ffi::MC_REMOTE_TRANSCODER_OPUS,
+            RemoteEncoder::Vorbis => ffi::MC_REMOTE_TRANSCODER_OGG,
+            RemoteEncoder::Flac => ffi::MC_REMOTE_TRANSCODER_FLAC,
+            RemoteEncoder::Aac => ffi::MC_REMOTE_TRANSCODER_AAC,
+        }
+    }
+}
+
 /// When to ask the server to transcode a track for local playback.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum RemoteTranscoding {
@@ -60,15 +73,15 @@ pub enum RemoteTranscoding {
     #[default]
     Original,
     /// Transcode only if no installed decoder recognizes the extension.
-    Unrecognized(RemoteEncoder),
+    Unrecognized,
     /// Transcode every track.
-    Always(RemoteEncoder),
+    Always,
 }
 
 /// Connection settings copied when a session is created. Zero ports use the
 /// server defaults. Passwords are deliberately omitted from Debug output.
 #[derive(Default)]
-pub struct RemoteOptions<'a> {
+pub struct RemoteSessionOptions<'a> {
     /// Server hostname or address. No URI scheme.
     pub host: &'a str,
     /// Authentication password, copied at creation or configuration.
@@ -87,9 +100,39 @@ pub struct RemoteOptions<'a> {
     pub max_pending_queries: u64,
     /// Requested encoding for local streaming. Defaults to original files.
     pub transcoding: RemoteTranscoding,
+    /// Preferred encoder when transcoding is active.
+    pub encoder: RemoteEncoder,
     /// Target bitrate in kbps (1–9998). Zero selects the server default of 128.
     pub bitrate_kbps: u32,
 }
+impl RemoteSessionOptions<'_> {
+    pub(crate) fn raw(
+        &self,
+        host: &std::ffi::CStr,
+        password: &std::ffi::CStr,
+    ) -> ffi::mc_remote_session_options {
+        let mode = match self.transcoding {
+            RemoteTranscoding::Original => ffi::MC_REMOTE_TRANSCODE_ORIGINAL,
+            RemoteTranscoding::Unrecognized => ffi::MC_REMOTE_TRANSCODE_UNRECOGNIZED,
+            RemoteTranscoding::Always => ffi::MC_REMOTE_TRANSCODE_ALWAYS,
+        };
+        ffi::mc_remote_session_options {
+            struct_size: size_of::<ffi::mc_remote_session_options>() as u32,
+            host: host.as_ptr(),
+            password: password.as_ptr(),
+            websocket_port: self.websocket_port,
+            http_port: self.http_port,
+            websocket_tls: self.websocket_tls,
+            http_tls: self.http_tls,
+            http_tls_allow_untrusted_certificate: u32::from(self.allow_untrusted_http_certificate),
+            max_pending_queries: self.max_pending_queries,
+            transcode_mode: mode,
+            transcoder_format: self.encoder.raw(),
+            transcoder_bitrate_kbps: self.bitrate_kbps,
+        }
+    }
+}
+
 handle!(
     SessionHandle,
     mc_remote_session,
@@ -139,38 +182,10 @@ pub struct RemoteSession {
 
 impl RemoteSession {
     /// Create a connection without connecting yet or changing saved settings.
-    pub fn new(options: RemoteOptions<'_>) -> Result<Self> {
+    pub fn new(options: RemoteSessionOptions<'_>) -> Result<Self> {
         let host = crate::error::c_string(options.host)?;
         let password = crate::error::c_string(options.password)?;
-        let (mode, encoder) = match options.transcoding {
-            RemoteTranscoding::Original => (ffi::MC_REMOTE_TRANSCODE_ORIGINAL, RemoteEncoder::Mp3),
-            RemoteTranscoding::Unrecognized(encoder) => {
-                (ffi::MC_REMOTE_TRANSCODE_UNRECOGNIZED, encoder)
-            }
-            RemoteTranscoding::Always(encoder) => (ffi::MC_REMOTE_TRANSCODE_ALWAYS, encoder),
-        };
-        let options = ffi::mc_remote_options {
-            struct_size: size_of::<ffi::mc_remote_options>() as u32,
-            host: host.as_ptr(),
-            password: password.as_ptr(),
-            websocket_port: options.websocket_port,
-            http_port: options.http_port,
-            websocket_tls: options.websocket_tls,
-            http_tls: options.http_tls,
-            http_tls_allow_untrusted_certificate: u32::from(
-                options.allow_untrusted_http_certificate,
-            ),
-            max_pending_queries: options.max_pending_queries,
-            transcode_mode: mode,
-            transcoder_format: match encoder {
-                RemoteEncoder::Mp3 => ffi::MC_REMOTE_TRANSCODER_MP3,
-                RemoteEncoder::Opus => ffi::MC_REMOTE_TRANSCODER_OPUS,
-                RemoteEncoder::Vorbis => ffi::MC_REMOTE_TRANSCODER_OGG,
-                RemoteEncoder::Flac => ffi::MC_REMOTE_TRANSCODER_FLAC,
-                RemoteEncoder::Aac => ffi::MC_REMOTE_TRANSCODER_AAC,
-            },
-            transcoder_bitrate_kbps: options.bitrate_kbps,
-        };
+        let options = options.raw(&host, &password);
         let mut raw = ptr::null_mut();
         check("create remote", unsafe { ffi::mc_remote_session_create(&options, &mut raw) })?;
         Ok(Self {

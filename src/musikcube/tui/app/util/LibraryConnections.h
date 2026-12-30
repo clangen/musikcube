@@ -7,6 +7,8 @@ and routes playback to the local machine or the selected server.
 use `Profiles()` to edit all saved servers. only profiles with `showTab`
 appear alongside `LocalLibrary` and connect in the background. */
 
+#include "LayoutSettings.h"
+#include "../../../shared/RemoteLibrarySettings.h"
 #include <musikcore/context.hpp>
 #include <musikcore/library.h>
 #include <musikcore/settings.hpp>
@@ -19,32 +21,6 @@ appear alongside `LocalLibrary` and connect in the background. */
 #include <vector>
 
 namespace musik { namespace cube {
-    using ServerId = int32_t;
-    inline constexpr ServerId LocalLibrary = 0;
-
-    struct ServerProfile {
-        /* include every saved field when checking for unsaved edits. */
-        bool operator==(const ServerProfile&) const = default;
-
-        /* compare the settings that determine whether an open session can be reused.
-        changing the display name or playback destination alone preserves the session. */
-        bool SameConnection(const ServerProfile& other) const;
-
-        ServerId id = LocalLibrary;
-        std::string name;
-        std::string host;
-        std::string password;
-        int websocketPort = MC_REMOTE_DEFAULT_WEBSOCKET_PORT;
-        int httpPort = MC_REMOTE_DEFAULT_HTTP_PORT;
-        bool tls = false;
-        bool allowUntrusted = false;
-        bool transcode = false;
-        std::string format = "ogg";
-        int bitrate = 192;
-        bool controlPlayback = false;
-        bool showTab = true;
-    };
-
     class LibraryConnections {
     public:
         /* the caller owns the core context and must keep it alive for the lifetime of this object.
@@ -54,11 +30,10 @@ namespace musik { namespace cube {
 
         ~LibraryConnections();
 
-        /* connect visible tabs and restore the last selection at startup.
-        on first use, import the remote profile from the legacy settings. */
+        /* connect visible tabs and restore the last selection at startup. */
         mc_result Restore();
 
-        /* save the selection for the next launch and update `Active()`. even after
+        /* update `Active()` even if saving the selection fails. even after
         `MC_OK`, check `Ready()` before querying the library and check again in the
         change callback if the server is still connecting. */
         mc_result Select(ServerId id);
@@ -76,18 +51,19 @@ namespace musik { namespace cube {
 
         /* return true if saving this profile would switch or reopen the active library.
         ask about unsaved playlist edits before applying such a change. */
-        bool WouldReopenLibrary(const ServerProfile& profile) const;
+        bool WouldReopenLibrary(const SavedRemoteLibrary& profile) const;
 
         /* add a remote profile when its id is `LocalLibrary`, or update the matching profile.
         connect visible profiles when added, replaced or rechecked. hiding the
         selected tab switches to the local library. */
-        mc_result Save(ServerProfile profile);
+        mc_result Save(SavedRemoteLibrary profile);
 
         /* release remote sessions and their listeners before shutting down the core context. */
         void Shutdown();
 
-        /* return the saved remote profiles in tab order. */
-        const std::vector<ServerProfile>& Profiles() const { return this->profiles; }
+        /* tab order includes local. the editor list includes hidden profiles. */
+        const std::vector<ServerId>& TabOrder() const { return this->settings->order; }
+        const std::vector<SavedRemoteLibrary>& Profiles() const { return this->settings->profiles; }
 
         bool HasRemoteTabs() const;
 
@@ -120,19 +96,19 @@ namespace musik { namespace cube {
 
         /* open the saved view and filters for the selected library. return `std::nullopt`
         while connecting or if the settings store cannot be opened. */
-        std::optional<core::api::Settings> OpenLayoutSettings() const;
+        std::optional<LayoutSettings> OpenLayoutSettings() const;
 
     private:
         struct Connection;
 
-        const ServerProfile* FindTab(ServerId id) const;
+        const SavedRemoteLibrary* FindTab(ServerId id) const;
         mc_result Activate(bool retry = false);
-        mc_result Connect(const ServerProfile& profile, bool retry = false);
+        mc_result Connect(const SavedRemoteLibrary& profile, bool retry = false);
         void Refresh(ServerId id);
 
         core::api::Context& context;
         std::function<void(bool libraryChanged)> changed;
-        std::vector<ServerProfile> profiles;
+        std::shared_ptr<RemoteLibrarySettings> settings = std::make_shared<RemoteLibrarySettings>();
         std::map<ServerId, std::unique_ptr<Connection>> connections;
         ServerId active = LocalLibrary;
         bool ready = true;

@@ -469,7 +469,7 @@ impl Drop for Context {
         }
 
         /* safe Rust cannot move this runtime to another thread or release it
-        during a borrowed dispatch. an unexpected native refusal must not free
+        while dispatch is running. an unexpected native refusal must not free
         callback storage still referenced by native workers. */
         let Ok(dispatch) = self.prepare_shutdown() else {
             std::process::abort();

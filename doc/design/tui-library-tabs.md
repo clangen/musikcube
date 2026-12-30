@@ -73,7 +73,8 @@ connects again on the next launch.
 
 Press **a** to add a library or **e** to edit the highlighted one. You can
 also click a field to edit it directly. **Tab** and **Shift+Tab** move
-between fields. **Alt+S** saves and returns to the list. Saving a new
+between fields. **Alt+S** updates the profile in place and returns to the list without an
+overwrite prompt. Saving a new
 library starts a background connection and leaves the current library selected.
 Changing connection settings replaces the session and starts a new login
 if the library is checked. Pressing **Esc** or clicking another library with
@@ -120,25 +121,79 @@ Disconnecting and renaming both preserve the session so a
 queued tracks. Removing a profile or replacing its connection can leave its
 queue entries unavailable.
 
-At startup, the TUI restores the last selection and starts connections to all
+Switching tabs still works if the TUI cannot save the selection. It logs a
+warning and restores the last successfully saved selection on the next launch.
+
+At startup, the TUI starts connections to all
 checked servers, even when the local library or daemon is selected.
 [Restored queue entries](../adr/0013-playback-session-identity.md) become
 available as their servers connect. Playback skips entries that are still offline.
 
-## Settings and compatibility
+## Shared remote libraries
 
-The TUI stores ordered profiles and the selected ID in the named settings
-store `apps/tui-libraries.json`. The per-profile `Server<N>ShowTab` setting
-defaults to true for existing profiles. On first use the TUI imports an existing
-configured remote and its playback preference. The previous settings remain intact.
-Passwords in both stores are plain text. Removing a profile clears its saved
-credentials from the new store. It does not erase the original settings.
+The TUI, WinAPI, AppKit and egui use `apps/remote-libraries.json` under the
+musikcube data directory. A missing file starts with Local alone. The clients
+leave earlier settings and session files untouched and do not import them.
 
-Each library has a separate [named settings store](../../include/musikcore/settings.h)
-at `apps/tui-session-<profile-id>-<database-uuid>.json`. Local uses profile
-ID `0`. Two profiles can point to the same database and keep separate views.
-Renaming a profile keeps its view. Replacing a database with one that has a
-different UUID starts a fresh view.
+[The settings API](../../include/musikcore/settings.h) reads and saves one
+`mc_remote_library_settings` snapshot. The `servers` array contains every
+saved library. Each `mc_saved_remote_library` has an ID, display name,
+playback preference and [session options](../../include/musikcore/library.h).
+The `tabs` array lists IDs in display order and determines which servers to
+connect at startup. It always includes Local (0). The selected ID must be
+in `tabs`. Only egui resolves local daemon entries. The other clients retain
+those entries without connecting to them. When a daemon is selected, these
+clients show Local and preserve the daemon selection during profile edits.
+
+For example, this document opens Home and Local, with Home selected.
+Studio is saved and unchecked.
+
+```json
+{
+  "servers": [
+    {
+      "id": 1,
+      "name": "Home",
+      "host": "music.local",
+      "metadata_port": 7905,
+      "audio_port": 7906,
+      "streaming": "Original",
+      "encoder": "Mp3",
+      "bitrate": 128,
+      "sessionLayout": {
+        "tui": {
+          "12345678-1234-4123-8123-123456789abc": {
+            "LastLibraryView": "TrackFilter",
+            "LastTrackFilter": "jazz"
+          }
+        }
+      }
+    },
+    { "id": 2, "name": "Studio", "host": "studio.local" }
+  ],
+  "tabs": [1, 0],
+  "selected": 1
+}
+```
+
+On Windows musikcore protects the entire document with DPAPI and saves the
+encoded result in the JSON field `dpapi`. On macOS and Linux the file contains
+plain text, including passwords. New files grant read and write access only
+to the owner. Removing a library deletes its credentials and all its layouts.
+
+Each read returns a revision. During save, musikcore locks the file for
+writers, checks the revision, preserves the other frontends' layouts by ID
+and atomically replaces the file. If another client changed the shared
+settings, the write returns `MC_ERROR_STALE_SNAPSHOT`. Restart the client
+to reload before editing again. A layout-only change in another frontend
+does not conflict.
+
+The TUI stores views by database UUID inside `sessionLayout.tui`.
+`LayoutSettings` maps the saved keys to a view enum, a directory root, browse
+state and separate track and category searches. Each view reads and returns
+only its own settings.
+Renaming a profile keeps its view. A replacement database starts a fresh
+view. Local keeps its own `apps/tui-session-0-<database-uuid>.json` file.
 
 `LibraryConnections::OpenLayoutSettings()` returns an empty optional while
 the library is connecting. If the store cannot be opened, the TUI logs
@@ -147,15 +202,16 @@ the error and uses the default view without persisting layout changes.
 With session saving enabled, the TUI saves the active view and its filters,
 category selection or directory root when `LibraryLayout` closes, including on
 a library switch or normal exit. Disabling session saving skips both restore
-and save. Removing a profile leaves its browsing file on disk. It can contain
-search text but has no credentials.
+and save. Saved layouts can contain search text. Category IDs are stored as
+integers in remote layouts and decimal strings in the local settings store
+to preserve all 64 bits.
 
 Version 4.0 starts with fresh browsing sessions. Version 3.0.5 shared one
 `session.json` across libraries and recorded no database identity for its
 category IDs or filters. The TUI leaves that file alone. Playback queue
 restore uses the [playback service's separate file](../adr/0013-playback-session-identity.md).
 
-Explicit [remote options](../../include/musikcore/library.h) use SDK defaults
+Explicit [remote session options](../../include/musikcore/library.h) use SDK defaults
 for latency timeout and version checks. The old advanced overrides apply
 only to daemon mode. Supporting those overrides for named servers would
 require an SDK decision about extending the options and updating bindings.
@@ -163,7 +219,7 @@ require an SDK decision about extending the options and updating bindings.
 ## Verification
 
 - [Two-server integration](../../tests/integration/transport/remote-query-transport.cpp)
-  covers migration, delayed and cancelled logins, session reuse and replacement,
+  covers profile validation, delayed and cancelled logins, session reuse and replacement,
   destination selection, startup after explicit disconnect, tab visibility and shutdown.
 - [Library tabs](../../tests/ui/scenarios/library-tabs.js) exercises the
   production TUI with background logins on save and restart, saved checkboxes, keyboard and mouse

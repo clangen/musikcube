@@ -45,15 +45,12 @@
 
 #include <app/util/Messages.h>
 #include <app/util/Hotkeys.h>
-#include <app/util/SettingKeys.h>
 
 
 using namespace musik::core;
 using namespace musik::core::runtime;
 using namespace musik::cube;
 using namespace cursespp;
-
-namespace keys = musik::cube::prefs::keys;
 
 constexpr int kSearchHeight = 3;
 constexpr int kRequeryIntervalMs = 300;
@@ -75,22 +72,18 @@ void CategorySearchLayout::CancelSearchRequests() {
     this->genres->CancelQuery();
 }
 
-void CategorySearchLayout::LoadLayoutSettings(const api::Settings& layoutSettings) {
-    const std::string lastFilter = layoutSettings.GetString(keys::LastCategoryFilter);
-    if (lastFilter.size()) {
-        this->input->SetText(lastFilter);
+void CategorySearchLayout::LoadLayoutSettings(const LayoutSettings::Search& settings) {
+    this->matchType = settings.matchType;
+    if (!settings.filter.empty()) {
+        this->input->SetText(settings.filter);
     }
-
-    const auto mode = layoutSettings.GetInt(keys::LastCategoryFilterMatchType, musik::cube::prefs::SearchSubstring);
-    this->matchType = mode == musik::cube::prefs::SearchRegex ? MC_TRACK_SEARCH_REGEX : MC_TRACK_SEARCH_SUBSTRING;
 }
 
-void CategorySearchLayout::SaveLayoutSettings(api::Settings& layoutSettings) const {
-    layoutSettings.SetString(keys::LastCategoryFilter, this->input->GetText());
-    layoutSettings.SetInt(keys::LastCategoryFilterMatchType,
-        this->matchType == MC_TRACK_SEARCH_REGEX
-            ? musik::cube::prefs::SearchRegex
-            : musik::cube::prefs::SearchSubstring);
+LayoutSettings::Search CategorySearchLayout::GetLayoutSettings() const {
+    return {
+        .filter = this->input->GetText(),
+        .matchType = this->matchType,
+    };
 }
 
 void CategorySearchLayout::OnLayout() {

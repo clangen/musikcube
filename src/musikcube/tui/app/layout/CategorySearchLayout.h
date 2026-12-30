@@ -41,6 +41,7 @@
 #include <app/window/CategoryListView.h>
 #include <app/window/TrackListView.h>
 
+#include <app/util/LayoutSettings.h>
 #include <musikcore/settings.hpp>
 
 #include <sigslot/sigslot.h>
@@ -60,8 +61,8 @@ namespace musik {
 
                 void FocusInput();
                 void CancelSearchRequests();
-                void LoadLayoutSettings(const musik::core::api::Settings& layoutSettings);
-                void SaveLayoutSettings(musik::core::api::Settings& layoutSettings) const;
+                void LoadLayoutSettings(const LayoutSettings::Search& settings);
+                LayoutSettings::Search GetLayoutSettings() const;
 
                 /* IWindow */
                 void OnVisibilityChanged(bool visible) override;

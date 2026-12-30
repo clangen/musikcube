@@ -36,7 +36,7 @@ fn until(
 }
 /* use the saved connection without exposing credentials or modifying remote playlists. */
 pub fn run(plugins: &Path) -> Result<()> {
-    let mut profiles = Profiles::load()?;
+    let (mut profiles, _) = Profiles::load().map_err(|e| e.to_string())?;
     let id = profiles
         .get(profiles.selected)
         .or(profiles.servers.first())

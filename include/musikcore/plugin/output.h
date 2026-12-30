@@ -65,7 +65,7 @@ typedef struct mc_output_options {
     /* negotiated PCM format, copied during prepare; default unset. */
     mc_audio_format format;
 
-    /* NUL-terminated UTF-8 device ID, borrowed until prepare returns. NULL or an empty string selects
+    /* NUL-terminated UTF-8 device ID, valid until prepare returns. NULL or an empty string selects
        the default device. */
     const char* device_id;
 

@@ -36,14 +36,11 @@
 #include "BrowseLayout.h"
 #include <app/util/Locale.h>
 #include <app/util/Messages.h>
-#include <app/util/SettingKeys.h>
 #include <app/util/WindowUtil.h>
 
 using namespace musik::core;
 using namespace musik::cube;
 using namespace cursespp;
-
-namespace keys = musik::cube::prefs::keys;
 
 namespace {
     constexpr int kMaxCategoryWidth = 40;
@@ -146,29 +143,24 @@ void BrowseLayout::InitializeWindows() {
     this->trackList->Invalidated.connect(this, &BrowseLayout::OnListInvalidated);
 }
 
-void BrowseLayout::LoadLayoutSettings(const api::Settings& layoutSettings) {
-    const std::string field = layoutSettings.GetString(keys::LastBrowseCategoryType, "");
-    const int64_t id = static_cast<int64_t>(layoutSettings.GetDouble(keys::LastBrowseCategoryId, -1.0));
-    if (field.size()) {
-        this->SwitchCategory(field);
-        this->categoryList->Requery(id);
+void BrowseLayout::LoadLayoutSettings(const LayoutSettings::Browse& settings) {
+    if (!settings.categoryType.empty()) {
+        this->SwitchCategory(settings.categoryType);
+        this->categoryList->Requery(settings.categoryId);
     }
-    this->showCategoryListFilter = layoutSettings.GetBool(keys::LastBrowseFilterVisible, false);
-    if (this->showCategoryListFilter) {
-        const std::string filter = layoutSettings.GetString(keys::LastBrowseFilter);
-        if (filter != this->currentFilter) {
-            this->categoryListFilter->SetText(filter);
-        }
+    this->showCategoryListFilter = settings.filterVisible;
+    if (settings.filterVisible && settings.filter != this->currentFilter) {
+        this->categoryListFilter->SetText(settings.filter);
     }
 }
 
-void BrowseLayout::SaveLayoutSettings(api::Settings& layoutSettings) const {
-    const auto type = this->categoryList->GetFieldName();
-    const double id = static_cast<double>(this->categoryList->GetSelectedId());
-    layoutSettings.SetString(keys::LastBrowseCategoryType, type);
-    layoutSettings.SetDouble(keys::LastBrowseCategoryId, id);
-    layoutSettings.SetBool(keys::LastBrowseFilterVisible, this->showCategoryListFilter);
-    layoutSettings.SetString(keys::LastBrowseFilter, this->currentFilter);
+LayoutSettings::Browse BrowseLayout::GetLayoutSettings() const {
+    return {
+        .categoryType = this->categoryList->GetFieldName(),
+        .categoryId = this->categoryList->GetSelectedId(),
+        .filterVisible = this->showCategoryListFilter,
+        .filter = this->currentFilter,
+    };
 }
 
 void BrowseLayout::OnIndexerProgress(int count) {

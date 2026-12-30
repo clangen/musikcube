@@ -136,8 +136,8 @@ struct mc_remote_session {
 
 using namespace musik::core::ffi;
 
-mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_remote_session **out_session) {
-    if (!out_session || *out_session || !options || options->struct_size < offsetof(mc_remote_options, http_tls_allow_untrusted_certificate) ||
+mc_result MC_CALL mc_remote_session_create(const mc_remote_session_options *options, mc_remote_session **out_session) {
+    if (!out_session || *out_session || !options || options->struct_size < offsetof(mc_remote_session_options, http_tls_allow_untrusted_certificate) ||
         !valid_text(options->host, false) || !valid_text(options->password))
     {
         return MC_ERROR_INVALID_ARGUMENT;
@@ -157,10 +157,10 @@ mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_
         }
         config.websocketTls = options->websocket_tls;
         config.httpTls = options->http_tls;
-        if (options->struct_size >= offsetof(mc_remote_options, http_tls_allow_untrusted_certificate) + sizeof(options->http_tls_allow_untrusted_certificate)) {
+        if (options->struct_size >= offsetof(mc_remote_session_options, http_tls_allow_untrusted_certificate) + sizeof(options->http_tls_allow_untrusted_certificate)) {
             config.httpTlsAllowUntrustedCertificate = options->http_tls_allow_untrusted_certificate != 0;
         }
-        if (options->struct_size >= offsetof(mc_remote_options, transcode_mode) + sizeof(options->transcode_mode)) {
+        if (options->struct_size >= offsetof(mc_remote_session_options, transcode_mode) + sizeof(options->transcode_mode)) {
             const auto mode = options->transcode_mode;
             if (mode != MC_REMOTE_TRANSCODE_ORIGINAL && mode != MC_REMOTE_TRANSCODE_UNRECOGNIZED &&
                 mode != MC_REMOTE_TRANSCODE_ALWAYS)
@@ -168,11 +168,11 @@ mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_
                 return MC_ERROR_INVALID_ARGUMENT;
             }
             const auto format = options->struct_size >=
-                    offsetof(mc_remote_options, transcoder_format) + sizeof(options->transcoder_format)
+                    offsetof(mc_remote_session_options, transcoder_format) + sizeof(options->transcoder_format)
                 ? options->transcoder_format
                 : MC_REMOTE_TRANSCODER_MP3;
             const auto bitrate = options->struct_size >=
-                    offsetof(mc_remote_options, transcoder_bitrate_kbps) + sizeof(options->transcoder_bitrate_kbps)
+                    offsetof(mc_remote_session_options, transcoder_bitrate_kbps) + sizeof(options->transcoder_bitrate_kbps)
                 ? options->transcoder_bitrate_kbps
                 : 0;
             if (bitrate > RemoteLibraryService::MaxTranscoderBitrateKbps) {
@@ -203,7 +203,7 @@ mc_result MC_CALL mc_remote_session_create(const mc_remote_options *options, mc_
             }
         }
         const auto maxPendingQueries = options->struct_size >=
-            offsetof(mc_remote_options, max_pending_queries) + sizeof(options->max_pending_queries) &&
+            offsetof(mc_remote_session_options, max_pending_queries) + sizeof(options->max_pending_queries) &&
             options->max_pending_queries
                 ? options->max_pending_queries
                 : RemoteLibraryService::DefaultMaxPendingQueries;

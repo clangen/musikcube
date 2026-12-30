@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     mc_context_options host = MC_CONTEXT_OPTIONS_DEFAULT;
     host.services = MC_SERVICE_NONE;
 
-    mc_remote_options endpoint = MC_REMOTE_OPTIONS_DEFAULT;
+    mc_remote_session_options endpoint = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
     endpoint.host = argv[1];
     endpoint.websocket_port = (uint16_t) port;
 

@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #include <musikcore/musikcore.hpp>
 #include "../shared/queue-removal.h"
+#include "../shared/RemoteLibrarySettings.h"
 #import "TrackResults.h"
 #import "LibraryBar.h"
 #import "PlaylistEditor.h"
@@ -16,7 +17,9 @@ inline NSString *const closeToMenuBarKey = @"CloseToMenuBar";
 
 NSDictionary *Preferences();
 NSString *NewConnectionID();
+musik::cube::SavedRemoteLibrary ServerProfileFromFields(NSDictionary *fields);
 void SetPreference(NSString *key, id value);
+mc_result SaveConnections(NSArray<NSDictionary *> *profiles, NSArray<NSString *> *open);
 void SavePreferences();
 
 constexpr CGFloat iconSize = 16;

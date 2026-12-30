@@ -17,22 +17,23 @@ void LibraryTabsWindow::SetTabs(const LibraryConnections& connections, bool sync
     this->tabs.clear();
     this->selected = 0;
     const auto local = _TSTR("settings_library_type_local");
-    this->tabs.push_back({
-        .id = LocalLibrary,
-        .label = syncing ? u8fmt(_TSTR("library_tab_syncing"), local.c_str()) : local,
-        .connected = connections.IsConnected(LocalLibrary),
-    });
-    for (const auto& profile : connections.Profiles()) {
-        if (!profile.showTab) {
-            continue;
-        }
-        if (profile.id == connections.Active()) {
+    for (auto id : connections.TabOrder()) {
+        if (id == connections.Active()) {
             this->selected = this->tabs.size();
         }
+        const auto& profiles = connections.Profiles();
+        const auto profile = std::ranges::find(profiles, id, &SavedRemoteLibrary::id);
+        auto label = profile != profiles.end() ? profile->Title() : local;
+        if (id == LocalLibrary && syncing) {
+            label = u8fmt(_TSTR("library_tab_syncing"), local.c_str());
+        }
+        else if (profile != profiles.end() && label == local) {
+            label += " (" + profile->host + ")";
+        }
         this->tabs.push_back({
-            .id = profile.id,
-            .label = profile.name,
-            .connected = connections.IsConnected(profile.id),
+            .id = id,
+            .label = std::move(label),
+            .connected = connections.IsConnected(id),
         });
     }
     if (!this->IsFocused() || this->cursor >= this->tabs.size()) {

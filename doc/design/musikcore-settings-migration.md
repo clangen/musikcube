@@ -41,11 +41,13 @@ Check startup with a saved queue in both paused and playing modes, and verify th
 
 ## Remote library
 
-The public `mc_remote_session_create()` accepts connection options for an independent session. The TUI uses the managed remote library, which reads saved settings through `remoteOptionsFromSettings()` and can connect during startup. Reuse the options type, and give the host a way to configure the managed remote before its first connection and when the user applies edits. [Remote session API](../../include/musikcore/library.h) · [Managed library creation](../../src/musikcore/library/LibraryServices.cpp)
+Desktop clients use [shared remote libraries](tui-library-tabs.md#shared-remote-libraries).
+Each checked library opens an independent session using `mc_remote_session_create()`.
+The following keys concern the separate managed remote library, including local daemon mode.
 
 | Settings | What the host or API would need |
 | --- | --- |
-| `RemoteLibraryHostname`, `RemoteLibraryPassword`, `RemoteLibraryWssPort`, `RemoteLibraryHttpPort`, `RemoteLibraryWssTls`, `RemoteLibraryHttpTls`, `RemoteLibraryHttpTlsAllowUntrustedCertificate` | All seven have fields in `mc_remote_options`. The host can read the saved values and supply them together. |
+| `RemoteLibraryHostname`, `RemoteLibraryPassword`, `RemoteLibraryWssPort`, `RemoteLibraryHttpPort`, `RemoteLibraryWssTls`, `RemoteLibraryHttpTls`, `RemoteLibraryHttpTlsAllowUntrustedCertificate` | All seven have fields in `mc_remote_session_options`. The host can read the saved values and supply them together. |
 | `RemoteLibraryLatencyTimeoutMs`, `RemoteLibraryIgnoreVersionMismatch` | Expose the timeout and version-check policy in the remote options. |
 | `RemoteLibraryTranscoderEnabled`, `RemoteLibraryTranscoderFormat`, `RemoteLibraryTranscoderBitrate` | Let the host request transcoding with a format and bitrate. Preserve the existing behavior when transcoding is disabled. |
 | `RemoteLibraryConnectLocal` | The host knows when local-daemon mode is active. It can derive the loopback address, ports, and password from the server settings and supply ordinary connection options. |

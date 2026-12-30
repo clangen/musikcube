@@ -153,7 +153,7 @@ namespace {
         }
 
         mc_settings_store* invalid = nullptr;
-        for (const char* name : {"", "../settings", "A", "nul.json", "a/b"}) {
+        for (const char* name : {"", "../settings", "A", "nul.json", "a/b", "remote-libraries"}) {
             if (mc_settings_open_named(name, &invalid) != MC_ERROR_INVALID_ARGUMENT || invalid) {
                 return false;
             }
@@ -1508,7 +1508,7 @@ namespace {
         if (!configuration) {
             return false;
         }
-        auto endpoint = mc_remote_options MC_REMOTE_OPTIONS_DEFAULT;
+        auto endpoint = mc_remote_session_options MC_REMOTE_SESSION_OPTIONS_DEFAULT;
         endpoint.host = "127.0.0.1";
         endpoint.websocket_port = configuration->metadataPort;
         endpoint.password = fixturePassword;

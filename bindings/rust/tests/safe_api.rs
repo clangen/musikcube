@@ -3,8 +3,8 @@ mod support;
 /* these tests use private library directories and SQLite fixtures. they
 exercise the installed C ABI without starting plugins or reading user settings. */
 use musikcore::{
-    Context, ErrorKind, Library, LibraryAccess, RemoteOptions, RemoteSession, RemoteState, Search,
-    Services, TrackField, TrackRange, track_fields,
+    Context, ErrorKind, Library, LibraryAccess, RemoteSession, RemoteSessionOptions, RemoteState,
+    Search, Services, TrackField, TrackRange, track_fields,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -287,7 +287,7 @@ fn remote_observer_replacement_removal_and_owned_session_lifetime() {
     observer retirement. queued callbacks must not access replaced closures. */
     let _lock = runtime();
     let context = Context::builder().services(Services::NONE).build().unwrap();
-    let remote = RemoteSession::new(RemoteOptions {
+    let remote = RemoteSession::new(RemoteSessionOptions {
         host: "127.0.0.1",
         ..Default::default()
     })
@@ -565,7 +565,7 @@ fn moved_builder_wakes_the_thread_that_builds_the_context() {
     let builder = Context::builder().services(Services::NONE);
     let elapsed = std::thread::spawn(move || {
         let context = builder.build().unwrap();
-        let remote = RemoteSession::new(RemoteOptions {
+        let remote = RemoteSession::new(RemoteSessionOptions {
             host: "127.0.0.1",
             ..Default::default()
         })

@@ -17,7 +17,7 @@ namespace musik { namespace core { namespace api {
         using ConnectCompletion =
             std::function<void(mc_result status, mc_remote_state state, std::string_view diagnostic)>;
 
-        explicit RemoteSession(const mc_remote_options& options) {
+        explicit RemoteSession(const mc_remote_session_options& options) {
             mc_remote_session* handle = nullptr;
             const auto result = mc_remote_session_create(&options, &handle);
             if (result != MC_OK) {

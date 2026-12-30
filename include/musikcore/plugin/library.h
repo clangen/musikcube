@@ -50,8 +50,8 @@ typedef void (MC_CALL* mc_library_album_list_fn)(void* user_data,
 typedef void (MC_CALL* mc_library_text_fn)(void* user_data, mc_string_view text);
 
 /* lets a plugin read the local library using specific operations. calls may
-block on the database and invoke their callbacks before returning. query scope
-is borrowed during the call; null includes all sources. source scope filters
+block on the database and invoke their callbacks before returning. keep the query scope
+valid until the call returns. null includes all sources. source scope filters
 browse results. changing scope leaves explicit IDs, saved playlist membership
 and the list of category fields unchanged. */
 typedef struct mc_plugin_library_service {
@@ -151,14 +151,14 @@ typedef struct mc_plugin_library_service {
 
     /* read artwork from the supplied library identity, including a remote
     origin. this blocking worker call is cancelled when the host stops. the
-    callback receives borrowed bytes only on success; keep library alive until
-    return. IDs are scoped to that library. */
+    callback receives bytes only on success. copy them before the callback returns.
+    keep the library alive until the call returns. IDs are scoped to that library. */
     mc_result (MC_CALL* read_library_thumbnail)(void* context, const mc_library* library,
         int64_t thumbnail_id, mc_thumbnail_completion_fn completion, void* user_data);
     /* return the track ID if it belongs to this library, or zero otherwise. */
     int64_t (MC_CALL* get_track_id)(void* context, const mc_track_ref* track);
 
-    /* borrow ordered IDs usable in this library while tracks is alive. an empty selection
+    /* the ordered IDs remain valid while tracks is alive. an empty selection
     succeeds with zero IDs. a foreign selection returns MC_ERROR_NOT_FOUND and no IDs. */
     mc_result (MC_CALL* get_track_ids)(void* context, const mc_track_list* tracks,
         const int64_t** ids, size_t* count);

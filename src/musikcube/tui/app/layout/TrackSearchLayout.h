@@ -42,6 +42,7 @@
 #include <app/window/TrackListView.h>
 
 #include <musikcore/context.h>
+#include <app/util/LayoutSettings.h>
 #include <musikcore/settings.hpp>
 
 #include <sigslot/sigslot.h>
@@ -72,8 +73,8 @@ namespace musik { namespace cube {
 
             void PlayFromTop();
             void FocusInput();
-            void LoadLayoutSettings(const musik::core::api::Settings& layoutSettings);
-            void SaveLayoutSettings(musik::core::api::Settings& layoutSettings) const;
+            void LoadLayoutSettings(const LayoutSettings::Search& settings);
+            LayoutSettings::Search GetLayoutSettings() const;
 
             /* IWindow */
             void OnVisibilityChanged(bool visible) override;

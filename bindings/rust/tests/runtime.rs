@@ -677,7 +677,7 @@ fn exercise(profile: &Path) {
         }
         plugins.apply_settings(SERVER_ID).unwrap();
     }
-    let mut remote = RemoteSession::new(RemoteOptions {
+    let mut remote = RemoteSession::new(RemoteSessionOptions {
         host: "127.0.0.1",
         password,
         websocket_port: metadata_port,

@@ -6,6 +6,7 @@
 #include "shared/layout/window-placement.h"
 #include "localization.h"
 #include "server.h"
+#include "shared/text/encoding.h"
 #include <commctrl.h>
 #include <algorithm>
 
@@ -28,14 +29,15 @@ namespace {
         SendDlgItemMessageW(dialog, control, CB_SETITEMDATA, index, value);
     }
 
-    void SelectChoice(HWND dialog, int control, uint32_t value) {
+    bool SelectChoice(HWND dialog, int control, uint32_t value) {
         const int count = static_cast<int>(SendDlgItemMessageW(dialog, control, CB_GETCOUNT, 0, 0));
         for (int index = 0; index < count; ++index) {
             if (SendDlgItemMessageW(dialog, control, CB_GETITEMDATA, index, 0) == value) {
                 SendDlgItemMessageW(dialog, control, CB_SETCURSEL, index, 0);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     template<class T> void ReadChoice(HWND dialog, int control, T& value) {
@@ -49,11 +51,11 @@ namespace {
     // in this copy until Apply, including changes made before switching rows.
     class Editor {
     public:
-        Editor(const Servers& profiles, ServerId selected)
+        Editor(const Servers& profiles, ServerId selected, ServerId nextId)
         : draft(profiles)
         , original(profiles)
         , selected(selected)
-        , nextId(NextServerId(profiles)) {}
+        , nextId(nextId) {}
 
         static INT_PTR CALLBACK DialogProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             if (message == WM_INITDIALOG) {
@@ -140,13 +142,13 @@ namespace {
             ListView_DeleteAllItems(list);
 
             for (int i = 0; i < static_cast<int>(draft.size()); ++i) {
-                auto title = draft[i].Title();
+                auto title = wtl::Wide(draft[i].Title());
                 LVITEMW item {};
                 item.mask = LVIF_TEXT;
                 item.iItem = i;
                 item.pszText = title.data();
                 ListView_InsertItem(list, &item);
-                ListView_SetCheckState(list, i, draft[i].open);
+                ListView_SetCheckState(list, i, draft[i].showTab);
             }
 
             if (index >= 0) {
@@ -166,7 +168,7 @@ namespace {
 
             const UINT changed = change.uOldState ^ change.uNewState;
             if (changed & LVIS_STATEIMAGEMASK) {
-                draft[row].open = ListView_GetCheckState(list, row) != FALSE;
+                draft[row].showTab = ListView_GetCheckState(list, row) != FALSE;
                 ListView_SetItemState(list, row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             }
 
@@ -182,13 +184,13 @@ namespace {
             current = row;
             const Server empty;
             const Server& s = row < 0 ? empty : draft[row];
-            SetDlgItemTextW(dialog, IDC_SERVER_NAME, s.name.c_str());
-            SetDlgItemTextW(dialog, IDC_SERVER_HOST, s.host.c_str());
-            SetDlgItemTextW(dialog, IDC_SERVER_PASSWORD, s.password.c_str());
+            SetDlgItemTextW(dialog, IDC_SERVER_NAME, wtl::Wide(s.name).c_str());
+            SetDlgItemTextW(dialog, IDC_SERVER_HOST, wtl::Wide(s.host).c_str());
+            SetDlgItemTextW(dialog, IDC_SERVER_PASSWORD, wtl::Wide(s.password).c_str());
 
             if (row >= 0) {
-                SetDlgItemInt(dialog, IDC_METADATA_PORT, s.metadata, FALSE);
-                SetDlgItemInt(dialog, IDC_AUDIO_PORT, s.audio, FALSE);
+                SetDlgItemInt(dialog, IDC_METADATA_PORT, s.websocketPort, FALSE);
+                SetDlgItemInt(dialog, IDC_AUDIO_PORT, s.httpPort, FALSE);
             }
             else {
                 SetDlgItemTextW(dialog, IDC_METADATA_PORT, L"");
@@ -197,10 +199,13 @@ namespace {
 
             SelectChoice(dialog, IDC_STREAMING_MODE, s.transcodeMode);
             SelectChoice(dialog, IDC_STREAMING_ENCODER, s.encoder);
-            SelectChoice(dialog, IDC_STREAMING_BITRATE, s.bitrateKbps);
+            if (!SelectChoice(dialog, IDC_STREAMING_BITRATE, s.bitrate)) {
+                AddChoice(dialog, IDC_STREAMING_BITRATE, std::to_wstring(s.bitrate) + L" kbps", s.bitrate);
+                SelectChoice(dialog, IDC_STREAMING_BITRATE, s.bitrate);
+            }
             CheckDlgButton(dialog, IDC_SERVER_TLS, s.tls);
             CheckDlgButton(dialog, IDC_ALLOW_UNTRUSTED, s.allowUntrusted);
-            CheckDlgButton(dialog, IDC_SERVER_PLAYBACK, s.controlPlaybackOnServer);
+            CheckDlgButton(dialog, IDC_SERVER_PLAYBACK, s.controlPlayback);
             EnableFields();
             loading = false;
             Validate();
@@ -218,7 +223,7 @@ namespace {
 
             // Server playback bypasses local streaming. Disable the choices
             // without clearing the user's preferred encoder or lossy bitrate.
-            const bool streaming = available && !draft[current].controlPlaybackOnServer;
+            const bool streaming = available && !draft[current].controlPlayback;
             const bool encoding = streaming && draft[current].transcodeMode != MC_REMOTE_TRANSCODE_ORIGINAL;
             const bool lossless = available && draft[current].encoder == MC_REMOTE_TRANSCODER_FLAC;
             EnableWindow(GetDlgItem(dialog, IDC_STREAMING_MODE), streaming);
@@ -237,25 +242,25 @@ namespace {
         void ReadFields() {
             auto& s = draft[current];
             const Server previous = s;
-            s.name = Trim(wtl::DialogText(dialog, IDC_SERVER_NAME));
-            s.host = Trim(wtl::DialogText(dialog, IDC_SERVER_HOST));
-            s.password = wtl::DialogText(dialog, IDC_SERVER_PASSWORD);
-            s.metadata = wtl::DialogUnsigned(dialog, IDC_METADATA_PORT).value_or(0);
-            s.audio = wtl::DialogUnsigned(dialog, IDC_AUDIO_PORT).value_or(0);
+            s.name = wtl::Utf8(Trim(wtl::DialogText(dialog, IDC_SERVER_NAME)));
+            s.host = wtl::Utf8(Trim(wtl::DialogText(dialog, IDC_SERVER_HOST)));
+            s.password = wtl::Utf8(wtl::DialogText(dialog, IDC_SERVER_PASSWORD));
+            s.websocketPort = wtl::DialogUnsigned(dialog, IDC_METADATA_PORT).value_or(0);
+            s.httpPort = wtl::DialogUnsigned(dialog, IDC_AUDIO_PORT).value_or(0);
             ReadChoice(dialog, IDC_STREAMING_MODE, s.transcodeMode);
             ReadChoice(dialog, IDC_STREAMING_ENCODER, s.encoder);
-            ReadChoice(dialog, IDC_STREAMING_BITRATE, s.bitrateKbps);
+            ReadChoice(dialog, IDC_STREAMING_BITRATE, s.bitrate);
             s.tls = IsDlgButtonChecked(dialog, IDC_SERVER_TLS) == BST_CHECKED;
             s.allowUntrusted = s.tls && IsDlgButtonChecked(dialog, IDC_ALLOW_UNTRUSTED) == BST_CHECKED;
-            s.controlPlaybackOnServer = IsDlgButtonChecked(dialog, IDC_SERVER_PLAYBACK) == BST_CHECKED;
+            s.controlPlayback = IsDlgButtonChecked(dialog, IDC_SERVER_PLAYBACK) == BST_CHECKED;
 
             if (!s.SameEndpoint(previous)) {
                 // Never carry a saved password or trust exception to a new
                 // endpoint. A new profile can still be filled in top to bottom.
                 loading = true;
                 if (const auto* saved = FindServer(original, s.id)) {
-                    s.password = s.SameEndpoint(*saved) ? saved->password : L"";
-                    SetDlgItemTextW(dialog, IDC_SERVER_PASSWORD, s.password.c_str());
+                    s.password = s.SameEndpoint(*saved) ? saved->password : "";
+                    SetDlgItemTextW(dialog, IDC_SERVER_PASSWORD, wtl::Wide(s.password).c_str());
                 }
 
                 s.allowUntrusted = false;
@@ -263,7 +268,7 @@ namespace {
                 loading = false;
             }
 
-            auto title = s.Title();
+            auto title = wtl::Wide(s.Title());
             ListView_SetItemText(list, current, 0, title.data());
             EnableFields();
             Validate();
@@ -272,14 +277,14 @@ namespace {
         void Add() {
             Server profile;
             profile.id = nextId++;
-            profile.host = L"localhost";
+            profile.host = "localhost";
             draft.push_back(std::move(profile));
             Populate(static_cast<int>(draft.size()) - 1);
             SetFocus(GetDlgItem(dialog, IDC_SERVER_NAME));
         }
 
         void Remove() {
-            const auto prompt = Localize(L"remove_connection") + L"\n\n" + draft[current].Title();
+            const auto prompt = Localize(L"remove_connection") + L"\n\n" + wtl::Wide(draft[current].Title());
             if (MessageBoxW(dialog, prompt.c_str(), Localize(L"connections").c_str(),
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) != IDYES)
             {
@@ -321,8 +326,8 @@ namespace {
     };
 }
 
-std::optional<Servers> EditConnections(HWND parent, const Servers& profiles, ServerId selected) {
-    Editor editor(profiles, selected);
+std::optional<Servers> EditConnections(HWND parent, const Servers& profiles, ServerId selected, ServerId nextId) {
+    Editor editor(profiles, selected, nextId);
     const auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SERVER), parent,
         Editor::DialogProc, reinterpret_cast<LPARAM>(&editor));
     if (result == IDOK) {

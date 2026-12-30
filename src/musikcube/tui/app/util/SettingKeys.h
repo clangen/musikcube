@@ -49,17 +49,7 @@ namespace musik { namespace cube { namespace prefs {
         extern const std::string StartMinimized;
         extern const std::string AutoUpdateCheck;
         extern const std::string LastAcknowledgedUpdateVersion;
-        extern const std::string LastLibraryView;
         extern const std::string LastVisualizer;
-        extern const std::string LastBrowseCategoryType;
-        extern const std::string LastBrowseCategoryId;
-        extern const std::string LastBrowseDirectoryRoot;
-        extern const std::string LastBrowseFilterVisible;
-        extern const std::string LastBrowseFilter;
-        extern const std::string LastCategoryFilter;
-        extern const std::string LastCategoryFilterMatchType;
-        extern const std::string LastTrackFilter;
-        extern const std::string LastTrackFilterMatchType;
         extern const std::string TrackSearchSortOrder;
         extern const std::string CategoryTrackListSortOrder;
         extern const std::string RatingPositiveChar;
@@ -76,10 +66,6 @@ namespace musik { namespace cube { namespace prefs {
         inline constexpr bool ContinuousBoxBorders = true;
         extern const bool DisableWindowTitleUpdates;
     }
-
-    /* Persisted search modes predate the public ABI values. */
-    inline constexpr int SearchSubstring = 1;
-    inline constexpr int SearchRegex = 2;
 
 } } }
 

@@ -19,7 +19,7 @@ const prefixes = {
     mc_track_query: 'sizeof(uint32_t)',
     mc_track_search: 'sizeof(uint32_t)',
     mc_related_categories_query: 'offsetof(mc_related_categories_query, name_filter)',
-    mc_remote_options: 'offsetof(mc_remote_options, http_tls_allow_untrusted_certificate)',
+    mc_remote_session_options: 'offsetof(mc_remote_session_options, http_tls_allow_untrusted_certificate)',
     mc_decoder_vtable: 'offsetof(mc_decoder_vtable, get_format)',
     mc_output_vtable: 'offsetof(mc_output_vtable, flush)',
     mc_playback_remote_vtable: 'offsetof(mc_playback_remote_vtable, library_changed)',

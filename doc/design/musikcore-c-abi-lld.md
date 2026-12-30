@@ -117,6 +117,17 @@ following checks cover the experimental Windows x64 build.
 - [ ] Repeat the integration suite on the other supported platforms.
 - [ ] Benchmark large libraries and evaluate automatic refresh separately.
 
+## Shared desktop remote libraries
+
+- [x] Use the typed settings API for TUI, WinAPI, AppKit and egui. The session
+  constructor takes `mc_remote_session_options`. The old options type and
+  initializer names were removed during experimental ABI development.
+- [x] Check invalid profile arrays, tab selection, credentials, independent
+  layouts and stale writes in `musikcube.integration.tui.libraries`. Exercise
+  startup with `wtl-connections` and Rust with `shared_remote_profiles`.
+- [ ] Repeat the desktop integration checks on Linux and run the AppKit
+  save, restore and reconnect scenario on macOS.
+
 ## Approved execution order
 
 See [plugin execution order](musikcore-c-abi-lld-plugins.md#approved-execution-order),

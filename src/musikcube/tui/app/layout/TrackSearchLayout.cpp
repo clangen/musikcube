@@ -93,22 +93,18 @@ TrackSearchLayout::~TrackSearchLayout() {
     this->CancelSearchRequests();
 }
 
-void TrackSearchLayout::LoadLayoutSettings(const api::Settings& layoutSettings) {
-    const std::string lastFilter = layoutSettings.GetString(keys::LastTrackFilter);
-    if (lastFilter.size()) {
-        this->input->SetText(lastFilter);
+void TrackSearchLayout::LoadLayoutSettings(const LayoutSettings::Search& settings) {
+    this->matchType = settings.matchType;
+    if (!settings.filter.empty()) {
+        this->input->SetText(settings.filter);
     }
-
-    const auto mode = layoutSettings.GetInt(keys::LastTrackFilterMatchType, musik::cube::prefs::SearchSubstring);
-    this->matchType = mode == musik::cube::prefs::SearchRegex ? MC_TRACK_SEARCH_REGEX : MC_TRACK_SEARCH_SUBSTRING;
 }
 
-void TrackSearchLayout::SaveLayoutSettings(api::Settings& layoutSettings) const {
-    layoutSettings.SetString(keys::LastTrackFilter, this->input->GetText());
-    layoutSettings.SetInt(keys::LastTrackFilterMatchType,
-        this->matchType == MC_TRACK_SEARCH_REGEX
-            ? musik::cube::prefs::SearchRegex
-            : musik::cube::prefs::SearchSubstring);
+LayoutSettings::Search TrackSearchLayout::GetLayoutSettings() const {
+    return {
+        .filter = this->input->GetText(),
+        .matchType = this->matchType,
+    };
 }
 
 void TrackSearchLayout::OnLayout() {

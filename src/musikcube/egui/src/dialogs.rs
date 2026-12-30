@@ -65,18 +65,16 @@ pub struct Dialogs {
     source_revision: u64,
 }
 impl Dialogs {
-    pub fn new(ctx: &egui::Context, mut saved: Profiles) -> Self {
+    pub fn new(ctx: &egui::Context, mut revision: u64) -> Self {
         let (tx, rx) = mpsc::channel();
         let sender = tx.clone();
         let wake = ctx.clone();
         let (writer, saves) = mpsc::channel::<Profiles>();
         let worker = std::thread::spawn(move || {
             while let Ok(snapshot) = saves.recv() {
-                if let Err(error) = snapshot.save(&saved) {
-                    let _ = sender.send(Background::Saved(Err(error)));
+                if let Err(error) = snapshot.save(&mut revision) {
+                    let _ = sender.send(Background::Saved(Err(error.to_string())));
                     wake.request_repaint();
-                } else {
-                    saved = snapshot;
                 }
             }
         });

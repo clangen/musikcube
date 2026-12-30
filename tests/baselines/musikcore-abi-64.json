@@ -1124,7 +1124,7 @@
         "name_filter": { "offset": 72, "size": 8, "type": "const char*" }
       }
     },
-    "mc_remote_options": {
+    "mc_remote_session_options": {
       "kind": "struct",
       "size": 64, "alignment": 8,
       "required_prefix": 32,
@@ -1141,6 +1141,18 @@
         "transcode_mode": { "offset": 48, "size": 4, "type": "mc_remote_transcode_mode" },
         "transcoder_format": { "offset": 52, "size": 4, "type": "mc_remote_transcoder_format" },
         "transcoder_bitrate_kbps": { "offset": 56, "size": 4, "type": "uint32_t" }
+      }
+    },
+    "mc_remote_library_settings": {
+      "kind": "struct",
+      "size": 48, "alignment": 8,
+      "fields": {
+        "servers": { "offset": 0, "size": 8, "type": "const mc_saved_remote_library*" },
+        "server_count": { "offset": 8, "size": 8, "type": "size_t" },
+        "tabs": { "offset": 16, "size": 8, "type": "const int32_t*" },
+        "tab_count": { "offset": 24, "size": 8, "type": "size_t" },
+        "selected": { "offset": 32, "size": 4, "type": "int32_t" },
+        "revision": { "offset": 40, "size": 8, "type": "uint64_t" }
       }
     },
     "mc_remote_session_event": {
@@ -1177,6 +1189,18 @@
         "track_peak": { "offset": 8, "size": 8, "type": "mc_replay_gain_value" },
         "album_gain": { "offset": 16, "size": 8, "type": "mc_replay_gain_value" },
         "album_peak": { "offset": 24, "size": 8, "type": "mc_replay_gain_value" }
+      }
+    },
+    "mc_saved_remote_library": {
+      "kind": "struct",
+      "size": 40, "alignment": 8,
+      "fields": {
+        "id": { "offset": 0, "size": 4, "type": "int32_t" },
+        "name": { "offset": 8, "size": 8, "type": "const char*" },
+        "options": { "offset": 16, "size": 8, "type": "const mc_remote_session_options*" },
+        "connect_local": { "offset": 24, "size": 1, "type": "bool" },
+        "control_playback": { "offset": 25, "size": 1, "type": "bool" },
+        "session_layout": { "offset": 32, "size": 8, "type": "const char*" }
       }
     },
     "mc_setting_data": {
@@ -1901,6 +1925,7 @@
     "mc_plugin_info_fn": "void MC_CALL(void*, const mc_plugin_info*)",
     "mc_plugin_setting_fn": "void MC_CALL(void*, const mc_plugin_setting*)",
     "mc_remote_connect_fn": "void MC_CALL(mc_result, mc_remote_state, const mc_error*, void*)",
+    "mc_remote_library_settings_fn": "void MC_CALL(void*, const mc_remote_library_settings*)",
     "mc_remote_state_fn": "void MC_CALL(void*, const mc_remote_session_event*)",
     "mc_setting_key_fn": "void MC_CALL(void*, const char*)",
     "mc_setting_read_fn": "void MC_CALL(void*, const mc_setting_value*)",
@@ -2082,8 +2107,10 @@
     "mc_plugin_write_setting": "mc_result MC_CALL(const mc_context*, const char*, const mc_setting_entry*)",
     "mc_plugin_write_settings": "mc_result MC_CALL(const mc_context*, const char*, const mc_setting_entry*, size_t)",
     "mc_plugins_list": "mc_result MC_CALL(const mc_context*, mc_plugin_info_fn, void*)",
+    "mc_remote_library_settings_read": "mc_result MC_CALL(const char*, mc_remote_library_settings_fn, void*)",
+    "mc_remote_library_settings_save": "mc_result MC_CALL(const char*, mc_remote_library_settings*)",
     "mc_remote_session_connect_async": "mc_result MC_CALL(mc_context*, mc_remote_session*, mc_remote_connect_fn, void*, mc_request_id*)",
-    "mc_remote_session_create": "mc_result MC_CALL(const mc_remote_options*, mc_remote_session**)",
+    "mc_remote_session_create": "mc_result MC_CALL(const mc_remote_session_options*, mc_remote_session**)",
     "mc_remote_session_destroy": "void MC_CALL(mc_remote_session**)",
     "mc_remote_session_disconnect": "mc_result MC_CALL(mc_remote_session*)",
     "mc_remote_session_open_library": "mc_result MC_CALL(const mc_remote_session*, mc_library**)",

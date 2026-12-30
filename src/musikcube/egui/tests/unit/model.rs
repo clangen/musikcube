@@ -218,7 +218,7 @@ fn spectrum_handles_small_windows_unusual_rates_and_invalid_bins() {
     }
 }
 #[test]
-fn saved_connections_round_trip_plaintext_and_read_legacy_settings() {
+fn saved_connections_validate_endpoint_and_password() {
     let server = Server {
         host: "music.example.net".into(),
         password: "fixture\r\npassword\n".into(),
@@ -226,19 +226,8 @@ fn saved_connections_round_trip_plaintext_and_read_legacy_settings() {
         allow_untrusted: true,
         ..Default::default()
     };
-    let encoded = server.encode();
-    assert!(encoded.ends_with(&server.password));
-    let decoded = Server::decode(&encoded).unwrap();
-    assert_eq!(decoded.password, server.password);
-    let legacy = Server::decode(
-        "musikcube-server-v1\r\nmusic.example.net\r\n7905\r\n7906\r\ntrue\r\ntrue\r\n",
-    )
-    .unwrap();
-    assert!(legacy.password.is_empty());
-    assert_eq!(legacy.identity(), server.identity());
-    assert_eq!(decoded.identity(), server.identity());
-    assert!(decoded.allow_untrusted);
-    assert!(Server::decode("invalid").is_err());
+    assert!(server.validate().is_ok());
+    assert_eq!(server.options().password, server.password);
     let invalid = Server {
         host: "one\ntwo".into(),
         ..server
