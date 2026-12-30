@@ -78,7 +78,7 @@ MainLayout::MainLayout(cursespp::App& app, ConsoleLogger* logger, api::Context& 
     this->settingsLayout = std::make_shared<SettingsLayout>(app, musikcore);
     this->hotkeysLayout = std::make_shared<HotkeysLayout>();
 
-    this->libraryTabs = std::make_shared<LibraryTabsWindow>([this](ServerId id) {
+    this->libraryTabs = std::make_shared<LibraryTabsWindow>(this->connections, [this](ServerId id) {
         if (this->FocusedBar()) {
             this->BlurBar();
         }
@@ -124,7 +124,7 @@ void MainLayout::UpdateLibraryTabs() {
         mode != LibraryMode::LocalViaDaemon && api::Indexer(this->musikcore).State() == MC_INDEXER_INDEXING;
     std::string status;
     if (this->connections.HasRemoteTabs()) {
-        this->libraryTabs->SetTabs(this->connections, syncing);
+        this->libraryTabs->UpdateTabs(syncing);
     }
     else if (mode == LibraryMode::LocalViaDaemon && this->IsLibraryConnected()) {
         status = _TSTR("library_local_daemon_connected_banner");

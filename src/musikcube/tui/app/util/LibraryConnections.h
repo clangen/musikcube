@@ -38,6 +38,9 @@ namespace musik { namespace cube {
         change callback if the server is still connecting. */
         mc_result Select(ServerId id);
 
+        /* swap two visible tab positions without switching libraries. */
+        mc_result SwapTabs(size_t first, size_t second);
+
         /* stop the remote connection and automatic retries. keep the profile and
         session so queued tracks can recover when the user reconnects. */
         mc_result Disconnect(ServerId id);

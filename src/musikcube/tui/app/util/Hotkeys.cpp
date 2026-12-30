@@ -72,6 +72,8 @@ static std::unordered_map<std::string, Id> NAME_TO_ID = {
 
     { "navigate_library", Id::NavigateLibrary },
     { "focus_library_tabs", Id::FocusLibraryTabs },
+    { "move_library_tab_left", Id::MoveLibraryTabLeft },
+    { "move_library_tab_right", Id::MoveLibraryTabRight },
     { "navigate_library_browse", Id::NavigateLibraryBrowse },
     { "navigate_library_browse_artists", Id::NavigateLibraryBrowseArtists },
     { "navigate_library_browse_albums", Id::NavigateLibraryBrowseAlbums },
@@ -163,6 +165,8 @@ static std::unordered_map<Id, std::string, EnumHasher> ID_TO_DEFAULT = {
 
     { Id::NavigateLibrary, "a" },
     { Id::FocusLibraryTabs, "^T" },
+    { Id::MoveLibraryTabLeft, "M-left" },
+    { Id::MoveLibraryTabRight, "M-right" },
     { Id::NavigateLibraryBrowse, "b" },
     { Id::NavigateLibraryBrowseArtists, "1" },
     { Id::NavigateLibraryBrowseAlbums, "2" },

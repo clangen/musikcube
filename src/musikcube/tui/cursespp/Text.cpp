@@ -297,8 +297,12 @@ namespace cursespp {
             { "M-^M",        "M-enter" },
             { "kUP3",        "M-up" },
             { "kDN3",        "M-down" },
+            { "kLFT3",       "M-left" },
+            { "kRIT3",       "M-right" },
             { "M-KEY_UP",    "M-up" },
             { "M-KEY_DOWN",  "M-down" },
+            { "M-KEY_LEFT",  "M-left" },
+            { "M-KEY_RIGHT", "M-right" },
             { "kUP5",        "CTL_UP" },
             { "kDN5",        "CTL_DOWN" },
 #ifdef PDCURSES_WINCON
@@ -311,6 +315,8 @@ namespace cursespp {
             { "KEY_C3",      "KEY_NPAGE" },
             { "KEY_A1",      "KEY_HOME" },
             { "KEY_C1",      "KEY_END" },
+            { "M-pad4",      "M-left" },
+            { "M-pad6",      "M-right" },
             { "CTL_PAD4",    "CTL_LEFT" },
             { "CTL_PAD6",    "CTL_RIGHT" },
             { "CTL_PAD8",    "CTL_UP" },
@@ -349,11 +355,15 @@ namespace cursespp {
         }
 
 #ifndef WIN32
-        static std::string superKeyName(int code, int modifiers, int suffix) {
+        static std::string modifiedKeyName(int code, int modifiers, int suffix) {
             constexpr int shift = 1;
             constexpr int alt = 2;
             constexpr int ctrl = 4;
             constexpr int super = 8;
+            /* some terminfo entries omit the Alt+arrow sequences. */
+            if (modifiers == alt && code == 1 && (suffix == 'C' || suffix == 'D')) {
+                return suffix == 'C' ? "M-right" : "M-left";
+            }
             if (!(modifiers & super) || (modifiers & ~(shift | alt | ctrl | super))) {
                 return {};
             }
@@ -418,7 +428,7 @@ namespace cursespp {
             return {};
         }
 
-        static std::string readSuperKey() {
+        static std::string readModifiedKey() {
             /* ncurses already handled the keys in terminfo. after ESC [ look for
             a key code, a semicolon, a one-based modifier mask and a final byte.
             otherwise the digits in e.g. ESC [ 115 ; 9 u can trigger navigation. */
@@ -446,7 +456,7 @@ namespace cursespp {
             if (readParameter(code, keyDigits) == ';') {
                 const int suffix = readParameter(modifier, modifierDigits);
                 if (suffix != ERR && modifier > 0) {
-                    auto name = superKeyName(code, modifier - 1, suffix);
+                    auto name = modifiedKeyName(code, modifier - 1, suffix);
                     if (!name.empty()) {
                         return name;
                     }
@@ -469,7 +479,7 @@ namespace cursespp {
                 int64_t next = getch();
 #ifndef WIN32
                 if (next == '[') {
-                    return readSuperKey();
+                    return readModifiedKey();
                 }
 #endif
                 if (next != -1) {

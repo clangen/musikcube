@@ -11,6 +11,8 @@ const {
 const { clickLabel } = require('../support/settings');
 
 const f2 = '\x1bOQ';
+const altLeft = '\x1b[1;3D';
+const altRight = '\x1b[1;3C';
 
 function commands(terminal) {
   return terminal.screen.cells.at(-1).join('');
@@ -256,11 +258,16 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await terminal.waitFor(() => row().includes(longName), 'wide tab row after configuring libraries');
     await terminal.expect('^D  quit');
     assert(!commands(terminal).includes('^T'));
-    terminal.send('\x14');
-    await expectTabFocus(terminal, 'local library');
-    terminal.send('\x1b');
+    const movedOrder = ['● Studio One', '● local library', '● ' + longName].join('   ');
+    const originalOrder = ['● local library', '● Studio One', '● ' + longName].join('   ');
+    await previewLibraryTab(terminal, 'Studio One');
+    terminal.send(altLeft);
+    await terminal.waitFor(() => row().trim() === movedOrder && libraryTabSelected(terminal, 'Studio One', true),
+      'Alt+Left moves the highlighted server before Local and keeps it focused', 1500);
+    terminal.send(altLeft + '\x1b');
     await expectLibraryTab(terminal, 'local library');
-    assert.equal(sockets.length, 2, 'renaming a profile preserves its session');
+    assert.equal(row().trim(), movedOrder, 'moving the first tab left stops at the edge');
+    assert.equal(sockets.length, 2, 'renaming and reordering preserve live connections');
     terminal = await restart(() => {
       const libraries = JSON.parse(fs.readFileSync(join(apps, 'remote-libraries.json'), 'utf8'));
       if (process.platform === 'win32') {
@@ -268,6 +275,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
       } else {
         assert.deepEqual(libraries.servers.map(library => library.name), ['Studio One', longName]);
         assert.equal(libraries.selected, 0);
+        assert.deepEqual(libraries.tabs, [libraries.servers[0].id, 0, libraries.servers[1].id]);
       }
       assert(!fs.existsSync(join(apps, 'tui-libraries.json')));
       assert(!fs.readdirSync(apps).some(name => /^tui-session-[1-9]/.test(name)));
@@ -277,7 +285,13 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && commands(terminal).includes('^D  quit') &&
       row().includes('Studio One') && row().includes(longName), 'restored libraries and command bar');
     assert(!commands(terminal).includes('^T'));
-    assert.equal(row().trim(), ['● local library', '● Studio One', '● ' + longName].join('   '));
+    assert.equal(row().trim(), movedOrder, 'restart preserves order and the active library');
+    await previewLibraryTab(terminal, 'Studio One', LEFT);
+    terminal.send(altRight);
+    await terminal.waitFor(() => row().trim() === originalOrder && libraryTabSelected(terminal, 'Studio One', true),
+      'Alt+Right returns the focused tab to its previous position', 1500);
+    terminal.send('\x1b');
+    await expectLibraryTab(terminal, 'local library');
     assertCentered(terminal);
     assertTabHighlight(terminal, 'local library');
     assertTabBackground(terminal);

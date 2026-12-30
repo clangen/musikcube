@@ -9,9 +9,9 @@
 namespace musik { namespace cube {
     class LibraryTabsWindow : public cursespp::Window {
     public:
-        explicit LibraryTabsWindow(std::function<void(ServerId)> select);
+        LibraryTabsWindow(LibraryConnections& connections, std::function<void(ServerId)> select);
 
-        void SetTabs(const LibraryConnections& connections, bool syncing);
+        void UpdateTabs(bool syncing);
         bool KeyPress(const std::string& key);
         bool ProcessMouseEvent(const cursespp::IMouseHandler::Event& event) override;
 
@@ -32,6 +32,7 @@ namespace musik { namespace cube {
             int right;
         };
 
+        LibraryConnections& connections;
         std::function<void(ServerId)> select;
         std::vector<Tab> tabs;
         std::vector<Button> buttons;

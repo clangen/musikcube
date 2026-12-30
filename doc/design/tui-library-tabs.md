@@ -13,7 +13,10 @@ tabs. **Ctrl+T** focuses the tabs directly. Remap the shortcut with
 
 While the tabs have focus, the command bar keeps its usual shortcuts
 and stays unfocused. **Left** and **Right** preview a library and
-**Enter** selects it.
+**Enter** selects it. **Alt+Left** and **Alt+Right** move the highlighted tab
+one position and save the order immediately. Moving stops at the ends and
+leaves the active library and playback unchanged. Remap these shortcuts with
+`move_library_tab_left` and `move_library_tab_right`.
 **Down** returns to the command bar. **Esc** returns to the original pane.
 Moving the highlight never opens a connection. Clicking a library name
 selects it immediately.

@@ -4074,6 +4074,14 @@ namespace {
             return failure(__LINE__);
         }
         const auto retained = context.GetLibrary();
+        const auto beforeMove = refreshes;
+        if (tabs.SwapTabs(1, 2) != MC_OK || tabs.Active() != second || refreshes != beforeMove ||
+            !retained->SameLibrary(*context.GetLibrary()) || !tabs.IsConnected(first) || !tabs.IsConnected(second) ||
+            RemoteLibrarySettings::Read().order != std::vector<ServerId> { LocalLibrary, second, first } ||
+            tabs.SwapTabs(1, 2) != MC_OK)
+        {
+            return failure(__LINE__);
+        }
         if (tabs.Select(first) != MC_OK || !wait() || attempts != 1 ||
             context.GetPlayback().Status().destination != MC_PLAYBACK_DESTINATION_REMOTE ||
             retained->SameLibrary(*context.GetLibrary()))
@@ -4240,7 +4248,10 @@ namespace {
         /* a competing edit must not trap the user on a remote tab. */
         auto external = RemoteLibrarySettings::Read();
         external.profiles.front().name = "Changed elsewhere";
-        if (external.Save() != MC_OK || restored.Select(LocalLibrary) != MC_OK || restored.Active() != LocalLibrary ||
+        const auto originalOrder = restored.TabOrder();
+        if (external.Save() != MC_OK || restored.SwapTabs(0, 1) != MC_ERROR_STALE_SNAPSHOT ||
+            restored.TabOrder() != originalOrder || restored.Select(LocalLibrary) != MC_OK ||
+            restored.Active() != LocalLibrary ||
             !restored.Ready() || restored.Save(restored.Profiles().front()) != MC_ERROR_STALE_SNAPSHOT ||
             RemoteLibrarySettings::Read().profiles.front().name != "Changed elsewhere")
         {

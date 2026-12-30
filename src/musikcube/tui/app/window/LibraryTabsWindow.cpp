@@ -1,27 +1,30 @@
 #include <stdafx.h>
 #include "LibraryTabsWindow.h"
+#include <app/util/Hotkeys.h>
 #include <app/util/Locale.h>
+#include <cursespp/ToastOverlay.h>
 #include <cursespp/Text.h>
 
 using namespace cursespp;
 using namespace musik::cube;
 
-LibraryTabsWindow::LibraryTabsWindow(std::function<void(ServerId)> select)
-: select(std::move(select)) {
+LibraryTabsWindow::LibraryTabsWindow(LibraryConnections& connections, std::function<void(ServerId)> select)
+: connections(connections)
+, select(std::move(select)) {
     this->SetFrameVisible(false);
     this->SetContentColor(Color::LibraryTab);
     this->SetFocusedContentColor(Color::LibraryTab);
 }
 
-void LibraryTabsWindow::SetTabs(const LibraryConnections& connections, bool syncing) {
+void LibraryTabsWindow::UpdateTabs(bool syncing) {
     this->tabs.clear();
     this->selected = 0;
     const auto local = _TSTR("settings_library_type_local");
-    for (auto id : connections.TabOrder()) {
-        if (id == connections.Active()) {
+    for (auto id : this->connections.TabOrder()) {
+        if (id == this->connections.Active()) {
             this->selected = this->tabs.size();
         }
-        const auto& profiles = connections.Profiles();
+        const auto& profiles = this->connections.Profiles();
         const auto profile = std::ranges::find(profiles, id, &SavedRemoteLibrary::id);
         auto label = profile != profiles.end() ? profile->Title() : local;
         if (id == LocalLibrary && syncing) {
@@ -33,7 +36,7 @@ void LibraryTabsWindow::SetTabs(const LibraryConnections& connections, bool sync
         this->tabs.push_back({
             .id = id,
             .label = std::move(label),
-            .connected = connections.IsConnected(id),
+            .connected = this->connections.IsConnected(id),
         });
     }
     if (!this->IsFocused() || this->cursor >= this->tabs.size()) {
@@ -50,6 +53,19 @@ bool LibraryTabsWindow::KeyPress(const std::string& key) {
     const auto count = this->tabs.size();
     if (key == "KEY_ENTER") {
         this->select(this->tabs[this->cursor].id);
+        return true;
+    }
+    const bool left = Hotkeys::Is(Hotkeys::MoveLibraryTabLeft, key);
+    if (left || Hotkeys::Is(Hotkeys::MoveLibraryTabRight, key)) {
+        if ((left && this->cursor == 0) || (!left && this->cursor + 1 == count)) {
+            return true;
+        }
+        const auto previous = this->cursor;
+        this->cursor = left ? previous - 1 : previous + 1;
+        if (this->connections.SwapTabs(previous, this->cursor) != MC_OK) {
+            this->cursor = previous;
+            ToastOverlay::Show(_TSTR("library_tab_order_save_failed"));
+        }
         return true;
     }
     if (NavigationKeys().Left(key)) {

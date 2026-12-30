@@ -168,6 +168,21 @@ mc_result LibraryConnections::Select(ServerId id) {
     return this->Activate(true);
 }
 
+mc_result LibraryConnections::SwapTabs(size_t first, size_t second) {
+    auto& order = this->settings->order;
+    if (first >= order.size() || second >= order.size()) {
+        return MC_ERROR_INVALID_ARGUMENT;
+    }
+    std::swap(order[first], order[second]);
+    const auto result = this->settings->Save("tui");
+    if (result != MC_OK) {
+        std::swap(order[first], order[second]);
+        return result;
+    }
+    this->changed(false);
+    return MC_OK;
+}
+
 mc_result LibraryConnections::Activate(bool retry) {
     this->ready = false;
     const auto id = this->active;
