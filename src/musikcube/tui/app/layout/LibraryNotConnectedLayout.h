@@ -36,6 +36,7 @@
 
 #include <cursespp/LayoutBase.h>
 #include <musikcore/context.hpp>
+#include <app/util/LibraryConnections.h>
 #include <cursespp/ITopLevelLayout.h>
 #include <cursespp/TextLabel.h>
 #include <cursespp/ShortcutsWindow.h>
@@ -50,7 +51,7 @@ namespace musik { namespace cube {
         public:
             DELETE_CLASS_DEFAULTS(LibraryNotConnectedLayout)
 
-            LibraryNotConnectedLayout(musik::core::api::Context& musikcore);
+            LibraryNotConnectedLayout(musik::core::api::Context& musikcore, const LibraryConnections& connections);
 
             /* IWindow */
             void OnLayout() override;
@@ -61,12 +62,11 @@ namespace musik { namespace cube {
             void UpdateErrorText();
 
         private:
-
             musik::core::api::Context& musikcore;
+            const LibraryConnections& connections;
             std::shared_ptr<cursespp::TextLabel> messageText;
             std::shared_ptr<cursespp::TextLabel> errorText;
             std::shared_ptr<cursespp::TextLabel> helpText;
-            cursespp::ShortcutsWindow* shortcuts{ nullptr };
     };
 
 } }

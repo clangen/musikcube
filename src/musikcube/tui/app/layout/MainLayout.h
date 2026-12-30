@@ -47,6 +47,9 @@
 #include <musikcore/indexer.hpp>
 
 #include <app/util/ConsoleLogger.h>
+#include <app/util/LibraryConnections.h>
+#include <app/util/LibraryMode.h>
+#include <app/window/LibraryTabsWindow.h>
 #include <app/util/UpdateCheck.h>
 
 #include <sigslot/sigslot.h>
@@ -54,6 +57,7 @@
 
 namespace musik {
     namespace cube {
+        class SettingsLayout;
         class LibraryLayout;
         class LibraryNotConnectedLayout;
         class MainLayout : public cursespp::AppLayout {
@@ -69,6 +73,7 @@ namespace musik {
 
                 void Start();
                 void Shutdown();
+                bool CanControlPlayback() const;
 
                 /* IWindow */
                 bool KeyPress(const std::string& key) override;
@@ -81,29 +86,33 @@ namespace musik {
                 void RefreshIndexerViews(mc_indexer_event_type event, int updates);
                 void UpdateWindowTitle();
                 void TogglePause(std::optional<mc_playback_transport_state> retryState = std::nullopt);
-                void OnLibraryChanged(bool selectionChanged);
+                void OnLibraryChanged(bool libraryChanged);
+                void ConfirmPendingPlaylistEdits(std::function<void()> next);
+                void SelectLibrary(ServerId id);
+                void SetDaemonMode(bool enabled);
 
                 bool IsLibraryConnected();
 
                 void RunUpdateCheck();
                 void SetInitialLayout();
                 void SwitchToLibraryLayout();
+                void CloseLibraryLayout();
                 void SwitchToPlayQueue();
 
-                bool ShowTopBanner();
-                void UpdateTopBannerText();
-
+                cursespp::IWindowPtr FocusedBar() override;
+                void UpdateLibraryTabs();
+                void RefreshCommandBar() override;
 
                 musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
-                std::shared_ptr<cursespp::TextLabel> topBanner;
+                LibraryConnections connections;
+                std::shared_ptr<LibraryTabsWindow> libraryTabs;
                 std::shared_ptr<cursespp::LayoutBase> consoleLayout;
                 std::shared_ptr<LibraryLayout> libraryLayout;
                 std::shared_ptr<LibraryNotConnectedLayout> libraryNotConnectedLayout;
-                std::shared_ptr<cursespp::LayoutBase> settingsLayout;
+                std::shared_ptr<SettingsLayout> settingsLayout;
                 std::shared_ptr<cursespp::LayoutBase> hotkeysLayout;
                 std::shared_ptr<cursespp::LayoutBase> lyricsLayout;
                 musik::core::api::Playback playback;
-                bool shortcutsFocused;
                 int syncUpdateCount;
                 std::optional<int> pendingIndexerProgress;
                 musik::core::api::Context& musikcore;

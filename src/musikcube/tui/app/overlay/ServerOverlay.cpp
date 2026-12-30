@@ -358,7 +358,7 @@ bool ServerOverlay::KeyPress(const std::string& key) {
 }
 
 void ServerOverlay::RecalculateSize() {
-    this->width = _DIMEN("server_overlay_width", DEFAULT_WIDTH);
+    this->width = std::max(_DIMEN("server_overlay_width", DEFAULT_WIDTH), bounded_int(this->titleLabel->Length()) + 4);
     this->height = std::max(0, std::min(Screen::GetHeight() - 2, DEFAULT_HEIGHT));
     this->width = std::max(0, std::min(Screen::GetWidth(), this->width));
 

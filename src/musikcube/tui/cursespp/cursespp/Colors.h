@@ -79,7 +79,9 @@ namespace cursespp {
 
                 Header = 28,
                 Footer = 29,
-                Banner = 30
+                Banner = 30,
+
+                TabDefault = 31
             };
 
             Color() {

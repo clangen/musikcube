@@ -709,13 +709,17 @@ bool Window::CheckForBoundsError() {
 int Window::GetAbsoluteX() const {
     ASSERT_MAIN_THREAD();
 
-    return this->parent ? (this->x + parent->GetAbsoluteX()) : this->x;
+    return this->parent
+        ? this->parent->GetAbsoluteX() + (this->parent->IsFrameVisible() ? 1 : 0) + this->x
+        : this->x;
 }
 
 int Window::GetAbsoluteY() const {
     ASSERT_MAIN_THREAD();
 
-    return this->parent ? (this->y + parent->GetAbsoluteY()) : this->y;
+    return this->parent
+        ? this->parent->GetAbsoluteY() + (this->parent->IsFrameVisible() ? 1 : 0) + this->y
+        : this->y;
 }
 
 void Window::SetFrameTitle(const std::string& title) {
@@ -752,27 +756,10 @@ void Window::Create() {
         return;
     }
 
-    /* else we have valid bounds. this->x and this->y are specified in
-    relative space; find their absolute offset based on our parent. */
-
-    int absoluteXOffset = 0;
-    int absoluteYOffset = 0;
-
-    if (this->parent) {
-        absoluteXOffset = this->parent->GetAbsoluteX();
-        absoluteYOffset = this->parent->GetAbsoluteY();
-
-        if (parent->IsFrameVisible()) {
-            absoluteXOffset += 1;
-            absoluteYOffset += 1;
-        }
-    }
-
-    this->frame = newwin(
-        this->height,
-        this->width,
-        absoluteYOffset + this->y,
-        absoluteXOffset + this->x);
+    /* each framed ancestor offsets its children by one cell, including nested layouts. */
+    const int top = this->GetAbsoluteY();
+    const int left = this->GetAbsoluteX();
+    this->frame = newwin(this->height, this->width, top, left);
 
     if (this->frame) { /* can fail if the screen size is too small. */
         /* create the corresponding panel. required for z-ordering. */
@@ -794,8 +781,8 @@ void Window::Create() {
             this->content = newwin(
                 this->height - 2,
                 this->width - 2,
-                absoluteYOffset + this->y + 1,
-                absoluteXOffset + this->x + 1);
+                top + 1,
+                left + 1);
 
             if (!this->content) {
                 /* should never happen. if there's enough room for this->frame,

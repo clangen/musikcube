@@ -56,7 +56,6 @@
 
 #include <musikcore/message.hpp>
 #include <app/util/Locale.h>
-#include <musikcore/indexer.hpp>
 #include <musikcore/log.hpp>
 
 #ifdef __APPLE__
@@ -147,7 +146,7 @@ int main(int argc, char* argv[]) {
     /* the context outlives the app and every view that borrows it. */
     ConsoleLogger consoleLogger;
     mc_context_options apiOptions = MC_CONTEXT_OPTIONS_DEFAULT;
-    apiOptions.flags = MC_CONTEXT_ENABLE_LOGGING;
+    apiOptions.flags = MC_CONTEXT_ENABLE_LOGGING | MC_CONTEXT_START_LOCAL;
     apiOptions.log = ConsoleLogger::OnLog;
     apiOptions.log_user_data = &consoleLogger;
     apiOptions.wakeup_user_data = &Window::MessageQueue();
@@ -160,7 +159,7 @@ int main(int argc, char* argv[]) {
     auto& musikcore = *context;
 
     {
-        const auto libraryModeResult = musik::cube::ApplySavedLibraryMode(musikcore, prefs);
+        const auto libraryModeResult = musik::cube::RestoreDaemonMode(musikcore, prefs);
         Window::SetNavigationKeys(Hotkeys::NavigationKeys());
 
 #ifdef WIN32
@@ -183,13 +182,6 @@ int main(int argc, char* argv[]) {
 #endif
 
         app.SetQuitKey(prefs.GetString(keys::AppQuitKey, "^D"));
-
-        /* fire up the indexer if configured to run on startup */
-        if (prefs.GetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, true) &&
-            musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL)
-        {
-            api::Indexer(musikcore).Schedule(MC_INDEXER_SCAN_ALL);
-        }
 
         /* set color mode (basic, palette, rgb) */
         Colors::Mode colorMode = Colors::RGB;
@@ -236,7 +228,7 @@ int main(int argc, char* argv[]) {
         }
 
         app.SetKeyHandler([&](const std::string& kn) -> bool {
-            if (app.IsOverlayVisible()) {
+            if (app.IsOverlayVisible() || !mainLayout->CanControlPlayback()) {
                 return false;
             }
 

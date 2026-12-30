@@ -56,14 +56,12 @@ namespace musik {
 
                 DELETE_CLASS_DEFAULTS(CategorySearchLayout)
 
-                CategorySearchLayout(
-                    musik::core::api::Context& musikcore);
-
-                virtual ~CategorySearchLayout();
+                explicit CategorySearchLayout(musik::core::api::Context& musikcore);
 
                 void FocusInput();
                 void CancelSearchRequests();
-                void LoadLastSession();
+                void LoadLayoutSettings(const musik::core::api::Settings& layoutSettings);
+                void SaveLayoutSettings(musik::core::api::Settings& layoutSettings) const;
 
                 /* IWindow */
                 void OnVisibilityChanged(bool visible) override;
@@ -92,7 +90,6 @@ namespace musik {
                     std::string value);
 
                 void Requery();
-                void SaveSession();
                 void ToggleMatchType();
                 void SetMatchType(mc_track_search_mode matchType);
 

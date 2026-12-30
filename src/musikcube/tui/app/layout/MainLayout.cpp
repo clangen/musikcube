@@ -34,10 +34,10 @@
 
 #include <stdafx.h>
 #include <musikcore/log.hpp>
+#include <musikcore/common/InternalSettingKeys.h>
 
 #include <musikcore/settings.hpp>
 
-#include <cursespp/Screen.h>
 #include <cursespp/Colors.h>
 #include <cursespp/ToastOverlay.h>
 
@@ -45,7 +45,7 @@
 #include <musikcore/common/version.h>
 #include <musikcube-revision.h>
 
-#include <app/util/LibraryMode.h>
+#include <app/overlay/RemoteLibrariesOverlay.h>
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
 #include <app/layout/ConsoleLayout.h>
@@ -53,12 +53,10 @@
 #include <app/layout/LibraryLayout.h>
 #include <app/layout/LibraryNotConnectedLayout.h>
 #include <app/layout/SettingsLayout.h>
+#include <app/layout/LocalLibrarySettingsLayout.h>
 #include <app/layout/HotkeysLayout.h>
 #include <app/util/Hotkeys.h>
 
-#include <map>
-
-#include "SettingsLayout.h"
 #include "MainLayout.h"
 
 using namespace musik;
@@ -67,63 +65,42 @@ using namespace musik::core;
 using namespace musik::core::runtime;
 using namespace cursespp;
 
-static inline void updateSyncingText(TextLabel* label, int updates) {
-    try {
-        if (updates <= 0) {
-            label->SetText(
-                _TSTR("main_syncing_banner_start"),
-                cursespp::text::AlignCenter);
-        }
-        else {
-            label->SetText(u8fmt(
-                _TSTR("main_syncing_banner"), updates),
-                cursespp::text::AlignCenter);
-        }
-    }
-    catch (...) {
-        /* swallow. incomplete locale. don't crash. */
-    }
-}
-
-static void updateRemoteLibraryConnectedText(
-    TextLabel* label, const api::LibraryStatus& library, mc_playback_destination destination)
-{
-    auto host = library.endpoint;
-    if (!host.empty()) {
-        if (host.find("ws://") == 0) { host = host.substr(5); }
-        auto value = u8fmt(_TSTR("library_remote_connected_banner"), host.c_str());
-        value += " (" + _TSTR(destination == MC_PLAYBACK_DESTINATION_REMOTE
-            ? "library_remote_control" : "library_streaming_audio") + ")";
-        label->SetText(value, cursespp::text::AlignCenter);
-    }
-}
-
-MainLayout::MainLayout(
-    cursespp::App& app,
-    musik::cube::ConsoleLogger* logger,
-    api::Context& musikcore)
+MainLayout::MainLayout(cursespp::App& app, ConsoleLogger* logger, api::Context& musikcore)
 : AppLayout(app)
+, connections(musikcore, [this](bool changed) { this->OnLibraryChanged(changed); })
 , playback(musikcore.GetPlayback())
-, shortcutsFocused(false)
 , syncUpdateCount(0)
 , musikcore(musikcore) {
-
-    /* note we don't create `libraryLayout` here; instead we do it lazily once we're sure
-    it has been connected. see SwitchToLibraryLayout() */
-    this->libraryNotConnectedLayout = std::make_shared<LibraryNotConnectedLayout>(musikcore);
+    /* defer creating `LibraryLayout` until the selected library is ready. */
+    this->libraryNotConnectedLayout = std::make_shared<LibraryNotConnectedLayout>(musikcore, this->connections);
     this->lyricsLayout = std::make_shared<LyricsLayout>(musikcore);
     this->consoleLayout = std::make_shared<ConsoleLayout>(logger);
     this->settingsLayout = std::make_shared<SettingsLayout>(app, musikcore);
     this->hotkeysLayout = std::make_shared<HotkeysLayout>();
 
-    this->topBanner = std::make_shared<TextLabel>();
-    this->topBanner->SetContentColor(Color::Header);
-    this->topBanner->Hide();
-    this->AddWindow(this->topBanner);
-
-    /* take user to settings if they don't have a valid configuration. otherwise,
-    switch to the library view immediately */
-    this->SetInitialLayout();
+    this->libraryTabs = std::make_shared<LibraryTabsWindow>([this](ServerId id) {
+        if (this->FocusedBar()) {
+            this->BlurBar();
+        }
+        if (id != this->connections.Active() || !this->connections.Ready()) {
+            this->ConfirmPendingPlaylistEdits([this, id] {
+                this->Post(message::SelectLibrary, id);
+            });
+        }
+    });
+    this->libraryTabs->Hide();
+    this->AddWindow(this->libraryTabs);
+    this->CommandBar()->SetChangedCallback([this](const std::string& key) {
+        if (this->libraryTabs->IsFocused()) {
+            this->BlurBar();
+        }
+        if (key == App::Instance().GetQuitKey()) {
+            App::Instance().Quit();
+        }
+        else {
+            this->KeyPress(key);
+        }
+    });
     this->SetAutoHideCommandBar(this->prefs.GetBool(prefs::keys::AutoHideCommandBar, false));
 
     this->RunUpdateCheck();
@@ -131,51 +108,86 @@ MainLayout::MainLayout(
 
 MainLayout::~MainLayout() {
     this->Shutdown();
-    updateCheck.Cancel();
+    this->updateCheck.Cancel();
 }
 
-bool MainLayout::ShowTopBanner() {
-    const auto status = this->musikcore.GetLibraryStatus();
-    if (status.kind == MC_LIBRARY_LOCAL) {
-        return api::Indexer(this->musikcore).State() == MC_INDEXER_INDEXING;
+void MainLayout::RefreshCommandBar() {
+    AppLayout::RefreshCommandBar();
+    if (this->GetLayout()) {
+        this->CommandBar()->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
     }
-    return status.kind == MC_LIBRARY_REMOTE && status.state == MC_LIBRARY_CONNECTED;
 }
 
-void MainLayout::UpdateTopBannerText() {
-    const auto status = this->musikcore.GetLibraryStatus();
-    if (status.kind == MC_LIBRARY_LOCAL) {
-        updateSyncingText(this->topBanner.get(), this->syncUpdateCount);
+void MainLayout::UpdateLibraryTabs() {
+    const auto mode = GetLibraryMode(this->connections, this->prefs);
+    const bool syncing =
+        mode != LibraryMode::LocalViaDaemon && api::Indexer(this->musikcore).State() == MC_INDEXER_INDEXING;
+    std::string status;
+    if (!this->connections.Profiles().empty()) {
+        this->libraryTabs->SetTabs(this->connections, syncing);
     }
-    else if (status.kind == MC_LIBRARY_REMOTE) {
-        if (GetLibraryMode(this->musikcore, this->prefs) == LibraryMode::LocalViaDaemon) {
-            this->topBanner->SetText(_TSTR("library_local_daemon_connected_banner"), cursespp::text::AlignCenter);
-            return;
-        }
-        updateRemoteLibraryConnectedText(this->topBanner.get(), status, this->playback.Status().destination);
+    else if (mode == LibraryMode::LocalViaDaemon && this->IsLibraryConnected()) {
+        status = _TSTR("library_local_daemon_connected_banner");
     }
+    else if (syncing) {
+        status = this->syncUpdateCount > 0
+            ? u8fmt(_TSTR("main_syncing_banner"), this->syncUpdateCount)
+            : _TSTR("main_syncing_banner_start");
+    }
+    this->CommandBar()->SetStatus(status, Color::ShortcutRowDefault);
 }
 
 void MainLayout::OnLayout() {
-    if (this->ShowTopBanner()) {
-        const int cx = this->GetContentWidth();
-        this->SetPadding(1, 0, 0, 0);
-        this->topBanner->MoveAndResize(0, 0, cx, 1);
-        this->topBanner->Show();
-        this->UpdateTopBannerText();
+    const bool show = !this->connections.Profiles().empty();
+    this->SetPadding(show ? 1 : 0, 0, 0, 0);
+    if (show) {
+        this->libraryTabs->MoveAndResize(0, 0, this->GetContentWidth(), 1);
+        this->libraryTabs->Show();
     }
     else {
-        this->SetPadding(0, 0, 0, 0);
-        this->topBanner->Hide();
+        this->libraryTabs->Hide();
     }
 
+    this->UpdateLibraryTabs();
     AppLayout::OnLayout();
 }
 
+IWindowPtr MainLayout::FocusedBar() {
+    if (this->libraryTabs && this->libraryTabs->IsFocused()) {
+        return this->libraryTabs;
+    }
+    return AppLayout::FocusedBar();
+}
+
 bool MainLayout::KeyPress(const std::string& key) {
+    if (this->libraryTabs->IsFocused()) {
+        if (NavigationKeys().Down(key)) {
+            this->FocusBar(this->CommandBar());
+            return true;
+        }
+        if (NavigationKeys().Mode(key) || Hotkeys::Is(Hotkeys::FocusLibraryTabs, key)) {
+            this->BlurBar();
+            return true;
+        }
+        return this->libraryTabs->KeyPress(key);
+    }
+    const bool fromCommands = this->CommandBar()->IsFocused() && NavigationKeys().Up(key);
+    if (this->libraryTabs->IsVisible() && (fromCommands || Hotkeys::Is(Hotkeys::FocusLibraryTabs, key))) {
+        this->FocusBar(this->libraryTabs);
+        return true;
+    }
+    if (this->GetLayout() == this->libraryNotConnectedLayout && this->connections.Active() != LocalLibrary &&
+        Hotkeys::Is(Hotkeys::ViewRefresh, key))
+    {
+        if (!this->connections.Connecting() && this->connections.Retry() != MC_OK) {
+            ShowLibraryModeError();
+        }
+        return true;
+    }
+
     /* deal with top-level view switching first. */
     if (Hotkeys::Is(Hotkeys::NavigateConsole, key)) {
-        this->SetLayout(consoleLayout);
+        this->SetLayout(this->consoleLayout);
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::NavigateLyrics, key)) {
@@ -183,7 +195,7 @@ bool MainLayout::KeyPress(const std::string& key) {
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::NavigateHotkeys, key)) {
-        this->SetLayout(hotkeysLayout);
+        this->SetLayout(this->hotkeysLayout);
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::NavigateLibrary, key)) {
@@ -191,7 +203,7 @@ bool MainLayout::KeyPress(const std::string& key) {
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::NavigateSettings, key)) {
-        this->SetLayout(settingsLayout);
+        this->SetLayout(this->settingsLayout);
         return true;
     }
     else if (key == "M-`") {
@@ -208,8 +220,12 @@ bool MainLayout::KeyPress(const std::string& key) {
 void MainLayout::Start() {
     MessageQueue().RegisterForBroadcasts(this->shared_from_this());
     this->libraryListener = this->musikcore.RegisterLibraryListener([this](const mc_library_event& notification) {
-        if (notification.type == MC_LIBRARY_CHANGED) {
-            this->OnLibraryChanged(notification.payload.selection_changed);
+        /* named sessions report their own changes, including while the
+        context still points to the previous library. */
+        if (notification.type == MC_LIBRARY_CHANGED &&
+            GetLibraryMode(this->connections, this->prefs) == LibraryMode::LocalViaDaemon)
+        {
+            this->OnLibraryChanged(true);
         }
     });
     this->playlistListener = this->musikcore.RegisterPlaylistListener([this](const mc_playlist_event& notification) {
@@ -219,10 +235,7 @@ void MainLayout::Start() {
     });
     this->playbackListener = this->playback.RegisterListener([this](const mc_playback_event& notification) {
         this->Remove(message::RetryPause);
-        if (notification.type == MC_PLAYBACK_CHANGED_TARGET) {
-            this->UpdateTopBannerText();
-        }
-        else {
+        if (notification.type == MC_PLAYBACK_CHANGED_TRACK) {
             this->UpdateWindowTitle();
         }
     }, { MC_PLAYBACK_CHANGED_TRACK, MC_PLAYBACK_CHANGED_TARGET });
@@ -231,6 +244,16 @@ void MainLayout::Start() {
             this->OnIndexerEvent(notification.type, notification.payload.updates);
         }
     });
+    const auto result = this->connections.Restore();
+    if (GetLibraryMode(this->connections, this->prefs) == LibraryMode::Local &&
+        this->prefs.GetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, true))
+    {
+        api::Indexer(this->musikcore).Schedule(MC_INDEXER_SCAN_ALL);
+    }
+    this->SetInitialLayout();
+    if (result != MC_OK) {
+        ShowLibraryModeError();
+    }
     this->UpdateWindowTitle();
     this->musikcore.Dispatch();
 }
@@ -242,13 +265,17 @@ void MainLayout::Shutdown() {
     this->indexerListener.UnregisterListener();
     this->libraryListener.UnregisterListener();
     this->playlistListener.UnregisterListener();
-    if (this->libraryLayout) this->libraryLayout->CancelLibraryRequests();
+    this->CloseLibraryLayout();
+    this->connections.Shutdown();
     this->musikcore.Shutdown();
     MessageQueue().Remove(nullptr, message::DispatchCoreRequests);
     MessageQueue().UnregisterForBroadcasts(this);
 }
 
 void MainLayout::TogglePause(std::optional<mc_playback_transport_state> retryState) {
+    if (!this->CanControlPlayback()) {
+        return;
+    }
     /* a second press cancels a toggle that has yet to take effect. */
     if (!retryState && this->MessageQueue().Remove(this, message::RetryPause)) {
         return;
@@ -281,7 +308,27 @@ void MainLayout::TogglePause(std::optional<mc_playback_transport_state> retrySta
 void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
     const int type = message.Type();
 
-    if (type == message::DispatchCoreRequests) {
+    if (type == message::SelectLibrary) {
+        this->SelectLibrary(static_cast<ServerId>(message.UserData1()));
+    }
+    else if (type == message::ConfigureLocalLibrary) {
+        const bool daemon = GetLibraryMode(this->connections, this->prefs) == LibraryMode::LocalViaDaemon;
+        App::Overlays().Push(std::make_shared<LocalLibrarySettingsLayout>(
+            this->musikcore, daemon, [this](bool enabled) {
+                this->ConfirmPendingPlaylistEdits([this, enabled] {
+                    this->Post(message::SetDaemonMode, enabled);
+                });
+            }));
+    }
+    else if (type == message::ConfigureRemoteLibraries) {
+        RemoteLibrariesOverlay::Show(this->connections, [this](std::function<void()> change) {
+            this->ConfirmPendingPlaylistEdits(std::move(change));
+        });
+    }
+    else if (type == message::SetDaemonMode) {
+        this->SetDaemonMode(message.UserData1() != 0);
+    }
+    else if (type == message::DispatchCoreRequests) {
         this->musikcore.Dispatch();
     }
     else if (type == message::TogglePause) {
@@ -293,23 +340,27 @@ void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
     else if (type == message::RefreshIndexerProgress) {
         const auto updates = this->pendingIndexerProgress;
         this->pendingIndexerProgress.reset();
-        if (updates && this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL &&
+        if (updates && GetLibraryMode(this->connections, this->prefs) == LibraryMode::Local &&
             api::Indexer(this->musikcore).State() == MC_INDEXER_INDEXING)
         {
             this->RefreshIndexerViews(MC_INDEXER_PROGRESS, *updates);
         }
     }
+    else if (type == message::HotkeysChanged) {
+        this->RefreshCommandBar();
+        this->UpdateLibraryTabs();
+    }
     else if (type == message::JumpToConsole) {
-        this->SetLayout(consoleLayout);
+        this->SetLayout(this->consoleLayout);
     }
     else if (type == message::JumpToSettings) {
-        this->SetLayout(settingsLayout);
+        this->SetLayout(this->settingsLayout);
     }
     else if (type == message::JumpToLyrics) {
-        this->SetLayout(lyricsLayout);
+        this->SetLayout(this->lyricsLayout);
     }
     else if (type == message::JumpToHotkeys) {
-        this->SetLayout(hotkeysLayout);
+        this->SetLayout(this->hotkeysLayout);
     }
     else if (type == message::JumpToLibrary) {
         this->SwitchToLibraryLayout();
@@ -322,58 +373,123 @@ void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
     }
 }
 
+bool MainLayout::CanControlPlayback() const {
+    return this->connections.CanControlPlayback() && this->playback.Status().availability == MC_PLAYBACK_READY;
+}
+
+void MainLayout::ConfirmPendingPlaylistEdits(std::function<void()> next) {
+    if (this->libraryLayout) {
+        this->libraryLayout->ConfirmPendingPlaylistEdits(std::move(next));
+    }
+    else {
+        next();
+    }
+}
+
+void MainLayout::SelectLibrary(ServerId id) {
+    if (GetLibraryMode(this->connections, this->prefs) == LibraryMode::LocalViaDaemon) {
+        const auto result = LeaveDaemonMode(this->musikcore, this->prefs);
+        this->OnLibraryChanged(true);
+        if (result != MC_OK) {
+            ShowLibraryModeError();
+            return;
+        }
+    }
+    if (this->connections.Select(id) != MC_OK) {
+        ShowLibraryModeError();
+    }
+}
+
+void MainLayout::SetDaemonMode(bool enabled) {
+    if (!enabled) {
+        this->SelectLibrary(LocalLibrary);
+        return;
+    }
+
+    if (this->connections.Select(LocalLibrary) != MC_OK ||
+        EnterDaemonMode(this->musikcore, this->prefs) != MC_OK)
+    {
+        ShowLibraryModeError();
+    }
+    else {
+        ShowLocalDaemonInformation();
+    }
+    this->OnLibraryChanged(true);
+}
+
 bool MainLayout::IsLibraryConnected() {
-    return this->musikcore.GetLibraryStatus().state == MC_LIBRARY_CONNECTED;
+    return this->connections.Ready() && this->musikcore.GetLibraryStatus().state == MC_LIBRARY_CONNECTED;
 }
 
 void MainLayout::SetInitialLayout() {
-    if (this->musikcore.GetLibraryStatus().configured) {
+    if (this->connections.Active() != LocalLibrary || this->musikcore.GetLibraryStatus().configured) {
         this->SwitchToLibraryLayout();
     }
     else {
-        this->SetLayout(settingsLayout);
+        this->SetLayout(this->settingsLayout);
     }
 }
 
 void MainLayout::SwitchToPlayQueue() {
-    if (IsLibraryConnected()) {
+    if (this->IsLibraryConnected()) {
         this->SwitchToLibraryLayout();
-        if (this->libraryLayout) this->libraryLayout->KeyPress(Hotkeys::Get(Hotkeys::NavigateLibraryPlayQueue));
+        if (this->libraryLayout) {
+            this->libraryLayout->KeyPress(Hotkeys::Get(Hotkeys::NavigateLibraryPlayQueue));
+        }
     }
 }
 
 void MainLayout::SwitchToLibraryLayout() {
-    if (IsLibraryConnected()) {
+    if (this->IsLibraryConnected()) {
         if (!this->libraryLayout) {
             const auto selected = this->musikcore.GetLibrary();
             if (!selected) {
                 this->SetLayout(this->libraryNotConnectedLayout);
                 return;
             }
-            this->libraryLayout = std::make_shared<LibraryLayout>(
-                this->musikcore);
+            this->libraryLayout =
+                std::make_shared<LibraryLayout>(this->musikcore, this->connections.OpenLayoutSettings());
         }
-        this->SetLayout(libraryLayout);
+        this->SetLayout(this->libraryLayout);
     }
     else {
-        this->libraryLayout.reset();
+        this->CloseLibraryLayout();
         this->SetLayout(this->libraryNotConnectedLayout);
     }
 }
 
-void MainLayout::OnLibraryChanged(bool) {
+void MainLayout::CloseLibraryLayout() {
+    if (this->libraryLayout) {
+        this->libraryLayout->Shutdown();
+        this->libraryLayout.reset();
+    }
+}
+
+void MainLayout::OnLibraryChanged(bool libraryChanged) {
+    if (!this->GetLayout()) {
+        return;
+    }
+    if (this->GetLayout() == this->libraryNotConnectedLayout) {
+        this->libraryNotConnectedLayout->UpdateErrorText();
+    }
+    if (!libraryChanged) {
+        if (this->libraryTabs->IsVisible() && !this->connections.Profiles().empty()) {
+            this->UpdateLibraryTabs();
+        }
+        else {
+            this->Layout();
+        }
+        return;
+    }
+    this->Remove(message::RetryPause);
     this->CancelIndexerRefresh();
     const auto currentLayout = this->GetLayout();
     const bool showingLibrary = currentLayout == this->libraryLayout ||
         currentLayout == this->libraryNotConnectedLayout;
 
-    /* Disconnect and reconnect may arrive together. Retire the old view either way. */
-    if (this->libraryLayout) {
-        this->libraryLayout->CancelLibraryRequests();
-        this->libraryLayout.reset();
-    }
+    /* disconnect and reconnect can arrive together. retire the old view either way. */
+    this->CloseLibraryLayout();
 
-    this->libraryNotConnectedLayout->UpdateErrorText();
     if (showingLibrary) {
         this->SwitchToLibraryLayout();
     }
@@ -381,7 +497,11 @@ void MainLayout::OnLibraryChanged(bool) {
 }
 
 void MainLayout::OnIndexerEvent(mc_indexer_event_type event, int updates) {
-    if (this->musikcore.GetLibraryStatus().kind != MC_LIBRARY_LOCAL) {
+    if (GetLibraryMode(this->connections, this->prefs) != LibraryMode::Local) {
+        /* a local scan can finish while the user browses a remote library. */
+        if (event != MC_INDEXER_PROGRESS) {
+            this->UpdateLibraryTabs();
+        }
         return;
     }
 
@@ -416,7 +536,7 @@ void MainLayout::RefreshIndexerViews(mc_indexer_event_type event, int updates) {
 }
 
 void MainLayout::UpdateWindowTitle() {
-    if (prefs.GetBool(cube::prefs::keys::DisableWindowTitleUpdates,
+    if (this->prefs.GetBool(cube::prefs::keys::DisableWindowTitleUpdates,
         cube::prefs::defaults::DisableWindowTitleUpdates))
     {
         return;
@@ -443,7 +563,7 @@ void MainLayout::RunUpdateCheck() {
         return;
     }
 
-    updateCheck.Run([](bool updateRequired, std::string version, std::string url) {
+    this->updateCheck.Run([](bool updateRequired, std::string version, std::string url) {
         if (updateRequired) {
             UpdateCheck::ShowUpgradeAvailableOverlay(version, url);
         }

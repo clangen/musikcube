@@ -8,6 +8,7 @@ const FIRST_WINDOW_MISS = `${FIRST_ALBUM} - Track 10`;
 const DISTANT_TRACK = 'Artist 001 - Album 10 - Track 10';
 const DOWN = '\x1bOB';
 const UP = '\x1bOA';
+const LEFT = '\x1bOD';
 const RIGHT = '\x1bOC';
 const END = '\x1bOF';
 const HOME = '\x1bOH';
@@ -16,6 +17,48 @@ const DISTANT_PAGE = 12;
 
 const QUEUE_TITLE = '─ play queue ';
 const SEARCH_INPUT = '│search';
+
+function shortcutRowFocused(terminal, row) {
+  return terminal.screen.styles.at(row).some(style => {
+    const background = style?.[1];
+    return background === 'rgb(175,95,95)' ||
+      (terminal.isConpty && (background === '#800000' || background === '#f00'));
+  });
+}
+
+/* the preview pointer disappears on Enter or Esc. the overflow arrow
+at the right edge can still be visible. */
+function libraryTabSelected(terminal, name, focused = false) {
+  const { cells, styles } = terminal.screen;
+  const row = cells[0].join('');
+  if (focused ? !row.includes('> ● ' + name + '  ') : row.includes('> ● ')) return false;
+  if (terminal.isConpty) {
+    const start = cells[0].findIndex((cell, x) => cell === '●' && cells[0].slice(x + 2).join('').startsWith(name + '  '));
+    const colors = focused
+      ? ['#800000', '#f00', 'rgb(215,95,95)', 'rgb(220,82,86)']
+      : ['#808000', '#ff0', 'rgb(215,215,95)', 'rgb(230,220,116)'];
+    return start >= 0 && colors.includes(styles[0][start + 2]?.[0]);
+  }
+  return cells[0].filter((cell, i) => styles[0][i]?.[2] === 'underline').join('') === name;
+}
+
+function expectLibraryTab(terminal, name) {
+  return terminal.waitFor(() => libraryTabSelected(terminal, name), 'selected library tab ' + name);
+}
+
+async function previewLibraryTab(terminal, name, direction = RIGHT) {
+  terminal.send('\x14');
+  await terminal.waitFor(() => terminal.screen.cells[0].join('').includes('> ● '),
+    'focused library tab', 1500);
+  terminal.send(direction);
+  await terminal.waitFor(() => libraryTabSelected(terminal, name, true), 'preview library tab ' + name, 1500);
+}
+
+async function selectLibraryTab(terminal, name, direction = RIGHT) {
+  await previewLibraryTab(terminal, name, direction);
+  terminal.send('\r');
+  await expectLibraryTab(terminal, name);
+}
 
 function searchRowStyle(screen, label) {
   for (const [index, cells] of screen.cells.entries()) {
@@ -102,8 +145,9 @@ async function activateShortcut(terminal, label, key, destination) {
 }
 
 module.exports = {
-  activateShortcut, expectModifiedPlaylist,
+  activateShortcut, expectModifiedPlaylist, shortcutRowFocused, expectLibraryTab, libraryTabSelected,
+  previewLibraryTab, selectLibraryTab,
   QUEUE_TITLE, SEARCH_INPUT, expectSearchFocus, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
   FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,
-  FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE,
+  FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, LEFT, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE,
 };

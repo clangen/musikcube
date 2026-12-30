@@ -39,7 +39,6 @@
 #include <app/util/Locale.h>
 #include <musikcore/online.hpp>
 #include <musikcore/common/String.h>
-#include <cursespp/App.h>
 #include <cursespp/Screen.h>
 #include <cursespp/ToastOverlay.h>
 #include <cursespp/SingleLineEntry.h>
@@ -247,16 +246,6 @@ void LyricsLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLyrics), _TSTR("shortcuts_lyrics"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibrary), _TSTR("shortcuts_library"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibraryPlayQueue), _TSTR("shortcuts_play_queue"));
-        shortcuts->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
-
-        shortcuts->SetChangedCallback([this](std::string key) {
-            if (key == App::Instance().GetQuitKey()) {
-                App::Instance().Quit();
-            }
-            else {
-                this->KeyPress(key);
-            }
-        });
 
         shortcuts->SetActive(Hotkeys::Get(Hotkeys::NavigateLyrics));
     }

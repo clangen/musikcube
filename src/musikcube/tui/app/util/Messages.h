@@ -67,6 +67,11 @@ namespace musik {
             static const int TogglePause             = First + 24;
             static const int RetryPause              = First + 25;
             static const int JumpToPlaylist          = First + 26;
+            static const int SelectLibrary           = First + 27;
+            static const int ConfigureLocalLibrary    = First + 28;
+            static const int ConfigureRemoteLibraries = First + 29;
+            static const int SetDaemonMode            = First + 30;
+            static const int HotkeysChanged           = First + 31;
 
         }
     }

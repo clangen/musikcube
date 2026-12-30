@@ -1,15 +1,23 @@
 /* Check that Cube applies a locale resource's overlay width. */
 const fs = require('node:fs');
 const { join } = require('node:path');
-const { DOWN } = require('../support/library');
+const { DOWN, UP, expectLibraryTab, libraryTabSelected } = require('../support/library');
 
 const SORT_OVERLAY_WIDTH = 60;
+const local = 'configure the local music library and folders';
+const remote = 'configure your remote music library connections';
 
 function stageLocale(runtime) {
   /* Override the width in the isolated runtime. */
   const locales = process.platform === 'win32' ? join(runtime, 'resources', 'tui', 'locales') : join(runtime, 'locales');
   const resource = JSON.parse(fs.readFileSync(join(locales, 'en_US.json'), 'utf8'));
   resource.integers.track_search_sort_order_width = SORT_OVERLAY_WIDTH;
+  resource.strings.settings_configure_local_library = local;
+  resource.strings.settings_configure_remote_libraries = remote;
+  resource.strings.settings_library_paths = 'selected music folders';
+  resource.strings.settings_library_add = 'add a connection';
+  resource.strings.settings_library_type_remote_wss_port = 'metadata service port:';
+  resource.strings.shortcuts_play_queue = 'current play queue';
   if (fs.lstatSync(locales).isSymbolicLink()) {
     fs.unlinkSync(locales);
     fs.mkdirSync(locales);
@@ -18,6 +26,12 @@ function stageLocale(runtime) {
 }
 
 async function checkLocale(terminal) {
+  terminal.send('\x14');
+  await terminal.waitFor(() => libraryTabSelected(terminal, 'local library', true) &&
+    terminal.screen.cells.at(-1).join('').includes('n  current play queue'),
+    'expanded command label while selecting a library');
+  terminal.send('\x1b');
+  await expectLibraryTab(terminal, 'local library');
   terminal.send(DOWN + '\x1bs');
   const left = Math.floor(terminal.screen.columns / 2) - SORT_OVERLAY_WIDTH / 2;
   const right = left + SORT_OVERLAY_WIDTH - 1;
@@ -28,6 +42,43 @@ async function checkLocale(terminal) {
   }, 'sort overlay with locale-specific width');
   terminal.send('\x1b');
   await terminal.expect('tracks (sorted by', { absent: 'select sort order' });
+  terminal.send('s');
+  await terminal.expect('> ' + remote);
+  await terminal.resize(12, 54);
+  await terminal.waitFor(() => {
+    const rows = terminal.screen.text().split('\n');
+    const first = rows.findIndex(row => row.includes('> ' + local));
+    return first >= 0 && rows[first + 1]?.includes('> ' + remote);
+  }, 'stacked library settings with expanded labels');
+  /* wrap to the last action and move one control above the visible rows. */
+  terminal.send('\x1b[Z');
+  const controls = () => terminal.screen.cells.slice(1, -1)
+    .map(row => row.join('').trim()).filter(row => /^[>\[]/.test(row));
+  await terminal.waitFor(() => {
+    const last = terminal.screen.cells.at(-2).join('').trim();
+    return last === '> check for updates now' || last === '> advanced settings';
+  }, 'last settings action at the bottom of the screen', 1500);
+  const visible = controls();
+  terminal.send(UP.repeat(visible.length));
+  await terminal.waitFor(() => {
+    const rows = controls();
+    return rows[1]?.startsWith(visible[0].replace(/\s*↑$/, '')) && rows.some(row => row.includes('> color theme:'));
+  }, 'previous settings scroll into view above the appearance controls', 1500);
+  terminal.send('\t'.repeat(visible.length + 1));
+  await terminal.expect('> ' + local, { absent: '> advanced settings', timeoutMs: 1500 });
+  terminal.send('\r');
+  await terminal.expect('selected music folders');
+  await terminal.expect('M-s  save');
+  terminal.send('\x1b');
+  await terminal.expect('> ' + local, { absent: 'M-s  save' });
+  terminal.send('\t\r');
+  await terminal.expect('terminal too small', { timeoutMs: 1500 });
+  await terminal.resize(18, 140);
+  await terminal.expect('a  add a connection');
+  await terminal.expect('metadata service port: 7905');
+  await terminal.expect('ESC  close');
+  terminal.send('\x1b');
+  await terminal.expect('> ' + remote, { absent: 'ESC  close' });
 }
 
 module.exports = { stageLocale, checkLocale };

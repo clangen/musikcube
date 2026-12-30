@@ -60,7 +60,6 @@ BrowseLayout::BrowseLayout(api::Context& context)
 
 BrowseLayout::~BrowseLayout() {
     this->categoryList->SetPlaylistSelectionGuard({});
-    this->SaveSession();
 }
 
 void BrowseLayout::OnLayout() {
@@ -147,31 +146,29 @@ void BrowseLayout::InitializeWindows() {
     this->trackList->Invalidated.connect(this, &BrowseLayout::OnListInvalidated);
 }
 
-void BrowseLayout::LoadLastSession() {
-    api::Settings session { MC_SETTINGS_SESSION };
-    const std::string field = session.GetString(keys::LastBrowseCategoryType, "");
-    const int64_t id = static_cast<int64_t>(session.GetDouble(keys::LastBrowseCategoryId, -1.0));
+void BrowseLayout::LoadLayoutSettings(const api::Settings& layoutSettings) {
+    const std::string field = layoutSettings.GetString(keys::LastBrowseCategoryType, "");
+    const int64_t id = static_cast<int64_t>(layoutSettings.GetDouble(keys::LastBrowseCategoryId, -1.0));
     if (field.size()) {
         this->SwitchCategory(field);
         this->categoryList->Requery(id);
     }
-    this->showCategoryListFilter = session.GetBool(keys::LastBrowseFilterVisible, false);
+    this->showCategoryListFilter = layoutSettings.GetBool(keys::LastBrowseFilterVisible, false);
     if (this->showCategoryListFilter) {
-        const std::string filter = session.GetString(keys::LastBrowseFilter);
+        const std::string filter = layoutSettings.GetString(keys::LastBrowseFilter);
         if (filter != this->currentFilter) {
             this->categoryListFilter->SetText(filter);
         }
     }
 }
 
-void BrowseLayout::SaveSession() {
-    api::Settings session { MC_SETTINGS_SESSION };
+void BrowseLayout::SaveLayoutSettings(api::Settings& layoutSettings) const {
     const auto type = this->categoryList->GetFieldName();
     const double id = static_cast<double>(this->categoryList->GetSelectedId());
-    session.SetString(keys::LastBrowseCategoryType, type);
-    session.SetDouble(keys::LastBrowseCategoryId, id);
-    session.SetBool(keys::LastBrowseFilterVisible, this->showCategoryListFilter);
-    session.SetString(keys::LastBrowseFilter, this->currentFilter);
+    layoutSettings.SetString(keys::LastBrowseCategoryType, type);
+    layoutSettings.SetDouble(keys::LastBrowseCategoryId, id);
+    layoutSettings.SetBool(keys::LastBrowseFilterVisible, this->showCategoryListFilter);
+    layoutSettings.SetString(keys::LastBrowseFilter, this->currentFilter);
 }
 
 void BrowseLayout::OnIndexerProgress(int count) {
@@ -243,7 +240,7 @@ bool BrowseLayout::KeyPress(const std::string& key) {
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::ViewRefresh, key)) {
-        this->ConfirmLeave([this] {
+        this->ConfirmPendingPlaylistEdits([this] {
             this->RefreshCategories();
         });
         return true;

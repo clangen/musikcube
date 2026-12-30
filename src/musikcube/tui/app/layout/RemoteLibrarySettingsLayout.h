@@ -34,42 +34,41 @@
 
 #pragma once
 
-#include <cursespp/OverlayBase.h>
+#include <cursespp/LayoutBase.h>
 #include <cursespp/TextLabel.h>
 #include <cursespp/TextInput.h>
 #include <cursespp/Checkbox.h>
-#include <musikcore/context.hpp>
-#include <musikcore/settings.hpp>
+#include <app/util/LibraryConnections.h>
 
 namespace musik { namespace cube {
-    class RemoteLibrarySettingsLayout: public cursespp::OverlayBase, public sigslot::has_slots<>  {
-        public:
-            DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(RemoteLibrarySettingsLayout)
+    class RemoteLibrarySettingsLayout : public cursespp::LayoutBase, public sigslot::has_slots<> {
+    public:
+        DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(RemoteLibrarySettingsLayout)
 
-            explicit RemoteLibrarySettingsLayout(musik::core::api::Context& musikcore);
-            void Layout() override;
-            bool KeyPress(const std::string& key) override;
+        RemoteLibrarySettingsLayout();
 
-            void LoadSettings();
-            void SaveSettings();
+        void Load(const ServerProfile& profile);
+        ServerProfile Profile() const;
+        int MinimumWidth() const;
+        void OnLayout() override;
 
+    private:
+        int LabelWidth() const;
+        void OnLabelActivated(cursespp::TextLabel* label);
+        void OnTextChanged(cursespp::TextInput* input, std::string text);
+        void OnPlaybackModeActivated(cursespp::TextLabel* label);
+        void OnCheckboxChanged(cursespp::Checkbox* cb, bool checked);
+        void OnActivateTranscoderFormat(cursespp::TextLabel* label);
+        void OnActivateTranscoderBitrate(cursespp::TextLabel* label);
+        void UpdateChoices();
 
-        private:
-            void OnPlaybackModeActivated(cursespp::TextLabel* label);
-            void UpdatePlaybackModeLabel();
-            void InitializeWindows();
-            void SyncSettingsAndLayout();
-
-            void OnTlsCheckboxChanged(cursespp::Checkbox* cb, bool checked);
-            void OnActivateTranscoderFormat(cursespp::TextLabel* tl);
-            void OnActivateTranscoderBitrate(cursespp::TextLabel* tl);
-
-            musik::core::api::Context& musikcore;
-
-            musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
-            std::shared_ptr<cursespp::TextLabel> httpPortLabel, wssPortLabel, hostLabel, pwLabel;
-            std::shared_ptr<cursespp::TextInput> httpPortInput, wssPortInput, hostInput, pwInput;
-            std::shared_ptr<cursespp::Checkbox> tlsCheckbox, untrustedHttpCheckbox, transcoderCheckbox;
-            std::shared_ptr<cursespp::TextLabel> transcoderFormatDropdown, transcoderBitrateDropdown, playbackModeDropdown;
+        ServerId id = LocalLibrary;
+        bool controlPlayback = false;
+        std::string format;
+        int bitrate = 0;
+        std::shared_ptr<cursespp::TextLabel> nameLabel, httpPortLabel, wssPortLabel, hostLabel, pwLabel;
+        std::shared_ptr<cursespp::TextInput> nameInput, httpPortInput, wssPortInput, hostInput, pwInput;
+        std::shared_ptr<cursespp::Checkbox> tlsCheckbox, untrustedHttpCheckbox, transcoderCheckbox;
+        std::shared_ptr<cursespp::TextLabel> transcoderFormatDropdown, transcoderBitrateDropdown, playbackModeDropdown;
     };
 } }

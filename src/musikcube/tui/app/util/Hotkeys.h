@@ -55,6 +55,7 @@ namespace musik {
 
                     /* navigation */
                     NavigateLibrary,
+                    FocusLibraryTabs,
                     NavigateLibraryBrowse,
                     NavigateLibraryBrowseArtists,
                     NavigateLibraryBrowseAlbums,

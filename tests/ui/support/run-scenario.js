@@ -102,8 +102,22 @@ async function checkWorkflow(runtime, database, screenshots,
   const settingsPath = join(fixture, 'musikcube', 'settings.json');
   const settings = fs.existsSync(settingsPath) ? JSON.parse(fs.readFileSync(settingsPath, 'utf8')) : {};
   settings.SyncOnStartup = false;
+  settings.ShowDotfiles = false;
   settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
+  if (scenario === 'library-tabs') {
+    /* 3.0.5 saved one unscoped browsing session for all libraries. */
+    fs.writeFileSync(join(fixture, 'musikcube', 'session.json'), JSON.stringify({
+      LastLibraryView: 'TrackFilter', LastTrackFilter: 'legacy filter',
+    }));
+  }
+  if (scenario === 'term' || scenario === 'locale') {
+    const apps = join(fixture, 'musikcube', 'apps');
+    fs.mkdirSync(apps, { recursive: true });
+    fs.writeFileSync(join(apps, 'tui-libraries.json'), JSON.stringify({
+      Count: 1, Selected: 0, NextId: 2, Server0Id: 1, Server0Name: 'home', Server0Host: 'localhost',
+    }));
+  }
   if (scenario === 'term') {
     settings.AppQuitKey = 'KEY_F(10)';
     settings.ColorTheme = 'nord';
@@ -223,7 +237,7 @@ async function checkWorkflow(runtime, database, screenshots,
     if (pilot || scenario === 'search' || scenario === 'all') {
       Object.assign(result, await checkSearch(terminal, { pilot, windows, cache, openSearch, capture }));
       if (!pilot && scenario === 'search') await checkSortOrder(terminal);
-    } else if (!['settings', 'playback-mode', 'local-daemon', 'term', 'untitled-tracks', 'smart-playlists'].includes(scenario)) {
+    } else if (!['settings', 'playback-mode', 'library-tabs', 'local-daemon', 'term', 'untitled-tracks', 'smart-playlists'].includes(scenario)) {
       terminal.send(openSearch);
       /* Browse can already show the same track. Wait for the search input before acting on its results. */
       await terminal.expect(SEARCH_INPUT);
@@ -266,6 +280,9 @@ async function checkWorkflow(runtime, database, screenshots,
     if (!pilot && scenario === 'transport') {
       await checkVisualizer(terminal, restart);
     }
+    if (!pilot && scenario === 'library-tabs') {
+      await require('../scenarios/library-tabs').checkLibraryTabs(terminal, restart, join(fixture, 'musikcube', 'apps'));
+    }
     if (!pilot && scenario === 'playback-mode') {
       await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, restart);
     }
@@ -287,6 +304,14 @@ async function checkWorkflow(runtime, database, screenshots,
       await terminal.expect('F10  quit', { absent: 'KEY_F(10)', timeoutMs: 1500 });
       const rows = terminal.screen.text().split('\n');
       const y = rows.findIndex(line => line.includes('F10  quit'));
+      const active = terminal.screen.styles[y][rows[y].indexOf('b  browse')];
+      if (termValue === 'xterm-16color' && (active[0] !== '#000' || active[1] !== '#008000')) {
+        throw new Error('Expected black on green for the basic active shortcut, got ' + active);
+      }
+      const tab = terminal.screen.styles[0][rows[0].indexOf('local library')];
+      if (rows[0].includes('> ● ') || tab?.[2] !== 'underline') {
+        throw new Error('Expected only an underline on the selected library, got ' + tab);
+      }
       if (termValue === 'xterm-256color' || termValue === 'screen-256color') {
         const [foreground, background] = terminal.screen.styles[y][rows[y].indexOf('F10  quit')];
         const expected = termValue === 'screen-256color' ? 'rgb(95,215,135)' : 'rgb(135,175,215)';
@@ -351,7 +376,7 @@ async function main(defaultScenario) {
   });
 
   if (values.help) {
-    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|local-daemon|locale|lyrics|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
+    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|library-tabs|local-daemon|locale|lyrics|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
     return;
   }
   if (isWindows && !values['conpty-host']) {
@@ -361,7 +386,7 @@ async function main(defaultScenario) {
     throw new Error('Windows builds do not provide the ABI-only search pilot');
   }
 
-  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
+  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'library-tabs', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
     throw new Error('Unknown UI scenario: ' + values.scenario);
   }
   if (values.scenario === 'transport' && !values['capture-output']) {
@@ -450,7 +475,7 @@ async function main(defaultScenario) {
           windowsHost: isWindows ? resolve(values['conpty-host']) : undefined,
         };
         if (values.scenario === 'term') {
-          for (const termValue of ['xterm-256color', 'screen-256color', undefined, 'musikcube-invalid-terminal']) {
+          for (const termValue of ['xterm-16color', 'xterm-256color', 'screen-256color', undefined, 'musikcube-invalid-terminal']) {
             try {
               await checkWorkflow(variant.runtime, database, undefined, { ...options, termValue });
             } catch (error) {
@@ -467,6 +492,14 @@ async function main(defaultScenario) {
         return await checkWorkflow(variant.runtime, database, variant.pilot ? undefined : screenshots, options);
       } finally {
         fs.rmSync(join(fixture, 'musikcube', 'session.json'), { force: true });
+        const apps = join(fixture, 'musikcube', 'apps');
+        if (runs > 1 && fs.existsSync(apps)) {
+          for (const file of fs.readdirSync(apps)) {
+            if (/^tui-session-.*\.json$/.test(file)) {
+              fs.unlinkSync(join(apps, file));
+            }
+          }
+        }
       }
     });
 

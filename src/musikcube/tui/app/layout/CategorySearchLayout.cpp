@@ -69,34 +69,28 @@ CategorySearchLayout::CategorySearchLayout(api::Context& musikcore)
     this->InitializeWindows();
 }
 
-CategorySearchLayout::~CategorySearchLayout() {
-    this->SaveSession();
-}
-
 void CategorySearchLayout::CancelSearchRequests() {
     this->artists->CancelQuery();
     this->albums->CancelQuery();
     this->genres->CancelQuery();
 }
 
-void CategorySearchLayout::LoadLastSession() {
-    api::Settings session { MC_SETTINGS_SESSION };
-
-    const std::string lastFilter = session.GetString(keys::LastCategoryFilter);
+void CategorySearchLayout::LoadLayoutSettings(const api::Settings& layoutSettings) {
+    const std::string lastFilter = layoutSettings.GetString(keys::LastCategoryFilter);
     if (lastFilter.size()) {
         this->input->SetText(lastFilter);
     }
 
-    this->matchType = session.GetInt(keys::LastCategoryFilterMatchType, musik::cube::prefs::SearchSubstring) == musik::cube::prefs::SearchRegex
-        ? MC_TRACK_SEARCH_REGEX
-        : MC_TRACK_SEARCH_SUBSTRING;
+    const auto mode = layoutSettings.GetInt(keys::LastCategoryFilterMatchType, musik::cube::prefs::SearchSubstring);
+    this->matchType = mode == musik::cube::prefs::SearchRegex ? MC_TRACK_SEARCH_REGEX : MC_TRACK_SEARCH_SUBSTRING;
 }
 
-void CategorySearchLayout::SaveSession() {
-    api::Settings session { MC_SETTINGS_SESSION };
-    session.SetString(keys::LastCategoryFilter, this->input->GetText());
-    session.SetInt(keys::LastCategoryFilterMatchType,
-        this->matchType == MC_TRACK_SEARCH_REGEX ? musik::cube::prefs::SearchRegex : musik::cube::prefs::SearchSubstring);
+void CategorySearchLayout::SaveLayoutSettings(api::Settings& layoutSettings) const {
+    layoutSettings.SetString(keys::LastCategoryFilter, this->input->GetText());
+    layoutSettings.SetInt(keys::LastCategoryFilterMatchType,
+        this->matchType == MC_TRACK_SEARCH_REGEX
+            ? musik::cube::prefs::SearchRegex
+            : musik::cube::prefs::SearchSubstring);
 }
 
 void CategorySearchLayout::OnLayout() {
@@ -176,7 +170,6 @@ void CategorySearchLayout::OnVisibilityChanged(bool visible) {
         this->Requery();
     }
     else {
-        this->SaveSession();
         this->input->SetText("");
         this->albums->Reset();
         this->artists->Reset();

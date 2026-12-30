@@ -148,6 +148,7 @@ palette, use ones that most closely match our desired colors */
 #define COLOR_256_RED 167
 #define COLOR_256_DARK_RED 131
 #define COLOR_256_YELLOW 185
+#define COLOR_256_DARK_GRAY 236
 #define COLOR_256_MEDIUM_GRAY 240
 #define COLOR_256_ORANGE 208
 #define COLOR_256_BLUE 123
@@ -454,6 +455,11 @@ struct Theme {
             buttonForegroundActive.Id(mode, COLOR_BLACK),
             buttonBackgroundActive.Id(mode, COLOR_GREEN));
 
+        /* tabs */
+        init_pair(Color::TabDefault,
+            mode == Colors::Basic ? COLOR_WHITE : COLOR_256_OFFWHITE,
+            mode == Colors::Basic ? COLOR_BLACK : COLOR_256_DARK_GRAY);
+
         /* header */
         init_pair(
             Color::Header,
@@ -663,7 +669,8 @@ void Colors::Init(Colors::Mode mode, Colors::BgType bgType) {
     ::colorMode = Colors::Basic;
     ::bgType = bgType;
 
-    if (mode != Colors::Basic && COLORS > 8) {
+    /* both palette and RGB themes can reference the full 256-color palette. */
+    if (mode != Colors::Basic && COLORS >= 256) {
         if (mode == Colors::RGB && canChangeColors()) {
             ::colorMode = Colors::RGB;
         }

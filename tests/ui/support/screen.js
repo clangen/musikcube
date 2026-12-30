@@ -190,20 +190,21 @@ class Screen {
     this.savedCursor = [Math.min(this.savedCursor[0], rows - 1), Math.min(this.savedCursor[1], columns - 1)];
   }
 
-  /* Restore default foreground/background and clear inverse-video styling. */
+  /* restore the terminal's default colors and attributes. */
   resetStyle() {
     this.foreground = FOREGROUND;
     this.background = BACKGROUND;
     this.reverse = false;
+    this.underline = false;
     this.style = undefined;
   }
 
-  /* Apply ANSI color and inverse-video attributes to subsequent cell writes. */
+  /* apply ANSI attributes to subsequent cell writes. */
   setStyle(args) {
-    /* Apply the colors and inverse-video attribute emitted by the app. */
     for (let i = 0; i < args.length; ++i) {
       const code = args[i];
       if (code === 0) this.resetStyle();
+      else if (code === 4 || code === 24) this.underline = code === 4;
       else if (code === 7 || code === 27) this.reverse = code === 7;
       else if (code === 39) this.foreground = FOREGROUND;
       else if (code === 49) this.background = BACKGROUND;
@@ -225,6 +226,7 @@ class Screen {
     this.style = this.reverse
       ? [this.background, this.foreground]
       : [this.foreground, this.background];
+    if (this.underline) this.style.push('underline');
   }
 
   /* Blank a cell range using the currently active style, preserving the rest of the row. */
@@ -350,7 +352,7 @@ class Screen {
         let end = start + 1;
         while (end < this.columns && this.styles[row][end] === style) ++end;
 
-        const [foreground, background] = style || [FOREGROUND, BACKGROUND];
+        const [foreground, background, decoration] = style || [FOREGROUND, BACKGROUND];
         const x = start * cellWidth;
         const y = row * cellHeight;
         const runWidth = (end - start) * cellWidth;
@@ -359,7 +361,8 @@ class Screen {
           lines.push(`<rect x="${x}" y="${y}" width="${runWidth}" height="${cellHeight}" fill="${background}"/>`);
         }
         if (text.trim()) {
-          lines.push(`<text x="${x}" y="${y + 14}" fill="${foreground}" textLength="${runWidth}" lengthAdjust="spacingAndGlyphs">${text}</text>`);
+          const underline = decoration ? ' text-decoration="underline"' : '';
+          lines.push(`<text x="${x}" y="${y + 14}" fill="${foreground}"${underline} textLength="${runWidth}" lengthAdjust="spacingAndGlyphs">${text}</text>`);
         }
         start = end;
       }

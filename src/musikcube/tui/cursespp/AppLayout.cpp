@@ -91,17 +91,12 @@ void AppLayout::OnLayout() {
     this->shortcuts->MoveAndResize(
         0, Screen::GetHeight() - 1, Screen::GetWidth(), 1);
 
-    if (this->autoHideCommandBar) {
-        if (this->shortcuts->IsFocused()) {
-            this->shortcuts->Show();
-            this->shortcuts->BringToTop();
-        }
-        else {
-            this->shortcuts->Hide();
-        }
+    if (!this->autoHideCommandBar || this->shortcuts->IsFocused()) {
+        this->shortcuts->Show();
+        this->shortcuts->BringToTop();
     }
     else {
-        this->shortcuts->Show();
+        this->shortcuts->Hide();
     }
 }
 
@@ -124,9 +119,13 @@ void AppLayout::SetPadding(size_t t, size_t l, size_t b, size_t r) {
     this->paddingR = r;
 }
 
-cursespp::IWindowPtr AppLayout::GetFocus() {
-    if (this->shortcuts->IsFocused()) {
-        return this->shortcuts;
+IWindowPtr AppLayout::FocusedBar() {
+    return this->shortcuts->IsFocused() ? this->shortcuts : nullptr;
+}
+
+IWindowPtr AppLayout::GetFocus() {
+    if (auto bar = this->FocusedBar()) {
+        return bar;
     }
     if (this->layout) {
         return this->layout->GetFocus();
@@ -135,8 +134,8 @@ cursespp::IWindowPtr AppLayout::GetFocus() {
 }
 
 IWindowPtr AppLayout::FocusNext() {
-    if (this->shortcuts->IsFocused()) {
-        return this->BlurShortcuts();
+    if (this->FocusedBar()) {
+        return this->BlurBar();
     }
     else if (this->layout) {
         return this->layout->FocusNext();
@@ -145,8 +144,8 @@ IWindowPtr AppLayout::FocusNext() {
 }
 
 IWindowPtr AppLayout::FocusPrev() {
-    if (this->shortcuts->IsFocused()) {
-        return this->BlurShortcuts();
+    if (this->FocusedBar()) {
+        return this->BlurBar();
     }
     else if (this->layout) {
         return this->layout->FocusPrev();
@@ -169,19 +168,15 @@ void AppLayout::SetLayout(std::shared_ptr<cursespp::LayoutBase> layout) {
         }
 
         this->layout = layout;
-        this->shortcuts->RemoveAll();
+        this->topLevelLayout = dynamic_cast<ITopLevelLayout*>(layout.get());
+        this->RefreshCommandBar();
 
         if (this->layout) {
-            this->topLevelLayout = dynamic_cast<ITopLevelLayout*>(layout.get());
-            if (this->topLevelLayout) {
-                this->topLevelLayout->SetShortcutsWindow(this->shortcuts.get());
-            }
-
             this->AddWindow(this->layout);
             this->layout->SetFocusOrder(0);
             this->Layout();
 
-            if (!this->shortcuts->IsFocused()) {
+            if (!this->FocusedBar()) {
                 auto lastFocusIndex = std::max(0, last(this->layout.get()));
                 this->layout->SetFocusIndex(lastFocusIndex);
             }
@@ -189,9 +184,17 @@ void AppLayout::SetLayout(std::shared_ptr<cursespp::LayoutBase> layout) {
     }
 }
 
-cursespp::IWindowPtr AppLayout::BlurShortcuts() {
-    this->shortcuts->Hide();
-    this->shortcuts->Blur();
+void AppLayout::RefreshCommandBar() {
+    this->shortcuts->RemoveAll();
+    if (this->topLevelLayout) {
+        this->topLevelLayout->SetShortcutsWindow(this->shortcuts.get());
+    }
+}
+
+IWindowPtr AppLayout::BlurBar() {
+    if (auto bar = this->FocusedBar()) {
+        bar->Blur();
+    }
 
     if (this->layout) {
         bool refocused = false;
@@ -209,17 +212,13 @@ cursespp::IWindowPtr AppLayout::BlurShortcuts() {
     return this->layout ? this->layout->GetFocus() : IWindowPtr();
 }
 
-void AppLayout::FocusShortcuts() {
-    this->shortcuts->Show();
-    this->Layout();
-    this->shortcuts->Focus();
-
-    if (this->layout) {
+void AppLayout::FocusBar(const IWindowPtr& bar) {
+    if (this->layout && !this->FocusedBar()) {
         this->lastFocus = this->layout->GetFocus();
         this->layout->SetFocus(IWindowPtr());
     }
-
-    this->shortcuts->Focus();
+    bar->Focus();
+    this->Layout();
 }
 
 bool AppLayout::KeyPress(const std::string& key) {
@@ -231,10 +230,10 @@ bool AppLayout::KeyPress(const std::string& key) {
         (key == "KEY_UP" && shortcutsFocused))
     {
         if (shortcutsFocused) {
-            this->BlurShortcuts();
+            this->BlurBar();
         }
         else {
-            this->FocusShortcuts();
+            this->FocusBar(this->shortcuts);
         }
         return true;
     }

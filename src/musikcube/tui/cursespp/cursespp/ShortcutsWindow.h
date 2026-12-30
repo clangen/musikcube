@@ -73,9 +73,6 @@ namespace cursespp {
             void OnFocusChanged(bool focused) override;
 
         private:
-            size_t CalculateLeftPadding();
-            int getActiveIndex();
-
             struct Position {
                 int offset{ 0 }, width{ 0 };
             };
@@ -94,6 +91,8 @@ namespace cursespp {
             };
 
             using EntryList = std::vector<std::shared_ptr<Entry>>;
+
+            int GetActiveIndex();
 
             ChangedCallback changedCallback;
             EntryList entries;

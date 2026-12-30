@@ -36,12 +36,6 @@
 
 #include <cursespp/App.h>
 #include <cursespp/Colors.h>
-#include <cursespp/DialogOverlay.h>
-#include <cursespp/ListOverlay.h>
-#include <cursespp/SimpleScrollAdapter.h>
-#include <cursespp/InputOverlay.h>
-#include <cursespp/Screen.h>
-#include <cursespp/SingleLineEntry.h>
 #include <cursespp/SchemaOverlay.h>
 #include <cursespp/AppLayout.h>
 
@@ -67,14 +61,13 @@
 #include "SettingsLayout.h"
 
 #include <algorithm>
+#include <initializer_list>
 
 using namespace musik;
 using namespace musik::core;
 using namespace musik::core::sdk;
 using namespace musik::cube;
 using namespace cursespp;
-
-#define ENABLE_COLOR_THEME_SELECTION
 
 #if !defined(WIN32) || defined(PDCURSES_WINCON)
 #define ENABLE_UNIX_TERMINAL_OPTIONS
@@ -88,20 +81,11 @@ using namespace cursespp;
 #define ENABLE_MINIMIZE_TO_TRAY
 #endif
 
-constexpr int kLabelHeight = 1;
-
-#define TOP(w) w->GetY()
-#define BOTTOM(w) (w->GetY() + w->GetHeight())
-#define LEFT(w) w->GetX()
-#define RIGHT(w) (w->GetX() + w->GetWidth())
-
 #ifdef __arm__
 static const int DEFAULT_MAX_INDEXER_THREADS = 2;
 #else
 static const int DEFAULT_MAX_INDEXER_THREADS = 4;
 #endif
-
-using EntryPtr = IScrollAdapter::EntryPtr;
 
 static const std::string arrow = "> ";
 
@@ -132,8 +116,10 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
     addBool(cube::prefs::keys::ContinuousBoxBorders, cube::prefs::defaults::ContinuousBoxBorders);
 #endif
     addBool(cube::prefs::keys::AutoHideCommandBar, false);
-    addInt(MC_SETTING_KEY_REMOTE_LIBRARY_LATENCY_TIMEOUT_MS, 5000);
-    addBool(MC_SETTING_KEY_REMOTE_LIBRARY_IGNORE_VERSION_MISMATCH, false);
+    if (prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL)) {
+        addInt(MC_SETTING_KEY_REMOTE_LIBRARY_LATENCY_TIMEOUT_MS, 5000);
+        addBool(MC_SETTING_KEY_REMOTE_LIBRARY_IGNORE_VERSION_MISMATCH, false);
+    }
     addInt(MC_SETTING_KEY_PLAYBACK_TRACK_QUERY_TIMEOUT_MS, 5000);
     fields.push_back({
         .key = MC_SETTING_KEY_CROSSFADE_DURATION_MS,
@@ -154,8 +140,7 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
     addText(MC_SETTING_KEY_AUDDIO_API_TOKEN, "");
     addBool(MC_SETTING_KEY_RESUME_PLAYBACK_ON_STARTUP, false);
 
-    const auto modes = AvailableLibraryModes();
-    if (std::ranges::find(modes, LibraryMode::LocalViaDaemon) != modes.end()) {
+    if (DaemonAvailable()) {
         fields.push_back({
             .key = MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS,
             .value = std::max(0, prefs.GetInt(MC_SETTING_KEY_DAEMON_RESCAN_INTERVAL_SECONDS, 0)),
@@ -176,74 +161,40 @@ static std::string getOutputDeviceName(const api::OutputConfiguration& output) {
         : output.selectedDevice.name;
 }
 
-SettingsLayout::SettingsLayout(
-    cursespp::App& app,
-    api::Context& musikcore)
-: LayoutBase()
-, app(app)
+SettingsLayout::SettingsLayout(cursespp::App& app, api::Context& musikcore)
+: app(app)
 , musikcore(musikcore) {
-    this->UpdateServerAvailability();
     this->InitializeWindows();
 }
 
 SettingsLayout::~SettingsLayout() {
-    updateCheck.Cancel();
+    this->updateCheck.Cancel();
 }
 
 void SettingsLayout::OnCheckboxChanged(cursespp::Checkbox* cb, bool checked) {
-    if (cb == syncOnStartupCheckbox.get()) {
-        this->prefs.SetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, checked);
-        this->prefs.Save();
-    }
-    else if (cb == removeCheckbox.get()) {
-        this->prefs.SetBool(MC_SETTING_KEY_REMOVE_MISSING_FILES, checked);
-        this->prefs.Save();
-    }
-    else if (cb == dotfileCheckbox.get()) {
-        this->localLibraryLayout->ToggleShowDotFiles();
+    if (cb == this->saveSessionCheckbox.get()) {
+        this->prefs.SetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, checked);
     }
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
-    else if (cb == paletteCheckbox.get()) {
-        ColorThemeOverlay::Show256ColorsInfo(
-            checked,
-            [this]() {
-                this->LoadSettings();
-            });
+    else if (cb == this->paletteCheckbox.get()) {
+        ColorThemeOverlay::Show256ColorsInfo(checked, [this] { this->LoadSettings(); });
     }
 #endif
 #ifdef ENABLE_BACKGROUND_TRANSPARENCY
-    else if (cb == enableTransparencyCheckbox.get()) {
+    else if (cb == this->enableTransparencyCheckbox.get()) {
         auto bgType = checked ? Colors::Inherit : Colors::Theme;
-        prefs.SetBool(cube::prefs::keys::InheritBackgroundColor, checked);
-        app.SetColorBackgroundType(bgType);
+        this->prefs.SetBool(cube::prefs::keys::InheritBackgroundColor, checked);
+        this->app.SetColorBackgroundType(bgType);
     }
 #endif
-    else if (cb == saveSessionCheckbox.get()) {
-        this->prefs.SetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, checked);
-    }
 }
 
-void SettingsLayout::OnLibraryTypeDropdownActivated(cursespp::TextLabel* label) {
-    SettingsOverlays::ShowLibraryTypeOverlay(GetLibraryMode(this->musikcore, this->prefs),
-        [this](LibraryMode mode) {
-            const bool enteringDaemon = mode == LibraryMode::LocalViaDaemon &&
-                GetLibraryMode(this->musikcore, this->prefs) != mode;
-            const auto result = SelectLibraryMode(this->musikcore, this->prefs, mode);
-            this->LoadSettings();
-            if (result != MC_OK) {
-                ShowLibraryModeError();
-            }
-            else if (mode == LibraryMode::Remote) {
-                this->OnRemoteConnectionActivated(nullptr);
-            }
-            else if (enteringDaemon) {
-                ShowLocalDaemonInformation();
-            }
-        });
+void SettingsLayout::OnConfigureLocalLibrary(TextLabel*) {
+    this->Broadcast(message::ConfigureLocalLibrary);
 }
 
-void SettingsLayout::OnRemoteConnectionActivated(TextLabel*) {
-    App::Overlays().Push(std::make_shared<RemoteLibrarySettingsLayout>(this->musikcore));
+void SettingsLayout::OnConfigureRemoteLibraries(TextLabel*) {
+    this->Broadcast(message::ConfigureRemoteLibraries);
 }
 
 void SettingsLayout::OnLocaleDropdownActivate(cursespp::TextLabel* label) {
@@ -346,230 +297,212 @@ void SettingsLayout::OnThemeDropdownActivate(cursespp::TextLabel* label) {
 }
 
 void SettingsLayout::OnLayout() {
-    int y = this->GetY();
-    const int cx = this->GetWidth(), cy = this->GetHeight();
-
-    /* top row (library config) */
-    this->libraryTypeDropdown->MoveAndResize(1, 1, cx / 2 - 1, kLabelHeight);
-    int optionsY = BOTTOM(this->libraryTypeDropdown) + 1;
-    const auto mode = GetLibraryMode(this->musikcore, this->prefs);
-    if (mode == LibraryMode::Local) {
-        this->remoteConnectionDropdown->Hide();
-        this->localLibraryLayout->MoveAndResize(3, 2, cx - 6, std::min(10, cy / 2));
-        this->localLibraryLayout->Show();
-        optionsY = BOTTOM(this->localLibraryLayout) + 1;
-    }
-    else {
-        this->localLibraryLayout->Hide();
-        if (mode == LibraryMode::Remote) {
-            this->remoteConnectionDropdown->MoveAndResize(3, BOTTOM(this->libraryTypeDropdown), cx - 4, kLabelHeight);
-            this->remoteConnectionDropdown->Show();
-            optionsY = BOTTOM(this->remoteConnectionDropdown) + 1;
-        }
-        else {
-            this->remoteConnectionDropdown->Hide();
-        }
-    }
-
-    /* bottom row (dropdowns, checkboxes) */
-    const int columnCx = (cx - 5) / 2; /* 3 = left + right + middle padding */
-    const int column1 = 1;
-    const int column2 = columnCx + 3;
-
-    y = optionsY;
-    this->localeDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-    this->outputDriverDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-    this->outputDeviceDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-    this->replayGainDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-    this->transportDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-    this->lastFmDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-#ifdef ENABLE_COLOR_THEME_SELECTION
-    this->themeDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-#endif
-    this->hotkeyDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-
-    if (this->serverAvailable) {
-        if (mode == LibraryMode::LocalViaDaemon) {
-            this->serverDropdown->Hide();
-        }
-        else {
-            this->serverDropdown->MoveAndResize(column1, y++, columnCx, kLabelHeight);
-            this->serverDropdown->Show();
-        }
-    }
-
-    y = optionsY;
-#ifdef ENABLE_UNIX_TERMINAL_OPTIONS
-    this->paletteCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-#endif
-#ifdef ENABLE_BACKGROUND_TRANSPARENCY
-    this->enableTransparencyCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-#endif
-    this->dotfileCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-    this->syncOnStartupCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-    this->removeCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-    this->saveSessionCheckbox->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-    this->pluginsDropdown->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-    this->advancedDropdown->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-#ifndef DISABLE_UPDATE_CHECK
-    this->updateDropdown->MoveAndResize(column2, y++, columnCx, kLabelHeight);
-#endif
-    this->appVersion->MoveAndResize(0, cy - 1, cx, kLabelHeight);
+    this->Arrange(this->GetFocus());
 }
 
-void SettingsLayout::CreateCheckbox(std::shared_ptr<Checkbox>& cb, const std::string& caption) {
-    cb = std::make_shared<Checkbox>();
-    cb->SetText(caption);
-    cb->CheckChanged.connect(this, &SettingsLayout::OnCheckboxChanged);
+void SettingsLayout::Arrange(const IWindowPtr& target) {
+    const int width = this->GetContentWidth();
+    const int height = this->GetContentHeight();
+    auto left = this->leftColumn;
+    if (this->serverDropdown && this->prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL)) {
+        this->serverDropdown->Hide();
+        std::erase(left, this->serverDropdown);
+    }
+
+    const auto measure = [](const auto& column) {
+        int cells = 0;
+        for (const auto& label : column) {
+            if (label) {
+                cells = std::max(cells, bounded_int(label->Length()));
+            }
+        }
+        return cells;
+    };
+
+    /* keep one cell for each outer margin and three between the columns. */
+    const int leftWidth = measure(left);
+    const int rightWidth = measure(this->rightColumn);
+    const bool split = leftWidth + rightWidth + 5 <= width;
+    const int divider = split ? std::clamp(width / 2, leftWidth + 4, width - rightWidth - 1) : width;
+    if (!split) {
+        left.push_back(nullptr);
+        left.insert(left.end(), this->rightColumn.begin(), this->rightColumn.end());
+    }
+
+    const int rows = bounded_int(std::max(left.size(), this->rightColumn.size()));
+    const int top = height >= rows + 3 ? 1 : 0;
+    const bool version = height >= rows + 2 && bounded_int(this->appVersion->Length()) <= width;
+    const int available = std::max(1, height - top - (version ? 1 : 0));
+    this->scrollUp->Hide();
+    this->scrollDown->Hide();
+
+    /* only the left or combined column can exceed the minimum terminal height.
+    scroll just enough to reveal the selected row without losing its neighbors. */
+    const auto selected = target ? std::ranges::find(left, target) : left.end();
+    const int index = selected == left.end() ? 0 : bounded_int(selected - left.begin());
+    const int lastStart = std::max(0, bounded_int(left.size()) - available);
+    this->firstRow = std::clamp(this->firstRow, std::max(0, index - available + 1), std::min(index, lastStart));
+
+    const auto place = [&](const auto& column, int first, int x, int cells) {
+        const int count = bounded_int(column.size());
+        for (int row = 0; row < count; ++row) {
+            const auto& label = column[row];
+            if (!label) {
+                continue;
+            }
+            if (row < first || row >= first + available) {
+                label->Hide();
+            }
+            else {
+                label->MoveAndResize(x, top + row - first, std::min(cells, bounded_int(label->Length())), 1);
+                label->Show();
+            }
+        }
+        if (first > 0) {
+            this->scrollUp->MoveAndResize(x + cells, top, 1, 1);
+            this->scrollUp->Show();
+        }
+        if (first + available < count) {
+            this->scrollDown->MoveAndResize(x + cells, top + available - 1, 1, 1);
+            this->scrollDown->Show();
+        }
+    };
+
+    place(left, this->firstRow, 1, split ? divider - 3 : width - 2);
+    if (split) {
+        place(this->rightColumn, 0, divider, width - divider - 1);
+    }
+    if (version) {
+        this->appVersion->MoveAndResize(0, height - 1, width, 1);
+        this->appVersion->Show();
+    }
+    else {
+        this->appVersion->Hide();
+    }
+    /* visibility notifications are queued. a newly revealed control must accept focus now. */
+    this->IndexFocusables();
+}
+
+bool SettingsLayout::SetFocus(IWindowPtr window) {
+    if (window && !window->IsVisible()) {
+        this->Arrange(window);
+    }
+    return LayoutBase::SetFocus(window);
+}
+
+IWindowPtr SettingsLayout::MoveFocus(int direction) {
+    /* the visible controls can be only a slice of the settings. walk the complete
+    list in registration order so tab and the arrow keys can reach the next row. */
+    const auto current = this->GetFocus();
+    const int count = bounded_int(this->GetWindowCount());
+    int index = current ? current->GetFocusOrder() : (direction > 0 ? -1 : 0);
+    for (int i = 0; i < count; ++i) {
+        index = (index + direction + count) % count;
+        const auto next = this->GetWindowAt(index);
+        if (next->GetFocusOrder() >= 0 && this->SetFocus(next)) {
+            return next;
+        }
+    }
+    return current;
+}
+
+IWindowPtr SettingsLayout::FocusNext() {
+    return this->MoveFocus(1);
+}
+
+IWindowPtr SettingsLayout::FocusPrev() {
+    return this->MoveFocus(-1);
 }
 
 void SettingsLayout::InitializeWindows() {
     this->SetFrameVisible(false);
+    const auto action = [this](const std::string& caption, auto method) {
+        auto label = std::make_shared<TextLabel>(arrow + caption);
+        label->Activated.connect(this, method);
+        return label;
+    };
+    const auto checkbox = [this](const std::string& caption) {
+        auto check = std::make_shared<Checkbox>(caption);
+        check->CheckChanged.connect(this, &SettingsLayout::OnCheckboxChanged);
+        return check;
+    };
+    const auto group = [this](auto& column, std::initializer_list<Text> controls) {
+        if (!column.empty()) {
+            column.push_back(nullptr);
+        }
+        for (const auto& control : controls) {
+            if (control) {
+                control->SetFocusOrder(bounded_int(this->GetWindowCount()));
+                this->AddWindow(control);
+                column.push_back(control);
+            }
+        }
+    };
 
-    this->remoteConnectionDropdown = std::make_shared<TextLabel>();
-    this->remoteConnectionDropdown->SetText(arrow + _TSTR("settings_configure_remote_connection"));
-    this->remoteConnectionDropdown->Activated.connect(this, &SettingsLayout::OnRemoteConnectionActivated);
-
-    this->libraryTypeDropdown = std::make_shared<TextLabel>();
-    this->libraryTypeDropdown->Activated.connect(this, &SettingsLayout::OnLibraryTypeDropdownActivated);
-
-    this->localLibraryLayout = std::make_shared<LocalLibrarySettingsLayout>(this->musikcore);
-
-    this->localeDropdown = std::make_shared<TextLabel>();
-    this->localeDropdown->Activated.connect(this, &SettingsLayout::OnLocaleDropdownActivate);
-
-    this->outputDriverDropdown = std::make_shared<TextLabel>();
-    this->outputDriverDropdown->Activated.connect(this, &SettingsLayout::OnOutputDriverDropdownActivated);
-
-    this->outputDeviceDropdown = std::make_shared<TextLabel>();
-    this->outputDeviceDropdown->Activated.connect(this, &SettingsLayout::OnOutputDeviceDropdownActivated);
-
-    this->replayGainDropdown = std::make_shared<TextLabel>();
-    this->replayGainDropdown->Activated.connect(this, &SettingsLayout::OnReplayGainDropdownActivated);
-
-    this->transportDropdown = std::make_shared<TextLabel>();
-    this->transportDropdown->Activated.connect(this, &SettingsLayout::OnTransportDropdownActivate);
-
-    this->lastFmDropdown = std::make_shared<TextLabel>();
-    this->lastFmDropdown->SetText(arrow + _TSTR("settings_last_fm"));
-    this->lastFmDropdown->Activated.connect(this, &SettingsLayout::OnLastFmDropdownActivate);
-
-#ifdef ENABLE_COLOR_THEME_SELECTION
-    this->themeDropdown = std::make_shared<TextLabel>();
-    this->themeDropdown->SetText(arrow + _TSTR("settings_color_theme") + _TSTR("settings_default_theme_name"));
-    this->themeDropdown->Activated.connect(this, &SettingsLayout::OnThemeDropdownActivate);
-#endif
-
-    this->hotkeyDropdown = std::make_shared<TextLabel>();
-    this->hotkeyDropdown->SetText(arrow + _TSTR("settings_hotkey_tester"));
-    this->hotkeyDropdown->Activated.connect(this, &SettingsLayout::OnHotkeyDropdownActivate);
-
-    this->pluginsDropdown = std::make_shared<TextLabel>();
-    this->pluginsDropdown->SetText(arrow + _TSTR("settings_enable_disable_plugins"));
-    this->pluginsDropdown->Activated.connect(this, &SettingsLayout::OnPluginsDropdownActivate);
-
-    if (this->serverAvailable) {
-        this->serverDropdown = std::make_shared<TextLabel>();
-        this->serverDropdown->SetText(arrow + _TSTR("settings_server_setup"));
-        this->serverDropdown->Activated.connect(this, &SettingsLayout::OnServerDropdownActivate);
+    if (ServerOverlay::Available(this->musikcore)) {
+        this->serverDropdown = action(_TSTR("settings_server_setup"), &SettingsLayout::OnServerDropdownActivate);
     }
+    group(this->leftColumn,
+        {
+            action(_TSTR("settings_configure_local_library"), &SettingsLayout::OnConfigureLocalLibrary),
+            this->serverDropdown,
+            action(_TSTR("settings_configure_remote_libraries"), &SettingsLayout::OnConfigureRemoteLibraries),
+        });
 
-#ifndef DISABLE_UPDATE_CHECK
-    this->updateDropdown = std::make_shared<TextLabel>();
-    this->updateDropdown->SetText(arrow + _TSTR("settings_check_for_updates"));
-    this->updateDropdown->Activated.connect(this, &SettingsLayout::OnUpdateDropdownActivate);
-#endif
+    this->outputDriverDropdown = action("", &SettingsLayout::OnOutputDriverDropdownActivated);
+    this->outputDeviceDropdown = action("", &SettingsLayout::OnOutputDeviceDropdownActivated);
+    this->transportDropdown = action("", &SettingsLayout::OnTransportDropdownActivate);
+    group(this->leftColumn,
+        {
+            this->outputDriverDropdown,
+            this->outputDeviceDropdown,
+            action(_TSTR("settings_preamp"), &SettingsLayout::OnReplayGainDropdownActivated),
+            this->transportDropdown,
+        });
 
-    this->advancedDropdown = std::make_shared<TextLabel>();
-    this->advancedDropdown->SetText(arrow + _TSTR("settings_advanced_settings"));
-    this->advancedDropdown->Activated.connect(this, &SettingsLayout::OnAdvancedSettingsActivate);
+    this->localeDropdown = action("", &SettingsLayout::OnLocaleDropdownActivate);
+    group(this->leftColumn,
+        {
+            this->localeDropdown,
+            action(_TSTR("settings_hotkey_tester"), &SettingsLayout::OnHotkeyDropdownActivate),
+            action(_TSTR("settings_last_fm"), &SettingsLayout::OnLastFmDropdownActivate),
+        });
 
-    this->CreateCheckbox(this->dotfileCheckbox, _TSTR("settings_show_dotfiles"));
-    this->CreateCheckbox(this->syncOnStartupCheckbox, _TSTR("settings_sync_on_startup"));
-    this->CreateCheckbox(this->removeCheckbox, _TSTR("settings_remove_missing"));
-
+    this->themeDropdown = action("", &SettingsLayout::OnThemeDropdownActivate);
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
-    this->CreateCheckbox(this->paletteCheckbox, _TSTR("settings_degrade_256"));
+    this->paletteCheckbox = checkbox(_TSTR("settings_degrade_256"));
 #endif
 #ifdef ENABLE_BACKGROUND_TRANSPARENCY
-    this->CreateCheckbox(this->enableTransparencyCheckbox, _TSTR("settings_enable_transparency"));
+    this->enableTransparencyCheckbox = checkbox(_TSTR("settings_enable_transparency"));
 #endif
-    this->CreateCheckbox(this->saveSessionCheckbox, _TSTR("settings_save_session_on_exit"));
+    group(this->rightColumn,
+        {
+            this->themeDropdown,
+            this->paletteCheckbox,
+            this->enableTransparencyCheckbox,
+        });
 
+    this->saveSessionCheckbox = checkbox(_TSTR("settings_save_session_on_exit"));
+    group(this->rightColumn, { this->saveSessionCheckbox });
+    group(this->rightColumn,
+        {
+            action(_TSTR("settings_enable_disable_plugins"), &SettingsLayout::OnPluginsDropdownActivate),
+            action(_TSTR("settings_advanced_settings"), &SettingsLayout::OnAdvancedSettingsActivate),
+        });
+#ifndef DISABLE_UPDATE_CHECK
+    group(this->rightColumn,
+        {
+            action(_TSTR("settings_check_for_updates"), &SettingsLayout::OnUpdateDropdownActivate),
+        });
+#endif
+
+    this->scrollUp = std::make_shared<TextLabel>("↑");
+    this->scrollDown = std::make_shared<TextLabel>("↓");
+    this->AddWindow(this->scrollUp);
+    this->AddWindow(this->scrollDown);
     this->appVersion = std::make_shared<TextLabel>();
     this->appVersion->SetContentColor(Color::TextDisabled);
     this->appVersion->SetAlignment(text::AlignCenter);
-
-    int order = 0;
-    this->libraryTypeDropdown->SetFocusOrder(order++);
-    this->remoteConnectionDropdown->SetFocusOrder(order++);
-    this->localLibraryLayout->SetFocusOrder(order++);
-    this->localeDropdown->SetFocusOrder(order++);
-    this->outputDriverDropdown->SetFocusOrder(order++);
-    this->outputDeviceDropdown->SetFocusOrder(order++);
-    this->replayGainDropdown->SetFocusOrder(order++);
-    this->transportDropdown->SetFocusOrder(order++);
-    this->lastFmDropdown->SetFocusOrder(order++);
-#ifdef ENABLE_COLOR_THEME_SELECTION
-    this->themeDropdown->SetFocusOrder(order++);
-#endif
-    this->hotkeyDropdown->SetFocusOrder(order++);
-
-    if (this->serverAvailable) {
-        this->serverDropdown->SetFocusOrder(order++);
-    }
-
-#ifdef ENABLE_UNIX_TERMINAL_OPTIONS
-    this->paletteCheckbox->SetFocusOrder(order++);
-#endif
-#ifdef ENABLE_BACKGROUND_TRANSPARENCY
-    this->enableTransparencyCheckbox->SetFocusOrder(order++);
-#endif
-    this->dotfileCheckbox->SetFocusOrder(order++);
-    this->syncOnStartupCheckbox->SetFocusOrder(order++);
-    this->removeCheckbox->SetFocusOrder(order++);
-    this->saveSessionCheckbox->SetFocusOrder(order++);
-    this->pluginsDropdown->SetFocusOrder(order++);
-    this->advancedDropdown->SetFocusOrder(order++);
-#ifndef DISABLE_UPDATE_CHECK
-    this->updateDropdown->SetFocusOrder(order++);
-#endif
-
-    this->AddWindow(this->libraryTypeDropdown);
-    this->AddWindow(this->remoteConnectionDropdown);
-    this->AddWindow(this->localLibraryLayout);
-    this->AddWindow(this->localeDropdown);
-    this->AddWindow(this->outputDriverDropdown);
-    this->AddWindow(this->outputDeviceDropdown);
-    this->AddWindow(this->replayGainDropdown);
-    this->AddWindow(this->transportDropdown);
-    this->AddWindow(this->lastFmDropdown);
-
-#ifdef ENABLE_COLOR_THEME_SELECTION
-    this->AddWindow(this->themeDropdown);
-#endif
-
-    if (this->serverAvailable) {
-        this->AddWindow(this->serverDropdown);
-    }
-
-#ifdef ENABLE_UNIX_TERMINAL_OPTIONS
-    this->AddWindow(this->paletteCheckbox);
-#endif
-#ifdef ENABLE_BACKGROUND_TRANSPARENCY
-    this->AddWindow(this->enableTransparencyCheckbox);
-#endif
-    this->AddWindow(this->hotkeyDropdown);
-
-    this->AddWindow(this->dotfileCheckbox);
-    this->AddWindow(this->syncOnStartupCheckbox);
-    this->AddWindow(this->removeCheckbox);
-    this->AddWindow(this->saveSessionCheckbox);
-    this->AddWindow(this->pluginsDropdown);
-    this->AddWindow(this->advancedDropdown);
-#ifndef DISABLE_UPDATE_CHECK
-    this->AddWindow(this->updateDropdown);
-#endif
     this->AddWindow(this->appVersion);
 }
 
@@ -578,20 +511,6 @@ void SettingsLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateSettings), _TSTR("shortcuts_settings"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibrary), _TSTR("shortcuts_library"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateConsole), _TSTR("shortcuts_console"));
-        shortcuts->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
-
-        shortcuts->SetChangedCallback([this](std::string key) {
-            if (Hotkeys::Is(Hotkeys::NavigateConsole, key)) {
-                this->Broadcast(message::JumpToConsole);
-            }
-            if (Hotkeys::Is(Hotkeys::NavigateLibrary, key)) {
-                this->Broadcast(message::JumpToLibrary);
-            }
-            else if (key == App::Instance().GetQuitKey()) {
-                app.Quit();
-            }
-            this->KeyPress(key);
-        });
 
         shortcuts->SetActive(Hotkeys::Get(Hotkeys::NavigateSettings));
     }
@@ -616,9 +535,6 @@ void SettingsLayout::OnRemovedFromParent(IWindow* parent) {
 
 void SettingsLayout::LoadSettings() {
 
-    this->syncOnStartupCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_SYNC_ON_STARTUP, true));
-    this->removeCheckbox->SetChecked(this->prefs.GetBool(MC_SETTING_KEY_REMOVE_MISSING_FILES, true));
-
     /* locale */
     this->localeDropdown->SetText(arrow + _TSTR("settings_selected_locale") + musik::core::api::ReadSelectedLocale());
 
@@ -633,9 +549,7 @@ void SettingsLayout::LoadSettings() {
         colorTheme = _TSTR("settings_8color_theme_name");
     }
 
-#ifdef ENABLE_COLOR_THEME_SELECTION
     this->themeDropdown->SetText(arrow + _TSTR("settings_color_theme") + colorTheme);
-#endif
 
 #ifdef ENABLE_UNIX_TERMINAL_OPTIONS
     this->paletteCheckbox->SetChecked(this->prefs.GetBool(cube::prefs::keys::UsePaletteColors, true));
@@ -654,9 +568,6 @@ void SettingsLayout::LoadSettings() {
     const auto deviceName = getOutputDeviceName(output);
     this->outputDeviceDropdown->SetText(arrow + _TSTR("settings_output_device") + deviceName);
 
-    /* replay gain */
-    this->replayGainDropdown->SetText(arrow + _TSTR("settings_preamp"));
-
     /* transport type */
     std::string transportName =
         output.transport == MC_OUTPUT_GAPLESS
@@ -665,21 +576,8 @@ void SettingsLayout::LoadSettings() {
 
     this->transportDropdown->SetText(arrow + _TSTR("settings_transport_type") + transportName);
 
-    /* library type */
-    const auto mode = GetLibraryMode(this->musikcore, this->prefs);
-    const auto libraryTypeLabel = _TSTR(LibraryModeLabel(mode));
-
-    this->libraryTypeDropdown->SetText(arrow + _TSTR("settings_library_type") + libraryTypeLabel);
-
-    this->localLibraryLayout->LoadSettings();
-
     /* version, status */
     std::string version = u8fmt("%s %s", MUSIKCUBE_VERSION, MUSIKCUBE_VERSION_COMMIT_HASH);
     this->appVersion->SetText(u8fmt(_TSTR("console_version"), version.c_str()));
-
     this->Layout();
-}
-
-void SettingsLayout::UpdateServerAvailability() {
-    this->serverAvailable = ServerOverlay::Available(this->musikcore);
 }

@@ -103,6 +103,95 @@ async function checkKeyBindings(terminal) {
   await terminal.expect('b  browse', { absent: 'navigate_library ' });
 }
 
+async function checkSettingsGroups(terminal, hasServer) {
+  await terminal.waitFor(() => {
+    const rows = terminal.screen.cells;
+    const middle = Math.floor(terminal.screen.columns / 2);
+    const left = rows.map(row => row.slice(0, middle).join('').trimEnd());
+    const right = rows.map(row => row.slice(middle).join('').trimEnd());
+    const start = left.indexOf(' > configure local library');
+    if (start < 0) return false;
+    const matches = (column, labels) => labels.every((label, i) =>
+      label ? column[start + i]?.startsWith(label) : column[start + i] === '');
+    return matches(left, [
+      ' > configure local library', ...(hasServer ? [' > configure local server'] : []),
+      ' > configure remote libraries', '',
+      ' > output driver:', ' > output device:', ' > preamp and replaygain', ' > playback mode:', '',
+      ' > locale:', ' > key bindings', ' > last.fm',
+    ]) && matches(right.map(label => label.replace(/^\[[ x]\] /, '')), [
+      '> color theme:', 'degrade to 256 color palette', 'transparent background', '',
+      'save session on exit', '',
+      '> configure plugins', '> advanced settings', '',
+      ...(right.includes('> check for updates now') ? ['> check for updates now'] : []),
+    ]);
+  }, 'settings grouped in visual order with one row between groups', 1500);
+}
+
+async function checkLocalLibrary(terminal) {
+  const open = async () => {
+    await clickLabel(terminal, '> configure local library');
+    await terminal.expect('music paths');
+    await terminal.expect('M-s  save');
+  };
+  const close = () => terminal.expect('musikcube version', { absent: 'M-s  save' });
+  const pathRow = () => {
+    const rows = terminal.screen.text().split('\n');
+    const y = rows.findIndex(row => row.includes('music paths'));
+    return y < 0 ? undefined : rows[y + 1]?.match(/│([^│]*)││\s*$/)?.[1].trim();
+  };
+  const expectLayout = (columns, wrapped) => terminal.waitFor(() => {
+    const rows = terminal.screen.text().split('\n');
+    const title = rows.find(row => row.includes('─ configure local library '));
+    const add = rows.findIndex(row => row.includes('SPACE  add'));
+    const save = rows.findIndex(row => row.includes('M-s  save'));
+    return title?.[1] === '┌' && title[columns - 2] === '┐' &&
+      add > 0 && rows[add - 1].slice(1, columns - 1) === '│' + ' '.repeat(columns - 4) + '│' &&
+      save === add + (wrapped ? 1 : 0) && pathRow();
+  }, `local library frame and shortcut spacing at ${columns} columns`);
+
+  await open();
+  await expectLayout(140, false);
+  const original = pathRow();
+  const hasDaemon = terminal.screen.text().includes('local via daemon');
+  await terminal.resize(12, 54);
+  await expectLayout(54, true);
+  /* the daemon checkbox leaves a single visible row in the browser. */
+  if (hasDaemon) {
+    const expectFolder = folder => terminal.waitFor(() => {
+      const rows = terminal.screen.text().split('\n');
+      const browse = rows.findIndex(row => row.includes('─ browse '));
+      return browse >= 0 && rows[browse + 1]?.includes('│' + folder + ' ');
+    }, `fixture folder ${folder} visible after scrolling`, 1500);
+    terminal.send(DOWN);
+    await expectFolder('media');
+    terminal.send(DOWN);
+    await expectFolder('musikcube');
+    terminal.send(UP);
+    await expectFolder('media');
+  }
+  await terminal.resize(28, 140);
+  await expectLayout(140, false);
+  await clickLabel(terminal, 'Del  remove');
+  await terminal.waitFor(() => pathRow() === '', 'staged path removal');
+  await clickLabel(terminal, 'sync metadata on startup');
+  await terminal.expect('[x] sync metadata on startup');
+  terminal.send('\x1b');
+  await close();
+
+  await open();
+  await terminal.waitFor(() => pathRow() === original, 'restored music path after cancel');
+  await terminal.expect('[ ] sync metadata on startup');
+  await clickLabel(terminal, 'show dotfiles');
+  await terminal.expect('[x] show dotfiles');
+  await clickLabel(terminal, 'M-s  save');
+  await close();
+
+  await open();
+  await terminal.expect('[x] show dotfiles');
+  await clickLabel(terminal, 'ESC  cancel');
+  await close();
+}
+
 async function checkSettings(terminal, { staged, hasServer }) {
   if (!terminal.isConpty) {
     await checkKeyBindings(terminal);
@@ -128,6 +217,8 @@ async function checkSettings(terminal, { staged, hasServer }) {
       'redrawn command bar after resizing');
     terminal.send('s');
     await terminal.expect('output driver: Null');
+    await checkSettingsGroups(terminal, hasServer);
+    await checkLocalLibrary(terminal);
     await clickLabel(terminal, 'playback mode: gapless');
     await terminal.expect('crossfade');
     terminal.send(DOWN + '\r');
@@ -142,15 +233,13 @@ async function checkSettings(terminal, { staged, hasServer }) {
     terminal.send('\x1b');
     await terminal.expect('playback mode: crossfade', { absent: 'preamp gain (dB):' });
     if (hasServer) {
-      await terminal.expect('server setup');
-      terminal.send('\t'.repeat(5) + '\r');
+      await clickLabel(terminal, '> configure local server');
       await terminal.expect('audio streaming enabled');
       terminal.send('\x1b');
       await terminal.expect('playback mode: crossfade', { absent: 'audio streaming enabled' });
     }
 
-    await terminal.expect('configure plugins');
-    terminal.send('\t'.repeat(hasServer ? 7 : 11) + '\r');
+    await clickLabel(terminal, 'configure plugins');
     const codec = staged.find(name => /^(?:lib)?gmedecoder\./.test(name));
     const pluginRows = () => terminal.screen.text().split('\n').filter(row => row.includes('[v'));
     await terminal.waitFor(() => {
@@ -215,7 +304,7 @@ async function checkSettings(terminal, { staged, hasServer }) {
     terminal.send('\x1b');
     await terminal.expect('configure plugins', { absent: 'AutoHideCommandBar' });
 
-    terminal.send('\x1b[Z'.repeat(hasServer ? 11 : 10) + '\r');
+    await clickLabel(terminal, '> last.fm');
     await terminal.expect('no last.fm account registered');
     if (!terminal.isConpty) {
       terminal.send('\r');

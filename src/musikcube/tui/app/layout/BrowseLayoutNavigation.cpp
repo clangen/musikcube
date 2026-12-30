@@ -37,7 +37,7 @@ void BrowseLayout::UpdateCategoryTitle() {
 
 void BrowseLayout::SwitchCategory(const std::string& fieldName) {
     if (this->PlaylistModified()) {
-        this->ConfirmLeave([this, fieldName] {
+        this->ConfirmPendingPlaylistEdits([this, fieldName] {
             this->SwitchCategory(fieldName);
         });
         return;
@@ -56,7 +56,7 @@ void BrowseLayout::SwitchCategory(const std::string& fieldName) {
 
 void BrowseLayout::ScrollTo(const std::string& fieldType, int64_t fieldId) {
     if (this->PlaylistModified()) {
-        this->ConfirmLeave([this, fieldType, fieldId] {
+        this->ConfirmPendingPlaylistEdits([this, fieldType, fieldId] {
             this->ScrollTo(fieldType, fieldId);
         });
         return;
@@ -76,7 +76,7 @@ void BrowseLayout::RefreshCategories() {
 }
 
 void BrowseLayout::ToggleCategoryFilter() {
-    this->ConfirmLeave([this] {
+    this->ConfirmPendingPlaylistEdits([this] {
         this->showCategoryListFilter = !this->showCategoryListFilter;
         this->Layout();
     });
@@ -107,7 +107,7 @@ void BrowseLayout::ApplyCategoryFilter() {
     else if (auto value = this->categoryListFilter->GetText(); value != this->currentFilter) {
         /* restore only after the text change signal has returned. */
         this->categoryListFilter->SetText(this->currentFilter);
-        this->ConfirmLeave([this, value] {
+        this->ConfirmPendingPlaylistEdits([this, value] {
             this->categoryListFilter->SetText(value);
         });
     }

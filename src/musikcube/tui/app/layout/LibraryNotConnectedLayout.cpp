@@ -35,13 +35,12 @@
 #include <stdafx.h>
 #include <app/layout/LibraryNotConnectedLayout.h>
 #include <app/util/Locale.h>
-#include <cursespp/App.h>
 #include <cursespp/Screen.h>
 #include <cursespp/ToastOverlay.h>
 #include <cursespp/Colors.h>
 #include <app/util/Hotkeys.h>
-#include <app/util/Messages.h>
-#include <unordered_map>
+#include <algorithm>
+#include <map>
 
 using namespace musik::cube;
 using namespace musik::core;
@@ -86,9 +85,11 @@ static inline std::string resolveMessageText(const api::LibraryStatus& library) 
     return _TSTR("library_not_connected");
 }
 
-LibraryNotConnectedLayout::LibraryNotConnectedLayout(api::Context& musikcore)
-: LayoutBase()
-, musikcore(musikcore) {
+LibraryNotConnectedLayout::LibraryNotConnectedLayout(
+    api::Context& musikcore, const LibraryConnections& connections)
+: musikcore(musikcore)
+, connections(connections)
+{
     this->messageText = std::make_shared<TextLabel>("", text::AlignCenter);
     this->messageText->SetContentColor(Color::TextError);
     this->errorText = std::make_shared<TextLabel>("", text::AlignCenter);
@@ -121,6 +122,22 @@ bool LibraryNotConnectedLayout::KeyPress(const std::string& kn) {
 }
 
 void LibraryNotConnectedLayout::UpdateErrorText() {
+    if (this->connections.Active() != LocalLibrary) {
+        const auto& profiles = this->connections.Profiles();
+        const auto selected = std::ranges::find(profiles, this->connections.Active(), &ServerProfile::id);
+        const auto error = this->connections.Error();
+        const bool connecting = this->connections.Connecting();
+        this->messageText->SetText(connecting
+            ? _TSTR("library_connecting")
+            : u8fmt(_TSTR("library_not_connected_with_hostname"), selected->name.c_str()));
+        this->errorText->SetText(error.empty() && !connecting ? _TSTR("library_offline") : error);
+        this->helpText->SetText(connecting
+            ? _TSTR("library_configuration_in_settings")
+            : u8fmt(_TSTR("library_retry"), key::Label(Hotkeys::Get(Hotkeys::ViewRefresh)).c_str()));
+        return;
+    }
+
+    this->helpText->SetText(_TSTR("library_configuration_in_settings"));
     const auto status = this->musikcore.GetLibraryStatus();
     auto format = status.state == MC_LIBRARY_CONNECTING
         ? _TSTR("library_error_format_retrying") : _TSTR("library_error_format");
@@ -130,26 +147,10 @@ void LibraryNotConnectedLayout::UpdateErrorText() {
 }
 
 void LibraryNotConnectedLayout::SetShortcutsWindow(cursespp::ShortcutsWindow* shortcuts) {
-    this->shortcuts = shortcuts;
-
-    if (this->shortcuts) {
+    if (shortcuts) {
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateConsole), _TSTR("shortcuts_console"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateSettings), _TSTR("shortcuts_settings"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibrary), _TSTR("shortcuts_library"));
-        shortcuts->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
-
-        shortcuts->SetChangedCallback([this](std::string key) {
-            if (Hotkeys::Is(Hotkeys::NavigateConsole, key)) {
-                this->Broadcast(message::JumpToConsole);
-            }
-            if (Hotkeys::Is(Hotkeys::NavigateSettings, key)) {
-                this->Broadcast(message::JumpToSettings);
-            }
-            else if (key == App::Instance().GetQuitKey()) {
-                App::Instance().Quit();
-            }
-            this->KeyPress(key);
-        });
 
         shortcuts->SetActive(Hotkeys::Get(Hotkeys::NavigateLibrary));
     }

@@ -54,6 +54,11 @@
 #include <cstring>
 #include <iostream>
 
+#ifdef MUSIKCUBE_TEST_TUI_LIBRARIES
+#include <musikcube/tui/app/util/LibraryConnections.h>
+#include <musikcore/common/InternalSettingKeys.h>
+#endif
+
 namespace {
     /* Print the failed contract's source line while preserving the fixture's boolean assertion flow. */
     bool failure(int line) {
@@ -3774,6 +3779,191 @@ namespace {
         };
     }
 
+#ifdef MUSIKCUBE_TEST_TUI_LIBRARIES
+    bool checkTuiLibraries() {
+        using namespace musik::core::api;
+        using namespace musik::cube;
+
+        std::atomic<unsigned> commands = 0;
+        std::atomic<unsigned> attempts = 0;
+        Server studio(observingPlayer(0.25, commands), [&] {
+            ++attempts;
+            return true;
+        });
+        Server home(observingPlayer(0.75, commands));
+        home.UseTestUuid(true);
+
+        mc_context_options options = MC_CONTEXT_OPTIONS_DEFAULT;
+        options.flags = MC_CONTEXT_START_LOCAL;
+        Context context(options);
+        Settings prefs(MC_SETTINGS_APPLICATION);
+        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
+        {
+            LibraryConnections initial(context, [](bool) {
+            });
+            if (initial.Restore() != MC_OK || !initial.Profiles().empty()) {
+                return failure(__LINE__);
+            }
+        }
+
+        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
+        prefs.SetInt(MC_SETTING_KEY_REMOTE_LIBRARY_WSS_PORT, studio.Port());
+        prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED, true);
+        prefs.SetBool("ControlPlaybackOnServer", true);
+        prefs.SetString(MC_SETTING_KEY_REMOTE_LIBRARY_PASSWORD, "test password");
+        unsigned refreshes = 0;
+        unsigned tabUpdates = 0;
+        LibraryConnections tabs(context, [&](bool libraryChanged) {
+            if (libraryChanged) {
+                ++refreshes;
+            }
+            else {
+                ++tabUpdates;
+            }
+        });
+        if (tabs.Restore() != MC_OK || tabs.Profiles().size() != 1 || !tabs.Profiles()[0].controlPlayback ||
+            tabs.Profiles()[0].password != "test password" || tabs.Active() != LocalLibrary)
+        {
+            return failure(__LINE__);
+        }
+
+        const auto first = tabs.Profiles()[0].id;
+        ServerProfile profile {
+            .name = "home",
+            .host = "127.0.0.1",
+            .websocketPort = home.Port(),
+        };
+        auto invalid = profile;
+        invalid.name = "two\nlines";
+        if (tabs.Save(invalid) != MC_ERROR_INVALID_ARGUMENT || !tabs.Ready()) {
+            return failure(__LINE__);
+        }
+        invalid = profile;
+        invalid.websocketPort = UINT16_MAX + 1;
+        if (tabs.Save(invalid) != MC_ERROR_INVALID_ARGUMENT || tabs.WouldReopenLibrary(profile) ||
+            tabs.Save(profile) != MC_OK || tabs.Save(profile) != MC_ERROR_INVALID_ARGUMENT ||
+            tabs.Profiles().size() != 2 || tabs.IsOpen(first) || tabs.IsOpen(tabs.Profiles()[1].id) || attempts)
+        {
+            return failure(__LINE__);
+        }
+
+        /* keep the first login pending while the user chooses a different library. */
+        const auto second = tabs.Profiles()[1].id;
+        studio.HoldNextReply();
+        if (tabs.Select(first) != MC_OK || !studio.WaitForHeldReply() || !tabs.Connecting() ||
+            tabs.OpenLayoutSettings() || tabs.CanControlPlayback() || tabs.Select(first) != MC_OK ||
+            tabs.Select(second) != MC_OK)
+        {
+            return failure(__LINE__);
+        }
+        const auto wait = [&] {
+            while (tabs.Connecting()) {
+                if (context.WaitAndDispatch() != MC_OK) {
+                    return false;
+                }
+            }
+            return tabs.Ready();
+        };
+        if (!wait() || tabs.IsConnected(first) || !tabs.IsConnected(second)) {
+            return failure(__LINE__);
+        }
+        const auto updates = tabUpdates;
+        if (!studio.ReleaseHeld(false) || !studio.WaitForReleasedReply()) {
+            return failure(__LINE__);
+        }
+        while (!tabs.IsConnected(first)) {
+            if (context.WaitAndDispatch() != MC_OK) {
+                return failure(__LINE__);
+            }
+        }
+        if (tabUpdates == updates || tabs.Active() != second ||
+            context.GetPlayback().Status().destination != MC_PLAYBACK_DESTINATION_LOCAL)
+        {
+            return failure(__LINE__);
+        }
+        auto homeSettings = tabs.OpenLayoutSettings();
+        if (!homeSettings) {
+            return failure(__LINE__);
+        }
+        const auto retained = context.GetLibrary();
+        if (tabs.Select(first) != MC_OK || !wait() || attempts != 1 ||
+            context.GetPlayback().Status().destination != MC_PLAYBACK_DESTINATION_REMOTE ||
+            retained->SameLibrary(*context.GetLibrary()))
+        {
+            return failure(__LINE__);
+        }
+
+        /* the old view can save after the next library has become active. */
+        homeSettings->SetString("LastTrackFilter", "home filter");
+        const auto studioSettings = tabs.OpenLayoutSettings();
+        if (homeSettings->Save() != MC_OK || !studioSettings || !studioSettings->GetString("LastTrackFilter").empty()) {
+            return failure(__LINE__);
+        }
+        homeSettings.reset();
+
+        auto renamed = tabs.Profiles()[0];
+        renamed.name = "studio";
+        auto rerouted = renamed;
+        rerouted.controlPlayback = !renamed.controlPlayback;
+        auto replaced = renamed;
+        replaced.host = "replacement.example.invalid";
+        if (tabs.WouldReopenLibrary(renamed) || !tabs.WouldReopenLibrary(rerouted) ||
+            !tabs.WouldReopenLibrary(replaced))
+        {
+            return failure(__LINE__);
+        }
+        const auto before = refreshes;
+        if (tabs.Save(renamed) != MC_OK || refreshes != before || tabs.Select(second) != MC_OK || !tabs.Ready() ||
+            !retained->SameLibrary(*context.GetLibrary()) || tabs.WouldReopenLibrary(replaced))
+        {
+            return failure(__LINE__);
+        }
+
+        const auto reopened = tabs.OpenLayoutSettings();
+        if (!reopened || reopened->GetString("LastTrackFilter") != "home filter") {
+            return failure(__LINE__);
+        }
+
+        /* deliver the cancelled login while the replacement login still waits for its reply. */
+        home.HoldNextReply();
+        if (tabs.Disconnect(second) != MC_OK || tabs.Ready() || !tabs.CanControlPlayback() ||
+            tabs.Select(second) != MC_OK || !home.WaitForHeldReply() || tabs.Disconnect(second) != MC_OK)
+        {
+            return failure(__LINE__);
+        }
+        home.HoldNextReply();
+        if (tabs.Retry() != MC_OK || !home.WaitForHeldReply(2) || context.Dispatch() != MC_OK || !tabs.Connecting() ||
+            !home.ReleaseHeld(false) || !wait() || !retained->SameLibrary(*context.GetLibrary()))
+        {
+            return failure(__LINE__);
+        }
+
+        if (tabs.Remove(second) != MC_OK || tabs.Active() != LocalLibrary || tabs.Remove(first) != MC_OK) {
+            return failure(__LINE__);
+        }
+        tabs.Shutdown();
+        LibraryConnections restored(context, [&](bool) {
+            ++refreshes;
+        });
+        if (restored.Restore() != MC_OK || !restored.Profiles().empty() ||
+            !Settings("tui-libraries").GetString("Server0Password").empty())
+        {
+            return failure(__LINE__);
+        }
+
+        /* closing the app can dispatch pending completions after the UI has gone away. */
+        home.HoldNextReply();
+        if (restored.Save(profile) != MC_OK || restored.Select(restored.Profiles()[0].id) != MC_OK ||
+            !home.WaitForHeldReply(3))
+        {
+            return failure(__LINE__);
+        }
+        const auto atShutdown = refreshes;
+        restored.Shutdown();
+        return context.Shutdown() == MC_OK && atShutdown == refreshes;
+    }
+#endif
+
     int serveTuiPlayer() {
         using Json = nlohmann::json;
         std::atomic<unsigned> removals = 0, mutes = 0, pauseToggles = 0;
@@ -5013,6 +5203,11 @@ namespace {
 /* Run parity, managed runtime, or malformed-response scenarios in an isolated runtime. */
 int main(int argc, char** argv) {
     try {
+#ifdef MUSIKCUBE_TEST_TUI_LIBRARIES
+        if (argc == 2 && std::strcmp(argv[1], "--tui-libraries") == 0) {
+            return checkTuiLibraries() ? 0 : 1;
+        }
+#endif
         if (argc == 2 && std::strcmp(argv[1], "--serve-tui-playback") == 0) {
             return serveTuiPlayer();
         }

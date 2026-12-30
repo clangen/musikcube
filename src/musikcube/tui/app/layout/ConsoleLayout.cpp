@@ -36,11 +36,9 @@
 #include <app/layout/ConsoleLayout.h>
 #include <app/util/Locale.h>
 #include <musikcore/common/version.h>
-#include <cursespp/App.h>
 #include <cursespp/Screen.h>
 #include <cursespp/ToastOverlay.h>
 #include <app/util/Hotkeys.h>
-#include <app/util/Messages.h>
 
 using namespace musik::cube;
 using namespace musik::core;
@@ -103,22 +101,6 @@ void ConsoleLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateConsole), _TSTR("shortcuts_console"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibrary), _TSTR("shortcuts_library"));
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateSettings), _TSTR("shortcuts_settings"));
-        shortcuts->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
-
-        shortcuts->SetChangedCallback([this](std::string key) {
-            if (Hotkeys::Is(Hotkeys::NavigateSettings, key)) {
-                this->Broadcast(message::JumpToSettings);
-            }
-            if (Hotkeys::Is(Hotkeys::NavigateLibrary, key)) {
-                this->Broadcast(message::JumpToLibrary);
-            }
-            else if (key == App::Instance().GetQuitKey()) {
-                App::Instance().Quit();
-            }
-            else {
-                this->KeyPress(key);
-            }
-        });
 
         shortcuts->SetActive(Hotkeys::Get(Hotkeys::NavigateConsole));
     }

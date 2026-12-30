@@ -34,26 +34,10 @@
 
 #pragma once
 
-#include <app/util/LibraryMode.h>
-#include <musikcore/context.h>
-
 #include <functional>
 
-namespace musik { namespace cube {
-
-    namespace SettingsOverlays {
-
-        void ShowLocaleOverlay(std::function<void()> callback);
-
-        void ShowLibraryTypeOverlay(LibraryMode current, std::function<void(LibraryMode)> callback);
-
-        void CheckShowFirstRunDialog();
-
-        void CheckShowTlsWarningDialog();
-
-        void ShowTranscoderBitrateOverlay(std::function<void()> callback);
-
-        void ShowTranscoderFormatOverlay(std::function<void()> callback);
-
-    }
-} }
+namespace musik { namespace cube { namespace SettingsOverlays {
+    void ShowLocaleOverlay(std::function<void()> callback);
+    void CheckShowFirstRunDialog();
+    void CheckShowTlsWarningDialog();
+} } }

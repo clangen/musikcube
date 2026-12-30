@@ -61,8 +61,7 @@ void ShortcutsWindow::AddShortcut(
     const std::string& description,
     int64_t attrs)
 {
-    this->entries.push_back(
-        std::shared_ptr<Entry>(new Entry(key, description, attrs)));
+    this->entries.push_back(std::make_shared<Entry>(key, description, attrs));
 
     this->Redraw();
 }
@@ -91,21 +90,6 @@ size_t ShortcutsWindow::ShortcutWidth(const std::string& key, const std::string&
     return u8cols(key::Label(key)) + u8cols(description) + 5;
 }
 
-size_t ShortcutsWindow::CalculateLeftPadding() {
-    if (this->alignment == text::AlignLeft) {
-        return 0;
-    }
-
-    int padding = this->GetContentWidth() - bounded_int(u8cols(this->status));
-    for (const auto& entry : this->entries) {
-        padding -= bounded_int(ShortcutWidth(entry->key, entry->description));
-    }
-    if (padding <= 0) {
-        return 0;
-    }
-    return this->alignment == text::AlignRight ? padding : padding / 2;
-}
-
 void ShortcutsWindow::SetChangedCallback(ChangedCallback callback) {
     this->changedCallback = callback;
 }
@@ -117,7 +101,7 @@ bool ShortcutsWindow::KeyPress(const std::string& key) {
             auto& keys = NavigationKeys();
 
             if (keys.Right(key)) {
-                int active = getActiveIndex();
+                int active = this->GetActiveIndex();
                 if (active >= 0 && active + 1 < count) {
                     this->activeKey = this->entries[active + 1]->key;
                 }
@@ -128,7 +112,7 @@ bool ShortcutsWindow::KeyPress(const std::string& key) {
                 return true;
             }
             else if (keys.Left(key)) {
-                int active = getActiveIndex();
+                int active = this->GetActiveIndex();
                 if (active > 0) {
                     this->activeKey = this->entries[active - 1]->key;
                 }
@@ -139,8 +123,7 @@ bool ShortcutsWindow::KeyPress(const std::string& key) {
                 return true;
             }
             else if (key == "KEY_ENTER") {
-                /* replace the original key we cached when we were forcused originally
-                to "commit" the operation, as it'll be swapped back when we lose focus */
+                /* commit the selected view when the command bar loses focus. */
                 this->originalKey = this->activeKey;
                 if (this->changedCallback) {
                     this->changedCallback(this->activeKey);
@@ -187,7 +170,7 @@ void ShortcutsWindow::OnFocusChanged(bool focused) {
     }
 }
 
-int ShortcutsWindow::getActiveIndex() {
+int ShortcutsWindow::GetActiveIndex() {
     for (int i = 0; i < (int) this->entries.size(); i++) {
         if (this->entries[i]->key == this->activeKey) {
             return i;
@@ -204,33 +187,57 @@ void ShortcutsWindow::OnRedraw() {
 
     WINDOW* c = this->GetContent();
 
-    size_t leftPadding = this->CalculateLeftPadding();
+    const size_t width = this->GetContentWidth();
+    size_t total = 0;
+    const size_t count = this->entries.size();
+    for (const auto& entry : this->entries) {
+        entry->position = {};
+        total += ShortcutWidth(entry->key, entry->description);
+    }
+
+    /* tighten gaps first, then scroll enough to reveal the focused shortcut. */
+    const size_t trim = total <= width ? 0 : (total <= width + count ? 1 : 2);
+    total -= trim * count;
+    size_t first = 0;
+    if (total > width && this->IsFocused()) {
+        const auto columns = [&](size_t i) {
+            const auto& entry = this->entries[i];
+            return ShortcutWidth(entry->key, entry->description) - trim;
+        };
+        first = std::max(0, this->GetActiveIndex());
+        size_t used = columns(first);
+        while (first > 0 && used + columns(first - 1) <= width) {
+            used += columns(--first);
+        }
+    }
+
+    total += u8cols(this->status);
+    const size_t extra = total < width ? width - total : 0;
+    const size_t leftPadding = this->alignment == text::AlignLeft
+        ? 0
+        : (this->alignment == text::AlignRight ? extra : extra / 2);
     wmove(c, 0, bounded_int(leftPadding));
 
-    size_t currentX = leftPadding;
-    size_t remaining = this->GetContentWidth() - leftPadding;
-    for (size_t i = 0; i < this->entries.size() && remaining > 0; i++) {
+    size_t remaining = width - leftPadding;
+    for (size_t i = first; i < count && remaining > 0; i++) {
         auto e = this->entries[i];
 
         int64_t keyAttrs = (e->attrs == -1) ? normalAttrs : e->attrs;
         keyAttrs = (e->key == this->activeKey) ? activeAttrs : keyAttrs;
 
-        checked_wprintw(c, " ");
-        --remaining;
-
-        if (remaining == 0) {
-            continue;
-        }
-
+        const bool leading = trim == 0;
         std::string key = " " + key::Label(e->key) + " ";
-        std::string value = " " + e->description + " ";
-
-        /* calculate the offset and width, this is used for mouse
-        click handling! */
-        size_t width = u8cols(key + value);
-        e->position.offset = bounded_int(currentX);
-        e->position.width = bounded_int(width);
-        currentX += 1 + width; /* 1 is the extra leading space */
+        std::string value = " " + e->description + (trim == 2 ? "" : " ");
+        const size_t columns = u8cols(key) + u8cols(value);
+        if (i != first && columns + leading > remaining) {
+            break;
+        }
+        if (leading) {
+            checked_wprintw(c, " ");
+            --remaining;
+        }
+        e->position.offset = bounded_int(width - remaining);
+        e->position.width = bounded_int(std::min(columns, remaining));
 
         /* draw the shortcut key */
         size_t len = u8cols(key);

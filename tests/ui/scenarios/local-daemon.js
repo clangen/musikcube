@@ -1,3 +1,4 @@
+const { clickLabel } = require('../support/settings');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { once } = require('node:events');
@@ -21,17 +22,13 @@ async function daemonPorts() {
   }
 }
 
-async function selectMode(terminal, keys) {
+async function toggleDaemon(terminal, enabled) {
   terminal.send('s');
-  await terminal.expect('library type:');
-  terminal.send('\r');
-  await terminal.waitFor(() => {
-    const rows = terminal.screen.text().split('\n');
-    const local = rows.findIndex(row => /│ local\s+│/.test(row));
-    return local >= 0 && /│ local via daemon\s+│/.test(rows[local + 1]) &&
-      /│ remote\s+│/.test(rows[local + 2]);
-  }, 'Local, Local via daemon, Remote in the library picker');
-  terminal.send(keys + '\r');
+  await clickLabel(terminal, '> configure local library');
+  await terminal.expect(enabled ? 'music paths' : 'Turn this off');
+  await clickLabel(terminal, 'local via daemon');
+  await terminal.expect(enabled ? '[x] local via daemon' : '[ ] local via daemon');
+  terminal.send('\x1bs');
 }
 
 async function checkLocalDaemon(terminal, restart, executable, env, metadataPort, launch) {
@@ -39,7 +36,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   const settingsPath = join(env.XDG_CONFIG_HOME, 'musikcube', 'settings.json');
   const readSettings = () => JSON.parse(readFileSync(settingsPath, 'utf8'));
 
-  await selectMode(terminal, DOWN);
+  await toggleDaemon(terminal, true);
   await terminal.expect('starts the daemon if it is not already running');
   await terminal.expect('the server plugin is disabled in this app');
   const original = (await daemon('--running')).stdout;
@@ -50,10 +47,11 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   assert.equal(server.websocket_server_enabled, true);
   assert.equal(server.http_server_enabled, false);
   terminal.send('\r');
-  await terminal.expect('library type: local via daemon', { absent: 'configure connection' });
-  await terminal.expect('connected to local daemon', { absent: 'server setup' });
+  await terminal.expect('configure local library', { absent: 'M-s  save' });
+  await terminal.expect('connected to local daemon', { absent: 'configure local server' });
+  assert(terminal.screen.cells.at(-1).join('').includes('connected to local daemon'));
   terminal.send('a');
-  await terminal.expect('playback is stopped', { absent: 'library type:' });
+  await terminal.expect('playback is stopped', { absent: 'configure local library' });
   await daemon('--command=volume', '35');
   await terminal.expect('35%');
 
@@ -186,9 +184,9 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   terminal.send('\r');
   await terminal.expect('playlist order', { absent: 'discard unsaved changes' });
 
-  await selectMode(terminal, UP);
-  await terminal.expect('library type: local', { absent: 'local via daemon' });
-  await terminal.expect('server setup');
+  await toggleDaemon(terminal, false);
+  await terminal.expect('configure local library', { absent: 'local via daemon' });
+  await terminal.expect('configure local server');
   assert.equal(readSettings().RemoteLibraryConnectLocal, false);
   assert.match((await daemon('--running')).stdout, /is NOT running/);
   const socket = createConnection({ host: '127.0.0.1', port: metadataPort });

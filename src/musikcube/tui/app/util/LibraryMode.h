@@ -3,25 +3,26 @@
 #include <musikcore/context.hpp>
 #include <musikcore/settings.hpp>
 #include <memory>
-#include <span>
 
 namespace musik { namespace cube {
+    class LibraryConnections;
+
     enum class LibraryMode {
         Local,
         Remote,
         LocalViaDaemon,
     };
 
-    std::span<const LibraryMode> AvailableLibraryModes();
-    LibraryMode GetLibraryMode(core::api::Context& context, const core::api::Settings& settings);
-    const char* LibraryModeLabel(LibraryMode mode);
+    bool DaemonAvailable();
+    LibraryMode GetLibraryMode(const LibraryConnections& connections, const core::api::Settings& settings);
 
     std::unique_ptr<core::api::Context> CreateLibraryContext(
         const mc_context_options& options, core::api::Settings& settings);
     mc_result CloseLibraryContext(core::api::Context& context, core::api::Settings& settings);
 
-    mc_result ApplySavedLibraryMode(core::api::Context& context, core::api::Settings& settings);
-    mc_result SelectLibraryMode(core::api::Context& context, core::api::Settings& settings, LibraryMode mode);
+    mc_result RestoreDaemonMode(core::api::Context& context, core::api::Settings& settings);
+    mc_result EnterDaemonMode(core::api::Context& context, core::api::Settings& settings);
+    mc_result LeaveDaemonMode(core::api::Context& context, core::api::Settings& settings);
     void ShowLibraryModeError();
     void ShowLocalDaemonInformation();
 } }

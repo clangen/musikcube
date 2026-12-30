@@ -2,7 +2,9 @@ async function clickLabel(terminal, label) {
   await terminal.expect(label);
   const rows = terminal.screen.text().split('\n');
   const y = rows.findIndex(row => row.includes(label));
-  const x = rows[y].indexOf(label);
+  /* a wide connection name before the label occupies two cells per character. */
+  const x = terminal.screen.cells[y].findIndex((cell, i, cells) =>
+    cell && label.startsWith(cell) && cells.slice(i).join('').startsWith(label));
   const click = '\x1b[<0;' + (x + 1) + ';' + (y + 1);
   terminal.send(click + 'M' + click + 'm');
 }

@@ -49,7 +49,6 @@ namespace musik { namespace cube { namespace prefs {
     const std::string keys::LastAcknowledgedUpdateVersion = "LastAcknowledgedUpdateVersion";
     const std::string keys::LastLibraryView = "LastLibraryView";
     const std::string keys::LastVisualizer = "LastVisualizer";
-    const std::string keys::ControlPlaybackOnServer = "ControlPlaybackOnServer";
     const std::string keys::LastBrowseCategoryType = "LastBrowseCategoryType";
     const std::string keys::LastBrowseCategoryId = "LastBrowseCategoryId";
     const std::string keys::LastBrowseDirectoryRoot = "LastBrowseDirectoryRoot";

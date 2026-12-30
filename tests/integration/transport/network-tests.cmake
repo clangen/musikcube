@@ -69,6 +69,15 @@ if(WIN32)
   target_link_libraries(musikcore_remote_query_transport_test PRIVATE
     musikcube_windows ${windows_test_ssl} pdh psapi ws2_32 wldap32 comctl32)
 endif()
+if(TARGET musikcube)
+  target_sources(musikcore_remote_query_transport_test PRIVATE
+    "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/util/LibraryConnections.cpp")
+  target_compile_definitions(musikcore_remote_query_transport_test PRIVATE MUSIKCUBE_TEST_TUI_LIBRARIES)
+  add_test(NAME musikcube.integration.tui.libraries COMMAND ${isolated_test_command}
+    "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage --tui-libraries)
+  set_tests_properties(musikcube.integration.tui.libraries PROPERTIES
+    LABELS "integration;musikcube;library;transport;contract" TIMEOUT 20)
+endif()
 add_dependencies(musikcube_integration_tests musikcore_remote_query_transport_test)
 add_test(NAME musikcore.abi.remote_query_transport COMMAND ${isolated_test_command}
   "$<TARGET_FILE:musikcore_remote_query_transport_test>" --stage)

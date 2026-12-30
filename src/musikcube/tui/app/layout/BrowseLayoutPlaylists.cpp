@@ -152,7 +152,7 @@ bool BrowseLayout::CanSelectPlaylist(int64_t id) {
     if (!this->PlaylistModified()) {
         return true;
     }
-    this->ConfirmLeave([this, id] {
+    this->ConfirmPendingPlaylistEdits([this, id] {
         this->categoryList->Requery(id);
     });
     return false;
@@ -257,13 +257,13 @@ void BrowseLayout::ShowPlaylistActions() {
     }
     if (!this->currentFilter.empty()) {
         menu.Add(_TSTR("playlist_clear"), [this] {
-            this->ConfirmLeave([this] {
+            this->ConfirmPendingPlaylistEdits([this] {
                 this->categoryListFilter->SetText("");
             });
         });
     }
     menu.Add(_TSTR("smart_refresh"), [this] {
-        this->ConfirmLeave([this] {
+        this->ConfirmPendingPlaylistEdits([this] {
             this->OnPlaylistChanged();
         });
     });
@@ -275,7 +275,7 @@ void BrowseLayout::PlaylistCommand(Hotkeys::Id command) {
         return;
     }
     if (this->PlaylistModified() && command != Hotkeys::BrowsePlaylistsSave) {
-        this->ConfirmLeave([this, command, id = this->categoryList->GetSelectedId()] {
+        this->ConfirmPendingPlaylistEdits([this, command, id = this->categoryList->GetSelectedId()] {
             if (this->categoryList->GetSelectedId() == id) {
                 this->PlaylistCommand(command);
             }
@@ -437,7 +437,7 @@ bool BrowseLayout::ProcessEditOperation(const std::string& key) {
     return true;
 }
 
-void BrowseLayout::ConfirmLeave(std::function<void()> next) {
+void BrowseLayout::ConfirmPendingPlaylistEdits(std::function<void()> next) {
     if (!this->PlaylistModified()) {
         next();
         return;
@@ -459,9 +459,11 @@ void BrowseLayout::ConfirmLeave(std::function<void()> next) {
 
 void BrowseLayout::FinishManualEdit(const std::function<void()>& next) {
     this->SetManualEdit(ManualEdit::Clean);
-    /* rename and delete need the selected entry before a refresh marks the list as loading. */
+    /* rename and delete need the selected entry before a refresh marks the list as loading.
+    a library change can close this layout, so check the token before using it again. */
+    const auto token = this->playlistWork.CurrentToken();
     next();
-    if (this->IsPlaylist()) {
+    if (token.IsCurrent() && this->IsPlaylist()) {
         this->OnPlaylistChanged();
     }
 }

@@ -35,18 +35,17 @@
 #include <stdafx.h>
 
 #include <musikcore/common/InternalSettingKeys.h>
+#include <musikcore/log.hpp>
 #include <musikcore/settings.hpp>
 
 #include <musikcore/library.h>
 
-#include <cursespp/App.h>
 #include <cursespp/Colors.h>
 #include <cursespp/Screen.h>
 #include <cursespp/ToastOverlay.h>
 
 #include <musikcore/message.hpp>
 
-#include <app/util/LibraryMode.h>
 #include <app/overlay/BrowseOverlays.h>
 #include <app/overlay/SmartPlaylistOverlay.h>
 #include <app/overlay/PlaylistOverlays.h>
@@ -70,12 +69,6 @@ namespace keys = musik::cube::prefs::keys;
     (this->visibleLayout == target) && \
         (this->shortcuts && !this->shortcuts->IsFocused())
 
-static void rememberSessionValue(const std::string& key, std::string_view value) {
-    api::Settings session { MC_SETTINGS_SESSION };
-    session.SetString(key, value);
-    session.Save();
-}
-
 namespace type {
     const std::string CategoryFilter = "CategoryFilter";
     const std::string TrackFilter = "TrackFilter";
@@ -84,11 +77,11 @@ namespace type {
     const std::string NowPlaying = "NowPlaying";
 };
 
-LibraryLayout::LibraryLayout(musik::core::api::Context& musikcore)
+LibraryLayout::LibraryLayout(api::Context& musikcore, std::optional<api::Settings> layoutSettings)
 : LayoutBase()
 , musikcore(musikcore)
-, shortcuts(nullptr)
-{
+, layoutSettings(std::move(layoutSettings))
+, shortcuts(nullptr) {
     this->InitializeWindows(musikcore);
 }
 
@@ -109,15 +102,8 @@ void LibraryLayout::OnLayout() {
     }
 }
 
-void LibraryLayout::OnVisibilityChanged(bool visible) {
-    LayoutBase::OnVisibilityChanged(visible);
-
-    const auto status = this->musikcore.GetLibraryStatus();
-    if (visible && status.state == MC_LIBRARY_CONNECTED &&
-        GetLibraryMode(this->musikcore, this->prefs) == LibraryMode::Remote)
-    {
-        this->prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_VIEWED, true);
-    }
+void LibraryLayout::ConfirmPendingPlaylistEdits(std::function<void()> next) {
+    this->browseLayout->ConfirmPendingPlaylistEdits(std::move(next));
 }
 
 void LibraryLayout::ChangeMainLayout(std::shared_ptr<cursespp::LayoutBase> newLayout) {
@@ -157,7 +143,6 @@ void LibraryLayout::OnLayoutChanged() {
 
 void LibraryLayout::ShowNowPlaying() {
     this->ChangeMainLayout(this->nowPlayingLayout);
-    rememberSessionValue(keys::LastLibraryView, type::NowPlaying);
 }
 
 void LibraryLayout::ShowBrowse(const std::string& category) {
@@ -166,35 +151,33 @@ void LibraryLayout::ShowBrowse(const std::string& category) {
         this->browseLayout->SwitchCategory(category);
     }
     this->lastBrowseCategoryType = category;
-    rememberSessionValue(keys::LastLibraryView, type::Browse);
 }
 
 void LibraryLayout::ShowCategorySearch() {
     SHOULD_REFOCUS(this->categorySearchLayout)
     ? this->categorySearchLayout->FocusInput()
     : this->ChangeMainLayout(this->categorySearchLayout);
-    rememberSessionValue(keys::LastLibraryView, type::CategoryFilter);
 }
 
 void LibraryLayout::ShowTrackSearch() {
     SHOULD_REFOCUS(this->trackSearchLayout)
     ? this->trackSearchLayout->FocusInput()
     : this->ChangeMainLayout(this->trackSearchLayout);
-
-    rememberSessionValue(keys::LastLibraryView, type::TrackFilter);
 }
 
 void LibraryLayout::ShowDirectories(const std::string& directory) {
     if (directory.size()) {
         this->directoryLayout->SetDirectory(directory);
-        rememberSessionValue(keys::LastBrowseDirectoryRoot, directory);
+        if (this->layoutSettings) {
+            this->layoutSettings->SetString(keys::LastBrowseDirectoryRoot, directory);
+        }
     }
     this->ChangeMainLayout(this->directoryLayout);
     this->lastBrowseCategoryType = MagicConstants::DirectoryCategoryType;
-    rememberSessionValue(keys::LastLibraryView, type::Directory);
 }
 
-void LibraryLayout::CancelLibraryRequests() {
+void LibraryLayout::Shutdown() {
+    this->SaveLayoutSettings();
     this->playlistWork.Invalidate();
     this->trackSearchLayout->CancelSearchRequests();
     this->categorySearchLayout->CancelSearchRequests();
@@ -215,8 +198,7 @@ void LibraryLayout::InitializeWindows(musik::core::api::Context& musikcore) {
     this->categorySearchLayout->SearchResultSelected.connect(this, &LibraryLayout::OnCategorySearchResultSelected);
     /* Bind legacy row actions and index notifications at the layout boundary. */
     auto searchRows = std::make_shared<TrackListView>(musikcore);
-    this->trackSearchLayout = std::make_shared<TrackSearchLayout>(
-        std::move(searchRows), musikcore);
+    this->trackSearchLayout = std::make_shared<TrackSearchLayout>(std::move(searchRows), musikcore);
     const auto addTracks = [this, &musikcore](api::TrackList tracks) {
         PlaylistOverlays::ShowAddToPlaylistPicker(musikcore, this->playlistWork.CurrentToken(), std::move(tracks));
     };
@@ -226,47 +208,76 @@ void LibraryLayout::InitializeWindows(musik::core::api::Context& musikcore) {
     this->transportView = std::make_shared<TransportWindow>(musikcore);
 
     this->AddWindow(this->transportView);
-    this->LoadLastSession();
+    this->LoadLayoutSettings();
 }
 
-void LibraryLayout::LoadLastSession() {
-    if (this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true)) {
-        auto session = api::Settings { MC_SETTINGS_SESSION };
-        const std::string type = session.GetString(keys::LastLibraryView, type::Browse);
-        if (type == type::Directory) {
-            const std::string lastDirectoryRoot =
-                session.GetString(keys::LastBrowseDirectoryRoot, "");
+void LibraryLayout::LoadLayoutSettings() {
+    if (!this->layoutSettings || !this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true)) {
+        this->ShowBrowse();
+        return;
+    }
 
-            const auto paths = this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL
-                ? api::Indexer(this->musikcore).Paths()
-                : std::vector<std::string> {};
-            for (auto p : paths) {
-                if (p == lastDirectoryRoot) {
-                    this->ShowDirectories(p);
-                    return;
-                }
+    const auto& settings = *this->layoutSettings;
+    const auto view = settings.GetString(keys::LastLibraryView, type::Browse);
+    if (view == type::Directory) {
+        const std::string lastDirectoryRoot = settings.GetString(keys::LastBrowseDirectoryRoot);
+
+        const auto paths = this->musikcore.GetLibraryStatus().kind == MC_LIBRARY_LOCAL
+            ? api::Indexer(this->musikcore).Paths()
+            : std::vector<std::string> {};
+        for (const auto& path : paths) {
+            if (path == lastDirectoryRoot) {
+                this->ShowDirectories(path);
+                return;
             }
+        }
 
-            this->ShowBrowse();
-        }
-        else if (type == type::CategoryFilter) {
-            this->ShowCategorySearch();
-            this->categorySearchLayout->LoadLastSession();
-        }
-        else if (type == type::TrackFilter) {
-            this->ShowTrackSearch();
-            this->trackSearchLayout->LoadLastSession();
-        }
-        else if (type == type::NowPlaying) {
-            this->ShowNowPlaying();
-        }
-        else /*if (type == type::Browse)*/ {
-            this->ShowBrowse();
-            this->browseLayout->LoadLastSession();
-        }
+        this->ShowBrowse();
+    }
+    else if (view == type::CategoryFilter) {
+        this->ShowCategorySearch();
+        this->categorySearchLayout->LoadLayoutSettings(settings);
+    }
+    else if (view == type::TrackFilter) {
+        this->ShowTrackSearch();
+        this->trackSearchLayout->LoadLayoutSettings(settings);
+    }
+    else if (view == type::NowPlaying) {
+        this->ShowNowPlaying();
     }
     else {
         this->ShowBrowse();
+        this->browseLayout->LoadLayoutSettings(settings);
+    }
+}
+
+void LibraryLayout::SaveLayoutSettings() {
+    if (!this->layoutSettings || !this->prefs.GetBool(MC_SETTING_KEY_SAVE_SESSION_ON_EXIT, true)) {
+        return;
+    }
+
+    auto& settings = *this->layoutSettings;
+    if (this->visibleLayout == this->browseLayout) {
+        settings.SetString(keys::LastLibraryView, type::Browse);
+        this->browseLayout->SaveLayoutSettings(settings);
+    }
+    else if (this->visibleLayout == this->categorySearchLayout) {
+        settings.SetString(keys::LastLibraryView, type::CategoryFilter);
+        this->categorySearchLayout->SaveLayoutSettings(settings);
+    }
+    else if (this->visibleLayout == this->trackSearchLayout) {
+        settings.SetString(keys::LastLibraryView, type::TrackFilter);
+        this->trackSearchLayout->SaveLayoutSettings(settings);
+    }
+    else if (this->visibleLayout == this->directoryLayout) {
+        settings.SetString(keys::LastLibraryView, type::Directory);
+    }
+    else {
+        settings.SetString(keys::LastLibraryView, type::NowPlaying);
+    }
+
+    if (settings.Save() != MC_OK) {
+        api::WriteLog(MC_LOG_ERROR, "LibraryLayout", "could not save the library layout settings");
     }
 }
 
@@ -279,19 +290,6 @@ void LibraryLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
         this->shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibraryTracks), _TSTR("shortcuts_tracks"));
         this->shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibraryPlayQueue), _TSTR("shortcuts_play_queue"));
         this->shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateSettings), _TSTR("shortcuts_settings"));
-        this->shortcuts->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
-
-        this->shortcuts->SetChangedCallback([this](std::string key) {
-            if (Hotkeys::Is(Hotkeys::NavigateSettings, key)) {
-                this->Broadcast(message::JumpToSettings);
-            }
-            else if (key == App::Instance().GetQuitKey()) {
-                App::Instance().Quit();
-            }
-            else {
-                this->KeyPress(key);
-            }
-        });
 
         this->UpdateShortcutsWindow();
     }

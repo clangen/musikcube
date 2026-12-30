@@ -34,43 +34,36 @@
 
 #pragma once
 
-#include <cursespp/LayoutBase.h>
-#include <cursespp/ListWindow.h>
+#include <app/model/DirectoryAdapter.h>
+#include <cursespp/OverlayBase.h>
 #include <cursespp/SimpleScrollAdapter.h>
 #include <musikcore/indexer.hpp>
-#include <app/model/DirectoryAdapter.h>
+#include <functional>
 
 namespace musik { namespace cube {
-    class LocalLibrarySettingsLayout: public cursespp::LayoutBase {
-        public:
-            DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(LocalLibrarySettingsLayout)
+    class LocalLibrarySettingsLayout : public cursespp::OverlayBase, public sigslot::has_slots<> {
+    public:
+        LocalLibrarySettingsLayout(core::api::Context& musikcore, bool daemon, std::function<void(bool)> setDaemon);
 
-            explicit LocalLibrarySettingsLayout(musik::core::api::Context& musikcore);
+        bool KeyPress(const std::string& key) override;
+        void Layout() override;
 
-            void ToggleShowDotFiles();
-            void LoadSettings();
+    private:
+        void OnDotfilesChanged(cursespp::Checkbox*, bool checked);
+        void OnDirectoryActivated(cursespp::ListWindow*, size_t index);
+        void AddSelectedDirectory();
+        void RemoveSelectedDirectory();
+        void RefreshPaths();
+        bool Save();
 
-            /* IWindow */
-            bool KeyPress(const std::string& key) override;
-            void OnLayout() override;
-
-        private:
-            void InitializeWindows();
-            void AddSelectedDirectory();
-            void RemoveSelectedDirectory();
-            void DrillIntoSelectedDirectory();
-
-            cursespp::Color ListItemDecorator(
-                cursespp::ScrollableWindow* w,
-                size_t index,
-                size_t line,
-                cursespp::IScrollAdapter::EntryPtr entry);
-
-            musik::core::api::Indexer indexer;
-
-            std::shared_ptr<cursespp::ListWindow> browseList;
-            std::shared_ptr<cursespp::ListWindow> addedPathsList;
-            std::shared_ptr<cursespp::SimpleScrollAdapter> addedPathsAdapter;
-            std::shared_ptr<DirectoryAdapter> browseAdapter;
+        core::api::Indexer indexer;
+        std::function<void(bool)> setDaemon;
+        std::shared_ptr<DirectoryAdapter> browseAdapter;
+        std::shared_ptr<cursespp::SimpleScrollAdapter> pathsAdapter;
+        std::shared_ptr<cursespp::ListWindow> browseList, pathsList;
+        std::shared_ptr<cursespp::Checkbox> dotfiles, sync, removeMissing, viaDaemon;
+        std::shared_ptr<cursespp::TextLabel> daemonNote;
+        std::shared_ptr<cursespp::ShortcutsWindow> pathActions, buttons;
+        std::vector<std::string> paths;
     };
 } }

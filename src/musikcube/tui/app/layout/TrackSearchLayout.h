@@ -72,7 +72,8 @@ namespace musik { namespace cube {
 
             void PlayFromTop();
             void FocusInput();
-            void LoadLastSession();
+            void LoadLayoutSettings(const musik::core::api::Settings& layoutSettings);
+            void SaveLayoutSettings(musik::core::api::Settings& layoutSettings) const;
 
             /* IWindow */
             void OnVisibilityChanged(bool visible) override;
@@ -93,7 +94,6 @@ namespace musik { namespace cube {
                     musik::core::api::TrackSearchCompletion completion) const;
             };
 
-            void SaveSession();
             void InitializeWindows();
             void Requery();
             void CancelSearch();

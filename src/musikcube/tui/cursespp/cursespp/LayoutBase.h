@@ -109,6 +109,7 @@ namespace cursespp {
 
         protected:
 
+            void IndexFocusables();
             IWindowPtr EnsureValidFocus();
 
             /* virtual methods we define */
@@ -119,7 +120,6 @@ namespace cursespp {
             void AddFocusable(IWindowPtr window);
             void RemoveFocusable(IWindowPtr window);
             void SortFocusables();
-            void IndexFocusables();
             LayoutBase* GetLayoutAtFocusIndex();
 
             std::vector<IWindowPtr> children;

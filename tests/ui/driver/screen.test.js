@@ -130,10 +130,13 @@ test('saved cursors and alternate screen reset do not leak old state', () => {
 /* SGR colors and inverse-video must survive into diagnostic SVG captures. */
 test('style changes and SVG escaping preserve diagnostic content', () => {
   const screen = new Screen(2, 12);
-  feedChunks(screen, '\x1b[31m<&>\x1b[7mR\x1b[0mN');
+  feedChunks(screen, '\x1b[31m<&>\x1b[7mR\x1b[0mN\x1b[4mU\x1b[24mT');
   assert.deepEqual(screen.styles[0][0], ['#800000', '#171717']);
   assert.deepEqual(screen.styles[0][3], ['#171717', '#800000']);
   assert.deepEqual(screen.styles[0][4], ['#ddd', '#171717']);
+  assert.equal(screen.styles[0][5][2], 'underline');
+  assert.deepEqual(screen.styles[0][6], screen.styles[0][4]);
+  assert.match(screen.svg(), /text-decoration="underline"[^>]*>U<\/text>/);
   assert.match(screen.svg(), /&lt;&amp;&gt;/);
   assert.match(screen.svg(), /fill="#800000"/);
 });

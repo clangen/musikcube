@@ -60,10 +60,11 @@ namespace musik {
                 using HeaderClickHandler = std::function<void()>;
 
                 /* implemented by BrowseLayout.cpp */
-                BrowseLayout(musik::core::api::Context& context);
+                explicit BrowseLayout(musik::core::api::Context& context);
                 virtual ~BrowseLayout();
 
-                void LoadLastSession();
+                void LoadLayoutSettings(const musik::core::api::Settings& layoutSettings);
+                void SaveLayoutSettings(musik::core::api::Settings& layoutSettings) const;
                 void OnIndexerProgress(int count);
                 void ProcessMessage(musik::core::runtime::IMessage& message) override;
                 void PlayFromTop();
@@ -77,6 +78,7 @@ namespace musik {
                 /* implemented by BrowseLayoutPlaylists.cpp */
                 void OnPlaylistChanged(const mc_playlist_event* event = nullptr);
                 void JumpToPlaylist(int64_t id);
+                void ConfirmPendingPlaylistEdits(std::function<void()> next);
 
                 /* inline */
                 void CancelTrackRequests() {
@@ -99,7 +101,6 @@ namespace musik {
 
                 /* implemented by BrowseLayout.cpp */
                 void InitializeWindows();
-                void SaveSession();
                 void OnWindowMouseEvent(
                     cursespp::Window* window, const cursespp::IMouseHandler::Event* mouseEvent);
 
@@ -126,7 +127,6 @@ namespace musik {
                 void PlaylistCommand(Hotkeys::Id command);
                 void CopyPlaylist(int64_t id, std::shared_ptr<const core::api::Library> target);
                 bool ProcessEditOperation(const std::string& key);
-                void ConfirmLeave(std::function<void()> next);
                 void FinishManualEdit(const std::function<void()>& next);
                 void SaveManual(std::function<void()> next);
 

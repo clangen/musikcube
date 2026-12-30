@@ -49,6 +49,7 @@
 #include <musikcore/settings.hpp>
 #include <musikcore/indexer.hpp>
 
+#include <optional>
 #include <sigslot/sigslot.h>
 
 namespace musik { namespace cube {
@@ -59,10 +60,9 @@ namespace musik { namespace cube {
         public:
             DELETE_CLASS_DEFAULTS(LibraryLayout)
 
-            LibraryLayout(
-                musik::core::api::Context& musikcore);
+            LibraryLayout(core::api::Context& musikcore, std::optional<core::api::Settings> layoutSettings);
 
-            void CancelLibraryRequests();
+            void Shutdown();
             void OnIndexerEvent(mc_indexer_event_type event, int updates);
             void OnPlaylistChanged(const mc_playlist_event& event);
 
@@ -71,7 +71,7 @@ namespace musik { namespace cube {
             cursespp::IWindowPtr GetFocus() override;
             bool SetFocus(cursespp::IWindowPtr window) override;
             void ProcessMessage(musik::core::runtime::IMessage& message) override;
-            void OnVisibilityChanged(bool visible) override;
+            void ConfirmPendingPlaylistEdits(std::function<void()> next);
 
             void SetShortcutsWindow(
                 cursespp::ShortcutsWindow* w) override;
@@ -84,7 +84,8 @@ namespace musik { namespace cube {
             void OnRemovedFromParent(IWindow* oldParent) override;
 
         private:
-            void LoadLastSession();
+            void LoadLayoutSettings();
+            void SaveLayoutSettings();
 
             void OnCategorySearchResultSelected(
                 CategorySearchLayout* layout,
@@ -110,6 +111,7 @@ namespace musik { namespace cube {
 
             AsyncCallbackScope playlistWork;
             musik::core::api::Context& musikcore;
+            std::optional<core::api::Settings> layoutSettings;
             musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
             std::shared_ptr<BrowseLayout> browseLayout;
             std::shared_ptr<DirectoryLayout> directoryLayout;

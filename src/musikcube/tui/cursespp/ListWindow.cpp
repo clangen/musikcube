@@ -188,13 +188,17 @@ void ListWindow::ScrollDown(int delta) {
         the selection, and partially obscured. if we hit this case, we
         just continue scrolling until the selected item is completely
         visible to the user. */
-        while (!IsSelectedItemCompletelyVisible()) {
+        while (this->GetContentHeight() > 1 && !this->IsSelectedItemCompletelyVisible()) {
             this->ScrollTo(++drawIndex);
         }
     }
 }
 
 void ListWindow::PageUp() {
+    if (this->GetContentHeight() == 1) {
+        this->ScrollUp();
+        return;
+    }
     int target = (int) this->GetPreviousPageEntryIndex();
 
     /* if the target position is zero, let it be so the user can see
@@ -222,6 +226,10 @@ void ListWindow::PageDown() {
 }
 
 void ListWindow::ScrollTo(size_t index) {
+    /* a single row has no room to show a neighbor above or below the selection. */
+    if (this->GetContentHeight() == 1 && this->GetSelectedIndex() != NO_SELECTION) {
+        index = this->GetSelectedIndex();
+    }
     this->GetScrollAdapter().DrawPage(
         this, index, this->GetMutableScrollPosition());
 

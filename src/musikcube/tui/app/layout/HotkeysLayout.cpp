@@ -227,7 +227,7 @@ void HotkeysLayout::RefreshBindings() {
     /* a new key can stop matching the current filter. */
     this->adapter->Filter(this->filter->GetText());
     this->listWindow->OnAdapterChanged();
-    this->SetShortcutsWindow(this->shortcuts);
+    this->Broadcast(message::HotkeysChanged);
 }
 
 void HotkeysLayout::OnEntryActivated(cursespp::ListWindow*, size_t index) {
@@ -240,33 +240,12 @@ void HotkeysLayout::OnEntryActivated(cursespp::ListWindow*, size_t index) {
 }
 
 void HotkeysLayout::SetShortcutsWindow(ShortcutsWindow* shortcuts) {
-    this->shortcuts = shortcuts;
-
     if (shortcuts) {
-        shortcuts->RemoveAll();
         shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::HotkeysFilter), _TSTR("shortcuts_filter"));
-
-        shortcuts->AddShortcut(
-            Hotkeys::Get(Hotkeys::HotkeysResetToDefault),
-            _TSTR("hotkeys_reset_defaults"));
-
-        shortcuts->AddShortcut(
-            Hotkeys::Get(Hotkeys::HotkeysBackup),
-            _TSTR("hotkeys_backup"));
-
-        shortcuts->AddShortcut(
-            Hotkeys::Get(Hotkeys::NavigateLibrary),
-            _TSTR("shortcuts_library"));
-
-        shortcuts->AddShortcut(
-            Hotkeys::Get(Hotkeys::NavigateSettings),
-            _TSTR("shortcuts_settings"));
-
-        shortcuts->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
-
-        shortcuts->SetChangedCallback([this](std::string key) {
-            this->KeyPress(key);
-        });
+        shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::HotkeysResetToDefault), _TSTR("hotkeys_reset_defaults"));
+        shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::HotkeysBackup), _TSTR("hotkeys_backup"));
+        shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateLibrary), _TSTR("shortcuts_library"));
+        shortcuts->AddShortcut(Hotkeys::Get(Hotkeys::NavigateSettings), _TSTR("shortcuts_settings"));
     }
 }
 

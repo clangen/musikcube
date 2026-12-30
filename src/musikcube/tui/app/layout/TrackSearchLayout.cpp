@@ -91,27 +91,24 @@ TrackSearchLayout::TrackSearchLayout(
 
 TrackSearchLayout::~TrackSearchLayout() {
     this->CancelSearchRequests();
-    this->SaveSession();
 }
 
-void TrackSearchLayout::LoadLastSession() {
-    api::Settings session { MC_SETTINGS_SESSION };
-
-    const std::string lastFilter = session.GetString(keys::LastTrackFilter);
+void TrackSearchLayout::LoadLayoutSettings(const api::Settings& layoutSettings) {
+    const std::string lastFilter = layoutSettings.GetString(keys::LastTrackFilter);
     if (lastFilter.size()) {
         this->input->SetText(lastFilter);
     }
 
-    this->matchType = session.GetInt(keys::LastTrackFilterMatchType, musik::cube::prefs::SearchSubstring) == musik::cube::prefs::SearchRegex
-        ? MC_TRACK_SEARCH_REGEX
-        : MC_TRACK_SEARCH_SUBSTRING;
+    const auto mode = layoutSettings.GetInt(keys::LastTrackFilterMatchType, musik::cube::prefs::SearchSubstring);
+    this->matchType = mode == musik::cube::prefs::SearchRegex ? MC_TRACK_SEARCH_REGEX : MC_TRACK_SEARCH_SUBSTRING;
 }
 
-void TrackSearchLayout::SaveSession() {
-    api::Settings session { MC_SETTINGS_SESSION };
-    session.SetString(keys::LastTrackFilter, this->input->GetText());
-    session.SetInt(keys::LastTrackFilterMatchType,
-        this->matchType == MC_TRACK_SEARCH_REGEX ? musik::cube::prefs::SearchRegex : musik::cube::prefs::SearchSubstring);
+void TrackSearchLayout::SaveLayoutSettings(api::Settings& layoutSettings) const {
+    layoutSettings.SetString(keys::LastTrackFilter, this->input->GetText());
+    layoutSettings.SetInt(keys::LastTrackFilterMatchType,
+        this->matchType == MC_TRACK_SEARCH_REGEX
+            ? musik::cube::prefs::SearchRegex
+            : musik::cube::prefs::SearchSubstring);
 }
 
 void TrackSearchLayout::OnLayout() {
@@ -158,7 +155,6 @@ void TrackSearchLayout::OnVisibilityChanged(bool visible) {
     }
     else {
         this->CancelSearch();
-        this->SaveSession();
         this->input->SetText("");
         this->trackList->Reset();
         this->SetFocusIndex(0, false);

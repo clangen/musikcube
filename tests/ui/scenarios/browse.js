@@ -97,12 +97,14 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
     terminal.send('\x1b');
     await terminal.expect('Browse fixture revised', { absent: 'new smart playlist' });
 
-    /* the sync banner occupies the same row as the playlist shortcuts until the scan finishes. */
+    /* a local scan leaves the playlist shortcuts in the first row. */
     if (!terminal.isConpty) {
       terminal.send('\x12');
       await terminal.expect('scan for changes');
       terminal.send('\r');
-      await terminal.expect('syncing metadata');
+      await terminal.waitFor(() => terminal.screen.cells.at(-1).join('').includes('syncing metadata') &&
+        terminal.screen.cells[0].join('').includes('F3  playlist actions'),
+        'scan progress in the command bar alongside the playlist view');
       await terminal.expect('F3  playlist actions', { absent: 'syncing metadata' });
       await activateShortcut(terminal, 'F3  playlist actions', '\x1bOR', 'new smart playlist');
       terminal.send('\x1b');

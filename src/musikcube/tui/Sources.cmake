@@ -29,6 +29,7 @@ set(musikcube_sources
   app/overlay/PluginOverlay.cpp
   app/overlay/PreampOverlay.cpp
   app/overlay/ReassignHotkeyOverlay.cpp
+  app/overlay/RemoteLibrariesOverlay.cpp
   app/overlay/ServerOverlay.cpp
   app/overlay/SettingsOverlays.cpp
   app/overlay/SmartPlaylistOverlay.cpp
@@ -38,6 +39,7 @@ set(musikcube_sources
   app/util/ConsoleLogger.cpp
   app/util/GlobalHotkeys.cpp
   app/util/Hotkeys.cpp
+  app/util/LibraryConnections.cpp
   app/util/LibraryMode.cpp
   app/util/MagicConstants.cpp
   app/util/SettingKeys.cpp
@@ -48,6 +50,7 @@ set(musikcube_sources
   app/util/WindowUtil.cpp
   app/window/CategoryListView.cpp
   app/window/CategoryListViewPlaylists.cpp
+  app/window/LibraryTabsWindow.cpp
   app/window/TrackListView.cpp
   app/window/TrackListViewActions.cpp
   app/window/TrackListViewResults.cpp

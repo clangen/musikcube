@@ -36,110 +36,87 @@
 
 #include <cursespp/App.h>
 #include <cursespp/Checkbox.h>
-#include <cursespp/Colors.h>
 #include <cursespp/LayoutBase.h>
-#include <cursespp/ListWindow.h>
 #include <cursespp/ShortcutsWindow.h>
-#include <cursespp/SimpleScrollAdapter.h>
 #include <cursespp/TextLabel.h>
-#include <cursespp/TextInput.h>
-#include <cursespp/DialogOverlay.h>
 #include <cursespp/ITopLevelLayout.h>
 
-#include <musikcore/playback.hpp>
 #include <musikcore/context.hpp>
 #include <musikcore/settings.hpp>
 
-#include <app/window/TrackListView.h>
-#include <app/model/DirectoryAdapter.h>
 #include <app/util/UpdateCheck.h>
-#include <app/util/AsyncCallbackScope.h>
 
 #include <sigslot/sigslot.h>
-
-#include "LocalLibrarySettingsLayout.h"
-#include "RemoteLibrarySettingsLayout.h"
+#include <vector>
 
 namespace musik { namespace cube {
-    class SettingsLayout :
-        public cursespp::ITopLevelLayout,
-        public cursespp::LayoutBase,
-        public sigslot::has_slots<>
-    {
-        public:
-            DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(SettingsLayout)
+    class SettingsLayout : public cursespp::ITopLevelLayout, public cursespp::LayoutBase, public sigslot::has_slots<> {
+    public:
+        DELETE_COPY_AND_ASSIGNMENT_DEFAULTS(SettingsLayout)
 
-            SettingsLayout(
-                cursespp::App& app,
-                musik::core::api::Context& musikcore);
+        SettingsLayout(cursespp::App& app, musik::core::api::Context& musikcore);
 
-            virtual ~SettingsLayout();
+        virtual ~SettingsLayout();
 
-            /* IWindow */
-            void OnVisibilityChanged(bool visible) override;
-            void OnAddedToParent(IWindow* parent) override;
-            void OnRemovedFromParent(IWindow* parent) override;
-            void OnLayout() override;
+        /* IWindow */
+        void OnVisibilityChanged(bool visible) override;
+        void OnAddedToParent(IWindow* parent) override;
+        void OnRemovedFromParent(IWindow* parent) override;
+        void OnLayout() override;
+        cursespp::IWindowPtr FocusNext() override;
+        cursespp::IWindowPtr FocusPrev() override;
+        bool SetFocus(cursespp::IWindowPtr window) override;
 
-            /* ITopLevelLayout */
-            void SetShortcutsWindow(cursespp::ShortcutsWindow* w) override;
+        /* ITopLevelLayout */
+        void SetShortcutsWindow(cursespp::ShortcutsWindow* w) override;
 
-        private:
-            void InitializeWindows();
-            void LoadSettings();
-            void UpdateServerAvailability();
-            void CreateCheckbox(std::shared_ptr<cursespp::Checkbox>& cb, const std::string& caption);
+    private:
+        using Text = std::shared_ptr<cursespp::TextLabel>;
+        using Check = std::shared_ptr<cursespp::Checkbox>;
 
-            void OnCheckboxChanged(cursespp::Checkbox* checkbox, bool checked);
+        void InitializeWindows();
+        void LoadSettings();
+        void Arrange(const cursespp::IWindowPtr& target);
+        cursespp::IWindowPtr MoveFocus(int direction);
 
-            void OnRemoteConnectionActivated(cursespp::TextLabel* label);
-            void OnLibraryTypeDropdownActivated(cursespp::TextLabel* label);
-            void OnOutputDriverDropdownActivated(cursespp::TextLabel* label);
-            void OnOutputDeviceDropdownActivated(cursespp::TextLabel* label);
-            void OnReplayGainDropdownActivated(cursespp::TextLabel* label);
-            void OnTransportDropdownActivate(cursespp::TextLabel* label);
-            void OnPluginsDropdownActivate(cursespp::TextLabel* label);
-            void OnHotkeyDropdownActivate(cursespp::TextLabel* label);
-            void OnThemeDropdownActivate(cursespp::TextLabel* label);
-            void OnLocaleDropdownActivate(cursespp::TextLabel* label);
-            void OnServerDropdownActivate(cursespp::TextLabel* label);
-            void OnUpdateDropdownActivate(cursespp::TextLabel* label);
-            void OnLastFmDropdownActivate(cursespp::TextLabel* label);
-            void OnAdvancedSettingsActivate(cursespp::TextLabel* label);
+        void OnCheckboxChanged(cursespp::Checkbox* checkbox, bool checked);
 
-            cursespp::App& app;
-            musik::core::api::Context& musikcore;
+        void OnConfigureRemoteLibraries(cursespp::TextLabel* label);
+        void OnConfigureLocalLibrary(cursespp::TextLabel* label);
+        void OnOutputDriverDropdownActivated(cursespp::TextLabel* label);
+        void OnOutputDeviceDropdownActivated(cursespp::TextLabel* label);
+        void OnReplayGainDropdownActivated(cursespp::TextLabel* label);
+        void OnTransportDropdownActivate(cursespp::TextLabel* label);
+        void OnPluginsDropdownActivate(cursespp::TextLabel* label);
+        void OnHotkeyDropdownActivate(cursespp::TextLabel* label);
+        void OnThemeDropdownActivate(cursespp::TextLabel* label);
+        void OnLocaleDropdownActivate(cursespp::TextLabel* label);
+        void OnServerDropdownActivate(cursespp::TextLabel* label);
+        void OnUpdateDropdownActivate(cursespp::TextLabel* label);
+        void OnLastFmDropdownActivate(cursespp::TextLabel* label);
+        void OnAdvancedSettingsActivate(cursespp::TextLabel* label);
 
-            musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
+        cursespp::App& app;
+        musik::core::api::Context& musikcore;
+        musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
 
-            using Text = std::shared_ptr<cursespp::TextLabel>;
-            Text libraryTypeDropdown;
-            Text remoteConnectionDropdown;
-            Text localeDropdown;
-            Text outputDriverDropdown;
-            Text outputDeviceDropdown;
-            Text replayGainDropdown;
-            Text transportDropdown;
-            Text lastFmDropdown;
-            Text pluginsDropdown;
-            Text hotkeyDropdown;
-            Text serverDropdown;
-            Text updateDropdown;
-            Text themeDropdown;
-            Text advancedDropdown;
-            Text appVersion;
+        std::vector<Text> leftColumn;
+        std::vector<Text> rightColumn;
+        int firstRow { 0 };
+        Text serverDropdown;
+        Text localeDropdown;
+        Text outputDriverDropdown;
+        Text outputDeviceDropdown;
+        Text transportDropdown;
+        Text themeDropdown;
+        Text appVersion;
+        Text scrollUp;
+        Text scrollDown;
 
-            using Check = std::shared_ptr<cursespp::Checkbox>;
-            Check paletteCheckbox;
-            Check enableTransparencyCheckbox;
-            Check dotfileCheckbox;
-            Check syncOnStartupCheckbox;
-            Check removeCheckbox;
-            Check saveSessionCheckbox;
+        Check paletteCheckbox;
+        Check enableTransparencyCheckbox;
+        Check saveSessionCheckbox;
 
-            std::shared_ptr<LocalLibrarySettingsLayout> localLibraryLayout;
-
-            UpdateCheck updateCheck;
-            bool serverAvailable = false;
+        UpdateCheck updateCheck;
     };
 } }

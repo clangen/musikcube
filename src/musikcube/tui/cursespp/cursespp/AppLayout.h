@@ -67,14 +67,16 @@ namespace cursespp {
 
         protected:
             virtual void SetPadding(size_t t, size_t l, size_t b, size_t r);
+            virtual void RefreshCommandBar();
+            virtual IWindowPtr FocusedBar();
+            void FocusBar(const IWindowPtr& bar);
+            IWindowPtr BlurBar();
+            const std::shared_ptr<ShortcutsWindow>& CommandBar() const { return this->shortcuts; }
 
         private:
             void Initialize();
 
             void EnableDemoModeIfNecessary();
-
-            cursespp::IWindowPtr BlurShortcuts();
-            void FocusShortcuts();
 
             std::shared_ptr<cursespp::ShortcutsWindow> shortcuts;
             std::shared_ptr<cursespp::LayoutBase> layout;

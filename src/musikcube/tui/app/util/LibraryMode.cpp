@@ -1,5 +1,5 @@
 #include "LibraryMode.h"
-#include "PlaybackDestination.h"
+#include "LibraryConnections.h"
 #include "SettingKeys.h"
 
 #include <app/util/Locale.h>
@@ -7,6 +7,7 @@
 #include <cursespp/DialogOverlay.h>
 #include <musikcore/common/InternalSettingKeys.h>
 #include <musikcore/common/ServerSettings.h>
+#include <musikcore/log.hpp>
 #include <musikcore/paths.hpp>
 #include <musikcore/playback.hpp>
 #include <musikcore/plugins.hpp>
@@ -183,29 +184,15 @@ namespace {
     }
 }
 
-std::span<const LibraryMode> musik::cube::AvailableLibraryModes() {
-    static constexpr LibraryMode standardModes[] { LibraryMode::Local, LibraryMode::Remote };
-    static constexpr LibraryMode daemonModes[] { LibraryMode::Local, LibraryMode::LocalViaDaemon, LibraryMode::Remote };
-    return hasDaemon ? std::span<const LibraryMode>(daemonModes) : std::span<const LibraryMode>(standardModes);
+bool musik::cube::DaemonAvailable() {
+    return hasDaemon;
 }
 
-LibraryMode musik::cube::GetLibraryMode(api::Context& context, const api::Settings& settings) {
+LibraryMode musik::cube::GetLibraryMode(const LibraryConnections& connections, const api::Settings& settings) {
     if (usesDaemon(settings)) {
         return LibraryMode::LocalViaDaemon;
     }
-    return context.GetLibraryStatus().kind == MC_LIBRARY_LOCAL ? LibraryMode::Local : LibraryMode::Remote;
-}
-
-const char* musik::cube::LibraryModeLabel(LibraryMode mode) {
-    switch (mode) {
-        case LibraryMode::Local:
-            return "settings_library_type_local";
-        case LibraryMode::Remote:
-            return "settings_library_type_remote";
-        case LibraryMode::LocalViaDaemon:
-            return "settings_library_type_local_via_daemon";
-    }
-    return "settings_library_type_local";
+    return connections.Active() == LocalLibrary ? LibraryMode::Local : LibraryMode::Remote;
 }
 
 std::unique_ptr<api::Context> musik::cube::CreateLibraryContext(
@@ -228,78 +215,67 @@ mc_result musik::cube::CloseLibraryContext(api::Context& context, api::Settings&
     });
 }
 
-mc_result musik::cube::ApplySavedLibraryMode(api::Context& context, api::Settings& settings) {
-    if (GetLibraryMode(context, settings) == LibraryMode::LocalViaDaemon) {
-        const auto stopped = stopTuiServer(context);
-        const auto started = stopped == MC_OK ? runDaemon(settings, "--start") : stopped;
-        const auto status = context.GetLibraryStatus();
-        /* core startup can try the remote endpoint before the daemon is ready. */
-        if (started == MC_OK && (status.kind != MC_LIBRARY_REMOTE || status.state != MC_LIBRARY_CONNECTED)) {
-            context.ReconnectRemoteLibrary();
-        }
-        const auto selected = selectDaemonLibrary(context, settings);
-        return started != MC_OK ? started : selected;
+mc_result musik::cube::RestoreDaemonMode(api::Context& context, api::Settings& settings) {
+    if (!usesDaemon(settings)) {
+        return MC_OK;
     }
-    RestorePlaybackDestination(context, settings);
-    return MC_OK;
+    const auto stopped = stopTuiServer(context);
+    const auto started = stopped == MC_OK ? runDaemon(settings, "--start") : stopped;
+    const auto selected = selectDaemonLibrary(context, settings);
+    return started != MC_OK ? started : selected;
 }
 
-mc_result musik::cube::SelectLibraryMode(api::Context& context, api::Settings& settings, LibraryMode mode) {
-    const bool wasDaemon = GetLibraryMode(context, settings) == LibraryMode::LocalViaDaemon;
-    if (mode == LibraryMode::LocalViaDaemon) {
-        if (!hasDaemon) {
-            return MC_ERROR_UNSUPPORTED;
-        }
-        if (!wasDaemon) {
-            const auto stopped = stopTuiServer(context);
-            if (stopped != MC_OK) {
-                api::ApplyPluginSettings(context, serverprefs::PluginGuid);
-                return stopped;
-            }
-        }
-        if (!wasDaemon) {
-            settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
-        }
-        /* the daemon reads the shared settings file during startup. */
-        const auto saved = settings.Save();
-        const auto started = saved == MC_OK ? runDaemon(settings, "--start") : saved;
-        if (started != MC_OK) {
-            /* undo a new handoff. keep an existing daemon selection available
-            for retry if its daemon could not start this time. */
-            if (!wasDaemon) {
-                settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
-                settings.Save();
-                api::ApplyPluginSettings(context, serverprefs::PluginGuid);
-            }
-            return started;
-        }
-        if (!wasDaemon || context.GetLibraryStatus().state != MC_LIBRARY_CONNECTED) {
-            context.ReconnectRemoteLibrary();
-        }
-        if (context.GetPlayback().Status().destination == MC_PLAYBACK_DESTINATION_LOCAL) {
-            context.GetPlayback().Control(MC_PLAYBACK_STOP);
-        }
-        return selectDaemonLibrary(context, settings);
+mc_result musik::cube::EnterDaemonMode(api::Context& context, api::Settings& settings) {
+    const bool wasDaemon = usesDaemon(settings);
+    if (!hasDaemon) {
+        return MC_ERROR_UNSUPPORTED;
     }
-
-    if (wasDaemon) {
-        /* only stop the daemon if the TUI will reopen its configured ports. */
-        if (serverNeedsPorts(context) && runDaemon(settings, "--stop") != MC_OK) {
-            return MC_ERROR_IO;
+    if (!wasDaemon) {
+        const auto stopped = stopTuiServer(context);
+        if (stopped != MC_OK) {
+            api::ApplyPluginSettings(context, serverprefs::PluginGuid);
+            return stopped;
         }
-        settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
+        settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
+    }
+    /* the daemon reads the shared settings file during startup. */
+    const auto saved = settings.Save();
+    const auto started = saved == MC_OK ? runDaemon(settings, "--start") : saved;
+    if (started != MC_OK) {
+        /* undo a new handoff. keep an existing daemon selection available
+        for retry if its daemon could not start this time. */
+        if (!wasDaemon) {
+            settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
+            settings.Save();
+            api::ApplyPluginSettings(context, serverprefs::PluginGuid);
+        }
+        return started;
+    }
+    if (!wasDaemon || context.GetLibraryStatus().state != MC_LIBRARY_CONNECTED) {
         context.ReconnectRemoteLibrary();
     }
-    const auto selected = context.SelectLibrary(mode == LibraryMode::Local ? MC_LIBRARY_LOCAL : MC_LIBRARY_REMOTE);
-    if (selected == MC_OK) {
-        RestorePlaybackDestination(context, settings);
+    if (context.GetPlayback().Status().destination == MC_PLAYBACK_DESTINATION_LOCAL) {
+        context.GetPlayback().Control(MC_PLAYBACK_STOP);
     }
-    if (wasDaemon) {
-        settings.Save();
-        const auto applied = api::ApplyPluginSettings(context, serverprefs::PluginGuid);
-        return selected == MC_OK ? applied : selected;
+    return selectDaemonLibrary(context, settings);
+}
+
+mc_result musik::cube::LeaveDaemonMode(api::Context& context, api::Settings& settings) {
+    /* only stop the daemon if the TUI will reopen its configured ports. */
+    if (serverNeedsPorts(context) && runDaemon(settings, "--stop") != MC_OK) {
+        return MC_ERROR_IO;
     }
-    return selected;
+    settings.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, false);
+    const auto selected = context.SelectLibrary(MC_LIBRARY_LOCAL);
+    const auto result = selected == MC_OK
+        ? context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL)
+        : selected;
+    const auto saved = settings.Save();
+    const auto applied = api::ApplyPluginSettings(context, serverprefs::PluginGuid);
+    if (result != MC_OK) {
+        return result;
+    }
+    return saved == MC_OK ? applied : saved;
 }
 
 void musik::cube::ShowLocalDaemonInformation() {

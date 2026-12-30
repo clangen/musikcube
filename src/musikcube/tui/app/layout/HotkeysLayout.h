@@ -65,6 +65,5 @@ namespace musik { namespace cube {
         std::shared_ptr<HotkeysAdapter> adapter;
         std::shared_ptr<cursespp::ListWindow> listWindow;
         std::shared_ptr<cursespp::TextInput> filter;
-        cursespp::ShortcutsWindow* shortcuts = nullptr;
     };
 } }
