@@ -199,6 +199,19 @@ and then `open bin/release/musikcube.app`. Keep the development bundle in its bu
 it can share the terminal player's musikcore library and plugins.
 Configure with `-DMUSIKCUBE_BUILD_NATIVE_APP=OFF` to omit AppKit.
 
+Both Debug and Release builds display **musikcube-dev** and use
+`com.musikcube.launcher.dev`. This includes local DMGs and SDK builds.
+The UI test executables use `com.musikcube.launcher.test`. The release
+signing script gives a temporary copy the **musikcube** name and
+`com.musikcube.launcher` identifier before signing it with Developer ID.
+These separate identities keep macOS from assigning the installed app's
+Local Network permission to a development build.
+
+When upgrading from `io.musikcube.launcher`, choose a player again and
+allow Local Network access when prompted. The library and saved connections
+stay in the same configuration directory. Rebuild or remove older development
+bundles that still use the previous release identifier.
+
 Run `node script/build-and-archive.js` to package the terminal player and a
 self-contained AppKit bundle. Creating the DMG requires macOS 14 or
 later and Python 3.11 or later with pip (`brew install python`). The first
@@ -212,8 +225,10 @@ The build writes two downloads under `dist/<version>/`.
 | `musikcube_<version>_macos_<arch>.tar.bz2` | Terminal player, daemon and runtime |
 | `musikcube-appkit_<version>_macos_<arch>.dmg` | Both players, daemon and launcher in one `musikcube.app` |
 
-Open the disk image and drag `musikcube.app` onto the Applications shortcut.
-Eject the image and open musikcube from Applications.
+To install the signed release, open the disk image and drag `musikcube.app`
+onto the Applications shortcut. Eject the image and open musikcube from
+Applications. Local images use the same filename, so open a development
+build in place to avoid replacing the installed release.
 
 Run `node tests/scripts/verify-appkit-dmg.js` to check the default image.
 Pass a DMG path to check a different build. The verifier mounts the image

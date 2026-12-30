@@ -19,6 +19,10 @@ static NSButton *visibleButton(NSView *view, NSString *title) {
 
 int main() {
     @autoreleasepool {
+        if (![NSBundle.mainBundle.bundleIdentifier isEqual:@"com.musikcube.launcher.test"]) {
+            std::fprintf(stderr, "expected a separate launcher test identity\n");
+            return 1;
+        }
         NSApplication *app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
         [app finishLaunching];

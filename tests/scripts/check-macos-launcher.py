@@ -1,5 +1,6 @@
 """Gate two launches of the same bundled player independently."""
 from contextlib import contextmanager
+import argparse
 import os
 from pathlib import Path
 import plistlib
@@ -49,9 +50,20 @@ def start_player(app):
     app.stdout.read()
 
 
-def check_launcher(parent, bundle):
+def check_launcher(parent, bundle, release):
     with (bundle / 'Contents/Info.plist').open('rb') as plist:
-        executable = plistlib.load(plist)['CFBundleExecutable']
+        info = plistlib.load(plist)
+    identifier = 'com.musikcube.launcher' if release else 'com.musikcube.launcher.dev'
+    name = 'musikcube' if release else 'musikcube-dev'
+    for key, expected in [('CFBundleIdentifier', identifier), ('CFBundleName', name),
+                          ('CFBundleDisplayName', name)]:
+        if info.get(key) != expected:
+            raise RuntimeError(f'{bundle} has {key}={info.get(key)!r}, expected {expected!r}')
+    if not info.get('NSLocalNetworkUsageDescription', '').strip():
+        raise RuntimeError(f'{bundle} must explain why it needs local network access')
+    subprocess.run(['codesign', '--verify', '--strict', '-R', f'=identifier "{identifier}"', bundle],
+                   check=True)
+    executable = info['CFBundleExecutable']
     if executable != 'musikcube-launcher':
         raise RuntimeError(f'opening {bundle} starts {executable} instead of the chooser')
     command = bundle / 'Contents/MacOS' / executable
@@ -65,7 +77,11 @@ def check_launcher(parent, bundle):
             start_player(first)
 
 
-if sys.argv[1] == '--terminal':
+if sys.argv[1:2] == ['--terminal']:
     terminal(*sys.argv[2:])
 else:
-    check_launcher(*map(Path, sys.argv[1:]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument('parent', type=Path)
+    parser.add_argument('bundle', type=Path)
+    parser.add_argument('--release', action='store_true')
+    check_launcher(**vars(parser.parse_args()))

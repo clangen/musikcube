@@ -57,6 +57,8 @@ add_custom_target(appkit-icon DEPENDS "${app_icon}")
 
 # the combined app launches a chooser before starting either player.
 add_executable(musikcube-launcher Launcher.mm)
+# the launcher only needs AppKit. it is copied into the bundle without an install-time rpath fixup.
+set_target_properties(musikcube-launcher PROPERTIES SKIP_BUILD_RPATH YES)
 target_compile_options(musikcube-launcher PRIVATE -fobjc-arc)
 target_link_libraries(musikcube-launcher PRIVATE "-framework AppKit")
 
@@ -150,6 +152,14 @@ else()
     install(TARGETS musikcube-appkit BUNDLE DESTINATION . COMPONENT appkit EXCLUDE_FROM_ALL)
 endif()
 
+# both UI drivers run outside an app bundle. embed their test identity in the executable.
+if(BUILD_TESTING)
+    set(test_plist "${root}/tests/ui/appkit/Info.plist")
+    add_library(appkit-test-identity INTERFACE)
+    target_link_options(appkit-test-identity INTERFACE "LINKER:-sectcreate,__TEXT,__info_plist,${test_plist}")
+    set_property(TARGET appkit-test-identity PROPERTY INTERFACE_LINK_DEPENDS "${test_plist}")
+endif()
+
 # the interactive SDK checks need a logged-in desktop and an isolated plugin directory.
 if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
     file(COPY "${themes}" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/resources/wtl")
@@ -159,6 +169,7 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         "${root}/tests/ui/appkit/check.mm"
     )
     configure_appkit_player(appkit-check)
+    target_link_libraries(appkit-check PRIVATE appkit-test-identity)
     add_dependencies(appkit-check smart-rules-test)
 
     set_target_properties(appkit-check PROPERTIES BUILD_RPATH "${runtime};${runtime}/lib")

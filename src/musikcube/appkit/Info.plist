@@ -2,10 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>musikcube-launcher</string>
-<key>CFBundleName</key><string>musikcube</string>
-<key>CFBundleDisplayName</key><string>musikcube</string>
+<key>CFBundleName</key><string>musikcube-dev</string>
+<key>CFBundleDisplayName</key><string>musikcube-dev</string>
 <key>CFBundleIconFile</key><string>musikcube.icns</string>
-<key>CFBundleIdentifier</key><string>io.musikcube.launcher</string>
+<key>CFBundleIdentifier</key><string>com.musikcube.launcher.dev</string>
+<key>NSLocalNetworkUsageDescription</key>
+<string>Connect to musikcube servers on your local network to browse libraries, stream music, and control playback.</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>

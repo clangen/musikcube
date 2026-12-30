@@ -20,9 +20,9 @@ cd "$(dirname "$0")/.."
 suffix="${version}_macos_$(uname -m)"
 output="dist/$version"
 dir="$output/musikcube_$suffix"
-app="$output/musikcube.app"
+staged="$output/musikcube.app"
 [[ -d "$dir" ]] || { echo "missing staged distribution: $dir" >&2; exit 1; }
-[[ -d "$app" ]] || { echo "missing staged bundle: $app" >&2; exit 1; }
+[[ -d "$staged" ]] || { echo "missing staged bundle: $staged" >&2; exit 1; }
 
 # keep submissions private to this run until Apple accepts both.
 mkdir -p build
@@ -68,6 +68,14 @@ submit() {
 
 sign_runtime "$dir"
 
+# keep the production identity out of local builds, even if signing fails.
+app="$temp/musikcube.app"
+ditto "$staged" "$app"
+plist="$app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string com.musikcube.launcher "$plist"
+plutil -replace CFBundleName -string musikcube "$plist"
+plutil -replace CFBundleDisplayName -string musikcube "$plist"
+
 # sign both players before the outer signature seals the launcher and its resources.
 sign_runtime "$app/Contents/Resources/musikcore"
 sign "$app/Contents/MacOS/musikcube"
@@ -78,7 +86,7 @@ terminal_zip="$temp/musikcube_$suffix.zip"
 appkit_dmg="$temp/musikcube-appkit_$suffix.dmg"
 ditto -c -k --keepParent "$dir" "$terminal_zip"
 node script/create-appkit-dmg.js "$app" "$appkit_dmg"
-codesign --timestamp --identifier io.musikcube.launcher.dmg --sign "$identity" "$appkit_dmg"
+codesign --timestamp --identifier com.musikcube.launcher.dmg --sign "$identity" "$appkit_dmg"
 codesign --verify --strict -R "=$developer_id_requirement" "$appkit_dmg"
 
 submit "$terminal_zip"

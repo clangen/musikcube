@@ -15,7 +15,7 @@ function defaultImage() {
   return join(root, 'dist', version, `musikcube-appkit_${version}_${osArch}.dmg`);
 }
 
-function checkBundle(volume, workspace) {
+function checkBundle(volume, workspace, release) {
   assert.equal(readlinkSync(join(volume, 'Applications')), '/Applications');
   for (const file of ['.DS_Store', '.background.tiff', '.VolumeIcon.icns']) {
     assert.ok(statSync(join(volume, file)).size > 0, 'Missing Finder resource ' + file);
@@ -37,7 +37,8 @@ function checkBundle(volume, workspace) {
 
   run('codesign', ['--verify', '--deep', '--strict', app]);
   run(process.execPath, [join(root, 'script/scan-standalone.js'), app]);
-  run('python3', [join(__dirname, 'check-macos-launcher.py'), workspace, app], { timeout: 30000 });
+  run('python3', [join(__dirname, 'check-macos-launcher.py'), workspace, app,
+    ...(release ? ['--release'] : [])], { timeout: 30000 });
   const version = run(join(runtime, 'musikcubed'), ['--version'], { capture: true });
   assert.equal(version.trim(), `musikcubed version: ${plist('CFBundleShortVersionString')} #${revision}`);
   assert.ok(statSync(join(runtime, 'LICENSE.txt')).size > 0, 'Missing project license');
@@ -60,7 +61,7 @@ function verify(image, release) {
   try {
     run('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', volume, image]);
     mounted = true;
-    checkBundle(volume, workspace);
+    checkBundle(volume, workspace, release);
   } finally {
     if (mounted) {
       run('hdiutil', ['detach', volume]);

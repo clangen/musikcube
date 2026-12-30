@@ -3,7 +3,7 @@ if(TARGET musikcube-launcher)
   target_compile_definitions(musikcube_launcher_test PRIVATE APPKIT_TEST)
   target_compile_options(musikcube_launcher_test PRIVATE -fobjc-arc)
   target_include_directories(musikcube_launcher_test PRIVATE "${PROJECT_SOURCE_DIR}/src/musikcube/appkit")
-  target_link_libraries(musikcube_launcher_test PRIVATE "-framework AppKit")
+  target_link_libraries(musikcube_launcher_test PRIVATE appkit-test-identity "-framework AppKit")
   set_target_properties(musikcube_launcher_test PROPERTIES
     OBJCXX_STANDARD 17 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
   add_dependencies(musikcube_ui_tests musikcube_launcher_test)

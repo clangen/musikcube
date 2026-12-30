@@ -44,7 +44,6 @@ function stageBundle(runtime, launcher) {
     } else {
         /* the SDK alone has no terminal player to offer. */
         run('plutil', ['-replace', 'CFBundleExecutable', '-string', 'musikcube', plist]);
-        run('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'io.musikcube.carbon', plist]);
     }
     sign(app);
     run('codesign', ['--verify', '--deep', '--strict', app]);

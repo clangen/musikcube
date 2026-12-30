@@ -3031,7 +3031,9 @@ static void checkConnections(TestBrowser *test, bool interactive) {
 }
 
 static void checkLauncherOverride() {
-    NSString *suite = [@"io.musikcube.launcher.test." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSString *identifier = NSBundle.mainBundle.bundleIdentifier;
+    check([identifier isEqual:@"com.musikcube.launcher.test"], "use a separate AppKit test identity");
+    NSString *suite = [identifier stringByAppendingPathExtension:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     [defaults setObject:@"terminal" forKey:@"PreferredInterface"];
     [defaults setObject:@"custom" forKey:@"PreferredTerminal"];
