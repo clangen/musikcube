@@ -54,6 +54,16 @@ target_link_libraries(musikcube ${MUSIKCORE_PLATFORM_LIBRARIES} ${LIBPANEL} ${LI
 musikcube_precompile_headers(musikcube src/musikcube/tui/stdafx.h)
 
 if(BUILD_TESTING)
+  add_executable(musikcube_cursespp_test EXCLUDE_FROM_ALL
+    "${PROJECT_SOURCE_DIR}/tests/ui/cursespp.cpp"
+    cursespp/App.cpp cursespp/Colors.cpp cursespp/IMouseHandler.cpp cursespp/LayoutBase.cpp
+    cursespp/OverlayStack.cpp cursespp/RawOutputWindow.cpp
+    cursespp/Screen.cpp cursespp/Text.cpp cursespp/Window.cpp)
+  target_include_directories(musikcube_cursespp_test BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
+  target_link_libraries(musikcube_cursespp_test PRIVATE
+    ${MUSIKCORE_PLATFORM_LIBRARIES} ${LIBPANEL} ${LIBNCURSES} ${LIBTINFO} musikcore)
+  musikcube_precompile_headers(musikcube_cursespp_test src/musikcube/tui/stdafx.h)
+
   add_executable(musikcube_abi_search_pilot EXCLUDE_FROM_ALL pilot/TrackSearch.cpp)
   target_include_directories(musikcube_abi_search_pilot PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/cursespp" "${PROJECT_SOURCE_DIR}/src" ${VENDOR_INCLUDE_DIRECTORIES})

@@ -140,7 +140,7 @@ void MainLayout::OnChildVisibilityChanged(bool visible, IWindow* child) {
 
 void MainLayout::OnLayout() {
     this->libraryHeader->MoveAndResize(0, 0, this->GetContentWidth(), 1);
-    this->SetPadding(this->libraryHeader->IsVisible() ? 1 : 0, 0, 0, 0);
+    this->SetPadding(this->libraryHeader->IsVisibleInParent() ? 1 : 0, 0, 0, 0);
     AppLayout::OnLayout();
 }
 

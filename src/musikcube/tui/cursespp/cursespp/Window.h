@@ -50,8 +50,6 @@
 #endif
 
 namespace cursespp {
-    class IInput;
-
     class Window : public IWindow, public std::enable_shared_from_this<IWindow> {
         public:
             /* range of message ids reserved for internal use. exercise caution if
@@ -67,10 +65,6 @@ namespace cursespp {
             Window(const Window& other) = delete;
             Window& operator=(const Window& other) = delete;
 
-            static bool WriteToScreen(IInput* input);
-            static void InvalidateScreen();
-            static void Freeze();
-            static void Unfreeze();
             static void SetNavigationKeys(std::shared_ptr<INavigationKeys> keys);
             static musik::core::runtime::IMessageQueue& MessageQueue();
 
@@ -129,7 +123,8 @@ namespace cursespp {
             int GetFocusOrder() override;
             void SetFocusOrder(int order = -1) override;
 
-            bool IsVisible() override;
+            bool IsVisibleInParent() const override;
+            bool IsVisible() const override;
             bool IsFocused() override;
             bool IsTop() override;
 
@@ -158,21 +153,21 @@ namespace cursespp {
             void RepaintBackground();
             void RecreateForUpdatedDimensions();
             void DestroyIfBadBounds();
-            bool IsParentVisible();
 
             bool CheckForBoundsError();
+
+            PANEL* GetContentPanel() const { return this->contentPanel ? this->contentPanel : this->framePanel; }
 
             virtual void Create();
             virtual void Destroy();
             virtual void DecorateFrame();
             virtual void OnDimensionsChanged();
+            /* coalesced changes to `IsVisible()` at message dispatch. */
             virtual void OnVisibilityChanged(bool visible);
             virtual void OnFocusChanged(bool focused);
             virtual void OnRedraw();
             virtual void OnAddedToParent(IWindow* newParent);
             virtual void OnRemovedFromParent(IWindow* oldParent);
-
-            void NotifyVisibilityChange(bool becameVisibile);
 
         private:
             IWindow* parent;

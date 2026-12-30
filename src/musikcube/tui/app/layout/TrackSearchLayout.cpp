@@ -143,17 +143,23 @@ void TrackSearchLayout::InitializeWindows() {
     this->AddWindow(this->trackList);
 }
 
+void TrackSearchLayout::Hide() {
+    /* leaving this search clears its state. hiding the whole library only
+    suspends its requests. */
+    LayoutBase::Hide();
+    this->CancelSearch();
+    this->input->SetText("");
+    this->trackList->Reset();
+    this->SetFocusIndex(0, false);
+}
+
 void TrackSearchLayout::OnVisibilityChanged(bool visible) {
     LayoutBase::OnVisibilityChanged(visible);
-
     if (visible) {
         this->Requery();
     }
     else {
-        this->CancelSearch();
-        this->input->SetText("");
-        this->trackList->Reset();
-        this->SetFocusIndex(0, false);
+        this->CancelSearchRequests();
     }
 }
 
@@ -180,6 +186,7 @@ void TrackSearchLayout::Requery() {
 }
 
 void TrackSearchLayout::CancelSearchRequests() {
+    this->Remove(message::RequeryTrackList);
     this->CancelSearch();
     this->trackList->CancelTrackRequests();
 }

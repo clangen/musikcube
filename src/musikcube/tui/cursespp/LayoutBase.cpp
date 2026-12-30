@@ -133,12 +133,27 @@ void LayoutBase::OnVisibilityChanged(bool visible) {
 }
 
 void LayoutBase::Show() {
+    const bool wasVisible = this->IsVisible();
     Window::Show();
     this->Layout();
+    if (!wasVisible && this->IsVisible()) {
+        /* a quick hide and show can merge into a single notification.
+        restore any children that the layout didn't already recreate. */
+        for (const auto& child : this->children) {
+            if (child->IsVisibleInParent() && !child->IsVisible()) {
+                child->OnParentVisibilityChanged(true);
+            }
+        }
+    }
 }
 
 void LayoutBase::Hide() {
     Window::Hide();
+    /* a layout can close before its first visibility notification.
+    remove its panels now so they can't cover the next layout. */
+    for (const auto& child : this->children) {
+        child->OnParentVisibilityChanged(false);
+    }
 }
 
 void LayoutBase::Layout() {
@@ -242,7 +257,7 @@ void LayoutBase::IndexFocusables() {
 
     this->focusable.clear();
     for (IWindowPtr window : this->children) {
-        if (window->IsVisible()) {
+        if (window->IsVisibleInParent()) {
             AddFocusable(window);
         }
     }
@@ -441,7 +456,7 @@ IWindowPtr LayoutBase::FocusLast() {
 IWindowPtr LayoutBase::GetFocus() {
     if (this->focused >= 0 && (int) this->focusable.size() > this->focused) {
         auto view = this->focusable[this->focused];
-        if (view->IsVisible()) {
+        if (view->IsVisibleInParent()) {
             /* see if the currently focused view is a layout. if it is, see if it
             has something focused. if it does, return that. if it doesn't, just
             return the view itself. this is confusing, but allows nested circular

@@ -107,7 +107,6 @@ void LibraryLayout::ChangeMainLayout(std::shared_ptr<cursespp::LayoutBase> newLa
         if (this->visibleLayout) {
             this->RemoveWindow(this->visibleLayout);
             this->visibleLayout->FocusTerminated.disconnect(this);
-            this->visibleLayout->Hide();
         }
 
         this->visibleLayout = newLayout;

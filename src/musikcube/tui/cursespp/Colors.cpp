@@ -158,11 +158,11 @@ palette, use ones that most closely match our desired colors */
 
 /* the first 16 colors depend on the terminal theme. search the fixed
 6x6x6 color cube and the 24 shades of gray in the xterm palette. */
-static int closestPaletteColor(int red, int green, int blue) {
+static int closestPaletteColor(int red, int green, int blue, int first = 16) {
     constexpr int levels[] = { 0, 95, 135, 175, 215, 255 };
     int closest = 16;
     int bestDistance = 3 * 255 * 255 + 1;
-    for (int index = 16; index < 256; ++index) {
+    for (int index = first; index < 256; ++index) {
         const int cube = index - 16;
         const int gray = 8 + 10 * (index - 232);
         const int dr = red - (index < 232 ? levels[cube / 36] : gray);
@@ -411,6 +411,9 @@ struct Theme {
 
         /* main */
         init_pair(Color::ContentColorDefault, foregroundId, backgroundId);
+        /* the terminal can tint its first 16 colors. the color cube starts
+        with pure black, unless an RGB theme has repurposed that slot. */
+        init_pair(Color::BlackBackground, foregroundId, mode == Colors::Palette ? 16 : COLOR_BLACK);
         init_pair(Color::FrameDefault, foregroundId, backgroundId);
         init_pair(Color::FrameFocused, focusedFrame.Id(mode, COLOR_RED), backgroundId);
         init_pair(Color::FrameImportant, importantFrame.Id(mode, COLOR_BLUE), backgroundId);
@@ -664,6 +667,22 @@ static void indexThemes() {
                 return a.name < b.name;
             });
     }
+}
+
+int Colors::PaletteIndex(uint32_t rgb) {
+    /* cache the nearest fixed color per five-bit channel triplet. skip slots
+    used by a custom RGB theme when the user has enabled one. */
+    static uint8_t indices[2][32 * 32 * 32] {};
+    const bool custom = ::colorMode == Colors::RGB;
+    const int red = (rgb >> 19) & 31;
+    const int green = (rgb >> 11) & 31;
+    const int blue = (rgb >> 3) & 31;
+    auto& index = indices[custom][(red << 10) | (green << 5) | blue];
+    if (!index) {
+        index = closestPaletteColor(
+            red * 255 / 31, green * 255 / 31, blue * 255 / 31, custom ? THEME_COLOR_HEADER_FOREGROUND + 1 : 16);
+    }
+    return index;
 }
 
 void Colors::Init(Colors::Mode mode, Colors::BgType bgType) {

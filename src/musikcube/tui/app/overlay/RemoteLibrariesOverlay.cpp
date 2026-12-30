@@ -173,7 +173,7 @@ void RemoteLibrariesOverlay::Layout() {
     }
 
     this->UpdateShortcuts(width - 2);
-    const int top = this->extra->IsVisible() ? 0 : 1;
+    const int top = this->extra->IsVisibleInParent() ? 0 : 1;
     const int left = std::clamp(std::min(27, width / 3 - 2), listWidth, width - formWidth - 7);
     this->list->MoveAndResize(1, top, left, formRows);
     this->list->Show();

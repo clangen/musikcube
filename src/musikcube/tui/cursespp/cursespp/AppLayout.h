@@ -42,6 +42,7 @@
 #include <cursespp/ITopLevelLayout.h>
 
 #include <sigslot/sigslot.h>
+#include <vector>
 
 namespace cursespp {
     class AppLayout:
@@ -49,6 +50,8 @@ namespace cursespp {
         public sigslot::has_slots<>
     {
         public:
+            using LayoutPtr = std::shared_ptr<LayoutBase>;
+
             AppLayout(cursespp::App& app);
 
             virtual ~AppLayout();
@@ -59,13 +62,19 @@ namespace cursespp {
             virtual cursespp::IWindowPtr FocusNext() override;
             virtual cursespp::IWindowPtr FocusPrev() override;
 
-            void SetLayout(std::shared_ptr<cursespp::LayoutBase> layout);
-            std::shared_ptr<cursespp::LayoutBase> GetLayout() { return this->layout; }
+            /* direct navigation clears the stack. pushing a layout keeps a return path. */
+            void SetLayout(LayoutPtr layout);
+            void PushLayout(LayoutPtr layout);
+            bool PopLayout();
+            LayoutPtr GetLayout() const;
 
             void SetAutoHideCommandBar(bool autoHide);
             bool GetAutoHideCommandBar();
 
         protected:
+            LayoutPtr GetRootLayout() const;
+            void ReplaceRootLayout(LayoutPtr layout);
+            void LayoutContent(bool autoHideCommandBar);
             virtual void SetPadding(size_t t, size_t l, size_t b, size_t r);
             virtual void RefreshCommandBar();
             virtual IWindowPtr FocusedBar();
@@ -75,14 +84,15 @@ namespace cursespp {
 
         private:
             void Initialize();
+            void AttachLayout();
+            void DetachLayout();
 
             void EnableDemoModeIfNecessary();
 
             std::shared_ptr<cursespp::ShortcutsWindow> shortcuts;
-            std::shared_ptr<cursespp::LayoutBase> layout;
+            std::vector<LayoutPtr> layouts;
             std::shared_ptr<cursespp::TextLabel> hotkey;
             cursespp::IWindowPtr lastFocus;
-            ITopLevelLayout* topLevelLayout;
             size_t paddingT{0}, paddingL{0}, paddingB{0}, paddingR{0};
             bool autoHideCommandBar{ false };
     };

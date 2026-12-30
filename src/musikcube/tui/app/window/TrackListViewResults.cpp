@@ -232,7 +232,7 @@ void TrackListView::ReplaceResultWindow(api::TrackList result) {
         std::vector<std::string> { MC_TRACK_FIELD_ID, MC_TRACK_FIELD_TITLE, MC_TRACK_FIELD_ARTIST, MC_TRACK_FIELD_ALBUM,
             MC_TRACK_FIELD_DURATION, MC_TRACK_FIELD_TRACK, MC_TRACK_FIELD_RATING, MC_TRACK_FIELD_FILENAME },
         [this](size_t offset, size_t count, mc_result status) {
-            this->UpdatePagePolling(this->resultWindow->Pending() && this->IsParentVisible());
+            this->UpdatePagePolling(this->resultWindow->Pending());
             if (this->resultWindow->IntersectsViewport(offset, count)) {
                 this->Redraw();
             }
@@ -284,13 +284,13 @@ void TrackListView::SetViewport(size_t firstRow, size_t count) {
     const auto update = this->resultWindow->SetViewport(
         this->headers.TrackForRow(firstRow), this->headers.TrackForRow(firstRow + count - 1), kTrackPageSize);
     if (update == api::TrackListWindow::ViewportUpdate::Changed) {
-        this->UpdatePagePolling(this->IsParentVisible());
+        this->UpdatePagePolling(true);
         this->Post(LoadTrackPageMessage);
     }
 }
 
 void TrackListView::UpdatePagePolling(bool pending) {
-    App::Instance().SetInputPolling(*this, pending && this->IsVisible() && this->IsParentVisible());
+    App::Instance().SetInputPolling(*this, pending && this->IsVisible());
 }
 
 void TrackListView::HandlePageStatus(mc_result status) {
@@ -315,7 +315,7 @@ void TrackListView::DelayRemoteSkeleton() {
 }
 
 void TrackListView::LoadTrackPage() {
-    if (!this->resultWindow || !this->IsVisible() || !this->IsParentVisible()) {
+    if (!this->resultWindow || !this->IsVisible()) {
         return;
     }
     const auto status = this->resultWindow->Load();

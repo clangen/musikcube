@@ -297,6 +297,9 @@ App::~App() {
 
 void App::InitCurses() {
 #ifndef WIN32
+#ifdef NCURSES_XNAMES
+    use_extended_names(TRUE);
+#endif
     int termError = 0;
     if (setupterm(nullptr, fileno(stdout), &termError) == ERR) {
         setenv("TERM", "xterm-256color", 1);
@@ -443,7 +446,7 @@ void App::SetTitle(const std::string& title) {
             std::cout << "\033]0;" << this->appTitle << "\007" << std::flush;
         }
     }
-    Window::InvalidateScreen();
+    Screen::Invalidate();
 #endif
 }
 
@@ -466,28 +469,25 @@ void App::Restore() {
 }
 
 void App::OnResized() {
-    int cx = Screen::GetWidth();
-    int cy = Screen::GetHeight();
-    if (cx < this->minWidth || cy < this->minHeight) {
-        Window::Freeze();
+    const int width = Screen::GetWidth();
+    const int height = Screen::GetHeight();
+    const bool tooSmall = width < this->minWidth || height < this->minHeight;
+    Screen::SetFrozen(tooSmall);
+    if (tooSmall) {
+        return;
     }
-    else {
-        Window::Unfreeze();
 
-        if (this->state.layout) {
-            if (this->state.rootWindow) {
-                this->state.rootWindow->MoveAndResize(
-                    0, 0, Screen::GetWidth(), Screen::GetHeight());
-            }
-
-            this->state.layout->Layout();
-            this->state.layout->BringToTop();
+    if (this->state.layout) {
+        if (this->state.rootWindow) {
+            this->state.rootWindow->MoveAndResize(0, 0, width, height);
         }
+        this->state.layout->Layout();
+        this->state.layout->BringToTop();
+    }
 
-        if (this->state.overlay) {
-            this->state.overlay->Layout();
-            this->state.overlay->BringToTop();
-        }
+    if (this->state.overlay) {
+        this->state.overlay->Layout();
+        this->state.overlay->BringToTop();
     }
 }
 
@@ -683,7 +683,7 @@ process:
 void App::NotifyResized() {
     resized = false;
     resize_term(0, 0);
-    Window::InvalidateScreen();
+    Screen::Invalidate();
     if (this->resizeHandler) {
         this->resizeHandler();
     }
@@ -694,24 +694,17 @@ void App::Layout() {
     this->CheckShowOverlay();
     this->EnsureFocusIsValid();
 
-    /* we want to dispatch messages here, before we call WriteToScreen(),
-    because dispatched messages may trigger UI updates, including layouts,
-    which may lead panels to get destroyed and recreated, which can
-    cause the screen to redraw outside of do_update() calls. so we dispatch
-    messages, ensure our overlay is on top, then do a redraw. */
+    /* dispatch can replace panels or open a dialog. resolve focus and panel
+    order before flushing so the next key reaches the view on screen. */
     Window::DispatchMessages();
-
-    /* Dispatch can create an overlay or change focus. Activate it before its
-       first paint so input sent in response to that screen reaches the new view. */
     this->CheckShowOverlay();
     this->EnsureFocusIsValid();
 
     if (this->state.overlayWindow) {
-        this->state.overlay->BringToTop(); /* active overlay is always on top... */
+        this->state.overlay->BringToTop();
     }
 
-    /* always last to avoid flicker. see above. */
-    Window::WriteToScreen(this->state.input);
+    Screen::Flush(this->state.input);
 }
 
 void App::UpdateFocusedWindow(IWindowPtr window) {
@@ -732,7 +725,7 @@ void App::EnsureFocusIsValid() {
         IWindowPtr focused = layout->GetFocus();
         if (focused != this->state.focused) {
             this->UpdateFocusedWindow(focused);
-            Window::InvalidateScreen();
+            Screen::Invalidate();
         }
     }
 }

@@ -83,7 +83,10 @@ namespace cursespp {
             virtual void SetFocusOrder(int order = -1) = 0;
             virtual WINDOW* GetFrame() const = 0;
             virtual WINDOW* GetContent() const = 0;
-            virtual bool IsVisible() = 0;
+            /* local layout choice and bounds, independent of ancestor visibility. */
+            virtual bool IsVisibleInParent() const = 0;
+            /* a live panel in a visible hierarchy, even if a dialog covers it. */
+            virtual bool IsVisible() const = 0;
             virtual bool IsFocused() = 0;
             virtual IWindow* GetParent() const = 0;
             virtual void OnParentVisibilityChanged(bool visible) = 0;

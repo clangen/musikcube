@@ -72,7 +72,7 @@ void BrowseLayout::OnLayout() {
     this->categoryList->MoveAndResize(x, y, categoryWidth, cy - categoryListBottomMargin);
 
     if (showFilter) {
-        const bool refocusFilter = !this->categoryListFilter->IsVisible();
+        const bool refocusFilter = !this->categoryListFilter->IsVisibleInParent();
         this->categoryListFilter->Show();
         this->categoryListFilter->MoveAndResize(
             x + kFilterPadding, cy - kFilterHeight, categoryWidth - (2 * kFilterPadding), kFilterHeight);

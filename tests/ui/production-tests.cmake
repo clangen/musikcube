@@ -1,3 +1,13 @@
+if(TARGET musikcube_cursespp_test)
+  add_dependencies(musikcube_ui_tests musikcube_cursespp_test)
+  add_test(NAME musikcube.ui.window_visibility COMMAND musikcube_cursespp_test)
+  add_test(NAME musikcube.ui.raw_output COMMAND "${MUSIKCORE_TEST_NODE}"
+    "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/raw-output.js" "$<TARGET_FILE:musikcube_cursespp_test>")
+  set_tests_properties(musikcube.ui.window_visibility musikcube.ui.raw_output PROPERTIES
+    LABELS "ui;musikcube;cursespp;contract" TIMEOUT 10
+    ENVIRONMENT "TERMINFO_DIRS=$<TARGET_FILE_DIR:musikcube>/share/terminfo:;LINES=24;COLUMNS=80")
+endif()
+
 if(TARGET musikcube-launcher)
   add_executable(musikcube_launcher_test "${PROJECT_SOURCE_DIR}/tests/ui/appkit/launcher-check.mm")
   target_compile_definitions(musikcube_launcher_test PRIVATE APPKIT_TEST)

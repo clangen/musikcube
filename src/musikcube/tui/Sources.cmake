@@ -68,6 +68,7 @@ set(musikcube_sources
   cursespp/ListWindow.cpp
   cursespp/MultiLineEntry.cpp
   cursespp/OverlayStack.cpp
+  cursespp/RawOutputWindow.cpp
   cursespp/SchemaOverlay.cpp
   cursespp/Screen.cpp
   cursespp/ScrollableWindow.cpp

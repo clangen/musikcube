@@ -188,7 +188,7 @@ void ShortcutsWindow::OnRedraw() {
     WINDOW* c = this->GetContent();
 
     const size_t width = this->GetContentWidth();
-    size_t total = 0;
+    size_t total = u8cols(this->status);
     const size_t count = this->entries.size();
     for (const auto& entry : this->entries) {
         entry->position = {};
@@ -211,7 +211,6 @@ void ShortcutsWindow::OnRedraw() {
         }
     }
 
-    total += u8cols(this->status);
     const size_t extra = total < width ? width - total : 0;
     const size_t leftPadding = this->alignment == text::AlignLeft
         ? 0

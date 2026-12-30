@@ -77,6 +77,7 @@ namespace musik { namespace cube {
             LayoutSettings::Search GetLayoutSettings() const;
 
             /* IWindow */
+            void Hide() override;
             void OnVisibilityChanged(bool visible) override;
             bool KeyPress(const std::string& key) override;
             void ProcessMessage(musik::core::runtime::IMessage& message) override;

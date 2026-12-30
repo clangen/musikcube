@@ -168,7 +168,7 @@ void TrackListView::ShowRatingOverlay() {
         [this, track, dialog, selected](mc_result status, api::TrackPage page, std::string_view) {
             /* a late read must not open a dialog over another view or prompt. */
             if (status != MC_OK || !page.Size() || !dialog.IsCurrent() || this->GetSelectedIndex() != selected ||
-                !this->IsFocused() || !this->IsVisible() || !this->IsParentVisible() || App::Overlays().Top())
+                !this->IsFocused() || !this->IsVisible() || App::Overlays().Top())
             {
                 return;
             }

@@ -267,9 +267,7 @@ void CategoryListView::RefreshPlayingCategory() {
     try {
         const auto track = this->playback.CurrentTrack();
         const auto library = this->musikcore.GetLibrary();
-        if (!track || !library || !track->GetLibrary().SameLibrary(*library) || !this->IsVisible() ||
-            !this->IsParentVisible())
-        {
+        if (!track || !library || !track->GetLibrary().SameLibrary(*library) || !this->IsVisible()) {
             return;
         }
 

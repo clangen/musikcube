@@ -35,6 +35,7 @@
 #pragma once
 
 #include <cursespp/curses_config.h>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -87,6 +88,7 @@ namespace cursespp {
                 LibraryTabFocused = 34,
                 LibraryTabConnected = 35,
                 LibraryTabDisconnected = 36,
+                BlackBackground = 37,
             };
 
             Color() {
@@ -126,6 +128,7 @@ namespace cursespp {
             };
 
             static void Init(Mode mode = Mode::Basic, BgType bgType = BgType::Theme);
+            static int PaletteIndex(uint32_t rgb);
             static void SetTheme(const std::string& name);
             static std::vector<std::string> ListThemes();
     };

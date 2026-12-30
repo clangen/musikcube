@@ -35,7 +35,6 @@
 #include <stdafx.h>
 #include <cursespp/Window.h>
 #include <cursespp/IWindowGroup.h>
-#include <cursespp/IInput.h>
 #include <cursespp/ILayout.h>
 #include <cursespp/Colors.h>
 #include <cursespp/Screen.h>
@@ -51,11 +50,8 @@ using namespace musik::core::runtime;
 
 static int NEXT_ID = 0;
 
-static bool drawPending = false;
-static bool freeze = false;
 static Window* top = nullptr;
 static Window* focused = nullptr;
-static bool cursorVisible = false;
 
 static MessageQueue messageQueue;
 static std::shared_ptr<INavigationKeys> keys;
@@ -90,85 +86,6 @@ mention wbkgd() was changed, but it's unclear what exactly happened... */
     #define wbkgd_internal(window, color) \
         wbkgd(window, color);
 #endif
-
-static inline void DrawCursor(IInput* input) {
-    if (input) {
-        const Window* inputWindow = dynamic_cast<Window*>(input);
-        if (inputWindow && inputWindow->GetContent()) {
-            if (!cursorVisible) {
-                curs_set(1);
-                cursorVisible = true;
-            }
-            WINDOW* content = inputWindow->GetContent();
-            if (content) {
-                wtimeout(content, IDLE_TIMEOUT_MS);
-                const int targetY = 0;
-                const int targetX = (int) input->Position();
-                wmove(content, targetY, targetX);
-                wnoutrefresh(content);
-            }
-            return;
-        }
-    }
-    if (cursorVisible) {
-        curs_set(0);
-#ifdef PDCURSES_WINGUI
-        /* WinGUI only repaints the old cursor cell when the cursor moves.
-        park it while hidden so an unchanged input cannot retain the caret. */
-        mvcur(0, 0, 0, 0);
-#endif
-        cursorVisible = false;
-    }
-}
-
-static inline void DrawTooSmall() {
-    static const std::string error = "terminal too small";
-    int64_t color = Color(Color::TextError);
-    wclear(stdscr);
-    wmove(stdscr, 0, 0);
-    wattron(stdscr, color);
-    waddstr(stdscr, error.c_str());
-    wattroff(stdscr, color);
-}
-
-bool Window::WriteToScreen(IInput* input) {
-    ASSERT_MAIN_THREAD();
-
-    if (drawPending && !freeze) {
-        drawPending = false;
-        update_panels();
-        DrawCursor(input);
-        doupdate();
-        return true;
-    }
-    else if (freeze) {
-        drawPending = false;
-        DrawTooSmall();
-    }
-
-    return false;
-}
-
-void Window::InvalidateScreen() {
-    ASSERT_MAIN_THREAD();
-
-    werase(stdscr);
-    drawPending = true;
-}
-
-void Window::Freeze() {
-    if (!freeze) {
-        freeze = true;
-        Window::InvalidateScreen();
-    }
-}
-
-void Window::Unfreeze() {
-    if (freeze) {
-        freeze = false;
-        Window::InvalidateScreen();
-    }
-}
 
 IMessageQueue& Window::MessageQueue() {
     return messageQueue;
@@ -218,21 +135,28 @@ int Window::GetId() const {
 
 void Window::ProcessMessage(musik::core::runtime::IMessage &message) {
     if (message.Type() == kNotifyVisibilityChangedMessageId) {
-        bool becameVisible = message.UserData1() != 0LL;
-        if (becameVisible != this->lastNotifiedVisible) {
-            this->lastNotifiedVisible = becameVisible;
-            this->OnVisibilityChanged(becameVisible);
+        /* resizing can destroy and recreate the same panel before dispatch. */
+        const bool visible = this->IsVisible();
+        if (visible != this->lastNotifiedVisible) {
+            this->lastNotifiedVisible = visible;
+            this->OnVisibilityChanged(visible);
             if (this->parent) {
-                this->parent->OnChildVisibilityChanged(becameVisible, this);
+                this->parent->OnChildVisibilityChanged(visible, this);
             }
         }
     }
 }
 
-bool Window::IsVisible() {
+bool Window::IsVisibleInParent() const {
     ASSERT_MAIN_THREAD();
 
-    return !this->badBounds && this->isVisibleInParent;
+    return this->isVisibleInParent && !this->badBounds;
+}
+
+bool Window::IsVisible() const {
+    ASSERT_MAIN_THREAD();
+
+    return this->framePanel && this->IsVisibleInParent() && (!this->parent || this->parent->IsVisible());
 }
 
 bool Window::IsFocused() {
@@ -294,7 +218,10 @@ void Window::SetParent(IWindow* parent) {
 
     if (this->parent != parent) {
         IWindow* oldParent = this->parent;
-        bool visible = !!this->frame;
+        /* a hidden parent can already have removed the panel. clear the
+        child's request to be shown too, or a later redraw after detaching
+        can create it as a top-level window. */
+        const bool visible = this->isVisibleInParent;
 
         if (visible) {
             this->Hide();
@@ -317,7 +244,6 @@ void Window::SetParent(IWindow* parent) {
 
 void Window::RecreateForUpdatedDimensions() {
     this->Recreate();
-    this->NotifyVisibilityChange(true);
     this->OnDimensionsChanged();
 }
 
@@ -357,34 +283,11 @@ void Window::DestroyIfBadBounds() {
 }
 
 void Window::SetSize(int width, int height) {
-    ASSERT_MAIN_THREAD();
-
-    if (this->width != width || this->height != height) {
-        this->width = width;
-        this->height = height;
-        this->RecreateForUpdatedDimensions();
-    }
-    else {
-        this->DestroyIfBadBounds();
-    }
+    this->MoveAndResize(this->x, this->y, width, height);
 }
 
 void Window::SetPosition(int x, int y) {
-    ASSERT_MAIN_THREAD();
-
-    this->x = x;
-    this->y = y;
-    int absX = this->GetAbsoluteX();
-    int absY = this->GetAbsoluteY();
-
-    if (absX != this->lastAbsoluteX || absY != this->lastAbsoluteY) {
-        this->lastAbsoluteX = absX;
-        this->lastAbsoluteY = absY;
-        this->RecreateForUpdatedDimensions();
-    }
-    else {
-        this->DestroyIfBadBounds();
-    }
+    this->MoveAndResize(x, y, this->width, this->height);
 }
 
 void Window::OnDimensionsChanged() {
@@ -424,28 +327,22 @@ void Window::Redraw() {
 
     this->isDirty = true;
 
-    if (this->IsVisible() && this->IsParentVisible()) {
-        if (this->parent && !this->parent->IsVisible()) {
-            return;
-        }
-
-        if (!this->frame) {
-            this->Create();
-        }
-
-        if (this->frame) {
-#if defined(__FreeBSD__) || (NCURSES_VERSION_PATCH >= 20200301)
-            /* but depending on curses version we'll get redraw artifacts if we do or don't
-            repaint the background. the changelog mentions changes to wbkgd() and wbkgrnd()
-            at revision 20200301, but it's unclear if this is the actual root cause or not. */
-            this->RepaintBackground();
-#endif
-            this->OnRedraw();
-            this->Invalidate();
-            this->isDirty = false;
-            return;
-        }
+    if (!this->frame && this->IsVisibleInParent()) {
+        /* a title or frame change can invalidate the panel without hiding the window. */
+        this->Create();
+        return;
     }
+    if (!this->IsVisible()) {
+        return;
+    }
+
+#if defined(__FreeBSD__) || (NCURSES_VERSION_PATCH >= 20200301)
+    /* newer curses versions need the background restored before repainting. */
+    this->RepaintBackground();
+#endif
+    this->OnRedraw();
+    this->Invalidate();
+    this->isDirty = false;
 }
 
 int Window::GetWidth() const {
@@ -601,45 +498,16 @@ void Window::SetFocusOrder(int order) {
 void Window::Show() {
     ASSERT_MAIN_THREAD();
 
-    if (parent && !parent->IsVisible()) {
-        /* remember that someone tried to make us visible, but don't do
-        anything because we could corrupt the display */
-        this->isVisibleInParent = true;
-        this->NotifyVisibilityChange(false);
+    this->isVisibleInParent = true;
+    if (this->parent && !this->parent->IsVisible()) {
         return;
     }
 
-    if (this->badBounds) {
-        if (!this->CheckForBoundsError()) {
-            this->Recreate();
-            this->badBounds = false;
-        }
-        this->isVisibleInParent = true;
-        this->NotifyVisibilityChange(false);
+    if (!this->frame) {
+        this->RecreateForUpdatedDimensions();
     }
-    else {
-        if (this->framePanel) {
-            if (!this->isVisibleInParent) {
-                show_panel(this->framePanel);
-
-                if (this->contentPanel && this->framePanel != this->contentPanel) {
-                    show_panel(this->contentPanel);
-                }
-
-                this->isVisibleInParent = true;
-                drawPending = true;
-            }
-        }
-        else {
-            this->RecreateForUpdatedDimensions();
-            this->isVisibleInParent = true;
-        }
-
-        if (this->isDirty) {
-            this->Redraw();
-        }
-
-        this->NotifyVisibilityChange(true);
+    else if (this->isDirty) {
+        this->Redraw();
     }
 }
 
@@ -753,7 +621,6 @@ void Window::Create() {
         return;
     }
 
-    bool hadBadBounds = this->badBounds;
     this->badBounds = this->CheckForBoundsError();
 
     if (this->badBounds) {
@@ -802,13 +669,7 @@ void Window::Create() {
         }
 
         this->Show();
-
-        if (hadBadBounds && this->isVisibleInParent) {
-            this->NotifyVisibilityChange(true);
-        }
-        else if (!hadBadBounds && this->badBounds) {
-            this->NotifyVisibilityChange(false);
-        }
+        this->Debounce(kNotifyVisibilityChangedMessageId);
     }
 }
 
@@ -816,26 +677,20 @@ void Window::Hide() {
     ASSERT_MAIN_THREAD();
 
     this->Blur();
-
+    this->isVisibleInParent = false;
     if (this->frame) {
-        if (this->isVisibleInParent) {
-            this->Destroy();
-            this->isVisibleInParent = false;
-        }
+        this->Destroy();
     }
-    else {
-        if (this->isVisibleInParent) {
-            this->isVisibleInParent = false;
-        }
-    }
-
-    this->NotifyVisibilityChange(false);
 }
 
 void Window::Destroy() {
     ASSERT_MAIN_THREAD();
 
     if (this->frame) {
+        /* removing a panel exposes the windows below it even if none
+        of them have changed since the last frame. */
+        Screen::RequestUpdate();
+        this->Debounce(kNotifyVisibilityChangedMessageId);
         del_panel(this->framePanel);
         delwin(this->frame);
 
@@ -848,8 +703,6 @@ void Window::Destroy() {
     this->framePanel = this->contentPanel = 0;
     this->content = this->frame = 0;
     this->isDirty = true;
-
-    this->NotifyVisibilityChange(false);
 }
 
 void Window::SetFrameVisible(bool enabled) {
@@ -903,27 +756,9 @@ void Window::Invalidate() {
 
     if (this->isVisibleInParent) {
         if (this->frame) {
-            drawPending = true;
+            Screen::RequestUpdate();
         }
     }
-}
-
-bool Window::IsParentVisible() {
-    ASSERT_MAIN_THREAD();
-
-    if (this->parent == nullptr) {
-        return true;
-    }
-
-    auto p = this->GetParent();
-    while (p) {
-        if (!p->IsVisible()) {
-            return false;
-        }
-        p = p->GetParent();
-    }
-
-    return true;
 }
 
 void Window::Focus() {
@@ -970,10 +805,6 @@ bool Window::FocusInParent() {
         return layout->SetFocus(shared_from_this());
     }
     return false;
-}
-
-void Window::NotifyVisibilityChange(bool becameVisible) {
-    this->Debounce(kNotifyVisibilityChangedMessageId, becameVisible ? 1LL : 0LL, 0, 0);
 }
 
 /* default keys for navigating around sub-views. apps can override this shim to

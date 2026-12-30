@@ -37,12 +37,23 @@
 #include <cursespp/curses_config.h>
 
 namespace cursespp {
-    class Screen {
-        private:
-            Screen();
+    class IInput;
 
-        public:
-            static int GetWidth();
-            static int GetHeight();
+    class Screen {
+    public:
+        Screen() = delete;
+
+        static int GetWidth();
+        static int GetHeight();
+        static bool SupportsRawOutput();
+        static void RequestUpdate();
+        static void Invalidate();
+        static void SetFrozen(bool frozen);
+
+        /* commit all pending window changes and the focused input's cursor. */
+        static void Flush(IInput* input);
+
+    private:
+        static void FlushPanels();
     };
 }

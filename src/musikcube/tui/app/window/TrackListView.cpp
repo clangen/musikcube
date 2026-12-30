@@ -76,7 +76,7 @@ TrackListView::~TrackListView() {
 
 void TrackListView::OnParentVisibilityChanged(bool visible) {
     ListWindow::OnParentVisibilityChanged(visible);
-    this->UpdateVisibility(visible);
+    this->UpdateVisibility(this->IsVisible());
 }
 
 void TrackListView::OnVisibilityChanged(bool visible) {
@@ -110,7 +110,7 @@ void TrackListView::OnFocusChanged(bool focused) {
 void TrackListView::ProcessMessage(runtime::IMessage& message) {
     switch (message.Type()) {
         case ShowTrackSkeletonMessage:
-            if (this->resultWindow && this->resultWindow->Pending() && this->IsParentVisible()) {
+            if (this->resultWindow && this->resultWindow->Pending() && this->IsVisible()) {
                 this->Redraw();
             }
             break;

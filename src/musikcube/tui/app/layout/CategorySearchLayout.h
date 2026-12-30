@@ -65,6 +65,7 @@ namespace musik {
                 LayoutSettings::Search GetLayoutSettings() const;
 
                 /* IWindow */
+                void Hide() override;
                 void OnVisibilityChanged(bool visible) override;
                 bool KeyPress(const std::string& key) override;
                 void OnLayout() override;

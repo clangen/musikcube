@@ -67,6 +67,7 @@ CategorySearchLayout::CategorySearchLayout(api::Context& musikcore)
 }
 
 void CategorySearchLayout::CancelSearchRequests() {
+    this->Remove(message::RequeryCategoryList);
     this->artists->CancelQuery();
     this->albums->CancelQuery();
     this->genres->CancelQuery();
@@ -148,7 +149,7 @@ void CategorySearchLayout::FocusInput() {
 
 void CategorySearchLayout::OnInputChanged(cursespp::TextInput* sender, std::string value) {
     if (this->IsVisible()) {
-        Debounce(message::RequeryCategoryList, 0, 0, kRequeryIntervalMs);
+        this->Debounce(message::RequeryCategoryList, 0, 0, kRequeryIntervalMs);
     }
 }
 
@@ -156,18 +157,24 @@ void CategorySearchLayout::OnEnterPressed(cursespp::TextInput* sender) {
     this->SetFocus(this->albums);
 }
 
+void CategorySearchLayout::Hide() {
+    /* leaving this search clears its state. hiding the whole library only
+    suspends its requests. */
+    LayoutBase::Hide();
+    this->input->SetText("");
+    this->albums->Reset();
+    this->artists->Reset();
+    this->genres->Reset();
+    this->SetFocusIndex(0, false);
+}
+
 void CategorySearchLayout::OnVisibilityChanged(bool visible) {
     LayoutBase::OnVisibilityChanged(visible);
-
     if (visible) {
         this->Requery();
     }
     else {
-        this->input->SetText("");
-        this->albums->Reset();
-        this->artists->Reset();
-        this->genres->Reset();
-        this->SetFocusIndex(0, false);
+        this->CancelSearchRequests();
     }
 }
 
@@ -206,7 +213,9 @@ bool CategorySearchLayout::KeyPress(const std::string& key) {
 
 void CategorySearchLayout::ProcessMessage(IMessage &message) {
     if (message.Type() == message::RequeryCategoryList) {
-        this->Requery();
+        if (this->IsVisible()) {
+            this->Requery();
+        }
     }
     else {
         LayoutBase::ProcessMessage(message);

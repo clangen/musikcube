@@ -37,13 +37,9 @@
 #include <cursespp/Screen.h>
 #include <cursespp/Colors.h>
 
-#include <map>
+#include <algorithm>
 
 using namespace cursespp;
-
-/* TODO: this seems to be busted in many cases; either fix the
-implementation or get rid of this. */
-static std::map<ILayout*, int> lastFocusMap;
 
 #define ENABLE_DEMO_MODE 0
 
@@ -52,18 +48,8 @@ static std::string lastKey;
 static int lastKeyRepeat = 0;
 #endif
 
-static int last(ILayout* layout) {
-    auto it = lastFocusMap.find(layout);
-    return (it == lastFocusMap.end()) ? 0 : it->second;
-}
-
-static void last(ILayout* layout, int last) {
-    lastFocusMap[layout] = last;
-}
-
 AppLayout::AppLayout(cursespp::App& app)
-: LayoutBase()
-, topLevelLayout(nullptr) {
+: LayoutBase() {
     this->Initialize();
     this->EnableDemoModeIfNecessary();
 }
@@ -72,6 +58,10 @@ AppLayout::~AppLayout() {
 }
 
 void AppLayout::OnLayout() {
+    this->LayoutContent(this->autoHideCommandBar);
+}
+
+void AppLayout::LayoutContent(bool autoHideCommandBar) {
     const int cx = bounded_int(Screen::GetWidth()) - bounded_int(paddingL + paddingR);
     const int cy = bounded_int(Screen::GetHeight()) - bounded_int(paddingT + paddingB);
 
@@ -80,18 +70,18 @@ void AppLayout::OnLayout() {
     --cy;
 #endif
 
-    const int mainCyOffset = this->autoHideCommandBar ? 0 : 1;
+    const int mainCyOffset = autoHideCommandBar ? 0 : 1;
 
-    if (this->layout) {
-        this->layout->MoveAndResize(bounded_int(paddingL), bounded_int(paddingT), cx, cy - mainCyOffset);
-        this->layout->Show();
-        this->layout->BringToTop();
+    if (auto layout = this->GetLayout()) {
+        layout->MoveAndResize(bounded_int(paddingL), bounded_int(paddingT), cx, cy - mainCyOffset);
+        layout->Show();
+        layout->BringToTop();
     }
 
     this->shortcuts->MoveAndResize(
         0, Screen::GetHeight() - 1, Screen::GetWidth(), 1);
 
-    if (!this->autoHideCommandBar || this->shortcuts->IsFocused()) {
+    if (!autoHideCommandBar || this->shortcuts->IsFocused()) {
         this->shortcuts->Show();
         this->shortcuts->BringToTop();
     }
@@ -127,8 +117,8 @@ IWindowPtr AppLayout::GetFocus() {
     if (auto bar = this->FocusedBar()) {
         return bar;
     }
-    if (this->layout) {
-        return this->layout->GetFocus();
+    if (auto layout = this->GetLayout()) {
+        return layout->GetFocus();
     }
     return cursespp::IWindowPtr();
 }
@@ -137,8 +127,8 @@ IWindowPtr AppLayout::FocusNext() {
     if (this->FocusedBar()) {
         return this->BlurBar();
     }
-    else if (this->layout) {
-        return this->layout->FocusNext();
+    else if (auto layout = this->GetLayout()) {
+        return layout->FocusNext();
     }
     return cursespp::IWindowPtr();
 }
@@ -147,47 +137,94 @@ IWindowPtr AppLayout::FocusPrev() {
     if (this->FocusedBar()) {
         return this->BlurBar();
     }
-    else if (this->layout) {
-        return this->layout->FocusPrev();
+    else if (auto layout = this->GetLayout()) {
+        return layout->FocusPrev();
     }
     return cursespp::IWindowPtr();
 }
 
-void AppLayout::SetLayout(std::shared_ptr<cursespp::LayoutBase> layout) {
-    if (layout != this->layout) {
-        if (this->layout) {
-            last(this->layout.get(), this->layout->GetFocusIndex());
-            this->RemoveWindow(this->layout);
-            this->layout->Hide();
+AppLayout::LayoutPtr AppLayout::GetLayout() const {
+    return this->layouts.empty() ? nullptr : this->layouts.back();
+}
+
+AppLayout::LayoutPtr AppLayout::GetRootLayout() const {
+    return this->layouts.empty() ? nullptr : this->layouts.front();
+}
+
+void AppLayout::SetLayout(LayoutPtr layout) {
+    if (layout == this->GetLayout()) {
+        if (layout) {
+            this->layouts.erase(this->layouts.begin(), this->layouts.end() - 1);
         }
+        return;
+    }
 
-        this->lastFocus.reset();
+    this->DetachLayout();
+    this->layouts.clear();
+    if (layout) {
+        this->layouts.push_back(std::move(layout));
+    }
+    this->AttachLayout();
+}
 
-        if (this->topLevelLayout) {
-            this->topLevelLayout->SetShortcutsWindow(nullptr);
+void AppLayout::ReplaceRootLayout(LayoutPtr layout) {
+    if (this->layouts.size() <= 1) {
+        this->SetLayout(std::move(layout));
+    }
+    else if (layout) {
+        /* keep the visible layout and its shortcuts untouched. */
+        this->layouts.front() = std::move(layout);
+    }
+}
+
+void AppLayout::PushLayout(LayoutPtr layout) {
+    if (!layout || std::ranges::find(this->layouts, layout) != this->layouts.end()) {
+        return;
+    }
+
+    this->DetachLayout();
+    this->layouts.push_back(std::move(layout));
+    this->AttachLayout();
+}
+
+bool AppLayout::PopLayout() {
+    if (this->layouts.size() <= 1) {
+        return false;
+    }
+
+    this->DetachLayout();
+    this->layouts.pop_back();
+    this->AttachLayout();
+    return true;
+}
+
+void AppLayout::DetachLayout() {
+    if (auto layout = this->GetLayout()) {
+        this->RemoveWindow(layout);
+        if (auto top = dynamic_cast<ITopLevelLayout*>(layout.get())) {
+            top->SetShortcutsWindow(nullptr);
         }
+    }
+    this->lastFocus.reset();
+}
 
-        this->layout = layout;
-        this->topLevelLayout = dynamic_cast<ITopLevelLayout*>(layout.get());
-        this->RefreshCommandBar();
-
-        if (this->layout) {
-            this->AddWindow(this->layout);
-            this->layout->SetFocusOrder(0);
-            this->Layout();
-
-            if (!this->FocusedBar()) {
-                auto lastFocusIndex = std::max(0, last(this->layout.get()));
-                this->layout->SetFocusIndex(lastFocusIndex);
-            }
+void AppLayout::AttachLayout() {
+    this->RefreshCommandBar();
+    if (auto layout = this->GetLayout()) {
+        const int focus = std::max(0, layout->GetFocusIndex());
+        layout->SetFocusOrder(0);
+        this->AddWindow(layout);
+        this->Layout();
+        if (!this->FocusedBar()) {
+            layout->SetFocusIndex(focus);
         }
     }
 }
 
 void AppLayout::RefreshCommandBar() {
     this->shortcuts->RemoveAll();
-    if (this->topLevelLayout) {
-        this->topLevelLayout->SetShortcutsWindow(this->shortcuts.get());
+    if (auto top = dynamic_cast<ITopLevelLayout*>(this->GetLayout().get())) {
+        top->SetShortcutsWindow(this->shortcuts.get());
     }
 }
 
@@ -196,26 +233,27 @@ IWindowPtr AppLayout::BlurBar() {
         bar->Blur();
     }
 
-    if (this->layout) {
+    auto layout = this->GetLayout();
+    if (layout) {
         bool refocused = false;
         if (this->lastFocus) {
-            refocused = this->layout->SetFocus(this->lastFocus);
+            refocused = layout->SetFocus(this->lastFocus);
             this->lastFocus.reset();
         }
 
         if (!refocused) {
-            this->layout->FocusFirst();
+            layout->FocusFirst();
         }
     }
 
     this->Layout();
-    return this->layout ? this->layout->GetFocus() : IWindowPtr();
+    return layout ? layout->GetFocus() : IWindowPtr();
 }
 
 void AppLayout::FocusBar(const IWindowPtr& bar) {
-    if (this->layout && !this->FocusedBar()) {
-        this->lastFocus = this->layout->GetFocus();
-        this->layout->SetFocus(IWindowPtr());
+    if (auto layout = this->GetLayout(); layout && !this->FocusedBar()) {
+        this->lastFocus = layout->GetFocus();
+        layout->SetFocus(IWindowPtr());
     }
     bar->Focus();
     this->Layout();
@@ -248,14 +286,19 @@ bool AppLayout::KeyPress(const std::string& key) {
         }
     }
 
+    auto layout = this->GetLayout();
+    if (!layout) {
+        return false;
+    }
+
     /* otherwise, pass along to our child layout */
-    if (this->layout->KeyPress(key)) {
+    if (layout->KeyPress(key)) {
         return true;
     }
 
     /* the child layout didn't handle it directly, so let's walk
     up the parent hierarchy to see if there's someone who can. */
-    auto focus = this->layout->GetFocus().get();
+    auto focus = layout->GetFocus().get();
     while (focus != nullptr && focus != this) {
         auto asKeyHandler = dynamic_cast<IKeyHandler*>(focus);
         if (asKeyHandler) {
