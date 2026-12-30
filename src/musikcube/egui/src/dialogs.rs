@@ -58,7 +58,8 @@ pub struct Dialogs {
     first_frame: bool,
     writer: Option<mpsc::Sender<Profiles>>,
     worker: Option<std::thread::JoinHandle<()>>,
-    tx: mpsc::Sender<Background>,
+    #[cfg(any(target_os = "macos", windows))]
+    folder_tx: mpsc::Sender<Background>,
     rx: mpsc::Receiver<Background>,
     status: Option<String>,
     picking_folder: bool,
@@ -66,8 +67,9 @@ pub struct Dialogs {
 }
 impl Dialogs {
     pub fn new(ctx: &egui::Context, mut revision: u64) -> Self {
-        let (tx, rx) = mpsc::channel();
-        let sender = tx.clone();
+        let (sender, rx) = mpsc::channel();
+        #[cfg(any(target_os = "macos", windows))]
+        let folder_tx = sender.clone();
         let wake = ctx.clone();
         let (writer, saves) = mpsc::channel::<Profiles>();
         let worker = std::thread::spawn(move || {
@@ -84,7 +86,8 @@ impl Dialogs {
             first_frame: false,
             writer: Some(writer),
             worker: Some(worker),
-            tx,
+            #[cfg(any(target_os = "macos", windows))]
+            folder_tx,
             rx,
             status: None,
             picking_folder: false,
@@ -685,7 +688,7 @@ impl Dialogs {
         #[cfg(windows)]
         {
             self.picking_folder = true;
-            let tx = self.tx.clone();
+            let tx = self.folder_tx.clone();
             let ui = ctx.clone();
             std::thread::spawn(move || {
                 let result = rfd::FileDialog::new()
@@ -699,7 +702,7 @@ impl Dialogs {
         #[cfg(target_os = "macos")]
         {
             self.picking_folder = true;
-            let tx = self.tx.clone();
+            let tx = self.folder_tx.clone();
             let ui = ctx.clone();
             std::thread::spawn(move || {
                 let result = std::process::Command::new("/usr/bin/osascript")
