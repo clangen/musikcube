@@ -39,8 +39,12 @@ connecting or retrying while its circle shows the error color.
 The local library tab shows sync activity even while browsing a remote library.
 Press F5 to retry an offline library.
 
-With no checked remotes, the command bar shows scan progress and daemon
-status when space permits. No row is reserved at the top of the screen.
+The bottom command bar contains only shortcuts. In daemon mode the Local
+tab reads **local library (daemon)**. With no checked remotes, the
+[library header](../../src/musikcube/tui/app/window/LibraryHeaderWindow.cpp)
+appears only during a local scan. It centers progress on the standard library
+background and skips keyboard navigation. The library gets the full row
+back when the scan finishes.
 
 ## Configuring libraries
 
@@ -98,6 +102,11 @@ library from the strip or **Configure remote libraries** also leaves daemon mode
 [LibraryConnections](../../src/musikcube/tui/app/util/LibraryConnections.cpp)
 and at most one [LibraryLayout](../../src/musikcube/tui/app/layout/LibraryLayout.cpp).
 The UI and the core use the same dispatcher.
+
+`LibraryHeaderWindow` shows or hides itself as library and scan events arrive.
+`MainLayout::OnChildVisibilityChanged()` reserves or releases the top row.
+Changes to a tab label, connection indicator or track count redraw only the
+header while its height stays the same.
 
 1. Call `LibraryLayout::ConfirmPendingPlaylistEdits()` before switching libraries,
    changing daemon mode or closing the active library from the remote editor.

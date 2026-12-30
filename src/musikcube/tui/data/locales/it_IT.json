@@ -89,6 +89,7 @@
     "library_not_connected": "_TSTR_could not connect to the musikcube library",
     "library_not_connected_with_hostname": "_TSTR_could not connect to %s",
     "library_remote_connected_banner": "_TSTR_connected to %s",
+    "library_tab_daemon": "%s (demone)",
     "library_tab_syncing": "%s · sincronizzazione",
     "locale_overlay_select_title": "select locale",
     "lyrics_list_title": "_TSTR_lyrics for '%s' by '%s'",

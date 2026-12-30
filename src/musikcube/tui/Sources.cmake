@@ -50,7 +50,7 @@ set(musikcube_sources
   app/util/WindowUtil.cpp
   app/window/CategoryListView.cpp
   app/window/CategoryListViewPlaylists.cpp
-  app/window/LibraryTabsWindow.cpp
+  app/window/LibraryHeaderWindow.cpp
   app/window/TrackListView.cpp
   app/window/TrackListViewActions.cpp
   app/window/TrackListViewResults.cpp

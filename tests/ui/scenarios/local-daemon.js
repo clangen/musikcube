@@ -2,11 +2,11 @@ const { clickLabel } = require('../support/settings');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { once } = require('node:events');
-const { readFileSync, renameSync } = require('node:fs');
+const { readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createConnection, createServer } = require('node:net');
 const { promisify } = require('node:util');
-const { activateShortcut, DOWN, UP, HOME, END } = require('../support/library');
+const { activateShortcut, shortcutRowFocused, DOWN, UP, HOME, END, FIRST_TRACK, QUEUE_TITLE } = require('../support/library');
 
 async function daemonPorts() {
   const servers = [createServer(), createServer()];
@@ -47,30 +47,54 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   assert.equal(server.websocket_server_enabled, true);
   assert.equal(server.http_server_enabled, false);
   terminal.send('\r');
+  const label = 'local library (daemon)';
   await terminal.expect('configure local library', { absent: 'M-s  save' });
-  await terminal.expect('connected to local daemon', { absent: 'configure local server' });
-  assert(terminal.screen.cells.at(-1).join('').includes('connected to local daemon'));
+  assert(!terminal.screen.text().includes('configure local server'));
+  assert(!terminal.screen.cells.at(-1).join('').includes('daemon'));
   terminal.send('a');
   await terminal.expect('playback is stopped', { absent: 'configure local library' });
+  await terminal.expect(FIRST_TRACK);
+  assert(terminal.screen.cells[0].join('').includes('artists'), 'daemon mode leaves the library full height');
   await daemon('--command=volume', '35');
   await terminal.expect('35%');
 
-  terminal = await restart();
-  await terminal.expect('connected to local daemon');
+  const profiles = join(env.XDG_CONFIG_HOME, 'musikcube', 'remote-libraries.json');
+  terminal = await restart(() => {
+    writeFileSync(profiles, JSON.stringify({
+      servers: [{ id: 1, name: 'Studio', host: '127.0.0.1', metadata_port: metadataPort, password: 'local-daemon-test' }],
+      tabs: [0, 1], selected: 0,
+    }), { mode: 0o600 });
+  });
+  await terminal.expect('playback is stopped');
+  await terminal.waitFor(() => {
+    const row = terminal.screen.cells[0].join('');
+    return row.includes(label) && row.includes('Studio');
+  }, 'daemon mode on the Local tab');
+  await terminal.expect(FIRST_TRACK);
+  assert(!terminal.screen.cells.at(-1).join('').includes('daemon'));
   assert.equal((await daemon('--running')).stdout, original);
   assert.equal(readSettings().LibraryType, 1);
 
   terminal = await restart(async () => {
     /* re-launch with the daemon stopped to exercise cold startup. */
+    unlinkSync(profiles);
     assert.match((await daemon('--status')).stdout, /volume: 35%/);
     await daemon('--stop');
   });
-  await terminal.expect('connected to local daemon');
   await terminal.expect('35%');
 
-  /* the editor must bind its schema and count to the remote library. */
+  /* without tabs, the library keeps the first row and the header cannot take focus. */
+  await terminal.expect(FIRST_TRACK);
+  assert(terminal.screen.cells[0].join('').includes('artists'), 'no daemon banner after restart');
+  terminal.send('\x14');
+  terminal.send('n');
+  await terminal.expect(QUEUE_TITLE);
+  terminal.send('\x1b');
+  await terminal.waitFor(() => shortcutRowFocused(terminal, -1), 'focused command bar');
+  terminal.send(UP);
+  await terminal.waitFor(() => !shortcutRowFocused(terminal, -1), 'leaving the command bar');
   terminal.send('b');
-  await terminal.expect('tracks (sorted by');
+  await terminal.expect('tracks (sorted by', { absent: QUEUE_TITLE });
   terminal.send('5');
   await terminal.expect('no playlists');
   terminal.send('\x1bg');
@@ -80,7 +104,6 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   terminal.send('\x1bs');
   await terminal.expect('Remote favorites', { absent: 'edit rules (matches' });
   await terminal.expect('playlist order');
-  /* the connection banner shifts the playlist shortcuts down one row. */
   await terminal.expect('M-c  save copy');
   await activateShortcut(terminal, 'M-e  edit rules', '\x1be', 'edit rules (matches 20 tracks)');
 
@@ -108,7 +131,7 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await terminal.expect('edit rules (matches 4 tracks)');
   const peer = launch();
   try {
-    await peer.expect('connected to local daemon');
+    await peer.expect('playback is stopped');
     peer.send('n');
     await peer.expect('─ play queue ');
     peer.send('\x1br');

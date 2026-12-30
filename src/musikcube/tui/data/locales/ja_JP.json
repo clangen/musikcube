@@ -89,6 +89,7 @@
     "library_not_connected": "_TSTR_could not connect to the musikcube library",
     "library_not_connected_with_hostname": "_TSTR_could not connect to %s",
     "library_remote_connected_banner": "_TSTR_connected to %s",
+    "library_tab_daemon": "%s（デーモン）",
     "library_tab_syncing": "%s · 同期中",
     "locale_overlay_select_title": "言語の選択",
     "lyrics_list_title": "'%s' ('%s') の歌詞",

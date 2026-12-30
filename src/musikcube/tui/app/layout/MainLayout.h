@@ -39,7 +39,6 @@
 #include <cursespp/App.h>
 #include <cursespp/AppLayout.h>
 #include <cursespp/TextInput.h>
-#include <cursespp/TextLabel.h>
 
 #include <musikcore/playback.hpp>
 #include <musikcore/settings.hpp>
@@ -49,7 +48,7 @@
 #include <app/util/ConsoleLogger.h>
 #include <app/util/LibraryConnections.h>
 #include <app/util/LibraryMode.h>
-#include <app/window/LibraryTabsWindow.h>
+#include <app/window/LibraryHeaderWindow.h>
 #include <app/util/UpdateCheck.h>
 
 #include <sigslot/sigslot.h>
@@ -78,6 +77,7 @@ namespace musik {
                 /* IWindow */
                 bool KeyPress(const std::string& key) override;
                 void OnLayout() override;
+                void OnChildVisibilityChanged(bool visible, cursespp::IWindow* child) override;
                 void ProcessMessage(musik::core::runtime::IMessage &message) override;
 
             private:
@@ -100,12 +100,12 @@ namespace musik {
                 void SwitchToPlayQueue();
 
                 cursespp::IWindowPtr FocusedBar() override;
-                void UpdateLibraryTabs();
+                void UpdateLibraryHeader();
                 void RefreshCommandBar() override;
 
                 musik::core::api::Settings prefs { MC_SETTINGS_APPLICATION };
                 LibraryConnections connections;
-                std::shared_ptr<LibraryTabsWindow> libraryTabs;
+                std::shared_ptr<LibraryHeaderWindow> libraryHeader;
                 std::shared_ptr<cursespp::LayoutBase> consoleLayout;
                 std::shared_ptr<LibraryLayout> libraryLayout;
                 std::shared_ptr<LibraryNotConnectedLayout> libraryNotConnectedLayout;

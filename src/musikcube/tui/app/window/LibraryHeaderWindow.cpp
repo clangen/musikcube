@@ -1,5 +1,5 @@
 #include <stdafx.h>
-#include "LibraryTabsWindow.h"
+#include "LibraryHeaderWindow.h"
 #include <app/util/Hotkeys.h>
 #include <app/util/Locale.h>
 #include <cursespp/ToastOverlay.h>
@@ -8,48 +8,79 @@
 using namespace cursespp;
 using namespace musik::cube;
 
-LibraryTabsWindow::LibraryTabsWindow(LibraryConnections& connections, std::function<void(ServerId)> select)
+LibraryHeaderWindow::LibraryHeaderWindow(LibraryConnections& connections, std::function<void(ServerId)> select)
 : connections(connections)
 , select(std::move(select)) {
     this->SetFrameVisible(false);
-    this->SetContentColor(Color::LibraryTab);
     this->SetFocusedContentColor(Color::LibraryTab);
 }
 
-void LibraryTabsWindow::UpdateTabs(bool syncing) {
+void LibraryHeaderWindow::Update(LocalState state, int tracksProcessed) {
     this->tabs.clear();
-    this->selected = 0;
+    this->buttons.clear();
+    this->banner.clear();
+    if (this->connections.HasRemoteTabs()) {
+        this->UpdateTabs(state);
+    }
+    else if (state == LocalState::Syncing) {
+        this->banner = tracksProcessed > 0
+            ? u8fmt(_TSTR("main_syncing_banner"), tracksProcessed)
+            : _TSTR("main_syncing_banner_start");
+    }
+    else {
+        this->Hide();
+        return;
+    }
+
+    const Color color = this->HasTabs() ? Color::LibraryTab : Color::ContentColorDefault;
+    if (this->GetContentColor() != color) {
+        this->SetContentColor(color);
+    }
+    if (!this->IsVisible()) {
+        this->Show();
+    }
+    this->Redraw();
+}
+
+void LibraryHeaderWindow::UpdateTabs(LocalState state) {
     const auto local = _TSTR("settings_library_type_local");
+    auto localLabel = local;
+    if (state == LocalState::Syncing) {
+        localLabel = u8fmt(_TSTR("library_tab_syncing"), local.c_str());
+    }
+    else if (state == LocalState::DaemonConnected || state == LocalState::DaemonOffline) {
+        localLabel = u8fmt(_TSTR("library_tab_daemon"), local.c_str());
+    }
+    this->selected = 0;
     for (auto id : this->connections.TabOrder()) {
         if (id == this->connections.Active()) {
             this->selected = this->tabs.size();
         }
         const auto& profiles = this->connections.Profiles();
         const auto profile = std::ranges::find(profiles, id, &SavedRemoteLibrary::id);
-        auto label = profile != profiles.end() ? profile->Title() : local;
-        if (id == LocalLibrary && syncing) {
-            label = u8fmt(_TSTR("library_tab_syncing"), local.c_str());
-        }
-        else if (profile != profiles.end() && label == local) {
+        auto label = profile != profiles.end() ? profile->Title() : localLabel;
+        if (profile != profiles.end() && (label == local || label == localLabel)) {
             label += " (" + profile->host + ")";
         }
         this->tabs.push_back({
             .id = id,
             .label = std::move(label),
-            .connected = this->connections.IsConnected(id),
+            .connected = id == LocalLibrary ? state != LocalState::DaemonOffline : this->connections.IsConnected(id),
         });
     }
     if (!this->IsFocused() || this->cursor >= this->tabs.size()) {
         this->cursor = this->selected;
     }
-    this->Redraw();
 }
 
-void LibraryTabsWindow::OnFocusChanged(bool) {
+void LibraryHeaderWindow::OnFocusChanged(bool) {
     this->cursor = this->selected;
 }
 
-bool LibraryTabsWindow::KeyPress(const std::string& key) {
+bool LibraryHeaderWindow::KeyPress(const std::string& key) {
+    if (!this->HasTabs()) {
+        return false;
+    }
     const auto count = this->tabs.size();
     if (key == "KEY_ENTER") {
         this->select(this->tabs[this->cursor].id);
@@ -81,7 +112,7 @@ bool LibraryTabsWindow::KeyPress(const std::string& key) {
     return true;
 }
 
-bool LibraryTabsWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
+bool LibraryHeaderWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
     if (event.Button1Clicked()) {
         for (const auto& button : this->buttons) {
             if (event.x >= button.left && event.x < button.right) {
@@ -93,11 +124,19 @@ bool LibraryTabsWindow::ProcessMouseEvent(const IMouseHandler::Event& event) {
     return Window::ProcessMouseEvent(event);
 }
 
-void LibraryTabsWindow::OnRedraw() {
+void LibraryHeaderWindow::OnRedraw() {
     this->Clear();
     this->buttons.clear();
     auto* window = this->GetContent();
     const int width = this->GetContentWidth();
+    if (!this->HasTabs()) {
+        if (!this->banner.empty() && width > 0) {
+            const auto label = text::Align(this->banner, text::AlignCenter, width);
+            mvwaddstr(window, 0, 0, label.c_str());
+        }
+        return;
+    }
+
     const std::string indicator = "● ";
     const std::string previous = " < ";
     const std::string next = " > ";
@@ -110,7 +149,7 @@ void LibraryTabsWindow::OnRedraw() {
     auto last = this->cursor;
     const int arrows = (first > 0 ? arrowSpace : 0) + (last + 1 < this->tabs.size() ? arrowSpace : 0);
     const int available = width - arrows - indicatorWidth;
-    if (this->tabs.empty() || available < 2) {
+    if (available < 2) {
         return;
     }
 

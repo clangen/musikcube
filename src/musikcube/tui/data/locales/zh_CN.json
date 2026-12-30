@@ -89,6 +89,7 @@
     "library_not_connected": "未能连接至 musikcube 音乐库",
     "library_not_connected_with_hostname": "未能连接至 %s",
     "library_remote_connected_banner": "已连接至 %s",
+    "library_tab_daemon": "%s（守护进程）",
     "library_tab_syncing": "%s · 同步中",
     "locale_overlay_select_title": "选择语言",
     "lyrics_list_title": "%s 的歌词，作者：%s",

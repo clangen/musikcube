@@ -89,6 +89,7 @@
     "library_not_connected": "nepodařilo se připojení k musikcube knihovně",
     "library_not_connected_with_hostname": "nepodařilo se připojení k %s",
     "library_remote_connected_banner": "připojeno k %s",
+    "library_tab_daemon": "%s (démon)",
     "library_tab_syncing": "%s · synchronizace",
     "locale_overlay_select_title": "vybrat lokalizaci",
     "lyrics_list_title": "text pro '%s' od '%s'",

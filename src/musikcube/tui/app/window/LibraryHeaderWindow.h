@@ -7,11 +7,15 @@
 #include <vector>
 
 namespace musik { namespace cube {
-    class LibraryTabsWindow : public cursespp::Window {
+    class LibraryHeaderWindow : public cursespp::Window {
     public:
-        LibraryTabsWindow(LibraryConnections& connections, std::function<void(ServerId)> select);
+        enum class LocalState { Ready, Syncing, DaemonConnected, DaemonOffline };
 
-        void UpdateTabs(bool syncing);
+        LibraryHeaderWindow(LibraryConnections& connections, std::function<void(ServerId)> select);
+
+        void Update(LocalState state, int tracksProcessed);
+        bool HasTabs() const { return !this->tabs.empty(); }
+
         bool KeyPress(const std::string& key);
         bool ProcessMouseEvent(const cursespp::IMouseHandler::Event& event) override;
 
@@ -32,8 +36,11 @@ namespace musik { namespace cube {
             int right;
         };
 
+        void UpdateTabs(LocalState state);
+
         LibraryConnections& connections;
         std::function<void(ServerId)> select;
+        std::string banner;
         std::vector<Tab> tabs;
         std::vector<Button> buttons;
         size_t selected = 0;
