@@ -143,9 +143,11 @@ void MainLayout::OnChildVisibilityChanged(bool visible, IWindow* child) {
 
 void MainLayout::OnLayout() {
     const bool visualizing = this->visualizerLayout && this->GetLayout() == this->visualizerLayout;
-    const bool fullScreen = visualizing && this->visualizerLayout->IsFullScreen();
-    this->libraryHeader->MoveAndResize(0, 0, this->GetContentWidth(), 1);
-    this->SetPadding(!fullScreen && this->libraryHeader->IsVisibleInParent() ? 1 : 0, 0, 0, 0);
+    /* give the header no rows in full screen so it cannot receive
+    clicks through the image. focusing the tabs reveals them again. */
+    const bool fullScreen = visualizing && this->visualizerLayout->IsFullScreen() && !this->FocusedBar();
+    this->libraryHeader->MoveAndResize(0, 0, this->GetContentWidth(), fullScreen ? 0 : 1);
+    this->SetPadding(this->libraryHeader->IsVisibleInParent() ? 1 : 0, 0, 0, 0);
     this->LayoutContent(visualizing ? fullScreen : this->GetAutoHideCommandBar());
 }
 

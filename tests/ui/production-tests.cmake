@@ -39,7 +39,7 @@ if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET tagli
       add_dependencies(musikcube_ui_tests ${plugin})
     endif()
   endforeach()
-  foreach(scenario IN ITEMS search queue playlists smart-playlists browse settings playback-mode library-tabs locale)
+  foreach(scenario IN ITEMS search queue playlists smart-playlists browse settings playback-mode library-tabs locale views)
     set(script "${scenario}")
     set(arguments)
     if(scenario STREQUAL "search")

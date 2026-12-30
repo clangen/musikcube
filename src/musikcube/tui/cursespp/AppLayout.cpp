@@ -211,12 +211,15 @@ void AppLayout::DetachLayout() {
 void AppLayout::AttachLayout() {
     this->RefreshCommandBar();
     if (auto layout = this->GetLayout()) {
-        const int focus = std::max(0, layout->GetFocusIndex());
+        /* the terminal can change size while a layout is hidden. remember
+        the control itself so a scrolling layout can reveal it even if its
+        old position is no longer in the list of visible controls. */
+        const auto focus = layout->GetFocus();
         layout->SetFocusOrder(0);
         this->AddWindow(layout);
         this->Layout();
-        if (!this->FocusedBar()) {
-            layout->SetFocusIndex(focus);
+        if (!this->FocusedBar() && (!focus || !layout->SetFocus(focus))) {
+            layout->FocusFirst();
         }
     }
 }

@@ -308,6 +308,7 @@ async function checkWorkflow(runtime, database, screenshots,
     }
     if (!pilot && scenario === 'locale') await checkLocale(terminal);
     if (!pilot && scenario === 'lyrics') await checkLyrics(terminal);
+    if (!pilot && scenario === 'views') await require('../scenarios/views').checkViews(terminal);
     if (!pilot && scenario === 'visualizer') await checkIntegrated(terminal);
 
     /* The driver must observe a clean application exit, not just a screen that
@@ -388,7 +389,7 @@ async function main(defaultScenario) {
   });
 
   if (values.help) {
-    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|library-tabs|local-daemon|locale|lyrics|visualizer|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
+    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|library-tabs|local-daemon|locale|lyrics|views|visualizer|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
     return;
   }
   if (isWindows && !values['conpty-host']) {
@@ -398,7 +399,7 @@ async function main(defaultScenario) {
     throw new Error('Windows builds do not provide the ABI-only search pilot');
   }
 
-  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'library-tabs', 'local-daemon', 'locale', 'lyrics', 'visualizer', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
+  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'library-tabs', 'local-daemon', 'locale', 'lyrics', 'views', 'visualizer', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
     throw new Error('Unknown UI scenario: ' + values.scenario);
   }
   if (values.scenario === 'transport' && !values['capture-output']) {

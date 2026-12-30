@@ -1,9 +1,14 @@
 const {
   focusFirstSearchTrack, expectSearchFocus, expectSelectedSearchTrack, selectLibraryTab,
+  expectLibraryTab, libraryTabSelected,
   DOWN, UP, FIRST_TRACK, SECOND_TRACK, SEARCH_INPUT,
 } = require('../support/library');
 
 async function checkIntegrated(terminal) {
+  const { screen } = terminal;
+  await expectLibraryTab(terminal, 'local library');
+  const home = screen.cells[0].join('').indexOf('home');
+  if (home < 0) throw new Error('expected the home tab beside the local library');
   await focusFirstSearchTrack(terminal);
   terminal.send('\r');
   await terminal.expect('playing ' + FIRST_TRACK);
@@ -14,8 +19,12 @@ async function checkIntegrated(terminal) {
   terminal.send('\r');
   await terminal.waitFor(() => terminal.screen.cells.at(-1).includes('▆'),
     'spectrum uses the last row when auto-hide is enabled');
+  /* a click where the remote tab used to be must hit the image. */
+  const click = '\x1b[<0;' + (home + 1) + ';1';
+  terminal.send(click + 'M' + click + 'm');
   terminal.send('h');
   await terminal.expect('1 Spectrum', { absent: 'visualizers', timeoutMs: 1500 });
+  await expectLibraryTab(terminal, 'local library');
 
   /* the test tone should light a low band. pausing must release the
   last FFT snapshot so the bars fall, then resume on fresh samples. */
@@ -81,12 +90,28 @@ async function checkIntegrated(terminal) {
   terminal.send('5');
   await terminal.expect('5 Galleria');
   await terminal.waitFor(() => terminal.screen.cells.at(-2).every(cell => cell === '▀'), 'Galleria fills the row directly above the shortcuts');
+  /* returning to the same dimensions after the warning can leave native
+  panels stretched over the shortcuts or the library tabs. */
+  const { rows, columns } = screen;
+  await terminal.resize(6, 60);
+  await terminal.expect('terminal too small', { timeoutMs: 1500 });
+  await terminal.resize(rows, columns);
+  await terminal.waitFor(() => screen.cells[0].join('').includes('local library') &&
+    screen.cells.at(-1).join('').includes('5 Galleria') &&
+    screen.cells.slice(1, -1).every(line => line.every(cell => cell === '▀')),
+    'Galleria restored between header and shortcuts after the size warning', 2000);
   const row = () => JSON.stringify(terminal.screen.styles[5]);
   const first = row();
   await terminal.waitFor(() => row() !== first, 'moving corridor');
   terminal.send('h');
   await terminal.waitFor(() => terminal.screen.cells.at(-1).every(cell => cell === '▀'),
     'Galleria extends to the bottom of the terminal');
+  terminal.send('\x14');
+  await terminal.waitFor(() => libraryTabSelected(terminal, 'local library', true) &&
+    screen.cells.at(-1).join('').includes('5 Galleria'), 'Ctrl-T reveals and focuses the tabs', 1500);
+  terminal.send('\x1b');
+  await terminal.waitFor(() => screen.cells[0].every(cell => cell === '▀') &&
+    screen.cells.at(-1).every(cell => cell === '▀'), 'Escape restores the full-screen image', 1500);
   await terminal.resize(22, 152);
   await terminal.waitFor(() => terminal.screen.cells.at(-1).every(cell => cell === '▀') &&
     terminal.transcript.includes('\x1b[?2026l'), 'complete synchronized Galleria frame after resize');

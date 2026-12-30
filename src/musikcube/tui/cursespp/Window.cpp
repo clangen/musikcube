@@ -107,8 +107,6 @@ Window::Window(IWindow *parent) {
     this->width = 0;
     this->x = 0;
     this->y = 0;
-    this->lastAbsoluteX = 0;
-    this->lastAbsoluteY = 0;
     this->contentColor = Color(Color::ContentColorDefault);
     this->frameColor = Color(Color::FrameDefault);
     this->focusedContentColor = Color(Color::ContentColorDefault);
@@ -250,20 +248,18 @@ void Window::RecreateForUpdatedDimensions() {
 void Window::MoveAndResize(int x, int y, int width, int height) {
     ASSERT_MAIN_THREAD();
 
-    bool sizeChanged = this->width != width || this->height != height;
-
     this->x = x;
     this->y = y;
     int absX = this->GetAbsoluteX();
     int absY = this->GetAbsoluteY();
 
-    bool positionChanged =
-        absX != this->lastAbsoluteX ||
-        absY != this->lastAbsoluteY;
-
-    if (sizeChanged || positionChanged || this->badBounds || !this->content) {
-        this->lastAbsoluteX = absX;
-        this->lastAbsoluteY = absY;
+    /* curses can resize existing panels while the terminal is too small
+    for layout. even a return to the original size can leave a panel
+    stretched over its neighbors. compare the actual bounds. */
+    if (!this->frame || this->badBounds || this->width != width || this->height != height ||
+        getbegx(this->frame) != absX || getbegy(this->frame) != absY ||
+        getmaxx(this->frame) != width || getmaxy(this->frame) != height)
+    {
         this->width = width;
         this->height = height;
         if (this->isVisibleInParent) {

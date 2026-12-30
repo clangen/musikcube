@@ -54,3 +54,10 @@ render('xterm-256color', '24bit', 'rgb');
 render('xterm-256color', '', 'indexed');
 render('xterm-16color', '', 'native');
 render('linux', 'truecolor', 'native');
+
+/* use a 256-color curses screen with the framebuffer terminal's
+environment. even an inherited truecolor hint must leave curses in
+charge. a custom theme reserves part of the usual color cube. */
+execFileSync(process.argv[2], ['xterm-256color', '--native-colors'], {
+  env: { ...process.env, TERM: 'fbterm', TERM_PROGRAM: '', COLORTERM: 'truecolor' },
+});

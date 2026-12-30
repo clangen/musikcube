@@ -114,9 +114,10 @@ namespace {
         const std::string_view name = term ? term : "";
         const bool rgb = supportsRGB();
         /* a text console can inherit COLORTERM from a desktop session
-        even when it can't display those colors. keep it on curses. */
-        if (!name.starts_with("linux") && name != "dumb" && name != "cons25" && name != "vt100" && capability("cup") &&
-            (COLORS >= 256 || rgb) && wcwidth(L'\u00a0') == 1)
+        even when it can't display those colors. fbterm advertises 256
+        colors but uses its own escape sequences to select them. */
+        if (!name.starts_with("linux") && name != "fbterm" && name != "dumb" && name != "cons25" && name != "vt100" &&
+            capability("cup") && (COLORS >= 256 || rgb) && wcwidth(L'\u00a0') == 1)
         {
             return rgb ? RawMode::TrueColor : RawMode::Indexed;
         }
@@ -198,11 +199,16 @@ namespace {
             return indexed ? Colors::PaletteIndex(rgb) : rgb;
         };
         const int left = getbegx(window);
-        const int width = getmaxx(window);
-        const int right = left + width;
+        /* curses may resize the panel before the application has laid it
+        out again. keep the stride of the saved image and draw only the
+        part that fits both the current panel and the terminal. */
+        const int width = surface.GetContentWidth();
+        const int right = std::min(left + std::min(width, getmaxx(window)), Screen::GetWidth());
+        const int rows =
+            std::min({ surface.GetContentHeight(), getmaxy(window), Screen::GetHeight() - getbegy(window) });
         uint32_t foreground = UINT32_MAX;
         uint32_t background = UINT32_MAX;
-        for (int row = 0; row < getmaxy(window); ++row) {
+        for (int row = 0; row < rows; ++row) {
             const int y = getbegy(window) + row;
             for (int x = left; x < right;) {
                 /* if a panel covers x, skip to its right edge and check again

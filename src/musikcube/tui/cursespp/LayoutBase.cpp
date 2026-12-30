@@ -73,6 +73,9 @@ LayoutBase::LayoutBase(IWindow* parent)
 }
 
 LayoutBase::~LayoutBase() {
+    /* detaching a focused child can trigger a redraw. remove the parent
+    panel first so the child cannot call back into a destroyed layout. */
+    Window::Destroy();
     for (IWindowPtr window : this->children) {
         window->SetParent(nullptr);
     }

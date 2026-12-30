@@ -7,6 +7,7 @@
 
 #include <clocale>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -17,12 +18,15 @@ namespace {
     class Child final : public Window {
     public:
         std::vector<bool> TakeEvents() { return std::exchange(this->events, {}); }
+        int Redraws() const { return this->redraws; }
 
     protected:
         void OnVisibilityChanged(bool visible) override { this->events.push_back(visible); }
+        void OnRedraw() override { ++this->redraws; }
 
     private:
         std::vector<bool> events;
+        int redraws { 0 };
     };
 
     bool checkVisibility() {
@@ -93,7 +97,36 @@ namespace {
         parent.reset();
         child->Blur();
         ok &= TEST_CHECK(check(false, { false }));
+
+        /* quitting with a focused dialog can destroy the layout without
+        a preceding hide. callbacks into the dialog are no longer safe. */
+        parent = std::make_shared<LayoutBase>();
+        parent->MoveAndResize(0, 0, 30, 10);
+        parent->Show();
+        parent->AddWindow(child);
+        child->Focus();
+        const int redraws = child->Redraws();
+        parent.reset();
+        ok &= TEST_CHECK(child->Redraws() == redraws);
+        ok &= TEST_CHECK(!child->IsFocused() && !child->IsVisible());
         return ok;
+    }
+
+    bool checkNativeColors() {
+        Colors::Init(Colors::RGB);
+        RawOutputWindow panel;
+        panel.MoveAndResize(0, 0, 1, 1);
+        panel.Show();
+        const ColorCell blue {
+            .glyph = L'A',
+            .fg = 0x000033,
+        };
+        panel.Draw({ &blue, 1 });
+        const auto cell = mvwinch(panel.GetContent(), 0, 0);
+        short fg, bg;
+        return TEST_CHECK(!Screen::SupportsRawOutput()) &&
+            TEST_CHECK(pair_content(PAIR_NUMBER(cell), &fg, &bg) == OK) &&
+            TEST_CHECK(fg == Colors::PaletteIndex(blue.fg));
     }
 
     bool paintPanels(bool raw) {
@@ -176,7 +209,10 @@ int main(int argc, char** argv) {
         return 1;
     }
     bool ok = true;
-    if (panels) {
+    if (argc > 2 && !std::strcmp(argv[2], "--native-colors")) {
+        ok = checkNativeColors();
+    }
+    else if (panels) {
         start_color();
         curs_set(0);
         ok = paintPanels(argc > 2);

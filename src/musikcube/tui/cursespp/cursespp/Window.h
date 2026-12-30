@@ -184,7 +184,6 @@ namespace cursespp {
             Color focusedContentColor, focusedFrameColor;
             std::string title;
             int width, height, x, y;
-            int lastAbsoluteX, lastAbsoluteY;
             bool lastNotifiedVisible{ false };
     };
 }

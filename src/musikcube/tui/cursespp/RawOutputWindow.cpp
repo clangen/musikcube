@@ -12,9 +12,9 @@ namespace {
     constexpr short cubeSize = 216;
     size_t rawPanels = 0;
 
-    /* the standard 256-color palette has six levels each of red, green and
-    blue, starting at index 16. pair each of those 216 colors with the
-    window background. `init_pair()` leaves the terminal palette intact. */
+    /* reserve one pair for each of six levels of red, green and blue.
+    resolve the 216 colors once through the same palette as raw output.
+    an RGB theme can reuse the first part of the terminal's color cube. */
     bool initNativePalette(short background) {
         if (COLORS < 256 || COLOR_PAIRS < firstPair + cubeSize) {
             return false;
@@ -23,12 +23,19 @@ namespace {
         /* a theme or transparency change can replace the background while
         the visualizer is closed. reuse the pairs while it stays the same. */
         short fg, bg;
-        if (pair_content(firstPair, &fg, &bg) == OK && fg == 16 && bg == background) {
+        if (pair_content(firstPair, &fg, &bg) == OK && fg == Colors::PaletteIndex(0) && bg == background) {
             return true;
         }
-        /* set the pair we check for reuse last, in case a pair fails. */
+
+        /* undo the rounding in `drawNative()` to get each pair's RGB
+        value. set the pair we check for reuse last, in case one fails. */
+        constexpr int step = 255 / 5;
         for (short i = cubeSize - 1; i >= 0; --i) {
-            if (init_pair(firstPair + i, 16 + i, background) == ERR) {
+            const int red = (i / 36) * step;
+            const int green = (i / 6 % 6) * step;
+            const int blue = (i % 6) * step;
+            const uint32_t rgb = (red << 16) | (green << 8) | blue;
+            if (init_pair(firstPair + i, Colors::PaletteIndex(rgb), background) == ERR) {
                 return false;
             }
         }
