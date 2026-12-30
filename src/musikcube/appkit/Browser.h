@@ -13,6 +13,7 @@
 namespace api = musik::core::api;
 
 namespace appkit {
+std::string RuntimeDirectory();
 inline NSString *const closeToMenuBarKey = @"CloseToMenuBar";
 
 NSDictionary *Preferences();
@@ -231,7 +232,7 @@ struct TrackRow {
     LibraryView localView;
     NSMutableArray<RemoteTab *> *remoteTabs, *hiddenRemotes;
     /* a selected server may still be connecting when its tab becomes visible. */
-    RemoteTab *activeRemote, *pendingRemote, *playbackRemote;
+    RemoteTab *daemonTab, *activeRemote, *pendingRemote, *playbackRemote;
 
     std::optional<api::Library> library;
     uint64_t libraryGeneration, listVersion;
@@ -382,6 +383,8 @@ struct TrackRow {
 - (void)shutdownConnections;
 - (void)showConnections:(id)sender;
 - (void)localLibrary:(id)sender;
+- (void)toggleLocalDaemon:(id)sender;
+- (void)startLocalDaemon;
 - (BOOL)playbackMatchesTab;
 - (LibraryView &)libraryView;
 - (const api::Library &)playlistLibrary;

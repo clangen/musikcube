@@ -126,6 +126,13 @@ else()
 endif()
 
 add_subdirectory(src/musikcube/egui)
+if(TARGET musikcubed)
+  foreach(frontend musikcube-appkit musikcube-egui)
+    if(TARGET ${frontend})
+      add_dependencies(${frontend} musikcubed)
+    endif()
+  endforeach()
+endif()
 
 if(GENERATE_LINUX_PACKAGES)
   include(GenerateLinuxPackages)

@@ -153,9 +153,15 @@ saved library. Each `mc_saved_remote_library` has an ID, display name,
 playback preference and [session options](../../include/musikcore/library.h).
 The `tabs` array lists IDs in display order and determines which servers to
 connect at startup. It always includes Local (0). The selected ID must be
-in `tabs`. Only egui resolves local daemon entries. The other clients retain
-those entries without connecting to them. When a daemon is selected, these
-clients show Local and preserve the daemon selection during profile edits.
+in `tabs`. Only egui resolves extra profiles that use the local server settings.
+Other clients preserve these entries and their selection during profile edits.
+
+The built-in Local tab uses the separate `RemoteLibraryConnectLocal` preference
+in `settings.json`. The TUI, AppKit (**Use Local Daemon**) and egui (**Use local
+daemon**) share this setting on Unix. With the local server enabled, switching
+it on starts `musikcubed` and gives it the server ports and playback queue.
+AppKit and egui keep their other library tabs available. Switching back to
+Local reconnects to the daemon until the user turns the option off.
 
 For example, this document opens Home and Local, with Home selected.
 Studio is saved and unchecked.

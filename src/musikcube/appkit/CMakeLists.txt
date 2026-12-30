@@ -175,4 +175,14 @@ if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
         COMMAND python3 "${root}/tests/scripts/appkit.py" "$<TARGET_FILE:appkit-check>"
     )
     set_tests_properties(appkit.library PROPERTIES TIMEOUT 60 LABELS "ui;appkit")
+    if(EXISTS "${runtime}/musikcubed")
+        find_program(node_executable node)
+        if(node_executable)
+            add_test(NAME appkit.local_daemon
+                COMMAND "${node_executable}" "${root}/tests/scripts/check-gui-daemon.js"
+                    "$<TARGET_FILE:appkit-check>" "${runtime}/musikcubed"
+            )
+            set_tests_properties(appkit.local_daemon PROPERTIES TIMEOUT 60 LABELS "ui;appkit;daemon")
+        endif()
+    endif()
 endif()

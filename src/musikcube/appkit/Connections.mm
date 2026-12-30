@@ -1,4 +1,7 @@
 #import "Browser.h"
+#include "../shared/LocalDaemon.h"
+
+namespace localDaemon = musik::cube::daemon;
 
 static NSString *const profilesKey = @"Connections";
 static NSString *const checkedKey = @"OpenConnectionIDs";
@@ -475,11 +478,71 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
 @end
 
 @implementation Browser (Connections)
+- (void)startLocalDaemon {
+    api::Settings settings(MC_SETTINGS_APPLICATION);
+    const auto result = localDaemon::Start(*core, settings, appkit::RuntimeDirectory());
+    if (result != MC_OK && !localDaemon::Enabled(settings)) {
+        [self presentError:@"Could not start musikcubed. Check that it is installed and the local server is enabled."];
+        return;
+    }
+    if (playback->Status().destination == MC_PLAYBACK_DESTINATION_LOCAL) {
+        [self report:playback->Control(MC_PLAYBACK_STOP)];
+    }
+
+    /* the daemon replaces the local tab. keep it out of the editable connection list. */
+    daemonTab = [RemoteTab new];
+    NSMutableDictionary *fields = [@{
+        @"name" : @"Local (daemon)", @"host" : @"127.0.0.1", @"ws" : @"7905",
+        @"http" : @"7906", @"playback" : @YES
+    } mutableCopy];
+    if (auto values = api::ReadPluginSettings(*core, localDaemon::PluginGuid)) {
+        for (const auto &field : *values) {
+            if (field.key == "use_ipv6" && std::get<bool>(field.value)) {
+                fields[@"host"] = @"localhost";
+            } else if (field.key == "password") {
+                fields[@"password"] = Text(std::get<std::string>(field.value));
+            } else if (field.key == "websocket_server_port" || field.key == "http_server_port") {
+                fields[field.key == "websocket_server_port" ? @"ws" : @"http"] =
+                    @(std::get<int32_t>(field.value)).stringValue;
+            }
+        }
+    }
+    daemonTab->profile = fields;
+    if (result == MC_OK) {
+        [self openTab:daemonTab selection:TabSelection::Immediate];
+    } else {
+        [self selectUnavailableTab:daemonTab];
+        [self connectionFailed:daemonTab message:@"Could not start musikcubed."];
+    }
+}
+- (void)toggleLocalDaemon:(id)sender {
+    if (!daemonTab) {
+        [self startLocalDaemon];
+        return;
+    }
+    api::Settings settings(MC_SETTINGS_APPLICATION);
+    /* after a failed launch there may be no executable to run with --stop. */
+    if (!daemonTab->session) {
+        settings.SetBool(localDaemon::modeKey, false);
+    } else if (localDaemon::Stop(*core, settings, appkit::RuntimeDirectory()) != MC_OK) {
+        [self presentError:@"Could not stop musikcubed. Check the daemon executable and try again."];
+        return;
+    }
+    RemoteTab *previous = daemonTab;
+    daemonTab = nil;
+    [self localLibrary:sender];
+    [previous close];
+    [self report:settings.Save()];
+    [self report:api::ApplyPluginSettings(*core, localDaemon::PluginGuid)];
+}
 - (void)restoreConnections {
     remoteTabs = [NSMutableArray array];
     hiddenRemotes = [NSMutableArray array];
     NSDictionary *prefs = appkit::Preferences();
     NSString *selected = prefs[selectedKey];
+    if (localDaemon::Enabled(api::Settings(MC_SETTINGS_APPLICATION))) {
+        [self startLocalDaemon];
+    }
     NSArray *checked = checkedConnections();
     for (NSDictionary *profile in connections()) {
         if ([checked containsObject:profile[@"id"]]) {
@@ -491,6 +554,8 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
 }
 - (void)shutdownConnections {
     pendingRemote = activeRemote = playbackRemote = nil;
+    [daemonTab close];
+    daemonTab = nil;
     for (RemoteTab *tab in remoteTabs) {
         [tab close];
     }
@@ -501,6 +566,9 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     [hiddenRemotes removeAllObjects];
 }
 - (NSString *)serverName:(const api::Library &)origin {
+    if (daemonTab && daemonTab->origin && daemonTab->origin->SameLibrary(origin)) {
+        return connectionName(daemonTab->profile);
+    }
     for (NSArray *tabs in @[ remoteTabs, hiddenRemotes ]) {
         for (RemoteTab *tab in tabs) {
             if (tab->origin && tab->origin->SameLibrary(origin)) {
@@ -565,6 +633,11 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
 }
 - (void)syncTabs {
     std::vector<LibraryTab> items{{@"local", @"Local"}};
+    if (daemonTab) {
+        items.front().title = connectionName(daemonTab->profile);
+        items.front().controlsServer = true;
+        items.front().offlineReason = daemonTab->failure;
+    }
     NSInteger selected = 0;
     for (RemoteTab *tab in remoteTabs) {
         if (tab == activeRemote) {
@@ -605,7 +678,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     }
 }
 - (void)showConnections:(id)sender {
-    RemoteTab *selection = activeRemote;
+    RemoteTab *selection = activeRemote == daemonTab ? nil : activeRemote;
     if (!selection) {
         for (RemoteTab *tab in remoteTabs) {
             if (tab->failure) {
@@ -740,7 +813,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         positions.tracks.Save(tracks);
     }
     activeRemote = tab;
-    if (tab) {
+    if (tab && tab != daemonTab) {
         appkit::SetPreference(selectedKey, tab->profile[@"id"]);
     } else {
         appkit::SetPreference(selectedKey, nil);
@@ -748,6 +821,10 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
 }
 - (void)localLibrary:(id)sender {
     if (!core || closing) {
+        return;
+    }
+    if (daemonTab) {
+        [self openTab:daemonTab selection:TabSelection::Immediate];
         return;
     }
     pendingRemote = nil;
@@ -788,12 +865,12 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
             [self syncTabs];
             return;
         }
-        [self openConnection:tab->profile selection:TabSelection::Immediate];
+        [self openTab:tab selection:TabSelection::Immediate];
     }
 }
 - (void)reconnect:(id)sender {
     if (activeRemote && !activeRemote->connecting && ![activeRemote connected]) {
-        [self openConnection:activeRemote->profile selection:TabSelection::Immediate];
+        [self openTab:activeRemote selection:TabSelection::Immediate];
     }
 }
 - (BOOL)useLocalPlayback {
@@ -916,7 +993,7 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
 - (void)reconnectLibrary:(NSMenuItem *)sender {
     RemoteTab *tab = sender.representedObject;
     if (!closing && [remoteTabs containsObject:tab] && !tab->connecting && ![tab connected]) {
-        [self openConnection:tab->profile
+        [self openTab:tab
                    selection:tab == activeRemote ? TabSelection::Immediate : TabSelection::Background];
     }
 }
@@ -1014,7 +1091,17 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         return;
     }
     RemoteTab *tab = [self tabForProfile:profile];
-    if (tab && !tab->connecting && [tab connected]) {
+    /* the checked profile owns the tab even when creating or connecting its session fails. */
+    if (!tab) {
+        tab = [RemoteTab new];
+        tab->profile = profile;
+        [remoteTabs addObject:tab];
+    }
+    [self openTab:tab selection:selection];
+}
+- (void)openTab:(RemoteTab *)tab selection:(TabSelection)selection {
+    NSDictionary *profile = tab->profile;
+    if (!tab->connecting && [tab connected]) {
         pendingRemote = nil;
         if (tab == activeRemote && library) {
             [self syncTabs];
@@ -1022,12 +1109,6 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         }
         [self activateTab:tab];
         return;
-    }
-    /* the checked profile owns the tab even when creating or connecting its session fails. */
-    if (!tab) {
-        tab = [RemoteTab new];
-        tab->profile = profile;
-        [remoteTabs addObject:tab];
     }
     /* a click selects the tab even if the retry fails. opening a new server from
     the editor leaves the current library available until it connects. */
@@ -1042,6 +1123,13 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
     if (tab->connecting) {
         [self syncTabs];
         return;
+    }
+    if (tab == daemonTab && tab->failure) {
+        api::Settings settings(MC_SETTINGS_APPLICATION);
+        if (localDaemon::Start(*core, settings, appkit::RuntimeDirectory()) != MC_OK) {
+            [self connectionFailed:tab message:@"Could not start musikcubed."];
+            return;
+        }
     }
     tab->failure = nil;
     tab->disconnectedByUser = NO;
@@ -1080,7 +1168,9 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         const auto attempt = ++tab->attempt;
         tab->session->Connect(
             *core, [self, tab, attempt](mc_result result, mc_remote_state, std::string_view detail) {
-                if (closing || tab->attempt != attempt || ![remoteTabs containsObject:tab]) {
+                if (closing || tab->attempt != attempt ||
+                    (tab != daemonTab && ![remoteTabs containsObject:tab]))
+                {
                     return;
                 }
                 /* The socket can drop or recover before the first result reaches the main thread. */

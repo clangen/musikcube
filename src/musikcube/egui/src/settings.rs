@@ -40,7 +40,12 @@ impl Output {
 pub use ::musikcore::{PluginInfo as Plugin, SettingValue as Value};
 
 pub fn plugins(musikcore: &::musikcore::Context) -> Result<Vec<Plugin>> {
-    musikcore.plugins().list().map_err(|e| e.to_string())
+    let plugins = musikcore.plugins().list().map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    if crate::daemon::enabled(musikcore)? {
+        return Ok(plugins.into_iter().filter(|plugin| plugin.id != SERVER_ID).collect());
+    }
+    Ok(plugins)
 }
 
 #[derive(Clone)]

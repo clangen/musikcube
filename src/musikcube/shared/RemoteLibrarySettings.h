@@ -110,7 +110,7 @@ namespace musik { namespace cube {
             return result;
         }
 
-        /* only egui can open a local daemon. keep its selection on disk when another client edits a profile. */
+        /* egui can also open the local server in a separate tab. preserve that selection when editing other profiles. */
         ServerId VisibleSelection() const {
             return std::find(this->order.begin(), this->order.end(), this->selected) == this->order.end()
                 ? LocalLibrary

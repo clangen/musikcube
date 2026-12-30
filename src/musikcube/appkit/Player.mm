@@ -185,6 +185,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
     NSMenu *file = submenu(main, @"Library");
     item(file, @"Open Audio File or URL…", self, @selector(openURI:));
     item(file, @"Local Library", self, @selector(localLibrary:));
+    item(file, @"Use Local Daemon", self, @selector(toggleLocalDaemon:));
     item(file, @"Connections…", self, @selector(showConnections:), @"k");
     item(file, @"Local Server Settings…", self, @selector(serverSettings:));
     item(file, @"Music Folders…", self, @selector(folders:), @"o");
@@ -411,6 +412,7 @@ static constexpr NSTimeInterval coverTransition = 0.18;
 
     [menu addItem:NSMenuItem.separatorItem];
     item(menu, @"Connections…", self, @selector(showConnections:), @"k");
+    item(menu, @"Use Local Daemon", self, @selector(toggleLocalDaemon:));
     item(menu, @"Local Server…", self, @selector(serverSettings:));
 
     [menu addItem:NSMenuItem.separatorItem];
@@ -446,9 +448,16 @@ static constexpr NSTimeInterval coverTransition = 0.18;
         }
         return YES;
     }
+    if (entry.action == @selector(toggleLocalDaemon:)) {
+        entry.state = daemonTab ? NSControlStateValueOn : NSControlStateValueOff;
+        return core && !closing && !window.attachedSheet;
+    }
+    if (entry.action == @selector(serverSettings:)) {
+        return core && !daemonTab;
+    }
     if (entry.action == @selector(folders:) || entry.action == @selector(rescan:) ||
         entry.action == @selector(cancelScan:)) {
-        return indexer && ![self browsingRemote];
+        return indexer && !daemonTab && ![self browsingRemote];
     }
     return YES;
 }

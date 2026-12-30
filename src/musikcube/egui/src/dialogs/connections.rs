@@ -370,7 +370,7 @@ fn fields(
         ui.add_space(width + 10.);
         ui.add_enabled(!s.connect_local, egui::Checkbox::new(&mut s.tls, "Use TLS"));
         ui.add_space(12.);
-        ui.checkbox(&mut s.connect_local, "Use local daemon");
+        ui.checkbox(&mut s.connect_local, "Use local server settings");
     });
     if stored_local != s.connect_local || identity != s.identity() {
         s.endpoint_changed(saved);

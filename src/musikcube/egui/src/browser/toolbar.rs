@@ -50,7 +50,27 @@ impl Browser {
                         let result = self.dialogs.settings(self.library.core());
                         self.library.action(result);
                     }
-                    if ui.button("Server settings…").clicked() {
+                    #[cfg(unix)]
+                    {
+                        let mut enabled = self.library.daemon_mode();
+                        if ui
+                            .checkbox(&mut enabled, "Use local daemon")
+                            .on_hover_text(
+                                "Start musikcubed and keep playing after this window closes.",
+                            )
+                            .changed()
+                        {
+                            let result = self.library.set_daemon_mode(enabled);
+                            self.library.action(result);
+                        }
+                    }
+                    if ui
+                        .add_enabled(
+                            !self.library.daemon_mode(),
+                            egui::Button::new("Server settings…"),
+                        )
+                        .clicked()
+                    {
                         self.dialogs.local_server(&mut self.library);
                     }
                     if ui.button("Advanced settings…").clicked() {
@@ -68,17 +88,19 @@ impl Browser {
                         self.library.activity.open();
                     }
                     ui.separator();
-                    if ui.button("Music folders…").clicked() {
-                        self.dialogs.folders();
-                    }
-                    if ui.button("Scan library").clicked() {
-                        let result = self.library.scan();
-                        self.library.action(result);
-                    }
-                    if ui.button("Stop scan").clicked() {
-                        let result = self.library.cancel_scan();
-                        self.library.action(result);
-                    }
+                    ui.add_enabled_ui(!self.library.daemon_mode(), |ui| {
+                        if ui.button("Music folders…").clicked() {
+                            self.dialogs.folders();
+                        }
+                        if ui.button("Scan library").clicked() {
+                            let result = self.library.scan();
+                            self.library.action(result);
+                        }
+                        if ui.button("Stop scan").clicked() {
+                            let result = self.library.cancel_scan();
+                            self.library.action(result);
+                        }
+                    });
                 });
                 if icon_button_size(
                     ui,

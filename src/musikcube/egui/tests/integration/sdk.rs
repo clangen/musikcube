@@ -184,3 +184,39 @@ pub fn run(plugins: &Path, fixture: &Path) -> Result<()> {
     println!("ok: shutdown while queries are pending");
     Ok(())
 }
+
+#[cfg(unix)]
+pub fn daemon(plugins: &Path, enable: bool) -> Result<()> {
+    if std::env::var_os("MUSIKCUBED_LOCKFILE_OVERRIDE").is_none() {
+        return Err("Set an isolated daemon lock file for integration checks.".into());
+    }
+    let ui = egui::Context::default();
+    let runtime =
+        crate::musikcore::Runtime::library(plugins, Wake::Thread(std::thread::current()))?;
+    let playback = std::rc::Rc::new(std::cell::RefCell::new(
+        runtime.core().playback().map_err(|e| e.to_string())?,
+    ));
+    let mut library = Library::new(runtime, &playback)?;
+    assert_eq!(library.daemon_mode(), !enable);
+    if enable {
+        library.set_daemon_mode(true)?;
+    }
+    loop {
+        library.dispatch(&ui)?;
+        if let Some(error) = library.offline_reason(crate::profiles::LOCAL) {
+            return Err(error.to_owned());
+        }
+        if library.using_remote() && library.playback_ready() {
+            break;
+        }
+        std::thread::park();
+    }
+    assert!(playback.borrow().status().unwrap().remote);
+    assert_eq!(library.profiles().tabs, [crate::profiles::LOCAL]);
+    if !enable {
+        library.set_daemon_mode(false)?;
+        assert!(!library.using_remote());
+        assert!(!playback.borrow().status().unwrap().remote);
+    }
+    Ok(())
+}

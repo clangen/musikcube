@@ -250,6 +250,10 @@ impl Library {
             artwork: Artwork::default(),
             browse: Browsing::default(),
         };
+        #[cfg(unix)]
+        if crate::daemon::enabled(c.core())? {
+            c.set_daemon_mode(true)?;
+        }
         c.refresh_index()?;
         c.update_player();
         c.refresh_lists()?;
@@ -367,8 +371,8 @@ impl Library {
         format!("local:{}", std::env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| "default".into()))
     }
     fn selected_key(&self) -> String {
-        if self.using_remote() {
-            self.connections.sessions[&self.connections.bound].as_ref().ok().unwrap().key.clone()
+        if let Some(id) = self.connections.bound {
+            self.connections.sessions[&id].as_ref().ok().unwrap().key.clone()
         } else {
             Self::local_key()
         }

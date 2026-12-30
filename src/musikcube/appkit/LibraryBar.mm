@@ -600,9 +600,11 @@ NSButton *MakeAddButton(NSString *label, id target, SEL action) {
         NSString *reason = item.offlineReason;
         NSString *name = !indices[i] ? @"computer" : item.controlsServer ? @"network-server" : @"network-live";
         NSImage *icon = reason ? offlineIcon(name) : ThemeIcon(name);
-        NSString *hint = reason ? [NSString stringWithFormat:@"%@ — Offline. Right-click to reconnect.\n%@",
-                                                             labels[i], reason]
-                                : labels[i];
+        NSString *hint = labels[i];
+        if (reason) {
+            NSString *action = indices[i] ? @"Right-click to reconnect." : @"Click to reconnect.";
+            hint = [NSString stringWithFormat:@"%@ — Offline. %@\n%@", labels[i], action, reason];
+        }
         [tabs setImage:icon forSegment:i];
         [tabs setToolTip:hint forSegment:i];
     }

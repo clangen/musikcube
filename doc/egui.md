@@ -98,7 +98,8 @@ See the [build instructions](../src/musikcube/egui/README.md). Run commands from
   applies immediately so its devices can be enumerated.
 
 **Connections** stores a name, host, WebSocket and audio ports, TLS settings
-and password for each server. You can also use a local daemon. Control playback
+and password for each server. **Use local server settings** fills in the connection
+details from this computer's server configuration. Control playback
 on the server or stream to this computer. For streaming, choose original files,
 transcode only unrecognized formats, or always transcode. Pick an encoder and,
 for lossy formats, a bitrate.
@@ -110,6 +111,13 @@ The data directory is `%APPDATA%/musikcube` on Windows and
 Windows protects the file contents with DPAPI. Unix builds store passwords
 as plain text and create the file with owner-only access.
 Set `MUSIKCUBE_GUI_CONFIG` to use an isolated directory for the file.
+
+On macOS and Linux, enable the local server first, then choose **Settings → Use
+local daemon** to start `musikcubed`. The Local tab controls the daemon and
+playback continues after you exit. Turn this off to edit music folders or
+server settings again. The TUI and AppKit share this preference. If the daemon
+is installed separately, put it on `PATH` or set `DaemonExecutablePath` in
+`settings.json`.
 
 **Settings → Server settings** controls incoming connections to this computer. Enable
 both listeners together, set their ports and password, and configure IPv6,

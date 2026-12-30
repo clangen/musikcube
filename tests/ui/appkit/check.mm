@@ -2179,7 +2179,7 @@ static void checkSettingsMenu(Browser *app) {
     check([entries isEqual:@[
         @"Audio…", @"Appearance…", @"Layout", NSNull.null,
         @"Music Folders…", @"Rescan Library", @"Stop Scan", NSNull.null,
-        @"Connections…", @"Local Server…", NSNull.null,
+        @"Connections…", @"Use Local Daemon", @"Local Server…", NSNull.null,
         @"Plugins…", @"Advanced…", @"Activity Log"
     ]], "the gear menu groups player, library, network and maintenance commands");
 
@@ -3122,6 +3122,34 @@ static void checkTerminalArguments() {
         [app applicationDidFinishLaunching:[NSNotification
                                                notificationWithName:NSApplicationDidFinishLaunchingNotification
                                                              object:application]];
+        const bool enableDaemon = std::string_view(fixture) == "--enable-daemon";
+        if (enableDaemon || std::string_view(fixture) == "--restore-daemon") {
+            NSMenu *menu = [app settingsMenu];
+            [menu update];
+            NSMenuItem *toggle = [menu itemWithTitle:@"Use Local Daemon"];
+            check(toggle.enabled && (toggle.state == NSControlStateValueOn) == !enableDaemon,
+                  "restore the saved local library mode");
+            if (enableDaemon) {
+                [NSApp sendAction:toggle.action to:toggle.target from:toggle];
+            }
+            waitFor(app, "the local tab controls daemon playback", ^bool {
+                return app->daemonTab && app->activeRemote == app->daemonTab && app->library &&
+                    app->playback->Status().destination == MC_PLAYBACK_DESTINATION_REMOTE;
+            });
+            [menu update];
+            check(!app->remoteTabs.count && toggle.state == NSControlStateValueOn &&
+                      ![menu itemWithTitle:@"Local Server…"].enabled && ![menu itemWithTitle:@"Music Folders…"].enabled,
+                  "the daemon owns the local library and server without adding a connection");
+            if (!enableDaemon) {
+                [NSApp sendAction:toggle.action to:toggle.target from:toggle];
+                check(!app->daemonTab && !app->activeRemote && app->library &&
+                          app->playback->Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
+                      "switch back to embedded playback");
+            }
+            [app applicationWillTerminate:[NSNotification notificationWithName:NSApplicationWillTerminateNotification
+                                                                        object:application]];
+            return 0;
+        }
         NSTableColumn *timeColumn = [app->tracks tableColumnWithIdentifier:@"Time"];
         check([timeColumn.dataCell alignment] == NSTextAlignmentRight &&
                   timeColumn.headerCell.alignment == NSTextAlignmentRight,

@@ -1,5 +1,7 @@
 #import "Browser.h"
 #include "../shared/advanced-settings.h"
+#include "../shared/LocalDaemon.h"
+#include <algorithm>
 #include <cmath>
 
 @interface PluginSettingsView : NSStackView {
@@ -168,6 +170,12 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
     }
     context = &runtime;
     plugins = api::ListPlugins(runtime);
+    /* applying the server plugin settings would reopen the daemon's ports. */
+    if (musik::cube::daemon::Enabled(api::Settings(MC_SETTINGS_APPLICATION))) {
+        plugins.erase(std::remove_if(plugins.begin(), plugins.end(), [](const auto &plugin) {
+            return plugin.id == musik::cube::daemon::PluginGuid;
+        }), plugins.end());
+    }
     self.orientation = NSUserInterfaceLayoutOrientationVertical;
     self.alignment = NSLayoutAttributeLeading;
     self.spacing = sectionGap;
@@ -399,7 +407,6 @@ static NSControl *settingEditor(const api::SettingField &field, NSString *name, 
 }
 @end
 
-static constexpr char serverPlugin[] = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
 
 /* these settings belong to the local server even when a remote tab is selected. */
 @interface ServerSettingsView : SettingsForm {
@@ -419,7 +426,7 @@ static constexpr char serverPlugin[] = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
         return nil;
     }
     context = &runtime;
-    auto settings = api::ReadPluginSettings(runtime, serverPlugin);
+    auto settings = api::ReadPluginSettings(runtime, musik::cube::daemon::PluginGuid);
     if (!settings) {
         return nil;
     }
@@ -539,7 +546,7 @@ static constexpr char serverPlugin[] = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
         return;
     }
     if (!changes.empty()) {
-        if (api::WritePluginSettings(*context, serverPlugin, changes) != MC_OK) {
+        if (api::WritePluginSettings(*context, musik::cube::daemon::PluginGuid, changes) != MC_OK) {
             [self showError:@"Could not save the server settings. Check the values and try again." field:nil];
             return;
         }
@@ -547,7 +554,7 @@ static constexpr char serverPlugin[] = "9fc897a3-dfd5-4524-a0fc-b02f46aea4a9";
         pendingApply = YES;
     }
     /* applying restarts the listeners. retry a failed restart, but leave unchanged settings alone. */
-    if (pendingApply && api::ApplyPluginSettings(*context, serverPlugin) != MC_OK) {
+    if (pendingApply && api::ApplyPluginSettings(*context, musik::cube::daemon::PluginGuid) != MC_OK) {
         [self showError:@"Settings were saved. Check that the ports are available and try Apply again."
                   field:nil];
         return;

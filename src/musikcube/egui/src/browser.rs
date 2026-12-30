@@ -164,7 +164,9 @@ impl Browser {
             profiles.set_open(id, true);
             profiles.selected = id;
         }
-        if screen == Screen::Indexer || library.paths.is_empty() && profiles.tabs.len() == 1 {
+        if !library.daemon_mode()
+            && (screen == Screen::Indexer || library.paths.is_empty() && profiles.tabs.len() == 1)
+        {
             dialogs.folders();
         }
         library.apply_profiles(profiles, true)?;

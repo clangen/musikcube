@@ -239,7 +239,11 @@ impl TabStrip {
             let tab = rect(i);
             let remote = id != LOCAL;
             let offline = library.offline_reason(id);
-            let label = profiles.title(id);
+            let label = if id == LOCAL && library.daemon_mode() {
+                "Local (daemon)"
+            } else {
+                profiles.title(id)
+            };
             let title = if offline.is_none() && !library.ready(id) {
                 format!("{label}…")
             } else {
@@ -273,7 +277,7 @@ impl TabStrip {
             let galley = p.layout_job(job);
             let x = (content.center().x - (22. + galley.size().x) / 2.).floor();
             let image = Rect::from_min_size(pos2(x, tab.center().y - 8.), vec2(16., 16.));
-            let icon = if !remote {
+            let icon = if !remote && !library.daemon_mode() {
                 Icon::Desktop
             } else if library.controls_server(id) {
                 Icon::Server
@@ -348,7 +352,14 @@ impl TabStrip {
             }
             hit.on_hover_text(offline.map_or_else(
                 || label.into(),
-                |error| format!("{label} — Offline. Right-click to reconnect.\n{error}"),
+                |error| {
+                    let action = if remote {
+                        "Right-click to reconnect."
+                    } else {
+                        "Click to reconnect."
+                    };
+                    format!("{label} — Offline. {action}\n{error}")
+                },
             ));
         }
         /* paint the divider last so no inactive tab can cover it. leave

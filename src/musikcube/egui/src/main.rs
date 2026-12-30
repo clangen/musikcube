@@ -10,6 +10,8 @@ mod artwork;
 #[cfg(target_os = "linux")]
 mod backdrop;
 mod browser;
+#[cfg(unix)]
+mod daemon;
 mod dialogs;
 mod geometry;
 mod icons;
@@ -232,6 +234,10 @@ fn main() -> Result<()> {
     }
     let mut args = env::args().skip(1);
     let source = args.next().unwrap_or_default();
+    #[cfg(all(feature = "checks", unix))]
+    if matches!(source.as_str(), "--enable-daemon" | "--restore-daemon") {
+        return sdk_checks::daemon(&plugins, source == "--enable-daemon");
+    }
     #[cfg(feature = "checks")]
     if source == "--verify-remote" {
         return remote_checks::run(&plugins);

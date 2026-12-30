@@ -9,7 +9,7 @@ impl Library {
         }
         if self.window.ids[index] == 0 {
             // Server queues can have display-only entries with no local ID.
-            return (None, !self.controls_server(self.connections.bound));
+            return (None, !self.connections.bound.is_some_and(|id| self.controls_server(id)));
         }
         let Some(library) = self
             .window
@@ -136,7 +136,7 @@ impl Library {
     pub fn playback_ready(&self) -> bool {
         let selected = self.profiles().selected;
         let remote = self.controls_server(selected);
-        if remote && selected != self.connections.bound {
+        if remote && Some(selected) != self.connections.bound {
             return false;
         }
         self.playback().is_ok_and(|playback| {

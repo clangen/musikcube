@@ -1,4 +1,5 @@
 #import "Browser.h"
+#include "../shared/LocalDaemon.h"
 #import <QuartzCore/CATransaction.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -29,6 +30,10 @@ std::filesystem::path runtimePath() {
     return dir / "musikcore/plugins";
 }
 } // namespace
+
+std::string appkit::RuntimeDirectory() {
+    return runtimePath().parent_path().string();
+}
 
 void TableScrollPosition::Save(NSTableView *table) {
     /* a quick tab switch can leave the previous library's rows on screen until this table loads. */
@@ -160,7 +165,10 @@ id TrackRow::Value(NSString *column) const {
             });
         };
         options.wakeup_user_data = (__bridge void *)self;
-        core = std::make_unique<api::Context>(options);
+        api::Settings settings(MC_SETTINGS_APPLICATION);
+        core = musik::cube::daemon::WithoutLocalSession(settings, [&] {
+            return std::make_unique<api::Context>(options);
+        });
         rows = [[TrackResults alloc] initWithContext:*core table:tracks status:status owner:self];
         playback = std::make_unique<api::Playback>(core->GetPlayback());
         indexer = std::make_unique<api::Indexer>(*core);
@@ -295,7 +303,8 @@ id TrackRow::Value(NSString *column) const {
     library.reset();
     [self shutdownConnections];
     if (core) {
-        core->Shutdown();
+        api::Settings settings(MC_SETTINGS_APPLICATION);
+        musik::cube::daemon::WithoutLocalSession(settings, [&] { return core->Shutdown(); });
     }
     core.reset();
 }

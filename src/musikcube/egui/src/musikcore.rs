@@ -24,13 +24,19 @@ impl Runtime {
         })
     }
     pub fn library(plugins: &Path, wake: Wake) -> Result<Self> {
-        let core = ::musikcore::Context::builder()
-            .start_local(true)
-            .logging(true)
-            .plugin_directory(plugins)
-            .wake(wake)
-            .build()
-            .map_err(|e| e.to_string())?;
+        let open = || {
+            ::musikcore::Context::builder()
+                .start_local(true)
+                .logging(true)
+                .plugin_directory(plugins)
+                .wake(wake)
+                .build()
+                .map_err(|e| e.to_string())
+        };
+        #[cfg(unix)]
+        let core = crate::daemon::without_local_session(open)?;
+        #[cfg(not(unix))]
+        let core = open()?;
         Ok(Self {
             player: RefCell::new(None),
             core,
@@ -81,6 +87,12 @@ impl Runtime {
             .map_err(|e| e.to_string())
     }
     pub fn close(&mut self) -> Result<()> {
+        #[cfg(unix)]
+        if self.player.get_mut().is_none() {
+            return crate::daemon::without_local_session(|| {
+                self.core.close().map_err(|e| e.to_string())
+            });
+        }
         self.player.get_mut().take();
         self.core.close().map_err(|e| e.to_string())
     }

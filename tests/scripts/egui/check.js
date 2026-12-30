@@ -25,3 +25,9 @@ run(binary, [
     '--verify-fixture', path.join(build, 'fixtures/library'),
 ], profile);
 run(binary, ['--verify-ui'], profile);
+const runtime = process.env.MUSIKCORE_RUNTIME_DIR ??
+    path.join(process.env.MUSIKCORE_SDK ?? path.join(build, 'sdk'), 'share/musikcube');
+const daemon = path.resolve(runtime, 'musikcubed');
+if (process.platform !== 'win32' && fs.existsSync(daemon)) {
+    run(process.execPath, [path.join(__dirname, '../check-gui-daemon.js'), binary, daemon]);
+}

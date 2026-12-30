@@ -79,12 +79,12 @@ struct Sidebar {
 
 #[derive(Default)]
 pub(super) struct Connections {
-    inactive: HashMap<u64, Sidebar>,
+    inactive: HashMap<Option<u64>, Sidebar>,
     pub(super) profiles: Profiles,
     pub(super) sessions: HashMap<u64, Result<Remote>>,
-    /* the selected tab may still be offline. only bind the browser to
-    a view once the server accepts the connection. */
-    pub(super) bound: u64,
+    /* bind a session only after login. None uses the embedded library,
+    including while the selected tab is offline. Some(LOCAL) is the daemon. */
+    pub(super) bound: Option<u64>,
     pending: Option<u64>,
     dirty: bool,
 }
@@ -99,7 +99,7 @@ impl Library {
     }
 
     pub fn using_remote(&self) -> bool {
-        self.connections.bound != LOCAL
+        self.connections.bound.is_some()
     }
 
     pub fn remote_loading(&self) -> bool {
@@ -114,8 +114,59 @@ impl Library {
     }
 
     pub fn ready(&self, id: u64) -> bool {
-        id == LOCAL
+        (id == LOCAL && !self.daemon_mode())
             || matches!(self.connections.sessions.get(&id), Some(Ok(remote)) if remote.view.is_some())
+    }
+
+    pub fn daemon_mode(&self) -> bool {
+        self.connections.sessions.contains_key(&LOCAL)
+    }
+
+    #[cfg(unix)]
+    pub fn set_daemon_mode(&mut self, enabled: bool) -> Result<()> {
+        use crate::daemon;
+        if enabled {
+            let result = daemon::start(self.core());
+            if result.is_err() && !daemon::enabled(self.core())? {
+                return result;
+            }
+            if !self.playback()?.borrow().status().map_err(|e| e.to_string())?.remote {
+                self.playback()?
+                    .borrow_mut()
+                    .control(::musikcore::PlaybackCommand::Stop)
+                    .map_err(|e| e.to_string())?;
+            }
+            /* use the normal connection callbacks without adding an editable
+            server to the saved list. a failed restore stays available for retry. */
+            let session = result.and_then(|_| {
+                Remote::start(
+                    self,
+                    &Server {
+                        id: LOCAL,
+                        connect_local: true,
+                        control_playback_on_server: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            self.connections.sessions.insert(LOCAL, session);
+        } else {
+            let started = matches!(self.connections.sessions.get(&LOCAL), Some(Ok(_)));
+            daemon::stop(self.core(), started)?;
+            if self.connections.bound.is_some() {
+                self.bind_tab(None)?;
+            }
+            self.connections.sessions.remove(&LOCAL);
+            self.connections.inactive.remove(&Some(LOCAL));
+            self.core()
+                .plugins()
+                .apply_settings(crate::settings::SERVER_ID)
+                .map_err(|e| e.to_string())?;
+        }
+        self.connections.pending = None;
+        self.connections.dirty |= self.profiles().selected != LOCAL;
+        self.connections.profiles.selected = LOCAL;
+        Ok(())
     }
 
     pub fn move_tab(&mut self, from: usize, to: usize) {
@@ -142,8 +193,8 @@ impl Library {
         if id == LOCAL {
             return Ok(());
         }
-        if self.connections.bound == id {
-            self.bind_tab(LOCAL)?;
+        if self.connections.bound == Some(id) {
+            self.bind_tab(None)?;
         }
         if self.connections.pending == Some(id) {
             self.connections.pending = None;
@@ -155,7 +206,7 @@ impl Library {
             remote.session.disconnect().map_err(|e| e.to_string())?;
             remote.disconnected_by_user = true;
             remote.view = None;
-            if let Some(sidebar) = self.connections.inactive.get_mut(&id) {
+            if let Some(sidebar) = self.connections.inactive.get_mut(&Some(id)) {
                 sidebar.playlists = Rc::default();
                 sidebar.page = View::Library;
             }
@@ -166,6 +217,10 @@ impl Library {
 
     pub fn reconnect(&mut self, id: u64) -> Result<()> {
         if self.profiles().tabs.contains(&id) && self.offline_reason(id).is_some() {
+            #[cfg(unix)]
+            if id == LOCAL {
+                return self.set_daemon_mode(true);
+            }
             let server = self.profiles().get(id).unwrap().clone();
             self.open_session(&server)?;
         }
@@ -205,7 +260,7 @@ impl Library {
             if !profiles.get(id).is_some_and(|updated| server.same_session(updated)) {
                 self.disconnect(id)?;
                 self.connections.sessions.remove(&id);
-                self.connections.inactive.remove(&id);
+                self.connections.inactive.remove(&Some(id));
             } else if old.tabs.contains(&id) && !profiles.tabs.contains(&id) {
                 self.close_tab(id)?;
             }
@@ -232,10 +287,15 @@ impl Library {
         self.connections.dirty |= !startup;
         self.connections.profiles = profiles;
         self.connections.pending = focus;
-        if self.ready(selected) && (self.connections.bound != selected || playback_changed) {
-            self.bind_tab(selected)?;
+        let target = self.session_for(selected);
+        if self.ready(selected) && (self.connections.bound != target || playback_changed) {
+            self.bind_tab(target)?;
         }
         Ok(())
+    }
+
+    fn session_for(&self, id: u64) -> Option<u64> {
+        (self.ready(id) && self.connections.sessions.contains_key(&id)).then_some(id)
     }
 
     pub fn select_tab(&mut self, id: u64) -> Result<()> {
@@ -246,11 +306,7 @@ impl Library {
         if !self.disconnected_by_user(id) {
             self.reconnect(id)?;
         }
-        let bound = if self.ready(id) {
-            id
-        } else {
-            LOCAL
-        };
+        let bound = self.session_for(id);
         if bound != self.connections.bound {
             self.bind_tab(bound)?;
         }
@@ -285,7 +341,7 @@ impl Library {
                 }
                 remote.failure = None;
                 if self.connections.pending == Some(id) || self.profiles().selected == id {
-                    self.bind_tab(id)?;
+                    self.bind_tab(Some(id))?;
                     self.connections.dirty |= self.profiles().selected != id;
                     self.connections.profiles.selected = id;
                     if self.connections.pending == Some(id) {
@@ -309,12 +365,12 @@ impl Library {
         if let Some(error) = remote.failure.clone() {
             self.activity.append(&format!("{}: {error}", self.profiles().title(id)));
         }
-        if self.connections.bound == id {
-            self.bind_tab(LOCAL)?;
+        if self.connections.bound == Some(id) {
+            self.bind_tab(None)?;
         }
         if let Some(Ok(remote)) = self.connections.sessions.get_mut(&id) {
             remote.view = None;
-            if let Some(sidebar) = self.connections.inactive.get_mut(&id) {
+            if let Some(sidebar) = self.connections.inactive.get_mut(&Some(id)) {
                 sidebar.playlists = Rc::default();
                 sidebar.page = View::Library;
             }
@@ -328,19 +384,20 @@ impl Library {
         };
         server.control_playback_on_server = !server.control_playback_on_server;
         self.connections.dirty = true;
-        if self.connections.bound == id {
-            self.bind_tab(id)?;
+        if self.connections.bound == Some(id) {
+            self.bind_tab(Some(id))?;
         }
         Ok(())
     }
 
     pub(crate) fn controls_server(&self, id: u64) -> bool {
-        self.profiles().get(id).is_some_and(|server| server.control_playback_on_server)
+        (id == LOCAL && self.daemon_mode())
+            || self.profiles().get(id).is_some_and(|server| server.control_playback_on_server)
     }
 
-    fn bind_tab(&mut self, id: u64) -> Result<()> {
+    fn bind_tab(&mut self, id: Option<u64>) -> Result<()> {
         let view = self.view(id);
-        let destination = if self.controls_server(id) {
+        let destination = if id.is_some_and(|key| self.controls_server(key)) {
             PlaybackDestination::Remote(Some(view))
         } else {
             PlaybackDestination::Local
@@ -414,15 +471,16 @@ impl Library {
             }
             return Ok(true);
         }
-        let tab = if belongs(&self.local) {
-            Some(LOCAL)
+        let sidebar = if belongs(&self.local) {
+            self.connections.inactive.get_mut(&None)
         } else {
-            self.connections
-                .sessions
-                .iter()
-                .find_map(|(key, remote)| belongs(remote.as_ref().ok()?.view()?).then_some(*key))
+            let session =
+                self.connections.sessions.iter().find_map(|(key, remote)| {
+                    belongs(remote.as_ref().ok()?.view()?).then_some(*key)
+                });
+            session.and_then(|id| self.connections.inactive.get_mut(&Some(id)))
         };
-        if let Some(sidebar) = tab.and_then(|tab| self.connections.inactive.get_mut(&tab)) {
+        if let Some(sidebar) = sidebar {
             Rc::make_mut(&mut sidebar.playlists).retain(|p| p.id != id);
             if let Some(entry) = saved {
                 Rc::make_mut(&mut sidebar.playlists).push(entry);
@@ -435,17 +493,17 @@ impl Library {
 
     pub(super) fn remote_playlist_view(&self) -> ::musikcore::Result<::musikcore::Library> {
         /* a second view shares the connection without inheriting the track filter. */
-        self.connections.sessions[&self.connections.bound]
+        self.connections.sessions[&self.connections.bound.expect("remote library")]
             .as_ref()
             .expect("bound remote")
             .session
             .library()
     }
 
-    pub(super) fn view(&self, id: u64) -> &::musikcore::Library {
-        if id == LOCAL {
+    pub(super) fn view(&self, id: Option<u64>) -> &::musikcore::Library {
+        let Some(id) = id else {
             return &self.local;
-        }
+        };
         self.connections.sessions[&id]
             .as_ref()
             .ok()
