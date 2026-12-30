@@ -50,6 +50,8 @@ namespace musik { namespace cube { namespace prefs {
         extern const std::string AutoUpdateCheck;
         extern const std::string LastAcknowledgedUpdateVersion;
         extern const std::string LastVisualizer;
+        extern const std::string LastIntegratedVisualizer;
+        extern const std::string VisualizerBlackBackground;
         extern const std::string TrackSearchSortOrder;
         extern const std::string CategoryTrackListSortOrder;
         extern const std::string RatingPositiveChar;

@@ -4,6 +4,7 @@ set(musikcube_sources
   app/layout/BrowseLayoutPlaylists.cpp
   app/layout/CategorySearchLayout.cpp
   app/layout/ConsoleLayout.cpp
+  app/layout/VisualizerLayout.cpp
   app/layout/DirectoryLayout.cpp
   app/layout/HotkeysLayout.cpp
   app/layout/LibraryLayout.cpp
@@ -48,6 +49,9 @@ set(musikcube_sources
   app/util/TrackRowRenderers.cpp
   app/util/UpdateCheck.cpp
   app/util/WindowUtil.cpp
+  app/visualizer/Galleria.cpp
+  app/visualizer/Nightfall.cpp
+  app/visualizer/Renderer.cpp
   app/window/CategoryListView.cpp
   app/window/CategoryListViewPlaylists.cpp
   app/window/LibraryHeaderWindow.cpp

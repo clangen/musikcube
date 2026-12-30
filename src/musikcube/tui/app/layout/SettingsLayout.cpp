@@ -116,6 +116,7 @@ static std::vector<api::SettingField> advancedSettings(const api::Settings& pref
     addBool(cube::prefs::keys::ContinuousBoxBorders, cube::prefs::defaults::ContinuousBoxBorders);
 #endif
     addBool(cube::prefs::keys::AutoHideCommandBar, false);
+    addBool(cube::prefs::keys::VisualizerBlackBackground, false);
     if (prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL)) {
         addInt(MC_SETTING_KEY_REMOTE_LIBRARY_LATENCY_TIMEOUT_MS, 5000);
         addBool(MC_SETTING_KEY_REMOTE_LIBRARY_IGNORE_VERSION_MISMATCH, false);

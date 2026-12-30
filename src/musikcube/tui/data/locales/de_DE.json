@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "bitte geben sie eine zahl zwischen {{minimum}} und {{maximum}} ein, um fortzufahren.",
     "validator_dialog_number_parse_error": "bitte geben sie eine zahl ein, um fortzufahren.",
     "validator_dialog_title": "validierungsfehler",
-    "visualizer_overlay_no_visualizers_message": "keine visualisierungen gefunden!",
+    "visualizer_integrated": "integriert",
+    "visualizer_hide": "ausblenden",
+    "visualizer_view": "Ansicht",
     "visualizer_overlay_title": "visualisierungen"
   }
 }

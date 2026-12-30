@@ -57,6 +57,7 @@
 namespace musik {
     namespace cube {
         class SettingsLayout;
+        class VisualizerLayout;
         class LibraryLayout;
         class LibraryNotConnectedLayout;
         class MainLayout : public cursespp::AppLayout {
@@ -95,7 +96,7 @@ namespace musik {
 
                 void RunUpdateCheck();
                 void SetInitialLayout();
-                void SwitchToLibraryLayout();
+                LayoutPtr ResolveLibraryLayout();
                 void CloseLibraryLayout();
                 void SwitchToPlayQueue();
 
@@ -107,6 +108,7 @@ namespace musik {
                 LibraryConnections connections;
                 std::shared_ptr<LibraryHeaderWindow> libraryHeader;
                 std::shared_ptr<cursespp::LayoutBase> consoleLayout;
+                std::shared_ptr<VisualizerLayout> visualizerLayout;
                 std::shared_ptr<LibraryLayout> libraryLayout;
                 std::shared_ptr<LibraryNotConnectedLayout> libraryNotConnectedLayout;
                 std::shared_ptr<SettingsLayout> settingsLayout;

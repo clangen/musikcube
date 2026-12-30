@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "请输入一个 {{minimum}} 到 {{maximum}} 之间的数字。",
     "validator_dialog_number_parse_error": "请输入数字。",
     "validator_dialog_title": "验证错误",
-    "visualizer_overlay_no_visualizers_message": "未发现可视化效果。",
+    "visualizer_integrated": "内置",
+    "visualizer_hide": "隐藏",
+    "visualizer_view": "视图",
     "visualizer_overlay_title": "可视化效果"
   }
 }

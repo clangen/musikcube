@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "続行するには {{minimum}} ～ {{maximum}} の値を入力してください。",
     "validator_dialog_number_parse_error": "続行するには数字を入力してください。",
     "validator_dialog_title": "バリデーション エラー",
-    "visualizer_overlay_no_visualizers_message": "ビジュアライザーが見つかりません！",
+    "visualizer_integrated": "内蔵",
+    "visualizer_hide": "非表示",
+    "visualizer_view": "表示",
     "visualizer_overlay_title": "ビジュアライザー"
   }
 }

@@ -396,7 +396,9 @@
     "validator_dialog_number_parse_bounded_error": "please enter a number between {{minimum}} and {{maximum}} to continue.",
     "validator_dialog_number_parse_error": "please enter a number to continue.",
     "validator_dialog_title": "validation error",
-    "visualizer_overlay_no_visualizers_message": "no visualizers found!",
+    "visualizer_integrated": "integrated",
+    "visualizer_hide": "hide",
+    "visualizer_view": "view",
     "visualizer_overlay_title": "visualizers"
   }
 }

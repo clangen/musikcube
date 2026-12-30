@@ -196,7 +196,8 @@ async function checkSettings(terminal, { staged, hasServer }) {
   if (!terminal.isConpty) {
     await checkKeyBindings(terminal);
   }
-  if (staged.some(name => /^(?:lib)?supereqdsp\./.test(name))) {
+  const equalizer = staged.some(name => /^(?:lib)?supereqdsp\./.test(name));
+  if (equalizer) {
     terminal.send('\x05');
     await terminal.expect('frequency bands');
     terminal.send('\t' + RIGHT);
@@ -208,13 +209,61 @@ async function checkSettings(terminal, { staged, hasServer }) {
   }
   const nullPlugin = staged.find(name => /^(?:lib)?nullout\./.test(name));
   if (nullPlugin) {
+    const expectSpectrumBackground = color => terminal.waitFor(() =>
+      terminal.screen.cells.at(-2).some((cell, x) =>
+        cell === '▆' && terminal.screen.styles.at(-2)[x]?.[1] === color),
+      'spectrum background ' + color, 1500);
     terminal.send('v');
-    await terminal.expect('no visualizers found!');
+    await terminal.expect('integrated', { timeoutMs: 1500 });
     terminal.send('\r');
-    await terminal.expect('playback is stopped', { absent: 'no visualizers found!' });
+    await terminal.expect('1 Spectrum', { absent: 'visualizers' });
+    await terminal.waitFor(() => {
+      const bar = terminal.screen.cells.at(-1).join('');
+      return ['1 Spectrum', '1-5  view', 'h  hide', 'ESC  close'].every(label => bar.includes(label)) &&
+        !bar.includes('quit') && !bar.includes('library');
+    }, 'visualizer controls and mode in the command bar', 1500);
+    if (!terminal.isConpty) {
+      await expectSpectrumBackground('#171717');
+    }
+    await clickLabel(terminal, '1-5  view');
+    await terminal.expect('2 Ridgeline');
+    terminal.send(RIGHT);
+    await terminal.expect('3 Phosphor');
+    terminal.send('4');
+    await terminal.expect('4 Nightfall');
     await terminal.resize(28, 140);
-    await terminal.waitFor(() => terminal.screen.text().split('\n')[27]?.includes('^D  quit'),
-      'redrawn command bar after resizing');
+    await terminal.waitFor(() => terminal.screen.text().split('\n')[27]?.includes('4 Nightfall'),
+      'visualizer command bar after resizing');
+    terminal.send('5');
+    await terminal.expect('5 Galleria');
+    if (equalizer) {
+      terminal.send('\x05');
+      await terminal.expect('frequency bands');
+      terminal.send('\x1b');
+      await terminal.expect('5 Galleria', { absent: 'frequency bands' });
+    }
+    await clickLabel(terminal, 'h  hide');
+    await terminal.waitFor(() => !terminal.screen.text().includes('5 Galleria') &&
+      !terminal.screen.text().includes('ESC  close'), 'full-screen visualizer');
+    terminal.send('h');
+    await terminal.expect('5 Galleria');
+    await clickLabel(terminal, 'ESC  close');
+    await terminal.expect('playback is stopped', { absent: '5 Galleria' });
+    terminal.send('V');
+    await terminal.expect('5 Galleria', { absent: 'visualizers' });
+    terminal.send('`');
+    await terminal.expect('debug logs', { absent: '5 Galleria', timeoutMs: 1500 });
+    terminal.send('V');
+    await terminal.expect('5 Galleria', { absent: 'debug logs' });
+    terminal.send('\x1b');
+    await terminal.expect('debug logs', { absent: '5 Galleria' });
+    terminal.send('V');
+    await terminal.expect('5 Galleria', { absent: 'debug logs' });
+    terminal.send('v');
+    await terminal.waitFor(() => terminal.screen.text().includes('debug logs') &&
+      !terminal.screen.text().includes('▀') &&
+      terminal.screen.text().split('\n')[27]?.includes('^D  quit'),
+      'console and command bar restored after closing Galleria');
     terminal.send('s');
     await terminal.expect('output driver: Null');
     await checkSettingsGroups(terminal, hasServer);
@@ -277,6 +326,13 @@ async function checkSettings(terminal, { staged, hasServer }) {
     await terminal.expect('configure plugins', { absent: `(${nullPlugin})` });
 
     terminal.send('\t\r');
+    const black = () => advancedSetting(terminal.screen, 'VisualizerBlackBackground');
+    await terminal.waitFor(() => black()?.value === 'false', 'visualizer follows the standard background');
+    terminal.send(HOME + DOWN.repeat(black().index) + '\r');
+    await terminal.waitFor(() => terminal.screen.text().split('\n').some(row => /│ true\s+│/.test(row)),
+      'visualizer background choices');
+    terminal.send(END + '\r');
+    await terminal.waitFor(() => black()?.value === 'true', 'black visualizer background enabled');
     const duration = () => advancedSetting(terminal.screen, 'CrossfadeDurationMs');
     await terminal.waitFor(() => duration()?.value === '1500', 'default crossfade duration', 1500);
     if (!terminal.isConpty) {
@@ -303,6 +359,16 @@ async function checkSettings(terminal, { staged, hasServer }) {
     }
     terminal.send('\x1b');
     await terminal.expect('configure plugins', { absent: 'AutoHideCommandBar' });
+
+    terminal.send('V');
+    await terminal.expect('5 Galleria');
+    terminal.send('1');
+    await terminal.expect('1 Spectrum');
+    if (!terminal.isConpty) {
+      await expectSpectrumBackground('rgb(0,0,0)');
+    }
+    terminal.send('q');
+    await terminal.expect('configure plugins', { absent: '1 Spectrum' });
 
     await clickLabel(terminal, '> last.fm');
     await terminal.expect('no last.fm account registered');

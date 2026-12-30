@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "пожалуйста, введите число между {{minimum}} и {{maximum}} для продолжения.",
     "validator_dialog_number_parse_error": "пожалуйста, введите число для продолжения.",
     "validator_dialog_title": "ошибка подтверждения",
-    "visualizer_overlay_no_visualizers_message": "визуализации не найдены!",
+    "visualizer_integrated": "встроенный",
+    "visualizer_hide": "скрыть",
+    "visualizer_view": "вид",
     "visualizer_overlay_title": "визуализации"
   }
 }

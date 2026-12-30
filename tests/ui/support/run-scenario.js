@@ -20,6 +20,7 @@ const {
 } = require('./library');
 const { checkSearch, checkSortOrder } = require('../scenarios/track-search');
 const { stageLocale, checkLocale } = require('../scenarios/locale');
+const { checkIntegrated } = require('../scenarios/visualizer');
 const { checkLyrics } = require('../scenarios/lyrics');
 const { appendToQueue, checkQueue } = require('../scenarios/queue');
 const { checkTransport, checkVisualizer, openOutputGate } = require('../scenarios/transport');
@@ -28,7 +29,7 @@ const { checkBrowse } = require('../scenarios/browse');
 const { checkSettings, startLastFmFixture } = require('../scenarios/settings');
 
 /* Stage the production app/assets with only the plugins required to index the generated fixture. */
-function stageRuntime(runtime, binaryDir, { settings, lyrics, localDaemon }) {
+function stageRuntime(runtime, binaryDir, { settings, nullOutput, localDaemon }) {
   const stage = (source, destination) => {
     if (isWindows) fs.cpSync(source, destination, { recursive: true });
     else fs.symlinkSync(fs.realpathSync(source), destination);
@@ -48,7 +49,7 @@ function stageRuntime(runtime, binaryDir, { settings, lyrics, localDaemon }) {
   for (const name of fs.readdirSync(join(binaryDir, 'plugins'))) {
     if (isWindowsPluginDependency(name) || /^(?:lib)?(?:taglibreader|taglib_plugin|ffmpegdecoder)\./.test(name) ||
         (settings && /^(?:lib)?(?:nullout|supereqdsp|server|gmedecoder)\./.test(name)) ||
-        (lyrics && /^(?:lib)?nullout\./.test(name))) {
+        (nullOutput && /^(?:lib)?nullout\./.test(name))) {
       stage(join(binaryDir, 'plugins', name), join(runtime, 'plugins', name));
     }
   }
@@ -63,6 +64,7 @@ async function seedLibrary(runtime, build, tracks, scenario) {
       join(SOURCE, 'tests/scripts/seed-test-library.js'),
       '--tracks', String(tracks),
       ...(scenario === 'lyrics' ? ['--embedded-lyrics', '--seconds', '8'] : []),
+      ...(scenario === 'visualizer' ? ['--tone', '--seconds', '12'] : []),
       ...(scenario === 'untitled-tracks' ? ['--title-fallbacks'] : []),
       '--indexer', join(runtime, seederName),
       '--fixture-dir', runtime, build,
@@ -105,15 +107,24 @@ async function checkWorkflow(runtime, database, screenshots,
   settings.ShowDotfiles = false;
   settings.FirstRunSettingsDisplayed = true;
   settings.AutoUpdateCheck = false;
+  if (scenario === 'visualizer') {
+    settings.AutoHideCommandBar = true;
+  }
   if (scenario === 'library-tabs') {
     /* 3.0.5 saved one unscoped browsing session for all libraries. */
     fs.writeFileSync(join(fixture, 'musikcube', 'session.json'), JSON.stringify({
       LastLibraryView: 'TrackFilter', LastTrackFilter: 'legacy filter',
     }));
   }
-  if (scenario === 'term' || scenario === 'locale') {
+  if (scenario === 'term' || scenario === 'locale' || scenario === 'visualizer') {
+    const server = { id: 1, name: 'home', host: 'localhost' };
+    if (scenario === 'visualizer') {
+      /* use an unused port so the disconnected tab cannot reach a local musikcubed. */
+      server.host = '127.0.0.1';
+      [server.metadata_port] = await require('../scenarios/local-daemon').daemonPorts();
+    }
     fs.writeFileSync(join(fixture, 'musikcube', 'remote-libraries.json'), JSON.stringify({
-      servers: [{ id: 1, name: 'home', host: 'localhost' }], tabs: [0, 1], selected: 0,
+      servers: [server], tabs: [0, 1], selected: 0,
     }));
   }
   if (scenario === 'term') {
@@ -297,6 +308,7 @@ async function checkWorkflow(runtime, database, screenshots,
     }
     if (!pilot && scenario === 'locale') await checkLocale(terminal);
     if (!pilot && scenario === 'lyrics') await checkLyrics(terminal);
+    if (!pilot && scenario === 'visualizer') await checkIntegrated(terminal);
 
     /* The driver must observe a clean application exit, not just a screen that
        happened to match before a shutdown crash. */
@@ -376,7 +388,7 @@ async function main(defaultScenario) {
   });
 
   if (values.help) {
-    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|library-tabs|local-daemon|locale|lyrics|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
+    console.log(`Usage: node ${basename(process.argv[1])} [--build-dir <dir>] [--bin-dir <dir>] [--conpty-host <launcher.exe>] [--screenshots <dir>] [--tracks <count>] [--runs <count>] [--windows] [--scenario search|queue|playlists|smart-playlists|browse|settings|playback-mode|library-tabs|local-daemon|locale|lyrics|visualizer|transport|term|untitled-tracks|all] [--capture-output <path>] [--playback-mode gapless|crossfade] [--compare | --pilot-control <dir>] [--cache-pages <count>] [--prefetch-pages <count>]`);
     return;
   }
   if (isWindows && !values['conpty-host']) {
@@ -386,7 +398,7 @@ async function main(defaultScenario) {
     throw new Error('Windows builds do not provide the ABI-only search pilot');
   }
 
-  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'library-tabs', 'local-daemon', 'locale', 'lyrics', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
+  if (!['search', 'queue', 'playlists', 'smart-playlists', 'browse', 'settings', 'playback-mode', 'library-tabs', 'local-daemon', 'locale', 'lyrics', 'visualizer', 'transport', 'term', 'untitled-tracks', 'all'].includes(values.scenario)) {
     throw new Error('Unknown UI scenario: ' + values.scenario);
   }
   if (values.scenario === 'transport' && !values['capture-output']) {
@@ -435,10 +447,10 @@ async function main(defaultScenario) {
   await withRuntime(runtime, async () => {
     /* Stage each implementation separately to prevent loading the wrong core
        library while retaining the same library for comparison runs. */
-    const lyrics = values.scenario === 'lyrics';
+    const nullOutput = ['lyrics', 'visualizer'].includes(values.scenario);
     const localDaemon = values.scenario === 'local-daemon';
     stageRuntime(runtime, resolve(values['bin-dir']), {
-      settings: ['all', 'settings', 'local-daemon'].includes(values.scenario), lyrics, localDaemon,
+      settings: ['all', 'settings', 'local-daemon'].includes(values.scenario), nullOutput, localDaemon,
     });
     if (values.scenario === 'locale') stageLocale(runtime);
     if (values.scenario === 'transport') {

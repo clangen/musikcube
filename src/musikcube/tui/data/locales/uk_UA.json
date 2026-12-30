@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "please enter a number between {{minimum}} and {{maximum}} to continue.",
     "validator_dialog_number_parse_error": "введіть номер щоб продовжити.",
     "validator_dialog_title": "помилка перевірки",
-    "visualizer_overlay_no_visualizers_message": "не знайдено візуалізаторів!",
+    "visualizer_integrated": "вбудований",
+    "visualizer_hide": "сховати",
+    "visualizer_view": "вигляд",
     "visualizer_overlay_title": "візуалізатор"
   }
 }

@@ -48,6 +48,8 @@ namespace musik { namespace cube { namespace prefs {
     const std::string keys::AutoUpdateCheck = "AutoUpdateCheck";
     const std::string keys::LastAcknowledgedUpdateVersion = "LastAcknowledgedUpdateVersion";
     const std::string keys::LastVisualizer = "LastVisualizer";
+    const std::string keys::LastIntegratedVisualizer = "LastIntegratedVisualizer";
+    const std::string keys::VisualizerBlackBackground = "VisualizerBlackBackground";
     const std::string keys::TrackSearchSortOrder = "TrackSearchSortOrder";
     const std::string keys::CategoryTrackListSortOrder = "CategoryTrackListSortOrder";
     const std::string keys::RatingPositiveChar = "RatingPositiveChar";

@@ -37,6 +37,7 @@
 #include <musikcore/common/InternalSettingKeys.h>
 
 #include <musikcore/settings.hpp>
+#include <musikcore/visualizer.hpp>
 
 #include <cursespp/ToastOverlay.h>
 
@@ -48,6 +49,8 @@
 #include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
 #include <app/layout/ConsoleLayout.h>
+#include <app/layout/VisualizerLayout.h>
+#include <app/overlay/VisualizerOverlay.h>
 #include <app/layout/LyricsLayout.h>
 #include <app/layout/LibraryLayout.h>
 #include <app/layout/LibraryNotConnectedLayout.h>
@@ -111,7 +114,7 @@ MainLayout::~MainLayout() {
 
 void MainLayout::RefreshCommandBar() {
     AppLayout::RefreshCommandBar();
-    if (this->GetLayout()) {
+    if (this->GetLayout() && this->GetLayout() != this->visualizerLayout) {
         this->CommandBar()->AddShortcut(App::Instance().GetQuitKey(), _TSTR("shortcuts_quit"));
     }
 }
@@ -139,9 +142,11 @@ void MainLayout::OnChildVisibilityChanged(bool visible, IWindow* child) {
 }
 
 void MainLayout::OnLayout() {
+    const bool visualizing = this->visualizerLayout && this->GetLayout() == this->visualizerLayout;
+    const bool fullScreen = visualizing && this->visualizerLayout->IsFullScreen();
     this->libraryHeader->MoveAndResize(0, 0, this->GetContentWidth(), 1);
-    this->SetPadding(this->libraryHeader->IsVisibleInParent() ? 1 : 0, 0, 0, 0);
-    AppLayout::OnLayout();
+    this->SetPadding(!fullScreen && this->libraryHeader->IsVisibleInParent() ? 1 : 0, 0, 0, 0);
+    this->LayoutContent(visualizing ? fullScreen : this->GetAutoHideCommandBar());
 }
 
 IWindowPtr MainLayout::FocusedBar() {
@@ -177,6 +182,24 @@ bool MainLayout::KeyPress(const std::string& key) {
         return true;
     }
 
+    const bool toggleVisualizer = Hotkeys::Is(Hotkeys::ToggleVisualizer, key) ||
+        Hotkeys::Is(Hotkeys::ToggleLastVisualizer, key);
+    if (this->visualizerLayout && this->GetLayout() == this->visualizerLayout) {
+        if (toggleVisualizer || key == "^[" || key == "ESC" || key == "q") {
+            this->PopLayout();
+            return true;
+        }
+        if (key == "h") {
+            if (this->FocusedBar()) {
+                this->BlurBar();
+            }
+            this->visualizerLayout->SetFullScreen(!this->visualizerLayout->IsFullScreen());
+            this->Layout();
+            this->visualizerLayout->Redraw();
+            return true;
+        }
+    }
+
     /* deal with top-level view switching first. */
     if (Hotkeys::Is(Hotkeys::NavigateConsole, key)) {
         this->SetLayout(this->consoleLayout);
@@ -191,11 +214,20 @@ bool MainLayout::KeyPress(const std::string& key) {
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::NavigateLibrary, key)) {
-        this->SwitchToLibraryLayout();
+        this->SetLayout(this->ResolveLibraryLayout());
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::NavigateSettings, key)) {
         this->SetLayout(this->settingsLayout);
+        return true;
+    }
+    else if (toggleVisualizer && this->CanControlPlayback()) {
+        if (api::HideVisualizer(this->musikcore) == MC_ERROR_NOT_FOUND) {
+            const auto mode = Hotkeys::Is(Hotkeys::ToggleLastVisualizer, key)
+                ? VisualizerOverlay::Mode::LastUsed
+                : VisualizerOverlay::Mode::Choose;
+            VisualizerOverlay::Show(this->musikcore, mode);
+        }
         return true;
     }
     else if (key == "M-`") {
@@ -252,6 +284,9 @@ void MainLayout::Start() {
 }
 
 void MainLayout::Shutdown() {
+    if (this->visualizerLayout && this->GetLayout() == this->visualizerLayout) {
+        this->SetLayout(nullptr);
+    }
     this->Remove(message::RetryPause);
     this->CancelIndexerRefresh();
     this->playbackListener.UnregisterListener();
@@ -343,6 +378,15 @@ void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
         this->RefreshCommandBar();
         this->UpdateLibraryHeader();
     }
+    else if (type == message::JumpToVisualizer) {
+        if (!this->visualizerLayout) {
+            this->visualizerLayout = std::make_shared<VisualizerLayout>(this->musikcore);
+        }
+        if (this->GetLayout() != this->visualizerLayout) {
+            this->visualizerLayout->SetFullScreen(this->GetAutoHideCommandBar());
+            this->PushLayout(this->visualizerLayout);
+        }
+    }
     else if (type == message::JumpToConsole) {
         this->SetLayout(this->consoleLayout);
     }
@@ -356,7 +400,7 @@ void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
         this->SetLayout(this->hotkeysLayout);
     }
     else if (type == message::JumpToLibrary) {
-        this->SwitchToLibraryLayout();
+        this->SetLayout(this->ResolveLibraryLayout());
     }
     else if (type == message::JumpToPlayQueue) {
         this->SwitchToPlayQueue();
@@ -416,7 +460,7 @@ bool MainLayout::IsLibraryConnected() {
 
 void MainLayout::SetInitialLayout() {
     if (this->connections.Active() != LocalLibrary || this->musikcore.GetLibraryStatus().configured) {
-        this->SwitchToLibraryLayout();
+        this->SetLayout(this->ResolveLibraryLayout());
     }
     else {
         this->SetLayout(this->settingsLayout);
@@ -425,30 +469,27 @@ void MainLayout::SetInitialLayout() {
 
 void MainLayout::SwitchToPlayQueue() {
     if (this->IsLibraryConnected()) {
-        this->SwitchToLibraryLayout();
+        this->SetLayout(this->ResolveLibraryLayout());
         if (this->libraryLayout) {
             this->libraryLayout->KeyPress(Hotkeys::Get(Hotkeys::NavigateLibraryPlayQueue));
         }
     }
 }
 
-void MainLayout::SwitchToLibraryLayout() {
-    if (this->IsLibraryConnected()) {
-        if (!this->libraryLayout) {
-            const auto selected = this->musikcore.GetLibrary();
-            if (!selected) {
-                this->SetLayout(this->libraryNotConnectedLayout);
-                return;
-            }
-            this->libraryLayout =
-                std::make_shared<LibraryLayout>(this->musikcore, this->connections.OpenLayoutSettings());
-        }
-        this->SetLayout(this->libraryLayout);
-    }
-    else {
+AppLayout::LayoutPtr MainLayout::ResolveLibraryLayout() {
+    if (!this->IsLibraryConnected()) {
         this->CloseLibraryLayout();
-        this->SetLayout(this->libraryNotConnectedLayout);
+        return this->libraryNotConnectedLayout;
     }
+
+    if (!this->libraryLayout) {
+        if (!this->musikcore.GetLibrary()) {
+            return this->libraryNotConnectedLayout;
+        }
+        this->libraryLayout =
+            std::make_shared<LibraryLayout>(this->musikcore, this->connections.OpenLayoutSettings());
+    }
+    return this->libraryLayout;
 }
 
 void MainLayout::CloseLibraryLayout() {
@@ -471,17 +512,17 @@ void MainLayout::OnLibraryChanged(bool libraryChanged) {
     }
     this->Remove(message::RetryPause);
     this->CancelIndexerRefresh();
-    const auto currentLayout = this->GetLayout();
-    const bool showingLibrary = currentLayout == this->libraryLayout ||
-        currentLayout == this->libraryNotConnectedLayout;
+    const auto root = this->GetRootLayout();
+    const bool libraryRoot = root == this->libraryLayout || root == this->libraryNotConnectedLayout;
 
     /* disconnect and reconnect can arrive together. retire the old view either way. */
     this->CloseLibraryLayout();
 
-    if (showingLibrary) {
-        this->SwitchToLibraryLayout();
+    if (libraryRoot) {
+        /* a library change can arrive while another layout is on top. */
+        this->ReplaceRootLayout(this->ResolveLibraryLayout());
     }
-    else if (currentLayout == this->settingsLayout) {
+    else if (root == this->settingsLayout) {
         /* daemon mode changes whether the local server setting is available. */
         this->settingsLayout->Layout();
     }

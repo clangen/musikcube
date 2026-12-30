@@ -1,10 +1,11 @@
 /* Check that Cube applies a locale resource's overlay width. */
 const fs = require('node:fs');
 const { join } = require('node:path');
-const { DOWN, UP, expectLibraryTab, libraryTabSelected } = require('../support/library');
+const { DOWN, UP, FIRST_TRACK, expectLibraryTab, expectSelectedSearchTrack, libraryTabSelected } = require('../support/library');
 
 const SORT_OVERLAY_WIDTH = 60;
 const local = 'configure the local music library and folders';
+const integrated = 'visualizers built into this terminal';
 const remote = 'configure your remote music library connections';
 
 function stageLocale(runtime) {
@@ -20,6 +21,9 @@ function stageLocale(runtime) {
   resource.strings.settings_library_show_tab = 'show this library in the tab bar';
   resource.strings.settings_library_type_remote_wss_port = 'metadata service port:';
   resource.strings.shortcuts_play_queue = 'current play queue';
+  resource.strings.visualizer_integrated = integrated;
+  resource.strings.visualizer_view = 'choose view';
+  resource.strings.visualizer_hide = 'hide bar';
   if (fs.lstatSync(locales).isSymbolicLink()) {
     fs.unlinkSync(locales);
     fs.mkdirSync(locales);
@@ -44,6 +48,26 @@ async function checkLocale(terminal) {
   }, 'sort overlay with locale-specific width');
   terminal.send('\x1b');
   await terminal.expect('tracks (sorted by', { absent: 'select sort order' });
+  terminal.send('v');
+  await terminal.expect(integrated, { timeoutMs: 1500 });
+  terminal.send('\r');
+  const hasControls = row => ['1-5  choose view', 'h  hide bar', 'ESC  close', '2 Ridgeline']
+    .every(label => row?.includes(label));
+  await terminal.expect('1 Spectrum', { absent: integrated });
+  terminal.send('2');
+  await terminal.waitFor(() => hasControls(terminal.screen.cells.at(-1).join('')),
+    'translated visualizer shortcuts and longest mode name');
+  await terminal.resize(12, 54);
+  await terminal.waitFor(() => {
+    const rows = terminal.screen.text().split('\n');
+    return libraryTabSelected(terminal, 'local library') && hasControls(rows[11]);
+  }, 'all visualizer shortcuts on the last row at the minimum terminal size');
+  await terminal.resize(18, 140);
+  await terminal.waitFor(() => hasControls(terminal.screen.text().split('\n')[17]),
+    'visualizer shortcuts on the last row after growing the terminal');
+  terminal.send('q');
+  await terminal.expect('tracks (sorted by', { absent: '2 Ridgeline' });
+  await expectSelectedSearchTrack(terminal, FIRST_TRACK);
   terminal.send('s');
   await terminal.expect('> ' + remote);
   await terminal.resize(12, 54);

@@ -72,6 +72,7 @@ namespace musik {
             static const int ConfigureRemoteLibraries = First + 29;
             static const int SetDaemonMode            = First + 30;
             static const int HotkeysChanged           = First + 31;
+            static const int JumpToVisualizer         = First + 32;
 
         }
     }

@@ -79,6 +79,13 @@ if(BUILD_TESTING AND TARGET musikcube AND TARGET ffmpegdecoder AND (TARGET tagli
       --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>" --tracks 20)
     set_tests_properties(musikcube.ui.term PROPERTIES LABELS "ui;musikcube;terminal;contract" TIMEOUT 90)
   endif()
+  if(UNIX AND TARGET nullout)
+    add_test(NAME musikcube.ui.visualizer COMMAND "${MUSIKCORE_TEST_NODE}"
+      "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/visualizer.js"
+      --build-dir "${PROJECT_BINARY_DIR}" --bin-dir "$<TARGET_FILE_DIR:${ui_frontend}>" --tracks 20)
+    set_tests_properties(musikcube.ui.visualizer PROPERTIES
+      LABELS "ui;musikcube;visualizer" ENVIRONMENT "COLORTERM=truecolor" TIMEOUT 30)
+  endif()
   if(TARGET nullout)
     add_test(NAME musikcube.ui.lyrics COMMAND "${MUSIKCORE_TEST_NODE}"
       "${PROJECT_SOURCE_DIR}/tests/ui/scenarios/lyrics.js"

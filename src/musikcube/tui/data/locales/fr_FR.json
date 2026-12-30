@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "_TSTR_please enter a number between {{minimum}} and {{maximum}} to continue.",
     "validator_dialog_number_parse_error": "_TSTR_please enter a number to continue.",
     "validator_dialog_title": "_TSTR_validation error",
-    "visualizer_overlay_no_visualizers_message": "aucun visualiseur trouvé !",
+    "visualizer_integrated": "intégré",
+    "visualizer_hide": "masquer",
+    "visualizer_view": "vue",
     "visualizer_overlay_title": "visualiseur"
   }
 }

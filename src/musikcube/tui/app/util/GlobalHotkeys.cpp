@@ -39,11 +39,9 @@
 
 #include <app/overlay/BrowseOverlays.h>
 #include <app/overlay/EqualizerOverlay.h>
-#include <app/overlay/VisualizerOverlay.h>
 
 #include <cursespp/Window.h>
 #include <musikcore/message.hpp>
-#include <musikcore/visualizer.hpp>
 
 using namespace musik::core;
 using namespace musik::core::sdk;
@@ -112,15 +110,6 @@ bool GlobalHotkeys::Handle(const std::string& kn) {
     }
     else if (Hotkeys::Is(Hotkeys::RescanMetadata, kn)) {
         BrowseOverlays::ShowIndexer(this->musikcore);
-        return true;
-    }
-    else if (Hotkeys::Is(Hotkeys::ToggleVisualizer, kn) || Hotkeys::Is(Hotkeys::ToggleLastVisualizer, kn)) {
-        if (api::HideVisualizer(this->musikcore) == MC_ERROR_NOT_FOUND) {
-            const auto mode = Hotkeys::Is(Hotkeys::ToggleLastVisualizer, kn)
-                ? VisualizerOverlay::Mode::LastUsed
-                : VisualizerOverlay::Mode::Choose;
-            VisualizerOverlay::Show(this->musikcore, mode);
-        }
         return true;
     }
     else if (Hotkeys::Is(Hotkeys::ShowEqualizer, kn)) {

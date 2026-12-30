@@ -263,7 +263,9 @@
     "validator_dialog_number_parse_bounded_error": "pro pokračování zadejte číslo mezi {{minimum}} a {{maximum}}.",
     "validator_dialog_number_parse_error": "pro pokračování zadejte číslo.",
     "validator_dialog_title": "chyba ověření",
-    "visualizer_overlay_no_visualizers_message": "žádné vizualizace!",
+    "visualizer_integrated": "vestavěný",
+    "visualizer_hide": "skrýt",
+    "visualizer_view": "zobrazení",
     "visualizer_overlay_title": "vizualizace"
   }
 }

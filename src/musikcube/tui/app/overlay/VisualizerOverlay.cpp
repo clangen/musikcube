@@ -36,71 +36,68 @@
 
 #include "VisualizerOverlay.h"
 
-#include <algorithm>
+#include <app/util/Messages.h>
 #include <app/util/SettingKeys.h>
+#include <cursespp/App.h>
+#include <cursespp/ListOverlay.h>
+#include <cursespp/SimpleScrollAdapter.h>
+#include <musikcore/message.hpp>
 #include <musikcore/settings.hpp>
 #include <musikcore/visualizer.hpp>
 
-#include <cursespp/App.h>
-#include <cursespp/SimpleScrollAdapter.h>
-#include <cursespp/ListOverlay.h>
-#include <cursespp/DialogOverlay.h>
+#include <algorithm>
 
 using namespace musik::cube;
 using namespace musik::core;
 using namespace cursespp;
 
-static void showNoVisualizersMessage() {
-    std::shared_ptr<DialogOverlay> dialog(new DialogOverlay());
-
-    (*dialog)
-        .SetTitle(_TSTR("default_overlay_title"))
-        .SetMessage(_TSTR("visualizer_overlay_no_visualizers_message"))
-        .AddButton(
-            "KEY_ENTER",
-            "ENTER",
-            _TSTR("button_ok"));
-
-    App::Overlays().Push(dialog);
-}
-
 void VisualizerOverlay::Show(api::Context& musikcore, Mode mode) {
     const auto visualizers = api::ListVisualizers(musikcore);
-    if (visualizers.empty()) {
-        showNoVisualizersMessage();
-        return;
-    }
-
     auto settings = api::Settings { MC_SETTINGS_APPLICATION };
     const auto last = settings.GetString(prefs::keys::LastVisualizer);
     const auto found = std::find(visualizers.begin(), visualizers.end(), last);
-    const size_t selected = found == visualizers.end() ? 0 : static_cast<size_t>(found - visualizers.begin());
-    if (mode == Mode::LastUsed && found != visualizers.end() && api::ShowVisualizer(musikcore, selected) == MC_OK) {
-        return;
+    const auto integrated = visualizers.size();
+    /* built-in modes have their own key so translated labels never collide
+    with a provider name. preserve the original indices of all providers. */
+    const size_t selected = last.empty()
+        ? integrated
+        : (found == visualizers.end() ? 0 : static_cast<size_t>(found - visualizers.begin()));
+
+    if (mode == Mode::LastUsed) {
+        if (last.empty() && !settings.GetString(prefs::keys::LastIntegratedVisualizer).empty()) {
+            Window::MessageQueue().Broadcast(runtime::Message::Create(nullptr, message::JumpToVisualizer));
+            return;
+        }
+        if (found != visualizers.end() && api::ShowVisualizer(musikcore, selected) == MC_OK) {
+            return;
+        }
     }
 
-    using Adapter = cursespp::SimpleScrollAdapter;
-    using ListOverlay = cursespp::ListOverlay;
-
-    std::shared_ptr<Adapter> adapter(new Adapter());
-
+    auto adapter = std::make_shared<SimpleScrollAdapter>();
+    const auto title = _TSTR("visualizer_overlay_title");
+    const auto label = _TSTR("visualizer_integrated");
+    auto width = std::max(u8cols(title), u8cols(label));
     for (const auto& name : visualizers) {
+        width = std::max(width, u8cols(name));
         adapter->AddEntry(name);
     }
-
+    adapter->AddEntry(label);
     adapter->SetSelectable(true);
 
-    std::shared_ptr<ListOverlay> dialog(new ListOverlay());
-
+    auto dialog = std::make_shared<ListOverlay>();
     dialog->SetAdapter(adapter)
-        .SetTitle(_TSTR("visualizer_overlay_title"))
+        .SetWidth(std::max(26, (int) width + 6))
+        .SetTitle(title)
         .SetSelectedIndex(selected)
         .SetItemSelectedCallback(
-            [&musikcore, adapter, settings](ListOverlay*, IScrollAdapterPtr, size_t index) mutable {
-                if (api::ShowVisualizer(musikcore, index) == MC_OK) {
+            [&musikcore, adapter, settings, integrated](ListOverlay*, IScrollAdapterPtr, size_t index) mutable {
+                if (index == integrated) {
+                    Window::MessageQueue().Broadcast(runtime::Message::Create(nullptr, message::JumpToVisualizer));
+                }
+                else if (api::ShowVisualizer(musikcore, index) == MC_OK) {
                     settings.SetString(prefs::keys::LastVisualizer, adapter->StringAt(index));
                 }
             });
 
-    cursespp::App::Overlays().Push(dialog);
+    App::Overlays().Push(dialog);
 }

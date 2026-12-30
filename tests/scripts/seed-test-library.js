@@ -74,8 +74,8 @@ function id3Tag(album, track, lyrics, artwork) {
   return Buffer.concat([header, payload]);
 }
 
-/* Generate a silent WAV in memory with RIFF and ID3 tags read by the production indexer. */
-function wave({ title, artist, album, genre, track, lyrics, artwork }, seconds, stereo) {
+/* fixtures are silent unless the visualizer test requests a single 125 Hz tone. */
+function wave({ title, artist, album, genre, track, lyrics, artwork, tone }, seconds, stereo) {
   const channels = stereo ? 2 : 1;
   const bytesPerSecond = 16000 * channels;
   const format = Buffer.alloc(stereo ? 40 : 16);
@@ -102,22 +102,28 @@ function wave({ title, artist, album, genre, track, lyrics, artwork }, seconds, 
     chunk('IGNR', Buffer.from(genre + '\0')),
     chunk('IPRT', Buffer.from(String(track) + '\0')),
   ]);
+  const pcm = Buffer.alloc(bytesPerSecond * seconds);
+  if (tone) {
+    for (let i = 0; i < pcm.length / 2; ++i) {
+      pcm.writeInt16LE(Math.round(16000 * Math.sin(2 * Math.PI * 125 * Math.floor(i / channels) / 8000)), 2 * i);
+    }
+  }
   return chunk('RIFF', Buffer.concat([
     Buffer.from('WAVE'), chunk('fmt ', format), chunk('LIST', info),
-    chunk('ID3 ', id3Tag(album, track, lyrics, artwork)), chunk('data', Buffer.alloc(bytesPerSecond * seconds)),
+    chunk('ID3 ', id3Tag(album, track, lyrics, artwork)), chunk('data', pcm),
   ]));
 }
 
 /* Write either the small named contract fixture or a larger deterministic artist/album library. */
-function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwork, titleFallbacks) {
+function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwork, titleFallbacks, tone) {
   if (count === 2) {
     writeFileSync(join(media, '01-morning.wav'), wave({
       title: 'Morning Light', artist: 'Fixture Artist', album: 'Fixture Album', genre: 'Ambient', track: 1,
       lyrics: embeddedLyrics ? 'Fixture lyrics for track 1' : undefined,
-      artwork: embeddedArtwork,
+      artwork: embeddedArtwork, tone,
     }, seconds, stereo));
     writeFileSync(join(media, '02-evening.wav'), wave({
-      title: 'Evening Flight', artist: 'Fixture Artist', album: 'Fixture Album', genre: 'Electronic', track: 2,
+      title: 'Evening Flight', artist: 'Fixture Artist', album: 'Fixture Album', genre: 'Electronic', track: 2, tone,
     }, seconds, stereo));
     return;
   }
@@ -142,7 +148,7 @@ function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwo
       }
       const lyrics = embeddedLyrics ? `Fixture lyrics for track ${track}` : undefined;
       writeFileSync(join(directory, `${String(track).padStart(2, '0')}.wav`),
-        wave({ title, artist, album, genre, track, lyrics }, seconds, stereo));
+        wave({ title, artist, album, genre, track, lyrics, tone }, seconds, stereo));
     }
   }
 }
@@ -168,6 +174,7 @@ function main() {
       'embedded-artwork': { type: 'boolean' },
       'title-fallbacks': { type: 'boolean' },
       stereo: { type: 'boolean' },
+      tone: { type: 'boolean' },
       indexer: { type: 'string' },
       'fixture-dir': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
@@ -175,7 +182,7 @@ function main() {
     allowPositionals: true,
   });
   if (values.help) {
-    console.log('Usage: node tests/scripts/seed-test-library.js [--tracks <count>] [--seconds <duration>] [--embedded-lyrics] [--embedded-artwork] [--title-fallbacks] [--stereo] [--indexer <executable>] [--fixture-dir <dir>] [configured-build-directory]');
+    console.log('Usage: node tests/scripts/seed-test-library.js [--tracks <count>] [--seconds <duration>] [--embedded-lyrics] [--embedded-artwork] [--title-fallbacks] [--stereo] [--tone] [--indexer <executable>] [--fixture-dir <dir>] [configured-build-directory]');
     return;
   }
 
@@ -213,7 +220,7 @@ function main() {
   mkdirSync(media);
 
   console.log(`Generating ${count} fixture tracks under ${root}`);
-  writeMedia(media, count, seconds, values['embedded-lyrics'], values.stereo, values['embedded-artwork'], values['title-fallbacks']);
+  writeMedia(media, count, seconds, values['embedded-lyrics'], values.stereo, values['embedded-artwork'], values['title-fallbacks'], values.tone);
 
   /* Stage plugins and redirect settings before starting production code so
      indexing cannot discover user paths or unrelated installed audio plugins. */

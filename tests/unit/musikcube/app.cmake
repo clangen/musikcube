@@ -50,3 +50,16 @@ set_tests_properties(musikcube.unit.smart_date PROPERTIES LABELS "unit;musikcube
 if(UNIX)
   set_tests_properties(musikcube.unit.smart_date PROPERTIES ENVIRONMENT "TZ=PST8PDT,M3.2.0,M11.1.0")
 endif()
+
+set(visualizer_dir "${PROJECT_SOURCE_DIR}/src/musikcube/tui/app/visualizer")
+add_executable(musikcube_visualizer_test unit/musikcube/visualizer.cpp
+  "${visualizer_dir}/Renderer.cpp" "${visualizer_dir}/Nightfall.cpp" "${visualizer_dir}/Galleria.cpp")
+target_include_directories(musikcube_visualizer_test PRIVATE
+  "${PROJECT_SOURCE_DIR}/src/musikcube/tui" "${PROJECT_SOURCE_DIR}/src/musikcube/tui/cursespp"
+  "${PROJECT_SOURCE_DIR}/include")
+set_target_properties(musikcube_visualizer_test PROPERTIES
+  CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+add_dependencies(musikcube_unit_tests musikcube_visualizer_test)
+add_test(NAME musikcube.unit.visualizer COMMAND musikcube_visualizer_test)
+set_tests_properties(musikcube.unit.visualizer PROPERTIES LABELS "unit;musikcube;visualizer" TIMEOUT 10)
