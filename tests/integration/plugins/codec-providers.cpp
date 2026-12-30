@@ -246,7 +246,7 @@ namespace {
     /* decoding at a different device rate must preserve the last samples
     delayed inside libswresample, including when EOF and a partial block coincide. */
     void checkResampler(
-        const mc_decoder_factory& factory, mc_plugin_services services, const std::string& path)
+        const mc_decoder_factory& factory, mc_plugin_services services, const std::string& path, bool wma)
     {
         auto observed = scratch::Host();
         observed.begin_write = observeWrite;
@@ -254,7 +254,7 @@ namespace {
         mc_stream input = MC_STREAM_DEFAULT;
         check(musik::core::io::CreateLocalFileSource(input) == MC_OK, "create file source");
         check(input.api->open(input.instance, path.c_str(), MC_STREAM_OPEN_READ, nullptr) == MC_OK,
-            "open PCM file");
+            "open resampler input");
         void* decoder = nullptr;
         const auto& api = *factory.instance_api;
         check(factory.create(factory.context, &services, &decoder, nullptr) == MC_OK, "create FFmpeg decoder");
@@ -263,30 +263,47 @@ namespace {
 
         const mc_audio_format format {
             .sample_rate = 48000,
-            .channels = 1,
+            .channels = wma ? 2u : 1u,
             .channel_layout = 0,
         };
         mc_audio_scratch_buffer* buffer = nullptr;
         check(scratch::Host().create(nullptr, &format, 0, &buffer, nullptr) == MC_OK, "create scratch");
+        /* WMA may supply a channel count without a layout. allow up to 100 ms
+        of codec delay in the one-second tone, but require audio on both channels. */
+        const auto tolerance = wma ? format.sample_rate / 10 : 0;
         size_t total = 0;
+        double energy[2] {};
         mc_decode_state state = MC_DECODE_MORE;
         while (state != MC_DECODE_END) {
             writes = {};
             check(api.decode(decoder, buffer, &state, nullptr) == MC_OK, "resample PCM");
             mc_pcm_view pcm = MC_PCM_VIEW_DEFAULT;
-            check(scratch::Read(buffer, &pcm) == MC_OK && pcm.format.sample_rate == 48000 && pcm.format.channels == 1,
+            check(scratch::Read(buffer, &pcm) == MC_OK && pcm.format.sample_rate == format.sample_rate &&
+                    pcm.format.channels == format.channels,
                 "preferred rate and channel count");
             check(pcm.frame_count || state == MC_DECODE_END, "decode makes progress");
             if (pcm.frame_count) {
                 check(writes.calls == 1 && writes.samples == pcm.data, "one host write directly into published PCM");
             }
             for (size_t i = 0; i < pcm.frame_count; ++i) {
-                check(std::abs(pcm.data[i] - 0.25f) < 0.001f, "resampled amplitude");
+                if (wma) {
+                    const auto* frame = pcm.data + i * format.channels;
+                    energy[0] += frame[0] * frame[0];
+                    energy[1] += frame[1] * frame[1];
+                }
+                else {
+                    check(std::abs(pcm.data[i] - 0.25f) < 0.001f, "resampled amplitude");
+                }
             }
             total += pcm.frame_count;
-            check(total <= 48000, "bounded output duration");
+            check(total <= format.sample_rate + tolerance, "bounded output duration");
         }
-        check(total == 48000, "drain all delayed frames");
+        check(total >= format.sample_rate - tolerance, "drain delayed frames");
+        if (wma) {
+            for (double channel : energy) {
+                check(std::isfinite(channel) && channel > 1, "decode stereo WMA audio");
+            }
+        }
         scratch::Host().destroy(nullptr, &buffer);
         api.destroy(decoder);
         input.api->destroy(input.instance);
@@ -611,13 +628,14 @@ int main(int argc, char** argv) {
     const std::string_view family = argv[2];
     const bool gme = family == "gme";
     const bool streaming = family.starts_with("streaming.");
-    const bool ffmpeg = family == "ffmpeg" || streaming;
+    const bool wma = family.ends_with(".wma");
+    const bool ffmpeg = family == "ffmpeg" || streaming || wma;
     const bool taglib = family == "taglib";
     const char* plugin = taglib ? "c77ea7a4-5d57-4f17-8521-aba8eeadeda7"
         : ffmpeg                ? "f993ec34-ab43-4c6a-9a0a-6462b4ae1a1c"
         : gme                   ? "org.musikcube.decoder.gme"
                                 : "org.musikcube.decoder.openmpt";
-    const auto filename = streaming
+    const auto filename = streaming || wma
         ? std::string(family)
         : ffmpeg || taglib ? "rate.wav" : gme ? "selection.nsf" : "selection.mod";
     auto file = musik::core::sdk::fs::pathFromUtf8(argv[1]) / filename;
@@ -745,9 +763,13 @@ int main(int argc, char** argv) {
         }
         const auto factory = registry.Find<mc_decoder_factory>(plugin);
         check(factory.Invoke([&](const auto& api) {
+            if (wma) {
+                checkResampler(api, services, path, true);
+                return MC_OK;
+            }
             if (!streaming) {
                 writeWave(file);
-                checkResampler(api, services, path);
+                checkResampler(api, services, path, false);
                 writeWave(file, true);
             }
             checkReadStates(api, services, path, family);

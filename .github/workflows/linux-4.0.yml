@@ -70,7 +70,9 @@ jobs:
 
       - name: Build, test, and package musikcube on x64
         if: matrix.target == 'x64'
-        run: node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
 
       - name: Install the SDK from the tested build
         if: matrix.target == 'x64'

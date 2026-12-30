@@ -48,6 +48,24 @@ if(TARGET taglibreader OR TARGET taglib_plugin OR TARGET ffmpegdecoder OR TARGET
     endif()
   endforeach()
 
+  # Generate real ASF streams without requiring an ASF muxer in the shipped decoder.
+  if(TARGET ffmpegdecoder)
+    find_program(MUSIKCORE_TEST_FFMPEG ffmpeg)
+    if(MUSIKCORE_TEST_FFMPEG)
+      foreach(codec IN ITEMS wmav1 wmav2)
+        set(test "musikcore.integration.plugins.${codec}")
+        add_test(NAME ${test}_seed COMMAND "${MUSIKCORE_TEST_FFMPEG}" -nostdin -v error -y
+          -f lavfi -i sine=frequency=440:sample_rate=44100:duration=1 -ac 2 -c:a ${codec}
+          "${CMAKE_CURRENT_BINARY_DIR}/${codec}.wma")
+        add_test(NAME ${test} COMMAND ${isolated_test_command} "$<TARGET_FILE:musikcore_codec_providers_test>"
+          --stage-minimal --plugin "$<TARGET_FILE:ffmpegdecoder>" "${CMAKE_CURRENT_BINARY_DIR}" "${codec}.wma")
+        set_tests_properties(${test}_seed PROPERTIES FIXTURES_SETUP ${codec})
+        set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED ${codec})
+        set_tests_properties(${test}_seed ${test} PROPERTIES LABELS "integration;musikcore;plugins;audio" TIMEOUT 20)
+      endforeach()
+    endif()
+  endif()
+
   # only the bundled builds control GME's debug output.
   if(TARGET gmedecoder AND (BUILD_STANDALONE OR WIN32))
     set_tests_properties(musikcore.integration.plugins.subsong_gme PROPERTIES
