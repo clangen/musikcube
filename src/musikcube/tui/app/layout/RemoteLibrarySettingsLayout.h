@@ -63,6 +63,7 @@ namespace musik { namespace cube {
         void UpdateChoices();
 
         ServerId id = LocalLibrary;
+        bool showTab = true;
         bool controlPlayback = false;
         std::string format;
         int bitrate = 0;

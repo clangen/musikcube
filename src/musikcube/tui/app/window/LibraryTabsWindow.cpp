@@ -23,6 +23,9 @@ void LibraryTabsWindow::SetTabs(const LibraryConnections& connections, bool sync
         .connected = connections.IsConnected(LocalLibrary),
     });
     for (const auto& profile : connections.Profiles()) {
+        if (!profile.showTab) {
+            continue;
+        }
         if (profile.id == connections.Active()) {
             this->selected = this->tabs.size();
         }

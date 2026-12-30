@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { once } = require('node:events');
+const { on, once } = require('node:events');
 const fs = require('node:fs');
 const { createServer } = require('node:net');
 const { join } = require('node:path');
@@ -151,11 +151,19 @@ async function checkLibraryTabs(terminal, restart, apps) {
   await terminal.expect('─ artists ', { absent: 'legacy filter', timeoutMs: 1500 });
   await terminal.expect(FIRST_TRACK, { absent: 'legacy filter' });
 
-  /* hold the handshake so selection can change during a real connection attempt. */
+  /* hold the handshake. closing a pending login can reset the socket on Windows. */
   const sockets = [];
-  const server = createServer(socket => sockets.push(socket));
+  const server = createServer(socket => {
+    socket.on('error', error => {
+      if (error.code !== 'ECONNRESET') {
+        throw error;
+      }
+    });
+    sockets.push(socket);
+  });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  const connections = on(server, 'connection');
   const port = String(server.address().port);
 
   const row = () => terminal.screen.cells[0].join('');
@@ -173,6 +181,8 @@ async function checkLibraryTabs(terminal, restart, apps) {
     terminal.send('\x1bs');
     await terminal.expect('e  edit', { absent: 'M-s  save', timeoutMs: 1500 });
     await terminal.expect('hostname: 127.0.0.1', { timeoutMs: 1500 });
+    await terminal.expect('d  disconnect', { timeoutMs: 1500 });
+    await connections.next();
   }
 
   try {
@@ -182,9 +192,9 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await add(longName);
     await terminal.waitFor(() => {
       const rows = terminal.screen.text().split('\n');
-      const first = rows.findIndex(line => /│\s*Studio\s*│/.test(line));
+      const first = rows.findIndex(line => /│\s*\[x\] Studio\s*│/.test(line));
       return first >= 0 && rows[first].includes('name: 音楽') &&
-        /│\s*音楽/.test(rows[first + 1]) && rows[first + 1].includes('hostname: 127.0.0.1');
+        rows[first + 1].includes('[x] 音楽') && rows[first + 1].includes('hostname: 127.0.0.1');
     }, 'one connection name per row beside the selected library details', 1500);
     terminal.send(UP);
     await terminal.expect('name: Studio', { absent: 'name: 音楽', timeoutMs: 1500 });
@@ -203,7 +213,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
       terminal.send('\x1b');
       await terminal.expect('e  edit', { absent: 'M-s  save' });
     }
-    assert.equal(sockets.length, 0, 'previewing a profile must not connect');
+    assert.equal(sockets.length, 2, 'saving each profile starts one login');
 
     terminal.send('a');
     await terminal.expect('M-s  save', { absent: 'name: Studio' });
@@ -243,7 +253,10 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await expectTabFocus(terminal, 'local library');
     terminal.send('\x1b');
     await expectLibraryTab(terminal, 'local library');
+    assert.equal(sockets.length, 2, 'renaming a profile preserves its session');
     terminal = await restart();
+    await connections.next();
+    await connections.next();
     await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && commands(terminal).includes('^D  quit') &&
       row().includes('Studio One') && row().includes(longName), 'restored libraries and command bar');
     assert(!commands(terminal).includes('^T'));
@@ -270,11 +283,9 @@ async function checkLibraryTabs(terminal, restart, apps) {
     } else {
       terminal.send('t');
     }
-    assert.equal(sockets.length, 0, 'adding, editing and restoring inactive tabs must not connect');
+    assert.equal(sockets.length, 4, 'restart connects both servers while local is selected');
     await checkTabFocus(terminal);
-    assert.equal(sockets.length, 0, 'preview and cancel must return focus without connecting');
     await checkUnsavedPlaylist(terminal);
-    assert.equal(sockets.length, 0, 'cancelling the switch must leave remote tabs untouched');
 
     await terminal.resize(12, 60);
     await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && row().endsWith('>'), 'hidden remote tabs');
@@ -283,26 +294,22 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await previewLibraryTab(terminal, longName, LEFT);
     await expectTabFocus(terminal, longName, 'n  play queue');
     assert(row().startsWith('<'));
-    assert.equal(sockets.length, 0, 'wrapping to a hidden tab must wait for Enter');
-    const longConnection = once(server, 'connection');
+    assert.equal(sockets.length, 4, 'preview and cancelled switches preserve pending logins');
     terminal.send('\r');
     await terminal.waitFor(() => row().startsWith('<') && libraryTabSelected(terminal, longName) &&
       row().trimEnd().endsWith(longName), 'keep the full library name while connecting');
-    await longConnection;
     await terminal.resize(12, 54);
     await terminal.waitFor(() => row().startsWith('<') && row().includes('音') && row().trimEnd().endsWith('..'),
       'clip only the library name when it cannot fit');
     await terminal.resize(12, 60);
     await terminal.waitFor(() => row().startsWith('<') && libraryTabSelected(terminal, longName),
       'restored overflow arrow and full name');
-    const studioConnection = once(server, 'connection');
     if (!terminal.isConpty) {
       await clickLabel(terminal, '<');
     } else {
       await selectLibraryTab(terminal, 'Studio One', LEFT);
     }
     await expectLibraryTab(terminal, 'Studio One');
-    await studioConnection;
     await selectLibraryTab(terminal, 'local library', LEFT);
     if (terminal.isConpty) {
       await selectLibraryTab(terminal, 'Studio One');
@@ -342,6 +349,35 @@ async function checkLibraryTabs(terminal, restart, apps) {
     /* closing the dialog returns focus to configure remote libraries. */
     terminal.send('\r');
     await terminal.expect('ENTER  retry');
+    terminal.send(' ');
+    await terminal.expect('[ ] Studio One', { absent: 'ENTER  retry' });
+    await terminal.expect('SPACE  show tab');
+    await terminal.expect('[x] 音楽');
+    terminal.send(DOWN);
+    await terminal.expect('name: 音楽');
+    await clickLabel(terminal, '[x] 音楽');
+    await terminal.expect('[ ] 音楽', { absent: 'd  disconnect' });
+    terminal.send('\x1b');
+    await terminal.expect('musikcube version', { absent: '● local library' });
+    terminal = await restart();
+    await terminal.expect('playback is stopped', { absent: ' local library ' });
+    await openManager();
+    await terminal.expect('[ ] Studio One', { absent: 'ENTER  select' });
+    await terminal.expect('[ ] 音楽');
+    assert.equal(sockets.length, 4, 'hidden libraries stay disconnected across restart');
+    terminal.send('e');
+    await terminal.expect('M-s  save');
+    terminal.send('\x1bs');
+    await terminal.expect('[ ] Studio One', { absent: 'M-s  save' });
+    terminal.send(' ');
+    await terminal.expect('[x] Studio One');
+    await connections.next();
+    terminal.send('\x1b');
+    await terminal.expect('musikcube version', { absent: 'SPACE  hide tab' });
+    await expectLibraryTab(terminal, 'local library');
+    assert(row().includes('Studio One') && !row().includes('音楽'));
+    terminal.send('\r');
+    await terminal.expect('SPACE  hide tab');
     for (const [name, next] of [['Studio One', 'name: 音楽'], ['音楽', 'no remote libraries']]) {
       await terminal.expect('name: ' + name);
       terminal.send('r');
@@ -360,7 +396,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await terminal.waitFor(() => row().startsWith('┌') && commands(terminal).includes('^D  quit'),
       'full-height pane and commands after the last removal');
     assert(!commands(terminal).includes('^T'));
-    assert.equal(sockets.length, 2, 'each visited server should start just one handshake');
+    assert.equal(sockets.length, 5, 'only rechecking a hidden library starts another login');
 
     terminal.send('t');
     await expectSearchFocus(terminal);
@@ -375,6 +411,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
       'saved filter in the local track search input');
     await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
   } finally {
+    await connections.return();
     server.close();
     for (const socket of sockets) socket.destroy();
   }

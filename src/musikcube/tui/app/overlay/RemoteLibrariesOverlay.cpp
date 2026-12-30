@@ -55,6 +55,9 @@ namespace {
     constexpr auto editKey = "e";
     constexpr auto removeKey = "r";
     constexpr auto disconnectKey = "d";
+    constexpr auto toggleKey = "SPACE";
+    constexpr auto checked = "[x]";
+    constexpr auto unchecked = "[ ]";
     constexpr auto saveKey = "M-s";
     constexpr int dialogHeight = 18;
     constexpr int formRows = 13;
@@ -113,7 +116,7 @@ void RemoteLibrariesOverlay::Refresh(size_t index) {
     this->editingFrom.reset();
     this->rows->Clear();
     for (const auto& profile : profiles) {
-        this->rows->AddEntry(" " + profile.name);
+        this->rows->AddEntry(std::string(profile.showTab ? checked : unchecked) + " " + profile.name);
     }
     if (profiles.empty()) {
         this->rows->AddEntry(_TSTR("settings_library_empty"));
@@ -247,9 +250,13 @@ void RemoteLibrariesOverlay::UpdateShortcuts(int width) {
                 add(disconnectKey, "settings_library_disconnect");
             }
             add(removeKey, "settings_library_remove");
-            const bool retry =
-                id == this->connections.Active() && !this->connections.Ready() && !this->connections.Connecting();
-            add("ENTER", retry ? "button_retry" : "button_select");
+            const bool visible = profiles[index].showTab;
+            add(toggleKey, visible ? "settings_library_hide_tab" : "settings_library_show_tab");
+            if (visible) {
+                const bool retry =
+                    id == this->connections.Active() && !this->connections.Ready() && !this->connections.Connecting();
+                add("ENTER", retry ? "button_retry" : "button_select");
+            }
         }
         add("ESC", "button_close");
     }
@@ -351,8 +358,19 @@ void RemoteLibrariesOverlay::Save(std::optional<size_t> next) {
     const auto& profiles = this->connections.Profiles();
     const bool replace =
         index < profiles.size() && this->connections.IsOpen(profile.id) && !profiles[index].SameConnection(profile);
+    this->SaveProfile(
+        std::move(profile), next.value_or(index), replace ? _TSTR("settings_library_confirm_replace") : "");
+}
+
+void RemoteLibrariesOverlay::ToggleTab(size_t index) {
+    auto profile = this->connections.Profiles()[index];
+    profile.showTab = !profile.showTab;
+    this->SaveProfile(std::move(profile), index);
+}
+
+void RemoteLibrariesOverlay::SaveProfile(ServerProfile profile, size_t selected, const std::string& prompt) {
     const bool reopen = this->connections.WouldReopenLibrary(profile);
-    auto commit = [this, profile = std::move(profile), selected = next.value_or(index)] {
+    auto commit = [this, profile = std::move(profile), selected] {
         const auto result = this->connections.Save(profile);
         if (result == MC_OK) {
             this->Refresh(selected);
@@ -362,7 +380,7 @@ void RemoteLibrariesOverlay::Save(std::optional<size_t> next) {
                 result == MC_ERROR_INVALID_ARGUMENT ? "settings_library_invalid" : "settings_library_save_failed"));
         }
     };
-    this->ApplyChange(reopen, std::move(commit), replace ? _TSTR("settings_library_confirm_replace") : "");
+    this->ApplyChange(reopen, std::move(commit), prompt);
 }
 
 IWindowPtr RemoteLibrariesOverlay::FocusFirst() {
@@ -398,16 +416,25 @@ bool RemoteLibrariesOverlay::ProcessMouseEvent(const IMouseHandler::Event& event
         return window->IsVisible() && event.x >= window->GetX() && event.x < window->GetX() + window->GetWidth() &&
             event.y >= window->GetY() && event.y < window->GetY() + window->GetHeight();
     };
-    if (this->editingFrom && inside(this->list)) {
-        /* ask before the list changes its selection, so cancel keeps the draft and its row together. */
-        if (event.Button1Clicked()) {
+    if (inside(this->list)) {
+        const bool checkbox = event.x - this->list->GetX() < bounded_int(u8cols(checked));
+        if (event.Button1Clicked() && (this->editingFrom || checkbox)) {
             const auto first = this->list->GetScrollPosition().firstVisibleEntryIndex;
             const auto index = first + (event.y - this->list->GetY());
-            if (index < this->connections.Profiles().size() && index != this->list->GetSelectedIndex()) {
-                this->LeaveEditor(index);
+            if (index < this->connections.Profiles().size()) {
+                if (!this->editingFrom) {
+                    this->ToggleTab(index);
+                }
+                else if (index != this->list->GetSelectedIndex()) {
+                    /* ask before moving the selection so cancel keeps the draft with its row. */
+                    this->LeaveEditor(index);
+                }
             }
+            return true;
         }
-        return true;
+        if (this->editingFrom) {
+            return true;
+        }
     }
     if (!this->editingFrom && event.Button1Clicked() && inside(this->editor)) {
         this->BeginEdit(false);
@@ -448,7 +475,13 @@ bool RemoteLibrariesOverlay::KeyPress(const std::string& key) {
     else if (index >= profiles.size()) {
         return false;
     }
+    else if (key == " " || key == toggleKey) {
+        this->ToggleTab(index);
+    }
     else if (key == "ENTER" || key == "KEY_ENTER") {
+        if (!profiles[index].showTab) {
+            return true;
+        }
         const auto id = profiles[index].id;
         this->ApplyChange(id != this->connections.Active(), [this, id] {
             this->Broadcast(message::SelectLibrary, id);

@@ -4,9 +4,8 @@
 remote profiles, selects the library to browse in the shared core context,
 and routes playback to the local machine or the selected server.
 
-use `Profiles()` alongside `LocalLibrary` to build the tabs. `Select()` opens
-remote sessions on demand. switching away keeps a session alive so queued
-tracks can still stream. */
+use `Profiles()` to edit all saved servers. only profiles with `showTab`
+appear alongside `LocalLibrary` and connect in the background. */
 
 #include <musikcore/context.hpp>
 #include <musikcore/library.h>
@@ -43,6 +42,7 @@ namespace musik { namespace cube {
         std::string format = "ogg";
         int bitrate = 192;
         bool controlPlayback = false;
+        bool showTab = true;
     };
 
     class LibraryConnections {
@@ -54,7 +54,7 @@ namespace musik { namespace cube {
 
         ~LibraryConnections();
 
-        /* load saved profiles and restore the last selection at startup.
+        /* connect visible tabs and restore the last selection at startup.
         on first use, import the remote profile from the legacy settings. */
         mc_result Restore();
 
@@ -74,19 +74,22 @@ namespace musik { namespace cube {
         library if the removed profile was selected. */
         mc_result Remove(ServerId id);
 
-        /* return true if saving this profile would reopen the active library.
+        /* return true if saving this profile would switch or reopen the active library.
         ask about unsaved playlist edits before applying such a change. */
         bool WouldReopenLibrary(const ServerProfile& profile) const;
 
         /* add a remote profile when its id is `LocalLibrary`, or update the matching profile.
-        apply connection and playback changes immediately if the profile is selected. */
+        connect visible profiles when added, replaced or rechecked. hiding the
+        selected tab switches to the local library. */
         mc_result Save(ServerProfile profile);
 
         /* release remote sessions and their listeners before shutting down the core context. */
         void Shutdown();
 
-        /* return the saved remote profiles in tab order, including those never opened. */
+        /* return the saved remote profiles in tab order. */
         const std::vector<ServerProfile>& Profiles() const { return this->profiles; }
+
+        bool HasRemoteTabs() const;
 
         /* return the selected profile id or `LocalLibrary`, even while the selection is offline. */
         ServerId Active() const { return this->active; }
@@ -122,8 +125,9 @@ namespace musik { namespace cube {
     private:
         struct Connection;
 
-        const ServerProfile* Find(ServerId id) const;
+        const ServerProfile* FindTab(ServerId id) const;
         mc_result Activate(bool retry = false);
+        mc_result Connect(const ServerProfile& profile, bool retry = false);
         void Refresh(ServerId id);
 
         core::api::Context& context;

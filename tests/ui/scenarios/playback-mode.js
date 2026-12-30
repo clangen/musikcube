@@ -107,7 +107,8 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await terminal.expect('80%', { absent: 'muted' });
   await expectLibraryTab(terminal, 'local library');
   await terminal.expect(' 127.0.0.1');
-  await expectRemoteIndicator(terminal, 'disconnected');
+  await expectRemoteIndicator(terminal, 'connected');
+  await expectLibraryTab(terminal, 'local library');
   terminal.send('t');
   await focusFirstSearchTrack(terminal);
   await appendToQueue(terminal, FIRST_TRACK);

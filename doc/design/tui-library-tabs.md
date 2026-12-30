@@ -1,13 +1,12 @@
 # Library tabs in the TUI
 
-The TUI displays one library and uses one playback service at a time. Every saved
-server gets a tab. Selecting a server for the first time starts a connection.
-Switching away keeps the session alive so local playback can keep streaming
-and play later tracks from that server.
+The TUI displays one library and uses one playback service at a time. Each
+checked server gets a tab and connects at startup. Switching tabs reuses the sessions
+so local playback can stream tracks from other libraries.
 
 ## Using tabs
 
-The centered strip appears when at least one remote library is saved.
+The centered strip appears when at least one remote library is checked.
 Press **Esc** to focus the command bar, then **Up** to focus the library
 tabs. **Ctrl+T** focuses the tabs directly. Remap the shortcut with
 `focus_library_tabs` in the key bindings view.
@@ -31,11 +30,12 @@ tabs.
 Each name has a solid circle to its left. The local library and connected servers
 use the theme's active text color. Other servers use its error color until
 they connect, including after a manual disconnect or a failed login.
-The indicators keep updating in the background.
+The indicators keep updating in the background. A server can still be
+connecting or retrying while its circle shows the error color.
 The local library tab shows sync activity even while browsing a remote library.
 Press F5 to retry an offline library.
 
-With no saved remotes, the command bar shows scan progress and daemon
+With no checked remotes, the command bar shows scan progress and daemon
 status when space permits. No row is reserved at the top of the screen.
 
 ## Configuring libraries
@@ -56,14 +56,27 @@ reach settings outside the visible rows. In each editor, press **Alt+S**
 - **Configure remote libraries** lists connection names on the left and
   shows the highlighted library's settings on the right. Use **Up** and
   **Down** to preview without connecting. **Enter** selects or retries
-  the library, **d** disconnects an open session, **r** removes a saved
+  a checked library, **d** disconnects an open session, **r** removes a saved
   library and **Esc** closes the overlay.
+
+Press **Space** or click a checkbox to change whether a library has a tab.
+The TUI saves the change immediately.
+
+- `[x]` shows the tab and connects in the background. New libraries start checked.
+- `[ ]` hides the tab and stops the connection and retries, including on
+  subsequent launches. The library stays in the list for editing. Hiding
+  the selected tab switches to the local library.
+
+Use **d** for a temporary disconnect. The tab stays checked and the TUI
+connects again on the next launch.
 
 Press **a** to add a library or **e** to edit the highlighted one. You can
 also click a field to edit it directly. **Tab** and **Shift+Tab** move
 between fields. **Alt+S** saves and returns to the list. Saving a new
-library leaves the current library selected. Pressing **Esc** or clicking
-another library with unsaved changes offers to save, discard or keep editing.
+library starts a background connection and leaves the current library selected.
+Changing connection settings replaces the session and starts a new login
+if the library is checked. Pressing **Esc** or clicking another library with
+unsaved changes offers to save, discard or keep editing.
 
 The remote editor needs at least 18 rows and enough columns for both panes.
 If the terminal shrinks, the editor keeps the draft until the window is
@@ -91,28 +104,32 @@ The UI and the core use the same dispatcher.
    Cancel requests from the previous `LibraryLayout` and show connection status until the new
    library is ready. Block playback shortcuts when the requested destination
    is unavailable.
-3. Reuse an existing [session](../../include/musikcore/library/remote-session.hpp)
-   or create one and subscribe to its state. A background connection finishing
-   after the user has moved on cannot take focus or change playback controls.
+3. Reuse the [session](../../include/musikcore/library/remote-session.hpp)
+   started when the profile was loaded or saved. A background connection
+   finishing after the user has moved on cannot take focus or change playback controls.
 4. For streaming, select local playback. For remote control, select the
    server's exact library as the [destination](../adr/0010-playback-destination.md).
    Create a `LibraryLayout` and restore the selected library's last view. Tabs do not retain live
    widget trees or independent cursor positions.
 
-Network failures retry automatically. Explicit disconnect stops retries but
-keeps the session so a [same-database reconnect](../adr/0014-remote-library-reconnection.md)
-can recover queued tracks. Renaming a profile also preserves the session.
-Removing it or replacing its connection can leave its queue entries unavailable.
+Network failures retry automatically. Explicit disconnect stops retries until
+you select the server again, retry it, replace its connection or restart the TUI.
+Disconnecting and renaming both preserve the session so a
+[same-database reconnect](../adr/0014-remote-library-reconnection.md) can recover
+queued tracks. Removing a profile or replacing its connection can leave its
+queue entries unavailable.
 
-At startup, only the last selected server connects. [Restored queue entries](../adr/0013-playback-session-identity.md)
-from other servers stay unavailable and playback skips them until those
-servers connect. The TUI never connects solely to restore the queue.
+At startup, the TUI restores the last selection and starts connections to all
+checked servers, even when the local library or daemon is selected.
+[Restored queue entries](../adr/0013-playback-session-identity.md) become
+available as their servers connect. Playback skips entries that are still offline.
 
 ## Settings and compatibility
 
 The TUI stores ordered profiles and the selected ID in the named settings
-store `apps/tui-libraries.json`. On first use it imports an existing configured
-remote and its playback preference. The previous settings remain intact.
+store `apps/tui-libraries.json`. The per-profile `Server<N>ShowTab` setting
+defaults to true for existing profiles. On first use the TUI imports an existing
+configured remote and its playback preference. The previous settings remain intact.
 Passwords in both stores are plain text. Removing a profile clears its saved
 credentials from the new store. It does not erase the original settings.
 
@@ -145,10 +162,10 @@ require an SDK decision about extending the options and updating bindings.
 ## Verification
 
 - [Two-server integration](../../tests/integration/transport/remote-query-transport.cpp)
-  covers migration, delayed and cancelled logins, session reuse, destination
-  selection, explicit disconnect and shutdown.
+  covers migration, delayed and cancelled logins, session reuse and replacement,
+  destination selection, startup after explicit disconnect, tab visibility and shutdown.
 - [Library tabs](../../tests/ui/scenarios/library-tabs.js) exercises the
-  production TUI with idle and connecting profiles, keyboard and mouse
+  production TUI with background logins on save and restart, saved checkboxes, keyboard and mouse
   navigation, a narrow terminal, wide labels, unsaved playlist edits and a
   fresh start with an existing 3.0.5 session.
 - [Playback mode](../../tests/ui/scenarios/playback-mode.js) and

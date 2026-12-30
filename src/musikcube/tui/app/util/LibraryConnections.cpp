@@ -72,6 +72,7 @@ namespace {
         profile.format = store.GetString(key + "Format", profile.format);
         profile.bitrate = store.GetInt(key + "Bitrate", profile.bitrate);
         profile.controlPlayback = store.GetBool(key + "ControlPlayback");
+        profile.showTab = store.GetBool(key + "ShowTab", true);
         return profile;
     }
 
@@ -89,6 +90,7 @@ namespace {
         store.SetString(key + "Format", profile.format);
         store.SetInt(key + "Bitrate", profile.bitrate);
         store.SetBool(key + "ControlPlayback", profile.controlPlayback);
+        store.SetBool(key + "ShowTab", profile.showTab);
     }
 
     mc_result importSettings(api::Settings& store, const api::Settings& prefs) {
@@ -141,6 +143,17 @@ struct LibraryConnections::Connection {
     explicit Connection(const ServerProfile& profile)
     : session(optionsFor(profile)) {}
 
+    mc_result Disconnect() {
+        const auto result = this->session.Disconnect();
+        if (result == MC_OK) {
+            /* keep the session for queued tracks that can recover on retry. */
+            this->attempt.Invalidate();
+            this->pending = false;
+            this->disconnected = true;
+        }
+        return result;
+    }
+
     api::RemoteSession session;
     api::Listener listener;
     AsyncCallbackScope attempt;
@@ -156,9 +169,13 @@ LibraryConnections::LibraryConnections(api::Context& context, std::function<void
 
 LibraryConnections::~LibraryConnections() = default;
 
-const ServerProfile* LibraryConnections::Find(ServerId id) const {
+bool LibraryConnections::HasRemoteTabs() const {
+    return std::ranges::any_of(this->profiles, &ServerProfile::showTab);
+}
+
+const ServerProfile* LibraryConnections::FindTab(ServerId id) const {
     const auto found = std::ranges::find(this->profiles, id, &ServerProfile::id);
-    return found == this->profiles.end() ? nullptr : &*found;
+    return found == this->profiles.end() || !found->showTab ? nullptr : &*found;
 }
 
 mc_result LibraryConnections::Restore() {
@@ -185,8 +202,18 @@ mc_result LibraryConnections::Restore() {
         this->profiles = std::move(saved);
 
         const auto selected = store.GetInt(selectedKey);
-        if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL) && this->Find(selected)) {
+        if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL) && this->FindTab(selected)) {
             this->active = selected;
+        }
+
+        /* background sessions can restore queued tracks without changing the
+        selected library or leaving daemon mode. */
+        for (const auto& profile : this->profiles) {
+            if (profile.showTab && profile.id != this->active) {
+                this->Connect(profile);
+            }
+        }
+        if (this->active != LocalLibrary) {
             return this->Activate();
         }
         this->changed(false);
@@ -201,8 +228,9 @@ bool LibraryConnections::WouldReopenLibrary(const ServerProfile& profile) const 
     if (profile.id == LocalLibrary || profile.id != this->active) {
         return false;
     }
-    const auto* current = this->Find(profile.id);
-    return current && (current->controlPlayback != profile.controlPlayback || !current->SameConnection(profile));
+    const auto* current = this->FindTab(profile.id);
+    return current &&
+        (!profile.showTab || current->controlPlayback != profile.controlPlayback || !current->SameConnection(profile));
 }
 
 mc_result LibraryConnections::Save(ServerProfile profile) {
@@ -237,6 +265,9 @@ mc_result LibraryConnections::Save(ServerProfile profile) {
             store.SetInt(countKey, static_cast<int>(this->profiles.size() + 1));
         }
         writeProfile(store, prior - this->profiles.begin(), profile);
+        if (!profile.showTab && this->active == profile.id) {
+            store.SetInt(selectedKey, LocalLibrary);
+        }
         const auto saved = store.Save();
         if (saved != MC_OK) {
             return saved;
@@ -246,18 +277,31 @@ mc_result LibraryConnections::Save(ServerProfile profile) {
         return error.Result();
     }
 
-    if (adding) {
-        this->profiles.push_back(std::move(profile));
+    const bool reopen = this->WouldReopenLibrary(profile);
+    const bool replace = !adding && !prior->SameConnection(profile);
+    const bool connect = profile.showTab && (adding || replace || !prior->showTab);
+    if (replace) {
+        this->connections.erase(profile.id);
     }
-    else {
-        const bool reopen = this->WouldReopenLibrary(profile);
-        if (!prior->SameConnection(profile)) {
+    else if (!profile.showTab && this->IsOpen(profile.id)) {
+        /* release the session if it cannot stop retrying while hidden. */
+        if (this->connections.at(profile.id)->Disconnect() != MC_OK) {
+            api::WriteLog(MC_LOG_ERROR, "LibraryConnections",
+                "releasing session after disconnect failed for profile " + std::to_string(profile.id));
             this->connections.erase(profile.id);
         }
-        *prior = std::move(profile);
-        if (reopen) {
-            return this->Activate();
+    }
+
+    auto& saved = adding ? this->profiles.emplace_back() : *prior;
+    saved = std::move(profile);
+    if (reopen) {
+        if (!saved.showTab) {
+            this->active = LocalLibrary;
         }
+        return this->Activate();
+    }
+    if (connect) {
+        this->Connect(saved, true);
     }
     this->changed(false);
     return MC_OK;
@@ -302,7 +346,7 @@ mc_result LibraryConnections::Select(ServerId id) {
     if (id == this->active) {
         return this->Retry();
     }
-    if (id != LocalLibrary && !this->Find(id)) {
+    if (id != LocalLibrary && !this->FindTab(id)) {
         return MC_ERROR_NOT_FOUND;
     }
     try {
@@ -334,7 +378,18 @@ mc_result LibraryConnections::Activate(bool retry) {
         return result;
     }
 
-    const auto& profile = *this->Find(id);
+    const auto result = this->Connect(*this->FindTab(id), retry);
+    if (result == MC_OK) {
+        this->Refresh(id);
+    }
+    else {
+        this->changed(true);
+    }
+    return result;
+}
+
+mc_result LibraryConnections::Connect(const ServerProfile& profile, bool retry) {
+    const auto id = profile.id;
     try {
         if (!this->connections.contains(id)) {
             auto connection = std::make_unique<Connection>(profile);
@@ -366,10 +421,11 @@ mc_result LibraryConnections::Activate(bool retry) {
         }
     }
     catch (const api::Error& error) {
-        this->changed(true);
+        /* failure to start one login must not block the remaining profiles. */
+        api::WriteLog(MC_LOG_ERROR, "LibraryConnections",
+            "could not start connection for profile " + std::to_string(id) + ": " + error.what());
         return error.Result();
     }
-    this->Refresh(id);
     return MC_OK;
 }
 
@@ -381,7 +437,7 @@ void LibraryConnections::Refresh(ServerId id) {
     }
 
     auto& connection = *this->connections.at(id);
-    const bool control = this->Find(id)->controlPlayback;
+    const bool control = this->FindTab(id)->controlPlayback;
     if (connection.pending || connection.disconnected || connection.session.State() != MC_REMOTE_CONNECTED) {
         this->ready = false;
         if (!control && this->context.ConfigurePlaybackDestination(MC_PLAYBACK_DESTINATION_LOCAL) != MC_OK) {
@@ -463,7 +519,7 @@ bool LibraryConnections::CanControlPlayback() const {
     if (this->Ready()) {
         return true;
     }
-    const auto* profile = this->Find(this->active);
+    const auto* profile = this->FindTab(this->active);
     return profile && !profile->controlPlayback &&
         this->context.GetPlayback().Status().destination == MC_PLAYBACK_DESTINATION_LOCAL;
 }
@@ -499,17 +555,11 @@ mc_result LibraryConnections::Disconnect(ServerId id) {
     if (!this->IsOpen(id)) {
         return MC_ERROR_NOT_FOUND;
     }
-    auto& connection = *this->connections.at(id);
-    const auto result = connection.session.Disconnect();
-    if (result != MC_OK) {
-        return result;
+    const auto result = this->connections.at(id)->Disconnect();
+    if (result == MC_OK) {
+        this->Refresh(id);
     }
-    /* keep the session for queued tracks that can recover on retry. */
-    connection.attempt.Invalidate();
-    connection.pending = false;
-    connection.disconnected = true;
-    this->Refresh(id);
-    return MC_OK;
+    return result;
 }
 
 void LibraryConnections::Shutdown() {

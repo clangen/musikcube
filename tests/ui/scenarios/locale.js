@@ -16,6 +16,8 @@ function stageLocale(runtime) {
   resource.strings.settings_configure_remote_libraries = remote;
   resource.strings.settings_library_paths = 'selected music folders';
   resource.strings.settings_library_add = 'add a connection';
+  resource.strings.settings_library_hide_tab = 'hide this library from the tab bar';
+  resource.strings.settings_library_show_tab = 'show this library in the tab bar';
   resource.strings.settings_library_type_remote_wss_port = 'metadata service port:';
   resource.strings.shortcuts_play_queue = 'current play queue';
   if (fs.lstatSync(locales).isSymbolicLink()) {
@@ -78,6 +80,10 @@ async function checkLocale(terminal) {
   await terminal.resize(18, 140);
   await terminal.expect('a  add a connection');
   await terminal.expect('metadata service port: 7905');
+  await terminal.expect('SPACE  hide this library from the tab bar');
+  await terminal.expect('ESC  close');
+  terminal.send(' ');
+  await terminal.expect('SPACE  show this library in the tab bar', { absent: 'ENTER  select' });
   await terminal.expect('ESC  close');
   terminal.send('\x1b');
   await terminal.expect('> ' + remote, { absent: 'ESC  close' });

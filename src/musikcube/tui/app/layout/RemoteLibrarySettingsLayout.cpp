@@ -140,6 +140,7 @@ RemoteLibrarySettingsLayout::RemoteLibrarySettingsLayout() {
 
 void RemoteLibrarySettingsLayout::Load(const ServerProfile& profile) {
     this->id = profile.id;
+    this->showTab = profile.showTab;
     this->nameInput->SetText(profile.name);
     this->hostInput->SetText(profile.host);
     this->wssPortInput->SetText(std::to_string(profile.websocketPort));
@@ -168,6 +169,7 @@ ServerProfile RemoteLibrarySettingsLayout::Profile() const {
         .format = this->format,
         .bitrate = this->bitrate,
         .controlPlayback = this->controlPlayback,
+        .showTab = this->showTab,
     };
 }
 

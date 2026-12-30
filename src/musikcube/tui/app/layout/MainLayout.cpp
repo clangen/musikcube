@@ -123,7 +123,7 @@ void MainLayout::UpdateLibraryTabs() {
     const bool syncing =
         mode != LibraryMode::LocalViaDaemon && api::Indexer(this->musikcore).State() == MC_INDEXER_INDEXING;
     std::string status;
-    if (!this->connections.Profiles().empty()) {
+    if (this->connections.HasRemoteTabs()) {
         this->libraryTabs->SetTabs(this->connections, syncing);
     }
     else if (mode == LibraryMode::LocalViaDaemon && this->IsLibraryConnected()) {
@@ -138,7 +138,7 @@ void MainLayout::UpdateLibraryTabs() {
 }
 
 void MainLayout::OnLayout() {
-    const bool show = !this->connections.Profiles().empty();
+    const bool show = this->connections.HasRemoteTabs();
     this->SetPadding(show ? 1 : 0, 0, 0, 0);
     if (show) {
         this->libraryTabs->MoveAndResize(0, 0, this->GetContentWidth(), 1);
@@ -473,7 +473,7 @@ void MainLayout::OnLibraryChanged(bool libraryChanged) {
         this->libraryNotConnectedLayout->UpdateErrorText();
     }
     if (!libraryChanged) {
-        if (this->libraryTabs->IsVisible() && !this->connections.Profiles().empty()) {
+        if (this->libraryTabs->IsVisible() && this->connections.HasRemoteTabs()) {
             this->UpdateLibraryTabs();
         }
         else {

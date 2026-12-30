@@ -3821,8 +3821,11 @@ namespace {
                 ++tabUpdates;
             }
         });
+        /* hold the imported server's login while local stays selected. */
+        studio.HoldNextReply();
         if (tabs.Restore() != MC_OK || tabs.Profiles().size() != 1 || !tabs.Profiles()[0].controlPlayback ||
-            tabs.Profiles()[0].password != "test password" || tabs.Active() != LocalLibrary)
+            tabs.Profiles()[0].password != "test password" || tabs.Active() != LocalLibrary ||
+            !tabs.IsOpen(tabs.Profiles()[0].id) || !studio.WaitForHeldReply())
         {
             return failure(__LINE__);
         }
@@ -3842,17 +3845,16 @@ namespace {
         invalid.websocketPort = UINT16_MAX + 1;
         if (tabs.Save(invalid) != MC_ERROR_INVALID_ARGUMENT || tabs.WouldReopenLibrary(profile) ||
             tabs.Save(profile) != MC_OK || tabs.Save(profile) != MC_ERROR_INVALID_ARGUMENT ||
-            tabs.Profiles().size() != 2 || tabs.IsOpen(first) || tabs.IsOpen(tabs.Profiles()[1].id) || attempts)
+            tabs.Profiles().size() != 2 || !tabs.IsOpen(tabs.Profiles()[1].id) || tabs.Active() != LocalLibrary ||
+            !tabs.Ready() || refreshes || attempts != 1)
         {
             return failure(__LINE__);
         }
 
         /* keep the first login pending while the user chooses a different library. */
         const auto second = tabs.Profiles()[1].id;
-        studio.HoldNextReply();
-        if (tabs.Select(first) != MC_OK || !studio.WaitForHeldReply() || !tabs.Connecting() ||
-            tabs.OpenLayoutSettings() || tabs.CanControlPlayback() || tabs.Select(first) != MC_OK ||
-            tabs.Select(second) != MC_OK)
+        if (tabs.Select(first) != MC_OK || !tabs.Connecting() || tabs.OpenLayoutSettings() ||
+            tabs.CanControlPlayback() || tabs.Select(first) != MC_OK || tabs.Select(second) != MC_OK)
         {
             return failure(__LINE__);
         }
@@ -3938,10 +3940,71 @@ namespace {
             return failure(__LINE__);
         }
 
-        if (tabs.Remove(second) != MC_OK || tabs.Active() != LocalLibrary || tabs.Remove(first) != MC_OK) {
+        /* changing an inactive connection should replace only that session. */
+        ++renamed.httpPort;
+        const auto beforeEdit = refreshes;
+        if (tabs.Save(renamed) != MC_OK || !tabs.IsOpen(first)) {
+            return failure(__LINE__);
+        }
+        while (!tabs.IsConnected(first)) {
+            if (context.WaitAndDispatch() != MC_OK) {
+                return failure(__LINE__);
+            }
+        }
+        if (attempts != 2 || refreshes != beforeEdit || tabs.Active() != second ||
+            !retained->SameLibrary(*context.GetLibrary()) || tabs.Disconnect(first) != MC_OK)
+        {
+            return failure(__LINE__);
+        }
+        renamed.name = "offline studio";
+        if (tabs.Save(renamed) != MC_OK || tabs.IsOpen(first)) {
             return failure(__LINE__);
         }
         tabs.Shutdown();
+
+        /* a manual disconnect lasts until restart, even if another remote is selected. */
+        LibraryConnections restarted(context, [](bool) {
+        });
+        if (restarted.Restore() != MC_OK || restarted.Active() != second || !restarted.IsOpen(first)) {
+            return failure(__LINE__);
+        }
+        while (!restarted.IsConnected(first) || !restarted.Ready()) {
+            if (context.WaitAndDispatch() != MC_OK) {
+                return failure(__LINE__);
+            }
+        }
+        if (attempts != 3 || restarted.Active() != second ||
+            context.GetPlayback().Status().destination != MC_PLAYBACK_DESTINATION_LOCAL)
+        {
+            return failure(__LINE__);
+        }
+
+        /* hiding the active tab switches to local and stops its session. */
+        auto hidden = restarted.Profiles()[1];
+        hidden.showTab = false;
+        if (!restarted.WouldReopenLibrary(hidden) || restarted.Save(hidden) != MC_OK ||
+            restarted.Active() != LocalLibrary || !restarted.Ready() || restarted.IsOpen(second) ||
+            restarted.Select(second) != MC_ERROR_NOT_FOUND || !restarted.IsConnected(first))
+        {
+            return failure(__LINE__);
+        }
+        restarted.Shutdown();
+        LibraryConnections visible(context, [](bool) {
+        });
+        if (visible.Restore() != MC_OK || visible.Active() != LocalLibrary || !visible.HasRemoteTabs() ||
+            !visible.IsOpen(first) || visible.IsOpen(second) || visible.Profiles().size() != 2 ||
+            visible.Profiles()[1].showTab || visible.Select(second) != MC_ERROR_NOT_FOUND)
+        {
+            return failure(__LINE__);
+        }
+        hidden.showTab = true;
+        if (visible.Save(hidden) != MC_OK || !visible.IsOpen(second) || visible.Active() != LocalLibrary ||
+            visible.Select(second) != MC_OK || visible.Remove(second) != MC_OK || visible.Active() != LocalLibrary ||
+            visible.Remove(first) != MC_OK || visible.HasRemoteTabs())
+        {
+            return failure(__LINE__);
+        }
+        visible.Shutdown();
         LibraryConnections restored(context, [&](bool) {
             ++refreshes;
         });

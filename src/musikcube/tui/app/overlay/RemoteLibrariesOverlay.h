@@ -75,6 +75,8 @@ namespace musik { namespace cube {
         bool HasChanges() const;
         void LeaveEditor(std::optional<size_t> next = {});
         void Save(std::optional<size_t> next = {});
+        void ToggleTab(size_t index);
+        void SaveProfile(ServerProfile profile, size_t selected, const std::string& prompt = {});
         void ApplyChange(bool closesLibrary, std::function<void()> change, const std::string& prompt = {});
         void UpdateShortcuts(int width);
 

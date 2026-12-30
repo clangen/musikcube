@@ -197,6 +197,8 @@
     "settings_library_confirm_save": "Save changes before leaving this library?",
     "settings_library_add": "add",
     "settings_library_edit": "edit",
+    "settings_library_show_tab": "show tab",
+    "settings_library_hide_tab": "hide tab",
     "settings_library_disconnect": "disconnect",
     "settings_library_remove": "remove",
     "settings_library_confirm_remove": "Remove this saved library?",
