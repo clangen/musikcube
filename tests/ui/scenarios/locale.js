@@ -51,9 +51,9 @@ async function checkLocale(terminal) {
     return first >= 0 && rows[first + 1]?.includes('> ' + remote);
   }, 'stacked library settings with expanded labels');
   /* wrap to the last action and move one control above the visible rows. */
-  terminal.send('\x1b[Z');
+  terminal.send(UP);
   const controls = () => terminal.screen.cells.slice(1, -1)
-    .map(row => row.join('').trim()).filter(row => /^[>\[]/.test(row));
+    .map(row => row.slice(1, -1).join('').trim()).filter(row => /^[>\[]/.test(row));
   await terminal.waitFor(() => {
     const last = terminal.screen.cells.at(-2).join('').trim();
     return last === '> check for updates now' || last === '> advanced settings';
@@ -62,7 +62,7 @@ async function checkLocale(terminal) {
   terminal.send(UP.repeat(visible.length));
   await terminal.waitFor(() => {
     const rows = controls();
-    return rows[1]?.startsWith(visible[0].replace(/\s*↑$/, '')) && rows.some(row => row.includes('> color theme:'));
+    return rows[1] === visible[0] && rows.some(row => row.includes('> color theme:'));
   }, 'previous settings scroll into view above the appearance controls', 1500);
   terminal.send('\t'.repeat(visible.length + 1));
   await terminal.expect('> ' + local, { absent: '> advanced settings', timeoutMs: 1500 });

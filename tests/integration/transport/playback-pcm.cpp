@@ -1774,6 +1774,9 @@ int main(int argc, char** argv) {
             std::fputs("Decoder readiness changed the requested playback state\n", stderr);
             return 1;
         }
+        /* the capture device runs faster than real time. keep the last buffer
+        queued so playback cannot finish before the test issues pause. */
+        window(1, nullptr);
         return inject && checkDeviceControls(first, crossfadeControls, runtime, inject) ? 0 : 1;
     }
     if (manualGapless) {

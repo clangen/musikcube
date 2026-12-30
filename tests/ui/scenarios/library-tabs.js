@@ -49,7 +49,6 @@ function assertCentered(terminal) {
 }
 
 async function checkTabFocus(terminal) {
-  terminal.send('t');
   await focusFirstSearchTrack(terminal);
   terminal.send('\x1b');
   await expectCommandFocus(terminal);
@@ -268,6 +267,8 @@ async function checkLibraryTabs(terminal, restart, apps) {
       terminal.send('\r');
       await expectLibraryTab(terminal, 'local library · syncing');
       await expectLibraryTab(terminal, 'local library');
+    } else {
+      terminal.send('t');
     }
     assert.equal(sockets.length, 0, 'adding, editing and restoring inactive tabs must not connect');
     await checkTabFocus(terminal);

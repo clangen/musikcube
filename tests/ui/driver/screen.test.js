@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Screen } = require('../support/screen');
+const { shortcutRowFocused } = require('../support/library');
 const { advancedSetting } = require('../support/settings');
 
 /* Feed explicit byte boundaries, including boundaries inside UTF-8 and CSI tokens. */
@@ -13,6 +14,14 @@ function feedChunks(screen, text, chunkSize = 1) {
     screen.feed(bytes.subarray(offset, offset + chunkSize));
   }
 }
+
+test('ConPTY true color distinguishes the focused command bar from an idle bar', () => {
+  const terminal = { screen: new Screen(1, 16), isConpty: true };
+  feedChunks(terminal.screen, '\x1b[48;2;66;66;56m settings ');
+  assert.equal(shortcutRowFocused(terminal, -1), false);
+  feedChunks(terminal.screen, '\r\x1b[48;2;175;66;71m settings ');
+  assert.equal(shortcutRowFocused(terminal, -1), true);
+});
 
 test('advanced settings wait for the value and dialog border across terminal writes', () => {
   const screen = new Screen(5, 64);

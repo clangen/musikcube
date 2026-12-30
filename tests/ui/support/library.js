@@ -21,7 +21,7 @@ const SEARCH_INPUT = '│search';
 function shortcutRowFocused(terminal, row) {
   return terminal.screen.styles.at(row).some(style => {
     const background = style?.[1];
-    return background === 'rgb(175,95,95)' ||
+    return background === 'rgb(175,95,95)' || background === 'rgb(175,66,71)' ||
       (terminal.isConpty && (background === '#800000' || background === '#f00'));
   });
 }
