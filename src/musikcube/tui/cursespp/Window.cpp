@@ -112,6 +112,11 @@ static inline void DrawCursor(IInput* input) {
     }
     if (cursorVisible) {
         curs_set(0);
+#ifdef PDCURSES_WINGUI
+        /* WinGUI only repaints the old cursor cell when the cursor moves.
+        park it while hidden so an unchanged input cannot retain the caret. */
+        mvcur(0, 0, 0, 0);
+#endif
         cursorVisible = false;
     }
 }

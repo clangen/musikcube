@@ -311,6 +311,11 @@ void App::InitCurses() {
     cbreak();
     noecho();
     keypad(stdscr, TRUE);
+#ifdef WIN32
+    /* `getch()` checks for a second key after Escape. keep that read from moving
+    the visible cursor out of the focused input and back to the screen origin. */
+    leaveok(stdscr, TRUE);
+#endif
     refresh();
     curs_set(0);
     mousemask(ALL_MOUSE_EVENTS, nullptr);

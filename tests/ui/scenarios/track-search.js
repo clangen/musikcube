@@ -21,9 +21,13 @@ async function checkEditingKeys(terminal) {
 
   terminal.send('Album 02');
   await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
+  const cursorShows = terminal.screen.cursorShowsAtOrigin;
   terminal.send('\x1b');
   await expectInput('search');
   await expectSelectedSearchTrack(terminal, FIRST_TRACK);
+  if (terminal.isConpty && terminal.screen.cursorShowsAtOrigin !== cursorShows) {
+    throw new Error('Escape moved the visible search cursor to the first screen cell');
+  }
   terminal.send(HOME + UP);
   await expectSearchFocus(terminal);
 }

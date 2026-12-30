@@ -46,6 +46,7 @@ class Screen {
     this.rows = rows;
     this.columns = columns;
     this.resetStyle();
+    this.cursorShowsAtOrigin = 0;
     this.clear();
 
     /* PTY reads can end inside a UTF-8 character; decoding each read as a whole
@@ -92,6 +93,8 @@ class Screen {
         this.control(operation, params.split(';').map(Number));
       } else if (token.startsWith('\x1b]0;')) {
         this.title = token.slice(4, token.endsWith('\x07') ? -1 : -2);
+      } else if (token === '\x1b[?25h' && this.row === 0 && this.column === 0) {
+        ++this.cursorShowsAtOrigin;
       } else if (token === '\x1b[?1049h') {
         this.clear();
       } else if (token === '\x1b7') {
