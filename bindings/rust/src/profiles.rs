@@ -288,9 +288,7 @@ impl RemoteLibrarySettings {
             selected: id(self.selected)?,
             revision: *revision,
         };
-        check("save remote profiles", unsafe {
-            ffi::mc_remote_library_settings_save(&mut raw)
-        })?;
+        check("save remote profiles", unsafe { ffi::mc_remote_library_settings_save(&mut raw) })?;
         *revision = raw.revision;
         Ok(())
     }
