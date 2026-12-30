@@ -660,7 +660,13 @@ without imposing a deadline on login or shell initialization. */
 }
 
 - (void)openTerminal:(id)sender {
-    NSURL *tui = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"musikcore/musikcube"];
+    /* the development build puts the terminal player beside the app. the
+    distribution keeps the entire runtime inside the bundle. */
+    NSURL *runtime = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"musikcore"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:runtime.path]) {
+        runtime = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent;
+    }
+    NSURL *tui = [runtime URLByAppendingPathComponent:@"musikcube"];
     if (![NSFileManager.defaultManager isExecutableFileAtPath:tui.path]) {
         [self failed:@"The bundled musikcube executable is missing."];
         return;

@@ -55,7 +55,7 @@ add_custom_command(
 
 add_custom_target(appkit-icon DEPENDS "${app_icon}")
 
-# the combined distribution launches a chooser before starting either player.
+# the combined app launches a chooser before starting either player.
 add_executable(musikcube-launcher Launcher.mm)
 target_compile_options(musikcube-launcher PRIVATE -fobjc-arc)
 target_link_libraries(musikcube-launcher PRIVATE "-framework AppKit")
@@ -113,6 +113,7 @@ if(PROJECT_IS_TOP_LEVEL)
         INSTALL_RPATH "@executable_path/musikcore;@executable_path/musikcore/lib;${bundle_rpath}"
     )
 else()
+    add_dependencies(musikcube-appkit musikcube musikcube-launcher)
     # the development bundle loads the same core as the terminal player.
     # installation switches to the private runtime in the distribution bundle.
     set_target_properties(musikcube-appkit PROPERTIES
@@ -124,9 +125,10 @@ else()
         INSTALL_RPATH "${bundle_rpath}"
     )
 
-    # refresh the signature when the artwork, themes or property list change.
+    # refresh the signature when the launcher, artwork, themes or property list change.
     file(GLOB_RECURSE theme_files CONFIGURE_DEPENDS "${themes}/*")
     set_property(TARGET musikcube-appkit APPEND PROPERTY LINK_DEPENDS
+        "$<TARGET_FILE:musikcube-launcher>"
         "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
         "${app_icon}"
         ${theme_files}
@@ -134,18 +136,18 @@ else()
 
     set(resources "$<TARGET_BUNDLE_DIR:musikcube-appkit>/Contents/Resources")
     add_custom_command(TARGET musikcube-appkit POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:musikcube-launcher>"
+            "$<TARGET_FILE_DIR:musikcube-appkit>/musikcube-launcher"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${resources}/musikcore" "${resources}/themes"
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${themes}" "${resources}/themes"
         COMMAND "${CMAKE_COMMAND}" -E copy "${app_icon}" "${resources}/musikcube.icns"
+        COMMAND codesign --force --sign - "$<TARGET_FILE:musikcube-appkit>"
         COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:musikcube-appkit>"
         COMMAND codesign --verify --deep --strict "$<TARGET_BUNDLE_DIR:musikcube-appkit>"
         VERBATIM
     )
 
-    install(TARGETS musikcube-appkit musikcube-launcher
-        BUNDLE DESTINATION . COMPONENT appkit EXCLUDE_FROM_ALL
-        RUNTIME DESTINATION musikcube.app/Contents/MacOS COMPONENT appkit EXCLUDE_FROM_ALL
-    )
+    install(TARGETS musikcube-appkit BUNDLE DESTINATION . COMPONENT appkit EXCLUDE_FROM_ALL)
 endif()
 
 # the interactive SDK checks need a logged-in desktop and an isolated plugin directory.

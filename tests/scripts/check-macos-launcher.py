@@ -2,8 +2,8 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import plistlib
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,17 +49,15 @@ def start_player(app):
     app.stdout.read()
 
 
-def check_launcher(parent, launcher, player=None):
+def check_launcher(parent, bundle):
+    with (bundle / 'Contents/Info.plist').open('rb') as plist:
+        executable = plistlib.load(plist)['CFBundleExecutable']
+    if executable != 'musikcube-launcher':
+        raise RuntimeError(f'opening {bundle} starts {executable} instead of the chooser')
+    command = bundle / 'Contents/MacOS' / executable
     parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=parent, prefix='terminal handoff ') as directory:
         root = Path(directory)
-        if player:
-            # the CMake targets have no bundle until packaging.
-            command = root / 'musikcube-launcher-test'
-            shutil.copy2(launcher, command)
-            (root / 'musikcore').symlink_to(player.parent, target_is_directory=True)
-        else:
-            command = launcher / 'Contents/MacOS/musikcube-launcher'
         with pending_launch(command, root) as first, pending_launch(command, root) as second:
             start_player(second)
             if first.poll() is not None:

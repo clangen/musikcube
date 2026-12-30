@@ -11,6 +11,10 @@ make
 open bin/release/musikcube.app
 ```
 
+The launcher offers the terminal player and the AppKit desktop player. Hold
+Option while opening the app to clear a remembered choice. To start AppKit
+directly, run `bin/release/musikcube.app/Contents/MacOS/musikcube`.
+
 Debug builds put the app in `bin/debug/`. Keep each app beside its shared
 library and plugins. To rebuild only
 AppKit and its dependencies, run `cmake --build . --target musikcube-appkit`

@@ -41,8 +41,10 @@ function stageBundle(runtime, launcher) {
     if (launcher) {
         const name = 'musikcube-launcher';
         run('strip', ['-o', join(binaries, name), join(build, name)]);
-        run('plutil', ['-replace', 'CFBundleExecutable', '-string', name, plist]);
-        run('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'io.musikcube.launcher', plist]);
+    } else {
+        /* the SDK alone has no terminal player to offer. */
+        run('plutil', ['-replace', 'CFBundleExecutable', '-string', 'musikcube', plist]);
+        run('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'io.musikcube.carbon', plist]);
     }
     sign(app);
     run('codesign', ['--verify', '--deep', '--strict', app]);

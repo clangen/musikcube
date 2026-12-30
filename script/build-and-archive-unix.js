@@ -135,8 +135,6 @@ function packageAppKit(destination, runtime, config, version) {
   run('cmake', ['--install', buildDirectory, '--config', 'Release', '--component', 'appkit', '--prefix', destination,
     '--strip'], { env, capture: true });
   cpSync(runtime, join(contents, 'Resources/musikcore'), { recursive: true, verbatimSymlinks: true });
-  run('plutil', ['-replace', 'CFBundleExecutable', '-string', 'musikcube-launcher', plist], { env });
-  run('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'io.musikcube.launcher', plist], { env });
 
   /* archive labels may include a suffix. keep the bundle version numeric. */
   const release = archiveVersion();
