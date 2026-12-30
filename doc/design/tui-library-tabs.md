@@ -18,14 +18,14 @@ and stays unfocused. **Left** and **Right** preview a library and
 Moving the highlight never opens a connection. Clicking a library name
 selects it immediately.
 
-The selected library is underlined. While the tabs have focus, a `>`
-pointer and the underline follow the preview. Leaving the strip hides
-the pointer and returns the underline to the selected library.
-The pointer and preview name use the theme's focused text color. The
-selected name uses the warning text color when the strip loses focus.
-Each tab reserves space for the pointer so the names stay in place.
-One blank cell separates adjacent tabs. Arrows at the edges reveal hidden
-tabs.
+The selected library is underlined. While the tabs have focus, the
+underline follows the preview and the name uses the theme's focused text
+color. Leaving the strip returns the underline to the selected library
+and its name uses the warning text color. Three blank cells separate
+each name from the next status circle. When tabs overflow, ` < ` and ` > `
+appear beside the first and last visible tabs on the sides with more libraries.
+One empty cell separates each three-cell button from the nearest tab.
+Click anywhere in the button to select the adjacent hidden tab.
 
 Each name has a solid circle to its left. The local library and connected servers
 use the theme's active text color. Other servers use its error color until

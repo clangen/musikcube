@@ -81,31 +81,34 @@ void LibraryTabsWindow::OnRedraw() {
     this->buttons.clear();
     auto* window = this->GetContent();
     const int width = this->GetContentWidth();
-    const std::string pointer = "> ";
     const std::string indicator = "● ";
-    const int pointerWidth = bounded_int(u8cols(pointer));
-    const int labelOffset = pointerWidth + bounded_int(u8cols(indicator));
-    const int tabPadding = labelOffset + 1;
-    const int available = width - 2;
-    if (this->tabs.empty() || available < tabPadding + 2) {
+    const std::string previous = " < ";
+    const std::string next = " > ";
+    const int indicatorWidth = bounded_int(u8cols(indicator));
+    const int arrowWidth = bounded_int(u8cols(previous));
+    constexpr int arrowGap = 1;
+    const int arrowSpace = arrowWidth + arrowGap;
+    constexpr int tabGap = 3;
+    auto first = this->cursor;
+    auto last = this->cursor;
+    const int arrows = (first > 0 ? arrowSpace : 0) + (last + 1 < this->tabs.size() ? arrowSpace : 0);
+    const int available = width - arrows - indicatorWidth;
+    if (this->tabs.empty() || available < 2) {
         return;
     }
 
-    /* leave an edge cell for each overflow arrow. fit the cursor first,
-    then its neighbors. */
-    constexpr int tabGap = 1;
-    const auto active = text::Ellipsize(this->tabs[this->cursor].label, available - tabPadding);
-    int used = bounded_int(u8cols(active)) + tabPadding;
+    /* fit the cursor first. reaching either end frees the space for that arrow. */
+    const auto active = text::Ellipsize(this->tabs[this->cursor].label, available);
+    int used = arrows + indicatorWidth + bounded_int(u8cols(active));
     const auto fits = [&](size_t index) {
-        const auto columns = u8cols(this->tabs[index].label) + tabPadding + tabGap;
-        if (columns > static_cast<size_t>(available - used)) {
+        const bool atEnd = index == 0 || index + 1 == this->tabs.size();
+        const auto columns = u8cols(this->tabs[index].label) + indicatorWidth + tabGap - (atEnd ? arrowSpace : 0);
+        if (columns > static_cast<size_t>(width - used)) {
             return false;
         }
         used += bounded_int(columns);
         return true;
     };
-    auto first = this->cursor;
-    auto last = this->cursor;
     while (first > 0 && fits(first - 1)) {
         --first;
     }
@@ -126,31 +129,28 @@ void LibraryTabsWindow::OnRedraw() {
             .right = right,
         });
     };
-    if (first > 0) {
-        draw(0, "<", Color::ButtonDefault);
-        button(this->tabs[first - 1].id, 0, 1);
-    }
-    const bool focused = this->IsFocused();
-    const auto highlightColor = focused ? Color::TextFocused : Color::TextWarning;
     int x = (width - used) / 2;
+    if (first > 0) {
+        draw(x, previous, Color::ButtonDefault);
+        button(this->tabs[first - 1].id, x, x + arrowWidth);
+        x += arrowSpace;
+    }
+    const auto highlightColor = this->IsFocused() ? Color::TextFocused : Color::TextWarning;
     for (size_t i = first; i <= last; ++i) {
         const auto& tab = this->tabs[i];
         const bool highlighted = i == this->cursor;
         const auto& label = highlighted ? active : tab.label;
 
-        /* reserve the pointer on every tab so previewing a name never shifts its neighbors. */
-        if (highlighted && focused) {
-            draw(x, pointer, highlightColor);
-        }
-        draw(x + pointerWidth, indicator, tab.connected ? Color::TextActive : Color::TextError);
-        draw(x + labelOffset, label, highlighted ? highlightColor : Color::TextDefault, highlighted);
+        draw(x, indicator, tab.connected ? Color::TextActive : Color::TextError);
+        draw(x + indicatorWidth, label, highlighted ? highlightColor : Color::TextDefault, highlighted);
 
-        const int right = x + tabPadding + bounded_int(u8cols(label));
-        button(tab.id, x, right);
-        x = right + tabGap;
+        const int right = x + indicatorWidth + bounded_int(u8cols(label));
+        button(tab.id, i == first ? x : x - 1, i == last ? right : right + 1);
+        x = right + (i == last ? 0 : tabGap);
     }
     if (last + 1 < this->tabs.size()) {
-        draw(width - 1, ">", Color::ButtonDefault);
-        button(this->tabs[last + 1].id, width - 1, width);
+        x += arrowGap;
+        draw(x, next, Color::ButtonDefault);
+        button(this->tabs[last + 1].id, x, x + arrowWidth);
     }
 }

@@ -26,20 +26,18 @@ function shortcutRowFocused(terminal, row) {
   });
 }
 
-/* the preview pointer disappears on Enter or Esc. the overflow arrow
-at the right edge can still be visible. */
+/* focus changes the label color. ConPTY can drop the underline. */
 function libraryTabSelected(terminal, name, focused = false) {
   const { cells, styles } = terminal.screen;
-  const row = cells[0].join('');
-  if (focused ? !row.includes('> ● ' + name + '  ') : row.includes('> ● ')) return false;
-  if (terminal.isConpty) {
-    const start = cells[0].findIndex((cell, x) => cell === '●' && cells[0].slice(x + 2).join('').startsWith(name + '  '));
-    const colors = focused
-      ? ['#800000', '#f00', 'rgb(215,95,95)', 'rgb(220,82,86)']
-      : ['#808000', '#ff0', 'rgb(215,215,95)', 'rgb(230,220,116)'];
-    return start >= 0 && colors.includes(styles[0][start + 2]?.[0]);
-  }
-  return cells[0].filter((cell, i) => styles[0][i]?.[2] === 'underline').join('') === name;
+  const colors = focused
+    ? ['#800000', '#f00', 'rgb(215,95,95)', 'rgb(220,82,86)']
+    : ['#808000', '#ff0', 'rgb(215,215,95)', 'rgb(230,220,116)'];
+  const start = cells[0].findIndex((cell, x) => cell === '●' && colors.includes(styles[0][x + 2]?.[0]));
+  if (start < 0) return false;
+  if (!name) return true;
+  const label = cells[0].slice(start + 2).join('').split(/ +[●>]/, 1)[0].trimEnd();
+  if (label !== name) return false;
+  return terminal.isConpty || cells[0].filter((cell, i) => styles[0][i]?.[2] === 'underline').join('') === name;
 }
 
 function expectLibraryTab(terminal, name) {
@@ -48,7 +46,7 @@ function expectLibraryTab(terminal, name) {
 
 async function previewLibraryTab(terminal, name, direction = RIGHT) {
   terminal.send('\x14');
-  await terminal.waitFor(() => terminal.screen.cells[0].join('').includes('> ● '),
+  await terminal.waitFor(() => libraryTabSelected(terminal, null, true),
     'focused library tab', 1500);
   terminal.send(direction);
   await terminal.waitFor(() => libraryTabSelected(terminal, name, true), 'preview library tab ' + name, 1500);

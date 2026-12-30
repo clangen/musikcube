@@ -32,19 +32,18 @@ function assertTabHighlight(terminal, name, focused = false) {
   const row = cells[0].join('');
   const x = row.indexOf('● ' + name);
   assert(x >= 0);
-  assert.equal(row.slice(x - 2, x), focused ? '> ' : '  ');
+  assert(!row.includes('> ● '), 'focus only changes the tab label style');
   if (!terminal.isConpty) {
     const color = focused ? 'rgb(215,95,95)' : 'rgb(215,215,95)';
-    if (focused) assert.equal(styles[0][x - 2][0], color);
     assert.equal(styles[0][x + 2][0], color);
   }
 }
 
 function assertCentered(terminal) {
   const cells = terminal.screen.cells[0];
-  const left = cells.indexOf('●') - 2;
+  const left = cells.indexOf('●');
   /* the final glyph in the last tab occupies two cells. */
-  const right = cells.length - cells.lastIndexOf('楽') - 3;
+  const right = cells.length - cells.lastIndexOf('楽') - 2;
   assert(Math.abs(left - right) <= 1, 'center the tabs across the window');
 }
 
@@ -86,7 +85,7 @@ async function checkTabFocus(terminal) {
   assertCentered(terminal);
   await terminal.resize(16, 70);
   await terminal.waitFor(() => libraryTabSelected(terminal, 'Studio One', true) &&
-    terminal.screen.cells[0].at(-1) === '>', 'preview survives a narrower window', 1500);
+    terminal.screen.cells[0].join('').includes('Studio One  > '), 'preview survives a narrower window', 1500);
   await terminal.resize(18, 140);
   await terminal.waitFor(() => libraryTabSelected(terminal, 'Studio One', true) &&
     terminal.screen.cells[0].includes('楽'), 'preview survives restoring the window', 1500);
@@ -260,7 +259,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && commands(terminal).includes('^D  quit') &&
       row().includes('Studio One') && row().includes(longName), 'restored libraries and command bar');
     assert(!commands(terminal).includes('^T'));
-    assert.equal(row().trim(), ['● local library', '● Studio One', '● ' + longName].join('    '));
+    assert.equal(row().trim(), ['● local library', '● Studio One', '● ' + longName].join('   '));
     assertCentered(terminal);
     assertTabHighlight(terminal, 'local library');
     if (!terminal.isConpty) {
@@ -288,27 +287,32 @@ async function checkLibraryTabs(terminal, restart, apps) {
     await checkUnsavedPlaylist(terminal);
 
     await terminal.resize(12, 60);
-    await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && row().endsWith('>'), 'hidden remote tabs');
+    await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') &&
+      row().trim() === '● local library   ● Studio One  >', 'right arrow beside the last visible tab');
     assert(!row().includes('^T'));
     await terminal.waitFor(() => commands(terminal).includes('n  play queue'), 'library commands at 60 columns');
     await previewLibraryTab(terminal, longName, LEFT);
     await expectTabFocus(terminal, longName, 'n  play queue');
-    assert(row().startsWith('<'));
+    assert(row().includes(' <  ● ' + longName));
     assert.equal(sockets.length, 4, 'preview and cancelled switches preserve pending logins');
     terminal.send('\r');
-    await terminal.waitFor(() => row().startsWith('<') && libraryTabSelected(terminal, longName) &&
+    await terminal.waitFor(() => row().includes(' <  ● ') && libraryTabSelected(terminal, longName) &&
       row().trimEnd().endsWith(longName), 'keep the full library name while connecting');
     await terminal.resize(12, 54);
-    await terminal.waitFor(() => row().startsWith('<') && row().includes('音') && row().trimEnd().endsWith('..'),
+    await terminal.waitFor(() => row().includes(' <  ● 音') && row().trimEnd().endsWith('..'),
       'clip only the library name when it cannot fit');
     await terminal.resize(12, 60);
-    await terminal.waitFor(() => row().startsWith('<') && libraryTabSelected(terminal, longName),
+    await terminal.waitFor(() => row().includes(' <  ● ') && libraryTabSelected(terminal, longName),
       'restored overflow arrow and full name');
-    if (!terminal.isConpty) {
-      await clickLabel(terminal, '<');
-    } else {
-      await selectLibraryTab(terminal, 'Studio One', LEFT);
-    }
+    /* click the outer padding on both buttons, including the final cell on the right. */
+    await clickLabel(terminal, ' <  ● ');
+    await expectLibraryTab(terminal, 'Studio One');
+    await terminal.waitFor(() => row().includes('Studio One  > '), 'next button after Studio One');
+    const right = terminal.screen.cells[0].indexOf('>') + 1;
+    const click = '\x1b[<0;' + (right + 1) + ';1';
+    terminal.send(click + 'M' + click + 'm');
+    await expectLibraryTab(terminal, longName);
+    await clickLabel(terminal, '<  ● ');
     await expectLibraryTab(terminal, 'Studio One');
     await selectLibraryTab(terminal, 'local library', LEFT);
     if (terminal.isConpty) {
