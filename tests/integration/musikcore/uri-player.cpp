@@ -519,8 +519,12 @@ namespace {
             };
             if (!seekUntilBlocked(14.0, "seek past HTTP prefix") ||
                 !seekUntilBlocked(2.0, "replay buffered HTTP audio") ||
-                !TEST_CHECK(mc_player_get_snapshot(players.first, &snapshot) == MC_OK) ||
-                !TEST_CHECK(snapshot.state == MC_PLAYER_PLAYING && snapshot.position > 3 && snapshot.position <= 12) ||
+                /* a read from the previous seek can still be queued for delivery.
+                wait for playback to advance beyond the new seek position. */
+                !await(context, event.get(), [&] {
+                    return mc_player_get_snapshot(players.first, &snapshot) == MC_OK &&
+                        snapshot.state == MC_PLAYER_PLAYING && snapshot.position > 3 && snapshot.position <= 12;
+                }, "playback progress after seeking back") ||
                 !TEST_CHECK(mc_player_stop(players.first) == MC_OK))
             {
                 return false;
