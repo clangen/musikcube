@@ -6,8 +6,6 @@
 #include <musikcore/support/SettingKeys.h>
 #include <musikcore/common/ServerSettings.h>
 #include <musikcore/settings.h>
-#include <limits>
-#include <stdexcept>
 
 using namespace musik::core;
 
@@ -36,28 +34,6 @@ namespace {
             .library = service,
         });
         return std::shared_ptr<ServiceType>(lifetime, service.get());
-    }
-
-    int identifierFor(const std::string& name, int reservedId) {
-        const auto settings = Settings::ForComponent(prefs::components::Libraries);
-        std::vector<std::string> names;
-        settings->GetKeys(names);
-        int existing = 0, maximum = 0;
-        for (const auto& key : names) {
-            const int id = settings->GetInt(key);
-            maximum = std::max(maximum, id);
-            if (key == name) {
-                existing = id;
-            }
-        }
-        if (existing > 0 && existing != reservedId) {
-            return existing;
-        }
-        if (maximum == std::numeric_limits<int>::max()) {
-            throw std::overflow_error("library identifiers exhausted");
-        }
-        settings->SetInt(name, ++maximum);
-        return maximum;
     }
 
     static library::RemoteLibraryService::ConnectionOptions remoteOptionsFromSettings() {
@@ -104,10 +80,16 @@ namespace {
             return;
         }
         musik::contract::Assert(messageQueue, "initialize library services before opening a library");
-        auto local = library::LocalLibraryService::OpenConfigured(
-            identifierFor("default-local-library", 0), *messageQueue, scope, enableIndexer);
-        auto remote = std::make_shared<library::RemoteLibraryService>("default-remote-library",
-            identifierFor("default-remote-library", local->Id()), messageQueue, scope, remoteOptionsFromSettings);
+        const auto settings = Settings::ForComponent(prefs::components::Settings);
+        const auto localId = std::max(1, settings->GetInt("DefaultLocalLibraryId", 1));
+        const int remoteDefault = localId == 2 ? 1 : 2;
+        int remoteId = settings->GetInt("DefaultRemoteLibraryId", remoteDefault);
+        if (remoteId <= 0 || remoteId == localId) {
+            remoteId = remoteDefault;
+        }
+        auto local = library::LocalLibraryService::OpenConfigured(localId, *messageQueue, scope, enableIndexer);
+        auto remote = std::make_shared<library::RemoteLibraryService>(
+            "default-remote-library", remoteId, messageQueue, scope, remoteOptionsFromSettings);
         localService = retainQueue(std::move(local), ownedQueue);
         remoteService = retainQueue(std::move(remote), ownedQueue);
         if (connectRemote) {

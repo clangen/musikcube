@@ -211,11 +211,7 @@ impl RemoteLibrarySettings {
         }
         let mut output: Result<(Self, u64)> = Err(invalid("Missing remote profiles."));
         check("read remote profiles", unsafe {
-            ffi::mc_remote_library_settings_read(
-                ptr::null(),
-                Some(read),
-                ptr::from_mut(&mut output).cast(),
-            )
+            ffi::mc_remote_library_settings_read(Some(read), ptr::from_mut(&mut output).cast())
         })?;
         output
     }
@@ -282,7 +278,6 @@ impl RemoteLibrarySettings {
                 options,
                 connect_local: server.connect_local,
                 control_playback: server.control_playback_on_server,
-                session_layout: ptr::null(),
             });
         }
         let mut raw = ffi::mc_remote_library_settings {
@@ -294,7 +289,7 @@ impl RemoteLibrarySettings {
             revision: *revision,
         };
         check("save remote profiles", unsafe {
-            ffi::mc_remote_library_settings_save(ptr::null(), &mut raw)
+            ffi::mc_remote_library_settings_save(&mut raw)
         })?;
         *revision = raw.revision;
         Ok(())

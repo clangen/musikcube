@@ -53,7 +53,7 @@ const SavedRemoteLibrary* LibraryConnections::FindTab(ServerId id) const {
 mc_result LibraryConnections::Restore() {
     try {
         const api::Settings prefs(MC_SETTINGS_APPLICATION);
-        *this->settings = RemoteLibrarySettings::Read("tui");
+        *this->settings = RemoteLibrarySettings::Read();
         const auto selected = this->settings->selected;
         if (!prefs.GetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL) && this->FindTab(selected)) {
             this->active = selected;
@@ -103,7 +103,7 @@ mc_result LibraryConnections::Save(SavedRemoteLibrary profile) {
     else {
         *prior = profile;
     }
-    const auto result = draft.Save("tui");
+    const auto result = draft.Save();
     if (result != MC_OK) {
         return result;
     }
@@ -138,12 +138,14 @@ mc_result LibraryConnections::Remove(ServerId id) {
     if (!std::erase_if(draft.profiles, [id](const auto& row) { return row.id == id; })) {
         return MC_ERROR_NOT_FOUND;
     }
-    draft.layouts.erase(id);
-    const auto result = draft.Save("tui");
+    const auto result = draft.Save();
     if (result != MC_OK) {
         return result;
     }
     *this->settings = std::move(draft);
+    if (LayoutSettings::Remove(id) != MC_OK) {
+        api::WriteLog(MC_LOG_ERROR, "LibraryConnections", "could not remove the library layout");
+    }
     this->connections.erase(id);
     if (this->active == id) {
         this->active = LocalLibrary;
@@ -160,7 +162,7 @@ mc_result LibraryConnections::Select(ServerId id) {
     if (id != LocalLibrary && !this->FindTab(id)) {
         return MC_ERROR_NOT_FOUND;
     }
-    if (this->settings->Select(id, "tui") != MC_OK) {
+    if (this->settings->Select(id) != MC_OK) {
         api::WriteLog(MC_LOG_WARNING, "LibraryConnections", "could not save the selected library");
     }
 
@@ -174,7 +176,7 @@ mc_result LibraryConnections::SwapTabs(size_t first, size_t second) {
         return MC_ERROR_INVALID_ARGUMENT;
     }
     std::swap(order[first], order[second]);
-    const auto result = this->settings->Save("tui");
+    const auto result = this->settings->Save();
     if (result != MC_OK) {
         std::swap(order[first], order[second]);
         return result;
@@ -355,7 +357,7 @@ std::optional<LayoutSettings> LibraryConnections::OpenLayoutSettings() const {
     try {
         return LayoutSettings(this->settings, this->active, status.uuid);
     }
-    catch (const api::Error&) {
+    catch (const std::exception&) {
         api::WriteLog(MC_LOG_ERROR, "LibraryConnections", "could not open library layout");
         return std::nullopt;
     }

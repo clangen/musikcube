@@ -36,8 +36,6 @@
 #include <musikcore/log.hpp>
 #include "Hotkeys.h"
 #include <musikcore/settings.hpp>
-#include <musikcore/paths.hpp>
-#include <musikcore/common/Filesystem.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <iostream>
@@ -261,20 +259,7 @@ static std::unordered_map<Id, std::string, EnumHasher> customIdToKey;
 
 /* settings file */
 static api::Settings& hotkeyStore() {
-    static auto store = [] {
-        const auto dir = sdk::fs::pathFromUtf8(api::ReadPath(MC_PATH_DATA));
-        const auto legacy = dir / "hotkeys.json";
-        const auto current = dir / "apps" / "hotkeys.json";
-        if (std::filesystem::exists(legacy) && !std::filesystem::exists(current)) {
-            std::filesystem::create_directories(current.parent_path());
-            std::error_code error;
-            std::filesystem::rename(legacy, current, error);
-            if (error && !std::filesystem::exists(current)) {
-                throw std::filesystem::filesystem_error("move saved hotkeys", legacy, current, error);
-            }
-        }
-        return api::Settings("hotkeys");
-    }();
+    static api::Settings store("hotkeys");
     return store;
 }
 static bool settingsLoaded = false;

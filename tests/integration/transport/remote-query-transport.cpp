@@ -3786,12 +3786,12 @@ namespace {
         if (std::filesystem::exists(file)) {
             return failure(__LINE__);
         }
-        auto saved = RemoteLibrarySettings::Read("tui");
+        auto saved = RemoteLibrarySettings::Read();
         uint64_t revision = 0;
         auto remember = [](void* data, const mc_remote_library_settings* settings) {
             *static_cast<uint64_t*>(data) = settings->revision;
         };
-        if (mc_remote_library_settings_read(nullptr, remember, &revision) != MC_OK) {
+        if (mc_remote_library_settings_read(remember, &revision) != MC_OK) {
             return failure(__LINE__);
         }
         mc_remote_session_options options = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
@@ -3808,13 +3808,13 @@ namespace {
             .tab_count = 3,
             .revision = revision,
         };
-        if (mc_remote_library_settings_save(nullptr, &invalidSettings) != MC_ERROR_INVALID_ARGUMENT ||
+        if (mc_remote_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT ||
             invalidSettings.revision != revision || std::filesystem::exists(file))
         {
             return failure(__LINE__);
         }
         invalidSettings.server_count = SIZE_MAX;
-        if (mc_remote_library_settings_save(nullptr, &invalidSettings) != MC_ERROR_INVALID_ARGUMENT) {
+        if (mc_remote_library_settings_save(&invalidSettings) != MC_ERROR_INVALID_ARGUMENT) {
             return failure(__LINE__);
         }
         saved.profiles.push_back({
@@ -3824,8 +3824,7 @@ namespace {
             .password = "fixture-secret",
             .showTab = false,
         });
-        saved.layouts[1] = R"({"db":{"filter":"tui"}})";
-        if (saved.Save("tui") != MC_OK) {
+        if (saved.Save() != MC_OK) {
             return failure(__LINE__);
         }
 #ifdef _WIN32
@@ -3833,14 +3832,14 @@ namespace {
         {
             std::binary_semaphore started(0);
             bool readFailed = false;
-            if (mc_remote_library_settings_read(nullptr, remember, &revision) != MC_OK) {
+            if (mc_remote_library_settings_read(remember, &revision) != MC_OK) {
                 return failure(__LINE__);
             }
             std::jthread reader([&](std::stop_token stop) {
                 started.release();
                 while (!stop.stop_requested()) {
                     uint64_t current = 0;
-                    if (mc_remote_library_settings_read(nullptr, remember, &current) != MC_OK || current != revision) {
+                    if (mc_remote_library_settings_read(remember, &current) != MC_OK || current != revision) {
                         readFailed = true;
                         return;
                     }
@@ -3848,7 +3847,7 @@ namespace {
             });
             started.acquire();
             for (int i = 0; i < 32; ++i) {
-                if (saved.Save("tui") != MC_OK) {
+                if (saved.Save() != MC_OK) {
                     return failure(__LINE__);
                 }
             }
@@ -3869,25 +3868,17 @@ namespace {
             return failure(__LINE__);
         }
 #endif
-        auto other = RemoteLibrarySettings::Read("test");
-        if (!other.layouts.empty() || other.profiles.front().password != "fixture-secret") {
-            return failure(__LINE__);
-        }
-        other.layouts[1] = R"({"db":{"filter":"other"}})";
-        if (other.Save("test") != MC_OK || saved.Save("tui") != MC_OK ||
-            RemoteLibrarySettings::Read("test").layouts != other.layouts)
-        {
+        auto other = RemoteLibrarySettings::Read();
+        if (other.profiles.front().password != "fixture-secret") {
             return failure(__LINE__);
         }
         other.profiles.front().name = "Edited";
-        if (other.Save("test") != MC_OK || RemoteLibrarySettings::Read("tui").layouts != saved.layouts ||
-            saved.Save("tui") != MC_ERROR_STALE_SNAPSHOT)
-        {
+        if (other.Save() != MC_OK || saved.Save() != MC_ERROR_STALE_SNAPSHOT) {
             return failure(__LINE__);
         }
-        auto fresh = RemoteLibrarySettings::Read("tui");
+        auto fresh = RemoteLibrarySettings::Read();
         other.profiles.clear();
-        if (other.Save("test") != MC_OK || fresh.Save("tui") != MC_ERROR_STALE_SNAPSHOT ||
+        if (other.Save() != MC_OK || fresh.Save() != MC_ERROR_STALE_SNAPSHOT ||
             !RemoteLibrarySettings::Read().profiles.empty())
         {
             return failure(__LINE__);
@@ -3898,7 +3889,6 @@ namespace {
             .showTab = false,
         };
         for (const auto* invalid : { "[", "{}",
-                 R"({"servers":[{"id":1,"host":"a","sessionLayout":[]}],"tabs":[0],"selected":0})",
                  R"({"servers":[{"id":1,"host":"a","audio_port":4294967297}],"tabs":[0],"selected":0})",
                  R"({"servers":[{"id":1,"host":"a"},{"id":1,"host":"b"}],"tabs":[0],"selected":0})",
                  R"({"servers":[{"id":1,"host":"a"}],"tabs":[0],"selected":1})" })
@@ -3951,8 +3941,9 @@ namespace {
         Context context(options);
         Settings prefs(MC_SETTINGS_APPLICATION);
         prefs.SetBool(MC_SETTING_KEY_REMOTE_LIBRARY_CONNECT_LOCAL, true);
-        const auto apps = musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory()) / "apps";
-        const auto file = apps / "remote-libraries.json";
+        const auto directory = musik::core::sdk::fs::pathFromUtf8(musik::core::GetDataDirectory());
+        const auto file = directory / "remote-libraries.json";
+        const auto layouts = directory / "library-session-layouts.json";
         if (!checkLibraryFile(context, file)) {
             return failure(__LINE__);
         }
@@ -3972,10 +3963,18 @@ namespace {
                 .filterVisible = true,
                 .filter = "local filter",
             };
-            if (local->Save() != MC_OK) {
+            std::ofstream(layouts) << R"({"other":{"0":{"db":{"view":"tracks"}}}})";
+            if (local->Save() != MC_OK || std::filesystem::exists(file) ||
+                Json::parse(std::ifstream(layouts)).at("other").at("0").at("db").at("view") != "tracks" ||
+                std::filesystem::exists(directory / "libraries.json") || std::filesystem::exists(directory / "apps"))
+            {
                 return failure(__LINE__);
             }
             local.reset();
+            const LayoutSettings other({}, LocalLibrary, "another-database");
+            if (!other.browse.filter.empty() || other.browse.categoryId != -1) {
+                return failure(__LINE__);
+            }
             const auto restored = initial.OpenLayoutSettings();
             if (!restored || restored->browse.categoryType != "artist" || restored->browse.categoryId != categoryId ||
                 !restored->browse.filterVisible || restored->browse.filter != "local filter")
@@ -4097,17 +4096,19 @@ namespace {
             .matchType = MC_TRACK_SEARCH_REGEX,
         };
         const auto studioSettings = tabs.OpenLayoutSettings();
-        if (homeSettings->Save() != MC_OK || !studioSettings || !studioSettings->trackSearch.filter.empty()) {
+        auto unchanged = RemoteLibrarySettings::Read();
+        if (homeSettings->Save() != MC_OK || !studioSettings || !studioSettings->trackSearch.filter.empty() ||
+            unchanged.Save() != MC_OK)
+        {
             return failure(__LINE__);
         }
         homeSettings.reset();
-        const auto entries = RemoteLibrarySettings::Read("tui");
-        if (entries.profiles.size() != 2 || entries.selected != first ||
-            Json::parse(entries.layouts.at(second)).at("12345678-1234-4123-8123-123456789abc").at("LastTrackFilter") !=
-                "home filter" ||
-            std::filesystem::exists(apps / "tui-libraries.json") ||
-            std::filesystem::exists(
-                apps / ("tui-session-" + std::to_string(second) + "-12345678-1234-4123-8123-123456789abc.json")))
+        const auto entries = RemoteLibrarySettings::Read();
+        const auto views = Json::parse(std::ifstream(layouts)).at("tui");
+        const auto& homeView = views.at(std::to_string(second)).at("12345678-1234-4123-8123-123456789abc");
+        if (entries.profiles.size() != 2 || entries.selected != first || !views.contains("0") ||
+            homeView.at("LastTrackFilter") != "home filter" ||
+            std::filesystem::exists(directory / "apps"))
         {
             return failure(__LINE__);
         }
@@ -4224,7 +4225,7 @@ namespace {
         auto closing = visible.OpenLayoutSettings();
         if (!closing || closing->trackSearch.filter != "home filter" || visible.Remove(second) != MC_OK ||
             visible.Active() != LocalLibrary || closing->Save() != MC_OK || visible.Remove(first) != MC_OK ||
-            visible.HasRemoteTabs())
+            visible.HasRemoteTabs() || Json::parse(std::ifstream(layouts)).at("tui").contains(std::to_string(second)))
         {
             return failure(__LINE__);
         }

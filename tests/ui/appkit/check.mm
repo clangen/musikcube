@@ -2558,7 +2558,7 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     openEditor();
     toggle(0);
     NSString *root = NSProcessInfo.processInfo.environment[@"XDG_CONFIG_HOME"];
-    NSString *path = [root stringByAppendingPathComponent:@"musikcube/apps/remote-libraries.json.lock"];
+    NSString *path = [root stringByAppendingPathComponent:@"musikcube/remote-libraries.json.lock"];
     FILE *lock = fopen(path.fileSystemRepresentation, "a");
     check(lock && !flock(fileno(lock), LOCK_EX | LOCK_NB), "hold the shared settings writer lock");
     press(@"apply");

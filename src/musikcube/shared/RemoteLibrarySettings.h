@@ -66,7 +66,7 @@ namespace musik { namespace cube {
     /* the native desktop clients edit remote servers. keep egui's local server
     entries and their tab positions intact without trying to resolve them. */
     struct RemoteLibrarySettings {
-        static RemoteLibrarySettings Read(const char* frontend = nullptr) {
+        static RemoteLibrarySettings Read() {
             RemoteLibrarySettings result;
             auto read = [](void* data, const mc_remote_library_settings* snapshot) {
                 auto& out = *static_cast<RemoteLibrarySettings*>(data);
@@ -93,9 +93,6 @@ namespace musik { namespace cube {
                         row.controlPlayback = s.control_playback;
                         const auto tab = std::find(snapshot->tabs, snapshot->tabs + snapshot->tab_count, s.id);
                         row.showTab = tab != snapshot->tabs + snapshot->tab_count;
-                        if (s.session_layout) {
-                            out.layouts[s.id] = s.session_layout;
-                        }
                         if (s.connect_local && row.showTab) {
                             out.hiddenTabs[tab - snapshot->tabs] = s.id;
                             out.order.erase(std::find(out.order.begin(), out.order.end(), s.id));
@@ -106,7 +103,7 @@ namespace musik { namespace cube {
                     out.order.clear();
                 }
             };
-            const auto status = mc_remote_library_settings_read(frontend, read, &result);
+            const auto status = mc_remote_library_settings_read(read, &result);
             if (status != MC_OK || result.order.empty()) {
                 throw core::api::Error(status == MC_OK ? MC_ERROR_INTERNAL : status);
             }
@@ -145,19 +142,19 @@ namespace musik { namespace cube {
             return next;
         }
 
-        mc_result Select(ServerId id, const char* frontend = nullptr) {
+        mc_result Select(ServerId id) {
             if (this->selected == id) {
                 return MC_OK;
             }
             const auto prior = std::exchange(this->selected, id);
-            const auto result = this->Save(frontend);
+            const auto result = this->Save();
             if (result != MC_OK) {
                 this->selected = prior;
             }
             return result;
         }
 
-        mc_result Save(const char* frontend = nullptr) {
+        mc_result Save() {
             std::vector<mc_saved_remote_library> rows;
             std::vector<mc_remote_session_options> options;
             /* keep every pointer in rows valid until the save returns. */
@@ -173,10 +170,8 @@ namespace musik { namespace cube {
                     {
                         return MC_ERROR_INVALID_ARGUMENT;
                     }
-                    const auto layout = this->layouts.find(s.id);
                     options.push_back(s.Options());
-                    rows.push_back({ s.id, s.name.c_str(), &options.back(), daemon, s.controlPlayback,
-                        layout == this->layouts.end() ? nullptr : layout->second.c_str() });
+                    rows.push_back({ s.id, s.name.c_str(), &options.back(), daemon, s.controlPlayback });
                     if (!daemon && s.showTab) {
                         visible.push_back(s.id);
                     }
@@ -200,7 +195,7 @@ namespace musik { namespace cube {
                 : this->selected;
             mc_remote_library_settings snapshot { rows.data(), rows.size(), tabs.data(), tabs.size(), active,
                 this->revision };
-            const auto status = mc_remote_library_settings_save(frontend, &snapshot);
+            const auto status = mc_remote_library_settings_save(&snapshot);
             if (status == MC_OK) {
                 this->nextId = this->NextId();
                 this->revision = snapshot.revision;
@@ -213,7 +208,6 @@ namespace musik { namespace cube {
         std::vector<SavedRemoteLibrary> profiles;
         std::vector<ServerId> order { LocalLibrary };
         ServerId selected = LocalLibrary;
-        std::map<ServerId, std::string> layouts;
 
     private:
         ServerId nextId = 1;

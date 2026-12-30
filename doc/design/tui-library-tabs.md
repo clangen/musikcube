@@ -134,7 +134,7 @@ available as their servers connect. Playback skips entries that are still offlin
 
 ## Shared remote libraries
 
-The TUI, WinAPI, AppKit and egui use `apps/remote-libraries.json` under the
+The TUI, WinAPI, AppKit and egui use `remote-libraries.json` under the
 musikcube data directory. A missing file starts with Local alone. The clients
 leave earlier settings and session files untouched and do not import them.
 
@@ -162,15 +162,7 @@ Studio is saved and unchecked.
       "audio_port": 7906,
       "streaming": "Original",
       "encoder": "Mp3",
-      "bitrate": 128,
-      "sessionLayout": {
-        "tui": {
-          "12345678-1234-4123-8123-123456789abc": {
-            "LastLibraryView": "TrackFilter",
-            "LastTrackFilter": "jazz"
-          }
-        }
-      }
+      "bitrate": 128
     },
     { "id": 2, "name": "Studio", "host": "studio.local" }
   ],
@@ -182,21 +174,44 @@ Studio is saved and unchecked.
 On Windows musikcore protects the entire document with DPAPI and saves the
 encoded result in the JSON field `dpapi`. On macOS and Linux the file contains
 plain text, including passwords. New files grant read and write access only
-to the owner. Removing a library deletes its credentials and all its layouts.
+to the owner. Removing a library deletes its credentials.
 
 Each read returns a revision. During save, musikcore locks the file for
-writers, checks the revision, preserves the other frontends' layouts by ID
-and atomically replaces the file. If another client changed the shared
-settings, the write returns `MC_ERROR_STALE_SNAPSHOT`. Restart the client
-to reload before editing again. A layout-only change in another frontend
-does not conflict.
+writers, checks the revision and atomically replaces the file. If another
+client changed the shared settings, the write returns `MC_ERROR_STALE_SNAPSHOT`.
+Restart the client to reload before editing again.
 
-The TUI stores views by database UUID inside `sessionLayout.tui`.
-`LayoutSettings` maps the saved keys to a view enum, a directory root, browse
-state and separate track and category searches. Each view reads and returns
-only its own settings.
-Renaming a profile keeps its view. A replacement database starts a fresh
-view. Local keeps its own `apps/tui-session-0-<database-uuid>.json` file.
+The default services use `DefaultLocalLibraryId` and `DefaultRemoteLibraryId`
+in `settings.json`. The usual values are 1 and 2. The local ID selects the
+database directory, for example `1/musik.db`. These IDs are independent of
+the tab IDs in `remote-libraries.json`. Named settings such as `hotkeys.json`
+also live directly in the data directory.
+
+## Library session layouts
+
+Desktop clients own `library-session-layouts.json` alongside the remote
+library settings. The [shared C++ helper](../../src/musikcube/shared/LibrarySessionLayouts.h)
+keys each view by frontend, tab ID (0 for Local) and database UUID. A renamed
+profile keeps its view. A replacement database starts with a fresh view.
+
+```json
+{
+  "tui": {
+    "0": {
+      "12345678-1234-4123-8123-123456789abc": {
+        "LastLibraryView": "TrackFilter",
+        "LastTrackFilter": "jazz"
+      }
+    }
+  }
+}
+```
+
+The TUI currently writes this file. Writers lock `library-session-layouts.json.lock`,
+reread the latest document, update the affected view and atomically replace
+the file. Other views survive the update. Removing a profile in the TUI
+clears its layouts. Layout changes leave the profile revision unchanged.
+The layouts are plain text on every platform and can contain search terms.
 
 `LibraryConnections::OpenLayoutSettings()` returns an empty optional while
 the library is connecting. If the store cannot be opened, the TUI logs
@@ -205,9 +220,7 @@ the error and uses the default view without persisting layout changes.
 With session saving enabled, the TUI saves the active view and its filters,
 category selection or directory root when `LibraryLayout` closes, including on
 a library switch or normal exit. Disabling session saving skips both restore
-and save. Saved layouts can contain search text. Category IDs are stored as
-integers in remote layouts and decimal strings in the local settings store
-to preserve all 64 bits.
+and save. Category IDs are stored as 64-bit integers.
 
 Version 4.0 starts with fresh browsing sessions. Version 3.0.5 shared one
 `session.json` across libraries and recorded no database identity for its

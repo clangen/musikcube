@@ -1,9 +1,7 @@
 #pragma once
 
 #include <musikcore/library.h>
-#include <musikcore/settings.hpp>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace musik { namespace cube {
@@ -26,7 +24,8 @@ namespace musik { namespace cube {
 
         LayoutSettings(std::shared_ptr<RemoteLibrarySettings> libraries, int32_t id, std::string uuid);
 
-        mc_result Save();
+        mc_result Save() const;
+        static mc_result Remove(int32_t id);
 
         View view = View::Browse;
         Browse browse;
@@ -36,7 +35,6 @@ namespace musik { namespace cube {
 
     private:
         /* a tab can close after the active library changes. save to the original database. */
-        std::optional<core::api::Settings> local;
         std::shared_ptr<RemoteLibrarySettings> libraries;
         int32_t id;
         std::string uuid;

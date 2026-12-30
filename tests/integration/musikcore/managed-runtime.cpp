@@ -153,7 +153,8 @@ namespace {
         }
 
         mc_settings_store* invalid = nullptr;
-        for (const char* name : {"", "../settings", "A", "nul.json", "a/b", "remote-libraries"}) {
+        for (const char* name : {"", "../settings", "A", "nul.json", "a/b", "settings", "session", "plugins",
+                                   "playback", "playback-session", "plugin_remoteserver", "remote-libraries"}) {
             if (mc_settings_open_named(name, &invalid) != MC_ERROR_INVALID_ARGUMENT || invalid) {
                 return false;
             }
@@ -168,7 +169,10 @@ namespace {
             }
             first.SetInt("columns", 4);
         }
-        if (Settings("test.layout").GetInt("columns") != 3) {
+        const auto data = std::filesystem::u8path(ReadPath(MC_PATH_DATA));
+        if (Settings("test.layout").GetInt("columns") != 3 || !std::filesystem::exists(data / "test.layout.json") ||
+            std::filesystem::exists(data / "apps"))
+        {
             return false;
         }
 

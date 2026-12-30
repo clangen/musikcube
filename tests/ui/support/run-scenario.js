@@ -112,9 +112,7 @@ async function checkWorkflow(runtime, database, screenshots,
     }));
   }
   if (scenario === 'term' || scenario === 'locale') {
-    const apps = join(fixture, 'musikcube', 'apps');
-    fs.mkdirSync(apps, { recursive: true });
-    fs.writeFileSync(join(apps, 'remote-libraries.json'), JSON.stringify({
+    fs.writeFileSync(join(fixture, 'musikcube', 'remote-libraries.json'), JSON.stringify({
       servers: [{ id: 1, name: 'home', host: 'localhost' }], tabs: [0, 1], selected: 0,
     }));
   }
@@ -139,9 +137,7 @@ async function checkWorkflow(runtime, database, screenshots,
     settings.DisableWindowTitleUpdates = false;
   }
   if (remotePort) {
-    const apps = join(fixture, 'musikcube', 'apps');
-    fs.mkdirSync(apps, { recursive: true });
-    fs.writeFileSync(join(apps, 'remote-libraries.json'), JSON.stringify({
+    fs.writeFileSync(join(fixture, 'musikcube', 'remote-libraries.json'), JSON.stringify({
       servers: [{ id: 1, name: '127.0.0.1', host: '127.0.0.1', metadata_port: remotePort }],
       tabs: [0, 1], selected: 0,
     }));
@@ -285,7 +281,7 @@ async function checkWorkflow(runtime, database, screenshots,
       await checkVisualizer(terminal, restart);
     }
     if (!pilot && scenario === 'library-tabs') {
-      await require('../scenarios/library-tabs').checkLibraryTabs(terminal, restart, join(fixture, 'musikcube', 'apps'));
+      await require('../scenarios/library-tabs').checkLibraryTabs(terminal, restart, join(fixture, 'musikcube'));
     }
     if (!pilot && scenario === 'playback-mode') {
       await require('../scenarios/playback-mode').checkPlaybackMode(terminal, remoteControl, restart);
@@ -495,15 +491,7 @@ async function main(defaultScenario) {
         }
         return await checkWorkflow(variant.runtime, database, variant.pilot ? undefined : screenshots, options);
       } finally {
-        fs.rmSync(join(fixture, 'musikcube', 'session.json'), { force: true });
-        const apps = join(fixture, 'musikcube', 'apps');
-        if (runs > 1 && fs.existsSync(apps)) {
-          for (const file of fs.readdirSync(apps)) {
-            if (/^tui-session-.*\.json$/.test(file)) {
-              fs.unlinkSync(join(apps, file));
-            }
-          }
-        }
+        fs.rmSync(join(fixture, 'musikcube', 'library-session-layouts.json'), { force: true });
       }
     });
 

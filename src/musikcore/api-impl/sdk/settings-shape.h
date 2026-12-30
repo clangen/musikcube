@@ -27,7 +27,10 @@ namespace musik { namespace core { namespace ffi {
         }
         const std::string_view id(name, length);
         const auto alphanumeric = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
-        if (id == "remote-libraries" || !alphanumeric(id.front()) || !alphanumeric(id.back())) {
+        if (!alphanumeric(id.front()) || !alphanumeric(id.back()) || id == "settings" || id == "session" ||
+            id == "playback" || id == "playback-session" || id == "plugins" || id.starts_with("plugin_") ||
+            id == "remote-libraries")
+        {
             return false;
         }
         for (char c : id) {

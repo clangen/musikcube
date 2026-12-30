@@ -104,7 +104,7 @@ transcode only unrecognized formats, or always transcode. Pick an encoder and,
 for lossy formats, a bitrate.
 
 **Apply** saves connections, tab order and selection in
-`apps/remote-libraries.json`, [shared with the TUI, WinAPI and AppKit](design/tui-library-tabs.md#shared-remote-libraries).
+`remote-libraries.json`, [shared with the TUI, WinAPI and AppKit](design/tui-library-tabs.md#shared-remote-libraries).
 The data directory is `%APPDATA%/musikcube` on Windows and
 `$XDG_CONFIG_HOME/musikcube` or `~/.config/musikcube` on Unix.
 Windows protects the file contents with DPAPI. Unix builds store passwords

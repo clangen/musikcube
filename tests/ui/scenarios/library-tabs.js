@@ -156,7 +156,7 @@ async function checkUnsavedPlaylist(terminal) {
   await terminal.expect('artists', { absent: 'unsaved playlist changes' });
 }
 
-async function checkLibraryTabs(terminal, restart, apps) {
+async function checkLibraryTabs(terminal, restart, dataDir) {
   await terminal.expect('─ artists ', { absent: 'legacy filter', timeoutMs: 1500 });
   await terminal.expect(FIRST_TRACK, { absent: 'legacy filter' });
 
@@ -269,7 +269,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
     assert.equal(row().trim(), movedOrder, 'moving the first tab left stops at the edge');
     assert.equal(sockets.length, 2, 'renaming and reordering preserve live connections');
     terminal = await restart(() => {
-      const libraries = JSON.parse(fs.readFileSync(join(apps, 'remote-libraries.json'), 'utf8'));
+      const libraries = JSON.parse(fs.readFileSync(join(dataDir, 'remote-libraries.json'), 'utf8'));
       if (process.platform === 'win32') {
         assert(libraries.dpapi);
       } else {
@@ -277,8 +277,8 @@ async function checkLibraryTabs(terminal, restart, apps) {
         assert.equal(libraries.selected, 0);
         assert.deepEqual(libraries.tabs, [libraries.servers[0].id, 0, libraries.servers[1].id]);
       }
-      assert(!fs.existsSync(join(apps, 'tui-libraries.json')));
-      assert(!fs.readdirSync(apps).some(name => /^tui-session-[1-9]/.test(name)));
+      assert(!fs.existsSync(join(dataDir, 'apps')));
+      assert(!fs.readdirSync(dataDir).some(name => name.startsWith('tui-session-')));
     });
     await connections.next();
     await connections.next();
@@ -437,7 +437,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
     terminal.send('\x1b');
     await terminal.expect('musikcube version', { absent: 'no remote libraries' });
     terminal = await restart(() => {
-      const document = JSON.parse(fs.readFileSync(join(apps, 'remote-libraries.json'), 'utf8'));
+      const document = JSON.parse(fs.readFileSync(join(dataDir, 'remote-libraries.json'), 'utf8'));
       if (process.platform === 'win32') assert(document.dpapi);
       else assert.deepEqual(document.servers, []);
     });
@@ -452,9 +452,11 @@ async function checkLibraryTabs(terminal, restart, apps) {
     terminal.send(FILTER);
     await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
     terminal = await restart(() => {
-      const files = fs.readdirSync(apps).filter(name => /^tui-session-0-[0-9a-f-]{36}\.json$/i.test(name));
-      assert.equal(files.length, 1, 'one local browsing session keyed by library UUID');
-      assert.equal(JSON.parse(fs.readFileSync(join(apps, files[0]), 'utf8')).LastTrackFilter, FILTER);
+      const layouts = JSON.parse(fs.readFileSync(join(dataDir, 'library-session-layouts.json'), 'utf8'));
+      const local = Object.keys(layouts.tui[0]);
+      assert.equal(local.length, 1);
+      assert.match(local[0], /^[0-9a-f-]{36}$/i);
+      assert.equal(layouts.tui[0][local[0]].LastTrackFilter, FILTER);
     });
     await terminal.waitFor(() => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === FILTER,
       'saved filter in the local track search input');
@@ -462,7 +464,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
 
     /* another frontend may use the translated Local label as a server name. */
     terminal = await restart(() => {
-      fs.writeFileSync(join(apps, 'remote-libraries.json'), JSON.stringify({
+      fs.writeFileSync(join(dataDir, 'remote-libraries.json'), JSON.stringify({
         servers: [{ id: 1, name: 'local library', host: '127.0.0.1', metadata_port: Number(port) }],
         tabs: [0, 1], selected: 0,
       }));

@@ -22,7 +22,7 @@ NSString *settingsPath(NSString *name) {
         return [override stringByAppendingPathComponent:name];
     }
     return
-        [[configRoot() stringByAppendingPathComponent:@"musikcube/apps"] stringByAppendingPathComponent:name];
+        [[configRoot() stringByAppendingPathComponent:@"musikcube"] stringByAppendingPathComponent:name];
 }
 
 /* the JSON file and earlier defaults domains used the same prefixed keys. */

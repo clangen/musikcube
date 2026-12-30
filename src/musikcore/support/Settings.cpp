@@ -47,7 +47,6 @@
 #include <optional>
 #include <unordered_map>
 #include <utility>
-#include <musikcore/common/Filesystem.h>
 
 using nlohmann::json;
 using namespace musik;
@@ -122,7 +121,7 @@ void Settings::SavePluginSettings() {
         }
     }
 
-    /* Providers keep borrowed setting pointers until their modules unload. */
+    /* providers keep pointers to these settings until their modules unload. */
     for (const auto& store : stores) {
         if (store->mode == ModeAutoSave) {
             store->Save();
@@ -455,12 +454,7 @@ mc_result MC_CALL mc_settings_open_named(const char* name, mc_settings_store** s
         return MC_ERROR_INVALID_ARGUMENT;
     }
     return ffi::exception_barrier(nullptr, [&] {
-        std::error_code ec;
-        std::filesystem::create_directories(sdk::fs::pathFromUtf8(GetDataDirectory()) / "apps", ec);
-        if (ec) {
-            return MC_ERROR_IO;
-        }
-        auto settings = Settings::ForComponent(std::string("apps/") + name, Settings::ModeReadWrite);
+        auto settings = Settings::ForComponent(name, Settings::ModeReadWrite);
         *store = new mc_settings_store{std::move(settings)};
         return MC_OK;
     });

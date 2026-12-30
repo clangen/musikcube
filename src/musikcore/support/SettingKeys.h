@@ -40,7 +40,6 @@ namespace musik { namespace core { namespace prefs {
 
     namespace components {
         extern const std::string Settings;
-        extern const std::string Libraries;
         extern const std::string Playback;
         extern const std::string Plugins;
         extern const std::string Session;

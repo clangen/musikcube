@@ -54,7 +54,7 @@ pub(crate) fn appearance_path() -> PathBuf {
                 }
             })
             .unwrap_or_else(|| directory("HOME").unwrap_or_default().join(".config"))
-            .join("musikcube/apps")
+            .join("musikcube")
     });
     base.join("egui-appearance.json")
 }

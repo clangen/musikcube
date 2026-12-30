@@ -24,10 +24,11 @@ MC_CHECK_ENUM(mc_settings_scope);
 typedef struct mc_settings_store mc_settings_store;
 
 /**
- * Open an app-owned store under the data directory, in `apps/<name>.json`.
+ * Open an app-owned store in the data directory as `<name>.json`.
  * Use 1 to 96 lowercase ASCII letters, digits, dots, underscores or hyphens. Start and end with a
- * letter or digit. "remote-libraries" and Windows device names such as "con" are reserved on
- * all platforms. Handles opened with the same name share edits within this process. Save before
+ * letter or digit. Reserved names include settings, session, plugins, playback, playback-session,
+ * remote-libraries, names starting with plugin_ and Windows device names such as con.
+ * Handles opened with the same name share edits within this process. Save before
  * closing the last handle to persist changes.
  * Pass the address of a null handle. An occupied slot returns MC_ERROR_INVALID_ARGUMENT
  * and keeps its original handle.
@@ -128,7 +129,6 @@ typedef struct mc_saved_remote_library {
     const mc_remote_session_options* options;
     bool connect_local; /**< Resolve the local server settings at connection time. */
     bool control_playback; /**< Control playback on the server. */
-    const char* session_layout; /**< Optional frontend JSON object keyed by database UUID. */
 } mc_saved_remote_library;
 
 /** The shared profile list and the subset to reconnect at startup. */
@@ -145,27 +145,24 @@ typedef struct mc_remote_library_settings {
 typedef void (MC_CALL *mc_remote_library_settings_fn)(void* user_data, const mc_remote_library_settings* profiles);
 
 /**
- * Read the desktop remote libraries. Pass a frontend name to include its session layouts
- * or NULL to omit layouts. A missing file yields only the Local tab. The callback runs
- * synchronously, outside the file lock. The library owns the arrays, options and strings.
+ * Read the desktop remote libraries. A missing file yields only the Local tab.
+ * The callback runs synchronously, outside the file lock. The library owns the arrays, options and strings.
  * Copy any data you need before the callback returns.
  * @lifetime_callback{The snapshot, arrays, options and strings}
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_remote_library_settings_read(const char* frontend, mc_remote_library_settings_fn read,
-    void* user_data);
+MC_API mc_result MC_CALL mc_remote_library_settings_read(mc_remote_library_settings_fn read, void* user_data);
 
 /**
- * Atomically save the edited profiles using the same frontend as the read. Only the
- * revision changes on success. All input remains caller-owned until return.
- * Other frontends' layouts are preserved by ID.
+ * Atomically save the edited profiles. Only the revision changes on success.
+ * All input remains caller-owned until return.
  * @retval MC_ERROR_STALE_SNAPSHOT Reload before editing again.
  * @retval MC_ERROR_BUSY Another writer holds the file lock.
  * @retval MC_ERROR_INVALID_ARGUMENT A profile, tab list or argument was invalid.
  * @retval MC_ERROR_IO File access or credential protection failed.
  * @thread_any
  */
-MC_API mc_result MC_CALL mc_remote_library_settings_save(const char* frontend, mc_remote_library_settings* profiles);
+MC_API mc_result MC_CALL mc_remote_library_settings_save(mc_remote_library_settings* profiles);
 
 /** @} */
 
