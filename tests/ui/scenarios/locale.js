@@ -45,10 +45,12 @@ async function checkLocale(terminal) {
   terminal.send('s');
   await terminal.expect('> ' + remote);
   await terminal.resize(12, 54);
+  /* both labels also fit in the old left column. wait for the settings
+  and command bar to move to their new rows before sending Up. */
   await terminal.waitFor(() => {
     const rows = terminal.screen.text().split('\n');
-    const first = rows.findIndex(row => row.includes('> ' + local));
-    return first >= 0 && rows[first + 1]?.includes('> ' + remote);
+    return rows[1].includes('> ' + local) && rows[2].includes('> ' + remote) &&
+      rows.at(-1).includes('^D  quit');
   }, 'stacked library settings with expanded labels');
   /* wrap to the last action and move one control above the visible rows. */
   terminal.send(UP);

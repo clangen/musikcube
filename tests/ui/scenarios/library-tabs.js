@@ -321,7 +321,9 @@ async function checkLibraryTabs(terminal, restart, apps) {
     terminal.send(HOME + '\r');
     await terminal.expect('musikcube version', { absent: 'ENTER  select' });
     await expectLibraryTab(terminal, 'Studio One');
-    await openManager();
+    /* selection returns focus to configure remote libraries. a second
+    click at the same position can register as a double click. */
+    terminal.send('\r');
     await terminal.expect('d  disconnect');
     terminal.send('d');
     await terminal.expect('Disconnect this library?');
