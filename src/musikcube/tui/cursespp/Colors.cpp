@@ -434,10 +434,8 @@ struct Theme {
         init_pair(Color::OverlayListFrameFocused, focusedFrame.Id(mode, COLOR_RED), overlayBgId);
 
         /* shortcuts */
-        init_pair(
-            Color::ShortcutRowDefault,
-            shortcutsForeground.Id(mode, COLOR_YELLOW),
-            shortcutsBackground.Id(mode, -1));
+        const int shortcutsBgId = shortcutsBackground.Id(mode, -1);
+        init_pair(Color::ShortcutRowDefault, shortcutsForeground.Id(mode, COLOR_YELLOW), shortcutsBgId);
 
         init_pair(
             Color::ShortcutRowFocused,
@@ -456,6 +454,12 @@ struct Theme {
             buttonBackgroundActive.Id(mode, COLOR_GREEN));
 
         /* tabs */
+        init_pair(Color::LibraryTab, foregroundId, shortcutsBgId);
+        init_pair(Color::LibraryTabSelected, textWarning.Id(mode, COLOR_YELLOW), shortcutsBgId);
+        init_pair(Color::LibraryTabFocused, textFocused.Id(mode, COLOR_RED), shortcutsBgId);
+        init_pair(Color::LibraryTabConnected, textActive.Id(mode, COLOR_GREEN), shortcutsBgId);
+        init_pair(Color::LibraryTabDisconnected, textError.Id(mode, COLOR_RED), shortcutsBgId);
+
         init_pair(Color::TabDefault,
             mode == Colors::Basic ? COLOR_WHITE : COLOR_256_OFFWHITE,
             mode == Colors::Basic ? COLOR_BLACK : COLOR_256_DARK_GRAY);

@@ -9,8 +9,8 @@ using namespace musik::cube;
 LibraryTabsWindow::LibraryTabsWindow(std::function<void(ServerId)> select)
 : select(std::move(select)) {
     this->SetFrameVisible(false);
-    this->SetContentColor(Color::TextDefault);
-    this->SetFocusedContentColor(Color::TextDefault);
+    this->SetContentColor(Color::LibraryTab);
+    this->SetFocusedContentColor(Color::LibraryTab);
 }
 
 void LibraryTabsWindow::SetTabs(const LibraryConnections& connections, bool syncing) {
@@ -135,14 +135,14 @@ void LibraryTabsWindow::OnRedraw() {
         button(this->tabs[first - 1].id, x, x + arrowWidth);
         x += arrowSpace;
     }
-    const auto highlightColor = this->IsFocused() ? Color::TextFocused : Color::TextWarning;
+    const auto highlightColor = this->IsFocused() ? Color::LibraryTabFocused : Color::LibraryTabSelected;
     for (size_t i = first; i <= last; ++i) {
         const auto& tab = this->tabs[i];
         const bool highlighted = i == this->cursor;
         const auto& label = highlighted ? active : tab.label;
 
-        draw(x, indicator, tab.connected ? Color::TextActive : Color::TextError);
-        draw(x + indicatorWidth, label, highlighted ? highlightColor : Color::TextDefault, highlighted);
+        draw(x, indicator, tab.connected ? Color::LibraryTabConnected : Color::LibraryTabDisconnected);
+        draw(x + indicatorWidth, label, highlighted ? highlightColor : Color::LibraryTab, highlighted);
 
         const int right = x + indicatorWidth + bounded_int(u8cols(label));
         button(tab.id, i == first ? x : x - 1, i == last ? right : right + 1);

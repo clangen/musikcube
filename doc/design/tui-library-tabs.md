@@ -18,9 +18,10 @@ and stays unfocused. **Left** and **Right** preview a library and
 Moving the highlight never opens a connection. Clicking a library name
 selects it immediately.
 
-The selected library is underlined. While the tabs have focus, the
-underline follows the preview and the name uses the theme's focused text
-color. Leaving the strip returns the underline to the selected library
+The strip uses the unfocused shortcuts bar background across the full row.
+The selected library is underlined. While the tabs have focus, the underline
+follows the preview and the name uses the theme's focused text color.
+Leaving the strip returns the underline to the selected library
 and its name uses the warning text color. Three blank cells separate
 each name from the next status circle. When tabs overflow, ` < ` and ` > `
 appear beside the first and last visible tabs on the sides with more libraries.

@@ -47,6 +47,13 @@ function assertCentered(terminal) {
   assert(Math.abs(left - right) <= 1, 'center the tabs across the window');
 }
 
+function assertTabBackground(terminal) {
+  const { styles } = terminal.screen;
+  const background = styles.at(-1)[0][1];
+  assert(styles[0].every(style => style?.[1] === background),
+    'tab labels, indicators and padding share the shortcuts bar background');
+}
+
 async function checkTabFocus(terminal) {
   await focusFirstSearchTrack(terminal);
   terminal.send('\x1b');
@@ -83,6 +90,7 @@ async function checkTabFocus(terminal) {
   await expectTabFocus(terminal, 'Studio One');
   assertTabHighlight(terminal, 'Studio One', true);
   assertCentered(terminal);
+  assertTabBackground(terminal);
   await terminal.resize(16, 70);
   await terminal.waitFor(() => libraryTabSelected(terminal, 'Studio One', true) &&
     terminal.screen.cells[0].join('').includes('Studio One  > '), 'preview survives a narrower window', 1500);
@@ -262,6 +270,7 @@ async function checkLibraryTabs(terminal, restart, apps) {
     assert.equal(row().trim(), ['● local library', '● Studio One', '● ' + longName].join('   '));
     assertCentered(terminal);
     assertTabHighlight(terminal, 'local library');
+    assertTabBackground(terminal);
     if (!terminal.isConpty) {
       assert.equal(terminal.screen.styles[0][row().indexOf('● local library')][0], 'rgb(175,215,0)');
       assert.equal(terminal.screen.styles[0][row().indexOf('● Studio One')][0], 'rgb(215,95,95)');

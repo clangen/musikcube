@@ -81,7 +81,12 @@ namespace cursespp {
                 Footer = 29,
                 Banner = 30,
 
-                TabDefault = 31
+                TabDefault = 31,
+                LibraryTab = 32,
+                LibraryTabSelected = 33,
+                LibraryTabFocused = 34,
+                LibraryTabConnected = 35,
+                LibraryTabDisconnected = 36,
             };
 
             Color() {
