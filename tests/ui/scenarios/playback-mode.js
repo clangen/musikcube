@@ -86,8 +86,12 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
       await expectLibraryTab(terminal, 'local library');
       await terminal.press('a', 'playback is stopped');
       await selectLibraryTab(terminal, 'Unavailable');
-      await terminal.expect('could not connect to Unavailable');
+      await terminal.expect(['could not connect to Unavailable', 'F5  retry', 'e  edit connection']);
       await expectRemoteIndicator(terminal, 'error', 'Unavailable');
+      await terminal.click('edit connection');
+      await terminal.expect(['M-s  save', 'metadata port: ' + port]);
+      await terminal.press('\x1b', 'e  edit', { absent: 'M-s  save' });
+      await terminal.press('\x1b', 'could not connect to Unavailable', { absent: 'M-s  save' });
       terminal.send('m');
       await selectLibraryTab(terminal, 'local library');
       await terminal.expect('playback is stopped', { absent: 'muted' });

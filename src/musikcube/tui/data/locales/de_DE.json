@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "bibliothek neu aufbauen",
     "indexer_overlay_reindex": "auf änderungen prüfen",
     "indexer_overlay_title": "metadatenindex",
+    "library_edit_connection": "Verbindung bearbeiten",
     "library_configuration_in_settings": "die verbindung zur bibliothek kann in den einstellungen eingerichtet werden",
     "library_error_closed_by_server": "verbindung getrennt",
     "library_error_connection_failed": "server offline",

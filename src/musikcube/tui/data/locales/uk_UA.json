@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "перебудувати бібліотеку",
     "indexer_overlay_reindex": "сканувати зміни",
     "indexer_overlay_title": "сканер метаданних",
+    "library_edit_connection": "редагувати підключення",
     "library_configuration_in_settings": "підключення бібліотек може бути налаштоване в налаштуваннях",
     "library_error_closed_by_server": "відмовлено сервером",
     "library_error_connection_failed": "сервер неактивний",

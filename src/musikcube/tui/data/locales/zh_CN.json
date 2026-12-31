@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "重建音乐库",
     "indexer_overlay_reindex": "扫描变化",
     "indexer_overlay_title": "元数据索引器",
+    "library_edit_connection": "编辑连接",
     "library_configuration_in_settings": "您可以在设置界面配置音乐库连接",
     "library_error_closed_by_server": "服务器已关闭连接",
     "library_error_connection_failed": "服务器不在线",

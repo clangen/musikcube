@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "_TSTR_rebuild library",
     "indexer_overlay_reindex": "_TSTR_scan for changes",
     "indexer_overlay_title": "_TSTR_metadata indexer",
+    "library_edit_connection": "modifier la connexion",
     "library_configuration_in_settings": "_TSTR_the library connection can be configured in settings",
     "library_error_closed_by_server": "_TSTR_server hung up",
     "library_error_connection_failed": "_TSTR_server offline",

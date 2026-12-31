@@ -55,7 +55,7 @@ namespace musik { namespace cube {
 
             /* IWindow */
             void OnLayout() override;
-            bool KeyPress(const std::string& kn) override;
+            bool KeyPress(const std::string& key) override;
             void SetShortcutsWindow(cursespp::ShortcutsWindow* w) override;
             void OnVisibilityChanged(bool visible) override;
 
@@ -66,7 +66,7 @@ namespace musik { namespace cube {
             const LibraryConnections& connections;
             std::shared_ptr<cursespp::TextLabel> messageText;
             std::shared_ptr<cursespp::TextLabel> errorText;
-            std::shared_ptr<cursespp::TextLabel> helpText;
+            std::shared_ptr<cursespp::ShortcutsWindow> actions;
     };
 
 } }

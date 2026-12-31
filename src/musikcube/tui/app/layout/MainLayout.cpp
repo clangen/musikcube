@@ -175,14 +175,6 @@ bool MainLayout::KeyPress(const std::string& key) {
         this->FocusBar(this->libraryHeader);
         return true;
     }
-    if (this->GetLayout() == this->libraryNotConnectedLayout && this->connections.Active() != LocalLibrary &&
-        Hotkeys::Is(Hotkeys::ViewRefresh, key))
-    {
-        if (!this->connections.Connecting() && this->connections.Retry() != MC_OK) {
-            ShowLibraryModeError();
-        }
-        return true;
-    }
 
     const bool toggleVisualizer = Hotkeys::Is(Hotkeys::ToggleVisualizer, key) ||
         Hotkeys::Is(Hotkeys::ToggleLastVisualizer, key);
@@ -351,7 +343,8 @@ void MainLayout::ProcessMessage(musik::core::runtime::IMessage &message) {
             }));
     }
     else if (type == message::ConfigureRemoteLibraries) {
-        RemoteLibrariesOverlay::Show(this->connections, [this](std::function<void()> change) {
+        const auto editId = static_cast<ServerId>(message.UserData1());
+        RemoteLibrariesOverlay::Show(this->connections, editId, [this](std::function<void()> change) {
             this->ConfirmPendingPlaylistEdits(std::move(change));
         });
     }

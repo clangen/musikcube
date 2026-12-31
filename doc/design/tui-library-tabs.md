@@ -37,7 +37,8 @@ they connect, including after a manual disconnect or a failed login.
 The indicators keep updating in the background. A server can still be
 connecting or retrying while its circle shows the error color.
 The local library tab shows sync activity even while browsing a remote library.
-Press F5 to retry an offline library.
+On the offline screen, press **F5** to retry or **e** to edit the selected
+library's connection. You can also click either shortcut below the error.
 
 The bottom command bar contains only shortcuts. In daemon mode the Local
 tab reads **local library (daemon)**. With no checked remotes, the

@@ -80,7 +80,7 @@
     "indexer_overlay_title": "metadata indexer",
     "library_connecting": "connecting...",
     "library_offline": "offline",
-    "library_retry": "press %s to retry or edit in settings",
+    "library_edit_connection": "edit connection",
     "library_configuration_in_settings": "the library connection can be configured in settings",
     "library_error_closed_by_server": "server hung up",
     "library_error_connection_failed": "server offline",

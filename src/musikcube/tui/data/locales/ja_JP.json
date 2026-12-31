@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "ライブラリの再構成",
     "indexer_overlay_reindex": "変更のスキャン",
     "indexer_overlay_title": "メタデータの索引付け",
+    "library_edit_connection": "接続を編集",
     "library_configuration_in_settings": "_TSTR_the library connection can be configured in settings",
     "library_error_closed_by_server": "_TSTR_server hung up",
     "library_error_connection_failed": "_TSTR_server offline",

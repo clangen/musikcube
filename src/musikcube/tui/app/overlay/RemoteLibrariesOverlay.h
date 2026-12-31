@@ -53,7 +53,7 @@ namespace musik { namespace cube {
     public:
         using BeforeLibraryChange = std::function<void(std::function<void()>)>;
 
-        static void Show(LibraryConnections& connections, BeforeLibraryChange beforeLibraryChange);
+        static void Show(LibraryConnections& connections, ServerId editId, BeforeLibraryChange beforeLibraryChange);
 
         void Layout() override;
         bool KeyPress(const std::string& key) override;

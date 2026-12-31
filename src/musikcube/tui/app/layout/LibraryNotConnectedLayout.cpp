@@ -35,16 +35,19 @@
 #include <stdafx.h>
 #include <app/layout/LibraryNotConnectedLayout.h>
 #include <app/util/Locale.h>
-#include <cursespp/Screen.h>
-#include <cursespp/ToastOverlay.h>
 #include <cursespp/Colors.h>
 #include <app/util/Hotkeys.h>
+#include <app/util/Messages.h>
 #include <algorithm>
 #include <map>
 
 using namespace musik::cube;
 using namespace musik::core;
 using namespace cursespp;
+
+namespace {
+    constexpr auto editKey = "e";
+}
 
 static inline std::string resolveErrorMessage(const api::LibraryStatus& library) {
     static const std::map<mc_library_connection_error, std::string> kStateToErrorString = {
@@ -94,10 +97,14 @@ LibraryNotConnectedLayout::LibraryNotConnectedLayout(
     this->messageText->SetContentColor(Color::TextError);
     this->errorText = std::make_shared<TextLabel>("", text::AlignCenter);
     this->errorText->SetContentColor(Color::TextDisabled);
-    this->helpText = std::make_shared<TextLabel>(_TSTR("library_configuration_in_settings"), text::AlignCenter);
+    this->actions = std::make_shared<ShortcutsWindow>();
+    this->actions->SetContentColor(Color::ContentColorDefault);
+    this->actions->SetChangedCallback([this](const std::string& key) {
+        this->KeyPress(key);
+    });
     this->AddWindow(this->messageText);
     this->AddWindow(this->errorText);
-    this->AddWindow(this->helpText);
+    this->AddWindow(this->actions);
     this->UpdateErrorText();
 }
 
@@ -107,7 +114,7 @@ void LibraryNotConnectedLayout::OnLayout() {
     const int cy = this->GetContentHeight();
     this->messageText->MoveAndResize(1, (cy / 2) - 2, cx - 2, 1);
     this->errorText->MoveAndResize(1, (cy / 2) - 1, cx - 2, 1);
-    this->helpText->MoveAndResize(1, (cy / 2) + 1, cx - 2, 1);
+    this->actions->MoveAndResize(1, (cy / 2) + 1, cx - 2, 1);
 }
 
 void LibraryNotConnectedLayout::OnVisibilityChanged(bool visible) {
@@ -117,11 +124,23 @@ void LibraryNotConnectedLayout::OnVisibilityChanged(bool visible) {
     }
 }
 
-bool LibraryNotConnectedLayout::KeyPress(const std::string& kn) {
-    return LayoutBase::KeyPress(kn);
+bool LibraryNotConnectedLayout::KeyPress(const std::string& key) {
+    const auto id = this->connections.Active();
+    if (id != LocalLibrary && !this->connections.Connecting()) {
+        if (Hotkeys::Is(Hotkeys::ViewRefresh, key)) {
+            this->Broadcast(message::SelectLibrary, id);
+            return true;
+        }
+        if (key == editKey) {
+            this->Broadcast(message::ConfigureRemoteLibraries, id);
+            return true;
+        }
+    }
+    return LayoutBase::KeyPress(key);
 }
 
 void LibraryNotConnectedLayout::UpdateErrorText() {
+    this->actions->RemoveAll();
     if (this->connections.Active() != LocalLibrary) {
         const auto& profiles = this->connections.Profiles();
         const auto selected = std::ranges::find(profiles, this->connections.Active(), &SavedRemoteLibrary::id);
@@ -131,13 +150,14 @@ void LibraryNotConnectedLayout::UpdateErrorText() {
             ? _TSTR("library_connecting")
             : u8fmt(_TSTR("library_not_connected_with_hostname"), selected->Title().c_str()));
         this->errorText->SetText(error.empty() && !connecting ? _TSTR("library_offline") : error);
-        this->helpText->SetText(connecting
-            ? _TSTR("library_configuration_in_settings")
-            : u8fmt(_TSTR("library_retry"), key::Label(Hotkeys::Get(Hotkeys::ViewRefresh)).c_str()));
+        if (!connecting) {
+            this->actions->AddShortcut(Hotkeys::Get(Hotkeys::ViewRefresh), _TSTR("button_retry"));
+            this->actions->AddShortcut(editKey, _TSTR("library_edit_connection"));
+        }
         return;
     }
 
-    this->helpText->SetText(_TSTR("library_configuration_in_settings"));
+    this->actions->SetStatus(_TSTR("library_configuration_in_settings"), Color::ContentColorDefault);
     const auto status = this->musikcore.GetLibraryStatus();
     auto format = status.state == MC_LIBRARY_CONNECTING
         ? _TSTR("library_error_format_retrying") : _TSTR("library_error_format");

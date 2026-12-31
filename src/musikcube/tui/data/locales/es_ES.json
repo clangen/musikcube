@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "reconstruir libería",
     "indexer_overlay_reindex": "escanear cambios",
     "indexer_overlay_title": "indexador de metadatos",
+    "library_edit_connection": "editar conexión",
     "library_configuration_in_settings": "la conexión de la libería se puede configurar en configuración",
     "library_error_closed_by_server": "el servidor se ha colgado",
     "library_error_connection_failed": "servidor fuera de línea",

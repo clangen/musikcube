@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "obnovit knihovnu",
     "indexer_overlay_reindex": "vyhledat změny",
     "indexer_overlay_title": "indexace metadat",
+    "library_edit_connection": "upravit připojení",
     "library_configuration_in_settings": "připojení knihovny můžete nastavit v nastavení",
     "library_error_closed_by_server": "server ukončil spojení",
     "library_error_connection_failed": "server je offline",

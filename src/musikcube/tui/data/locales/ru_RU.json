@@ -78,6 +78,7 @@
     "indexer_overlay_rebuild": "пересоздать фонотеку",
     "indexer_overlay_reindex": "сканировать изменения",
     "indexer_overlay_title": "сканер метаданных",
+    "library_edit_connection": "изменить подключение",
     "library_configuration_in_settings": "подключение фонотеки можно наладить в настройках",
     "library_error_closed_by_server": "отклонено сервером",
     "library_error_connection_failed": "сервер не в сети",

@@ -70,13 +70,19 @@ namespace {
     }
 }
 
-void RemoteLibrariesOverlay::Show(LibraryConnections& connections, BeforeLibraryChange beforeLibraryChange) {
+void RemoteLibrariesOverlay::Show(
+    LibraryConnections& connections, ServerId editId, BeforeLibraryChange beforeLibraryChange)
+{
     auto overlay = std::shared_ptr<RemoteLibrariesOverlay>(
         new RemoteLibrariesOverlay(connections, std::move(beforeLibraryChange)));
     const auto& profiles = connections.Profiles();
-    const auto active = std::ranges::find(profiles, connections.Active(), &SavedRemoteLibrary::id);
-    overlay->Refresh(active == profiles.end() ? 0 : active - profiles.begin());
+    const auto id = editId == LocalLibrary ? connections.Active() : editId;
+    const auto selected = std::ranges::find(profiles, id, &SavedRemoteLibrary::id);
+    overlay->Refresh(selected == profiles.end() ? 0 : selected - profiles.begin());
     App::Overlays().Push(overlay);
+    if (editId != LocalLibrary && selected != profiles.end()) {
+        overlay->BeginEdit(false);
+    }
 }
 
 RemoteLibrariesOverlay::RemoteLibrariesOverlay(LibraryConnections& connections, BeforeLibraryChange beforeLibraryChange)
