@@ -16,8 +16,10 @@ test('Android builds stage only the APK selected by Gradle for the requested var
   fs.copyFileSync(join(repo, 'script/build-android.js'), script);
   fs.cpSync(join(repo, 'script/android'), join(root, 'script/android'), { recursive: true });
   fs.copyFileSync(join(repo, 'script/shared/root.js'), join(root, 'script/shared/root.js'));
-  fs.writeFileSync(join(root, 'script/shared/run.js'),
-    'module.exports = (command, args, options) => console.log(options.cwd, args.at(-1));\n');
+  fs.writeFileSync(
+    join(root, 'script/shared/run.js'),
+    'module.exports = (command, args, options) => console.log(options.cwd, args.at(-1));\n',
+  );
   function build(...args) {
     return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
   }
@@ -30,13 +32,19 @@ test('Android builds stage only the APK selected by Gradle for the requested var
     fs.mkdirSync(output, { recursive: true });
     fs.writeFileSync(join(output, 'old.apk'), 'old');
     fs.writeFileSync(join(output, 'selected.apk'), variant);
-    fs.writeFileSync(join(output, 'output-metadata.json'), JSON.stringify({
-      elements: [{ type: 'SINGLE', outputFile: 'selected.apk' }],
-    }));
+    fs.writeFileSync(
+      join(output, 'output-metadata.json'),
+      JSON.stringify({
+        elements: [{ type: 'SINGLE', outputFile: 'selected.apk' }],
+      }),
+    );
     const result = variant === 'release' ? build() : build('debug');
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes(project));
-    assert.match(result.stdout, variant === 'release' ? /:app:assembleRelease/ : /:app:assembleDebug/);
+    assert.match(
+      result.stdout,
+      variant === 'release' ? /:app:assembleRelease/ : /:app:assembleDebug/,
+    );
     assert.equal(fs.readFileSync(join(root, 'bin', variant, 'musikdroid.apk'), 'utf8'), variant);
   }
 });
@@ -49,12 +57,15 @@ test('build remembers complete host settings and only replaces them after a vali
   const settings = join(root, 'build-last.json');
   const script = join(root, 'script/build.js');
   const windows = process.platform === 'win32';
-  const standalone = process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64');
+  const standalone =
+    process.platform === 'darwin' || (process.platform === 'linux' && process.arch === 'x64');
   const answers = standalone ? 'tui\nregular\ndebug\n' : 'tui\ndebug\n';
 
   /* record commands without generating a solution or compiling the players. */
-  fs.writeFileSync(join(root, 'script/shared/run.js'),
-    'module.exports = (command, args) => console.log(command, ...args);\n');
+  fs.writeFileSync(
+    join(root, 'script/shared/run.js'),
+    'module.exports = (command, args) => console.log(command, ...args);\n',
+  );
   function build(args = [], input = '', status = 0) {
     const result = spawnSync(process.execPath, [script, ...args], { input, encoding: 'utf8' });
     assert.equal(result.status, status, result.stderr);
@@ -69,15 +80,23 @@ test('build remembers complete host settings and only replaces them after a vali
   assert.match(first, windows ? /windows-debug/ : /--config Debug/);
   const saved = JSON.parse(fs.readFileSync(settings, 'utf8'));
   assert.deepEqual(saved, {
-    platform: process.platform, app: 'tui', configuration: 'debug', ...(standalone && { mode: 'regular' }),
+    platform: process.platform,
+    app: 'tui',
+    configuration: 'debug',
+    ...(standalone && { mode: 'regular' }),
   });
   assert.doesNotMatch(build(), /App \(/);
   build(['--configure'], 'all\n', 1);
   build(['ios'], '', 1);
   assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), saved);
 
-  for (const invalid of ['{', '{}', JSON.stringify({ ...saved, platform: 'other' }),
-    JSON.stringify({ ...saved, app: 'ios' }), JSON.stringify({ ...saved, configuration: null })]) {
+  for (const invalid of [
+    '{',
+    '{}',
+    JSON.stringify({ ...saved, platform: 'other' }),
+    JSON.stringify({ ...saved, app: 'ios' }),
+    JSON.stringify({ ...saved, configuration: null }),
+  ]) {
     fs.writeFileSync(settings, invalid);
     assert.match(build([], answers), /App \(/);
   }
@@ -89,8 +108,10 @@ test('build remembers complete host settings and only replaces them after a vali
   assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).app, selected);
 
   if (standalone) {
-    fs.writeFileSync(join(root, 'script/unix/build-standalone.js'),
-      'module.exports = ({ type, targets }) => console.log(type, ...targets);\n');
+    fs.writeFileSync(
+      join(root, 'script/unix/build-standalone.js'),
+      'module.exports = ({ type, targets }) => console.log(type, ...targets);\n',
+    );
     fs.writeFileSync(settings, JSON.stringify({ ...saved, mode: undefined }));
     assert.match(build([], 'egui\nstandalone\ndebug\n'), /Build mode \(/);
     assert.match(build(), /Debug musikcube-egui/);
@@ -115,8 +136,10 @@ test('clean affects the checkout containing the command and rejects extra argume
   fs.mkdirSync(join(checkout, 'vendor'));
 
   function clean(...args) {
-    return spawnSync(process.execPath, [join(checkout, 'script/clean.js'), ...args],
-      { cwd: root, encoding: 'utf8' });
+    return spawnSync(process.execPath, [join(checkout, 'script/clean.js'), ...args], {
+      cwd: root,
+      encoding: 'utf8',
+    });
   }
   assert.equal(clean('--invalid').status, 1);
   assert.equal(clean('--help').status, 0);
@@ -134,8 +157,9 @@ test('clean affects the checkout containing the command and rejects extra argume
 
 test('Apple vendor targets accept one selection and forward SDK options', () => {
   function vendor(...args) {
-    return spawnSync(process.execPath, [join(repo, 'script/build-vendor-libraries.js'), ...args],
-      { encoding: 'utf8' });
+    return spawnSync(process.execPath, [join(repo, 'script/build-vendor-libraries.js'), ...args], {
+      encoding: 'utf8',
+    });
   }
   assert.match(vendor('--macos', '--ios').stderr, /Choose one/);
   if (process.platform === 'darwin') {

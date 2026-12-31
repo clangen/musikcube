@@ -29,18 +29,16 @@ const curlOptions = [
   '--without-libpsl',
 ];
 
-exports.build = function({ sources, out, config, run }) {
+exports.build = function ({ sources, out, config, run }) {
   const { env, jobs } = config;
   const prefix = '--prefix=' + out;
 
   console.log('Building curl');
-  run('./configure', [
-    '--with-openssl=' + out,
-    ...config.curl,
-    ...curlOptions,
-    ...config.configure,
-    prefix
-  ], { cwd: sources.curl, env });
+  run(
+    './configure',
+    ['--with-openssl=' + out, ...config.curl, ...curlOptions, ...config.configure, prefix],
+    { cwd: sources.curl, env },
+  );
   run('make', [jobs], { cwd: sources.curl, env });
   run('make', ['install'], { cwd: sources.curl, env });
 };

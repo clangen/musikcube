@@ -76,7 +76,12 @@ function macosProfile(source, compiler) {
 
 function iosProfile(source, config) {
   return {
-    keyParts: [process.env.ImageOS || process.platform, config.arch, config.variant, config.toolchain],
+    keyParts: [
+      process.env.ImageOS || process.platform,
+      config.arch,
+      config.variant,
+      config.toolchain,
+    ],
     inputFiles: [
       'script/ios/build-vendor-libraries.js',
       'script/vendor-packages/shared/ffmpeg-options.js',
@@ -158,16 +163,21 @@ if (require.main === module) {
     ['linux', linuxProfile],
     ['macos', macosProfile],
     ['windows', windowsProfile],
-    ['ios', (source, sdk) => {
-      const { buildConfiguration } = require('../ios/build-config');
-      return iosProfile(source, buildConfiguration(sdk, join(source, 'build', 'ios')));
-    }],
+    [
+      'ios',
+      (source, sdk) => {
+        const { buildConfiguration } = require('../ios/build-config');
+        return iosProfile(source, buildConfiguration(sdk, join(source, 'build', 'ios')));
+      },
+    ],
   ]);
 
   const [platform, compiler, ...buildOptions] = process.argv.slice(2);
   const makeProfile = profiles.get(platform);
   if (!makeProfile) {
-    throw new Error('Usage: node script/ci/vendor-cache-key.js <linux|macos|windows|ios> <compiler-or-sdk>');
+    throw new Error(
+      'Usage: node script/ci/vendor-cache-key.js <linux|macos|windows|ios> <compiler-or-sdk>',
+    );
   }
   const source = require('../shared/root');
   console.log(cacheOutputs(source, makeProfile(source, compiler, ...buildOptions)));

@@ -17,9 +17,15 @@ try {
   }
   const root = require('../shared/root');
   const version = archiveVersion();
-  const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const directory = platform === 'windows' ? join(root, 'build', 'windows-archives') : join(root, 'dist', version);
-  const files = readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name);
+  const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim();
+  const directory =
+    platform === 'windows' ? join(root, 'build', 'windows-archives') : join(root, 'dist', version);
+  const files = readdirSync(directory, { withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => entry.name);
   if (platform === 'linux' && files.some(file => file.endsWith('.tar.gz'))) {
     extensions.push('.tar.gz');
   }
@@ -39,7 +45,10 @@ try {
         }
         stem = `musikcube_${version}_linux_egui_x86_64`;
       } else if (platform === 'macos') {
-        stem = stem.replace(`musikcube-appkit_${version}_macos_`, `musikcube_${version}_macos_appkit_`);
+        stem = stem.replace(
+          `musikcube-appkit_${version}_macos_`,
+          `musikcube_${version}_macos_appkit_`,
+        );
       } else if (platform === 'windows') {
         const match = stem.match(/^musikcube-(.+)-windows-(\w+)$/);
         if (!match) {

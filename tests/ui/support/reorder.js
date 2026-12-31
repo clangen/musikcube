@@ -14,7 +14,9 @@ async function checkReorderContinuity(terminal, firstTrack, secondTrack, label) 
       /* ncurses writes can arrive in pieces while rows move or the playlist's
       modified banner changes its geometry. reject loading/skeleton frames,
       rather than treating a partial terminal write as a settled screen. */
-      const loaded = text.split('\n').filter(line => line.includes(firstTrack) || line.includes(secondTrack));
+      const loaded = text
+        .split('\n')
+        .filter(line => line.includes(firstTrack) || line.includes(secondTrack));
       if (!loaded.length || /│\s+--\s+/.test(text)) missing.push(text);
     };
     terminal.events.on('update', observe);
@@ -27,7 +29,10 @@ async function checkReorderContinuity(terminal, firstTrack, secondTrack, label) 
     } finally {
       terminal.events.off('update', observe);
     }
-    if (missing.length) throw new Error(`${label} reorder cleared loaded rows before metadata arrived:\n` + missing[0]);
+    if (missing.length)
+      throw new Error(
+        `${label} reorder cleared loaded rows before metadata arrived:\n` + missing[0],
+      );
   }
 }
 

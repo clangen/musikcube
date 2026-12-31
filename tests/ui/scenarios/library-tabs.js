@@ -4,9 +4,24 @@ const fs = require('node:fs');
 const { createServer } = require('node:net');
 const { join } = require('node:path');
 const {
-  FILTER, FILTERED_FIRST, expectSearchFocus,
-  DOWN, UP, LEFT, RIGHT, HOME, END, FIRST_TRACK, SECOND_TRACK, focusFirstSearchTrack, expectSelectedSearchTrack,
-  shortcutRowFocused, expectLibraryTab, libraryTabSelected, previewLibraryTab, selectLibraryTab,
+  FILTER,
+  FILTERED_FIRST,
+  expectSearchFocus,
+  DOWN,
+  UP,
+  LEFT,
+  RIGHT,
+  HOME,
+  END,
+  FIRST_TRACK,
+  SECOND_TRACK,
+  focusFirstSearchTrack,
+  expectSelectedSearchTrack,
+  shortcutRowFocused,
+  expectLibraryTab,
+  libraryTabSelected,
+  previewLibraryTab,
+  selectLibraryTab,
 } = require('../support/library');
 
 const f2 = '\x1bOQ';
@@ -18,14 +33,23 @@ function commands(terminal) {
 }
 
 function expectTabFocus(terminal, name, shortcut = '^D  quit') {
-  return terminal.waitFor(() => libraryTabSelected(terminal, name, true) &&
-    !shortcutRowFocused(terminal, -1) && commands(terminal).includes(shortcut),
-    'focused library tab and unfocused command bar');
+  return terminal.waitFor(
+    () =>
+      libraryTabSelected(terminal, name, true) &&
+      !shortcutRowFocused(terminal, -1) &&
+      commands(terminal).includes(shortcut),
+    'focused library tab and unfocused command bar',
+  );
 }
 
 function expectCommandFocus(terminal) {
-  return terminal.waitFor(() => libraryTabSelected(terminal, 'local library') &&
-    shortcutRowFocused(terminal, -1) && commands(terminal).includes('^D  quit'), 'focused command bar');
+  return terminal.waitFor(
+    () =>
+      libraryTabSelected(terminal, 'local library') &&
+      shortcutRowFocused(terminal, -1) &&
+      commands(terminal).includes('^D  quit'),
+    'focused command bar',
+  );
 }
 
 function assertTabHighlight(terminal, name, focused = false) {
@@ -51,8 +75,10 @@ function assertCentered(terminal) {
 function assertTabBackground(terminal) {
   const { styles } = terminal.screen;
   const background = styles.at(-1)[0][1];
-  assert(styles[0].every(style => style?.[1] === background),
-    'tab labels, indicators and padding share the shortcuts bar background');
+  assert(
+    styles[0].every(style => style?.[1] === background),
+    'tab labels, indicators and padding share the shortcuts bar background',
+  );
 }
 
 async function checkTabFocus(terminal) {
@@ -92,10 +118,21 @@ async function checkTabFocus(terminal) {
   assertTabHighlight(terminal, 'Studio One', true);
   assertCentered(terminal);
   assertTabBackground(terminal);
-  await terminal.resize(16, 70, () => libraryTabSelected(terminal, 'Studio One', true) &&
-    terminal.screen.cells[0].join('').includes('Studio One  > '), 'preview survives a narrower window');
-  await terminal.resize(18, 140, () => libraryTabSelected(terminal, 'Studio One', true) &&
-    terminal.screen.cells[0].includes('楽'), 'preview survives restoring the window');
+  await terminal.resize(
+    16,
+    70,
+    () =>
+      libraryTabSelected(terminal, 'Studio One', true) &&
+      terminal.screen.cells[0].join('').includes('Studio One  > '),
+    'preview survives a narrower window',
+  );
+  await terminal.resize(
+    18,
+    140,
+    () =>
+      libraryTabSelected(terminal, 'Studio One', true) && terminal.screen.cells[0].includes('楽'),
+    'preview survives restoring the window',
+  );
   await expectTabFocus(terminal, 'Studio One');
   terminal.send('\x1b');
   await expectLibraryTab(terminal, 'local library');
@@ -112,7 +149,9 @@ async function checkUnsavedPlaylist(terminal) {
   await terminal.expect(FIRST_TRACK);
   await terminal.press(f2, 'edit tracks');
   await terminal.press('\r', '  remove', { absent: 'edit tracks' });
-  await terminal.press(process.platform === 'darwin' ? '\x7f' : '\x1b[3~', 'M-s  save', { absent: FIRST_TRACK });
+  await terminal.press(process.platform === 'darwin' ? '\x7f' : '\x1b[3~', 'M-s  save', {
+    absent: FIRST_TRACK,
+  });
   await previewLibraryTab(terminal, 'Studio One');
   await terminal.press('\r', 'unsaved playlist changes');
   await terminal.press('\r', 'M-s  save', { absent: 'unsaved playlist changes' });
@@ -165,7 +204,10 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
   }
   async function add(name) {
     await terminal.press('a', 'M-s  save');
-    await terminal.press(name + '\t127.0.0.1\t' + HOME + '\x1b[3~'.repeat(4) + port, 'metadata port: ' + port);
+    await terminal.press(
+      name + '\t127.0.0.1\t' + HOME + '\x1b[3~'.repeat(4) + port,
+      'metadata port: ' + port,
+    );
     await terminal.press('\x1bs', 'e  edit', { absent: 'M-s  save' });
     await terminal.expect('hostname: 127.0.0.1');
     await terminal.expect('d  disconnect');
@@ -180,8 +222,12 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.waitFor(() => {
       const rows = terminal.screen.text().split('\n');
       const first = rows.findIndex(line => /│\s*\[x\] Studio\s*│/.test(line));
-      return first >= 0 && rows[first].includes('name: 音楽') &&
-        rows[first + 1].includes('[x] 音楽') && rows[first + 1].includes('hostname: 127.0.0.1');
+      return (
+        first >= 0 &&
+        rows[first].includes('name: 音楽') &&
+        rows[first + 1].includes('[x] 音楽') &&
+        rows[first + 1].includes('hostname: 127.0.0.1')
+      );
     }, 'one connection name per row beside the selected library details');
     await terminal.press(UP, 'name: Studio', { absent: 'name: 音楽' });
     if (!terminal.isConpty) {
@@ -201,14 +247,29 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.press('Discarded', 'name: Discarded');
     await terminal.press('\x1bs', 'Enter a unique name');
     await terminal.press('\r', 'name: Discarded', { absent: 'Enter a unique name' });
-    await terminal.resize(17, 80, () => terminal.screen.text().includes('terminal too small') &&
-      !terminal.screen.text().includes('M-s  save'), 'terminal too small');
-    await terminal.resize(18, 80, () => {
-      const rows = terminal.screen.text().split('\n');
-      return rows[16].includes('M-s  save') && !rows[16].includes('TAB') &&
-        /│ +│/.test(rows[15]) && rows[14].includes('bitrate:') &&
-        rows.some(line => line.includes('name: Discarded'));
-    }, 'the draft and all fields fit at 80×18 with a blank row before the shortcuts');
+    await terminal.resize(
+      17,
+      80,
+      () =>
+        terminal.screen.text().includes('terminal too small') &&
+        !terminal.screen.text().includes('M-s  save'),
+      'terminal too small',
+    );
+    await terminal.resize(
+      18,
+      80,
+      () => {
+        const rows = terminal.screen.text().split('\n');
+        return (
+          rows[16].includes('M-s  save') &&
+          !rows[16].includes('TAB') &&
+          /│ +│/.test(rows[15]) &&
+          rows[14].includes('bitrate:') &&
+          rows.some(line => line.includes('name: Discarded'))
+        );
+      },
+      'the draft and all fields fit at 80×18 with a blank row before the shortcuts',
+    );
     await terminal.press('\x1b', 'discard');
     await terminal.press('d', 'e  edit', { absent: 'Discarded' });
 
@@ -216,14 +277,23 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.press('e', 'M-s  save');
     await terminal.press(END + ' One\x1bs', 'name: Studio One', { absent: 'M-s  save' });
     await terminal.press('\x1b', 'musikcube version', { absent: 'a  add' });
-    await terminal.resize(18, 140, () => row().includes(longName), 'wide tab row after configuring libraries', () => terminal.screen.text().includes('^D  quit'), '^D  quit');
+    await terminal.resize(
+      18,
+      140,
+      () => row().includes(longName),
+      'wide tab row after configuring libraries',
+      () => terminal.screen.text().includes('^D  quit'),
+      '^D  quit',
+    );
     assert(!commands(terminal).includes('^T'));
     const movedOrder = ['● Studio One', '● local library', '● ' + longName].join('   ');
     const originalOrder = ['● local library', '● Studio One', '● ' + longName].join('   ');
     await previewLibraryTab(terminal, 'Studio One');
     terminal.send(altLeft);
-    await terminal.waitFor(() => row().trim() === movedOrder && libraryTabSelected(terminal, 'Studio One', true),
-      'Alt+Left moves the highlighted server before Local and keeps it focused');
+    await terminal.waitFor(
+      () => row().trim() === movedOrder && libraryTabSelected(terminal, 'Studio One', true),
+      'Alt+Left moves the highlighted server before Local and keeps it focused',
+    );
     terminal.send(altLeft + '\x1b');
     await expectLibraryTab(terminal, 'local library');
     assert.equal(row().trim(), movedOrder, 'moving the first tab left stops at the edge');
@@ -233,7 +303,10 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
       if (process.platform === 'win32') {
         assert(libraries.dpapi);
       } else {
-        assert.deepEqual(libraries.servers.map(library => library.name), ['Studio One', longName]);
+        assert.deepEqual(
+          libraries.servers.map(library => library.name),
+          ['Studio One', longName],
+        );
         assert.equal(libraries.selected, 0);
         assert.deepEqual(libraries.tabs, [libraries.servers[0].id, 0, libraries.servers[1].id]);
       }
@@ -242,21 +315,32 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     });
     await connections.next();
     await connections.next();
-    await terminal.waitFor(() => libraryTabSelected(terminal, 'local library') && commands(terminal).includes('^D  quit') &&
-      row().includes('Studio One') && row().includes(longName), 'restored libraries and command bar');
+    await terminal.waitFor(
+      () =>
+        libraryTabSelected(terminal, 'local library') &&
+        commands(terminal).includes('^D  quit') &&
+        row().includes('Studio One') &&
+        row().includes(longName),
+      'restored libraries and command bar',
+    );
     assert(!commands(terminal).includes('^T'));
     assert.equal(row().trim(), movedOrder, 'restart preserves order and the active library');
     await previewLibraryTab(terminal, 'Studio One', LEFT);
     terminal.send(altRight);
-    await terminal.waitFor(() => row().trim() === originalOrder && libraryTabSelected(terminal, 'Studio One', true),
-      'Alt+Right returns the focused tab to its previous position');
+    await terminal.waitFor(
+      () => row().trim() === originalOrder && libraryTabSelected(terminal, 'Studio One', true),
+      'Alt+Right returns the focused tab to its previous position',
+    );
     terminal.send('\x1b');
     await expectLibraryTab(terminal, 'local library');
     assertCentered(terminal);
     assertTabHighlight(terminal, 'local library');
     assertTabBackground(terminal);
     if (!terminal.isConpty) {
-      assert.equal(terminal.screen.styles[0][row().indexOf('● local library')][0], 'rgb(175,215,0)');
+      assert.equal(
+        terminal.screen.styles[0][row().indexOf('● local library')][0],
+        'rgb(175,215,0)',
+      );
       assert.equal(terminal.screen.styles[0][row().indexOf('● Studio One')][0], 'rgb(215,95,95)');
 
       terminal.send('\x14');
@@ -278,21 +362,43 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await checkTabFocus(terminal);
     await checkUnsavedPlaylist(terminal);
 
-    await terminal.resize(12, 60, () => libraryTabSelected(terminal, 'local library') &&
-      row().trim() === '● local library   ● Studio One  >', 'right arrow beside the last visible tab');
+    await terminal.resize(
+      12,
+      60,
+      () =>
+        libraryTabSelected(terminal, 'local library') &&
+        row().trim() === '● local library   ● Studio One  >',
+      'right arrow beside the last visible tab',
+    );
     assert(!row().includes('^T'));
-    await terminal.waitFor(() => commands(terminal).includes('n  play queue'), 'library commands at 60 columns');
+    await terminal.waitFor(
+      () => commands(terminal).includes('n  play queue'),
+      'library commands at 60 columns',
+    );
     await previewLibraryTab(terminal, longName, LEFT);
     await expectTabFocus(terminal, longName, 'n  play queue');
     assert(row().includes(' <  ● ' + longName));
     assert.equal(sockets.length, 4, 'preview and cancelled switches preserve pending logins');
     terminal.send('\r');
-    await terminal.waitFor(() => row().includes(' <  ● ') && libraryTabSelected(terminal, longName) &&
-      row().trimEnd().endsWith(longName), 'keep the full library name while connecting');
-    await terminal.resize(12, 54, () => row().includes(' <  ● 音') && row().trimEnd().endsWith('..'),
-      'clip only the library name when it cannot fit');
-    await terminal.resize(12, 60, () => row().includes(' <  ● ') && libraryTabSelected(terminal, longName),
-      'restored overflow arrow and full name');
+    await terminal.waitFor(
+      () =>
+        row().includes(' <  ● ') &&
+        libraryTabSelected(terminal, longName) &&
+        row().trimEnd().endsWith(longName),
+      'keep the full library name while connecting',
+    );
+    await terminal.resize(
+      12,
+      54,
+      () => row().includes(' <  ● 音') && row().trimEnd().endsWith('..'),
+      'clip only the library name when it cannot fit',
+    );
+    await terminal.resize(
+      12,
+      60,
+      () => row().includes(' <  ● ') && libraryTabSelected(terminal, longName),
+      'restored overflow arrow and full name',
+    );
     /* click the outer padding on both buttons, including the final cell on the right. */
     await terminal.click(' <  ● ');
     await expectLibraryTab(terminal, 'Studio One');
@@ -325,8 +431,10 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.press('d', 'Disconnect this library?');
     await terminal.press('\r', 'e  edit', { absent: 'd  disconnect' });
     await terminal.press('\x1b', 'musikcube version', { absent: 'e  edit' });
-    await terminal.waitFor(() => libraryTabSelected(terminal, 'Studio One') && row().trimEnd().endsWith(longName),
-      'active tab remains selected after disconnect');
+    await terminal.waitFor(
+      () => libraryTabSelected(terminal, 'Studio One') && row().trimEnd().endsWith(longName),
+      'active tab remains selected after disconnect',
+    );
     if (!terminal.isConpty) {
       assert.equal(terminal.screen.styles[0][row().indexOf('● Studio One')][0], 'rgb(215,95,95)');
     }
@@ -362,7 +470,10 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.press('\t\t\t\tfixture-secret\x1bs', 'e  edit', { absent: 'M-s  save' });
     await connections.next();
     assert.equal(sockets.length, 6, 'saving the changed password starts one new login');
-    for (const [name, next] of [['Studio One', 'name: 音楽'], ['音楽', 'no remote libraries']]) {
+    for (const [name, next] of [
+      ['Studio One', 'name: 音楽'],
+      ['音楽', 'no remote libraries'],
+    ]) {
       await terminal.expect('name: ' + name);
       await terminal.press('r', 'Remove this saved library?');
       terminal.send('\r');
@@ -379,8 +490,10 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
       else assert.deepEqual(document.servers, []);
     });
     await terminal.expect('playback is stopped', { absent: ' local library ' });
-    await terminal.waitFor(() => row().startsWith('┌') && commands(terminal).includes('^D  quit'),
-      'full-height pane and commands after the last removal');
+    await terminal.waitFor(
+      () => row().startsWith('┌') && commands(terminal).includes('^D  quit'),
+      'full-height pane and commands after the last removal',
+    );
     assert(!commands(terminal).includes('^T'));
     assert.equal(sockets.length, 6, 'removed libraries stay disconnected across restart');
 
@@ -388,22 +501,32 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await expectSearchFocus(terminal);
     await terminal.press(FILTER, FILTERED_FIRST, { absent: FIRST_TRACK });
     terminal = await restart(() => {
-      const layouts = JSON.parse(fs.readFileSync(join(dataDir, 'library-session-layouts.json'), 'utf8'));
+      const layouts = JSON.parse(
+        fs.readFileSync(join(dataDir, 'library-session-layouts.json'), 'utf8'),
+      );
       const local = Object.keys(layouts.tui[0]);
       assert.equal(local.length, 1);
       assert.match(local[0], /^[0-9a-f-]{36}$/i);
       assert.equal(layouts.tui[0][local[0]].LastTrackFilter, FILTER);
     });
-    await terminal.waitFor(() => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === FILTER,
-      'saved filter in the local track search input');
+    await terminal.waitFor(
+      () => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === FILTER,
+      'saved filter in the local track search input',
+    );
     await terminal.expect(FILTERED_FIRST, { absent: FIRST_TRACK });
 
     /* another frontend may use the translated Local label as a server name. */
     terminal = await restart(() => {
-      fs.writeFileSync(join(dataDir, 'remote-libraries.json'), JSON.stringify({
-        servers: [{ id: 1, name: 'local library', host: '127.0.0.1', metadata_port: Number(port) }],
-        tabs: [0, 1], selected: 0,
-      }));
+      fs.writeFileSync(
+        join(dataDir, 'remote-libraries.json'),
+        JSON.stringify({
+          servers: [
+            { id: 1, name: 'local library', host: '127.0.0.1', metadata_port: Number(port) },
+          ],
+          tabs: [0, 1],
+          selected: 0,
+        }),
+      );
     });
     await expectLibraryTab(terminal, 'local library');
     await terminal.expect(FILTERED_FIRST);
@@ -413,7 +536,10 @@ async function checkLibraryTabs(terminal, restart, dataDir) {
     await terminal.press(' ', '[ ] local library', { absent: 'SPACE  hide tab' });
     await terminal.press(' ', '[x] local library');
     await terminal.press('\x1b', 'musikcube version', { absent: 'SPACE  hide tab' });
-    assert(row().includes('local library (127.0.0.1)'), 'disambiguate the remote tab with its host');
+    assert(
+      row().includes('local library (127.0.0.1)'),
+      'disambiguate the remote tab with its host',
+    );
   } finally {
     await connections.return();
     server.close();

@@ -29,7 +29,9 @@ async function run() {
   try {
     const port = await Promise.race([
       once(serverLines, 'line').then(([line]) => line),
-      server.closed.then(() => { throw new Error('Loopback fixture exited before publishing its port'); }),
+      server.closed.then(() => {
+        throw new Error('Loopback fixture exited before publishing its port');
+      }),
     ]);
     if (!/^\d+$/.test(port)) throw new Error('Invalid loopback port: ' + port);
 

@@ -13,7 +13,9 @@ const bsdPty = { skip: !['darwin', 'freebsd'].includes(process.platform) };
 /* Keep each fake app and its terminal private so process/stream cleanup can be
    checked without using a real library, audio device, or user configuration. */
 async function withTerminal(script, run) {
-  const parent = process.env.MUSIKCUBE_TEST_ARTIFACT_ROOT || resolve(__dirname, '../../../build/tui-driver-tests');
+  const parent =
+    process.env.MUSIKCUBE_TEST_ARTIFACT_ROOT ||
+    resolve(__dirname, '../../../build/tui-driver-tests');
   mkdirSync(parent, { recursive: true });
   const runtime = mkdtempSync(join(parent, 'run-'));
   writeFileSync(join(runtime, 'musikcube'), '#!/bin/sh\n' + script, { mode: 0o755 });
@@ -34,13 +36,16 @@ async function withTerminal(script, run) {
 /* Keep Node's input open after the fake app exits. A plain cat | script pipeline
    can hang here, even though it accepts keystrokes and renders output correctly. */
 test('BSD PTY accepts input and exits without closing Node stdin', bsdPty, async () => {
-  await withTerminal('printf "READY\\n"\nread value\nprintf "RECEIVED:%s\\n" "$value"\n', async terminal => {
-    await terminal.expect('READY');
-    terminal.send('hello\n');
-    await terminal.expect('RECEIVED:hello');
-    await terminal.expectExit();
-    assert.equal(terminal.child.stdin.writableEnded, false);
-  });
+  await withTerminal(
+    'printf "READY\\n"\nread value\nprintf "RECEIVED:%s\\n" "$value"\n',
+    async terminal => {
+      await terminal.expect('READY');
+      terminal.send('hello\n');
+      await terminal.expect('RECEIVED:hello');
+      await terminal.expectExit();
+      assert.equal(terminal.child.stdin.writableEnded, false);
+    },
+  );
 });
 
 /* Feeder cleanup must preserve the app's failure status; a successful shell or
@@ -67,7 +72,12 @@ test('BSD PTY resize reaches the child and updates the screen model', bsdPty, as
     await terminal.expect('READY');
     await assert.rejects(terminal.resize(24, 100), /resize.*condition/);
     assert.equal(terminal.screen.rows, 18);
-    await terminal.resize(24, 100, () => terminal.screen.text().includes('24 100'), 'new child dimensions');
+    await terminal.resize(
+      24,
+      100,
+      () => terminal.screen.text().includes('24 100'),
+      'new child dimensions',
+    );
     await terminal.expectExit();
     assert.equal(terminal.screen.rows, 24);
     assert.equal(terminal.screen.columns, 100);
@@ -85,30 +95,41 @@ test('BSD PTY cleanup stops a running scenario', bsdPty, async () => {
 });
 
 test('a transition must distinguish the destination before sending input', bsdPty, async () => {
-  await withTerminal('printf "READY\\n"\nread value\nprintf "DONE:%s\\n" "$value"\n', async terminal => {
-    await terminal.expect('READY');
-    await assert.rejects(terminal.press('wrong\n', 'READY'), /already visible/);
-    await terminal.press('right\n', 'DONE:right');
-    await terminal.expectExit();
-  });
+  await withTerminal(
+    'printf "READY\\n"\nread value\nprintf "DONE:%s\\n" "$value"\n',
+    async terminal => {
+      await terminal.expect('READY');
+      await assert.rejects(terminal.press('wrong\n', 'READY'), /already visible/);
+      await terminal.press('right\n', 'DONE:right');
+      await terminal.expectExit();
+    },
+  );
 });
 
 test('a broken predicate rejects its wait and releases the listener', bsdPty, async () => {
   await withTerminal('printf "READY\\n"\nread value\n', async terminal => {
     await terminal.expect('READY');
-    const check = () => { throw new Error('bad locator'); };
+    const check = () => {
+      throw new Error('bad locator');
+    };
     await assert.rejects(terminal.waitFor(check, 'match row'), /bad locator/);
-    await assert.rejects(terminal.waitFor(async () => false, 'match row'), /synchronous/);
+    await assert.rejects(
+      terminal.waitFor(async () => false, 'match row'),
+      /synchronous/,
+    );
     assert.equal(terminal.events.listenerCount('update'), 0);
   });
 });
 
 test('invalid destinations fail before the child receives input', bsdPty, async () => {
-  await withTerminal('printf "READY\\n"\nread value\nprintf "DONE:%s\\n" "$value"\n', async terminal => {
-    await terminal.expect('READY');
-    await assert.rejects(terminal.press('wrong\n', [], { absent: 'READY' }), /non-empty/);
-    await assert.rejects(terminal.press('wrong\n', 'DONE', { absent: [''] }), /non-empty/);
-    await terminal.press('right\n', 'DONE:right');
-    await terminal.expectExit();
-  });
+  await withTerminal(
+    'printf "READY\\n"\nread value\nprintf "DONE:%s\\n" "$value"\n',
+    async terminal => {
+      await terminal.expect('READY');
+      await assert.rejects(terminal.press('wrong\n', [], { absent: 'READY' }), /non-empty/);
+      await assert.rejects(terminal.press('wrong\n', 'DONE', { absent: [''] }), /non-empty/);
+      await terminal.press('right\n', 'DONE:right');
+      await terminal.expectExit();
+    },
+  );
 });

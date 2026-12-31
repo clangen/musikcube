@@ -19,7 +19,7 @@ const configureOptions = [
 
 const installTargets = ['install.libs', 'install.includes', 'install.data'];
 
-exports.build = function({ sources, config, run }) {
+exports.build = function ({ sources, config, run }) {
   console.log('Building ncurses and terminfo');
   if (config.patchNcursesLinkerFlags) {
     /* drop GNU ld statistics and pass libc through the Zig driver. */

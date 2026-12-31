@@ -13,7 +13,9 @@ async function main() {
   const [host, database, baseline, current, output, runCount = '3'] = process.argv.slice(2);
   const runs = Number(runCount);
   if (process.platform !== 'win32' || !output || !Number.isSafeInteger(runs) || runs < 1) {
-    throw new Error('Usage: node benchmark-windows.js <ConPTY host> <seeded musik.db> <baseline bin> <current bin> <output dir> [runs]');
+    throw new Error(
+      'Usage: node benchmark-windows.js <ConPTY host> <seeded musik.db> <baseline bin> <current bin> <output dir> [runs]',
+    );
   }
   const windowsHost = resolve(host);
   const library = resolve(database);
@@ -28,11 +30,16 @@ async function main() {
     const fixture = fs.mkdtempSync(join(root, variant.name + '-'));
     return withRuntime(fixture, async () => {
       const runtime = dirname(stageTestRuntime(join(variant.path, 'musikcube-cmd.exe'), fixture));
-      const resources = fs.existsSync(join(variant.path, 'resources', 'tui')) ? ['resources/tui'] : ['locales', 'themes'];
+      const resources = fs.existsSync(join(variant.path, 'resources', 'tui'))
+        ? ['resources/tui']
+        : ['locales', 'themes'];
       for (const directory of resources) {
         fs.cpSync(join(variant.path, directory), join(runtime, directory), { recursive: true });
       }
-      fs.copyFileSync(join(variant.path, 'plugins', 'nullout.dll'), join(runtime, 'plugins', 'nullout.dll'));
+      fs.copyFileSync(
+        join(variant.path, 'plugins', 'nullout.dll'),
+        join(runtime, 'plugins', 'nullout.dll'),
+      );
 
       /* Copy the committed database, keeping its absolute references to the same generated media. */
       const profile = join(fixture, 'profile');
@@ -40,13 +47,23 @@ async function main() {
       const target = join(profile, relative(libraryRoot, library));
       fs.mkdirSync(dirname(target), { recursive: true });
       fs.copyFileSync(library, target);
-      fs.writeFileSync(join(profile, 'musikcube', 'settings.json'), JSON.stringify({
-        FirstRunSettingsDisplayed: true, SyncOnStartup: false, AutoUpdateCheck: false,
-      }));
+      fs.writeFileSync(
+        join(profile, 'musikcube', 'settings.json'),
+        JSON.stringify({
+          FirstRunSettingsDisplayed: true,
+          SyncOnStartup: false,
+          AutoUpdateCheck: false,
+        }),
+      );
 
       const started = performance.now();
-      const terminal = new Terminal(runtime, { ...process.env, APPDATA: profile, USERPROFILE: profile },
-        26, 140, { windowsHost });
+      const terminal = new Terminal(
+        runtime,
+        { ...process.env, APPDATA: profile, USERPROFILE: profile },
+        26,
+        140,
+        { windowsHost },
+      );
       try {
         await terminal.expect('^D  quit');
         const startupMs = performance.now() - started;
@@ -54,7 +71,10 @@ async function main() {
         const searchStarted = performance.now();
         let searchViewMs;
         const observeSearchView = () => {
-          if (searchViewMs === undefined && terminal.screen.text().includes('tracks (sorted by album)')) {
+          if (
+            searchViewMs === undefined &&
+            terminal.screen.text().includes('tracks (sorted by album)')
+          ) {
             searchViewMs = performance.now() - searchStarted;
           }
         };
@@ -82,15 +102,22 @@ async function main() {
         await terminal.expect('playing ' + FILTERED_FIRST);
         const playback = terminal.processStats();
         const playbackStarted = performance.now();
-        await terminal.waitFor(() => terminal.screen.text().includes('playing ') &&
-          !terminal.screen.text().includes('playing ' + FILTERED_FIRST), 'playback to advance to another track');
+        await terminal.waitFor(
+          () =>
+            terminal.screen.text().includes('playing ') &&
+            !terminal.screen.text().includes('playing ' + FILTERED_FIRST),
+          'playback to advance to another track',
+        );
         await delay(Math.max(0, 4000 - (performance.now() - playbackStarted)));
         const finished = terminal.processStats();
         const playbackSeconds = (performance.now() - playbackStarted) / 1000;
         terminal.send('\x04');
         await terminal.expectExit();
         return {
-          startupMs, searchViewMs, searchMs, filterMs,
+          startupMs,
+          searchViewMs,
+          searchMs,
+          filterMs,
           searchRowsMs: searchViewMs === undefined ? undefined : searchMs - searchViewMs,
           startupPrivateBytes: startup.privateBytes,
           searchPrivateBytes: searched.privateBytes,
@@ -112,16 +139,24 @@ async function main() {
   });
   fs.writeFileSync(join(root, 'results.json'), JSON.stringify(results, null, 2) + '\n');
   printMetrics(results, [
-    ['Startup', 'startupMs', 'ms'], ['Open search view', 'searchViewMs', 'ms'],
-    ['Open track search', 'searchMs', 'ms'], ['View to first track', 'searchRowsMs', 'ms'],
-    ['Filter library', 'filterMs', 'ms'], ['Search CPU', 'searchCpuMs', 'ms'],
-    ['Idle CPU', 'idleCpuMs', 'ms/s'], ['Playback CPU', 'playbackCpuMs', 'ms/s'],
+    ['Startup', 'startupMs', 'ms'],
+    ['Open search view', 'searchViewMs', 'ms'],
+    ['Open track search', 'searchMs', 'ms'],
+    ['View to first track', 'searchRowsMs', 'ms'],
+    ['Filter library', 'filterMs', 'ms'],
+    ['Search CPU', 'searchCpuMs', 'ms'],
+    ['Idle CPU', 'idleCpuMs', 'ms/s'],
+    ['Playback CPU', 'playbackCpuMs', 'ms/s'],
     ['Startup private memory', 'startupPrivateBytes', 'MiB', 1 / 1048576],
     ['Search private memory', 'searchPrivateBytes', 'MiB', 1 / 1048576],
     ['Filtered private memory', 'filterPrivateBytes', 'MiB', 1 / 1048576],
     ['Playback private memory', 'privateBytes', 'MiB', 1 / 1048576],
-    ['Working set', 'workingSetBytes', 'MiB', 1 / 1048576], ['Peak working set', 'peakRssKiB', 'MiB', 1 / 1024],
+    ['Working set', 'workingSetBytes', 'MiB', 1 / 1048576],
+    ['Peak working set', 'peakRssKiB', 'MiB', 1 / 1024],
   ]);
 }
 
-main().catch(error => { console.error(error.message); process.exitCode = 1; });
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

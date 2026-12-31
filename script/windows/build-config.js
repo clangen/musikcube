@@ -43,26 +43,53 @@ function buildConfiguration(configuration, app = 'all') {
 function runBatch(command, options) {
   /* use a fixed command line with the batch directory supplied as cwd. */
   return run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', command], {
-    ...options, windowsVerbatimArguments: true,
+    ...options,
+    windowsVerbatimArguments: true,
   });
 }
 
 function findVisualStudio() {
-  const vswhere = join(process.env['ProgramFiles(x86)'], 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  const vswhere = join(
+    process.env['ProgramFiles(x86)'],
+    'Microsoft Visual Studio',
+    'Installer',
+    'vswhere.exe',
+  );
 
-  const root = run(vswhere, [
-    '-latest', '-products', '*', '-requires',
-    'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath',
-  ], { capture: true }).trim();
+  const root = run(
+    vswhere,
+    [
+      '-latest',
+      '-products',
+      '*',
+      '-requires',
+      'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+      '-property',
+      'installationPath',
+    ],
+    { capture: true },
+  ).trim();
 
   if (!root) {
     throw new Error('Visual Studio x64 C++ Build Tools are required.');
   }
 
   const auxiliary = join(root, 'VC', 'Auxiliary', 'Build');
-  const version = readFileSync(join(auxiliary, 'Microsoft.VCToolsVersion.default.txt'), 'utf8').trim();
+  const version = readFileSync(
+    join(auxiliary, 'Microsoft.VCToolsVersion.default.txt'),
+    'utf8',
+  ).trim();
   const native = join(root, 'VC', 'Tools', 'MSVC', version, 'bin', 'Hostx64', 'x64');
-  const cmake = join(root, 'Common7', 'IDE', 'CommonExtensions', 'Microsoft', 'CMake', 'CMake', 'bin');
+  const cmake = join(
+    root,
+    'Common7',
+    'IDE',
+    'CommonExtensions',
+    'Microsoft',
+    'CMake',
+    'CMake',
+    'bin',
+  );
 
   const ninja = join(cmake, '..', '..', 'Ninja');
   return { version, auxiliary, native, cmake, ninja, dumpbin: join(native, 'dumpbin.exe') };
@@ -73,7 +100,9 @@ function loadMsvcEnvironment(tools) {
 
   const entries = output.split(/\r?\n/).flatMap(line => {
     const separator = line.indexOf('=');
-    return separator > 0 ? [[line.slice(0, separator).toUpperCase(), line.slice(separator + 1)]] : [];
+    return separator > 0
+      ? [[line.slice(0, separator).toUpperCase(), line.slice(separator + 1)]]
+      : [];
   });
 
   const env = Object.fromEntries(entries);
@@ -121,6 +150,16 @@ function sdkConfiguration(build) {
 }
 
 module.exports = {
-  name: 'windows', apps, modes: [], directory, preset, vendor, work, ffmpegOptions,
-  findVisualStudio, buildConfiguration, vendorConfiguration, sdkConfiguration,
+  name: 'windows',
+  apps,
+  modes: [],
+  directory,
+  preset,
+  vendor,
+  work,
+  ffmpegOptions,
+  findVisualStudio,
+  buildConfiguration,
+  vendorConfiguration,
+  sdkConfiguration,
 };

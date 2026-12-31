@@ -30,13 +30,16 @@ test('a failed installation retains the previous SDK even when rollback fails', 
   const { installDirectory } = require('../../script/vendor-packages/unix/build-tools')(root);
   for (failRestore of [false, true]) {
     fs.mkdirSync(join(work, 'new'), { recursive: true });
-    assert.throws(() => installDirectory(join(work, 'new'), destination, work), error => {
-      assert.match(error.message, /cannot publish/);
-      if (failRestore) {
-        assert.ok(error.message.includes(backup));
-      }
-      return true;
-    });
+    assert.throws(
+      () => installDirectory(join(work, 'new'), destination, work),
+      error => {
+        assert.match(error.message, /cannot publish/);
+        if (failRestore) {
+          assert.ok(error.message.includes(backup));
+        }
+        return true;
+      },
+    );
     fs.rmSync(work, { recursive: true });
 
     const retained = failRestore ? backup : destination;

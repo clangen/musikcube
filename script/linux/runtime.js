@@ -3,9 +3,18 @@ const { chmodSync, copyFileSync, existsSync, statSync } = require('node:fs');
 const { basename, dirname, join } = require('node:path');
 
 const vendorLibraries = [
-  'libavcodec-musikcube.so.63', 'libavformat-musikcube.so.63', 'libavutil-musikcube.so.61',
-  'libswresample-musikcube.so.7', 'libcrypto.so.4', 'libssl.so.4', 'libcurl.so.4',
-  'libmp3lame.so.0', 'libmicrohttpd.so.12', 'libopenmpt.so.5', 'libgme.so.0', 'libtag.so.2',
+  'libavcodec-musikcube.so.63',
+  'libavformat-musikcube.so.63',
+  'libavutil-musikcube.so.61',
+  'libswresample-musikcube.so.7',
+  'libcrypto.so.4',
+  'libssl.so.4',
+  'libcurl.so.4',
+  'libmp3lame.so.0',
+  'libmicrohttpd.so.12',
+  'libopenmpt.so.5',
+  'libgme.so.0',
+  'libtag.so.2',
 ];
 
 function searchDirectories(env) {
@@ -24,7 +33,9 @@ function searchDirectories(env) {
 
 exports.stageLibraries = function stageLibraries({ vendor, runtime, env }) {
   const libraries = new Map(vendorLibraries.map(name => [name, join(vendor, 'bin/lib', name)]));
-  const required = new Set((env.MUSIKCUBE_REQUIRED_RUNTIME_LIBS || '').split(/\s+/).filter(Boolean));
+  const required = new Set(
+    (env.MUSIKCUBE_REQUIRED_RUNTIME_LIBS || '').split(/\s+/).filter(Boolean),
+  );
   const optional = (env.MUSIKCUBE_OPTIONAL_RUNTIME_LIBS || '').split(/\s+/).filter(Boolean);
   if (required.size || optional.length) {
     const dirs = searchDirectories(env);

@@ -1,7 +1,15 @@
 /* run the native output against an isolated PipeWire/PulseAudio null sink. */
 const { execFile, spawn, spawnSync } = require('node:child_process');
-const { chmodSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, rmSync,
-  writeFileSync } = require('node:fs');
+const {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { basename, join, resolve } = require('node:path');
 const { promisify } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -16,19 +24,40 @@ if (!root) {
   mkdirSync(fixtureParent, { recursive: true });
   const runtimeDir = mkdtempSync(join(fixtureParent, 'pipewire-'));
   chmodSync(runtimeDir, 0o700);
-  const session = spawnSync(dbus, ['--', process.execPath, __filename,
-    dbus, parent, executable, plugin, driver, fixture, runtimeDir], {
-    env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir },
-    stdio: 'inherit',
-  });
+  const session = spawnSync(
+    dbus,
+    [
+      '--',
+      process.execPath,
+      __filename,
+      dbus,
+      parent,
+      executable,
+      plugin,
+      driver,
+      fixture,
+      runtimeDir,
+    ],
+    {
+      env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir },
+      stdio: 'inherit',
+    },
+  );
   if (session.error) console.error(session.error.message);
   if (session.status === 0) rmSync(runtimeDir, { recursive: true, force: true });
   process.exit(session.status ?? 1);
 }
-const env = { ...process.env, XDG_RUNTIME_DIR: root, PIPEWIRE_RUNTIME_DIR: root, GIO_USE_VFS: 'local',
-  XDG_CONFIG_HOME: join(root, 'config'), XDG_CACHE_HOME: join(root, 'cache'),
-  XDG_STATE_HOME: join(root, 'state'), PIPEWIRE_REMOTE: 'pipewire-0',
-  PULSE_SERVER: `unix:${join(root, 'pulse', 'native')}` };
+const env = {
+  ...process.env,
+  XDG_RUNTIME_DIR: root,
+  PIPEWIRE_RUNTIME_DIR: root,
+  GIO_USE_VFS: 'local',
+  XDG_CONFIG_HOME: join(root, 'config'),
+  XDG_CACHE_HOME: join(root, 'cache'),
+  XDG_STATE_HOME: join(root, 'state'),
+  PIPEWIRE_REMOTE: 'pipewire-0',
+  PULSE_SERVER: `unix:${join(root, 'pulse', 'native')}`,
+};
 const logs = openSync(join(root, 'services.log'), 'w');
 const processes = [];
 const execute = promisify(execFile);
@@ -37,10 +66,12 @@ const services = new AbortController();
 function start(command) {
   const child = spawn(command, [], { env, stdio: ['ignore', logs, logs] });
   child.once('error', error => services.abort(error));
-  const closed = new Promise(resolve => child.once('close', (code, signal) => {
-    services.abort(new Error(`${command} exited (${signal || code})`));
-    resolve();
-  }));
+  const closed = new Promise(resolve =>
+    child.once('close', (code, signal) => {
+      services.abort(new Error(`${command} exited (${signal || code})`));
+      resolve();
+    }),
+  );
   processes.push({ child, closed });
 }
 
@@ -66,7 +97,9 @@ async function waitForServer(command, args) {
 async function* publishedNodes() {
   /* monitor emits an initial registry snapshot and subsequent change arrays. */
   const monitor = spawn('pw-dump', ['--monitor', '--no-colors'], {
-    env, stdio: ['ignore', 'pipe', logs], signal: services.signal,
+    env,
+    stdio: ['ignore', 'pipe', logs],
+    signal: services.signal,
   });
   const closed = new Promise(resolve => monitor.once('close', resolve));
   monitor.once('error', error => services.abort(error));
@@ -93,18 +126,28 @@ async function* publishedNodes() {
 }
 
 async function main() {
-  const timeout = setTimeout(() => services.abort(new Error('PipeWire startup deadline expired')), 10000);
+  const timeout = setTimeout(
+    () => services.abort(new Error('PipeWire startup deadline expired')),
+    10000,
+  );
   try {
     start('pipewire');
     await waitForServer('pw-cli', ['info', '0']);
     start('wireplumber');
     start('pipewire-pulse');
     await waitForServer('pactl', ['info']);
-    const sink = await run('pactl', ['load-module', 'module-null-sink', 'sink_name=musikcube_plugin_test']);
+    const sink = await run('pactl', [
+      'load-module',
+      'module-null-sink',
+      'sink_name=musikcube_plugin_test',
+    ]);
     /* some PulseAudio compatibility servers accept the request without creating a module. */
     if (!sink.stdout.trim()) {
-      await run('pw-cli', ['create-node', 'adapter',
-        '{ factory.name = support.null-audio-sink node.name = musikcube_plugin_test media.class = Audio/Sink object.linger = true audio.position = [ FL FR ] }']);
+      await run('pw-cli', [
+        'create-node',
+        'adapter',
+        '{ factory.name = support.null-audio-sink node.name = musikcube_plugin_test media.class = Audio/Sink object.linger = true audio.position = [ FL FR ] }',
+      ]);
     }
     /* subscribe before launching the client so even a short stream is visible.
     only the native PipeWire plugin test checks the stream name. */
@@ -148,31 +191,45 @@ async function runOutput(id) {
     // client's D-Bus module can leave libdbus caches visible to LeakSanitizer.
     const clientConfig = join(env.XDG_CONFIG_HOME, 'pipewire', 'client.conf.d');
     mkdirSync(clientConfig, { recursive: true });
-    writeFileSync(join(clientConfig, '90-test.conf'), 'context.properties = { support.dbus = false }\n');
+    writeFileSync(
+      join(clientConfig, '90-test.conf'),
+      'context.properties = { support.dbus = false }\n',
+    );
   }
   try {
     await execute(command, args, {
-      env: { ...env, MUSIKCUBE_TEST_PIPEWIRE_DEVICE: id, MUSIKCUBE_TEST_PULSE_DEVICE: 'musikcube_plugin_test' },
-      timeout: 15000, signal: services.signal, killSignal: 'SIGKILL',
+      env: {
+        ...env,
+        MUSIKCUBE_TEST_PIPEWIRE_DEVICE: id,
+        MUSIKCUBE_TEST_PULSE_DEVICE: 'musikcube_plugin_test',
+      },
+      timeout: 15000,
+      signal: services.signal,
+      killSignal: 'SIGKILL',
     });
   } catch (error) {
-    throw services.signal.reason || new Error(`PipeWire output failed: ${error.stderr || error.message}`);
+    throw (
+      services.signal.reason ||
+      new Error(`PipeWire output failed: ${error.stderr || error.message}`)
+    );
   }
 }
 
-main().catch(error => {
-  console.error(`${error.message}; service log: ${join(root, 'services.log')}`);
-  process.exitCode = 1;
-}).finally(async () => {
-  const exited = Promise.all(processes.map(service => service.closed));
-  const escalate = setTimeout(() => {
-    for (const { child } of processes) child.kill('SIGKILL');
-  }, 500);
-  try {
-    for (const { child } of processes.reverse()) child.kill('SIGTERM');
-    await exited;
-  } finally {
-    clearTimeout(escalate);
-    closeSync(logs);
-  }
-});
+main()
+  .catch(error => {
+    console.error(`${error.message}; service log: ${join(root, 'services.log')}`);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    const exited = Promise.all(processes.map(service => service.closed));
+    const escalate = setTimeout(() => {
+      for (const { child } of processes) child.kill('SIGKILL');
+    }, 500);
+    try {
+      for (const { child } of processes.reverse()) child.kill('SIGTERM');
+      await exited;
+    } finally {
+      clearTimeout(escalate);
+      closeSync(logs);
+    }
+  });

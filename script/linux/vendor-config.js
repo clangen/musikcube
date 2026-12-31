@@ -14,16 +14,33 @@ function configureStaticDependencies(config, { out, sysroot, download, run }) {
   const destination = config.staticSysroot;
   Object.assign(config, {
     stageSysroot: sysroot ? () => stageZigSysroot(sysroot, destination, run) : undefined,
-    stagePluginDependencies: sysroot ? undefined : (work) => {
-      debianPluginDependencies.stage({ destination, download, run, work, target: config.rpi?.manifest });
-      debianPluginDependencies.stage({ destination, download, run, work,
-        target: config.rpi ? 'projectm-armhf' : 'projectm-amd64' });
-      /* Wayland's pkg-config metadata requires target libffi, even for shared linking. */
-      const ffiTarget = config.rpi?.arch === 'armv6' ? 'projectm-libffi-raspbian-armhf'
-        : config.rpi ? 'projectm-libffi-armhf' : 'projectm-libffi-amd64';
-      debianPluginDependencies.stage({ destination, download, run, work, target: ffiTarget });
-      relocateSysrootLinks(destination);
-    },
+    stagePluginDependencies: sysroot
+      ? undefined
+      : work => {
+          debianPluginDependencies.stage({
+            destination,
+            download,
+            run,
+            work,
+            target: config.rpi?.manifest,
+          });
+          debianPluginDependencies.stage({
+            destination,
+            download,
+            run,
+            work,
+            target: config.rpi ? 'projectm-armhf' : 'projectm-amd64',
+          });
+          /* Wayland's pkg-config metadata requires target libffi, even for shared linking. */
+          const ffiTarget =
+            config.rpi?.arch === 'armv6'
+              ? 'projectm-libffi-raspbian-armhf'
+              : config.rpi
+                ? 'projectm-libffi-armhf'
+                : 'projectm-libffi-amd64';
+          debianPluginDependencies.stage({ destination, download, run, work, target: ffiTarget });
+          relocateSysrootLinks(destination);
+        },
     sourceSysroot: sysroot ? undefined : destination,
     prerequisites: [zlibRecipe, ...config.prerequisites],
     auditDirectories: sysroot ? [] : [join(destination, 'usr/lib')],
@@ -56,20 +73,31 @@ function configureStaticDependencies(config, { out, sysroot, download, run }) {
 
 function configureZig(config, options) {
   configureStaticDependencies(config, options);
-  config.openmpt = ['CONFIG=clang', 'CC=' + config.env.CC, 'CXX=' + config.env.CXX,
-    'LD=' + config.env.CXX, 'AR=' + config.env.AR];
+  config.openmpt = [
+    'CONFIG=clang',
+    'CC=' + config.env.CC,
+    'CXX=' + config.env.CXX,
+    'LD=' + config.env.CXX,
+    'AR=' + config.env.AR,
+  ];
 }
 
 function configureRpi(config, options) {
   const { env, toolchain } = config;
   /* keep the newer compiler runtime private to each shared library. */
   env.CXXFLAGS += ' -static-libstdc++ -fvisibility-inlines-hidden';
-  env.LDFLAGS = [env.LDFLAGS, '-Wl,--exclude-libs,libstdc++.a:libatomic.a'].filter(Boolean).join(' ');
+  env.LDFLAGS = [env.LDFLAGS, '-Wl,--exclude-libs,libstdc++.a:libatomic.a']
+    .filter(Boolean)
+    .join(' ');
   configureStaticDependencies(config, options);
   config.openssl = ['-l' + config.rpi.atomic, 'linux-generic32'];
   config.configure = ['--build=x86_64-pc-linux-gnu', '--host=arm-linux-gnueabihf'];
-  config.ffmpeg.push('--arch=arm', '--target-os=linux', '--enable-cross-compile',
-    '--strip=' + config.env.STRIP);
+  config.ffmpeg.push(
+    '--arch=arm',
+    '--target-os=linux',
+    '--enable-cross-compile',
+    '--strip=' + config.env.STRIP,
+  );
   /* opus uses rounding intrinsics missing from GCC's 32-bit ARM headers. */
   config.opus = ['--disable-intrinsics'];
   if (config.arch === 'armv6') {
@@ -78,8 +106,14 @@ function configureRpi(config, options) {
     config.opus.push('--disable-asm');
   }
   config.cmake.push('--toolchain', toolchain.cmake);
-  config.openmpt = ['CONFIG=gcc', 'CC=' + env.CC, 'CXX=' + env.CXX, 'LD=' + env.CXX, 'AR=' + env.AR,
-    'LDFLAGS=' + [config.makefileEnv.LDFLAGS, '-static-libstdc++'].filter(Boolean).join(' ')];
+  config.openmpt = [
+    'CONFIG=gcc',
+    'CC=' + env.CC,
+    'CXX=' + env.CXX,
+    'LD=' + env.CXX,
+    'AR=' + env.AR,
+    'LDFLAGS=' + [config.makefileEnv.LDFLAGS, '-static-libstdc++'].filter(Boolean).join(' '),
+  ];
 }
 
 function configureX86(config) {
@@ -119,11 +153,15 @@ function configureProjectm(config) {
   if (config.rpi) {
     return {
       ...config,
-      cmake: [...config.cmake, '--toolchain', join(repo, '.cmake/RaspberryPiToolchain.cmake'),
+      cmake: [
+        ...config.cmake,
+        '--toolchain',
+        join(repo, '.cmake/RaspberryPiToolchain.cmake'),
         '-DMUSIKCUBE_XTOOLS_FILE=' + config.toolchain.cmake,
         '-DMUSIKCUBE_DEPENDENCY_ROOT=' + staticSysroot,
         '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-rpath-link,' +
-          join(staticSysroot, 'usr/lib/arm-linux-gnueabihf')],
+          join(staticSysroot, 'usr/lib/arm-linux-gnueabihf'),
+      ],
     };
   }
   if (config.compiler !== 'zig') {
@@ -138,18 +176,24 @@ function configureProjectm(config) {
     env: {
       ...config.env,
       PKG_CONFIG_PATH: '',
-      PKG_CONFIG_LIBDIR: [join(multiarchLib, 'pkgconfig'), join(lib, 'pkgconfig'),
-        join(usr, 'share/pkgconfig')].join(':'),
+      PKG_CONFIG_LIBDIR: [
+        join(multiarchLib, 'pkgconfig'),
+        join(lib, 'pkgconfig'),
+        join(usr, 'share/pkgconfig'),
+      ].join(':'),
       PKG_CONFIG_SYSROOT_DIR: staticSysroot,
     },
-    cmake: [...config.cmake,
+    cmake: [
+      ...config.cmake,
       '-DCMAKE_FIND_ROOT_PATH=' + staticSysroot,
       '-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER',
       '-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY',
       '-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY',
       '-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY',
       '-DCMAKE_LIBRARY_PATH=' + [multiarchLib, lib].join(';'),
-      '-DCMAKE_INCLUDE_PATH=' + [join(usr, 'include/x86_64-linux-gnu'), join(usr, 'include')].join(';')],
+      '-DCMAKE_INCLUDE_PATH=' +
+        [join(usr, 'include/x86_64-linux-gnu'), join(usr, 'include')].join(';'),
+    ],
   };
 }
 

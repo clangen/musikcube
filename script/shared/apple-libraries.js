@@ -26,24 +26,23 @@ const symlinks = [
 ];
 
 /* the vendor audit also checks loadable modules outside the main library set. */
-const auxiliaryLibraries = [
-  `libtag_c.${taglibVersion}.dylib`,
-  'ossl-modules/legacy.dylib',
-];
+const auxiliaryLibraries = [`libtag_c.${taglibVersion}.dylib`, 'ossl-modules/legacy.dylib'];
 
 const libraries = symlinks.map(([file]) => file);
 const versionedLibraries = symlinks.filter(([, alias]) => alias.endsWith('-musikcube.dylib'));
 
 function parseLoadCommands(stdout) {
-  const needed = [...stdout.matchAll(
-    /^\s*cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm
-  )].map(([, name]) => name);
-  const rpaths = [...stdout.matchAll(
-    /^\s*cmd LC_RPATH\s*\n\s*cmdsize \d+\s*\n\s*path (.+?) \(offset \d+\)/gm
-  )].map(([, path]) => path);
-  const ids = [...stdout.matchAll(
-    /^\s*cmd LC_ID_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm
-  )].map(([, name]) => name);
+  const needed = [
+    ...stdout.matchAll(
+      /^\s*cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm,
+    ),
+  ].map(([, name]) => name);
+  const rpaths = [
+    ...stdout.matchAll(/^\s*cmd LC_RPATH\s*\n\s*cmdsize \d+\s*\n\s*path (.+?) \(offset \d+\)/gm),
+  ].map(([, path]) => path);
+  const ids = [
+    ...stdout.matchAll(/^\s*cmd LC_ID_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm),
+  ].map(([, name]) => name);
   /* universal binaries can list the same dependency in multiple slices. */
   return { needed: [...new Set(needed)], rpaths: [...new Set(rpaths)], ids: [...new Set(ids)] };
 }
@@ -89,4 +88,10 @@ function prepareForRelocation(directory, selected = libraries, auxiliary = auxil
   }
 }
 
-module.exports = { parseLoadCommands, relinkLibrary, prepareForRelocation, symlinks, versionedLibraries };
+module.exports = {
+  parseLoadCommands,
+  relinkLibrary,
+  prepareForRelocation,
+  symlinks,
+  versionedLibraries,
+};

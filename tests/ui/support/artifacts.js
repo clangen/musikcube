@@ -13,7 +13,9 @@ async function withRuntime(runtime, run) {
     return result;
   } catch (error) {
     writeFileSync(join(runtime, 'failure.log'), error.stack || String(error));
-    throw new Error(`${error.message}\nUI failure artifacts retained at ${runtime}`, { cause: error });
+    throw new Error(`${error.message}\nUI failure artifacts retained at ${runtime}`, {
+      cause: error,
+    });
   }
 }
 

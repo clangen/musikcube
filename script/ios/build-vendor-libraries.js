@@ -1,6 +1,11 @@
 /* build shared libraries for the device and Simulator variants of arm64. */
 const {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
 } = require('node:fs');
 const { dirname, join } = require('node:path');
 const { prepareForRelocation } = require('../shared/apple-libraries');
@@ -35,21 +40,32 @@ function prepare(config, skip = false) {
   const packages = skip ? [] : resolvePackages(config.recipes);
 
   /* identical source archives can move between the download cache and a local mirror. */
-  const archives = JSON.stringify(packages.map(pkg => digestFiles(dirname(pkg.archive), [pkg.file])));
-  const [previous, inputs, outputs] = existsSync(marker) ? readFileSync(marker, 'utf8').split('\n') : [];
+  const archives = JSON.stringify(
+    packages.map(pkg => digestFiles(dirname(pkg.archive), [pkg.file])),
+  );
+  const [previous, inputs, outputs] = existsSync(marker)
+    ? readFileSync(marker, 'utf8').split('\n')
+    : [];
 
   /* a missing versioned library leaves a dangling linker symlink. check the
   actual files before following those symlinks to hash the installation. */
-  if (previous === key && (skip || inputs === archives) &&
-      existsSync(join(destination, 'include')) &&
-      config.libraries.every(({ file }) => existsSync(join(destination, 'lib', file))) &&
-      outputs === contents(destination)) {
+  if (
+    previous === key &&
+    (skip || inputs === archives) &&
+    existsSync(join(destination, 'include')) &&
+    config.libraries.every(({ file }) => existsSync(join(destination, 'lib', file))) &&
+    outputs === contents(destination)
+  ) {
     console.log('Using cached dependencies for ' + config.target);
     return destination;
   }
 
   if (skip) {
-    throw new Error('Missing, stale or damaged dependencies for ' + config.variant + '. Rebuild without --skip-vendor.');
+    throw new Error(
+      'Missing, stale or damaged dependencies for ' +
+        config.variant +
+        '. Rebuild without --skip-vendor.',
+    );
   }
 
   console.log('Building dependencies for ' + config.target);
@@ -73,7 +89,11 @@ function prepare(config, skip = false) {
 
     /* audit the original dylibs before the SDK maps them to frameworks. */
     cleanLibraries(lib, config.versionedLibraries);
-    prepareForRelocation(lib, config.libraries.map(library => library.file), []);
+    prepareForRelocation(
+      lib,
+      config.libraries.map(library => library.file),
+      [],
+    );
     run(process.execPath, [join(__dirname, '../unix/scan-standalone.js'), '--vendor', lib]);
 
     /* the CMake build consumes only headers and relocatable libraries. */
@@ -93,7 +113,9 @@ function prepare(config, skip = false) {
 function main(argv) {
   const args = argv.filter(arg => arg !== '--verbose');
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: node script/build-vendor-libraries.js --ios [--sdk iphoneos|iphonesimulator] [--verbose]');
+    console.log(
+      'Usage: node script/build-vendor-libraries.js --ios [--sdk iphoneos|iphonesimulator] [--verbose]',
+    );
     return;
   }
 

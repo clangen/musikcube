@@ -15,11 +15,18 @@ function wave(seconds = 2) {
   const samples = 48000 * seconds;
   const data = Buffer.alloc(samples * 4);
   const header = Buffer.alloc(44);
-  header.write('RIFF'); header.writeUInt32LE(36 + data.length, 4); header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(2, 22);
-  header.writeUInt32LE(48000, 24); header.writeUInt32LE(192000, 28);
-  header.writeUInt16LE(4, 32); header.writeUInt16LE(16, 34);
-  header.write('data', 36); header.writeUInt32LE(data.length, 40);
+  header.write('RIFF');
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(2, 22);
+  header.writeUInt32LE(48000, 24);
+  header.writeUInt32LE(192000, 28);
+  header.writeUInt16LE(4, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
   return Buffer.concat([header, data]);
 }
 
@@ -38,7 +45,10 @@ async function main() {
   writeFileSync(filename, media);
   /* lookup and later edits must target the C provider setting store. */
   mkdirSync(join(root, 'musikcube'), { recursive: true });
-  writeFileSync(join(root, 'musikcube', 'plugin_httpstream.json'), JSON.stringify({ max_cache_files: 0 }));
+  writeFileSync(
+    join(root, 'musikcube', 'plugin_httpstream.json'),
+    JSON.stringify({ max_cache_files: 0 }),
+  );
   const cacheRequests = new Map();
   const shortWave = wave(0.125);
   let client;
@@ -75,7 +85,10 @@ async function main() {
 
     if (request.url === '/cached' || request.url === '/uncached') {
       cacheRequests.set(request.url, (cacheRequests.get(request.url) || 0) + 1);
-      response.writeHead(200, { 'Content-Type': 'Audio/Wav; rate=48000', 'Transfer-Encoding': 'chunked' });
+      response.writeHead(200, {
+        'Content-Type': 'Audio/Wav; rate=48000',
+        'Transfer-Encoding': 'chunked',
+      });
       response.end(shortWave);
       return;
     }
@@ -86,8 +99,12 @@ async function main() {
       return;
     }
 
-    const body = request.url === '/empty.wav' ? Buffer.alloc(0)
-      : request.url === '/live.wav' ? liveMedia : media;
+    const body =
+      request.url === '/empty.wav'
+        ? Buffer.alloc(0)
+        : request.url === '/live.wav'
+          ? liveMedia
+          : media;
     const headers = { 'Content-Type': 'audio/wav' };
     /* ongoing streams have no advertised tail for a decoder to probe/seek. */
     if (request.url !== '/live.wav') headers['Content-Length'] = body.length;
@@ -114,11 +131,16 @@ async function main() {
     });
     const watchdogMs = 30000;
     /* sample the native threads shortly before the watchdog kills a hung client. */
-    const sampleTimer = process.platform === 'darwin' && setTimeout(() => {
-      const sampler = spawn('/usr/bin/sample', [String(client.pid), '1', '10', '-file', join(root, 'uri-player.sample.txt')],
-        { stdio: 'ignore' });
-      sampler.on('error', error => console.error('Could not sample URI player:', error.message));
-    }, watchdogMs - 3000);
+    const sampleTimer =
+      process.platform === 'darwin' &&
+      setTimeout(() => {
+        const sampler = spawn(
+          '/usr/bin/sample',
+          [String(client.pid), '1', '10', '-file', join(root, 'uri-player.sample.txt')],
+          { stdio: 'ignore' },
+        );
+        sampler.on('error', error => console.error('Could not sample URI player:', error.message));
+      }, watchdogMs - 3000);
     const timer = setTimeout(() => {
       console.error(`URI player exceeded its ${watchdogMs / 1000}-second watchdog`);
       client.kill('SIGKILL');
@@ -129,8 +151,16 @@ async function main() {
       if (httpPlugin) {
         assert.equal(cacheRequests.get('/uncached'), 2, 'saved zero-entry cache disables reuse');
         assert.equal(cacheRequests.get('/cached'), 1, 'a new stream sees the updated cache limit');
-        assert.equal(cacheRequests.get('/truncated.wav'), 2, 'an incomplete response cannot become a cache hit');
-        assert.equal(cacheRequests.get('/overlap.wav'), 2, 'cancelling a partial download preserved the other cache entry');
+        assert.equal(
+          cacheRequests.get('/truncated.wav'),
+          2,
+          'an incomplete response cannot become a cache hit',
+        );
+        assert.equal(
+          cacheRequests.get('/overlap.wav'),
+          2,
+          'cancelling a partial download preserved the other cache entry',
+        );
       }
     } finally {
       clearTimeout(timer);
@@ -145,4 +175,7 @@ async function main() {
     else console.error(`URI player fixture retained at ${root}`);
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

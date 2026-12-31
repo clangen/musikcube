@@ -16,9 +16,20 @@ try {
   let config = root;
   const stages = ['migration_prepare', 'migration_fail_completion'];
   if (indexer) {
-    const seed = spawnSync(process.execPath, [
-      join(__dirname, 'seed-test-library.js'), '--tracks', '3', '--indexer', indexer, '--fixture-dir', root, build,
-    ], { encoding: 'utf8', timeout: 10000 });
+    const seed = spawnSync(
+      process.execPath,
+      [
+        join(__dirname, 'seed-test-library.js'),
+        '--tracks',
+        '3',
+        '--indexer',
+        indexer,
+        '--fixture-dir',
+        root,
+        build,
+      ],
+      { encoding: 'utf8', timeout: 10000 },
+    );
     assert.ifError(seed.error);
     assert.equal(seed.status, 0, seed.stderr);
     const database = seed.stdout.trim().split(/\r?\n/).at(-1);

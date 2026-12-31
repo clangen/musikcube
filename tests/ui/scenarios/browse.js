@@ -1,8 +1,19 @@
 /* Exercise library navigation and actions on tracks, albums, and playlists. */
 const assert = require('node:assert/strict');
 const {
-  QUEUE_TITLE, SEARCH_INPUT, FIRST_ALBUM, FIRST_TRACK, FILTERED_FIRST, DOWN, UP, END, HOME,
-  activateShortcut, focusFirstSearchTrack, openFirstAlbumActions, expectQueueRow,
+  QUEUE_TITLE,
+  SEARCH_INPUT,
+  FIRST_ALBUM,
+  FIRST_TRACK,
+  FILTERED_FIRST,
+  DOWN,
+  UP,
+  END,
+  HOME,
+  activateShortcut,
+  focusFirstSearchTrack,
+  openFirstAlbumActions,
+  expectQueueRow,
 } = require('../support/library');
 
 async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
@@ -63,7 +74,9 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
   await terminal.press('\x06', 'Browse fixture', { absent: SEARCH_INPUT });
   terminal.send(HOME);
   await terminal.press('\x1br', 'new playlist name');
-  await terminal.press(END + ' revised\r', 'Browse fixture revised', { absent: 'new playlist name' });
+  await terminal.press(END + ' revised\r', 'Browse fixture revised', {
+    absent: 'new playlist name',
+  });
 
   if (openSearch === 'T') {
     await terminal.expect('F3  playlist actions');
@@ -73,19 +86,27 @@ async function checkBrowse(terminal, { afterPlaylists, openSearch }) {
     /* the scan banner temporarily moves the playlist shortcuts down one row. */
     await terminal.press('\x12', 'scan for changes');
     terminal.send('\r');
-    await terminal.waitFor(() => terminal.screen.cells[0].join('').includes('syncing metadata') &&
-      terminal.screen.cells[1].join('').includes('F3  playlist actions') &&
-      !terminal.screen.cells.at(-1).join('').includes('syncing metadata'),
-      'scan progress above the playlist shortcuts');
+    await terminal.waitFor(
+      () =>
+        terminal.screen.cells[0].join('').includes('syncing metadata') &&
+        terminal.screen.cells[1].join('').includes('F3  playlist actions') &&
+        !terminal.screen.cells.at(-1).join('').includes('syncing metadata'),
+      'scan progress above the playlist shortcuts',
+    );
     const { styles } = terminal.screen;
-    assert(styles[0].every(style => style?.[1] === styles[1][0][1]),
-      'scan progress and padding use the standard library background');
-    await terminal.waitFor(() => terminal.screen.cells[0].join('').includes('F3  playlist actions') &&
-      !terminal.screen.text().includes('syncing metadata'), 'playlist shortcuts back in the first row');
+    assert(
+      styles[0].every(style => style?.[1] === styles[1][0][1]),
+      'scan progress and padding use the standard library background',
+    );
+    await terminal.waitFor(
+      () =>
+        terminal.screen.cells[0].join('').includes('F3  playlist actions') &&
+        !terminal.screen.text().includes('syncing metadata'),
+      'playlist shortcuts back in the first row',
+    );
     await activateShortcut(terminal, 'F3  playlist actions', '\x1bOR', 'new smart playlist');
     await terminal.press('\x1b', 'Browse fixture revised', { absent: 'new smart playlist' });
   }
-
 }
 
 module.exports = { checkBrowse };

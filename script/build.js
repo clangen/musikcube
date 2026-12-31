@@ -12,9 +12,12 @@ const modes = host.modes;
 function loadSettings() {
   try {
     const settings = JSON.parse(readFileSync(lastBuild, 'utf8'));
-    if (settings?.platform === process.platform && apps.includes(settings.app) &&
-        configurations.includes(settings.configuration) &&
-        (modes.length ? modes.includes(settings.mode) : settings.mode === undefined)) {
+    if (
+      settings?.platform === process.platform &&
+      apps.includes(settings.app) &&
+      configurations.includes(settings.configuration) &&
+      (modes.length ? modes.includes(settings.mode) : settings.mode === undefined)
+    ) {
       return settings;
     }
   } catch (error) {
@@ -52,8 +55,11 @@ async function configure() {
 }
 
 async function main(args) {
-  const usage = 'Usage: node script/build.js [--configure | <app> [release|debug]' +
-    (modes.length ? ' [--regular|--standalone]' : '') + ']\nApps: ' + apps.join(', ') +
+  const usage =
+    'Usage: node script/build.js [--configure | <app> [release|debug]' +
+    (modes.length ? ' [--regular|--standalone]' : '') +
+    ']\nApps: ' +
+    apps.join(', ') +
     '\nRun without arguments to repeat the last build. Use --configure to choose again.';
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
     console.log(usage);
@@ -76,7 +82,9 @@ async function main(args) {
     writeFileSync(lastBuild, JSON.stringify(settings, null, 2) + '\n');
   }
 
-  console.log('Building ' + [settings.app, settings.mode, settings.configuration].filter(Boolean).join(' '));
+  console.log(
+    'Building ' + [settings.app, settings.mode, settings.configuration].filter(Boolean).join(' '),
+  );
   await build(settings);
 }
 

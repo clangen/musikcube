@@ -22,14 +22,14 @@ const ffmpegOptions = [
 
 const staticCodecOptions = ['--disable-shared', '--enable-static', '--with-pic'];
 
-const codecBuilds = (prefix) => [
+const codecBuilds = prefix => [
   ['ogg', [], ''],
   /* Vorbis enables fast math by default, which can introduce glibc vector-math calls. */
   ['vorbis', ['--with-ogg=' + prefix], ' -fno-fast-math'],
   ['opus', ['--disable-doc', '--disable-extra-programs'], ''],
 ];
 
-exports.patchVorbisConfigure = function(source) {
+exports.patchVorbisConfigure = function (source) {
   /* libvorbis replaces the caller's CFLAGS on Darwin and adds this obsolete
    * linker option. It was accepted by older Apple linkers, but was removed
    * from the linker shipped with current Command Line Tools. */
@@ -41,7 +41,7 @@ exports.patchVorbisConfigure = function(source) {
   }
 };
 
-exports.build = function({ sources, out, config, run }) {
+exports.build = function ({ sources, out, config, run }) {
   const { env, jobs } = config;
   const codecPrefix = join(out, '..', '..', 'ffmpeg-codecs');
   const codecLib = join(codecPrefix, 'lib');
@@ -58,16 +58,20 @@ exports.build = function({ sources, out, config, run }) {
   config.vorbisConfigure?.(sources.vorbis);
   for (const [name, options, cflags] of codecBuilds(codecPrefix)) {
     console.log('Building static ' + name);
-    const extra = name === 'opus' ? config.opus ?? [] : [];
+    const extra = name === 'opus' ? (config.opus ?? []) : [];
     const build = { cwd: sources[name], env: { ...codecEnv, CFLAGS: env.CFLAGS + cflags } };
-    run('./configure', [
-      '--prefix=' + codecPrefix,
-      '--libdir=' + codecLib,
-      ...staticCodecOptions,
-      ...options,
-      ...extra,
-      ...config.configure
-    ], build);
+    run(
+      './configure',
+      [
+        '--prefix=' + codecPrefix,
+        '--libdir=' + codecLib,
+        ...staticCodecOptions,
+        ...options,
+        ...extra,
+        ...config.configure,
+      ],
+      build,
+    );
     run('make', [jobs], build);
     run('make', ['install'], build);
   }
@@ -78,7 +82,7 @@ exports.build = function({ sources, out, config, run }) {
   const configureScript = readFileSync(configurePath, 'utf8');
   const fixedConfigure = configureScript.replace(
     /^check_func +sysctl$/m,
-    'check_func_headers sys/sysctl.h sysctl'
+    'check_func_headers sys/sysctl.h sysctl',
   );
   if (fixedConfigure !== configureScript) writeFileSync(configurePath, fixedConfigure);
 
@@ -87,13 +91,17 @@ exports.build = function({ sources, out, config, run }) {
     LDFLAGS: [env.LDFLAGS, '-lm'].filter(Boolean).join(' '),
   };
   const build = { cwd: sources.ffmpeg, env: ffmpegEnv };
-  run('./configure', [
-    '--prefix=' + out,
-    '--pkg-config=' + env.PKG_CONFIG,
-    '--extra-ldflags=-L' + codecLib,
-    ...ffmpegOptions,
-    ...config.ffmpeg
-  ], build);
+  run(
+    './configure',
+    [
+      '--prefix=' + out,
+      '--pkg-config=' + env.PKG_CONFIG,
+      '--extra-ldflags=-L' + codecLib,
+      ...ffmpegOptions,
+      ...config.ffmpeg,
+    ],
+    build,
+  );
   run('make', [jobs], build);
   run('make', ['install'], build);
 };

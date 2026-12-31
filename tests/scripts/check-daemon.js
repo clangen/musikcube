@@ -3,7 +3,15 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { createConnection } = require('node:net');
 const { spawn, execFile } = require('node:child_process');
-const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { basename, dirname, join, resolve } = require('node:path');
 const { promisify } = require('node:util');
 const { stageTestRuntime } = require('./test-runtime');
@@ -43,19 +51,30 @@ function run(...args) {
 }
 
 async function check() {
-  await assert.rejects(run('--status'), error => error.code === 1 && /not running/i.test(error.stdout));
-  await assert.rejects(run('--command=pause'), error => error.code === 1 && /not running/i.test(error.stdout));
-  await assert.rejects(run('--command=unknown'), error => error.code === 1 && /--command=/.test(error.stderr));
+  await assert.rejects(
+    run('--status'),
+    error => error.code === 1 && /not running/i.test(error.stdout),
+  );
+  await assert.rejects(
+    run('--command=pause'),
+    error => error.code === 1 && /not running/i.test(error.stdout),
+  );
+  await assert.rejects(
+    run('--command=unknown'),
+    error => error.code === 1 && /--command=/.test(error.stderr),
+  );
   const children = Array.from({ length: 4 }, () => {
     const child = spawn(daemon, ['--foreground'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     return { child, exited: once(child, 'exit') };
   });
   const deadline = setTimeout(() => children.forEach(({ child }) => child.kill('SIGKILL')), 15000);
   try {
-    const winner = await Promise.any(children.map(async entry => {
-      await waitFor(entry.child, entry.child.stdout, 'musikcubed ready');
-      return entry;
-    }));
+    const winner = await Promise.any(
+      children.map(async entry => {
+        await waitFor(entry.child, entry.child.stdout, 'musikcubed ready');
+        return entry;
+      }),
+    );
     for (const entry of children) {
       if (entry !== winner) {
         assert.deepEqual(await entry.exited, [0, null]);
@@ -96,7 +115,16 @@ async function check() {
     }
 
     /* playback commands address the existing daemon, including when its queue is empty. */
-    const commands = ['play', 'pause', 'play-pause', 'stop', 'next', 'previous', 'seek-forward', 'seek-back'];
+    const commands = [
+      'play',
+      'pause',
+      'play-pause',
+      'stop',
+      'next',
+      'previous',
+      'seek-forward',
+      'seek-back',
+    ];
     await Promise.all(commands.map(command => run('--command=' + command)));
     assert.equal(Number(readFileSync(lockfile, 'utf8')), winner.child.pid);
     assert.match((await run('--status')).stdout, /playback: stopped/);
@@ -124,23 +152,29 @@ async function check() {
     rmSync(blocked, { recursive: true });
 
     /* competing launchers should report success only after an owner is ready. */
-    await Promise.all(Array.from({ length: 4 }, async () => {
-      await run('--start');
-      assert(existsSync(lockfile));
-    }));
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        await run('--start');
+        assert(existsSync(lockfile));
+      }),
+    );
     assert(existsSync(lockfile));
     assert.match((await run('--running')).stdout, /is running with pid/);
     await run('--stop');
     assert(!existsSync(lockfile));
     /* the timer must start the indexer even when startup scanning is disabled. */
-    writeFileSync(join(root, 'musikcube', 'settings.json'), JSON.stringify({
-      SyncOnStartup: false,
-      DaemonRescanIntervalSeconds: 1,
-    }));
+    writeFileSync(
+      join(root, 'musikcube', 'settings.json'),
+      JSON.stringify({
+        SyncOnStartup: false,
+        DaemonRescanIntervalSeconds: 1,
+      }),
+    );
     /* hold a real scan inside the indexer provider with its write transaction open. */
     copyFileSync(gatePlugin, join(dirname(daemon), 'plugins', basename(gatePlugin)));
     const scanning = spawn(daemon, ['--foreground'], {
-      env: { ...env, MUSIKCORE_TEST_INDEX_MODE: 'cancel' }, stdio: ['ignore', 'pipe', 'pipe']
+      env: { ...env, MUSIKCORE_TEST_INDEX_MODE: 'cancel' },
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
     const exited = once(scanning, 'exit');
     children.push({ child: scanning, exited });
@@ -153,16 +187,17 @@ async function check() {
     assert.match((await run('--status')).stdout, /^[ \t]*indexer: indexing[ \t]*$/m);
     assert(scanning.kill('SIGTERM'));
     assert.deepEqual(await exited, [0, null]);
-    await assert.rejects(run('--status'), error => error.code === 1 && /not running/i.test(error.stdout));
+    await assert.rejects(
+      run('--status'),
+      error => error.code === 1 && /not running/i.test(error.stdout),
+    );
     rmSync(root, { recursive: true });
-  }
-  catch (error) {
+  } catch (error) {
     children.forEach(({ child }) => child.kill('SIGKILL'));
     await run('--stop').catch(() => {});
     console.error(`Daemon fixture retained at ${root}`);
     throw error;
-  }
-  finally {
+  } finally {
     clearTimeout(deadline);
   }
 }

@@ -18,16 +18,36 @@ test('projectM follows HEAD alongside the vendor collection and reuses a cached 
 
   /* redirect Git to a local repository and forbid network access. */
   function stage() {
-    return spawnSync(process.execPath, [join(root, 'script/shared/stage-projectm-presets.js'), 'work', 'vendor', 'plugins'], {
-      cwd: dir, encoding: 'utf8',
-      env: { ...process.env, GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: `url.${pathToFileURL(repo).href}.insteadOf`,
-        GIT_CONFIG_VALUE_0: 'https://github.com/clangen/projectM-presets.git' },
-    });
+    return spawnSync(
+      process.execPath,
+      [join(root, 'script/shared/stage-projectm-presets.js'), 'work', 'vendor', 'plugins'],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_ALLOW_PROTOCOL: 'file',
+          GIT_CONFIG_COUNT: '1',
+          GIT_CONFIG_KEY_0: `url.${pathToFileURL(repo).href}.insteadOf`,
+          GIT_CONFIG_VALUE_0: 'https://github.com/clangen/projectM-presets.git',
+        },
+      },
+    );
   }
   function git(...args) {
-    execFileSync('git', ['-c', 'user.email=test@example.org', '-c', 'user.name=test', '-c', 'commit.gpgsign=false',
-      ...args], { cwd: repo });
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.email=test@example.org',
+        '-c',
+        'user.name=test',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: repo },
+    );
   }
 
   assert.notEqual(stage().status, 0);

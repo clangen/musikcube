@@ -8,8 +8,12 @@ const [parent, executable, capture, httpPlugin, mode] = process.argv.slice(2);
 fs.mkdirSync(parent, { recursive: true });
 const { createInterface } = require('node:readline');
 let releaseStart, releaseAudio;
-const started = new Promise(resolve => { releaseStart = resolve; });
-const audible = new Promise(resolve => { releaseAudio = resolve; });
+const started = new Promise(resolve => {
+  releaseStart = resolve;
+});
+const audible = new Promise(resolve => {
+  releaseAudio = resolve;
+});
 const media = fs.mkdtempSync(path.join(parent, 'http-pcm-'));
 const server = http.createServer(async (request, response) => {
   if (!['/first.wav', '/second.wav'].includes(request.url)) {
@@ -27,7 +31,11 @@ const server = http.createServer(async (request, response) => {
   }
   if (request.url === '/second.wav') await started;
   if (response.destroyed) return;
-  const headers = { 'Accept-Ranges': 'bytes', 'Content-Type': 'audio/wav', 'Content-Length': end - start + 1 };
+  const headers = {
+    'Accept-Ranges': 'bytes',
+    'Content-Type': 'audio/wav',
+    'Content-Length': end - start + 1,
+  };
   if (range) headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + size;
   response.writeHead(range ? 206 : 200, headers);
   if (request.method === 'HEAD') response.end();
@@ -50,12 +58,29 @@ const server = http.createServer(async (request, response) => {
   }
 });
 server.listen(0, '127.0.0.1', () => {
-  const child = spawn(process.execPath, [
-    path.join(__dirname, 'run-isolated-test.js'), parent, executable, '--stage',
-    '--plugin', capture, '--plugin', httpPlugin, mode, path.basename(capture), media
-  ], { stdio: ['ignore', 'pipe', 'inherit'], env: {
-    ...process.env, MUSIKCORE_PCM_TEST_SERVER: 'http://127.0.0.1:' + server.address().port
-  } });
+  const child = spawn(
+    process.execPath,
+    [
+      path.join(__dirname, 'run-isolated-test.js'),
+      parent,
+      executable,
+      '--stage',
+      '--plugin',
+      capture,
+      '--plugin',
+      httpPlugin,
+      mode,
+      path.basename(capture),
+      media,
+    ],
+    {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      env: {
+        ...process.env,
+        MUSIKCORE_PCM_TEST_SERVER: 'http://127.0.0.1:' + server.address().port,
+      },
+    },
+  );
   createInterface({ input: child.stdout }).on('line', line => {
     if (line === 'replacement requested') releaseStart();
     else if (line === 'replacement audible') releaseAudio();

@@ -2,7 +2,12 @@ const { join } = require('node:path');
 const unix = require('../unix/build-config');
 const apple = require('../shared/apple-libraries');
 
-const apps = { tui: 'musikcube', appkit: 'musikcube-appkit', egui: 'musikcube-egui', daemon: 'musikcubed' };
+const apps = {
+  tui: 'musikcube',
+  appkit: 'musikcube-appkit',
+  egui: 'musikcube-egui',
+  daemon: 'musikcubed',
+};
 const compilerNames = ['default'];
 
 function buildConfiguration(compiler, root) {
@@ -42,8 +47,14 @@ async function sdkConfiguration(build) {
 }
 
 module.exports = {
-  name: 'macos', apps, modes: ['regular', 'standalone'], compilerNames,
-  buildConfiguration, vendorConfiguration, buildArchiveConfiguration, sdkConfiguration,
+  name: 'macos',
+  apps,
+  modes: ['regular', 'standalone'],
+  compilerNames,
+  buildConfiguration,
+  vendorConfiguration,
+  buildArchiveConfiguration,
+  sdkConfiguration,
   archiveCompiler: 'system compiler',
   packageArchive: require('./package'),
   runtimeTools: require('./runtime'),

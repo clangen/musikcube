@@ -5,14 +5,11 @@ exports.packages = require('../sources').packages('zlib');
 
 const staticOptions = ['--static'];
 
-exports.build = function({ sources, config, run }) {
+exports.build = function ({ sources, config, run }) {
   const { zlib, sourceSysroot, env, jobs } = config;
   const build = { cwd: sources.zlib, env };
   console.log('Building zlib');
-  run('./configure', [
-    '--prefix=' + zlib,
-    ...(sourceSysroot ? [] : staticOptions)
-  ], build);
+  run('./configure', ['--prefix=' + zlib, ...(sourceSysroot ? [] : staticOptions)], build);
   run('make', [jobs], build);
   run('make', ['install'], build);
 
@@ -26,7 +23,9 @@ exports.build = function({ sources, config, run }) {
       copyFileSync(join(zlib, 'include', file), join(include, file));
     }
     copyFileSync(join(zlib, 'lib/libz.so.1'), join(lib, 'libz.so.1'));
-    for (const file of readdirSync(join(zlib, 'lib')).filter((file) => /^libz\.so(?:\.|$)/.test(file))) {
+    for (const file of readdirSync(join(zlib, 'lib')).filter(file =>
+      /^libz\.so(?:\.|$)/.test(file),
+    )) {
       rmSync(join(zlib, 'lib', file));
     }
   }

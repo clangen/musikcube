@@ -5,7 +5,15 @@
 const { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, realpathSync } = require('fs');
 const { basename, dirname, join } = require('path');
 
-const linkUnavailable = new Set(['EACCES', 'EMLINK', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EXDEV']);
+const linkUnavailable = new Set([
+  'EACCES',
+  'EMLINK',
+  'ENOSYS',
+  'ENOTSUP',
+  'EOPNOTSUPP',
+  'EPERM',
+  'EXDEV',
+]);
 
 function stageImmutableFile(source, destination) {
   /* Unix fixtures only read these build outputs. Keep the original loader
@@ -36,7 +44,11 @@ function copyRuntimeLibraries(source, destination, stage = copyFileSync) {
 
 /* Stage an executable and its runtime libraries in an isolated root, using only the required test
    plugins. */
-function stageTestRuntime(executable, root, { includeDefaultPlugins = true, expectAbort = false } = {}) {
+function stageTestRuntime(
+  executable,
+  root,
+  { includeDefaultPlugins = true, expectAbort = false } = {},
+) {
   const runtime = join(root, 'runtime');
   mkdirSync(join(runtime, 'plugins'), { recursive: true });
 
@@ -57,8 +69,13 @@ function stageTestRuntime(executable, root, { includeDefaultPlugins = true, expe
   /* An allowlist prevents unrelated output/device plugins from affecting tests. */
   const plugins = join(source, 'plugins');
   for (const entry of existsSync(plugins) ? readdirSync(plugins, { withFileTypes: true }) : []) {
-    const decoder = /^(lib)?(taglibreader|taglib_plugin|ffmpegdecoder)\.(dll|dylib|so)$/.test(entry.name);
-    if (!entry.isDirectory() && (isWindowsPluginDependency(entry.name) || (includeDefaultPlugins && decoder))) {
+    const decoder = /^(lib)?(taglibreader|taglib_plugin|ffmpegdecoder)\.(dll|dylib|so)$/.test(
+      entry.name,
+    );
+    if (
+      !entry.isDirectory() &&
+      (isWindowsPluginDependency(entry.name) || (includeDefaultPlugins && decoder))
+    ) {
       /* Callers can replace these with explicit fixture plugins. */
       copyFileSync(join(source, 'plugins', entry.name), join(runtime, 'plugins', entry.name));
     }

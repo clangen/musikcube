@@ -1,5 +1,13 @@
 /* share the toolchain and runtime staging between local builds and distribution. */
-const { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, symlinkSync, unlinkSync } = require('node:fs');
+const {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+} = require('node:fs');
 const { join, resolve } = require('node:path');
 const run = require('../shared/run');
 const { stageRuntime } = require('./runtime');
@@ -12,7 +20,9 @@ function linkVendor(vendor) {
   const link = join(source, 'vendor');
   try {
     if (!lstatSync(link).isSymbolicLink()) {
-      throw new Error('Expected vendor to be a symlink. Move the existing path aside before packaging.');
+      throw new Error(
+        'Expected vendor to be a symlink. Move the existing path aside before packaging.',
+      );
     }
     unlinkSync(link);
   } catch (error) {
@@ -27,8 +37,17 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
     console.log('Cleaning the application build');
     if (buildDirectory === source) {
       /* leave the other configurations intact. */
-      for (const entry of ['musikcube', 'musikcubed', 'musikcube-egui', 'libmusikcore' + config.extension,
-        'lib', 'plugins', 'locales', 'themes', 'share/terminfo']) {
+      for (const entry of [
+        'musikcube',
+        'musikcubed',
+        'musikcube-egui',
+        'libmusikcore' + config.extension,
+        'lib',
+        'plugins',
+        'locales',
+        'themes',
+        'share/terminfo',
+      ]) {
         rmSync(join(config.runtime, entry), { recursive: true, force: true });
       }
     } else {
@@ -53,7 +72,10 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
   if (buildDirectory === source) {
     args.push('-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + join(source, 'bin'));
   } else {
-    args.push('-DMUSIKCUBE_VENDOR_ROOT=' + vendor, '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + config.runtime);
+    args.push(
+      '-DMUSIKCUBE_VENDOR_ROOT=' + vendor,
+      '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + config.runtime,
+    );
   }
   execute('cmake', [...args, '-S', source, '-B', buildDirectory]);
   const build = ['--build', buildDirectory, '--config', type, '--parallel', config.jobs.slice(2)];
@@ -65,13 +87,25 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
   config.files = stageRuntime({ ...config, vendor, type, targets }, execute);
   if (tests) {
     execute('cmake', [...build, '--target', 'musikcube_tests']);
-    execute('ctest', ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error',
-      process.env.GITHUB_ACTIONS === 'true' ? '--verbose' : '--output-on-failure']);
+    execute('ctest', [
+      '--test-dir',
+      buildDirectory,
+      '-C',
+      'Release',
+      '--no-tests=error',
+      process.env.GITHUB_ACTIONS === 'true' ? '--verbose' : '--output-on-failure',
+    ]);
   }
 }
 
 module.exports = async function buildStandalone({
-  compiler, clean, tests, sysroot, distribution = false, type = 'Release', targets = [],
+  compiler,
+  clean,
+  tests,
+  sysroot,
+  distribution = false,
+  type = 'Release',
+  targets = [],
 }) {
   const config = buildArchiveConfiguration(root, compiler);
   const directory = join(source, 'build', 'standalone', config.variant);
@@ -93,7 +127,9 @@ module.exports = async function buildStandalone({
 
   const vendor = join(root, 'vendor-' + config.variant);
   if (!existsSync(join(vendor, 'bin/lib'))) {
-    throw new Error(`Vendor libraries missing from ${vendor}. Run build-vendor-libraries.js first.`);
+    throw new Error(
+      `Vendor libraries missing from ${vendor}. Run build-vendor-libraries.js first.`,
+    );
   }
 
   /* verify the vendor build before changing the checkout's vendor link. */

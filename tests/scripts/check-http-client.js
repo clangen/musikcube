@@ -25,7 +25,9 @@ async function run(protocol) {
       return;
     }
     let body = '';
-    request.on('data', data => { body += data; });
+    request.on('data', data => {
+      body += data;
+    });
     request.on('end', () => {
       if (request.method !== 'POST' || request.headers['x-test'] !== 'yes' || body !== 'hello') {
         response.writeHead(400).end();
@@ -34,15 +36,22 @@ async function run(protocol) {
       }
     });
   };
-  const server = protocol === 'https'
-    ? https.createServer({ cert: readFileSync(process.argv[3]), key: readFileSync(process.argv[4]) }, handler)
-    : http.createServer(handler);
+  const server =
+    protocol === 'https'
+      ? https.createServer(
+          { cert: readFileSync(process.argv[3]), key: readFileSync(process.argv[4]) },
+          handler,
+        )
+      : http.createServer(handler);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
-    for (const mode of protocol === 'https' ? ['post', 'verified', 'untrusted-ip'] :
-      ['post', 'get', 'redirect', 'error', 'background', 'cancel', 'cancel-active', 'timeout']) {
-      const child = spawn(process.argv[2], [String(server.address().port), mode, protocol], { stdio: ['pipe', 'inherit', 'inherit'] });
+    for (const mode of protocol === 'https'
+      ? ['post', 'verified', 'untrusted-ip']
+      : ['post', 'get', 'redirect', 'error', 'background', 'cancel', 'cancel-active', 'timeout']) {
+      const child = spawn(process.argv[2], [String(server.address().port), mode, protocol], {
+        stdio: ['pipe', 'inherit', 'inherit'],
+      });
       active = child;
       const timer = setTimeout(() => child.kill(), 5000);
       const [status] = await once(child, 'exit');
@@ -60,4 +69,7 @@ async function main() {
   await run('http');
   await run('https');
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

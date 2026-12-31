@@ -1,6 +1,14 @@
 /* verify a locally built image or the signed download before publishing it. */
 const assert = require('node:assert/strict');
-const { accessSync, constants, mkdirSync, mkdtempSync, readlinkSync, rmSync, statSync } = require('node:fs');
+const {
+  accessSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+} = require('node:fs');
 const { join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
 const archiveVersion = require('../../script/shared/archive-version');
@@ -23,8 +31,8 @@ function checkBundle(volume, workspace, release) {
   const app = join(volume, 'musikcube.app');
   const contents = join(app, 'Contents');
   const runtime = join(contents, 'Resources/musikcore');
-  const plist = key => run('plutil', ['-extract', key, 'raw',
-    join(contents, 'Info.plist')], { capture: true }).trim();
+  const plist = key =>
+    run('plutil', ['-extract', key, 'raw', join(contents, 'Info.plist')], { capture: true }).trim();
   const executable = plist('CFBundleExecutable');
   const revision = plist('MusikcubeCommit');
   assert.match(revision, /^[0-9a-f]{7,40}$/);
@@ -32,15 +40,27 @@ function checkBundle(volume, workspace, release) {
   accessSync(join(contents, 'MacOS', executable), constants.X_OK);
   accessSync(join(contents, 'MacOS/musikcube'), constants.X_OK);
   accessSync(join(runtime, 'musikcube'), constants.X_OK);
-  assert.ok(statSync(join(runtime, 'share/terminfo')).isDirectory(), 'Expected the terminfo directory');
-  assert.ok(statSync(join(contents, 'Resources/themes/dark/theme.json')).isFile(), 'Expected the dark theme');
+  assert.ok(
+    statSync(join(runtime, 'share/terminfo')).isDirectory(),
+    'Expected the terminfo directory',
+  );
+  assert.ok(
+    statSync(join(contents, 'Resources/themes/dark/theme.json')).isFile(),
+    'Expected the dark theme',
+  );
 
   run('codesign', ['--verify', '--deep', '--strict', app]);
   run(process.execPath, [join(root, 'script/unix/scan-standalone.js'), app]);
-  run('python3', [join(__dirname, 'check-macos-launcher.py'), workspace, app,
-    ...(release ? ['--release'] : [])], { timeout: 30000 });
+  run(
+    'python3',
+    [join(__dirname, 'check-macos-launcher.py'), workspace, app, ...(release ? ['--release'] : [])],
+    { timeout: 30000 },
+  );
   const version = run(join(runtime, 'musikcubed'), ['--version'], { capture: true });
-  assert.equal(version.trim(), `musikcubed version: ${plist('CFBundleShortVersionString')} #${revision}`);
+  assert.equal(
+    version.trim(),
+    `musikcubed version: ${plist('CFBundleShortVersionString')} #${revision}`,
+  );
   assert.ok(statSync(join(runtime, 'LICENSE.txt')).size > 0, 'Missing project license');
 }
 
@@ -48,7 +68,8 @@ function verify(image, release) {
   console.log('Verifying ' + image);
   run('hdiutil', ['verify', '-quiet', image]);
   if (release) {
-    const developerId = '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
+    const developerId =
+      '=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
     run('codesign', ['--verify', '--strict', '-R', developerId, image]);
     run('xcrun', ['stapler', 'validate', image]);
   }

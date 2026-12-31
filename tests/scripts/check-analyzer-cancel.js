@@ -2,7 +2,15 @@
 each run owns its library and synchronizes with the exact blocked callback. */
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
-const { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFile, writeFileSync } = require('node:fs');
+const {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFile,
+  writeFileSync,
+} = require('node:fs');
 const { basename, dirname, join } = require('node:path');
 const { stageTestRuntime } = require('./test-runtime');
 
@@ -53,7 +61,8 @@ async function run(action, root) {
   if (gated) {
     assert.equal(spawnSync('mkfifo', [gate]).status, 0, 'create finish gate');
   }
-  const args = action === 'artwork' ? [media, '1'] : [media, '1', action === 'finish' ? 'cancel' : action];
+  const args =
+    action === 'artwork' ? [media, '1'] : [media, '1', action === 'finish' ? 'cancel' : action];
   const child = spawn(executable, args, {
     env: {
       ...process.env,
@@ -69,7 +78,9 @@ async function run(action, root) {
   let errors = '';
   let released = false;
   let gateReleased = false;
-  child.stderr.on('data', chunk => { errors += chunk; });
+  child.stderr.on('data', chunk => {
+    errors += chunk;
+  });
   child.stdout.on('data', chunk => {
     output += chunk;
     const normalized = output.replace(/\r\n/g, '\n');
@@ -106,7 +117,10 @@ async function run(action, root) {
       child.kill('SIGKILL');
       reject(new Error(`${action} timed out while analysis was blocked`));
     }, 15000);
-    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('error', error => {
+      clearTimeout(timer);
+      reject(error);
+    });
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
       resolve({ code, signal });
@@ -142,4 +156,7 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

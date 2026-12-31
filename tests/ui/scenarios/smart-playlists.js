@@ -1,5 +1,13 @@
 /* exercise the playlist browser and rule editor in the production TUI. */
-const { activateShortcut, expectModifiedPlaylist, DOWN, HOME, END, QUEUE_TITLE, FIRST_TRACK } = require('../support/library');
+const {
+  activateShortcut,
+  expectModifiedPlaylist,
+  DOWN,
+  HOME,
+  END,
+  QUEUE_TITLE,
+  FIRST_TRACK,
+} = require('../support/library');
 
 async function checkSmartPlaylists(terminal, tracks, capture) {
   await terminal.press('n', QUEUE_TITLE);
@@ -9,32 +17,44 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await terminal.press('\r', 'playlist name');
   await terminal.press('Road 7!+', 'Road 7!+');
   await activateShortcut(terminal, 'ENTER  ok', '\r', 'all tracks');
-  const expectShortcutBar = () => terminal.waitFor(() => {
-    const rows = terminal.screen.text().split('\n');
-    const y = rows.findIndex(row => row.includes('M-s  save'));
-    if (y < 1) return false;
-    const keys = rows[y].split(/[│|]/);
-    const bar = keys.find(part => part.includes('M-s  save'));
-    const gap = rows[y - 1].slice(rows[y].indexOf(bar), rows[y].indexOf(bar) + bar.length);
-    return !gap.trim() && Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1;
-  }, 'centered editor shortcuts below a blank row');
+  const expectShortcutBar = () =>
+    terminal.waitFor(() => {
+      const rows = terminal.screen.text().split('\n');
+      const y = rows.findIndex(row => row.includes('M-s  save'));
+      if (y < 1) return false;
+      const keys = rows[y].split(/[│|]/);
+      const bar = keys.find(part => part.includes('M-s  save'));
+      const gap = rows[y - 1].slice(rows[y].indexOf(bar), rows[y].indexOf(bar) + bar.length);
+      return !gap.trim() && Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1;
+    }, 'centered editor shortcuts below a blank row');
   const resizeEditor = async (rows, columns) => {
     /* the previous frame can reflow before the app handles the resize.
     wait for the editor and shortcuts at their new positions. */
-    await terminal.resize(rows, columns, () => {
-      const lines = terminal.screen.text().split('\n');
-      const title = lines[1].includes('edit rules') || (!terminal.isConpty && lines[0].includes('edit rules'));
-      return title && lines[rows - 3].includes('M-s  save');
-    }, `editor title and save shortcut at ${columns}x${rows}`);
+    await terminal.resize(
+      rows,
+      columns,
+      () => {
+        const lines = terminal.screen.text().split('\n');
+        const title =
+          lines[1].includes('edit rules') ||
+          (!terminal.isConpty && lines[0].includes('edit rules'));
+        return title && lines[rows - 3].includes('M-s  save');
+      },
+      `editor title and save shortcut at ${columns}x${rows}`,
+    );
   };
   await terminal.expect(`edit rules (matches ${tracks} tracks)`, { absent: 'playlist name' });
   await terminal.press(HOME + DOWN + '\r', 'files');
-  await terminal.press(DOWN + '\r', `edit rules (matches ${tracks} tracks)`, { absent: 'all sources' });
+  await terminal.press(DOWN + '\r', `edit rules (matches ${tracks} tracks)`, {
+    absent: 'all sources',
+  });
   await terminal.press(DOWN.repeat(2) + '\r', 'maximum tracks');
   await terminal.press('0\r', 'enter a limit from 1');
   await terminal.expect('enter a limit from 1', { absent: 'M-s  save' });
   await terminal.press('\x1bs\r', 'maximum tracks');
-  await terminal.press(END + '3\r', 'edit rules (matches 3 tracks)', { absent: 'counting matches...' });
+  await terminal.press(END + '3\r', 'edit rules (matches 3 tracks)', {
+    absent: 'counting matches...',
+  });
   await activateShortcut(terminal, '+  add', '+', 'add group');
   await terminal.expect('add group');
   await terminal.press('\r', 'choose field');
@@ -54,40 +74,76 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await terminal.press(END + '-', 'add a rule to the empty group');
   await terminal.press('-', 'remove this group');
   await terminal.press('\r', 'edit rules (matches 3 tracks)', { absent: 'match any' });
-  await terminal.resize(24, 80, () => terminal.screen.text().split('\n').some(row =>
-    /^.{0,9}edit rules \(matches 3 tracks\)/.test(row)), 'editor at 80 columns');
+  await terminal.resize(
+    24,
+    80,
+    () =>
+      terminal.screen
+        .text()
+        .split('\n')
+        .some(row => /^.{0,9}edit rules \(matches 3 tracks\)/.test(row)),
+    'editor at 80 columns',
+  );
   await expectShortcutBar();
   await capture('smart-playlist-editor', 'title contains Track 01');
   await resizeEditor(12, 54);
   await terminal.expect('edit rules (matches 3 tracks)', { absent: 'ENTER  edit' });
   if (!terminal.isConpty) {
-    await terminal.resize(12, 40, () => terminal.screen.text().includes('terminal too small'), 'terminal too small');
+    await terminal.resize(
+      12,
+      40,
+      () => terminal.screen.text().includes('terminal too small'),
+      'terminal too small',
+    );
   }
   await resizeEditor(18, 140);
   await terminal.expect('ENTER  edit');
   await activateShortcut(terminal, 'M-s  save', '\x1bs', FIRST_TRACK);
   await terminal.expect(FIRST_TRACK, { absent: 'edit rules (matches' });
   await terminal.expect('Road 7!+');
-  for (const [columns, last] of [[64, 'M-e  edit rules'], [140, 'M-c  save copy']]) {
-    await terminal.resize(18, columns, () => {
-      const row = terminal.screen.cells[0].join('');
-      const start = row.indexOf('┐') + 1;
-      const bar = row.slice(start);
-      return start > 0 && bar.includes('F2  actions') && bar.trimEnd().endsWith(last) &&
-        Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1;
-    }, 'centered playlist shortcuts at ' + columns + ' columns');
+  for (const [columns, last] of [
+    [64, 'M-e  edit rules'],
+    [140, 'M-c  save copy'],
+  ]) {
+    await terminal.resize(
+      18,
+      columns,
+      () => {
+        const row = terminal.screen.cells[0].join('');
+        const start = row.indexOf('┐') + 1;
+        const bar = row.slice(start);
+        return (
+          start > 0 &&
+          bar.includes('F2  actions') &&
+          bar.trimEnd().endsWith(last) &&
+          Math.abs(bar.trimStart().length - bar.trimEnd().length) <= 1
+        );
+      },
+      'centered playlist shortcuts at ' + columns + ' columns',
+    );
   }
   await activateShortcut(terminal, 'M-e  edit rules', '\x1be', 'edit rules (matches 3 tracks)');
-  await terminal.waitFor(() => terminal.screen.text().split('\n').some(row =>
-    row.includes('edit rules') && row.lastIndexOf('┐', 120) - row.indexOf('┌', 1) >= 90),
-  'wide editor on a 140-column terminal');
+  await terminal.waitFor(
+    () =>
+      terminal.screen
+        .text()
+        .split('\n')
+        .some(
+          row =>
+            row.includes('edit rules') && row.lastIndexOf('┐', 120) - row.indexOf('┌', 1) >= 90,
+        ),
+    'wide editor on a 140-column terminal',
+  );
   await terminal.expect('title contains Track 01');
   await terminal.expect('edit rules (matches 3 tracks)');
   await activateShortcut(terminal, 'ESC  close', '\x1b', 'playlist order');
   await terminal.expect('playlist order', { absent: 'edit rules (matches' });
   await activateShortcut(terminal, 'M-c  save copy', '\x1bc', 'save as regular playlist');
   terminal.send('Frozen\r');
-  await terminal.waitFor(() => /^[│|] *Frozen *[│|]/m.test(terminal.screen.text()), 'fixed copy in playlist names');
+  await terminal.waitFor(
+    () => /^[│|] *Frozen *[│|]/m.test(terminal.screen.text()),
+    'fixed copy in playlist names',
+  );
   await terminal.expect('* Road 7!+');
   await terminal.press(HOME + '\x1bOQ', 'save as regular playlist');
   await terminal.press('\x1b', FIRST_TRACK, { absent: 'save as regular playlist' });
@@ -122,7 +178,10 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await terminal.press(HOME, 'no matching tracks', { absent: FIRST_TRACK });
   await terminal.press('\x1bc', 'save as regular playlist');
   terminal.send('Empty\r');
-  await terminal.waitFor(() => /^[│|] *Empty *[│|]/m.test(terminal.screen.text()), 'empty fixed copy in playlist names');
+  await terminal.waitFor(
+    () => /^[│|] *Empty *[│|]/m.test(terminal.screen.text()),
+    'empty fixed copy in playlist names',
+  );
   await terminal.expect('* Road 7!+');
   await terminal.expect('no matching tracks');
   /* scroll past the root, then resize and check that the same leaf is still active. */
@@ -160,7 +219,11 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await terminal.press('1\r', 'edit rules (matches 1 track)');
   await terminal.press('\x1bs', FIRST_TRACK, { absent: 'edit rules (matches' });
   await terminal.waitFor(() => {
-    const names = terminal.screen.text().split('\n').slice(1, 5).map(row => row.split(/[│|]/)[1]?.trim());
+    const names = terminal.screen
+      .text()
+      .split('\n')
+      .slice(1, 5)
+      .map(row => row.split(/[│|]/)[1]?.trim());
     return names.join('|') === '* Jazz|* Road 7!+|Empty|Frozen';
   }, 'smart playlists above regular playlists, each group in name order');
   await terminal.expect('F2  actions', { absent: '* smart playlists' });
@@ -180,7 +243,11 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
   await expectModifiedPlaylist(terminal, 'unsaved playlist changes');
   if (!terminal.isConpty) {
     /* right-clicking Empty must not open Frozen's actions above the leave prompt. */
-    const emptyRow = () => terminal.screen.text().split('\n').findIndex(line => /^[│|] *Empty *[│|]/.test(line));
+    const emptyRow = () =>
+      terminal.screen
+        .text()
+        .split('\n')
+        .findIndex(line => /^[│|] *Empty *[│|]/.test(line));
     await terminal.waitFor(() => emptyRow() >= 0, 'Empty playlist restored after cancel');
     const click = '\x1b[<2;3;' + (emptyRow() + 1);
     await terminal.press(click + 'M' + click + 'm', 'unsaved playlist changes');
@@ -188,7 +255,9 @@ async function checkSmartPlaylists(terminal, tracks, capture) {
     await expectModifiedPlaylist(terminal, 'unsaved playlist changes');
   }
   await terminal.press(HOME, 'unsaved playlist changes');
-  await terminal.press(HOME + DOWN + '\r', 'playlist order', { absent: ['unsaved playlist changes', 'Album 02 - Track 01'] });
+  await terminal.press(HOME + DOWN + '\r', 'playlist order', {
+    absent: ['unsaved playlist changes', 'Album 02 - Track 01'],
+  });
   await terminal.press('\x06', '* Jazz', { absent: 'search' });
 
   /* the owner and ID must survive truncation in both views. */

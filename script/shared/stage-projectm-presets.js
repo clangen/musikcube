@@ -1,17 +1,32 @@
 /* refresh independently of the vendor cache so a new preset needs no library rebuild. */
 const { execFileSync } = require('node:child_process');
-const { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { dirname, join } = require('node:path');
 const sanitizePresets = require('../vendor-packages/shared/sanitize-projectm-presets');
 
-const { url: repository, ref } = require('../vendor-packages/manifest.json').assets.additionalPresets;
+const { url: repository, ref } = require('../vendor-packages/manifest.json').assets
+  .additionalPresets;
 const [work, vendor, plugins] = process.argv.slice(2);
 const source = join(work, 'source');
 const assets = join(work, 'assets');
 const runtime = join(plugins, 'projectM');
 
 function git(...args) {
-  return execFileSync('git', args, { cwd: source, encoding: 'utf8', stdio: 'pipe', timeout: 30000 });
+  return execFileSync('git', args, {
+    cwd: source,
+    encoding: 'utf8',
+    stdio: 'pipe',
+    timeout: 30000,
+  });
 }
 
 mkdirSync(source, { recursive: true });
@@ -30,13 +45,16 @@ try {
   } catch {
     throw error;
   }
-  console.warn(`Could not refresh ${repository}, using cached revision ${revision}. ${error.message}`);
+  console.warn(
+    `Could not refresh ${repository}, using cached revision ${revision}. ${error.message}`,
+  );
 }
 git('checkout', '--quiet', '--detach', revision);
 
 /* both collections identify their revision in the staged readme. leave
 hundreds of unchanged files alone when rebuilding the same configuration. */
-const readme = readFileSync(join(vendor, 'README.md'), 'utf8') +
+const readme =
+  readFileSync(join(vendor, 'README.md'), 'utf8') +
   `Additional presets from ${repository}, revision ${git('rev-parse', 'HEAD').trim()}.\n`;
 function current(directory) {
   const path = join(directory, 'README.md');

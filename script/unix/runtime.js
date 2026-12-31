@@ -27,7 +27,10 @@ function stageRuntime(config, run) {
   rmSync(lib, { recursive: true, force: true });
   mkdirSync(lib, { recursive: true });
   rmSync(terminfo, { recursive: true, force: true });
-  cpSync(join(vendor, 'sysroot/usr/share/terminfo'), terminfo, { recursive: true, verbatimSymlinks: true });
+  cpSync(join(vendor, 'sysroot/usr/share/terminfo'), terminfo, {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
 
   platform.stageLibraries({ ...config, files }, run);
   for (const name of readdirSync(lib)) {

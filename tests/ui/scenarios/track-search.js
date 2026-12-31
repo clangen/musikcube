@@ -1,13 +1,30 @@
 /* Measure track search, filtering, and paging. */
 const { performance } = require('node:perf_hooks');
-const { SEARCH_INPUT, expectSearchFocus, expectSelectedSearchTrack, FILTER, FIRST_ALBUM, FIRST_TRACK,
-  FILTERED_FIRST, FILTERED_LAST, FIRST_WINDOW_MISS,
-  DISTANT_TRACK, DOWN, UP, END, HOME, PAGE_DOWN, DISTANT_PAGE } = require('../support/library');
+const {
+  SEARCH_INPUT,
+  expectSearchFocus,
+  expectSelectedSearchTrack,
+  FILTER,
+  FIRST_ALBUM,
+  FIRST_TRACK,
+  FILTERED_FIRST,
+  FILTERED_LAST,
+  FIRST_WINDOW_MISS,
+  DISTANT_TRACK,
+  DOWN,
+  UP,
+  END,
+  HOME,
+  PAGE_DOWN,
+  DISTANT_PAGE,
+} = require('../support/library');
 
 async function checkEditingKeys(terminal) {
-  const expectInput = text => terminal.waitFor(
-    () => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === text,
-    'track search input to show ' + text);
+  const expectInput = text =>
+    terminal.waitFor(
+      () => terminal.screen.cells[1].join('').split('│')[1]?.trimEnd() === text,
+      'track search input to show ' + text,
+    );
   terminal.send('ist\x01Art');
   await expectInput('Artist');
   terminal.send('\x05 001');
@@ -95,7 +112,9 @@ async function checkSearch(terminal, { pilot, windows, cache, openSearch, captur
 
 async function checkSortOrder(terminal) {
   await terminal.press('\x1bs', 'select sort order');
-  await terminal.press(DOWN + '\r', 'tracks (sorted by track title)', { absent: 'select sort order' });
+  await terminal.press(DOWN + '\r', 'tracks (sorted by track title)', {
+    absent: 'select sort order',
+  });
 }
 
 module.exports = { checkSearch, checkSortOrder };

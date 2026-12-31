@@ -2,9 +2,9 @@ const { createInterface } = require('node:readline');
 
 function ask(question, fallback) {
   const input = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     input.once('close', () => resolve(fallback));
-    input.question(question, (answer) => {
+    input.question(question, answer => {
       resolve(answer.trim() || fallback);
       input.close();
     });
@@ -13,7 +13,7 @@ function ask(question, fallback) {
 
 function takeOption(args, name) {
   const prefix = name + '=';
-  const matches = (arg) => arg === name || arg.startsWith(prefix);
+  const matches = arg => arg === name || arg.startsWith(prefix);
   const index = args.findIndex(matches);
   if (index === -1) {
     return undefined;

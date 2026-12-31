@@ -11,7 +11,9 @@ const source = resolve(__dirname, '../..');
    so unsupported or empty selections cannot report a false successful run. */
 function run(command, args, cwd, capture = false) {
   const result = spawnSync(command, args, {
-    cwd, stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit', encoding: 'utf8',
+    cwd,
+    stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    encoding: 'utf8',
   });
 
   if (result.error) throw result.error;
@@ -43,7 +45,9 @@ function main() {
 
   /* Help exits before configuring a build or changing its cached options. */
   if (values.help) {
-    console.log('Usage: node tests/scripts/run-tests.js [--build-dir <path>] [--config <name>] [--abi-only] [--sanitizers address,undefined|address|undefined|none] [--suite unit|integration|ui|all] [--jobs <count>] [--list] [-- <ctest args>]');
+    console.log(
+      'Usage: node tests/scripts/run-tests.js [--build-dir <path>] [--config <name>] [--abi-only] [--sanitizers address,undefined|address|undefined|none] [--suite unit|integration|ui|all] [--jobs <count>] [--list] [-- <ctest args>]',
+    );
     return;
   }
 
@@ -57,16 +61,25 @@ function main() {
   if (!Number.isSafeInteger(jobs) || jobs < 1) {
     throw new Error('Use a positive integer for --jobs');
   }
-  const build = values['build-dir'] === undefined
-    ? resolve(source, 'build', `tests-${values.config.toLowerCase()}`)
-    : resolve(values['build-dir']);
+  const build =
+    values['build-dir'] === undefined
+      ? resolve(source, 'build', `tests-${values.config.toLowerCase()}`)
+      : resolve(values['build-dir']);
 
   /* Keep Debug/Release selection and runtime placement consistent across
      configure, build, and CTest; ABI-only mode avoids production dependencies. */
   const preset = process.platform === 'win32' ? ['--preset', 'windows-x64-msvc'] : [];
-  const configure = [...preset, '-S', source, '-B', build, '-DBUILD_TESTING=ON',
+  const configure = [
+    ...preset,
+    '-S',
+    source,
+    '-B',
+    build,
+    '-DBUILD_TESTING=ON',
     `-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=${resolve(build, 'bin')}`,
-    `-DCMAKE_BUILD_TYPE=${values.config}`, `-DMUSIKCORE_ABI_ONLY=${values['abi-only'] ? 'ON' : 'OFF'}`];
+    `-DCMAKE_BUILD_TYPE=${values.config}`,
+    `-DMUSIKCORE_ABI_ONLY=${values['abi-only'] ? 'ON' : 'OFF'}`,
+  ];
 
   /* an omitted option preserves the cached selection; explicit none disables
      Debug checks without changing Release behavior. */
@@ -85,13 +98,27 @@ function main() {
 
   if (!values.list) {
     const target = values.suite === 'all' ? 'musikcube_tests' : `musikcube_${values.suite}_tests`;
-    run('cmake', ['--build', build, '--parallel', String(jobs), '--config', values.config, '--target', target], source);
+    run(
+      'cmake',
+      ['--build', build, '--parallel', String(jobs), '--config', values.config, '--target', target],
+      source,
+    );
   }
 
   /* Level labels are mutually exclusive; component/contract labels remain
      available through ordinary CTest arguments after --. */
-  run('ctest', ['-C', values.config, '--output-on-failure', ...selection,
-    ...(values.list ? ['--show-only'] : []), ...positionals], build);
+  run(
+    'ctest',
+    [
+      '-C',
+      values.config,
+      '--output-on-failure',
+      ...selection,
+      ...(values.list ? ['--show-only'] : []),
+      ...positionals,
+    ],
+    build,
+  );
 }
 
 try {

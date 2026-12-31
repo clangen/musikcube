@@ -6,8 +6,9 @@ const { buildConfiguration } = require('./windows/build-config');
 
 function build({ app, configuration }) {
   const { directory, preset, targets } = buildConfiguration(configuration, app);
-  const hasSolution = ['musikcube.slnx', 'musikcube.sln'].some(name =>
-    existsSync(join(directory, name)) && existsSync(join(root, name)));
+  const hasSolution = ['musikcube.slnx', 'musikcube.sln'].some(
+    name => existsSync(join(directory, name)) && existsSync(join(root, name)),
+  );
   if (!hasSolution || !existsSync(join(directory, 'CMakeCache.txt'))) {
     run(process.execPath, ['script/windows/generate-solution.js']);
   }

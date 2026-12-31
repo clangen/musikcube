@@ -6,9 +6,37 @@ const { StringDecoder } = require('node:string_decoder');
 
 const FOREGROUND = '#ddd';
 const BACKGROUND = '#171717';
-const BASIC = ['#000', '#800000', '#008000', '#808000', '#000080', '#800080', '#008080', '#c0c0c0',
-  '#808080', '#f00', '#0f0', '#ff0', '#00f', '#f0f', '#0ff', '#fff'];
-const BOX = { l: '┌', k: '┐', m: '└', j: '┘', q: '─', x: '│', t: '├', u: '┤', v: '┴', w: '┬', n: '┼' };
+const BASIC = [
+  '#000',
+  '#800000',
+  '#008000',
+  '#808000',
+  '#000080',
+  '#800080',
+  '#008080',
+  '#c0c0c0',
+  '#808080',
+  '#f00',
+  '#0f0',
+  '#ff0',
+  '#00f',
+  '#f0f',
+  '#0ff',
+  '#fff',
+];
+const BOX = {
+  l: '┌',
+  k: '┐',
+  m: '└',
+  j: '┘',
+  q: '─',
+  x: '│',
+  t: '├',
+  u: '┤',
+  v: '┴',
+  w: '┬',
+  n: '┼',
+};
 const XML = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
 
 /* Treat combining/format characters as zero-width and the ordinary CJK/fullwidth
@@ -20,12 +48,20 @@ function cellWidth(char) {
   }
 
   const point = char.codePointAt(0);
-  return point >= 0x1100 && (point <= 0x115f || point === 0x2329 || point === 0x232a ||
-    (point >= 0x2e80 && point <= 0xa4cf && point !== 0x303f) ||
-    (point >= 0xac00 && point <= 0xd7a3) || (point >= 0xf900 && point <= 0xfaff) ||
-    (point >= 0xfe10 && point <= 0xfe19) || (point >= 0xfe30 && point <= 0xfe6f) ||
-    (point >= 0xff00 && point <= 0xff60) || (point >= 0xffe0 && point <= 0xffe6) ||
-    (point >= 0x20000 && point <= 0x3fffd)) ? 2 : 1;
+  return point >= 0x1100 &&
+    (point <= 0x115f ||
+      point === 0x2329 ||
+      point === 0x232a ||
+      (point >= 0x2e80 && point <= 0xa4cf && point !== 0x303f) ||
+      (point >= 0xac00 && point <= 0xd7a3) ||
+      (point >= 0xf900 && point <= 0xfaff) ||
+      (point >= 0xfe10 && point <= 0xfe19) ||
+      (point >= 0xfe30 && point <= 0xfe6f) ||
+      (point >= 0xff00 && point <= 0xff60) ||
+      (point >= 0xffe0 && point <= 0xffe6) ||
+      (point >= 0x20000 && point <= 0x3fffd))
+    ? 2
+    : 1;
 }
 
 /* Translate ANSI palette indices into SVG colors for diagnostic screen captures. */
@@ -71,7 +107,8 @@ class Screen {
     this.pending += this.decoder.write(data);
 
     /* Preserve incomplete UTF-8 and escape sequences across PTY reads. */
-    const tokenPattern = /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[^\x1b\[\]()])|[^\x1b]/uy;
+    const tokenPattern =
+      /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[^\x1b\[\]()])|[^\x1b]/uy;
     let offset = 0;
     let published = 0;
     while (offset < this.pending.length) {
@@ -190,20 +227,27 @@ class Screen {
   /* Preserve intersecting cells while a real PTY resize causes the app to repaint. */
   resize(rows, columns) {
     if (!Number.isSafeInteger(rows) || rows < 1 || !Number.isSafeInteger(columns) || columns < 2) {
-      throw new RangeError('Terminal dimensions must be positive integers with at least two columns');
+      throw new RangeError(
+        'Terminal dimensions must be positive integers with at least two columns',
+      );
     }
 
     this.cells = Array.from({ length: rows }, (_, row) =>
-      Array.from({ length: columns }, (_, column) => this.cells[row]?.[column] ?? ' '));
+      Array.from({ length: columns }, (_, column) => this.cells[row]?.[column] ?? ' '),
+    );
     this.styles = Array.from({ length: rows }, (_, row) =>
-      Array.from({ length: columns }, (_, column) => this.styles[row]?.[column]));
+      Array.from({ length: columns }, (_, column) => this.styles[row]?.[column]),
+    );
     this.rows = rows;
     this.columns = columns;
     this.row = Math.min(this.row, rows - 1);
     this.column = Math.min(this.column, columns);
     this.scrollTop = 0;
     this.scrollBottom = rows - 1;
-    this.savedCursor = [Math.min(this.savedCursor[0], rows - 1), Math.min(this.savedCursor[1], columns - 1)];
+    this.savedCursor = [
+      Math.min(this.savedCursor[0], rows - 1),
+      Math.min(this.savedCursor[1], columns - 1),
+    ];
   }
 
   /* restore the terminal's default colors and attributes. */
@@ -285,14 +329,28 @@ class Screen {
         this.row = count - 1;
         this.column = (second || 1) - 1;
         break;
-      case 'd': this.row = count - 1; break;
-      case 'G': this.column = count - 1; break;
-      case 'A': this.row -= count; break;
-      case 'B': this.row += count; break;
-      case 'C': this.column += count; break;
-      case 'D': this.column -= count; break;
+      case 'd':
+        this.row = count - 1;
+        break;
+      case 'G':
+        this.column = count - 1;
+        break;
+      case 'A':
+        this.row -= count;
+        break;
+      case 'B':
+        this.row += count;
+        break;
+      case 'C':
+        this.column += count;
+        break;
+      case 'D':
+        this.column -= count;
+        break;
 
-      case 'm': this.setStyle(args); break;
+      case 'm':
+        this.setStyle(args);
+        break;
 
       case 'r':
         if (count >= (second || this.rows) || (second || this.rows) > this.rows) {
@@ -303,7 +361,9 @@ class Screen {
         this.row = 0;
         this.column = 0;
         break;
-      case 'S': this.scrollUp(count); break;
+      case 'S':
+        this.scrollUp(count);
+        break;
       case 'M':
         if (this.row >= this.scrollTop && this.row <= this.scrollBottom) {
           this.scrollUp(count, this.row);
@@ -372,13 +432,20 @@ class Screen {
         const x = start * cellWidth;
         const y = row * cellHeight;
         const runWidth = (end - start) * cellWidth;
-        const text = this.cells[row].slice(start, end).join('').replace(/[&<>]/g, char => XML[char]);
+        const text = this.cells[row]
+          .slice(start, end)
+          .join('')
+          .replace(/[&<>]/g, char => XML[char]);
         if (background !== BACKGROUND) {
-          lines.push(`<rect x="${x}" y="${y}" width="${runWidth}" height="${cellHeight}" fill="${background}"/>`);
+          lines.push(
+            `<rect x="${x}" y="${y}" width="${runWidth}" height="${cellHeight}" fill="${background}"/>`,
+          );
         }
         if (text.trim()) {
           const underline = decoration ? ' text-decoration="underline"' : '';
-          lines.push(`<text x="${x}" y="${y + 14}" fill="${foreground}"${underline} textLength="${runWidth}" lengthAdjust="spacingAndGlyphs">${text}</text>`);
+          lines.push(
+            `<text x="${x}" y="${y + 14}" fill="${foreground}"${underline} textLength="${runWidth}" lengthAdjust="spacingAndGlyphs">${text}</text>`,
+          );
         }
         start = end;
       }

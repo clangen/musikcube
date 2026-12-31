@@ -1,11 +1,20 @@
 /* install the pinned Linux compilers without modifying their sysroots. */
 const run = require('../shared/run');
 const { createHash } = require('crypto');
-const { chmodSync, createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } = require('fs');
+const {
+  chmodSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+} = require('fs');
 const { basename, dirname, join, resolve } = require('path');
 const retryDownload = require('../shared/retry-download');
 
-const { release, gcc, archiveBase, checksums } = require('../vendor-packages/manifest.json').toolchains.xTools;
+const { release, gcc, archiveBase, checksums } = require('../vendor-packages/manifest.json')
+  .toolchains.xTools;
 const glibcVersion = '2.31';
 
 /* both Zig and x-tools arrive as tar.xz archives. verify cached downloads
@@ -91,12 +100,16 @@ module.exports = { installToolchain, stage, glibcVersion };
 if (require.main === module) {
   const [root, target, ...extra] = process.argv.slice(2);
   if (!root || !target || extra.length) {
-    console.error('Usage: node script/linux/install-crosscompile-toolkits.js <build-root> <x-tools-target>');
+    console.error(
+      'Usage: node script/linux/install-crosscompile-toolkits.js <build-root> <x-tools-target>',
+    );
     process.exitCode = 1;
   } else {
-    stage(resolve(root), target).then(({ prefix }) => console.log(prefix)).catch((error) => {
-      console.error(error.message);
-      process.exitCode = 1;
-    });
+    stage(resolve(root), target)
+      .then(({ prefix }) => console.log(prefix))
+      .catch(error => {
+        console.error(error.message);
+        process.exitCode = 1;
+      });
   }
 }

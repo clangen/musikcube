@@ -13,7 +13,9 @@ const result = spawnSync('cmake.exe', ['--preset', preset, ...process.argv.slice
 });
 
 if (result.error) {
-  console.error('Could not run CMake. Run this from an x64 Developer PowerShell for Visual Studio.');
+  console.error(
+    'Could not run CMake. Run this from an x64 Developer PowerShell for Visual Studio.',
+  );
   process.exit(1);
 }
 if (result.status !== 0) process.exit(result.status ?? 1);
@@ -30,8 +32,9 @@ const project = filename.endsWith('.slnx')
   ? /(<Project Path="|<BuildDependency Project=")([^"]+\.vcxproj)"/gi
   : /^(Project\("[^"]+"\) = "[^"]+", ")([^"]+\.vcxproj)"/gim;
 /* SLNX dependencies refer to projects by path, so rebase those references too. */
-const solution = generated.replace(project, (_, prefix, path) =>
-  prefix + relative(root, resolve(build, path)) + '"',
+const solution = generated.replace(
+  project,
+  (_, prefix, path) => prefix + relative(root, resolve(build, path)) + '"',
 );
 
 writeFileSync(join(root, filename), solution);

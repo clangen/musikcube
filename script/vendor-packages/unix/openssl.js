@@ -1,22 +1,17 @@
 exports.packages = require('../sources').packages('openssl');
 
-const configureOptions = [
-  '--libdir=lib',
-  'no-zlib',
-];
+const configureOptions = ['--libdir=lib', 'no-zlib'];
 const installOptions = ['install_sw'];
 
-exports.build = function({ sources, out, config, run }) {
+exports.build = function ({ sources, out, config, run }) {
   const { env, jobs, opensslMake = [] } = config;
   const prefix = '--prefix=' + out;
 
   console.log('Building OpenSSL');
-  run('perl', [
-    './Configure',
-    prefix,
-    ...configureOptions,
-    ...config.openssl
-  ], { cwd: sources.openssl, env });
+  run('perl', ['./Configure', prefix, ...configureOptions, ...config.openssl], {
+    cwd: sources.openssl,
+    env,
+  });
   run('make', [jobs, ...opensslMake], { cwd: sources.openssl, env });
   run('make', [...installOptions, ...opensslMake], { cwd: sources.openssl, env });
 };

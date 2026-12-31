@@ -3,7 +3,14 @@
    exercise real indexed metadata without depending on a user's music collection. */
 
 const { spawnSync } = require('child_process');
-const { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } = require('fs');
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} = require('fs');
 const { join, resolve } = require('path');
 const { parseArgs } = require('util');
 const { stageTestRuntime } = require('./test-runtime');
@@ -58,9 +65,10 @@ function id3Frame(id, payload) {
 function id3Tag(album, track, lyrics, artwork) {
   const frames = [id3TextFrame('TALB', album)];
   if (lyrics) frames.push(id3Frame('USLT', Buffer.from('\0eng\0' + lyrics)));
-  if (artwork) frames.push(id3Frame('APIC', Buffer.concat([
-    Buffer.from('\0image/png\0\x03\0'), Buffer.alloc(40, 'a'),
-  ])));
+  if (artwork)
+    frames.push(
+      id3Frame('APIC', Buffer.concat([Buffer.from('\0image/png\0\x03\0'), Buffer.alloc(40, 'a')])),
+    );
   for (const [index, [id, values]] of extraTags.entries()) {
     if ((track + index) % 4 === 0) continue;
     const value = Array.isArray(values) ? values[(track - 1) % values.length] : values;
@@ -105,26 +113,68 @@ function wave({ title, artist, album, genre, track, lyrics, artwork, tone }, sec
   const pcm = Buffer.alloc(bytesPerSecond * seconds);
   if (tone) {
     for (let i = 0; i < pcm.length / 2; ++i) {
-      pcm.writeInt16LE(Math.round(16000 * Math.sin(2 * Math.PI * 125 * Math.floor(i / channels) / 8000)), 2 * i);
+      pcm.writeInt16LE(
+        Math.round(16000 * Math.sin((2 * Math.PI * 125 * Math.floor(i / channels)) / 8000)),
+        2 * i,
+      );
     }
   }
-  return chunk('RIFF', Buffer.concat([
-    Buffer.from('WAVE'), chunk('fmt ', format), chunk('LIST', info),
-    chunk('ID3 ', id3Tag(album, track, lyrics, artwork)), chunk('data', pcm),
-  ]));
+  return chunk(
+    'RIFF',
+    Buffer.concat([
+      Buffer.from('WAVE'),
+      chunk('fmt ', format),
+      chunk('LIST', info),
+      chunk('ID3 ', id3Tag(album, track, lyrics, artwork)),
+      chunk('data', pcm),
+    ]),
+  );
 }
 
 /* Write either the small named contract fixture or a larger deterministic artist/album library. */
-function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwork, titleFallbacks, tone) {
+function writeMedia(
+  media,
+  count,
+  seconds,
+  embeddedLyrics,
+  stereo,
+  embeddedArtwork,
+  titleFallbacks,
+  tone,
+) {
   if (count === 2) {
-    writeFileSync(join(media, '01-morning.wav'), wave({
-      title: 'Morning Light', artist: 'Fixture Artist', album: 'Fixture Album', genre: 'Ambient', track: 1,
-      lyrics: embeddedLyrics ? 'Fixture lyrics for track 1' : undefined,
-      artwork: embeddedArtwork, tone,
-    }, seconds, stereo));
-    writeFileSync(join(media, '02-evening.wav'), wave({
-      title: 'Evening Flight', artist: 'Fixture Artist', album: 'Fixture Album', genre: 'Electronic', track: 2, tone,
-    }, seconds, stereo));
+    writeFileSync(
+      join(media, '01-morning.wav'),
+      wave(
+        {
+          title: 'Morning Light',
+          artist: 'Fixture Artist',
+          album: 'Fixture Album',
+          genre: 'Ambient',
+          track: 1,
+          lyrics: embeddedLyrics ? 'Fixture lyrics for track 1' : undefined,
+          artwork: embeddedArtwork,
+          tone,
+        },
+        seconds,
+        stereo,
+      ),
+    );
+    writeFileSync(
+      join(media, '02-evening.wav'),
+      wave(
+        {
+          title: 'Evening Flight',
+          artist: 'Fixture Artist',
+          album: 'Fixture Album',
+          genre: 'Electronic',
+          track: 2,
+          tone,
+        },
+        seconds,
+        stereo,
+      ),
+    );
     return;
   }
 
@@ -133,7 +183,7 @@ function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwo
     const albumIndex = start / tracksPerAlbum;
     const artistIndex = Math.floor(albumIndex / albumsPerArtist);
     const artist = `Artist ${String(artistIndex + 1).padStart(3, '0')}`;
-    const album = `${artist} - Album ${String(albumIndex % albumsPerArtist + 1).padStart(2, '0')}`;
+    const album = `${artist} - Album ${String((albumIndex % albumsPerArtist) + 1).padStart(2, '0')}`;
     const genre = genres[artistIndex % genres.length];
     const directory = join(media, artist, album);
     mkdirSync(directory, { recursive: true });
@@ -147,8 +197,10 @@ function writeMedia(media, count, seconds, embeddedLyrics, stereo, embeddedArtwo
         title = 'Side A/B';
       }
       const lyrics = embeddedLyrics ? `Fixture lyrics for track ${track}` : undefined;
-      writeFileSync(join(directory, `${String(track).padStart(2, '0')}.wav`),
-        wave({ title, artist, album, genre, track, lyrics, tone }, seconds, stereo));
+      writeFileSync(
+        join(directory, `${String(track).padStart(2, '0')}.wav`),
+        wave({ title, artist, album, genre, track, lyrics, tone }, seconds, stereo),
+      );
     }
   }
 }
@@ -166,7 +218,10 @@ function findDatabase(directory) {
 
 /* Validate fixture size, stage the indexer, generate media, and print the resulting database path. */
 function main() {
-  const { values, positionals: [buildDir, ...extra] } = parseArgs({
+  const {
+    values,
+    positionals: [buildDir, ...extra],
+  } = parseArgs({
     options: {
       tracks: { type: 'string', default: '2' },
       seconds: { type: 'string', default: '1' },
@@ -182,7 +237,9 @@ function main() {
     allowPositionals: true,
   });
   if (values.help) {
-    console.log('Usage: node tests/scripts/seed-test-library.js [--tracks <count>] [--seconds <duration>] [--embedded-lyrics] [--embedded-artwork] [--title-fallbacks] [--stereo] [--tone] [--indexer <executable>] [--fixture-dir <dir>] [configured-build-directory]');
+    console.log(
+      'Usage: node tests/scripts/seed-test-library.js [--tracks <count>] [--seconds <duration>] [--embedded-lyrics] [--embedded-artwork] [--title-fallbacks] [--stereo] [--tone] [--indexer <executable>] [--fixture-dir <dir>] [configured-build-directory]',
+    );
     return;
   }
 
@@ -200,7 +257,8 @@ function main() {
   /* An explicitly supplied indexer is already built by its caller (CTest or
      the TUI runner); avoid reconfiguring that caller's build in this path. */
   const build = buildDir ? resolve(buildDir) : windows ? join(source, 'build/windows-x64') : source;
-  if (!existsSync(join(build, 'CMakeCache.txt'))) throw new Error(`Configure the build first: ${build}`);
+  if (!existsSync(join(build, 'CMakeCache.txt')))
+    throw new Error(`Configure the build first: ${build}`);
   let executable;
   if (values.indexer) {
     executable = resolve(values.indexer);
@@ -209,22 +267,40 @@ function main() {
     const cache = readFileSync(join(build, 'CMakeCache.txt'), 'utf8');
     const config = /^CMAKE_BUILD_TYPE:STRING=(.+)$/m.exec(cache)?.[1] || 'Release';
     run('cmake', ['--build', build, '--config', config, '--target', 'musikcube_seed_library']);
-    executable = readFileSync(join(build, 'tests/bin', `seed-library-${config}.txt`), 'utf8').trim();
+    executable = readFileSync(
+      join(build, 'tests/bin', `seed-library-${config}.txt`),
+      'utf8',
+    ).trim();
   }
 
   /* Give the indexer a fresh config root and deterministic local media. */
-  const fixtures = values['fixture-dir'] ? resolve(values['fixture-dir']) : join(build, 'tests', 'bin', 'library-fixtures');
+  const fixtures = values['fixture-dir']
+    ? resolve(values['fixture-dir'])
+    : join(build, 'tests', 'bin', 'library-fixtures');
   mkdirSync(fixtures, { recursive: true });
   const root = mkdtempSync(join(fixtures, 'library-'));
   const media = join(root, 'media');
   mkdirSync(media);
 
   console.log(`Generating ${count} fixture tracks under ${root}`);
-  writeMedia(media, count, seconds, values['embedded-lyrics'], values.stereo, values['embedded-artwork'], values['title-fallbacks'], values.tone);
+  writeMedia(
+    media,
+    count,
+    seconds,
+    values['embedded-lyrics'],
+    values.stereo,
+    values['embedded-artwork'],
+    values['title-fallbacks'],
+    values.tone,
+  );
 
   /* Stage plugins and redirect settings before starting production code so
      indexing cannot discover user paths or unrelated installed audio plugins. */
-  run(stageTestRuntime(executable, root), [media, String(count)], { ...process.env, APPDATA: root, XDG_CONFIG_HOME: root });
+  run(stageTestRuntime(executable, root), [media, String(count)], {
+    ...process.env,
+    APPDATA: root,
+    XDG_CONFIG_HOME: root,
+  });
 
   const database = findDatabase(join(root, 'musikcube'));
   if (!database) throw new Error(`No library database created under ${root}`);

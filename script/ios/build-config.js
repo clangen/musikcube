@@ -15,7 +15,15 @@ const recipes = recipeFiles.map(file => require(file));
 
 /* share the desktop ABI filenames. iOS uses stable framework names without
 the version number or the FFmpeg build suffix. */
-const frameworks = ['libcrypto', 'libssl', 'libcurl', 'libavcodec', 'libavformat', 'libavutil', 'libswresample'];
+const frameworks = [
+  'libcrypto',
+  'libssl',
+  'libcurl',
+  'libavcodec',
+  'libavformat',
+  'libavutil',
+  'libswresample',
+];
 const libraries = frameworks.map(name => {
   const [file, alias] = symlinks.find(([, alias]) => alias.split(/[.-]/)[0] === name);
   return { name, file, alias };
@@ -57,23 +65,41 @@ function buildConfiguration(sdk, root) {
   }
 
   /* a different Xcode installation needs its own CMake compiler cache. */
-  const xcrun = (...args) => execFileSync('xcrun', ['--sdk', sdk, ...args], { encoding: 'utf8' }).trim();
+  const xcrun = (...args) =>
+    execFileSync('xcrun', ['--sdk', sdk, ...args], { encoding: 'utf8' }).trim();
   const sdkRoot = xcrun('--show-sdk-path');
   const clang = xcrun('--find', 'clang');
   const clangxx = xcrun('--find', 'clang++');
 
   const toolchain = createHash('sha256')
     .update(JSON.stringify([clang, clangxx, sdkRoot, target, xcrun('xcodebuild', '-version')]))
-    .digest('hex').slice(0, 12);
+    .digest('hex')
+    .slice(0, 12);
 
   /* a desktop header or library can pass an arm64 configure probe while
   targeting the wrong OS. isolate CMake and the vendor configure scripts. */
   const coreEnv = { ...config.env };
-  for (const key of ['CPATH', 'C_INCLUDE_PATH', 'CPLUS_INCLUDE_PATH', 'LIBRARY_PATH',
-    'MACOSX_DEPLOYMENT_TARGET', 'IPHONEOS_DEPLOYMENT_TARGET', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS',
-    'CPPFLAGS', 'CPP', 'LD', 'CMAKE_TOOLCHAIN_FILE', 'CMAKE_PREFIX_PATH', 'CMAKE_GENERATOR',
-    'CMAKE_C_COMPILER_LAUNCHER', 'CMAKE_CXX_COMPILER_LAUNCHER',
-    'CMAKE_C_LINKER_LAUNCHER', 'CMAKE_CXX_LINKER_LAUNCHER']) {
+  for (const key of [
+    'CPATH',
+    'C_INCLUDE_PATH',
+    'CPLUS_INCLUDE_PATH',
+    'LIBRARY_PATH',
+    'MACOSX_DEPLOYMENT_TARGET',
+    'IPHONEOS_DEPLOYMENT_TARGET',
+    'CFLAGS',
+    'CXXFLAGS',
+    'LDFLAGS',
+    'CPPFLAGS',
+    'CPP',
+    'LD',
+    'CMAKE_TOOLCHAIN_FILE',
+    'CMAKE_PREFIX_PATH',
+    'CMAKE_GENERATOR',
+    'CMAKE_C_COMPILER_LAUNCHER',
+    'CMAKE_CXX_COMPILER_LAUNCHER',
+    'CMAKE_C_LINKER_LAUNCHER',
+    'CMAKE_CXX_LINKER_LAUNCHER',
+  ]) {
     delete coreEnv[key];
   }
 
@@ -114,7 +140,8 @@ function buildConfiguration(sdk, root) {
     /* CMake selects the target from the SDK and architecture. */
     coreEnv,
     cmake: [
-      '-G', 'Ninja',
+      '-G',
+      'Ninja',
       '-DCMAKE_SYSTEM_NAME=iOS',
       '-DCMAKE_OSX_SYSROOT=' + sdk,
       '-DCMAKE_OSX_ARCHITECTURES=arm64',

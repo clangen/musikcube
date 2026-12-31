@@ -13,7 +13,9 @@ const sdk = 'build/ios';
 const name = 'musikcore_native';
 const framework = name + '.framework';
 const artifacts = join(repo, sdk, 'sdk');
-const bundles = fs.readdirSync(artifacts).filter(file => file.endsWith('.xcframework'))
+const bundles = fs
+  .readdirSync(artifacts)
+  .filter(file => file.endsWith('.xcframework'))
   .map(file => file.replace(/\.xcframework$/, ''));
 const plugins = bundles.filter(file => file.startsWith('musikcore_plugin_'));
 const runtime = bundles.filter(file => !plugins.includes(file));
@@ -21,7 +23,9 @@ const runtime = bundles.filter(file => !plugins.includes(file));
 function copyFrameworks(slice, directory, targets = bundles) {
   for (const target of targets) {
     const bundle = target + '.framework';
-    fs.cpSync(join(artifacts, target + '.xcframework', slice, bundle), join(directory, bundle), { recursive: true });
+    fs.cpSync(join(artifacts, target + '.xcframework', slice, bundle), join(directory, bundle), {
+      recursive: true,
+    });
   }
 }
 
@@ -46,7 +50,9 @@ function fixture(t, prefix = 'test ios-') {
   }
 
   /* run real CMake configuration and package the already compiled binaries. */
-  fs.writeFileSync(join(root, 'CMakeLists.txt'), `
+  fs.writeFileSync(
+    join(root, 'CMakeLists.txt'),
+    `
     cmake_minimum_required(VERSION 3.21)
     project(Probe C CXX)
     if(CMAKE_CXX_FLAGS MATCHES "HOST_ONLY" OR DEFINED ENV{CPATH})
@@ -55,7 +61,8 @@ function fixture(t, prefix = 'test ios-') {
     file(COPY "\${MUSIKCORE_IOS_VENDOR}/../frameworks" DESTINATION "\${CMAKE_BINARY_DIR}")
     file(WRITE "\${CMAKE_BINARY_DIR}/plugins.txt" "${plugins.join(' ')}")
     add_custom_target(ios_sdk)
-  `);
+  `,
+  );
 
   return root;
 }
@@ -70,10 +77,14 @@ function build(root, env = {}) {
 
 test('the local dependency cache uses the same keys as the CI entry point', () => {
   for (const platform of iosSDKs) {
-    const output = execFileSync(process.execPath, ['script/ci/vendor-cache-key.js', 'ios', platform], {
-      cwd: repo,
-      encoding: 'utf8',
-    });
+    const output = execFileSync(
+      process.execPath,
+      ['script/ci/vendor-cache-key.js', 'ios', platform],
+      {
+        cwd: repo,
+        encoding: 'utf8',
+      },
+    );
 
     const marker = join(repo, sdk, platform, 'vendor/.build-key');
     const [key] = fs.readFileSync(marker, 'utf8').split('\n');
@@ -85,7 +96,10 @@ test('the local dependency cache uses the same keys as the CI entry point', () =
 test('the native framework signature covers its public headers and module map', () => {
   for (const platform of iosSDKs) {
     const { slice } = buildConfiguration(platform, repo);
-    execFileSync('codesign', ['--verify', join(artifacts, name + '.xcframework', slice, framework)]);
+    execFileSync('codesign', [
+      '--verify',
+      join(artifacts, name + '.xcframework', slice, framework),
+    ]);
   }
 });
 
@@ -96,10 +110,15 @@ test('both SDK slices share the same dynamic networking and codec libraries', ()
     function links(target, ...dependencies) {
       const binary = join(artifacts, target + '.xcframework', slice, target + '.framework', target);
       const paths = execFileSync('otool', ['-L', binary], { encoding: 'utf8' })
-        .trim().split('\n').slice(2).map(line => line.trim().split(' (')[0]);
+        .trim()
+        .split('\n')
+        .slice(2)
+        .map(line => line.trim().split(' (')[0]);
       for (const library of dependencies) {
-        assert.ok(paths.includes('@rpath/' + library + '.framework/' + library),
-          target + ' must link ' + library + ' for ' + platform);
+        assert.ok(
+          paths.includes('@rpath/' + library + '.framework/' + library),
+          target + ' must link ' + library + ' for ' + platform,
+        );
       }
     }
 
@@ -180,7 +199,8 @@ test('a changed source archive invalidates a warm cache without replacing good l
   fs.mkdirSync(downloads, { recursive: true });
 
   const { resolvePackages } = vendorTools(join(repo, sdk), [
-    join(repo, 'vendor'), join(repo, '..', '.vendor-cache/downloads'),
+    join(repo, 'vendor'),
+    join(repo, '..', '.vendor-cache/downloads'),
   ]);
   const packages = resolvePackages(recipes);
   for (const { archive, file } of packages) {
@@ -188,9 +208,14 @@ test('a changed source archive invalidates a warm cache without replacing good l
   }
 
   function prepare() {
-    return spawnSync(process.execPath, ['script/build-vendor-libraries.js', '--ios', '--sdk', 'iphoneos'], {
-      cwd: root, encoding: 'utf8',
-    });
+    return spawnSync(
+      process.execPath,
+      ['script/build-vendor-libraries.js', '--ios', '--sdk', 'iphoneos'],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
+    );
   }
 
   const warm = prepare();
@@ -219,19 +244,28 @@ test('dynamic plugin discovery and directory contract', { skip: !device }, t => 
 
   const binary = join(root, 'framework-plugins');
   execFileSync('xcrun', [
-    '--sdk', config.variant, 'clang',
-    '-target', config.target,
-    '-F', directory,
-    '-framework', name,
-    '-Xlinker', '-rpath',
-    '-Xlinker', '@executable_path/Frameworks',
+    '--sdk',
+    config.variant,
+    'clang',
+    '-target',
+    config.target,
+    '-F',
+    directory,
+    '-framework',
+    name,
+    '-Xlinker',
+    '-rpath',
+    '-Xlinker',
+    '@executable_path/Frameworks',
     join(repo, 'tests/integration/plugins/ios-frameworks.c'),
-    '-o', binary,
+    '-o',
+    binary,
   ]);
 
   function launch(...args) {
     execFileSync('xcrun', ['simctl', 'spawn', device, binary, ...args], {
-      env: { ...process.env, SIMCTL_CHILD_XDG_CONFIG_HOME: root }, timeout: 30000,
+      env: { ...process.env, SIMCTL_CHILD_XDG_CONFIG_HOME: root },
+      timeout: 30000,
     });
   }
 

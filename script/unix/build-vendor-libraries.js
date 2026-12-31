@@ -19,8 +19,15 @@ const commonRecipes = [
 
 const projectm = require('../vendor-packages/unix/projectm');
 const buildDirectory = process.cwd();
-const { cleanLibraries, download, resolvePackages, extractPackages, installDirectory, run, scratch } =
-  require('../vendor-packages/unix/build-tools')(buildDirectory);
+const {
+  cleanLibraries,
+  download,
+  resolvePackages,
+  extractPackages,
+  installDirectory,
+  run,
+  scratch,
+} = require('../vendor-packages/unix/build-tools')(buildDirectory);
 
 function printConfiguration(config) {
   const { env, makefileEnv, prerequisites, ...options } = config;
@@ -28,43 +35,67 @@ function printConfiguration(config) {
   const tools = ['CC', 'CXX', 'CPP', 'LD', 'AR', 'RANLIB', 'NM', 'STRIP', 'PKG_CONFIG'];
   const flags = ['CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'LIBS', 'ARFLAGS'];
   const variables = [
-    'CPATH', 'C_INCLUDE_PATH', 'CPLUS_INCLUDE_PATH', 'LIBRARY_PATH', 'LD_LIBRARY_PATH',
-    'PKG_CONFIG_PATH', 'PKG_CONFIG_LIBDIR', 'PKG_CONFIG_SYSROOT_DIR',
-    'CMAKE_TOOLCHAIN_FILE', 'CMAKE_PREFIX_PATH', 'PATH', 'TMPDIR',
+    'CPATH',
+    'C_INCLUDE_PATH',
+    'CPLUS_INCLUDE_PATH',
+    'LIBRARY_PATH',
+    'LD_LIBRARY_PATH',
+    'PKG_CONFIG_PATH',
+    'PKG_CONFIG_LIBDIR',
+    'PKG_CONFIG_SYSROOT_DIR',
+    'CMAKE_TOOLCHAIN_FILE',
+    'CMAKE_PREFIX_PATH',
+    'PATH',
+    'TMPDIR',
   ];
   const environment = Object.fromEntries([
-    ...tools.map((name) => [name, env[name] ?? '(build system default)']),
-    ...flags.map((name) => [name, env[name] ?? '']),
-    ...variables.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+    ...tools.map(name => [name, env[name] ?? '(build system default)']),
+    ...flags.map(name => [name, env[name] ?? '']),
+    ...variables.filter(name => env[name] !== undefined).map(name => [name, env[name]]),
   ]);
   const makefileEnvironmentOverrides = Object.fromEntries(
-    Object.entries(makefileEnv).filter(([name, value]) => value !== env[name])
+    Object.entries(makefileEnv).filter(([name, value]) => value !== env[name]),
   );
 
   console.log('Build configuration');
-  console.log(JSON.stringify({
-    environment,
-    makefileEnvironmentOverrides,
-    ...options,
-    prerequisitePackages: prerequisites.flatMap((recipe) => Object.keys(recipe.packages)),
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        environment,
+        makefileEnvironmentOverrides,
+        ...options,
+        prerequisitePackages: prerequisites.flatMap(recipe => Object.keys(recipe.packages)),
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 async function main(argv) {
-  const { compilerNames, glibcVersion, selectCompiler, buildConfiguration, vendorConfiguration } = platform;
+  const { compilerNames, glibcVersion, selectCompiler, buildConfiguration, vendorConfiguration } =
+    platform;
   if (!vendorConfiguration || !compilerNames) {
     throw new Error('Unix vendor builds require Linux or macOS.');
   }
   const args = argv.filter(arg => arg !== '--verbose');
 
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: node script/build-vendor-libraries.js [--verbose] [--compiler=<name>]' +
-      (glibcVersion ? ' [--sysroot <path>]' : '') + '\nRun from the standalone build directory.\n' +
-      '  --verbose   Stream build command output\n' +
-      '  --compiler  ' + compilerNames.join(', '));
+    console.log(
+      'Usage: node script/build-vendor-libraries.js [--verbose] [--compiler=<name>]' +
+        (glibcVersion ? ' [--sysroot <path>]' : '') +
+        '\nRun from the standalone build directory.\n' +
+        '  --verbose   Stream build command output\n' +
+        '  --compiler  ' +
+        compilerNames.join(', '),
+    );
     if (glibcVersion) {
-      console.log('              zig targets Linux x86-64 with glibc ' + glibcVersion + '\n' +
-        '  --sysroot   Use a prepared Zig sysroot instead of building one');
+      console.log(
+        '              zig targets Linux x86-64 with glibc ' +
+          glibcVersion +
+          '\n' +
+          '  --sysroot   Use a prepared Zig sysroot instead of building one',
+      );
     }
     return;
   }
@@ -75,7 +106,7 @@ async function main(argv) {
     throw new Error('Unknown Unix vendor build argument: ' + args[0]);
   }
 
-  const compiler = selectedCompiler ?? await selectCompiler?.() ?? 'default';
+  const compiler = selectedCompiler ?? (await selectCompiler?.()) ?? 'default';
   const config = buildConfiguration(compiler, buildDirectory);
   if (sysroot) {
     if (!config.resolveSysroot) {
@@ -95,7 +126,14 @@ async function main(argv) {
     const vendor = join(work, 'vendor');
     const out = join(vendor, 'bin');
     const lib = join(out, 'lib');
-    await vendorConfiguration(config, { root: buildDirectory, out, pkgConfig, sysroot, download, run });
+    await vendorConfiguration(config, {
+      root: buildDirectory,
+      out,
+      pkgConfig,
+      sysroot,
+      download,
+      run,
+    });
     /* select the toolchain before the build type. */
     config.cmake.push('-DCMAKE_BUILD_TYPE=Release');
     const destination = join(buildDirectory, 'vendor-' + config.variant);
@@ -121,12 +159,11 @@ async function main(argv) {
 
     console.log('Checking vendor library dependencies');
     for (const directory of [lib, ...config.auditDirectories]) {
-      run(process.execPath, [
-        join(__dirname, 'scan-standalone.js'),
-        '--vendor',
-        directory,
-        ...config.audit,
-      ], { cwd: vendor });
+      run(
+        process.execPath,
+        [join(__dirname, 'scan-standalone.js'), '--vendor', directory, ...config.audit],
+        { cwd: vendor },
+      );
     }
 
     /* these linker inputs are supplied by the host at runtime. */

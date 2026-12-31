@@ -1,13 +1,8 @@
 exports.packages = require('../sources').packages('libev');
 
-const configureOptions = [
-  '--prefix=/usr',
-  '--disable-shared',
-  '--enable-static',
-  '--with-pic',
-];
+const configureOptions = ['--prefix=/usr', '--disable-shared', '--enable-static', '--with-pic'];
 
-exports.build = function({ sources, config, run }) {
+exports.build = function ({ sources, config, run }) {
   console.log('Building libev');
   const build = { cwd: sources.libev, env: config.env };
 

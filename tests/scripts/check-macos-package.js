@@ -22,8 +22,11 @@ function run(program, args) {
 
 /* a matching diagnostic proves rejection came from the intended loader rule. */
 function scan(expected, directory = root) {
-  const result = spawnSync(process.execPath, [join(source, 'script/unix/scan-standalone.js'), directory],
-    { encoding: 'utf8', timeout: 30000 });
+  const result = spawnSync(
+    process.execPath,
+    [join(source, 'script/unix/scan-standalone.js'), directory],
+    { encoding: 'utf8', timeout: 30000 },
+  );
   assert.ifError(result.error);
   assert.equal(result.status, expected ? 1 : 0, result.stdout + result.stderr);
   if (expected) {
@@ -39,7 +42,14 @@ try {
   fs.writeFileSync(input, 'int main(void) { return 0; }\n');
   run(compiler, [input, '-Wl,-headerpad,0x1000', '-o', join(root, 'musikcube')]);
   fs.copyFileSync(join(root, 'musikcube'), join(root, 'musikcubed'));
-  run(compiler, [input, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-Wl,-install_name,@rpath/libmusikcore.dylib', '-o', join(root, 'libmusikcore.dylib')]);
+  run(compiler, [
+    input,
+    '-dynamiclib',
+    '-Wl,-headerpad_max_install_names',
+    '-Wl,-install_name,@rpath/libmusikcore.dylib',
+    '-o',
+    join(root, 'libmusikcore.dylib'),
+  ]);
   scan();
 
   /* an unused absolute fallback still violates relocatability. */
@@ -68,19 +78,45 @@ try {
   fs.mkdirSync(join(vendor, 'sysroot/usr/share/terminfo'), { recursive: true });
   fs.mkdirSync(join(root, 'CMakeFiles'));
   fs.writeFileSync(join(root, 'CMakeCache.txt'), '');
-  fs.writeFileSync(join(root, 'CMakeFiles/runtime-plugins-Debug.txt'), 'plugins/libfixture-plugin.dylib\n');
+  fs.writeFileSync(
+    join(root, 'CMakeFiles/runtime-plugins-Debug.txt'),
+    'plugins/libfixture-plugin.dylib\n',
+  );
   fs.writeFileSync(input, 'int fixture(void) { return 3; }\n');
-  run(compiler, [input, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-Wl,-rpath,' + stale, '-o', library]);
+  run(compiler, [
+    input,
+    '-dynamiclib',
+    '-Wl,-headerpad_max_install_names',
+    '-Wl,-rpath,' + stale,
+    '-o',
+    library,
+  ]);
   fs.writeFileSync(input, 'int fixture(void); int plugin(void) { return fixture(); }\n');
-  run(compiler, [input, library, '-dynamiclib', '-Wl,-headerpad_max_install_names',
-    '-Wl,-rpath,@loader_path/../lib', '-o', plugin]);
+  run(compiler, [
+    input,
+    library,
+    '-dynamiclib',
+    '-Wl,-headerpad_max_install_names',
+    '-Wl,-rpath,@loader_path/../lib',
+    '-o',
+    plugin,
+  ]);
   const config = {
-    vendor, runtime: root, buildDirectory: root, type: 'Debug', extension: '.dylib', audit: [],
+    vendor,
+    runtime: root,
+    buildDirectory: root,
+    type: 'Debug',
+    extension: '.dylib',
+    audit: [],
   };
   for (let pass = 0; pass < 2; ++pass) {
     stageRuntime(config, run);
     assert.ok(run('otool', ['-L', plugin]).includes('@rpath/libfixture.dylib'));
-    assert.ok(run('otool', ['-l', join(root, 'lib/libfixture.dylib')]).includes('path @loader_path (offset '));
+    assert.ok(
+      run('otool', ['-l', join(root, 'lib/libfixture.dylib')]).includes(
+        'path @loader_path (offset ',
+      ),
+    );
     run('codesign', ['--verify', plugin]);
     run('codesign', ['--verify', join(root, 'lib/libfixture.dylib')]);
   }
@@ -96,14 +132,25 @@ try {
   fs.mkdirSync(join(runtime, 'plugins'), { recursive: true });
   fs.mkdirSync(join(runtime, 'lib'));
   fs.copyFileSync(join(root, 'libmusikcore.dylib'), join(runtime, 'libmusikcore.dylib'));
-  run(compiler, [input, join(runtime, 'libmusikcore.dylib'), '-Wl,-rpath,@executable_path/../Resources/musikcore',
-    '-o', binary]);
+  run(compiler, [
+    input,
+    join(runtime, 'libmusikcore.dylib'),
+    '-Wl,-rpath,@executable_path/../Resources/musikcore',
+    '-o',
+    binary,
+  ]);
   scan(undefined, app);
   /* the launcher shares the runtime, but both terminal programs resolve
   @executable_path beside the core instead of in Contents/MacOS. */
   fs.copyFileSync(join(root, 'musikcube'), join(app, 'Contents/MacOS/musikcube-launcher'));
-  run(compiler, [input, join(runtime, 'libmusikcore.dylib'), '-Wl,-rpath,@executable_path',
-    '-Wl,-headerpad_max_install_names', '-o', join(runtime, 'musikcube')]);
+  run(compiler, [
+    input,
+    join(runtime, 'libmusikcore.dylib'),
+    '-Wl,-rpath,@executable_path',
+    '-Wl,-headerpad_max_install_names',
+    '-o',
+    join(runtime, 'musikcube'),
+  ]);
   fs.copyFileSync(join(runtime, 'musikcube'), join(runtime, 'musikcubed'));
   scan(undefined, app);
   run('install_name_tool', ['-add_rpath', stale, join(runtime, 'musikcubed')]);
@@ -112,12 +159,20 @@ try {
   scan(/libmusikcore.dylib \(not found in package rpaths\)/, app);
 
   /* dependencies may be relative even when the library's own identity is stale. */
-  run('install_name_tool', ['-id', join(root, 'old install/libmusikcore.dylib'), join(root, 'libmusikcore.dylib')]);
+  run('install_name_tool', [
+    '-id',
+    join(root, 'old install/libmusikcore.dylib'),
+    join(root, 'libmusikcore.dylib'),
+  ]);
   scan(/non-relocatable install name/);
   run('install_name_tool', ['-id', '@rpath/libmusikcore.dylib', join(root, 'libmusikcore.dylib')]);
 
   /* relative spellings must not escape the extracted package either. */
-  run('install_name_tool', ['-add_rpath', '@loader_path/../outside', join(root, 'libmusikcore.dylib')]);
+  run('install_name_tool', [
+    '-add_rpath',
+    '@loader_path/../outside',
+    join(root, 'libmusikcore.dylib'),
+  ]);
   scan(/non-relocatable search path/);
   passed = true;
 } finally {

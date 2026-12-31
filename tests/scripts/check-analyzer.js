@@ -2,7 +2,16 @@
 verify that a failed processor is finished without committing its results. */
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
+const {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { basename, dirname, join } = require('node:path');
 const { stageTestRuntime } = require('./test-runtime');
 
@@ -50,16 +59,25 @@ try {
       copyFileSync(failingPlugin, join(scenario, 'runtime', 'plugins', basename(failingPlugin)));
     }
     const log = join(scenario, 'calls.log');
-    const env = { ...process.env, APPDATA: scenario, XDG_CONFIG_HOME: scenario,
+    const env = {
+      ...process.env,
+      APPDATA: scenario,
+      XDG_CONFIG_HOME: scenario,
       MUSIKCUBE_ANALYZER_TEST_LOG: log,
       ...(mode === 'create-failure' ? { MUSIKCUBE_ANALYZER_FAIL_CREATE: '1' } : {}),
-      ...(mode === 'null-create' ? { MUSIKCUBE_ANALYZER_NULL_CREATE: '1', MUSIKCORE_TEST_EXPECT_ABORT: '1' } : {}) };
+      ...(mode === 'null-create'
+        ? { MUSIKCUBE_ANALYZER_NULL_CREATE: '1', MUSIKCORE_TEST_EXPECT_ABORT: '1' }
+        : {}),
+    };
     const result = spawnSync(executable, [media, '1'], { env, encoding: 'utf8', timeout: 60000 });
     if (mode === 'null-create') {
-      assert.ok((result.signal === 'SIGABRT' || process.platform === 'win32' &&
-        (result.status === 3 || (result.status >>> 0) === 0xc0000409)) &&
-        result.stderr.includes('analyzer factory returned no instance'),
-        result.stderr || 'a factory reporting success without an instance must terminate');
+      assert.ok(
+        (result.signal === 'SIGABRT' ||
+          (process.platform === 'win32' &&
+            (result.status === 3 || result.status >>> 0 === 0xc0000409))) &&
+          result.stderr.includes('analyzer factory returned no instance'),
+        result.stderr || 'a factory reporting success without an instance must terminate',
+      );
       continue;
     }
     assert.equal(result.status, 0, result.stderr || result.error?.message);

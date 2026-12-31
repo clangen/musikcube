@@ -2,7 +2,14 @@
    erase the evidence a developer needs to diagnose an unattended failure. */
 
 const assert = require('node:assert/strict');
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
 const { withRuntime } = require('../support/artifacts');
@@ -11,7 +18,8 @@ const { Terminal } = require('../support/terminal');
 
 /* Keep all generated files below the build root, including deliberate failures. */
 function createRuntime() {
-  const parent = process.env.MUSIKCUBE_TEST_ARTIFACT_ROOT || resolve(__dirname, '../../../build/test-artifacts');
+  const parent =
+    process.env.MUSIKCUBE_TEST_ARTIFACT_ROOT || resolve(__dirname, '../../../build/test-artifacts');
   mkdirSync(parent, { recursive: true });
   return mkdtempSync(join(parent, 'run-'));
 }
@@ -33,11 +41,16 @@ test('failed runtimes retain files and the original diagnostic', async () => {
   try {
     writeFileSync(join(runtime, 'indexer.log'), 'indexed');
     const failure = new Error('expected selected row');
-    await assert.rejects(withRuntime(runtime, async () => { throw failure; }), error => {
-      assert.equal(error.cause, failure);
-      assert.ok(error.message.includes(runtime));
-      return true;
-    });
+    await assert.rejects(
+      withRuntime(runtime, async () => {
+        throw failure;
+      }),
+      error => {
+        assert.equal(error.cause, failure);
+        assert.ok(error.message.includes(runtime));
+        return true;
+      },
+    );
     assert.equal(readFileSync(join(runtime, 'indexer.log'), 'utf8'), 'indexed');
     assert.match(readFileSync(join(runtime, 'failure.log'), 'utf8'), /expected selected row/);
   } finally {

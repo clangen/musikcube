@@ -41,17 +41,16 @@ const libopenmptMakeOptions = [
 
 const makeBuildOptions = ['VERBOSE=1'];
 
-exports.build = function({ sources, out, config, run }) {
+exports.build = function ({ sources, out, config, run }) {
   const { env, jobs } = config;
   const prefix = '--prefix=' + out;
 
   console.log('Building libopenmpt');
   if (!config.openmpt) {
-    run('./configure', [
-      ...libopenmptConfigureOptions,
-      ...config.configure,
-      prefix
-    ], { cwd: sources.libopenmpt, env });
+    run('./configure', [...libopenmptConfigureOptions, ...config.configure, prefix], {
+      cwd: sources.libopenmpt,
+      env,
+    });
     run('make', [jobs], { cwd: sources.libopenmpt, env });
     run('make', ['install'], { cwd: sources.libopenmpt, env });
   } else {

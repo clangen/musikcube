@@ -29,14 +29,20 @@ function queueRow(screen, number, title) {
 }
 
 function expectQueueRow(terminal, number, title) {
-  return terminal.waitFor(() => queueRow(terminal.screen, number, title), `queue row ${number} showing ${title}`);
+  return terminal.waitFor(
+    () => queueRow(terminal.screen, number, title),
+    `queue row ${number} showing ${title}`,
+  );
 }
 
 function shortcutRowFocused(terminal, row) {
   return terminal.screen.styles.at(row).some(style => {
     const background = style?.[1];
-    return background === 'rgb(175,95,95)' || background === 'rgb(175,66,71)' ||
-      (terminal.isConpty && (background === '#800000' || background === '#f00'));
+    return (
+      background === 'rgb(175,95,95)' ||
+      background === 'rgb(175,66,71)' ||
+      (terminal.isConpty && (background === '#800000' || background === '#f00'))
+    );
   });
 }
 
@@ -46,12 +52,21 @@ function libraryTabSelected(terminal, name, focused = false) {
   const colors = focused
     ? ['#800000', '#f00', 'rgb(215,95,95)', 'rgb(220,82,86)']
     : ['#808000', '#ff0', 'rgb(215,215,95)', 'rgb(230,220,116)'];
-  const start = cells[0].findIndex((cell, x) => cell === '●' && colors.includes(styles[0][x + 2]?.[0]));
+  const start = cells[0].findIndex(
+    (cell, x) => cell === '●' && colors.includes(styles[0][x + 2]?.[0]),
+  );
   if (start < 0) return false;
   if (!name) return true;
-  const label = cells[0].slice(start + 2).join('').split(/ +[●>]/, 1)[0].trimEnd();
+  const label = cells[0]
+    .slice(start + 2)
+    .join('')
+    .split(/ +[●>]/, 1)[0]
+    .trimEnd();
   if (label !== name) return false;
-  return terminal.isConpty || cells[0].filter((cell, i) => styles[0][i]?.[2] === 'underline').join('') === name;
+  return (
+    terminal.isConpty ||
+    cells[0].filter((cell, i) => styles[0][i]?.[2] === 'underline').join('') === name
+  );
 }
 
 function expectLibraryTab(terminal, name) {
@@ -60,10 +75,12 @@ function expectLibraryTab(terminal, name) {
 
 async function previewLibraryTab(terminal, name, direction = RIGHT) {
   terminal.send('\x14');
-  await terminal.waitFor(() => libraryTabSelected(terminal, null, true),
-    'focused library tab');
+  await terminal.waitFor(() => libraryTabSelected(terminal, null, true), 'focused library tab');
   terminal.send(direction);
-  await terminal.waitFor(() => libraryTabSelected(terminal, name, true), 'preview library tab ' + name);
+  await terminal.waitFor(
+    () => libraryTabSelected(terminal, name, true),
+    'preview library tab ' + name,
+  );
 }
 
 async function selectLibraryTab(terminal, name, direction = RIGHT) {
@@ -109,8 +126,12 @@ async function focusFirstSearchTrack(terminal) {
 async function expectSelectedSearchTrack(terminal, title, focusColor) {
   await terminal.waitFor(() => {
     const style = searchRowStyle(terminal.screen, title);
-    return style?.border && style.label && style.label[1] !== style.border[1] &&
-      (focusColor === undefined || style.border[0] === focusColor);
+    return (
+      style?.border &&
+      style.label &&
+      style.label[1] !== style.border[1] &&
+      (focusColor === undefined || style.border[0] === focusColor)
+    );
   }, 'highlighted search result: ' + title);
 }
 
@@ -133,7 +154,12 @@ function expectModifiedPlaylist(terminal, absent) {
     const styles = terminal.screen.styles[0];
     const actions = styles[row.indexOf('F2  actions')];
     const save = styles[row.indexOf('M-s  save')];
-    return actions && save && save[1] !== actions[1] && (!absent || !terminal.screen.text().includes(absent));
+    return (
+      actions &&
+      save &&
+      save[1] !== actions[1] &&
+      (!absent || !terminal.screen.text().includes(absent))
+    );
   }, 'highlighted playlist save key');
 }
 
@@ -149,9 +175,35 @@ async function activateShortcut(terminal, label, key, destination) {
 }
 
 module.exports = {
-  queueRow, expectQueueRow, activateShortcut, expectModifiedPlaylist, shortcutRowFocused, expectLibraryTab, libraryTabSelected,
-  previewLibraryTab, selectLibraryTab,
-  QUEUE_TITLE, SEARCH_INPUT, expectSearchFocus, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
-  FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,
-  FIRST_WINDOW_MISS, DISTANT_TRACK, DOWN, UP, LEFT, RIGHT, END, HOME, PAGE_DOWN, DISTANT_PAGE,
+  queueRow,
+  expectQueueRow,
+  activateShortcut,
+  expectModifiedPlaylist,
+  shortcutRowFocused,
+  expectLibraryTab,
+  libraryTabSelected,
+  previewLibraryTab,
+  selectLibraryTab,
+  QUEUE_TITLE,
+  SEARCH_INPUT,
+  expectSearchFocus,
+  focusFirstSearchTrack,
+  openFirstAlbumActions,
+  expectSelectedSearchTrack,
+  FILTER,
+  FIRST_ALBUM,
+  FIRST_TRACK,
+  SECOND_TRACK,
+  FILTERED_FIRST,
+  FILTERED_LAST,
+  FIRST_WINDOW_MISS,
+  DISTANT_TRACK,
+  DOWN,
+  UP,
+  LEFT,
+  RIGHT,
+  END,
+  HOME,
+  PAGE_DOWN,
+  DISTANT_PAGE,
 };

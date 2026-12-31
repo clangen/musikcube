@@ -53,6 +53,12 @@
 - Keep APIs and SDKs readable by humans, including generated bindings and plugin declarations. Wrap long signatures at argument boundaries, leave blank lines between function declarations, and separate related groups with whitespace. Avoid dense tables of long single-line declarations; apply the same care to code examples in design documents.
 - Keep C++ plugin registration consistent across plugin types: use similarly named registration helpers and calling conventions, and keep adapter ownership and cleanup inside the SDK whenever practical.
 
+### JavaScript
+
+- Format JavaScript in `script/` and `tests/` with the root `.prettierrc`. Add blank lines by hand before formatting. Prettier preserves them.
+- Leave one blank line after the imports, between functions and class methods, and between distinct steps within a function. Keep related declarations and short guard clauses together.
+- Separate multiline control flow from surrounding statements with one blank line. Keep `else`, `catch` and `finally` attached to their blocks. Leave a blank line before a final `return` after several statements.
+
 ## Implementation
 
 - Default to compact layouts for new and revised dialogs. Match the platform's existing compact dialogs for font size, control heights, row spacing, and outer margins. Align labels and fields, keep related controls close together, and size the window to its contents. Leave room for translated text, display scaling, and keyboard focus. For WinAPI, use `IDD_AUDIO` and `IDD_APPEARANCE` in `src/musikcube/winapi/resources/app.rc` as the starting point.

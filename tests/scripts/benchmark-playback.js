@@ -20,11 +20,18 @@ const [build, executable, plugin] = positionals;
 const runs = Number(values.runs);
 const compareBinary = values['compare-binary'];
 const comparePlugin = values['compare-plugin'];
-if (positionals.length !== 3 || !Number.isSafeInteger(runs) || runs <= 0 ||
-    Boolean(compareBinary) !== Boolean(comparePlugin) || (values.baseline && compareBinary)) {
-  throw new Error('Usage: node benchmark-playback.js <build> <test-binary> <capture-plugin> ' +
-    '[--runs N] [--baseline FILE | --compare-binary FILE --compare-plugin FILE] ' +
-    '[--out FILE] [--max-cpu-increase PCT] [--max-rss-increase PCT]');
+if (
+  positionals.length !== 3 ||
+  !Number.isSafeInteger(runs) ||
+  runs <= 0 ||
+  Boolean(compareBinary) !== Boolean(comparePlugin) ||
+  (values.baseline && compareBinary)
+) {
+  throw new Error(
+    'Usage: node benchmark-playback.js <build> <test-binary> <capture-plugin> ' +
+      '[--runs N] [--baseline FILE | --compare-binary FILE --compare-plugin FILE] ' +
+      '[--out FILE] [--max-cpu-increase PCT] [--max-rss-increase PCT]',
+  );
 }
 
 const workload = 'gapless-wav-48khz-stereo-v1';
@@ -36,11 +43,21 @@ if (baseline && baseline.workload !== workload) {
 
 const marker = 'playback-benchmark ';
 function measure(binary, capture) {
-  const log = execFileSync(process.execPath, [
-    join(__dirname, 'run-isolated-test.js'), join(build, 'playback-benchmark', 'isolated'),
-    resolve(binary), '--stage', '--plugin', resolve(capture),
-    'benchmark', basename(capture), '@origin',
-  ], { encoding: 'utf8', timeout: 20000 });
+  const log = execFileSync(
+    process.execPath,
+    [
+      join(__dirname, 'run-isolated-test.js'),
+      join(build, 'playback-benchmark', 'isolated'),
+      resolve(binary),
+      '--stage',
+      '--plugin',
+      resolve(capture),
+      'benchmark',
+      basename(capture),
+      '@origin',
+    ],
+    { encoding: 'utf8', timeout: 20000 },
+  );
   const line = log.split(/\r?\n/).find(entry => entry.startsWith(marker));
   if (!line) throw new Error('Playback benchmark did not report a sample');
   return JSON.parse(line.slice(marker.length));
@@ -70,25 +87,40 @@ function summarize(values, name) {
   if (!sorted.every(Number.isFinite)) throw new Error(`Invalid ${name} sample`);
   const middle = Math.floor(sorted.length / 2);
   const median = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-  return { median, p95: sorted[Math.ceil(sorted.length * 0.95) - 1], min: sorted[0], max: sorted.at(-1) };
+  return {
+    median,
+    p95: sorted[Math.ceil(sorted.length * 0.95) - 1],
+    min: sorted[0],
+    max: sorted.at(-1),
+  };
 }
 
 const paired = {};
 for (const [name, key, unit, scale, budget] of metrics) {
-  const { median, p95 } = summary[key] = summarize(samples.map(sample => sample[key]), name);
+  const { median, p95 } = (summary[key] = summarize(
+    samples.map(sample => sample[key]),
+    name,
+  ));
   const previous = baseline?.summary?.[key]?.median;
   let increase = previous > 0 ? 100 * (median / previous - 1) : undefined;
   let change = increase === undefined ? '' : ` (${increase.toFixed(1)}% vs baseline)`;
   if (compareBinary) {
     const differences = samples.map((sample, i) => 100 * (sample[key] / comparison[i][key] - 1));
-    const delta = paired[key] = summarize(differences, name);
+    const delta = (paired[key] = summarize(differences, name));
     increase = delta.median;
     change = ` (paired median ${increase.toFixed(1)}%, range ${delta.min.toFixed(1)}% to ${delta.max.toFixed(1)}%)`;
   }
-  console.log(`${name} median ${(median / scale).toFixed(2)} ${unit}, p95 ${(p95 / scale).toFixed(2)} ${unit}${change}`);
+  console.log(
+    `${name} median ${(median / scale).toFixed(2)} ${unit}, p95 ${(p95 / scale).toFixed(2)} ${unit}${change}`,
+  );
   if (budget !== undefined) {
     const allowed = Number(budget);
-    if (budget.trim() === '' || !Number.isFinite(allowed) || allowed < 0 || increase === undefined) {
+    if (
+      budget.trim() === '' ||
+      !Number.isFinite(allowed) ||
+      allowed < 0 ||
+      increase === undefined
+    ) {
       throw new Error(`A ${name} budget requires a baseline and a nonnegative percentage`);
     }
     if (increase > allowed) {
@@ -99,5 +131,8 @@ for (const [name, key, unit, scale, budget] of metrics) {
 }
 
 mkdirSync(dirname(destination), { recursive: true });
-writeFileSync(destination, JSON.stringify({ workload, samples, summary, comparison, paired }, null, 2) + '\n');
+writeFileSync(
+  destination,
+  JSON.stringify({ workload, samples, summary, comparison, paired }, null, 2) + '\n',
+);
 console.log(`Samples saved to ${destination}`);

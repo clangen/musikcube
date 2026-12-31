@@ -23,9 +23,12 @@ async function main() {
   const server = https.createServer({ cert: readFileSync(cert), key: readFileSync(key) });
   server.on('upgrade', (request, socket) => {
     socket.on('error', () => {});
-    const accept = createHash('sha1').update(request.headers['sec-websocket-key'] +
-      '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    const accept = createHash('sha1')
+      .update(request.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+      .digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
     let input = Buffer.alloc(0);
     socket.on('data', chunk => {
       input = Buffer.concat([input, chunk]);
@@ -35,7 +38,7 @@ async function main() {
         return;
       }
       const payload = Buffer.from(input.subarray(6, 11));
-      for (let i = 0; i < payload.length; ++i) payload[i] ^= input[2 + i % 4];
+      for (let i = 0; i < payload.length; ++i) payload[i] ^= input[2 + (i % 4)];
       if (payload.toString() !== 'hello') {
         socket.destroy(new Error('unexpected client payload'));
         return;
@@ -49,4 +52,7 @@ async function main() {
   await run(invalid, 'fail');
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

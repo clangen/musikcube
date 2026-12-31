@@ -1,7 +1,14 @@
 /* Exercise the readelf audit through its CLI with a relocatable dependency. */
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} = require('node:fs');
 const { join } = require('node:path');
 
 const { fixupRuntime } = require('../../script/linux/runtime');
@@ -17,13 +24,15 @@ const dependency = 'libaudit-fixture.so.1';
 function compile(...args) {
   const result = spawnSync(compiler, ['-O2', ...args], {
     encoding: 'utf8',
-    env: { ...process.env, TMPDIR: root }
+    env: { ...process.env, TMPDIR: root },
   });
   assert.equal(result.status, 0, result.stderr);
 }
 
 function audit(target, ...args) {
-  return spawnSync(process.execPath, [scanner, root, '--target', target, ...args], { encoding: 'utf8' });
+  return spawnSync(process.execPath, [scanner, root, '--target', target, ...args], {
+    encoding: 'utf8',
+  });
 }
 
 try {
@@ -46,26 +55,55 @@ try {
   copyFileSync(join(root, 'musikcube'), join(packageRoot, 'musikcube'));
   copyFileSync(join(root, 'musikcubed'), join(packageRoot, 'musikcubed'));
   writeFileSync(source, 'int fixture(void) { return 0; }\n');
-  compile('-shared', '-fPIC', '-Wl,-soname,libmusikcore.so', source,
-    '-o', join(packageRoot, 'libmusikcore.so'));
+  compile(
+    '-shared',
+    '-fPIC',
+    '-Wl,-soname,libmusikcore.so',
+    source,
+    '-o',
+    join(packageRoot, 'libmusikcore.so'),
+  );
   writeFileSync(source, 'int fixture(void); int server(void) { return fixture(); }\n');
-  compile('-shared', '-fPIC', source, join(packageRoot, 'libmusikcore.so'),
-    '-o', join(packageRoot, 'plugins', 'libserver.so'));
-  const files = ['musikcube', 'musikcubed', 'libmusikcore.so', 'plugins/libserver.so', 'lib/' + dependency];
+  compile(
+    '-shared',
+    '-fPIC',
+    source,
+    join(packageRoot, 'libmusikcore.so'),
+    '-o',
+    join(packageRoot, 'plugins', 'libserver.so'),
+  );
+  const files = [
+    'musikcube',
+    'musikcubed',
+    'libmusikcore.so',
+    'plugins/libserver.so',
+    'lib/' + dependency,
+  ];
   fixupRuntime(packageRoot, files, (command, args, options) => {
     assert.equal(args.at(-1), join(packageRoot, 'lib', dependency));
     return run(command, args, options);
   });
-  const stagedAudit = () => spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64'],
-    { encoding: 'utf8' });
+  const stagedAudit = () =>
+    spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64'], { encoding: 'utf8' });
   const brokenPlugin = stagedAudit();
   assert.equal(brokenPlugin.status, 1);
   assert.match(brokenPlugin.stderr, /libmusikcore\.so \(not found on packaged search paths\)/);
-  assert.equal(run('patchelf', ['--print-rpath', join(packageRoot, 'lib', dependency)],
-    { capture: true }).trim(), '$ORIGIN');
+  assert.equal(
+    run('patchelf', ['--print-rpath', join(packageRoot, 'lib', dependency)], {
+      capture: true,
+    }).trim(),
+    '$ORIGIN',
+  );
 
-  compile('-shared', '-fPIC', source, join(packageRoot, 'libmusikcore.so'), '-Wl,-rpath,$ORIGIN/..',
-    '-o', join(packageRoot, 'plugins', 'libserver.so'));
+  compile(
+    '-shared',
+    '-fPIC',
+    source,
+    join(packageRoot, 'libmusikcore.so'),
+    '-Wl,-rpath,$ORIGIN/..',
+    '-o',
+    join(packageRoot, 'plugins', 'libserver.so'),
+  );
   fixupRuntime(packageRoot, files, (command, args, options) => {
     assert.ok(!args.includes('--set-rpath'), 'unchanged paths should not require patching');
     return run(command, args, options);
@@ -76,8 +114,11 @@ try {
   /* a partial build only needs its selected targets. a full archive must
   still fail the audit when a required executable is missing. */
   rmSync(join(packageRoot, 'musikcube'));
-  const partial = spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64',
-    '--files', ...files.slice(1)], { encoding: 'utf8' });
+  const partial = spawnSync(
+    process.execPath,
+    [scanner, packageRoot, '--target', 'x86_64', '--files', ...files.slice(1)],
+    { encoding: 'utf8' },
+  );
   assert.equal(partial.status, 0, partial.stderr);
   assert.equal(spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64']).status, 1);
 
@@ -101,7 +142,10 @@ try {
   renameSync(output, join(plugins, 'libunrelated.so'));
   const unexpectedHostDependency = audit('x86_64');
   assert.equal(unexpectedHostDependency.status, 1);
-  assert.match(unexpectedHostDependency.stderr, /libasound\.so\.2 \(not found on packaged search paths\)/);
+  assert.match(
+    unexpectedHostDependency.stderr,
+    /libasound\.so\.2 \(not found on packaged search paths\)/,
+  );
   rmSync(join(plugins, 'libunrelated.so'));
 
   renameSync(join(lib, dependency), join(plugins, dependency));
@@ -115,7 +159,9 @@ try {
   const absolutePath = audit('x86_64');
   assert.equal(absolutePath.status, 1);
   assert.match(absolutePath.stderr, /non-relocatable search path/);
-  const hostAudit = spawnSync(process.execPath, [scanner, root, '--files', 'musikcube'], { encoding: 'utf8' });
+  const hostAudit = spawnSync(process.execPath, [scanner, root, '--files', 'musikcube'], {
+    encoding: 'utf8',
+  });
   assert.equal(hostAudit.status, 1);
   assert.match(hostAudit.stderr, /non-relocatable search path/);
 } finally {

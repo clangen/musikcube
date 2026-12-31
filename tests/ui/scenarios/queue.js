@@ -1,7 +1,15 @@
 /* Add a track through Search, then verify the queue and playback. */
 const {
-  QUEUE_TITLE, END, UP, DOWN, HOME, FIRST_TRACK, SECOND_TRACK,
-  focusFirstSearchTrack, expectSelectedSearchTrack, expectQueueRow,
+  QUEUE_TITLE,
+  END,
+  UP,
+  DOWN,
+  HOME,
+  FIRST_TRACK,
+  SECOND_TRACK,
+  focusFirstSearchTrack,
+  expectSelectedSearchTrack,
+  expectQueueRow,
 } = require('../support/library');
 
 const { checkReorderContinuity } = require('../support/reorder');
@@ -37,13 +45,20 @@ async function checkQueue(terminal, queuedTrack) {
   terminal.send(',');
   await terminal.waitFor(() => {
     const text = terminal.screen.text();
-    return shuffleColor() && shuffleColor() !== off && text.includes(queuedTrack) && text.includes(SECOND_TRACK);
+    return (
+      shuffleColor() &&
+      shuffleColor() !== off &&
+      text.includes(queuedTrack) &&
+      text.includes(SECOND_TRACK)
+    );
   }, 'shuffle enabled with both queue rows visible');
 
   const text = terminal.screen.text();
   terminal.send(text.indexOf(queuedTrack) < text.indexOf(SECOND_TRACK) ? HOME : END);
   await expectSelectedSearchTrack(terminal, queuedTrack);
-  await terminal.press(process.platform === 'darwin' ? '\x7f' : '\x1b[3~', SECOND_TRACK, { absent: queuedTrack });
+  await terminal.press(process.platform === 'darwin' ? '\x7f' : '\x1b[3~', SECOND_TRACK, {
+    absent: queuedTrack,
+  });
   terminal.send(',');
   await terminal.waitFor(() => shuffleColor() === off, 'shuffle disabled');
   await terminal.expect(SECOND_TRACK, { absent: queuedTrack });

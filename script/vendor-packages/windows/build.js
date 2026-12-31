@@ -1,6 +1,15 @@
 const { createHash } = require('node:crypto');
-const { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync,
-  renameSync } = require('node:fs');
+const {
+  closeSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  renameSync,
+} = require('node:fs');
 const { join } = require('node:path');
 const run = require('../../shared/run');
 const { source: input, verifyArchive } = require('../sources');
@@ -10,9 +19,13 @@ const buildOpenSSL = require('./openssl');
 const buildMicrohttpd = require('./libmicrohttpd');
 
 const cmakeOptions = [
-  '-G', 'Ninja', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
-  '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW',
-  '-DBUILD_SHARED_LIBS=OFF', '-DBUILD_TESTING=OFF',
+  '-G',
+  'Ninja',
+  '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+  '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW',
+  '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW',
+  '-DBUILD_SHARED_LIBS=OFF',
+  '-DBUILD_TESTING=OFF',
 ];
 const recipes = {
   ogg: ['-DINSTALL_DOCS=OFF'],
@@ -20,28 +33,54 @@ const recipes = {
   opus: ['-DOPUS_STATIC_RUNTIME=ON', '-DOPUS_INSTALL_PKG_CONFIG_MODULE=ON'],
   zlib: ['-DZLIB_BUILD_TESTING=OFF', '-DZLIB_BUILD_SHARED=OFF', '-DZLIB_BUILD_STATIC=ON'],
   /* keep the debug runtime but silence GME's stdout diagnostics over the TUI. */
-  gme: ['-DGME_BUILD_EXAMPLES=OFF', '-DGME_ENABLE_UBSAN=OFF', '-DCMAKE_REQUIRE_FIND_PACKAGE_ZLIB=ON',
-    '-UCMAKE_CXX_FLAGS', '-DCMAKE_CXX_FLAGS_INIT=/DNDEBUG'],
-  taglib: ['-DENABLE_STATIC_RUNTIME=ON', '-DBUILD_BINDINGS=OFF', '-DCMAKE_REQUIRE_FIND_PACKAGE_ZLIB=ON'],
+  gme: [
+    '-DGME_BUILD_EXAMPLES=OFF',
+    '-DGME_ENABLE_UBSAN=OFF',
+    '-DCMAKE_REQUIRE_FIND_PACKAGE_ZLIB=ON',
+    '-UCMAKE_CXX_FLAGS',
+    '-DCMAKE_CXX_FLAGS_INIT=/DNDEBUG',
+  ],
+  taglib: [
+    '-DENABLE_STATIC_RUNTIME=ON',
+    '-DBUILD_BINDINGS=OFF',
+    '-DCMAKE_REQUIRE_FIND_PACKAGE_ZLIB=ON',
+  ],
   mpg123: ['-DUSE_MODULES=OFF', '-DBUILD_PROGRAMS=OFF'],
   ...projectm.options,
   curl: require('./curl'),
 };
 
-module.exports = function createBuild({ work, env, download, omitDebugInfo, verbose, version, yasm }) {
+module.exports = function createBuild({
+  work,
+  env,
+  download,
+  omitDebugInfo,
+  verbose,
+  version,
+  yasm,
+}) {
   const downloads = join(work, 'downloads');
   /* a changed source or patch needs a fresh CMake cache and install tree. */
-  const digest = createHash('sha256').update(version).update(JSON.stringify(require('../manifest.json').archives));
+  const digest = createHash('sha256')
+    .update(version)
+    .update(JSON.stringify(require('../manifest.json').archives));
   for (const path of patchFiles) {
     digest.update(readFileSync(path));
   }
-  const root = join(work, 'msvc-' + digest.digest('hex').slice(0, 12) + (omitDebugInfo ? '-stripped' : ''));
+  const root = join(
+    work,
+    'msvc-' + digest.digest('hex').slice(0, 12) + (omitDebugInfo ? '-stripped' : ''),
+  );
   mkdirSync(downloads, { recursive: true });
   mkdirSync(root, { recursive: true });
 
   function execute(name, command, args, options = {}) {
     if (verbose) {
-      return run(command, args, { env, stdio: [options.input ? 'pipe' : 'ignore', 'inherit', 'inherit'], ...options });
+      return run(command, args, {
+        env,
+        stdio: [options.input ? 'pipe' : 'ignore', 'inherit', 'inherit'],
+        ...options,
+      });
     }
     const log = join(root, name + '.log');
     const fd = openSync(log, 'w');
@@ -78,8 +117,13 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
       if (name === 'sdl') {
         options.push('--exclude', '*/android-project-ant');
       }
-      execute('extract-' + name, join(env.SYSTEMROOT, 'System32', 'tar.exe'),
-        ['-xf', archive(name), '-C', temp, ...options]);
+      execute('extract-' + name, join(env.SYSTEMROOT, 'System32', 'tar.exe'), [
+        '-xf',
+        archive(name),
+        '-C',
+        temp,
+        ...options,
+      ]);
       if (name === 'projectm') {
         projectm.patch(temp, { root, env, execute });
       }
@@ -103,10 +147,15 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
     const out = prefix(config);
     const debug = config === 'Debug';
     let directory = src;
-    const options = [...cmakeOptions, '-DCMAKE_BUILD_TYPE=' + config, '-DCMAKE_INSTALL_PREFIX=' + out,
-      '-DCMAKE_PREFIX_PATH=' + out, '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' + (debug ? 'Debug' : ''),
+    const options = [
+      ...cmakeOptions,
+      '-DCMAKE_BUILD_TYPE=' + config,
+      '-DCMAKE_INSTALL_PREFIX=' + out,
+      '-DCMAKE_PREFIX_PATH=' + out,
+      '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' + (debug ? 'Debug' : ''),
       '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=' + (omitDebugInfo ? '' : 'Embedded'),
-      ...(recipes[name] ?? [])];
+      ...(recipes[name] ?? []),
+    ];
     if (name === 'mpg123') {
       directory = join(src, 'ports', 'cmake');
       options.push('-DYASM_ASSEMBLER:FILEPATH=' + yasm);
@@ -116,8 +165,10 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
       options.push('-DUPSTREAM:PATH=' + src);
     }
     if (name === 'gme' || name === 'taglib' || name === 'curl') {
-      options.push('-DZLIB_LIBRARY:FILEPATH=' + join(out, 'lib', debug ? 'libzsd.lib' : 'libzs.lib'),
-        '-DZLIB_INCLUDE_DIR:PATH=' + join(out, 'include'));
+      options.push(
+        '-DZLIB_LIBRARY:FILEPATH=' + join(out, 'lib', debug ? 'libzsd.lib' : 'libzs.lib'),
+        '-DZLIB_INCLUDE_DIR:PATH=' + join(out, 'include'),
+      );
     }
     console.log('Building ' + name + ' (' + config + ')');
     execute(key + '-configure', 'cmake.exe', ['-S', directory, '-B', build, ...options]);
@@ -130,7 +181,9 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
     /* the install prefix can contain headers from earlier, unrelated builds. */
     function stageHeaders(...names) {
       for (const name of names) {
-        cpSync(join(prefix('Release'), 'include', name), join(stage.headers, name), { recursive: true });
+        cpSync(join(prefix('Release'), 'include', name), join(stage.headers, name), {
+          recursive: true,
+        });
       }
     }
     if (library === 'curl') {
@@ -147,7 +200,10 @@ module.exports = function createBuild({ work, env, download, omitDebugInfo, verb
         function stageLib(name, input = name) {
           const path = join(prefix(config), 'lib', input + '.lib');
           /* libmicrohttpd's static project embeds Winsock's import archive. */
-          if (name !== 'libmicrohttpd' && readFileSync(path).includes(Buffer.from('__IMPORT_DESCRIPTOR_'))) {
+          if (
+            name !== 'libmicrohttpd' &&
+            readFileSync(path).includes(Buffer.from('__IMPORT_DESCRIPTOR_'))
+          ) {
             throw new Error('Expected a static archive, found an import library: ' + path);
           }
           copyFileSync(path, join(stage.lib, name + suffix + '.lib'));

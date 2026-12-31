@@ -32,14 +32,19 @@ async function main() {
   /* each client signals when it has read the prefix. waiting for that signal
   lets the test overlap both transfers without relying on a timer. */
   function start(expected) {
-    const child = spawn(executable, ['--cache-client', root, data, url, expected],
-      { stdio: ['ignore', 'pipe', 'inherit'], timeout: 10000, killSignal: 'SIGKILL' });
+    const child = spawn(executable, ['--cache-client', root, data, url, expected], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      timeout: 10000,
+      killSignal: 'SIGKILL',
+    });
     const done = once(child, 'exit');
     children.push({ child, done });
 
     const ready = Promise.race([
       once(child.stdout, 'data').then(([text]) => assert.equal(text.toString().trim(), 'ready')),
-      done.then(() => { throw new Error('client exited before publishing its first chunk'); }),
+      done.then(() => {
+        throw new Error('client exited before publishing its first chunk');
+      }),
     ]);
     return { child, ready, done };
   }
@@ -74,4 +79,7 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

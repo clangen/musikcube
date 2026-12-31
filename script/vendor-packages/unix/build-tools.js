@@ -1,8 +1,19 @@
 /* keep desktop and iOS builds on the same download, extraction and logging path. */
 const { spawnSync } = require('child_process');
 const {
-  closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, mkdtempSync,
-  openSync, readdirSync, readSync, realpathSync, renameSync, rmSync, symlinkSync,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
 } = require('fs');
 const { basename, join } = require('path');
 const { verifyArchive } = require('../sources');
@@ -11,7 +22,10 @@ const retryDownload = require('../../shared/retry-download');
 function cleanLibraries(lib, versionedLibraries) {
   /* the desktop visualizer still needs its two static libraries at link time. */
   for (const file of readdirSync(lib)) {
-    if ((file.endsWith('.a') && !['libprojectM-4.a', 'libSDL2.a'].includes(file)) || file.endsWith('.la')) {
+    if (
+      (file.endsWith('.a') && !['libprojectM-4.a', 'libSDL2.a'].includes(file)) ||
+      file.endsWith('.la')
+    ) {
       rmSync(join(lib, file));
     }
   }
@@ -46,8 +60,11 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
         log = openSync(join(logDir, 'output'), 'w+');
       }
 
-      const stdio = capture ? ['ignore', 'pipe', 'inherit']
-        : logDir ? ['inherit', log, log] : 'inherit';
+      const stdio = capture
+        ? ['ignore', 'pipe', 'inherit']
+        : logDir
+          ? ['inherit', log, log]
+          : 'inherit';
       const result = spawnSync(program, args, {
         encoding: 'utf8',
         stdio,
@@ -150,8 +167,13 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
         try {
           renameSync(previous, destination);
         } catch (restore) {
-          throw new Error(error.message + '\nRestore failed. Previous installation retained at ' + previous +
-            '\n' + restore.message);
+          throw new Error(
+            error.message +
+              '\nRestore failed. Previous installation retained at ' +
+              previous +
+              '\n' +
+              restore.message,
+          );
         }
       }
       throw error;
@@ -162,5 +184,13 @@ module.exports = function vendorBuildTools(buildDirectory, fallbackArchives = []
     }
   }
 
-  return { cleanLibraries, download, resolvePackages, extractPackages, installDirectory, run, scratch };
+  return {
+    cleanLibraries,
+    download,
+    resolvePackages,
+    extractPackages,
+    installDirectory,
+    run,
+    scratch,
+  };
 };

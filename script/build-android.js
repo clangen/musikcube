@@ -14,7 +14,14 @@ function main(args) {
     throw new Error(usage);
   }
 
-  const { command, args: gradleArgs, cwd, env, output, directory } = buildConfiguration(configuration);
+  const {
+    command,
+    args: gradleArgs,
+    cwd,
+    env,
+    output,
+    directory,
+  } = buildConfiguration(configuration);
   run(command, gradleArgs, { cwd, env });
 
   /* Gradle's metadata identifies this build even if older signed APKs are present. */

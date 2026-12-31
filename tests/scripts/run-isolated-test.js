@@ -64,8 +64,9 @@ const fixtures = ['origin', 'destination'].map(name => {
   return directory;
 });
 
-const expanded = args.map(value => value === '@origin' ? fixtures[0]
-  : value === '@destination' ? fixtures[1] : value);
+const expanded = args.map(value =>
+  value === '@origin' ? fixtures[0] : value === '@destination' ? fixtures[1] : value,
+);
 
 /* Bound the child lifetime and redirect both Unix and Windows setting roots. */
 const result = spawnSync(command, expanded, {
@@ -82,15 +83,20 @@ const result = spawnSync(command, expanded, {
 
 /* Windows reports either CRT abort or fast-fail termination; Unix reports
 SIGABRT. callers also check the expected fatal diagnostic. */
-const passed = !result.error && (expectAbort
-  ? result.signal === 'SIGABRT' || process.platform === 'win32' && (result.status === 3 || (result.status >>> 0) === 0xc0000409)
-  : result.status === 0);
+const passed =
+  !result.error &&
+  (expectAbort
+    ? result.signal === 'SIGABRT' ||
+      (process.platform === 'win32' && (result.status === 3 || result.status >>> 0 === 0xc0000409))
+    : result.status === 0);
 
 if (passed) {
   /* windows can briefly keep staged files locked after the test exits. */
   rmSync(root, { recursive: true, maxRetries: 3 });
 } else {
-  console.error(`Test failed (${result.signal || `exit ${result.status}`}); isolated fixture retained at ${root}`);
+  console.error(
+    `Test failed (${result.signal || `exit ${result.status}`}); isolated fixture retained at ${root}`,
+  );
 }
 if (result.error) console.error(result.error.message);
 

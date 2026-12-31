@@ -1,7 +1,15 @@
 const run = require('../shared/run');
 const {
-  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync,
-  readdirSync, realpathSync, renameSync, rmSync, unlinkSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
 } = require('node:fs');
 const { delimiter, dirname, extname, join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
@@ -13,18 +21,30 @@ const root = require('../shared/root');
 const support = join(root, 'script/vendor-packages/windows');
 const sharedLibraries = {
   curl: [['libcurl', 'libcurl', 'libcurl_imp', 'curl']],
-  openssl: [['openssl', 'libssl', 'ssl'], ['openssl', 'libcrypto', 'crypto']],
+  openssl: [
+    ['openssl', 'libssl', 'ssl'],
+    ['openssl', 'libcrypto', 'crypto'],
+  ],
 };
 
 function download(url, path) {
-  retryDownload(() => run(join(process.env.SystemRoot, 'System32', 'curl.exe'), [
-    '--fail', '--silent', '--show-error', '--location', '--output', path, url,
-  ]));
+  retryDownload(() =>
+    run(join(process.env.SystemRoot, 'System32', 'curl.exe'), [
+      '--fail',
+      '--silent',
+      '--show-error',
+      '--location',
+      '--output',
+      path,
+      url,
+    ]),
+  );
 }
 
 function missingMsysTools(root, packages) {
-  return ['usr/bin/bash.exe', ...Object.values(packages)]
-    .filter(tool => !existsSync(join(root, tool)));
+  return ['usr/bin/bash.exe', ...Object.values(packages)].filter(
+    tool => !existsSync(join(root, tool)),
+  );
 }
 
 function provisionMsys2(root, portable, builder, packages) {
@@ -45,13 +65,22 @@ function provisionMsys2(root, portable, builder, packages) {
     renameSync(extraction, dirname(root));
   }
 
-  run(bash, ['--login', '-c', [
-    "trap 'gpgconf --homedir /etc/pacman.d/gnupg --kill all' EXIT",
-    'pacman -Sy --noconfirm --needed msys2-keyring && ' +
-      'pacman -S --noconfirm --needed ' + Object.keys(packages).join(' '),
-  ].join('; ')], {
-    env: { ...process.env, MSYSTEM: 'MSYS', CHERE_INVOKING: '1', MSYS2_PATH_TYPE: 'minimal' },
-  });
+  run(
+    bash,
+    [
+      '--login',
+      '-c',
+      [
+        "trap 'gpgconf --homedir /etc/pacman.d/gnupg --kill all' EXIT",
+        'pacman -Sy --noconfirm --needed msys2-keyring && ' +
+          'pacman -S --noconfirm --needed ' +
+          Object.keys(packages).join(' '),
+      ].join('; '),
+    ],
+    {
+      env: { ...process.env, MSYSTEM: 'MSYS', CHERE_INVOKING: '1', MSYS2_PATH_TYPE: 'minimal' },
+    },
+  );
 
   const stillMissing = missingMsysTools(root, packages);
   if (stillMissing.length) throw new Error('Portable MSYS2 is missing ' + stillMissing.join(', '));
@@ -69,10 +98,20 @@ function buildFfmpeg(builder, msys, tools, env) {
   mkdirSync(install);
 
   const bin = join(msys, 'usr', 'bin');
-  builder.execute('ffmpeg', join(bin, 'bash.exe'), [
-    join(support, 'build-ffmpeg.sh'), source, install, installed, build, tools.native,
-    ...ffmpegOptions,
-  ], { env: { ...env, PATH: bin + delimiter + env.PATH } });
+  builder.execute(
+    'ffmpeg',
+    join(bin, 'bash.exe'),
+    [
+      join(support, 'build-ffmpeg.sh'),
+      source,
+      install,
+      installed,
+      build,
+      tools.native,
+      ...ffmpegOptions,
+    ],
+    { env: { ...env, PATH: bin + delimiter + env.PATH } },
+  );
 
   return install;
 }
@@ -84,12 +123,15 @@ function mkdir(path) {
 
 function stageShared(stage, dumpbin, prefix, [group, name, ...aliases]) {
   const candidates = [name, ...aliases].flatMap(candidate =>
-    ['lib', 'bin'].map(directory => join(prefix, directory, candidate + '.lib')));
+    ['lib', 'bin'].map(directory => join(prefix, directory, candidate + '.lib')),
+  );
   const library = candidates.find(existsSync);
   if (!library) throw new Error('Missing import library for ' + name + ' under ' + prefix);
 
   const output = run(dumpbin, ['/headers', library], { capture: true });
-  const dlls = [...new Set([...output.matchAll(/DLL name\s*:\s*(\S+\.dll)/gi)].map(match => match[1]))];
+  const dlls = [
+    ...new Set([...output.matchAll(/DLL name\s*:\s*(\S+\.dll)/gi)].map(match => match[1])),
+  ];
   if (dlls.length !== 1) throw new Error('Expected one DLL in ' + library);
 
   copyFileSync(join(prefix, 'bin', dlls[0]), join(mkdir(join(stage.dll, group)), dlls[0]));
@@ -123,7 +165,9 @@ function binariesIn(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return binariesIn(path);
-    return entry.isFile() && ['.dll', '.exe'].includes(extname(entry.name).toLowerCase()) ? [path] : [];
+    return entry.isFile() && ['.dll', '.exe'].includes(extname(entry.name).toLowerCase())
+      ? [path]
+      : [];
   });
 }
 
@@ -132,7 +176,8 @@ function auditImports(dumpbin, directory) {
   if (!binaries.length) throw new Error('No Windows binaries in ' + directory);
 
   const failures = [];
-  const forbidden = /^\s*((?:msys-|cyg|libgcc|libstdc\+\+|libwinpthread|libssp|libunwind|libc\+\+|vcruntime|msvcp|msvcr\d|concrt|ucrtbase|api-ms-win-crt)[\w+.-]*\.dll)\s*$/gim;
+  const forbidden =
+    /^\s*((?:msys-|cyg|libgcc|libstdc\+\+|libwinpthread|libssp|libunwind|libc\+\+|vcruntime|msvcp|msvcr\d|concrt|ucrtbase|api-ms-win-crt)[\w+.-]*\.dll)\s*$/gim;
   for (const binary of binaries) {
     if (!/8664 machine/.test(run(dumpbin, ['/headers', binary], { capture: true }))) {
       failures.push(binary + ': expected x64');
@@ -141,7 +186,8 @@ function auditImports(dumpbin, directory) {
     for (const match of imports.matchAll(forbidden)) failures.push(binary + ': ' + match[1]);
   }
 
-  if (failures.length) throw new Error('Bundle failed its architecture or runtime check:\n' + failures.join('\n'));
+  if (failures.length)
+    throw new Error('Bundle failed its architecture or runtime check:\n' + failures.join('\n'));
   console.log('Checked ' + binaries.length + ' x64 binaries in ' + directory + '.');
 }
 
@@ -203,21 +249,24 @@ function main(args) {
   });
 
   if (values.help) {
-    console.log([
-      'Usage: node script/build-vendor-libraries.js [options]',
-      '  --library <all|curl|openssl|lame|libopenmpt|ffmpeg|static>  (curl and openssl are optional)',
-      '  --msys-root <path>       Use an existing MSYS2 installation',
-      '  --ffmpeg-install <path>  Stage a completed FFmpeg installation',
-      '  --preflight              Check tools without downloading or building',
-      '  --audit-directory <path> Check an existing set of Windows binaries',
-      '  --clean-work             Remove vendor/.build/ after publishing',
-      '  --no-debug-info          Omit embedded debug information from static libraries',
-      '  --verbose                Stream compiler and build tool output',
-    ].join('\n'));
+    console.log(
+      [
+        'Usage: node script/build-vendor-libraries.js [options]',
+        '  --library <all|curl|openssl|lame|libopenmpt|ffmpeg|static>  (curl and openssl are optional)',
+        '  --msys-root <path>       Use an existing MSYS2 installation',
+        '  --ffmpeg-install <path>  Stage a completed FFmpeg installation',
+        '  --preflight              Check tools without downloading or building',
+        '  --audit-directory <path> Check an existing set of Windows binaries',
+        '  --clean-work             Remove vendor/.build/ after publishing',
+        '  --no-debug-info          Omit embedded debug information from static libraries',
+        '  --verbose                Stream compiler and build tool output',
+      ].join('\n'),
+    );
     return;
   }
 
-  if (process.platform !== 'win32') throw new Error('This entry point builds Windows vendor libraries.');
+  if (process.platform !== 'win32')
+    throw new Error('This entry point builds Windows vendor libraries.');
 
   const { library, tools, env, needsFfmpeg, reuse, msys, yasm } = vendorConfiguration(values);
   if (values['audit-directory']) {
@@ -228,21 +277,31 @@ function main(args) {
   if (values.preflight) {
     console.log('Visual Studio x64 tools: ' + tools.native);
     for (const command of ['git.exe', 'cmake.exe', 'ninja.exe']) {
-      console.log(command + ' ' + run(command, ['--version'], { env, capture: true }).split(/\r?\n/)[0]);
+      console.log(
+        command + ' ' + run(command, ['--version'], { env, capture: true }).split(/\r?\n/)[0],
+      );
     }
     if (msys) {
       const missing = missingMsysTools(msys.root, msys.packages);
       if (missing.length && !msys.portable) {
         throw new Error('Missing MSYS2 tools: ' + missing.join(', '));
       }
-      console.log((missing.length ? 'MSYS2 will be provisioned under ' : 'MSYS2 build tools: ') + msys.root);
+      console.log(
+        (missing.length ? 'MSYS2 will be provisioned under ' : 'MSYS2 build tools: ') + msys.root,
+      );
     }
     return;
   }
 
   const omitDebugInfo = values['no-debug-info'];
   const builder = createBuild({
-    work, env, download, omitDebugInfo, verbose: values.verbose, version: tools.version, yasm,
+    work,
+    env,
+    download,
+    omitDebugInfo,
+    verbose: values.verbose,
+    version: tools.version,
+    yasm,
   });
 
   if (msys) {
@@ -252,7 +311,7 @@ function main(args) {
     builder.execute('yasm-version', yasm, ['--version']);
   }
 
-  const ffmpeg = needsFfmpeg ? reuse ?? buildFfmpeg(builder, msys.root, tools, env) : null;
+  const ffmpeg = needsFfmpeg ? (reuse ?? buildFfmpeg(builder, msys.root, tools, env)) : null;
   const stage = stageBundle(builder, ffmpeg, library, tools.dumpbin);
   if (binariesIn(stage.dll).length) auditImports(tools.dumpbin, stage.dll);
   publishBundle(stage);

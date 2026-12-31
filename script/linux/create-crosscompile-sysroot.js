@@ -69,18 +69,16 @@ const CLEANUP_FILES = [
  * Uses `apt-cache` to resolve a list of package dependencies for
  * the specified package.
  */
-const getPackageDependencies = async (packageName) => {
+const getPackageDependencies = async packageName => {
   const rawOutput = (
     await exec(
-      `apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances ${packageName}`
+      `apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances ${packageName}`,
     )
   ).stdout.split('\n');
   const packages = rawOutput
-    .filter((e) => e.indexOf('Depends:') >= 0)
-    .map((e) => e.replace('Depends:', '').trim())
-    .filter(
-      (e) => !(e.startsWith('Pre ') || e.startsWith('<') || e.startsWith('|'))
-    );
+    .filter(e => e.indexOf('Depends:') >= 0)
+    .map(e => e.replace('Depends:', '').trim())
+    .filter(e => !(e.startsWith('Pre ') || e.startsWith('<') || e.startsWith('|')));
   return packages;
 };
 
@@ -88,26 +86,23 @@ const getPackageDependencies = async (packageName) => {
  * Uses `apt download` to get a list of download URLs from
  * the specified list of packages.
  */
-const getPackageDownloadUrls = async (packages) => {
-  const rawOutput = (
-    await exec(`apt download --print-uris ${packages.join(' ')}`)
-  ).stdout.split('\n');
+const getPackageDownloadUrls = async packages => {
+  const rawOutput = (await exec(`apt download --print-uris ${packages.join(' ')}`)).stdout.split(
+    '\n',
+  );
   const downloadUrls = rawOutput
-    .filter((e) => e.trim().length > 0)
-    .map((e) => e.split(' ')[0].trim().replace(/'/g, ''));
+    .filter(e => e.trim().length > 0)
+    .map(e => e.split(' ')[0].trim().replace(/'/g, ''));
   return downloadUrls;
 };
 
 /**
  * Downloads and extracts a list of deb URLs
  */
-const downloadAndExtract = async (downloadUrls) => {
+const downloadAndExtract = async downloadUrls => {
   for (let i = 0; i < downloadUrls.length; i++) {
     const fn = decodeURIComponent(downloadUrls[i].split('/').pop());
-    console.log(
-      `processing [${i + 1}/${downloadUrls.length}]`,
-      downloadUrls[i]
-    );
+    console.log(`processing [${i + 1}/${downloadUrls.length}]`, downloadUrls[i]);
     await exec(`wget ${downloadUrls[i]}`);
     await exec(`ar x ./${fn}`);
     if (fs.existsSync('data.tar.zst')) {
@@ -138,9 +133,7 @@ const downloadAndExtract = async (downloadUrls) => {
  */
 const convertAbsoluteToRelativeSymlinks = async () => {
   const root = process.cwd();
-  const symlinks = (await exec('find . -type l')).stdout
-    .split('\n')
-    .filter((e) => e.length > 0);
+  const symlinks = (await exec('find . -type l')).stdout.split('\n').filter(e => e.length > 0);
   for (let i = 0; i < symlinks.length; i++) {
     const dest = fs.readlinkSync(symlinks[i]);
     if (dest[0] === '/') {
@@ -148,7 +141,7 @@ const convertAbsoluteToRelativeSymlinks = async () => {
       const absoluteFrom = path.join(root, symlinks[i]);
       const relative = path.relative(path.dirname(absoluteFrom), absoluteTo);
       console.log(
-        `relinking\n * fn:   ${absoluteFrom}\n * from: ${absoluteTo}\n * to:   ${relative}`
+        `relinking\n * fn:   ${absoluteFrom}\n * from: ${absoluteTo}\n * to:   ${relative}`,
       );
       fs.unlinkSync(symlinks[i]);
       fs.symlinkSync(relative, symlinks[i]);
@@ -172,14 +165,8 @@ const main = async () => {
   await rmDebs();
   let dependencies = [];
   for (let i = 0; i < PACKAGE_NAMES.length; i++) {
-    console.log(
-      `scanning [${i + 1}/${PACKAGE_NAMES.length}]`,
-      PACKAGE_NAMES[i]
-    );
-    dependencies = [
-      ...dependencies,
-      ...(await getPackageDependencies(PACKAGE_NAMES[i])),
-    ];
+    console.log(`scanning [${i + 1}/${PACKAGE_NAMES.length}]`, PACKAGE_NAMES[i]);
+    dependencies = [...dependencies, ...(await getPackageDependencies(PACKAGE_NAMES[i]))];
   }
   const deduped = new Set([...PACKAGE_NAMES, ...dependencies]);
   for (let i = 0; i < EXCLUDE.length; i++) {

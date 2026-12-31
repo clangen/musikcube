@@ -25,7 +25,10 @@ test('desktop commands use the host profile and expose its supported apps', () =
 test('Linux and macOS select independent native recipes and tools', async () => {
   const native = linux.buildConfiguration('default', root);
   const apple = macos.buildConfiguration('default', root);
-  for (const [platform, config] of [[linux, native], [macos, apple]]) {
+  for (const [platform, config] of [
+    [linux, native],
+    [macos, apple],
+  ]) {
     await platform.vendorConfiguration(config, { root, out, pkgConfig: 'pkgconf' });
     assert.equal(config.env.PKG_CONFIG, 'pkgconf');
     assert.equal(config.makefileEnv, config.env);
@@ -71,17 +74,28 @@ test('Pi compiler profiles keep their vendor, FFmpeg and package targets aligned
     assert.equal(profile.osArch, 'linux_rpi_' + arch);
     assert.equal(profile.crossCompile, true);
     assert.ok(profile.packageCmake.includes('-DPACKAGE_ARCHITECTURE=armhf'));
-    assert.equal(profile.packageCmake.some(arg => arg.includes('libatomic1')), arch === 'armv6');
+    assert.equal(
+      profile.packageCmake.some(arg => arg.includes('libatomic1')),
+      arch === 'armv6',
+    );
 
     /* exercise the vendor recipe choices without fetching a cross compiler. */
     const config = linux.buildConfiguration(compiler, root);
     config.stageCompiler = () => {
       config.toolchain = { cmake: 'toolchain.cmake' };
-      Object.assign(config.env, { CC: 'gcc', CXX: 'g++', AR: 'ar', RANLIB: 'ranlib', STRIP: 'strip' });
+      Object.assign(config.env, {
+        CC: 'gcc',
+        CXX: 'g++',
+        AR: 'ar',
+        RANLIB: 'ranlib',
+        STRIP: 'strip',
+      });
     };
     await linux.vendorConfiguration(config, { root, out, pkgConfig: 'pkg-config' });
     assert.ok(config.ffmpeg.includes('--enable-cross-compile'));
     assert.equal(config.ffmpeg.includes('--disable-armv6t2'), arch === 'armv6');
-    assert.ok(config.configureProjectm(config).cmake.includes('-DMUSIKCUBE_XTOOLS_FILE=toolchain.cmake'));
+    assert.ok(
+      config.configureProjectm(config).cmake.includes('-DMUSIKCUBE_XTOOLS_FILE=toolchain.cmake'),
+    );
   }
 });

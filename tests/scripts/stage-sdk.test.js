@@ -17,23 +17,32 @@ test('SDK staging publishes both components only after successful installation',
   for (const path of ['script', 'src/musikcore/common/version.h']) {
     fs.cpSync(join(repo, path), join(source, path), { recursive: true });
   }
-  fs.writeFileSync(join(source, 'script/shared/build-config.js'), `
+  fs.writeFileSync(
+    join(source, 'script/shared/build-config.js'),
+    `
     exports.name = 'test';
     exports.sdkConfiguration = build => ({
       runtime: build + '/bin', cmake: [], jobs: '1', targets: ['probe'],
     });
-  `);
-  fs.writeFileSync(join(source, 'CMakeLists.txt'), `
+  `,
+  );
+  fs.writeFileSync(
+    join(source, 'CMakeLists.txt'),
+    `
     cmake_minimum_required(VERSION 3.21)
     project(Probe NONE)
     add_custom_target(probe)
     install(FILES core DESTINATION bin COMPONENT musikcoreSDK)
     install(FILES plugin DESTINATION bin/plugins COMPONENT musikcorePlugins)
-  `);
+  `,
+  );
 
   function stage() {
-    return spawnSync(process.execPath, [join(source, 'script/build-and-stage-sdk.js'),
-      '--output=consumer sdk'], { cwd: root, encoding: 'utf8' });
+    return spawnSync(
+      process.execPath,
+      [join(source, 'script/build-and-stage-sdk.js'), '--output=consumer sdk'],
+      { cwd: root, encoding: 'utf8' },
+    );
   }
 
   fs.mkdirSync(join(output, 'bin'), { recursive: true });

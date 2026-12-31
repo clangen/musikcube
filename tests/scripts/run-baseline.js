@@ -20,7 +20,8 @@ function run(args, env = process.env, capture = false) {
   });
 
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`Baseline command failed: ${result.signal || result.status}`);
+  if (result.status !== 0)
+    throw new Error(`Baseline command failed: ${result.signal || result.status}`);
 
   if (capture) process.stdout.write(result.stdout);
   return result.stdout || '';
@@ -34,7 +35,7 @@ function measurements(output) {
     const match = /^(?:profile )?([a-z0-9_]+): (.*)$/.exec(line);
     if (!match) continue;
 
-    const entry = values[match[1]] ||= {};
+    const entry = (values[match[1]] ||= {});
     for (const field of match[2].matchAll(/([a-z0-9_]+)=(-?[\d.]+)/g)) {
       entry[field[1]] = Number(field[2]);
     }
@@ -58,15 +59,25 @@ try {
   });
 
   if (values.help) {
-    console.log('Usage: node tests/scripts/run-baseline.js [--build-dir <dir>] [--config <name>] [--production-build-dir <configured dir>] [--timing-only] [--record <json>] [--compare <json>]');
+    console.log(
+      'Usage: node tests/scripts/run-baseline.js [--build-dir <dir>] [--config <name>] [--production-build-dir <configured dir>] [--timing-only] [--record <json>] [--compare <json>]',
+    );
   } else {
     /* Verify the public boundary first, then measure a fresh synthetic library. */
     const build = resolve(values['build-dir']);
-    run([join(__dirname, 'run-tests.js'), '--build-dir', build, '--config', values.config, '--abi-only']);
+    run([
+      join(__dirname, 'run-tests.js'),
+      '--build-dir',
+      build,
+      '--config',
+      values.config,
+      '--abi-only',
+    ]);
 
-    const binary = process.platform === 'win32'
-      ? join(build, 'bin/abi0', values.config, 'musikcore_api_baseline.exe')
-      : join(build, 'bin/abi0/musikcore_api_baseline');
+    const binary =
+      process.platform === 'win32'
+        ? join(build, 'bin/abi0', values.config, 'musikcore_api_baseline.exe')
+        : join(build, 'bin/abi0/musikcore_api_baseline');
 
     /* The injected helper observes dynamic allocations/copies; omit it for
        independent latency measurements without instrumentation overhead. */
@@ -75,33 +86,79 @@ try {
       env.DYLD_INSERT_LIBRARIES = join(build, 'tests/bin/libmusikcore_test_profile.dylib');
     }
 
-    let output = run([join(__dirname, 'run-isolated-test.js'), join(build, 'tests/bin/baseline'), binary, '@origin'], env, true);
+    let output = run(
+      [
+        join(__dirname, 'run-isolated-test.js'),
+        join(build, 'tests/bin/baseline'),
+        binary,
+        '@origin',
+      ],
+      env,
+      true,
+    );
 
     if (values['production-build-dir']) {
       /* Match configurations before measuring real local/loopback backends. */
       const production = resolve(values['production-build-dir']);
       const cache = readFileSync(join(production, 'CMakeCache.txt'), 'utf8');
       const configured = /^CMAKE_BUILD_TYPE:STRING=(.+)$/m.exec(cache)?.[1];
-      if (configured && configured !== values.config) throw new Error(`Production build is ${configured}, expected ${values.config}`);
+      if (configured && configured !== values.config)
+        throw new Error(`Production build is ${configured}, expected ${values.config}`);
 
-      const rebuilt = spawnSync('cmake', ['--build', production, '--config', values.config,
-        '--target', 'musikcube_tests', '--parallel', '6'], { cwd: source, stdio: 'inherit' });
-      if (rebuilt.error || rebuilt.status !== 0) throw new Error('Could not build production baseline fixtures');
+      const rebuilt = spawnSync(
+        'cmake',
+        [
+          '--build',
+          production,
+          '--config',
+          values.config,
+          '--target',
+          'musikcube_tests',
+          '--parallel',
+          '6',
+        ],
+        { cwd: source, stdio: 'inherit' },
+      );
+      if (rebuilt.error || rebuilt.status !== 0)
+        throw new Error('Could not build production baseline fixtures');
 
       /* Resolve the production runtime and seed its private two-track library. */
-      const indexer = readFileSync(join(production, 'tests/bin', `seed-library-${values.config}.txt`), 'utf8').trim();
+      const indexer = readFileSync(
+        join(production, 'tests/bin', `seed-library-${values.config}.txt`),
+        'utf8',
+      ).trim();
       const runtime = dirname(indexer);
       const extension = process.platform === 'win32' ? '.exe' : '';
 
-      const seeded = run([join(__dirname, 'seed-test-library.js'), '--embedded-lyrics', '--indexer',
-        indexer, production], process.env, true);
+      const seeded = run(
+        [
+          join(__dirname, 'seed-test-library.js'),
+          '--embedded-lyrics',
+          '--indexer',
+          indexer,
+          production,
+        ],
+        process.env,
+        true,
+      );
       const database = seeded.trimEnd().split(/\r?\n/).pop();
       const config = resolve(dirname(database), '../..');
 
       /* Reuse the seeded library for both backends and 10,000-entry playlists. */
-      output += run([join(__dirname, 'run-isolated-test.js'), join(production, 'tests/bin/baseline'),
-        join(runtime, `musikcore_remote_query_transport_test${extension}`), '--stage',
-        '--config-root', config, '--parity', database], env, true);
+      output += run(
+        [
+          join(__dirname, 'run-isolated-test.js'),
+          join(production, 'tests/bin/baseline'),
+          join(runtime, `musikcore_remote_query_transport_test${extension}`),
+          '--stage',
+          '--config-root',
+          config,
+          '--parity',
+          database,
+        ],
+        env,
+        true,
+      );
     }
 
     /* Store machine/build identity beside metrics so incompatible runs cannot
@@ -110,17 +167,24 @@ try {
       platform: process.platform,
       arch: process.arch,
       cpu: os.cpus()[0]?.model,
-      instrumentation: process.platform === 'darwin' && !values['timing-only'] ? 'dyld-allocator-copy' : 'none',
+      instrumentation:
+        process.platform === 'darwin' && !values['timing-only'] ? 'dyld-allocator-copy' : 'none',
       config: values.config,
       metrics: measurements(output),
     };
 
-    if (values.record) writeFileSync(resolve(values.record), JSON.stringify(report, null, 2) + '\n');
+    if (values.record)
+      writeFileSync(resolve(values.record), JSON.stringify(report, null, 2) + '\n');
 
     if (values.compare) {
       const previous = JSON.parse(readFileSync(resolve(values.compare), 'utf8'));
-      if (previous.platform !== report.platform || previous.arch !== report.arch || previous.config !== report.config ||
-          previous.cpu !== report.cpu || previous.instrumentation !== report.instrumentation) {
+      if (
+        previous.platform !== report.platform ||
+        previous.arch !== report.arch ||
+        previous.config !== report.config ||
+        previous.cpu !== report.cpu ||
+        previous.instrumentation !== report.instrumentation
+      ) {
         throw new Error('Compare equivalent platform, architecture, and build configurations.');
       }
 
@@ -150,7 +214,9 @@ try {
           }
 
           if (actual[field] > value * multiplier + allowance) {
-            failures.push(`${operation}.${field}: ${actual[field]} exceeds ${value * multiplier + allowance}`);
+            failures.push(
+              `${operation}.${field}: ${actual[field]} exceeds ${value * multiplier + allowance}`,
+            );
           }
         }
       }

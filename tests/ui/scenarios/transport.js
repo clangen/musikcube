@@ -50,8 +50,12 @@ async function openOutputGate() {
     events,
     history,
     trace,
-    get completed() { return completed; },
-    get error() { return error; },
+    get completed() {
+      return completed;
+    },
+    get error() {
+      return error;
+    },
     release() {
       released = true;
       record('driver released first PCM');
@@ -72,8 +76,17 @@ async function checkVolumeKeys(terminal) {
   };
   const inactive = volumeColor();
   terminal.send('\t');
-  await terminal.waitFor(() => volumeColor() && volumeColor() !== inactive, 'highlighted volume slider');
-  for (const [key, percent] of [['5', 50], ['1', 10], ['9', 90], ['`', 0], ['0', 100]]) {
+  await terminal.waitFor(
+    () => volumeColor() && volumeColor() !== inactive,
+    'highlighted volume slider',
+  );
+  for (const [key, percent] of [
+    ['5', 50],
+    ['1', 10],
+    ['9', 90],
+    ['`', 0],
+    ['0', 100],
+  ]) {
     await terminal.press(key, ' ' + percent + '%');
   }
 
@@ -101,10 +114,13 @@ async function checkTransport(terminal, queuedTrack, gate) {
   const copyBackgrounds = () => copies().map(row => row.background);
   const select = async (key, index) => {
     terminal.send(key);
-    await terminal.waitFor(() => {
-      const rows = copies();
-      return rows.length === 2 && rows[index].selected && !rows[1 - index].selected;
-    }, 'selected queue copy ' + (index + 1));
+    await terminal.waitFor(
+      () => {
+        const rows = copies();
+        return rows.length === 2 && rows[index].selected && !rows[1 - index].selected;
+      },
+      'selected queue copy ' + (index + 1),
+    );
   };
   await select(HOME, 0);
   await select(END, 1);
@@ -119,14 +135,21 @@ async function checkTransport(terminal, queuedTrack, gate) {
     const status = row?.trimStart().match(/^(buffering|playing|paused)\b/)?.[1];
     /* shuffle can survive from the previous frame while the PTY is still
     delivering the title. only count states with their required metadata. */
-    const next = status && row.includes(queuedTrack) ? status :
-      row?.includes('playback is stopped') ? 'stopped' : undefined;
+    const next =
+      status && row.includes(queuedTrack)
+        ? status
+        : row?.includes('playback is stopped')
+          ? 'stopped'
+          : undefined;
     if (next && next !== state) {
       gate.trace('screen ' + next);
-      if (starting && (next !== 'stopped' || startup.length) && next !== startup.at(-1)) startup.push(next);
+      if (starting && (next !== 'stopped' || startup.length) && next !== startup.at(-1))
+        startup.push(next);
     }
     state = next;
-    leaking ||= /\$(?:title|artist|album|state)\b/.test(screen + '\n' + terminal.transcript.toString());
+    leaking ||= /\$(?:title|artist|album|state)\b/.test(
+      screen + '\n' + terminal.transcript.toString(),
+    );
   }
 
   /* terminal reads and output acknowledgments can arrive in either order.
@@ -148,7 +171,10 @@ async function checkTransport(terminal, queuedTrack, gate) {
   try {
     await command('start', '\r', 'buffering');
     gate.release();
-    await expect('first PCM completion and playing metadata', () => gate.completed && state === 'playing');
+    await expect(
+      'first PCM completion and playing metadata',
+      () => gate.completed && state === 'playing',
+    );
     starting = false;
     if (startup.join(',') !== 'buffering,playing') {
       throw new Error('Unexpected startup sequence ' + startup.join(' -> '));
@@ -172,7 +198,10 @@ async function checkTransport(terminal, queuedTrack, gate) {
     await command('resume', ' ', 'playing');
     terminal.send('\x10');
     const busy = () => terminal.screen.text().includes('Audio output is busy');
-    await expect('a busy output warning while playback continues', () => busy() && state === 'playing');
+    await expect(
+      'a busy output warning while playback continues',
+      () => busy() && state === 'playing',
+    );
     terminal.send('\r');
     await expect('dismiss the busy output warning', () => !busy() && state === 'playing');
     await command('stop', '\x18', 'stopped');

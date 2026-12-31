@@ -16,7 +16,9 @@ function run(mode, expected) {
     : result.status === 0 && !result.signal;
 
   if (!passed) {
-    throw new Error(`${mode}: unexpected sanitizer result (${result.status ?? result.signal})\n${result.stderr}`);
+    throw new Error(
+      `${mode}: unexpected sanitizer result (${result.status ?? result.signal})\n${result.stderr}`,
+    );
   }
 }
 

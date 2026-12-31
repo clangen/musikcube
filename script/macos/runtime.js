@@ -40,7 +40,9 @@ exports.fixupRuntime = function fixupRuntime(runtime, files, run) {
     if (lstatSync(binary).isSymbolicLink()) {
       continue;
     }
-    const { ids, needed, rpaths } = parseLoadCommands(run('otool', ['-l', binary], { capture: true }));
+    const { ids, needed, rpaths } = parseLoadCommands(
+      run('otool', ['-l', binary], { capture: true }),
+    );
     const edits = [];
     const id = '@rpath/' + basename(file);
     if (ids.some(name => name !== id)) {

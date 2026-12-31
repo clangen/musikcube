@@ -2,7 +2,13 @@
 const run = require('./shared/run');
 const { execFileSync } = require('node:child_process');
 const {
-  copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
 } = require('node:fs');
 const { join } = require('node:path');
 const { buildConfiguration, iosSDKs } = require('./ios/build-config');
@@ -24,26 +30,44 @@ function installName(name) {
 
 /* inspect the binaries from the completed XCFramework. both slices are arm64,
 so an architecture check alone cannot detect a device and simulator mix-up. */
-function verify(name, staged, { arch, coreEnv, deployment, libraries, platform, slice, target, variant }) {
+function verify(
+  name,
+  staged,
+  { arch, coreEnv, deployment, libraries, platform, slice, target, variant },
+) {
   const directory = join(staged, slice);
   const framework = join(directory, name + '.framework');
   const binary = join(framework, name);
 
   inspect('codesign', '--verify', framework);
 
-  if (inspect('plutil', '-extract', 'CFBundleExecutable', 'raw', join(framework, 'Info.plist')).trim() !== name) {
+  if (
+    inspect(
+      'plutil',
+      '-extract',
+      'CFBundleExecutable',
+      'raw',
+      join(framework, 'Info.plist'),
+    ).trim() !== name
+  ) {
     throw new Error('Wrong framework executable in ' + framework);
   }
 
   const version = inspect('vtool', '-show-build', binary);
-  if (inspect('lipo', '-archs', binary).trim() !== arch ||
-      !version.includes('platform ' + platform + '\n') || !version.includes('minos ' + deployment + '\n')) {
+  if (
+    inspect('lipo', '-archs', binary).trim() !== arch ||
+    !version.includes('platform ' + platform + '\n') ||
+    !version.includes('minos ' + deployment + '\n')
+  ) {
     throw new Error('Unexpected platform or deployment target for ' + binary + '\n' + version);
   }
 
   /* app frameworks resolve each other through @rpath. only Apple libraries
   can retain absolute paths after staging. */
-  const [id, ...dependencies] = inspect('otool', '-L', binary).trim().split('\n').slice(1)
+  const [id, ...dependencies] = inspect('otool', '-L', binary)
+    .trim()
+    .split('\n')
+    .slice(1)
     .map(line => line.trim().split(' (')[0]);
   if (id !== installName(name)) {
     throw new Error('Unexpected install name for ' + binary + ': ' + id);
@@ -51,7 +75,11 @@ function verify(name, staged, { arch, coreEnv, deployment, libraries, platform, 
 
   const allowed = new Set(libraries.map(library => installName(library.name)));
   for (const path of dependencies) {
-    if (!allowed.has(path) && !path.startsWith('/System/Library/') && !path.startsWith('/usr/lib/')) {
+    if (
+      !allowed.has(path) &&
+      !path.startsWith('/System/Library/') &&
+      !path.startsWith('/usr/lib/')
+    ) {
       throw new Error('Unexpected dependency in ' + binary + ': ' + path);
     }
   }
@@ -63,31 +91,48 @@ function verify(name, staged, { arch, coreEnv, deployment, libraries, platform, 
     return;
   }
 
-  const expected = name === core
-    ? readFileSync(join(repo, 'src/musikcore/api-impl/exports.txt'), 'utf8').trim().split(/\s+/)
-    : ['mc_plugin_get_api'];
-  const symbols = inspect('nm', '-gUj', binary).trim().split('\n').map(symbol => symbol.slice(1));
+  const expected =
+    name === core
+      ? readFileSync(join(repo, 'src/musikcore/api-impl/exports.txt'), 'utf8').trim().split(/\s+/)
+      : ['mc_plugin_get_api'];
+  const symbols = inspect('nm', '-gUj', binary)
+    .trim()
+    .split('\n')
+    .map(symbol => symbol.slice(1));
   if (expected.sort().join('\n') !== symbols.sort().join('\n')) {
     throw new Error('Unexpected public symbols in ' + binary);
   }
 
   /* compile an actual module import to catch missing or stale public headers. */
   if (name === core) {
-    execFileSync(coreEnv.CC, [
-      '-target', target,
-      '-isysroot', coreEnv.SDKROOT,
-      '-F', directory,
-      '-fmodules',
-      '-fmodules-cache-path=' + join(staged, '../..', 'modules'),
-      '-fsyntax-only', '-Werror', '-x', 'objective-c', '-',
-    ], {
-      env: coreEnv,
-      input: '@import ' + name + ';\nunsigned check(void) { return mc_abi_version(); }\n',
-      stdio: ['pipe', 'inherit', 'inherit'],
-    });
+    execFileSync(
+      coreEnv.CC,
+      [
+        '-target',
+        target,
+        '-isysroot',
+        coreEnv.SDKROOT,
+        '-F',
+        directory,
+        '-fmodules',
+        '-fmodules-cache-path=' + join(staged, '../..', 'modules'),
+        '-fsyntax-only',
+        '-Werror',
+        '-x',
+        'objective-c',
+        '-',
+      ],
+      {
+        env: coreEnv,
+        input: '@import ' + name + ';\nunsigned check(void) { return mc_abi_version(); }\n',
+        stdio: ['pipe', 'inherit', 'inherit'],
+      },
+    );
   }
 
-  console.log(`Verified ${name} for ${variant} ${arch}, iOS ${deployment}, exports=${symbols.length}`);
+  console.log(
+    `Verified ${name} for ${variant} ${arch}, iOS ${deployment}, exports=${symbols.length}`,
+  );
 }
 
 function stageFramework(name, source, output, binary, resolveDependency) {
@@ -114,12 +159,17 @@ function stageHeaders(output) {
   for (const header of readdirSync(api)) {
     if (header.endsWith('.h') && header !== 'plugin.h') {
       const contents = readFileSync(join(api, header), 'utf8');
-      writeFileSync(join(output, 'Headers', header), contents.replaceAll('<musikcore/', '<' + core + '/'));
+      writeFileSync(
+        join(output, 'Headers', header),
+        contents.replaceAll('<musikcore/', '<' + core + '/'),
+      );
     }
   }
 
-  writeFileSync(join(output, 'Modules/module.modulemap'),
-    'framework module ' + core + ' { umbrella header "musikcore.h" export * }\n');
+  writeFileSync(
+    join(output, 'Modules/module.modulemap'),
+    'framework module ' + core + ' { umbrella header "musikcore.h" export * }\n',
+  );
 }
 
 function build(config, temporary, skip) {
@@ -130,17 +180,25 @@ function build(config, temporary, skip) {
   const directory = join(root, variant, 'core-' + toolchain);
   const vendors = new Map(libraries.map(({ name, file }) => [name, join(prefix, 'lib', file)]));
 
-  run('cmake', [
-    '-S', repo,
-    '-B', directory,
-    ...cmake,
-    '-DBUILD_TESTING=OFF',
-    '-DMUSIKCORE_IOS_LIBRARIES=' + Array.from(vendors.keys()).join(';'),
-    '-DMUSIKCORE_IOS_VENDOR=' + prefix,
-    '-DMUSIKCORE_IOS_PLATFORM=' + config.bundlePlatform,
-  ], { env: coreEnv });
+  run(
+    'cmake',
+    [
+      '-S',
+      repo,
+      '-B',
+      directory,
+      ...cmake,
+      '-DBUILD_TESTING=OFF',
+      '-DMUSIKCORE_IOS_LIBRARIES=' + Array.from(vendors.keys()).join(';'),
+      '-DMUSIKCORE_IOS_VENDOR=' + prefix,
+      '-DMUSIKCORE_IOS_PLATFORM=' + config.bundlePlatform,
+    ],
+    { env: coreEnv },
+  );
 
-  run('cmake', ['--build', directory, '--target', 'ios_sdk', '--parallel', config.jobs.slice(2)], { env: coreEnv });
+  run('cmake', ['--build', directory, '--target', 'ios_sdk', '--parallel', config.jobs.slice(2)], {
+    env: coreEnv,
+  });
 
   const plugins = readFileSync(join(directory, 'plugins.txt'), 'utf8').trim().split(/\s+/);
   const names = [core, ...plugins, ...vendors.keys()];
@@ -158,7 +216,9 @@ function build(config, temporary, skip) {
     const framework = name + '.framework';
     const source = join(directory, 'frameworks', framework);
     const binary = vendors.get(name) ?? join(source, name);
-    stageFramework(name, source, join(temporary, variant, framework), binary, path => paths.get(path));
+    stageFramework(name, source, join(temporary, variant, framework), binary, path =>
+      paths.get(path),
+    );
   }
 
   return names;
@@ -188,7 +248,8 @@ function main() {
 
     for (const name of sets[0]) {
       const frameworks = profiles.flatMap(({ variant }) => [
-        '-framework', join(temporary, variant, name + '.framework'),
+        '-framework',
+        join(temporary, variant, name + '.framework'),
       ]);
       const destination = join(staged, name + '.xcframework');
       run('xcodebuild', ['-create-xcframework', ...frameworks, '-output', destination]);

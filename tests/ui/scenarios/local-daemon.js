@@ -6,18 +6,31 @@ const { join } = require('node:path');
 const { createConnection, createServer } = require('node:net');
 const { promisify } = require('node:util');
 const {
-  activateShortcut, shortcutRowFocused, focusFirstSearchTrack, openFirstAlbumActions, expectQueueRow, selectLibraryTab,
-  DOWN, UP, HOME, END, FIRST_TRACK, FIRST_ALBUM, QUEUE_TITLE,
+  activateShortcut,
+  shortcutRowFocused,
+  focusFirstSearchTrack,
+  openFirstAlbumActions,
+  expectQueueRow,
+  selectLibraryTab,
+  DOWN,
+  UP,
+  HOME,
+  END,
+  FIRST_TRACK,
+  FIRST_ALBUM,
+  QUEUE_TITLE,
 } = require('../support/library');
 
 async function daemonPorts() {
   const servers = [createServer(), createServer()];
   try {
-    await Promise.all(servers.map(server => {
-      const listening = once(server, 'listening');
-      server.listen(0, '127.0.0.1');
-      return listening;
-    }));
+    await Promise.all(
+      servers.map(server => {
+        const listening = once(server, 'listening');
+        server.listen(0, '127.0.0.1');
+        return listening;
+      }),
+    );
     return servers.map(server => server.address().port);
   } finally {
     await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))));
@@ -45,25 +58,45 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   assert.match(original, /musikcubed is running with pid/);
   assert.equal(readSettings().RemoteLibraryConnectLocal, true);
   assert.equal(readSettings().LibraryType, 1);
-  const server = JSON.parse(readFileSync(join(env.XDG_CONFIG_HOME, 'musikcube', 'plugin_remoteserver.json'), 'utf8'));
+  const server = JSON.parse(
+    readFileSync(join(env.XDG_CONFIG_HOME, 'musikcube', 'plugin_remoteserver.json'), 'utf8'),
+  );
   assert.equal(server.websocket_server_enabled, true);
   assert.equal(server.http_server_enabled, false);
   const label = 'local library (daemon)';
-  await terminal.press('\r', 'configure local library', { absent: ['M-s  save', 'starts the daemon'] });
+  await terminal.press('\r', 'configure local library', {
+    absent: ['M-s  save', 'starts the daemon'],
+  });
   assert(!terminal.screen.text().includes('configure local server'));
   assert(!terminal.screen.cells.at(-1).join('').includes('daemon'));
   await terminal.press('a', 'playback is stopped', { absent: 'configure local library' });
   await terminal.expect(FIRST_TRACK);
-  assert(terminal.screen.cells[0].join('').includes('artists'), 'daemon mode leaves the library full height');
+  assert(
+    terminal.screen.cells[0].join('').includes('artists'),
+    'daemon mode leaves the library full height',
+  );
   await daemon('--command=volume', '35');
   await terminal.expect('35%');
 
   const profiles = join(env.XDG_CONFIG_HOME, 'musikcube', 'remote-libraries.json');
   terminal = await restart(() => {
-    writeFileSync(profiles, JSON.stringify({
-      servers: [{ id: 1, name: 'Studio', host: '127.0.0.1', metadata_port: metadataPort, password: 'local-daemon-test' }],
-      tabs: [0, 1], selected: 0,
-    }), { mode: 0o600 });
+    writeFileSync(
+      profiles,
+      JSON.stringify({
+        servers: [
+          {
+            id: 1,
+            name: 'Studio',
+            host: '127.0.0.1',
+            metadata_port: metadataPort,
+            password: 'local-daemon-test',
+          },
+        ],
+        tabs: [0, 1],
+        selected: 0,
+      }),
+      { mode: 0o600 },
+    );
   });
   await terminal.expect('playback is stopped');
   await terminal.waitFor(() => {
@@ -129,14 +162,19 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
     await terminal.expect('Remote favorites unsaved');
     await terminal.press('\x1bOQ', 'reload saved version');
     await terminal.press(END + UP.repeat(2) + '\r', 'discard your changes and reload');
-    await terminal.press('\r', 'Remote favorites revised', { absent: ['unsaved', 'discard your changes and reload'] });
+    await terminal.press('\r', 'Remote favorites revised', {
+      absent: ['unsaved', 'discard your changes and reload'],
+    });
     await terminal.expect('edit rules (matches 4 tracks)');
     await terminal.press('\x1b', 'playlist order', { absent: 'edit rules (matches' });
     /* a copy prompt must not silently switch to a replacement result with the same ID. */
     await terminal.expect('Album 01 - Track 04', { absent: 'Track 05' });
     await terminal.press('\x1bc', 'save as regular playlist');
     peer.send('b');
-    await peer.waitFor(() => /tracks \(sorted by|playlist order/.test(peer.screen.text()), 'peer browser');
+    await peer.waitFor(
+      () => /tracks \(sorted by|playlist order/.test(peer.screen.text()),
+      'peer browser',
+    );
     if (!peer.screen.text().includes('playlist order')) peer.send('5');
     await peer.expect(['Remote favorites revised', 'playlist order']);
     await peer.press('\x1be', 'edit rules (matches 4 tracks)');
@@ -198,10 +236,23 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await once(relay, 'listening');
   try {
     terminal = await restart(() => {
-      writeFileSync(profiles, JSON.stringify({
-        servers: [{ id: 1, name: 'Studio', host: '127.0.0.1', metadata_port: relay.address().port, password: 'local-daemon-test' }],
-        tabs: [0, 1], selected: 0,
-      }), { mode: 0o600 });
+      writeFileSync(
+        profiles,
+        JSON.stringify({
+          servers: [
+            {
+              id: 1,
+              name: 'Studio',
+              host: '127.0.0.1',
+              metadata_port: relay.address().port,
+              password: 'local-daemon-test',
+            },
+          ],
+          tabs: [0, 1],
+          selected: 0,
+        }),
+        { mode: 0o600 },
+      );
     });
     await terminal.expect(['playback is stopped', 'Studio']);
     await selectLibraryTab(terminal, 'Studio');

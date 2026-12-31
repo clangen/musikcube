@@ -25,20 +25,38 @@ function zip(stage, name) {
   run('7z', ['a', '-tzip', archive, '.', '-mx=9'], { cwd: stage });
 }
 
-exports.build = function buildArchive({ version, clean = false, 'with-milkdrop': withMilkdrop, 'skip-archive': skipArchive }) {
+exports.build = function buildArchive({
+  version,
+  clean = false,
+  'with-milkdrop': withMilkdrop,
+  'skip-archive': skipArchive,
+}) {
   const dist = join(root, 'dist', version);
   const milkdropSolution = join(root, '..', 'milkdrop2-musikcube', 'milkdrop2-musikcube.sln');
   if (withMilkdrop && !existsSync(milkdropSolution)) {
     throw new Error(`MilkDrop checkout not found: ${milkdropSolution}`);
   }
-  run(process.execPath, [join(__dirname, 'generate-solution.js'), '-DMUSIKCUBE_BUILD_NATIVE_APP=ON']);
+  run(process.execPath, [
+    join(__dirname, 'generate-solution.js'),
+    '-DMUSIKCUBE_BUILD_NATIVE_APP=ON',
+  ]);
   if (clean) {
     run(process.execPath, ['script/clean.js']);
   }
   run('cmake', ['--build', '--preset', preset, '--parallel']);
   if (withMilkdrop) {
-    run('MSBuild.exe', [milkdropSolution, ...(clean ? ['/t:Rebuild'] : []), '/restore', '/p:RestorePackagesConfig=true', '/m', '/nologo',
-      '/verbosity:minimal', '/p:Configuration=Release', '/p:Platform=x64', '/p:PlatformToolset=v145']);
+    run('MSBuild.exe', [
+      milkdropSolution,
+      ...(clean ? ['/t:Rebuild'] : []),
+      '/restore',
+      '/p:RestorePackagesConfig=true',
+      '/m',
+      '/nologo',
+      '/verbosity:minimal',
+      '/p:Configuration=Release',
+      '/p:Platform=x64',
+      '/p:PlatformToolset=v145',
+    ]);
   }
   if (skipArchive) {
     console.log('Build complete; skipping archives.');
@@ -57,8 +75,11 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
   const runtime = join(build, 'package-runtime');
   rmSync(runtime, { recursive: true, force: true });
   for (const component of ['musikcoreSDK', 'musikcorePlugins']) {
-    run('cmake', ['--install', build, '--config', 'Release', '--component', component, '--prefix', runtime],
-      { capture: true });
+    run(
+      'cmake',
+      ['--install', build, '--config', 'Release', '--component', component, '--prefix', runtime],
+      { capture: true },
+    );
   }
   cpSync(join(runtime, 'bin'), app, { recursive: true });
   for (const file of ['musikcube.exe', 'musikcube-cmd.exe', 'resources/tui']) {
@@ -74,15 +95,31 @@ exports.build = function buildArchive({ version, clean = false, 'with-milkdrop':
   cpSync(join(source, 'resources/wtl'), join(winapi, 'resources/wtl'), { recursive: true });
 
   run(process.execPath, [join(__dirname, 'scan-standalone.js'), app, winapi]);
-  for (const [variant, name] of [['tui', appName], ['winapi', winapiName]]) {
+  for (const [variant, name] of [
+    ['tui', appName],
+    ['winapi', winapiName],
+  ]) {
     zip(join(dist, name), name);
-    run(process.execPath, [join(root, 'tests/scripts/check-windows-archive.js'), join(dist, `${name}.zip`), variant]);
+    run(process.execPath, [
+      join(root, 'tests/scripts/check-windows-archive.js'),
+      join(dist, `${name}.zip`),
+      variant,
+    ]);
   }
 
   const sdkName = `musikcore_sdk_${version}_win64`;
   const sdk = join(dist, sdkName);
   rmSync(sdk, { recursive: true, force: true });
   mkdirSync(sdk, { recursive: true });
-  run('cmake', ['--install', build, '--config', 'Release', '--component', 'musikcoreSDK', '--prefix', sdk]);
+  run('cmake', [
+    '--install',
+    build,
+    '--config',
+    'Release',
+    '--component',
+    'musikcoreSDK',
+    '--prefix',
+    sdk,
+  ]);
   zip(sdk, sdkName);
 };

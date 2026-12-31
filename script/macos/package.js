@@ -12,9 +12,25 @@ module.exports = function packageAppKit(destination, runtime, config, version) {
 
   /* install the player with bundle-relative library paths and add the terminal distribution. */
   rmSync(app, { recursive: true, force: true });
-  run('cmake', ['--install', buildDirectory, '--config', 'Release', '--component', 'appkit', '--prefix', destination,
-    '--strip'], { env, capture: true });
-  cpSync(runtime, join(contents, 'Resources/musikcore'), { recursive: true, verbatimSymlinks: true });
+  run(
+    'cmake',
+    [
+      '--install',
+      buildDirectory,
+      '--config',
+      'Release',
+      '--component',
+      'appkit',
+      '--prefix',
+      destination,
+      '--strip',
+    ],
+    { env, capture: true },
+  );
+  cpSync(runtime, join(contents, 'Resources/musikcore'), {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
 
   /* archive labels may include a suffix. keep the bundle version numeric. */
   const release = archiveVersion();

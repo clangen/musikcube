@@ -6,13 +6,21 @@ const test = require('node:test');
 
 const root = resolve(__dirname, '../..');
 const version = require('../../script/shared/archive-version')();
-const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], {
+  cwd: root,
+  encoding: 'utf8',
+}).trim();
 
 function checkDownloads(t, platform, directory, names) {
   fs.mkdirSync(join(root, 'build'), { recursive: true });
   const cwd = fs.mkdtempSync(join(root, 'build/test-ci-artifacts-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  for (const file of ['script/ci/stamp-artifacts.js', 'script/shared/archive-version.js', 'script/shared/root.js', 'src/musikcore/common/version.h']) {
+  for (const file of [
+    'script/ci/stamp-artifacts.js',
+    'script/shared/archive-version.js',
+    'script/shared/root.js',
+    'src/musikcore/common/version.h',
+  ]) {
     fs.cpSync(join(root, file), join(cwd, file));
   }
   const output = join(cwd, directory);
@@ -29,16 +37,27 @@ function checkDownloads(t, platform, directory, names) {
   assert.deepEqual(files.sort(), expected.sort());
   const workflow = fs.readFileSync(join(root, '.github/workflows', platform + '-4.0.yml'), 'utf8');
   const arm = files.some(file => file.includes('_linux_rpi_'));
-  const paths = workflow.split(/^ +- name: /m)
-    .filter(step => step.includes('uses: actions/upload-artifact@') && step.includes('archive: false'))
+  const paths = workflow
+    .split(/^ +- name: /m)
+    .filter(
+      step => step.includes('uses: actions/upload-artifact@') && step.includes('archive: false'),
+    )
     .filter(step => !arm || !step.includes("if: matrix.target == 'x64'"))
     .map(step => step.match(/^ +path: (\S+)/m)[1]);
   for (const pattern of paths) {
-    assert.equal(files.filter(file => matchesGlob(join(directory, file), pattern)).length, 1, pattern);
+    assert.equal(
+      files.filter(file => matchesGlob(join(directory, file), pattern)).length,
+      1,
+      pattern,
+    );
   }
   for (const [input, stem, extension = '.zip'] of names) {
     const file = stem + '-' + commit + extension;
-    assert.equal(paths.filter(pattern => matchesGlob(join(directory, file), pattern)).length, 1, file);
+    assert.equal(
+      paths.filter(pattern => matchesGlob(join(directory, file), pattern)).length,
+      1,
+      file,
+    );
     assert.equal(fs.readFileSync(join(output, file), 'utf8'), input);
   }
 }
@@ -48,7 +67,11 @@ for (const arch of ['x86_64', 'rpi_armv6', 'rpi_armv8']) {
     const terminal = `musikcube_${version}_linux_${arch}`;
     const names = ['.tar.bz2', '.deb', '.rpm'].map(extension => [terminal, terminal, extension]);
     if (arch === 'x86_64') {
-      names.push(['musikcube-egui-0.1.0-linux-x64', `musikcube_${version}_linux_egui_x86_64`, '.tar.gz']);
+      names.push([
+        'musikcube-egui-0.1.0-linux-x64',
+        `musikcube_${version}_linux_egui_x86_64`,
+        '.tar.gz',
+      ]);
     }
     checkDownloads(t, 'linux', join('dist', version), names);
   });

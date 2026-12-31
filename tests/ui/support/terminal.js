@@ -15,15 +15,15 @@ const usesBsdScript = ['darwin', 'freebsd'].includes(process.platform);
    Bash process substitution gives it a real pipe through cat. Stop that feeder
    when script exits so Node can observe closure while its input is still open. */
 const BSD_LAUNCHER = [
-  'exec 3<&0', /* Keep Node's original stdin open as descriptor 3. */
-  'exec 4< <(exec cat <&3)', /* Start cat reading descriptor 3; open its real pipe output as descriptor 4. */
-  'feeder=$!', /* Save the background cat process ID so cleanup can stop it. */
+  'exec 3<&0' /* Keep Node's original stdin open as descriptor 3. */,
+  'exec 4< <(exec cat <&3)' /* Start cat reading descriptor 3; open its real pipe output as descriptor 4. */,
+  'feeder=$!' /* Save the background cat process ID so cleanup can stop it. */,
   /* On shell exit, stop and reap cat. Ignore errors if it has already exited. */
   'trap \'kill "$feeder" 2>/dev/null; wait "$feeder" 2>/dev/null\' EXIT',
   /* Run argument 1 in a PTY, reading from descriptor 4. -q hides status banners,
      -F flushes output immediately, and /dev/null discards the session recording. */
   '/usr/bin/script -qF /dev/null /bin/sh -c "$1" <&4',
-  'exit $?', /* Return script's exit status; cleaning up cat must not replace it. */
+  'exit $?' /* Return script's exit status; cleaning up cat must not replace it. */,
 ].join('\n'); /* Pass the statements to bash -c as separate shell commands. */
 
 class Terminal {
@@ -42,10 +42,11 @@ class Terminal {
     /* Keep stdin open for keystrokes and return the PTY child's exit status. */
     const command = `stty rows ${rows} cols ${columns} && tty > .tui-tty && echo $$ > .tui-pid && exec ./musikcube`;
     if (this.isConpty && !windowsHost) throw new Error('A Windows ConPTY launcher is required.');
-    const args = this.isConpty ? [join(runtime, 'musikcube-cmd.exe'), String(columns), String(rows)]
+    const args = this.isConpty
+      ? [join(runtime, 'musikcube-cmd.exe'), String(columns), String(rows)]
       : usesBsdScript
-      ? ['-c', BSD_LAUNCHER, 'musikcube-tui', command]
-      : ['--quiet', '--flush', '--return', '--command', command, '/dev/null'];
+        ? ['-c', BSD_LAUNCHER, 'musikcube-tui', command]
+        : ['--quiet', '--flush', '--return', '--command', command, '/dev/null'];
     const host = this.isConpty ? windowsHost : usesBsdScript ? 'bash' : 'script';
     this.child = spawn(host, args, {
       cwd: runtime,
@@ -111,8 +112,9 @@ class Terminal {
     /* string offsets count UTF-16 units. the PTY counts columns, including
     both cells of a wide glyph and only one for a combined character. */
     for (const [y, row] of this.screen.cells.entries()) {
-      const start = row.findIndex((cell, x) => cell && label.startsWith(cell) &&
-        row.slice(x).join('').startsWith(label));
+      const start = row.findIndex(
+        (cell, x) => cell && label.startsWith(cell) && row.slice(x).join('').startsWith(label),
+      );
       if (start < 0) continue;
       let x = start;
       if (center) {
@@ -147,15 +149,19 @@ class Terminal {
     const previous = this.#updates;
     const changed = rows !== this.screen.rows || columns !== this.screen.columns;
     if (changed) await this.#resizePty(rows, columns);
-    await this.waitFor(() => (!changed || this.#updates !== previous) && ready(),
-      `${columns}x${rows} ${description}`);
+    await this.waitFor(
+      () => (!changed || this.#updates !== previous) && ready(),
+      `${columns}x${rows} ${description}`,
+    );
   }
 
   async #resizePty(rows, columns) {
     this.screen.resize(rows, columns);
     if (this.isConpty) {
       await new Promise((resolve, reject) => {
-        this.child.stdin.write(this.conptyCommand('r', columns, rows), error => error ? reject(error) : resolve());
+        this.child.stdin.write(this.conptyCommand('r', columns, rows), error =>
+          error ? reject(error) : resolve(),
+        );
       });
       return;
     }
@@ -183,7 +189,8 @@ class Terminal {
 
   /* Sample the app process itself, excluding the terminal launcher. */
   processStats() {
-    if (this.isConpty) return windowsProcessStats(Number(fs.readFileSync(this.pidFile, 'utf8').trim()));
+    if (this.isConpty)
+      return windowsProcessStats(Number(fs.readFileSync(this.pidFile, 'utf8').trim()));
     if (process.platform !== 'linux') return undefined;
 
     const pid = fs.readFileSync(this.pidFile, 'utf8').trim();
@@ -193,7 +200,10 @@ class Terminal {
 
     /* The command field may contain spaces or parentheses. Fields 14 and 15 follow it. */
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
+    const fields = stat
+      .slice(stat.lastIndexOf(')') + 2)
+      .trim()
+      .split(/\s+/);
     const userTicks = Number(fields[14 - 3]);
     const systemTicks = Number(fields[15 - 3]);
     if (!Number.isSafeInteger(userTicks) || !Number.isSafeInteger(systemTicks)) {
@@ -220,13 +230,24 @@ class Terminal {
   #textCondition(text, absent) {
     const required = Array.isArray(text) ? text : [text];
     const excluded = absent === undefined ? [] : Array.isArray(absent) ? absent : [absent];
-    if (!required.length || [...required, ...excluded].some(value => typeof value !== 'string' || !value.length)) {
-      throw new TypeError('Expected at least one destination and non-empty strings for all screen labels');
+    if (
+      !required.length ||
+      [...required, ...excluded].some(value => typeof value !== 'string' || !value.length)
+    ) {
+      throw new TypeError(
+        'Expected at least one destination and non-empty strings for all screen labels',
+      );
     }
-    return [() => {
-      const screen = this.screen.text();
-      return required.every(value => screen.includes(value)) && !excluded.some(value => screen.includes(value));
-    }, `screen text ${JSON.stringify(text)}${absent ? ` with ${JSON.stringify(absent)} absent` : ''}`];
+    return [
+      () => {
+        const screen = this.screen.text();
+        return (
+          required.every(value => screen.includes(value)) &&
+          !excluded.some(value => screen.includes(value))
+        );
+      },
+      `screen text ${JSON.stringify(text)}${absent ? ` with ${JSON.stringify(absent)} absent` : ''}`,
+    ];
   }
 
   /* Wait for process closure and require a clean exit rather than treating any termination as success. */
@@ -257,7 +278,8 @@ class Terminal {
             throw new TypeError('Screen predicates must be synchronous: ' + description);
           }
           if (match) finish();
-          else if (this.result) finish(new Error(`musikcube exited while waiting for ${description}`));
+          else if (this.result)
+            finish(new Error(`musikcube exited while waiting for ${description}`));
           else if (this.#checkpoint) {
             /* a CTest kill skips the failure handler. keep the last unmatched
             screen with its condition, including the peer in two-client tests. */

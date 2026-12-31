@@ -9,7 +9,7 @@ const extractOptions = [
   '--exclude=./usr/lib/*/libpulse-mainloop-glib.so',
 ];
 
-exports.stage = function({ destination, download, run, work, target = 'amd64' }) {
+exports.stage = function ({ destination, download, run, work, target = 'amd64' }) {
   const { archive, packages, cachePrefix = '' } = manifests[target];
   console.log('Staging Debian plugin dependencies');
   const scratch = mkdtempSync(join(work, 'debian-'));
@@ -20,7 +20,8 @@ exports.stage = function({ destination, download, run, work, target = 'amd64' })
 
       /* Extract the data archive without running package scripts. */
       const payload = run('ar', ['t', file], { capture: true })
-        .split('\n').find((entry) => /^data\.tar(\.|$)/.test(entry));
+        .split('\n')
+        .find(entry => /^data\.tar(\.|$)/.test(entry));
       if (!payload) throw new Error(`Missing data archive in ${file}`);
 
       run('ar', ['x', file, payload], { cwd: scratch });

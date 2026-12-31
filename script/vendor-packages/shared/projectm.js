@@ -15,10 +15,12 @@ exports.patchFiles = [
   'projectm-4.1.8-animate-outgoing-snapshot.patch',
 ].map(name => join(__dirname, 'patches', name));
 
-exports.stagePresets = function(directory, presets) {
+exports.stagePresets = function (directory, presets) {
   const presetsRevision = source('projectm_presets').version;
   cpSync(join(directory, 'resources/Milkdrop2/presets'), presets, { recursive: true });
   sanitizePresets(presets);
-  writeFileSync(join(presets, 'README.md'),
-    `Milkdrop2 presets from https://github.com/clangen/milkdrop2-musikcube, revision ${presetsRevision}.\n`);
+  writeFileSync(
+    join(presets, 'README.md'),
+    `Milkdrop2 presets from https://github.com/clangen/milkdrop2-musikcube, revision ${presetsRevision}.\n`,
+  );
 };

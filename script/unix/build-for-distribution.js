@@ -1,9 +1,22 @@
 /* Build, audit, and package the standalone Unix application. */
 const run = require('../shared/run');
-const { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync } = require('node:fs');
+const {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} = require('node:fs');
 const { join } = require('node:path');
 const { auditRuntime } = require('./runtime');
-const { compilerNames, archiveCompiler, glibcVersion, packageArchive } = require('../shared/build-config');
+const {
+  compilerNames,
+  archiveCompiler,
+  glibcVersion,
+  packageArchive,
+} = require('../shared/build-config');
 const buildStandalone = require('./build-standalone');
 const source = realpathSync(require('../shared/root'));
 
@@ -31,7 +44,10 @@ function stageArchive(config, output) {
   if (files.includes('plugins/libprojectm' + extension) && existsSync(presets)) {
     cpSync(presets, join(output, 'plugins/projectM'), { recursive: true });
   }
-  cpSync(join(bin, 'share/terminfo'), join(output, 'share/terminfo'), { recursive: true, verbatimSymlinks: true });
+  cpSync(join(bin, 'share/terminfo'), join(output, 'share/terminfo'), {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
 
   const binaries = files.map(file => join(output, file));
 
@@ -45,9 +61,15 @@ function stageArchive(config, output) {
   }
 }
 
-exports.usage = compilerNames ? '[--tests] [--compiler=<name>]' +
-  (glibcVersion ? ' [--sysroot <path>]' : '') + '\nCompiler profiles: ' +
-  compilerNames.join(', ') + '. Default: ' + archiveCompiler + '.' : '';
+exports.usage = compilerNames
+  ? '[--tests] [--compiler=<name>]' +
+    (glibcVersion ? ' [--sysroot <path>]' : '') +
+    '\nCompiler profiles: ' +
+    compilerNames.join(', ') +
+    '. Default: ' +
+    archiveCompiler +
+    '.'
+  : '';
 exports.options = {
   compiler: { type: 'string' },
   sysroot: { type: 'string' },

@@ -9,8 +9,11 @@ async function startLastFmFixture(env) {
   const server = createServer((request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const params = url.searchParams;
-    if (url.hostname === 'ws.audioscrobbler.com' && params.get('method') === 'auth.getToken' &&
-      /^[0-9a-f]{32}$/.test(params.get('api_sig'))) {
+    if (
+      url.hostname === 'ws.audioscrobbler.com' &&
+      params.get('method') === 'auth.getToken' &&
+      /^[0-9a-f]{32}$/.test(params.get('api_sig'))
+    ) {
       response.end(JSON.stringify({ token: 'fixture-link-token' }));
     } else {
       response.writeHead(400).end();
@@ -38,30 +41,43 @@ async function checkKeyBindings(terminal) {
   }
   async function focusResults() {
     terminal.send('\r');
-    await terminal.waitFor(() => terminal.screen.styles[0][0][0] === listColor,
-      'key binding list focused');
+    await terminal.waitFor(
+      () => terminal.screen.styles[0][0][0] === listColor,
+      'key binding list focused',
+    );
   }
 
   await filterBy('f5');
-  await terminal.waitFor(() => /view_refresh +F5 /.test(terminal.screen.text()) &&
-    !terminal.screen.text().includes('navigate_library '), 'filter by displayed key');
+  await terminal.waitFor(
+    () =>
+      /view_refresh +F5 /.test(terminal.screen.text()) &&
+      !terminal.screen.text().includes('navigate_library '),
+    'filter by displayed key',
+  );
   await focusResults();
   await terminal.press('\r', 'reassign key binding');
   await terminal.press('\x1b[19~', 'F8');
   await terminal.press('\r', '│f5', { absent: 'view_refresh' });
   await terminal.press('\x1b', 'navigate_library ', { absent: '│f5' });
   await filterBy('View Refresh');
-  await terminal.waitFor(() => /view_refresh +F8 /.test(terminal.screen.text()),
-    'find reassigned action by name');
+  await terminal.waitFor(
+    () => /view_refresh +F8 /.test(terminal.screen.text()),
+    'find reassigned action by name',
+  );
   await focusResults();
   await terminal.press('\x1b[3~', "reset the key binding for 'view_refresh'");
   terminal.send('\r');
-  await terminal.waitFor(() => /view_refresh +F5 /.test(terminal.screen.text()),
-    'reset the filtered binding');
+  await terminal.waitFor(
+    () => /view_refresh +F5 /.test(terminal.screen.text()),
+    'reset the filtered binding',
+  );
   await terminal.press('\x1b', 'navigate_library ', { absent: 'view_refresh' });
 
   async function editLibraryBinding() {
-    const row = terminal.screen.text().split('\n').findIndex(line => line.includes('navigate_library '));
+    const row = terminal.screen
+      .text()
+      .split('\n')
+      .findIndex(line => line.includes('navigate_library '));
     await terminal.press(HOME + DOWN.repeat(row - 1) + '\r', 'reassign key binding');
   }
 
@@ -70,8 +86,10 @@ async function checkKeyBindings(terminal) {
   await terminal.press(f5, 'F5', { absent: 'KEY_F(5)' });
   await terminal.press('\r', "conflict with 'view_refresh'", { absent: 'KEY_F(5)' });
   terminal.send('\r');
-  await terminal.waitFor(() => /navigate_library +F5 /.test(terminal.screen.text()),
-    'saved F5 binding');
+  await terminal.waitFor(
+    () => /navigate_library +F5 /.test(terminal.screen.text()),
+    'saved F5 binding',
+  );
   await terminal.press(f5, 'b  browse', { absent: 'navigate_library ' });
 
   await terminal.press('?', 'navigate_library ');
@@ -93,19 +111,41 @@ async function checkSettingsGroups(terminal, hasServer) {
     const right = rows.map(row => row.slice(middle).join('').trimEnd());
     const start = left.indexOf(' > configure local library');
     if (start < 0) return false;
-    const matches = (column, labels) => labels.every((label, i) =>
-      label ? column[start + i]?.startsWith(label) : column[start + i] === '');
-    return matches(left, [
-      ' > configure local library', ...(hasServer ? [' > configure local server'] : []),
-      ' > configure remote libraries', '',
-      ' > output driver:', ' > output device:', ' > preamp and replaygain', ' > playback mode:', '',
-      ' > locale:', ' > key bindings', ' > last.fm',
-    ]) && matches(right.map(label => label.replace(/^\[[ x]\] /, '')), [
-      '> color theme:', 'degrade to 256 color palette', 'transparent background', '',
-      'save session on exit', '',
-      '> configure plugins', '> advanced settings', '',
-      ...(right.includes('> check for updates now') ? ['> check for updates now'] : []),
-    ]);
+    const matches = (column, labels) =>
+      labels.every((label, i) =>
+        label ? column[start + i]?.startsWith(label) : column[start + i] === '',
+      );
+    return (
+      matches(left, [
+        ' > configure local library',
+        ...(hasServer ? [' > configure local server'] : []),
+        ' > configure remote libraries',
+        '',
+        ' > output driver:',
+        ' > output device:',
+        ' > preamp and replaygain',
+        ' > playback mode:',
+        '',
+        ' > locale:',
+        ' > key bindings',
+        ' > last.fm',
+      ]) &&
+      matches(
+        right.map(label => label.replace(/^\[[ x]\] /, '')),
+        [
+          '> color theme:',
+          'degrade to 256 color palette',
+          'transparent background',
+          '',
+          'save session on exit',
+          '',
+          '> configure plugins',
+          '> advanced settings',
+          '',
+          ...(right.includes('> check for updates now') ? ['> check for updates now'] : []),
+        ],
+      )
+    );
   }, 'settings grouped in visual order with one row between groups');
 }
 
@@ -126,9 +166,14 @@ async function checkLocalLibrary(terminal) {
     const title = rows.find(row => row.includes('─ configure local library '));
     const add = rows.findIndex(row => row.includes('SPACE  add'));
     const save = rows.findIndex(row => row.includes('M-s  save'));
-    return title?.[1] === '┌' && title[columns - 2] === '┐' &&
-      add > 0 && rows[add - 1].slice(1, columns - 1) === '│' + ' '.repeat(columns - 4) + '│' &&
-      save === add + (wrapped ? 1 : 0) && pathRow();
+    return (
+      title?.[1] === '┌' &&
+      title[columns - 2] === '┐' &&
+      add > 0 &&
+      rows[add - 1].slice(1, columns - 1) === '│' + ' '.repeat(columns - 4) + '│' &&
+      save === add + (wrapped ? 1 : 0) &&
+      pathRow()
+    );
   };
 
   await open();
@@ -138,11 +183,12 @@ async function checkLocalLibrary(terminal) {
   /* the daemon checkbox leaves a single visible row in the browser. */
   await terminal.resize(12, 54, () => layoutFits(54, true), 'local library with wrapped shortcuts');
   if (hasDaemon) {
-    const expectFolder = folder => terminal.waitFor(() => {
-      const rows = terminal.screen.text().split('\n');
-      const browse = rows.findIndex(row => row.includes('─ browse '));
-      return browse >= 0 && rows[browse + 1]?.includes('│' + folder + ' ');
-    }, `fixture folder ${folder} visible after scrolling`);
+    const expectFolder = folder =>
+      terminal.waitFor(() => {
+        const rows = terminal.screen.text().split('\n');
+        const browse = rows.findIndex(row => row.includes('─ browse '));
+        return browse >= 0 && rows[browse + 1]?.includes('│' + folder + ' ');
+      }, `fixture folder ${folder} visible after scrolling`);
     terminal.send(DOWN);
     await expectFolder('media');
     terminal.send(DOWN);
@@ -150,7 +196,12 @@ async function checkLocalLibrary(terminal) {
     terminal.send(UP);
     await expectFolder('media');
   }
-  await terminal.resize(28, 140, () => layoutFits(140, false), 'local library with one shortcut row');
+  await terminal.resize(
+    28,
+    140,
+    () => layoutFits(140, false),
+    'local library with one shortcut row',
+  );
   await terminal.click('Del  remove');
   await terminal.waitFor(() => pathRow() === '', 'staged path removal');
   await terminal.click('sync metadata on startup');
@@ -185,16 +236,23 @@ async function checkSettings(terminal, { staged, hasServer }) {
   }
   const nullPlugin = staged.find(name => /^(?:lib)?nullout\./.test(name));
   if (nullPlugin) {
-    const expectSpectrumBackground = color => terminal.waitFor(() =>
-      terminal.screen.cells.at(-2).some((cell, x) =>
-        cell === '▆' && terminal.screen.styles.at(-2)[x]?.[1] === color),
-      'spectrum background ' + color);
+    const expectSpectrumBackground = color =>
+      terminal.waitFor(
+        () =>
+          terminal.screen.cells
+            .at(-2)
+            .some((cell, x) => cell === '▆' && terminal.screen.styles.at(-2)[x]?.[1] === color),
+        'spectrum background ' + color,
+      );
     await terminal.press('v', 'integrated');
     await terminal.press('\r', '1 Spectrum', { absent: 'visualizers' });
     await terminal.waitFor(() => {
       const bar = terminal.screen.cells.at(-1).join('');
-      return ['1 Spectrum', '1-5  view', 'h  hide', 'ESC  close'].every(label => bar.includes(label)) &&
-        !bar.includes('quit') && !bar.includes('library');
+      return (
+        ['1 Spectrum', '1-5  view', 'h  hide', 'ESC  close'].every(label => bar.includes(label)) &&
+        !bar.includes('quit') &&
+        !bar.includes('library')
+      );
     }, 'visualizer controls and mode in the command bar');
     if (!terminal.isConpty) {
       await expectSpectrumBackground('#171717');
@@ -203,16 +261,24 @@ async function checkSettings(terminal, { staged, hasServer }) {
     await terminal.expect('2 Ridgeline');
     await terminal.press(RIGHT, '3 Phosphor');
     await terminal.press('4', '4 Nightfall');
-    await terminal.resize(28, 140, () => terminal.screen.text().split('\n')[27]?.includes('4 Nightfall'),
-      'visualizer command bar after resizing');
+    await terminal.resize(
+      28,
+      140,
+      () => terminal.screen.text().split('\n')[27]?.includes('4 Nightfall'),
+      'visualizer command bar after resizing',
+    );
     await terminal.press('5', '5 Galleria');
     if (equalizer) {
       await terminal.press('\x05', 'frequency bands');
       await terminal.press('\x1b', '5 Galleria', { absent: 'frequency bands' });
     }
     await terminal.click('h  hide');
-    await terminal.waitFor(() => !terminal.screen.text().includes('5 Galleria') &&
-      !terminal.screen.text().includes('ESC  close'), 'full-screen visualizer');
+    await terminal.waitFor(
+      () =>
+        !terminal.screen.text().includes('5 Galleria') &&
+        !terminal.screen.text().includes('ESC  close'),
+      'full-screen visualizer',
+    );
     await terminal.press('h', '5 Galleria');
     await terminal.click('ESC  close');
     await terminal.expect('playback is stopped', { absent: '5 Galleria' });
@@ -222,10 +288,13 @@ async function checkSettings(terminal, { staged, hasServer }) {
     await terminal.press('\x1b', 'debug logs', { absent: '5 Galleria' });
     await terminal.press('V', '5 Galleria', { absent: 'debug logs' });
     terminal.send('v');
-    await terminal.waitFor(() => terminal.screen.text().includes('debug logs') &&
-      !terminal.screen.text().includes('▀') &&
-      terminal.screen.text().split('\n')[27]?.includes('^D  quit'),
-      'console and command bar restored after closing Galleria');
+    await terminal.waitFor(
+      () =>
+        terminal.screen.text().includes('debug logs') &&
+        !terminal.screen.text().includes('▀') &&
+        terminal.screen.text().split('\n')[27]?.includes('^D  quit'),
+      'console and command bar restored after closing Galleria',
+    );
     await terminal.press('s', 'output driver: Null');
     await checkSettingsGroups(terminal, hasServer);
     await checkLocalLibrary(terminal);
@@ -240,16 +309,24 @@ async function checkSettings(terminal, { staged, hasServer }) {
     if (hasServer) {
       await terminal.click('> configure local server');
       await terminal.expect('audio streaming enabled');
-      await terminal.press('\x1b', 'playback mode: crossfade', { absent: 'audio streaming enabled' });
+      await terminal.press('\x1b', 'playback mode: crossfade', {
+        absent: 'audio streaming enabled',
+      });
     }
 
     await terminal.click('configure plugins');
     const codec = staged.find(name => /^(?:lib)?gmedecoder\./.test(name));
-    const pluginRows = () => terminal.screen.text().split('\n').filter(row => row.includes('[v'));
+    const pluginRows = () =>
+      terminal.screen
+        .text()
+        .split('\n')
+        .filter(row => row.includes('[v'));
     await terminal.waitFor(() => {
       const rows = pluginRows();
-      return rows.some(row => row.includes(`Null Output (${nullPlugin})`)) &&
-        (!codec || rows.some(row => row.includes(`GME decoder (${codec})`)));
+      return (
+        rows.some(row => row.includes(`Null Output (${nullPlugin})`)) &&
+        (!codec || rows.some(row => row.includes(`GME decoder (${codec})`)))
+      );
     }, 'versioned plugin rows for the staged output and decoder');
     const plugins = pluginRows();
     /* the decoder and indexer are one plugin with one enabled setting. */
@@ -270,8 +347,10 @@ async function checkSettings(terminal, { staged, hasServer }) {
     terminal.send('\r');
     await terminal.waitFor(() => {
       const text = terminal.screen.text();
-      return !text.includes('no configuration') && text.split('\n').some(
-        row => row.includes('Null Output') && row.includes('[v'));
+      return (
+        !text.includes('no configuration') &&
+        text.split('\n').some(row => row.includes('Null Output') && row.includes('[v'))
+      );
     }, 'plugin list restored after dismissing no-schema dialog');
     terminal.send('\x1b');
     /* the driver and catalog now share a display name; use the binary name
@@ -280,16 +359,28 @@ async function checkSettings(terminal, { staged, hasServer }) {
 
     terminal.send('\t\r');
     const black = () => advancedSetting(terminal.screen, 'VisualizerBlackBackground');
-    await terminal.waitFor(() => black()?.value === 'false', 'visualizer follows the standard background');
+    await terminal.waitFor(
+      () => black()?.value === 'false',
+      'visualizer follows the standard background',
+    );
     terminal.send(HOME + DOWN.repeat(black().index) + '\r');
-    await terminal.waitFor(() => terminal.screen.text().split('\n').some(row => /│ true\s+│/.test(row)),
-      'visualizer background choices');
+    await terminal.waitFor(
+      () =>
+        terminal.screen
+          .text()
+          .split('\n')
+          .some(row => /│ true\s+│/.test(row)),
+      'visualizer background choices',
+    );
     terminal.send(END + '\r');
     await terminal.waitFor(() => black()?.value === 'true', 'black visualizer background enabled');
     const duration = () => advancedSetting(terminal.screen, 'CrossfadeDurationMs');
     await terminal.waitFor(() => duration()?.value === '1500', 'default crossfade duration');
     if (!terminal.isConpty) {
-      await terminal.press(HOME + DOWN.repeat(duration().index) + '\r', 'CrossfadeDurationMs (1 - 65535)');
+      await terminal.press(
+        HOME + DOWN.repeat(duration().index) + '\r',
+        'CrossfadeDurationMs (1 - 65535)',
+      );
       terminal.send(END + '\x7f'.repeat(4) + '750\r');
       await terminal.waitFor(() => duration()?.value === '750', 'saved crossfade duration');
     }
@@ -300,7 +391,9 @@ async function checkSettings(terminal, { staged, hasServer }) {
       const settingValue = () => advancedSetting(terminal.screen, 'DaemonExecutablePath')?.value;
       await terminal.waitFor(() => settingValue() === '', 'empty daemon executable override');
       await terminal.waitFor(() => interval() === '0', 'disabled periodic daemon scans');
-      await terminal.press(UP + '\r', 'DaemonRescanIntervalSeconds', { absent: 'DaemonExecutablePath' });
+      await terminal.press(UP + '\r', 'DaemonRescanIntervalSeconds', {
+        absent: 'DaemonExecutablePath',
+      });
       terminal.send(END + '\x7f300\r');
       await terminal.waitFor(() => interval() === '300', 'saved daemon scan interval');
       terminal.send(END + '\r' + path + '\r');

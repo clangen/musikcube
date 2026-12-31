@@ -93,19 +93,26 @@ function buildArchiveConfiguration(root, compiler = 'default') {
   });
 
   if (config.compiler === 'x86') {
-    config.env.MUSIKCUBE_RUNTIME_LIB_DIRS = config.env.MUSIKCUBE_RUNTIME_LIB_DIRS ||
+    config.env.MUSIKCUBE_RUNTIME_LIB_DIRS =
+      config.env.MUSIKCUBE_RUNTIME_LIB_DIRS ||
       '/usr/lib/i386-linux-gnu:/lib/i386-linux-gnu:/usr/lib32:/lib32';
   }
 
   const debArch = config.rpi ? 'armhf' : arch === 'x86_64' ? 'amd64' : arch;
-  config.packageCmake.push('-DGENERATE_LINUX_PACKAGES=ON', '-DPACKAGE_ARCHITECTURE=' + debArch,
-    '-DFRIENDLY_ARCHITECTURE_NAME=' + config.osArch, '-DCMAKE_INSTALL_PREFIX=/usr');
+  config.packageCmake.push(
+    '-DGENERATE_LINUX_PACKAGES=ON',
+    '-DPACKAGE_ARCHITECTURE=' + debArch,
+    '-DFRIENDLY_ARCHITECTURE_NAME=' + config.osArch,
+    '-DCMAKE_INSTALL_PREFIX=/usr',
+  );
   if (config.rpi) {
     const debRuntime = [`libc6 (>= ${xTools.glibcVersion})`, 'libgcc-s1', ...config.rpi.debRuntime];
     const rpmRuntime = [`glibc >= ${xTools.glibcVersion}`, 'libgcc', ...config.rpi.rpmRuntime];
-    config.packageCmake.push('-DCPACK_RPM_PACKAGE_ARCHITECTURE=' + arch + 'hl',
+    config.packageCmake.push(
+      '-DCPACK_RPM_PACKAGE_ARCHITECTURE=' + arch + 'hl',
       '-DCPACK_DEBIAN_PACKAGE_DEPENDS=' + debRuntime.join(', '),
-      '-DCPACK_RPM_PACKAGE_REQUIRES=' + rpmRuntime.join(', '));
+      '-DCPACK_RPM_PACKAGE_REQUIRES=' + rpmRuntime.join(', '),
+    );
   }
   return config;
 }
@@ -130,16 +137,29 @@ async function stageRpiCompiler(config, root) {
 async function configureRpiArchive(config, { root, vendor }) {
   const dependencies = join(vendor, 'sysroot');
   if (!existsSync(join(vendor, `.config-${config.arch}-${config.marker}`))) {
-    throw new Error(`Expected a ${config.compiler} build marker in ${vendor}. Rebuild the vendors first.`);
+    throw new Error(
+      `Expected a ${config.compiler} build marker in ${vendor}. Rebuild the vendors first.`,
+    );
   }
-  run(process.execPath, [join(__dirname, '../unix/scan-standalone.js'), '--vendor',
-    join(vendor, 'bin/lib'), ...config.audit], { env: config.env });
+  run(
+    process.execPath,
+    [
+      join(__dirname, '../unix/scan-standalone.js'),
+      '--vendor',
+      join(vendor, 'bin/lib'),
+      ...config.audit,
+    ],
+    { env: config.env },
+  );
   await stageRpiCompiler(config, root);
   config.strip = config.env.STRIP;
-  config.cmake.push('--toolchain', join(repo, '.cmake', 'RaspberryPiToolchain.cmake'),
+  config.cmake.push(
+    '--toolchain',
+    join(repo, '.cmake', 'RaspberryPiToolchain.cmake'),
     '-DMUSIKCUBE_XTOOLS_FILE=' + config.toolchain.cmake,
     '-DMUSIKCUBE_DEPENDENCY_ROOT=' + dependencies,
-    '-DMUSIKCUBE_ATOMIC_LIBRARY=-l' + config.rpi.atomic);
+    '-DMUSIKCUBE_ATOMIC_LIBRARY=-l' + config.rpi.atomic,
+  );
   Object.assign(config.env, {
     MUSIKCUBE_RUNTIME_LIB_DIRS: join(dependencies, 'usr/lib'),
     MUSIKCUBE_REQUIRED_RUNTIME_LIBS: 'libz.so.1',
@@ -164,7 +184,9 @@ async function stageZigCompiler(config, root) {
 function resolveZigSysroot(path) {
   const include = join(path, 'usr/include');
   if (!existsSync(include) || !statSync(include).isDirectory()) {
-    throw new Error(`Missing Zig sysroot at ${path}. Prepare glibc ${glibcVersion}-compatible dependencies or pass --sysroot.`);
+    throw new Error(
+      `Missing Zig sysroot at ${path}. Prepare glibc ${glibcVersion}-compatible dependencies or pass --sysroot.`,
+    );
   }
   const sysroot = realpathSync(path);
   if (sysroot === '/') {
@@ -177,16 +199,28 @@ async function configureZigArchive(config, { root, vendor, sysroot }) {
   sysroot = resolveZigSysroot(sysroot ?? join(vendor, 'sysroot'));
 
   if (!existsSync(join(vendor, `.config-${config.arch}-${config.marker}`))) {
-    throw new Error(`Expected a Zig build marker in ${vendor}. Rebuild the vendors with --compiler zig.`);
+    throw new Error(
+      `Expected a Zig build marker in ${vendor}. Rebuild the vendors with --compiler zig.`,
+    );
   }
 
   const { env } = config;
   console.log('Checking Zig vendor libraries in ' + vendor);
-  run(process.execPath, [join(__dirname, '../unix/scan-standalone.js'), '--vendor',
-    join(vendor, 'bin/lib'), ...config.audit], { env });
+  run(
+    process.execPath,
+    [
+      join(__dirname, '../unix/scan-standalone.js'),
+      '--vendor',
+      join(vendor, 'bin/lib'),
+      ...config.audit,
+    ],
+    { env },
+  );
 
   await stageZigCompiler(config, root);
-  const zigClang = run(env.CC, ['--version'], { env, capture: true }).match(/clang version [0-9.]+/)?.[0];
+  const zigClang = run(env.CC, ['--version'], { env, capture: true }).match(
+    /clang version [0-9.]+/,
+  )?.[0];
   if (!zigClang) {
     throw new Error('Could not identify the staged Zig compiler.');
   }
@@ -198,9 +232,14 @@ async function configureZigArchive(config, { root, vendor, sysroot }) {
       if (entry.isDirectory()) {
         checkCompiler(path);
       } else if (entry.isFile() && /\.so(?:\.[0-9]+)*$/.test(entry.name)) {
-        const info = run('readelf', ['-p', '.comment', path], { env: { ...env, LC_ALL: 'C' }, capture: true });
+        const info = run('readelf', ['-p', '.comment', path], {
+          env: { ...env, LC_ALL: 'C' },
+          capture: true,
+        });
         if (!info.includes(zigClang) || !info.includes('Linker: LLD')) {
-          throw new Error(`Unexpected compiler metadata in ${path}. Rebuild the vendors with --compiler zig.`);
+          throw new Error(
+            `Unexpected compiler metadata in ${path}. Rebuild the vendors with --compiler zig.`,
+          );
         }
       }
     }
@@ -212,21 +251,33 @@ async function configureZigArchive(config, { root, vendor, sysroot }) {
     if (!existsSync(path)) {
       throw new Error(`Missing ${path}. Rebuild the vendors with --compiler zig.`);
     }
-    const info = run('readelf', ['-p', '.comment', path], { env: { ...env, LC_ALL: 'C' }, capture: true });
+    const info = run('readelf', ['-p', '.comment', path], {
+      env: { ...env, LC_ALL: 'C' },
+      capture: true,
+    });
     const members = info.split(/^File: /m).slice(1);
-    if (!members.length || members.some((member) => !member.includes(zigClang))) {
-      throw new Error(`Unexpected compiler metadata in ${path}. Rebuild the vendors with --compiler zig.`);
+    if (!members.length || members.some(member => !member.includes(zigClang))) {
+      throw new Error(
+        `Unexpected compiler metadata in ${path}. Rebuild the vendors with --compiler zig.`,
+      );
     }
   }
 
   Object.assign(env, {
-    MUSIKCUBE_RUNTIME_LIB_DIRS: ['usr/lib/x86_64-linux-gnu', 'lib/x86_64-linux-gnu', 'usr/lib', 'lib']
-      .map((directory) => join(sysroot, directory)).join(':'),
+    MUSIKCUBE_RUNTIME_LIB_DIRS: [
+      'usr/lib/x86_64-linux-gnu',
+      'lib/x86_64-linux-gnu',
+      'usr/lib',
+      'lib',
+    ]
+      .map(directory => join(sysroot, directory))
+      .join(':'),
     MUSIKCUBE_REQUIRED_RUNTIME_LIBS: 'libz.so.1',
     MUSIKCUBE_OPTIONAL_RUNTIME_LIBS: '',
   });
   config.cmake.push(
-    '--toolchain', join(repo, '.cmake', 'ZigLinuxToolchain.cmake'),
+    '--toolchain',
+    join(repo, '.cmake', 'ZigLinuxToolchain.cmake'),
     '-DMUSIKCUBE_DEPENDENCY_ROOT=' + sysroot,
     '-DMUSIKCUBE_ZIG_WRAPPERS=' + config.toolchain.wrappers,
   );
@@ -236,7 +287,9 @@ async function prepareSdk(config, { root, vendor }) {
   /* avoid linking the SDK against a different vendor tree from the app. */
   const link = join(repo, 'vendor');
   if (!existsSync(vendor) || !existsSync(link) || realpathSync(link) !== realpathSync(vendor)) {
-    throw new Error(`The musikcube vendor link must point to ${vendor}. Build the Zig vendors first.`);
+    throw new Error(
+      `The musikcube vendor link must point to ${vendor}. Build the Zig vendors first.`,
+    );
   }
   await configureZigArchive(config, { root, vendor });
 }
@@ -246,8 +299,15 @@ function sdkConfiguration(build) {
 }
 
 module.exports = {
-  name: 'linux', apps, modes, compilerNames, selectCompiler, glibcVersion,
-  buildConfiguration, buildArchiveConfiguration, sdkConfiguration,
+  name: 'linux',
+  apps,
+  modes,
+  compilerNames,
+  selectCompiler,
+  glibcVersion,
+  buildConfiguration,
+  buildArchiveConfiguration,
+  sdkConfiguration,
   vendorConfiguration: vendors.vendorConfiguration,
   archiveCompiler,
   packageArchive: require('./package'),

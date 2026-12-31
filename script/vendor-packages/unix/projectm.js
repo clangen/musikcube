@@ -4,7 +4,11 @@ const buildCmake = require('./build-with-cmake');
 const { patchFiles, stagePresets } = require('../shared/projectm');
 
 const packages = require('../sources').packages(
-  'projectm', 'projectm_eval', 'sdl', 'projectm_imgui', 'projectm_presets',
+  'projectm',
+  'projectm_eval',
+  'sdl',
+  'projectm_imgui',
+  'projectm_presets',
 );
 
 module.exports = function projectm({ waylandScanner }) {
@@ -93,8 +97,11 @@ function build(context) {
   /* Cocoa can stop delivering vsync when a Mac locks. keep the visualizer
   responsive to audio and shutdown while its display link is suspended. */
   if (config.patchCocoaSwap) {
-    run('patch', ['--batch', '-p1', '-i', join(__dirname, 'patches/sdl2-2.32.10-cocoa-swap-timeout.patch')],
-      { cwd: sdlSource, env: config.env });
+    run(
+      'patch',
+      ['--batch', '-p1', '-i', join(__dirname, 'patches/sdl2-2.32.10-cocoa-swap-timeout.patch')],
+      { cwd: sdlSource, env: config.env },
+    );
   }
   const sdlBuild = join(sdlSource, 'build');
   mkdirSync(sdlBuild, { recursive: true });
@@ -108,42 +115,58 @@ function build(context) {
     const { version } = config.waylandScanner;
     const [major, minor, micro] = version.split('.');
 
-    writeFileSync(join(sdlBuild, 'wayland-version.h'), [
-      '#define WAYLAND_VERSION_MAJOR ' + major,
-      '#define WAYLAND_VERSION_MINOR ' + minor,
-      '#define WAYLAND_VERSION_MICRO ' + micro,
-      '#define WAYLAND_VERSION "' + version + '"',
-      '',
-    ].join('\n'));
+    writeFileSync(
+      join(sdlBuild, 'wayland-version.h'),
+      [
+        '#define WAYLAND_VERSION_MAJOR ' + major,
+        '#define WAYLAND_VERSION_MINOR ' + minor,
+        '#define WAYLAND_VERSION_MICRO ' + micro,
+        '#define WAYLAND_VERSION "' + version + '"',
+        '',
+      ].join('\n'),
+    );
 
-    run('cc', [
-      '-std=gnu11',
-      '-I' + sdlBuild,
-      '-I' + scannerSource,
-      join(scannerSource, 'scanner.c'),
-      join(scannerSource, 'wayland-util.c'),
-      '-lexpat',
-      '-o', scanner,
-    ], { env: process.env });
+    run(
+      'cc',
+      [
+        '-std=gnu11',
+        '-I' + sdlBuild,
+        '-I' + scannerSource,
+        join(scannerSource, 'scanner.c'),
+        join(scannerSource, 'wayland-util.c'),
+        '-lexpat',
+        '-o',
+        scanner,
+      ],
+      { env: process.env },
+    );
 
     scannerOptions.push('-DWAYLAND_SCANNER=' + scanner);
   }
 
-  run('cmake', [
-    ...config.cmake,
-    '-S', sdlSource,
-    '-B', sdlBuild,
-    '-DCMAKE_INSTALL_PREFIX=' + out,
-    ...scannerOptions,
-    ...sdlOptions,
-  ], buildOptions);
+  run(
+    'cmake',
+    [
+      ...config.cmake,
+      '-S',
+      sdlSource,
+      '-B',
+      sdlBuild,
+      '-DCMAKE_INSTALL_PREFIX=' + out,
+      ...scannerOptions,
+      ...sdlOptions,
+    ],
+    buildOptions,
+  );
 
   /* SDL can silently disable a backend when headers are missing. require both
   Linux window systems so the packaged visualizer works on either desktop. */
   if (config.waylandScanner) {
     const sdlConfig = readFileSync(join(sdlBuild, 'SDL_config.h.intermediate'), 'utf8');
-    if (!sdlConfig.includes('#define SDL_VIDEO_DRIVER_X11 1') ||
-        !sdlConfig.includes('#define SDL_VIDEO_DRIVER_WAYLAND 1')) {
+    if (
+      !sdlConfig.includes('#define SDL_VIDEO_DRIVER_X11 1') ||
+      !sdlConfig.includes('#define SDL_VIDEO_DRIVER_WAYLAND 1')
+    ) {
       throw new Error('SDL must be built with both X11 and Wayland support');
     }
 
@@ -153,7 +176,11 @@ function build(context) {
     mkdirSync(protocols, { recursive: true });
   }
 
-  run('cmake', ['--build', sdlBuild, '--config', 'Release', '--parallel', config.jobs.slice(2)], buildOptions);
+  run(
+    'cmake',
+    ['--build', sdlBuild, '--config', 'Release', '--parallel', config.jobs.slice(2)],
+    buildOptions,
+  );
   run('cmake', ['--install', sdlBuild, '--config', 'Release'], buildOptions);
 
   buildCmake(context, 'projectm', configureOptions);

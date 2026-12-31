@@ -4,7 +4,12 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Screen } = require('../support/screen');
-const { activateShortcut, FIRST_TRACK, queueRow, shortcutRowFocused } = require('../support/library');
+const {
+  activateShortcut,
+  FIRST_TRACK,
+  queueRow,
+  shortcutRowFocused,
+} = require('../support/library');
 const { Terminal } = require('../support/terminal');
 const { advancedSetting } = require('../support/settings');
 
@@ -182,8 +187,9 @@ test('deleting lines shifts only the cursor row through the bottom margin', () =
 });
 
 test('waiters see each synchronized repaint once, regardless of PTY read boundaries', () => {
-  const bytes = Buffer.from('\x1b[?2026hnew\x1b[2;1Hready\x1b[?2026l' +
-    '\x1b[?2026h\x1b[Hend\x1b[2;1Hdone \x1b[?2026l');
+  const bytes = Buffer.from(
+    '\x1b[?2026hnew\x1b[2;1Hready\x1b[?2026l' + '\x1b[?2026h\x1b[Hend\x1b[2;1Hdone \x1b[?2026l',
+  );
   for (let split = 0; split <= bytes.length; ++split) {
     const screen = new Screen(2, 10);
     feedChunks(screen, 'old\r\nwait\x1b[H');
