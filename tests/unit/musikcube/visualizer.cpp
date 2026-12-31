@@ -10,6 +10,25 @@ using namespace musik::cube::visualizer;
 namespace {
     using Spectrum = std::array<float, MC_VISUALIZER_SPECTRUM_BINS>;
 
+    bool checkBarWidths() {
+        Renderer view;
+        const auto check = [&](int width, int bars, int barWidth) {
+            const auto row = view.Draw(Mode::Spectrum, width, 1, 0, {}, 0);
+            for (int x = 0; x < width; ++x) {
+                const bool filled = x < bars * (barWidth + 1) && x % (barWidth + 1) < barWidth;
+                if (!TEST_CHECK(row[x].glyph == (filled ? L'▆' : L' '))) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        /* resizing by one column must not stretch individual bars.
+        wider terminals still have only 64 frequency bands. */
+        return check(79, 26, 2) && check(80, 27, 2) && check(81, 27, 2) && check(192, 64, 2) && check(240, 60, 3) &&
+            check(1, 1, 1);
+    }
+
     std::vector<uint32_t> frame(Renderer& renderer, Mode mode, double time, const Spectrum& bins) {
         std::vector<uint32_t> colors;
         for (const auto& cell : renderer.Draw(mode, 80, 24, time, bins, 48000)) {
@@ -21,6 +40,9 @@ namespace {
 }
 
 int main() {
+    if (!checkBarWidths()) {
+        return 1;
+    }
     Renderer view;
     Spectrum bins {};
     const auto idle = frame(view, Mode::Spectrum, 0, bins);

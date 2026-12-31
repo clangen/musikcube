@@ -111,7 +111,12 @@ namespace musik { namespace cube { namespace visualizer {
     void Renderer::Spectrum() {
         constexpr uint32_t colors[] = { 0x39d272, 0x39d272, 0x39d272, 0xffcf36, 0xff9128, 0xff9128, 0xff564c,
             0xff564c };
-        const int count = std::clamp((this->width + 1) / 3, 1, int(this->levels.size()));
+        /* use two cells per bar and one for the gap. widen all bars
+        together only when we run out of bands. the last bar needs no
+        gap, and any spare cells stay blank at the right edge. */
+        const int maxBars = int(this->levels.size());
+        const int stride = std::max(3, (this->width + maxBars - 1) / maxBars);
+        const int count = std::max(1, (this->width + 1) / stride);
         for (int i = 0; i < count; ++i) {
             const int from = i * this->levels.size() / count;
             const int to = (i + 1) * this->levels.size() / count;
@@ -120,8 +125,8 @@ namespace musik { namespace cube { namespace visualizer {
             };
             const int lit = heightFor(this->bars);
             const int peak = heightFor(this->peaks);
-            const int left = i * (this->width + 1) / count;
-            const int right = (i + 1) * (this->width + 1) / count - 1;
+            const int left = i * stride;
+            const int right = std::min(left + stride - 1, this->width);
             for (int row = 0; row < this->height; ++row) {
                 const auto color = colors[row * 8 / this->height];
                 const bool cap = row >= lit && row + 1 == peak;
