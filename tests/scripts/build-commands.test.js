@@ -6,6 +6,40 @@ const test = require('node:test');
 
 const repo = resolve(__dirname, '../..');
 
+test('Android builds stage only the APK selected by Gradle for the requested variant', t => {
+  fs.mkdirSync(join(repo, 'build'), { recursive: true });
+  const root = fs.mkdtempSync(join(repo, 'build', 'android build '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+  const project = join(root, 'src/musikdroid');
+  const script = join(root, 'script/build-android.js');
+  fs.mkdirSync(join(root, 'script/shared'), { recursive: true });
+  fs.copyFileSync(join(repo, 'script/build-android.js'), script);
+  fs.copyFileSync(join(repo, 'script/shared/root.js'), join(root, 'script/shared/root.js'));
+  fs.writeFileSync(join(root, 'script/shared/run.js'),
+    'module.exports = (command, args, options) => console.log(options.cwd, args.at(-1));\n');
+  function build(...args) {
+    return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  }
+
+  assert.equal(build('invalid').status, 1);
+  assert.equal(build('debug', 'release').status, 1);
+  assert.equal(build('--help').status, 0);
+  for (const variant of ['release', 'debug']) {
+    const output = join(project, 'app/build/outputs/apk', variant);
+    fs.mkdirSync(output, { recursive: true });
+    fs.writeFileSync(join(output, 'old.apk'), 'old');
+    fs.writeFileSync(join(output, 'selected.apk'), variant);
+    fs.writeFileSync(join(output, 'output-metadata.json'), JSON.stringify({
+      elements: [{ type: 'SINGLE', outputFile: 'selected.apk' }],
+    }));
+    const result = variant === 'release' ? build() : build('debug');
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(project));
+    assert.match(result.stdout, variant === 'release' ? /:app:assembleRelease/ : /:app:assembleDebug/);
+    assert.equal(fs.readFileSync(join(root, 'bin', variant, 'musikdroid.apk'), 'utf8'), variant);
+  }
+});
+
 test('build remembers complete host settings and only replaces them after a valid selection', t => {
   fs.mkdirSync(join(repo, 'build'), { recursive: true });
   const root = fs.mkdtempSync(join(repo, 'build', 'app build '));

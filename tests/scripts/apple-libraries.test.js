@@ -3,7 +3,7 @@ const { execFileSync } = require('node:child_process');
 const { copyFileSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { test } = require('node:test');
-const { relinkLibraries, symlinks } = require('../../script/unix/relink-dynamic-libraries');
+const { prepareForRelocation, symlinks } = require('../../script/shared/apple-libraries');
 const { source } = require('../../script/vendor-packages/sources');
 
 test('macOS staging uses the full release versions installed by GME and TagLib', () => {
@@ -41,7 +41,7 @@ test('macOS relinks the first dependency of the OpenSSL 4 provider without engin
   assert.equal(firstDependency(), library);
   /* exercise the default auxiliary file list, including TagLib's C library. */
   copyFileSync(library, join(directory, `libtag_c.${source('taglib', 'darwin').version}.dylib`));
-  relinkLibraries(directory, ['libcrypto.4.dylib']);
+  prepareForRelocation(directory, ['libcrypto.4.dylib']);
   assert.equal(firstDependency(), '@rpath/libcrypto.4.dylib');
   execFileSync('codesign', ['--verify', bundle]);
 });

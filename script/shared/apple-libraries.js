@@ -34,15 +34,25 @@ const auxiliaryLibraries = [
 const libraries = symlinks.map(([file]) => file);
 const versionedLibraries = symlinks.filter(([, alias]) => alias.endsWith('-musikcube.dylib'));
 
-function relinkLibrary(file, id, resolve) {
-  const output = execFileSync('otool', ['-L', file], { encoding: 'utf8' });
-  const args = ['-id', id];
+function parseLoadCommands(stdout) {
+  const needed = [...stdout.matchAll(
+    /^\s*cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm
+  )].map(([, name]) => name);
+  const rpaths = [...stdout.matchAll(
+    /^\s*cmd LC_RPATH\s*\n\s*cmdsize \d+\s*\n\s*path (.+?) \(offset \d+\)/gm
+  )].map(([, path]) => path);
+  const ids = [...stdout.matchAll(
+    /^\s*cmd LC_ID_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm
+  )].map(([, name]) => name);
+  /* universal binaries can list the same dependency in multiple slices. */
+  return { needed: [...new Set(needed)], rpaths: [...new Set(rpaths)], ids: [...new Set(ids)] };
+}
 
-  /* skip only the filename. a bundle lists its first dependency where a
-  dylib lists its own ID. `-change` only affects dependencies, even if the
-  old ID also matches one of the local names. */
-  for (const line of output.trim().split('\n').slice(1)) {
-    const dependency = line.trim().split(' (compatibility')[0];
+function relinkLibrary(file, id, resolve) {
+  const output = execFileSync('otool', ['-l', file], { encoding: 'utf8' });
+  const { needed, ids } = parseLoadCommands(output);
+  const args = ids.some(name => name !== id) ? ['-id', id] : [];
+  for (const dependency of needed) {
     const replacement = resolve(dependency);
     if (replacement && replacement !== dependency) {
       args.push('-change', dependency, replacement);
@@ -50,11 +60,13 @@ function relinkLibrary(file, id, resolve) {
   }
 
   /* updating the load commands invalidates the previous signature. */
-  execFileSync('install_name_tool', [...args, file]);
+  if (args.length) {
+    execFileSync('install_name_tool', [...args, file]);
+  }
   execFileSync('codesign', ['--force', '--sign', '-', file]);
 }
 
-function relinkLibraries(directory, selected = libraries, auxiliary = auxiliaryLibraries) {
+function prepareForRelocation(directory, selected = libraries, auxiliary = auxiliaryLibraries) {
   const aliases = symlinks.filter(([file]) => selected.includes(file));
   const local = new Set(aliases.flat());
 
@@ -77,11 +89,4 @@ function relinkLibraries(directory, selected = libraries, auxiliary = auxiliaryL
   }
 }
 
-module.exports = { relinkLibrary, relinkLibraries, symlinks, versionedLibraries };
-
-if (require.main === module && process.platform === 'darwin') {
-  if (!process.argv[2]) {
-    throw new Error('Usage: node relink-dynamic-libraries.js <path>');
-  }
-  relinkLibraries(process.argv[2]);
-}
+module.exports = { parseLoadCommands, relinkLibrary, prepareForRelocation, symlinks, versionedLibraries };

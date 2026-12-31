@@ -10,7 +10,7 @@ const root = require('./shared/root');
 
 /* stage both components before changing any files in the caller's SDK. */
 async function buildSdk(build, stage, clean) {
-  const { runtime, env, cmake, targets, jobs, prepare, finish, log } = await sdkBuildConfiguration(build);
+  const { runtime, env, cmake, targets, jobs, finish, log } = await sdkBuildConfiguration(build);
   const fd = log && openSync(log, 'w');
   if (log) {
     console.log('Build and audit log: ' + log);
@@ -26,7 +26,6 @@ async function buildSdk(build, stage, clean) {
       rmSync(runtime, { recursive: true, force: true });
     }
 
-    prepare?.(execute);
     execute('cmake', [...cmake, '-S', root, '-B', build, '-DBUILD_TESTING=OFF', '-DMUSIKCUBE_BUILD_NATIVE_APP=OFF',
       '-DMUSIKCUBE_RUNTIME_OUTPUT_DIRECTORY=' + runtime]);
     execute('cmake', ['--build', build, '--config', 'Release', '--parallel', jobs, '--target', ...targets]);

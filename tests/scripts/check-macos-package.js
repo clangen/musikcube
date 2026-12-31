@@ -4,8 +4,10 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const { join, resolve } = require('node:path');
+const { stageRuntime } = require('../../script/unix/runtime');
+const { fixupRuntime } = require('../../script/macos/runtime');
 
-const [parent, compiler, cmake] = process.argv.slice(2);
+const [parent, compiler] = process.argv.slice(2);
 const source = resolve(__dirname, '../..');
 fs.mkdirSync(parent, { recursive: true });
 const root = fs.mkdtempSync(join(resolve(parent), 'macos package '));
@@ -35,7 +37,7 @@ try {
   fs.mkdirSync(join(root, 'plugins'));
   const input = join(root, 'fixture.c');
   fs.writeFileSync(input, 'int main(void) { return 0; }\n');
-  run(compiler, [input, '-Wl,-headerpad_max_install_names', '-o', join(root, 'musikcube')]);
+  run(compiler, [input, '-Wl,-headerpad,0x1000', '-o', join(root, 'musikcube')]);
   fs.copyFileSync(join(root, 'musikcube'), join(root, 'musikcubed'));
   run(compiler, [input, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-Wl,-install_name,@rpath/libmusikcore.dylib', '-o', join(root, 'libmusikcore.dylib')]);
   scan();
@@ -45,11 +47,41 @@ try {
   run('install_name_tool', ['-add_rpath', stale, join(root, 'libmusikcore.dylib')]);
   scan(/non-relocatable search path/);
 
-  /* SDK installation removes build paths and restores the signature. */
-  run(cmake, ['-DMUSIKCORE_RUNTIME=' + root, '-P', join(source, '.cmake/FixupMachORpaths.cmake')]);
+  /* staging removes build paths and restores the signature. */
+  const files = ['musikcube', 'musikcubed', 'libmusikcore.dylib'];
+  fixupRuntime(root, files, run);
   scan();
-  run(cmake, ['-DMUSIKCORE_RUNTIME=' + root, '-P', join(source, '.cmake/FixupMachORpaths.cmake')]);
+  fixupRuntime(root, files, (program, args) => {
+    assert.notEqual(program, 'install_name_tool', 'a second pass should leave load commands alone');
+    return run(program, args);
+  });
   run('codesign', ['--verify', join(root, 'libmusikcore.dylib')]);
+
+  /* use a private vendor directory and a plugin with an absolute dependency.
+  the second pass must find the same library by its rewritten install name. */
+  const vendor = join(root, 'test vendor');
+  const library = join(vendor, 'bin/lib/libfixture.dylib');
+  const plugin = join(root, 'plugins/libfixture-plugin.dylib');
+  fs.mkdirSync(join(vendor, 'bin/lib'), { recursive: true });
+  fs.mkdirSync(join(vendor, 'sysroot/usr/share/terminfo'), { recursive: true });
+  fs.mkdirSync(join(root, 'CMakeFiles'));
+  fs.writeFileSync(join(root, 'CMakeCache.txt'), '');
+  fs.writeFileSync(join(root, 'CMakeFiles/runtime-plugins-Debug.txt'), 'plugins/libfixture-plugin.dylib\n');
+  fs.writeFileSync(input, 'int fixture(void) { return 3; }\n');
+  run(compiler, [input, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-o', library]);
+  fs.writeFileSync(input, 'int fixture(void); int plugin(void) { return fixture(); }\n');
+  run(compiler, [input, library, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-o', plugin]);
+  const config = {
+    vendor, runtime: root, buildDirectory: root, type: 'Debug', extension: '.dylib', audit: [],
+  };
+  for (let pass = 0; pass < 2; ++pass) {
+    stageRuntime(config, run);
+    assert.ok(run('otool', ['-L', plugin]).includes('@rpath/libfixture.dylib'));
+    run('codesign', ['--verify', plugin]);
+    run('codesign', ['--verify', join(root, 'lib/libfixture.dylib')]);
+  }
+  assert.ok(run('otool', ['-D', library]).includes(library));
+  fs.writeFileSync(input, 'int main(void) { return 0; }\n');
 
   /* AppKit loads the core from Resources, relative to the executable in MacOS. */
   const app = join(root, 'musikcube.app');

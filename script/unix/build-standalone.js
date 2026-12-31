@@ -2,7 +2,7 @@
 const { existsSync, lstatSync, mkdirSync, realpathSync, rmSync, symlinkSync, unlinkSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const run = require('../shared/run');
-const { linuxRuntime, stageMacLibraries } = require('./runtime');
+const { stageRuntime } = require('./runtime');
 const { buildArchiveConfiguration, configureRpiArchive, configureZigArchive } = require('./build-config');
 
 const source = realpathSync(require('../shared/root'));
@@ -40,7 +40,6 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
 
   mkdirSync(buildDirectory, { recursive: true });
   const execute = (command, args, options) => run(command, args, { env, ...options });
-  config.prepare(execute);
   const args = [
     ...config.cmake,
     '-DCMAKE_BUILD_TYPE=' + type,
@@ -62,7 +61,7 @@ function buildApp(config, vendor, { clean, tests, type, targets }) {
   }
   execute('cmake', clean ? [...build, '--clean-first'] : build);
 
-  config.finish?.(execute);
+  config.files = stageRuntime({ ...config, vendor, type, targets }, execute);
   if (tests) {
     execute('cmake', [...build, '--target', 'musikcube_tests']);
     execute('ctest', ['--test-dir', buildDirectory, '-C', 'Release', '--no-tests=error',
@@ -104,11 +103,8 @@ module.exports = async function buildStandalone({
   }
   mkdirSync(config.env.TMPDIR, { recursive: true });
 
-  if (config.generatePackages) {
-    Object.assign(config, linuxRuntime(config.runtime, vendor));
-  } else {
+  if (config.codesign) {
     config.packageCmake.push('-DMUSIKCUBE_BUILD_NATIVE_APP=ON');
-    config.prepare = () => stageMacLibraries(config.runtime, vendor);
   }
   if (config.buildDirectory === source) {
     linkVendor(vendor);

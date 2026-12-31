@@ -1,28 +1,18 @@
 /* Build, audit, and package the standalone Unix application. */
 const run = require('../shared/run');
 const {
-  copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, renameSync, rmSync, writeFileSync,
 } = require('fs');
 const { join } = require('path');
 const archiveVersion = require('../shared/archive-version');
-const { runtimeFiles, stageMacRuntime } = require('./runtime');
+const { auditRuntime } = require('./runtime');
 const { compilerNames } = require('./build-config');
 const buildStandalone = require('./build-standalone');
 const source = realpathSync(require('../shared/root'));
 
 function stageArchive(config, output) {
-  const { extension, strip, stripArguments } = config;
-  const bin = config.runtime;
-  const files = runtimeFiles(config.buildDirectory, extension);
-  if (config.generatePackages) {
-    for (const name of readdirSync(join(bin, 'lib'))) {
-      if (lstatSync(join(bin, 'lib', name)).isFile()) {
-        files.push(join('lib', name));
-      }
-    }
-  }
-
+  const { files, extension, strip, stripArguments, runtime: bin } = config;
   rmSync(output, { recursive: true, force: true });
   for (const directory of ['lib', 'plugins', 'locales', 'themes']) {
     mkdirSync(join(output, directory), { recursive: true });
@@ -47,9 +37,7 @@ function stageArchive(config, output) {
   }
   cpSync(join(bin, 'share/terminfo'), join(output, 'share/terminfo'), { recursive: true, verbatimSymlinks: true });
 
-  const binaries = config.codesign
-    ? stageMacRuntime(config.buildDirectory, output, files, run)
-    : files.map(file => join(output, file));
+  const binaries = files.map(file => join(output, file));
 
   console.log('Stripping staged binaries');
   run(strip, [...stripArguments, ...binaries], { env: config.env });
@@ -85,7 +73,7 @@ function packageAppKit(destination, runtime, config, version) {
   }
   run('codesign', ['--force', '--sign=-', app], { env });
   run('codesign', ['--verify', '--deep', '--strict', app], { env });
-  scanArchive(app, config);
+  auditRuntime(app, config, run);
   const image = join(destination, `musikcube-appkit_${version}_${osArch}.dmg`);
   run(process.execPath, [join(__dirname, '../macos/create-appkit-dmg.js'), app, image], { env });
 }
@@ -114,11 +102,6 @@ function createPackages(output, archive, { buildDirectory, env }) {
   }
 }
 
-function scanArchive(output, { audit, env }) {
-  console.log('Scanning standalone dependencies');
-  run(process.execPath, [join(__dirname, 'scan-standalone.js'), output, ...audit], { env });
-}
-
 exports.usage = '[--tests] [--compiler=<name>] [--sysroot <path>]\n' +
   `Linux compiler profiles: ${compilerNames.join(', ')}. Default uses Zig on Linux and the system compiler on macOS.`;
 exports.options = {
@@ -140,7 +123,7 @@ exports.build = async function build(options) {
   const destination = join(source, 'dist', version);
   const output = join(destination, outName);
   stageArchive(config, output);
-  scanArchive(output, config);
+  auditRuntime(output, config, run);
 
   run('tar', ['-cjf', output + '.tar.bz2', '-C', destination, outName], { env: config.env });
   const packageApp = config.generatePackages ? createPackages : packageAppKit;

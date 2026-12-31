@@ -8,7 +8,16 @@ musikdroid 4.0.0 requires musikcube 4.0.0 (WebSocket API 21) or later for remote
 
 # building
 
-From this directory, run `./gradlew :app:assembleDebug` with JDK 17 and Android SDK Platform 37.0 installed. The APK requires Android 8.1 (API 27) or newer. For a distribution with Firebase enabled, supply `app/google-services.json` before building.
+Install JDK 17, Android SDK Platform 37.1 and Build Tools 36.0.0. From the repository root, run either command.
+
+```sh
+node script/build-android.js debug
+node script/build-android.js release
+```
+
+Debug builds stage a debug-signed APK in `bin/debug/musikdroid.apk`. Release is the default and stages an unsigned APK in `bin/release/musikdroid.apk`. CI signs published releases separately.
+
+You can also run `./gradlew :app:assembleDebug` from this directory. The APK requires Android 8.1 (API 27) or newer. To enable Firebase, supply `app/google-services.json` before building.
 
 # attribution
 

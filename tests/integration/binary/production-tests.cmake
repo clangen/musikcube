@@ -11,7 +11,7 @@ endif()
 if(APPLE)
   add_test(NAME musikcore.integration.binary.macos_package COMMAND "${MUSIKCORE_TEST_NODE}"
     "${PROJECT_SOURCE_DIR}/tests/scripts/check-macos-package.js"
-    "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated" "${CMAKE_C_COMPILER}" "${CMAKE_COMMAND}")
+    "${CMAKE_CURRENT_BINARY_DIR}/bin/isolated" "${CMAKE_C_COMPILER}")
   set_tests_properties(musikcore.integration.binary.macos_package PROPERTIES
     LABELS "integration;musikcore;packaging;contract" TIMEOUT 60)
 endif()

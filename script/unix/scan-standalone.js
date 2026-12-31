@@ -125,6 +125,7 @@ const armv6Architectures = new Set(['v4', 'v4T', 'v5T', 'v5TE', 'v5TEJ', 'v6', '
 
 let glibcMax;
 let target;
+let files;
 let invalid = !packagePath;
 for (let i = 0; i < args.length; i += 2) {
   const [flag, value] = args.slice(i, i + 2);
@@ -132,12 +133,15 @@ for (let i = 0; i < args.length; i += 2) {
     glibcMax = value;
   } else if (flag === '--target' && !target && Object.prototype.hasOwnProperty.call(elfTargets, value)) {
     target = elfTargets[value];
+  } else if (flag === '--files' && !vendorMode && value) {
+    files = args.slice(i + 1);
+    break;
   } else {
     invalid = true;
   }
 }
 if (invalid || (mac && (target || glibcMax))) {
-  console.log('usage: node scan-standalone.js [--vendor] <path> [--glibc-max <version>] [--target armv6|armv8|x86_64]');
+  console.log('usage: node scan-standalone.js [--vendor] <path> [--glibc-max <version>] [--target armv6|armv8|x86_64] [--files <files...>]');
   process.exit(1);
 }
 
@@ -270,17 +274,7 @@ const glibcProblems = async (file) => {
 
 const loadCommandsMac = async (file) => {
   const { stdout } = await execFile('otool', ['-l', file], { env });
-  const needed = [...stdout.matchAll(
-    /^\s*cmd LC_(?:LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm
-  )].map(([, name]) => name);
-  const rpaths = [...stdout.matchAll(
-    /^\s*cmd LC_RPATH\s*\n\s*cmdsize \d+\s*\n\s*path (.+?) \(offset \d+\)/gm
-  )].map(([, path]) => path);
-  const ids = [...stdout.matchAll(
-    /^\s*cmd LC_ID_DYLIB\s*\n\s*cmdsize \d+\s*\n\s*name (.+?) \(offset \d+\)/gm
-  )].map(([, name]) => name);
-  /* Universal binaries can list the same dependency in multiple slices. */
-  return { needed: [...new Set(needed)], rpaths: [...new Set(rpaths)], ids: [...new Set(ids)] };
+  return require('../shared/apple-libraries').parseLoadCommands(stdout);
 };
 
 const neededMac = async (file) => (await loadCommandsMac(file)).needed;
@@ -479,6 +473,11 @@ const main = async () => {
   /* Scan raw vendor libraries or the staged app and its plugins. */
   if (vendorMode) {
     await scanVendor();
+  } else if (files) {
+    /* incremental builds supply their current targets in loader order. */
+    for (const file of files) {
+      await ldd(file);
+    }
   } else {
     if (appBundle && (await readdir(join(root, 'Contents/MacOS'))).includes('musikcube-launcher')) {
       executables.push('Contents/MacOS/musikcube-launcher', join(runtime, 'musikcube'), join(runtime, 'musikcubed'));

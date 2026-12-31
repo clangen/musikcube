@@ -77,6 +77,27 @@ Standalone builds stage files in `bin/standalone/release/` or
 `bin/standalone/debug/`. Use `node script/build-for-distribution.js` to
 create release packages.
 
+### Runtime library paths
+
+When building Apple vendor libraries, `prepareForRelocation()` replaces
+references to the temporary build directory with `@rpath` names before
+other binaries link against them. Linux vendor libraries already use
+shared library names for these dependencies.
+
+Standalone and desktop SDK builds use [the same staging steps](../script/unix/runtime.js).
+After compilation, they copy dependencies and terminfo into the runtime,
+set relative search paths and audit the binaries selected by CMake.
+[Linux](../script/linux/runtime.js) uses `$ORIGIN` and
+[macOS](../script/macos/runtime.js) uses `@loader_path`. Both resolve paths
+relative to each executable or library, including plugins one level below
+the core library.
+
+Distribution builds copy those files to a staging directory, strip symbols,
+sign the macOS binaries again and audit the final package. On macOS,
+[CMake](../.cmake/InstallUnix.cmake) links the players, core and plugins
+with their final relative paths. Direct installs copy the binaries and
+any staged dependencies without modifying their signatures.
+
 ### Native CMake builds
 
 Native builds stage the executables, shared library, plugins and resources in

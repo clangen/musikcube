@@ -23,7 +23,6 @@ function unixProfile(source, compiler) {
       'script/build-vendor-libraries.js',
       'script/unix/build-vendor-libraries.js',
       'script/linux/install-crosscompile-toolkits.js',
-      'script/unix/relink-dynamic-libraries.js',
       'script/unix/scan-standalone.js',
       'script/linux/stage-zig-toolchain.js',
       'script/unix/build-config.js',
@@ -66,6 +65,7 @@ function macosProfile(source, compiler) {
     throw new Error('The macOS profile requires macOS and the default compiler.');
   }
   const profile = unixProfile(source, compiler);
+  profile.inputFiles.push('script/shared/apple-libraries.js');
   const xcode = execFileSync('xcodebuild', ['-version'], { encoding: 'utf8' });
   profile.keyParts.push('xcode-' + xcode.trim().replace(/[^\w.-]+/g, '-'));
   return profile;
@@ -78,7 +78,7 @@ function iosProfile(source, config) {
       'script/ios/build-vendor-libraries.js',
       'script/vendor-packages/shared/ffmpeg-options.js',
       'script/ios/build-config.js',
-      'script/unix/relink-dynamic-libraries.js',
+      'script/shared/apple-libraries.js',
       'script/unix/scan-standalone.js',
       'script/unix/build-config.js',
       'script/vendor-packages/unix/build-tools.js',

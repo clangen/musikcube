@@ -3,7 +3,7 @@ const {
   existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 } = require('node:fs');
 const { dirname, join } = require('node:path');
-const { relinkLibraries } = require('../unix/relink-dynamic-libraries');
+const { prepareForRelocation } = require('../shared/apple-libraries');
 const { takeOption } = require('../unix/build-config');
 const { iosBuildConfiguration, iosSDKs } = require('./build-config');
 const { cacheKey, digestFiles, filesIn, iosProfile } = require('../ci/vendor-cache-key');
@@ -73,7 +73,7 @@ function prepare(config, skip = false) {
 
     /* audit the original dylibs before the SDK maps them to frameworks. */
     cleanLibraries(lib, config.versionedLibraries);
-    relinkLibraries(lib, config.libraries.map(library => library.file), []);
+    prepareForRelocation(lib, config.libraries.map(library => library.file), []);
     run(process.execPath, [join(__dirname, '../unix/scan-standalone.js'), '--vendor', lib]);
 
     /* the CMake build consumes only headers and relocatable libraries. */

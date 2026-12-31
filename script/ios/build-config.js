@@ -6,7 +6,7 @@ const { release } = require('node:os');
 const { dirname, join } = require('node:path');
 const { buildConfiguration } = require('../unix/build-config');
 
-const { symlinks, versionedLibraries } = require('../unix/relink-dynamic-libraries');
+const { symlinks, versionedLibraries } = require('../shared/apple-libraries');
 
 /* build in dependency order. the cache hashes the exact recipe files loaded here. */
 const packages = ['openssl', 'curl', 'ffmpeg'];

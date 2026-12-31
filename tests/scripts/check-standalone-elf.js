@@ -4,7 +4,9 @@ const { spawnSync } = require('node:child_process');
 const { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const [compiler, scanner, staging, patchRpath] = process.argv.slice(2);
+const { fixupRuntime } = require('../../script/linux/runtime');
+const run = require('../../script/shared/run');
+const [compiler, scanner, staging] = process.argv.slice(2);
 mkdirSync(staging, { recursive: true });
 const root = mkdtempSync(join(staging, 'elf-audit-'));
 const lib = join(root, 'lib');
@@ -49,11 +51,23 @@ try {
   writeFileSync(source, 'int fixture(void); int server(void) { return fixture(); }\n');
   compile('-shared', '-fPIC', source, join(packageRoot, 'libmusikcore.so'),
     '-o', join(packageRoot, 'plugins', 'libserver.so'));
-  const patched = spawnSync('sh', [patchRpath], { cwd: join(root, 'patched'), encoding: 'utf8' });
-  assert.equal(patched.status, 0, patched.stderr);
+  const files = ['musikcube', 'musikcubed', 'libmusikcore.so', 'plugins/libserver.so', 'lib/' + dependency];
+  fixupRuntime(packageRoot, files, run);
+  fixupRuntime(packageRoot, files, (command, args, options) => {
+    assert.ok(!args.includes('--set-rpath'), 'unchanged paths should not require patching');
+    return run(command, args, options);
+  });
   const patchedAudit = spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64'],
     { encoding: 'utf8' });
   assert.equal(patchedAudit.status, 0, patchedAudit.stderr);
+
+  /* a partial build only needs its selected targets. a full archive must
+  still fail the audit when a required executable is missing. */
+  rmSync(join(packageRoot, 'musikcube'));
+  const partial = spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64',
+    '--files', ...files.slice(1)], { encoding: 'utf8' });
+  assert.equal(partial.status, 0, partial.stderr);
+  assert.equal(spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64']).status, 1);
 
   const good = audit('x86_64');
   assert.equal(good.status, 0, good.stderr);

@@ -56,8 +56,9 @@ endif()
 
 run("${consumer_bin}/fixed_queue${exe}")
 
-# SDK installation must clean copied vendor libraries as well as CMake targets.
+# check both the full installation and the relocated SDK components.
 if(APPLE)
+  run("${CMAKE_COMMAND}" "-DRUNTIME=${full_install}/share/musikcube" -P "${SOURCE}/tests/scripts/check-macho-paths.cmake")
   run("${CMAKE_COMMAND}" "-DRUNTIME=${runtime}" -P "${SOURCE}/tests/scripts/check-macho-paths.cmake")
 endif()
 

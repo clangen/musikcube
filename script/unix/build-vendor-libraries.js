@@ -12,7 +12,6 @@ const {
 } = require('fs');
 const { dirname, isAbsolute, join, relative, resolve } = require('path');
 const { checkUnixVendor } = require('../doctor');
-const { versionedLibraries } = require('./relink-dynamic-libraries');
 const {
   ask, buildConfiguration, compilerNames, glibcVersion, resolveZigSysroot,
   stageRpiCompiler, stageZigCompiler, takeOption,
@@ -152,12 +151,17 @@ async function configuration(out, compiler, sysroot, pkgConfig) {
     curl: [],
     ffmpeg: [],
     vorbisConfigure: mac ? ffmpeg.patchVorbisConfigure : undefined,
-    versionedLibraries: mac ? versionedLibraries : [],
+    versionedLibraries: [],
     openmpt: [],
     openssl: [mac ? `darwin64-${arch}-cc` : `linux-${arch}`],
     makefileEnv: env,
   });
 
+  if (mac) {
+    const apple = require('../shared/apple-libraries');
+    config.versionedLibraries = apple.versionedLibraries;
+    config.prepareForRelocation = apple.prepareForRelocation;
+  }
   await vendorConfigurations.get(compiler)?.(config, out, sysroot);
   /* apply this after cross-compilers have selected their CMake toolchain. */
   config.cmake.push('-DCMAKE_BUILD_TYPE=Release');
@@ -310,7 +314,7 @@ async function main(argv) {
     }
     /* Normalize the runtime libraries before the dependency audit. */
     cleanLibraries(lib, config.versionedLibraries);
-    run(process.execPath, [join(__dirname, 'relink-dynamic-libraries.js'), 'bin/lib'], { cwd: vendor });
+    config.prepareForRelocation?.(lib);
 
     console.log('Checking vendor library dependencies');
     for (const directory of [lib, ...config.auditDirectories]) {

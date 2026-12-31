@@ -6,7 +6,7 @@ const {
 } = require('node:fs');
 const { join } = require('node:path');
 const { iosBuildConfiguration, iosSDKs } = require('./ios/build-config');
-const { relinkLibrary } = require('./unix/relink-dynamic-libraries');
+const { relinkLibrary } = require('./shared/apple-libraries');
 const { prepare } = require('./ios/build-vendor-libraries');
 
 const repo = require('./shared/root');

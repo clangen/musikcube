@@ -50,7 +50,19 @@ add_dependencies(musikcube musikcube_assets)
 add_dependencies(musikcubed musikcube_assets)
 
 if(APPLE)
-  set_property(TARGET musikcube musikcubed APPEND PROPERTY BUILD_RPATH "@executable_path/" "@executable_path/lib")
+  # install(FILES) copies these binaries as linked. use the final search paths
+  # in both trees so installation never has to rewrite a signed binary.
+  set_target_properties(musikcube musikcubed musikcore PROPERTIES
+    BUILD_WITH_INSTALL_RPATH YES
+    INSTALL_RPATH "@loader_path;@loader_path/lib")
+  if(TARGET projectm_helper)
+    list(APPEND runtime_plugins projectm_helper)
+  endif()
+  if(runtime_plugins)
+    set_target_properties(${runtime_plugins} PROPERTIES
+      BUILD_WITH_INSTALL_RPATH YES
+      INSTALL_RPATH "@loader_path;@loader_path/..;@loader_path/../lib")
+  endif()
 endif()
 
 # linux desktop shortcuts
@@ -102,12 +114,3 @@ install(
     OWNER_EXECUTE OWNER_READ OWNER_WRITE
     GROUP_EXECUTE GROUP_READ GROUP_WRITE
     WORLD_EXECUTE WORLD_READ)
-
-if(APPLE)
-  # run after all copies, for full installs as well as either SDK component.
-  foreach(component IN ITEMS musikcoreSDK musikcorePlugins)
-    install(CODE "set(MUSIKCORE_RUNTIME \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/share/musikcube\")
-include(\"${PROJECT_SOURCE_DIR}/.cmake/FixupMachORpaths.cmake\")"
-      COMPONENT ${component})
-  endforeach()
-endif()

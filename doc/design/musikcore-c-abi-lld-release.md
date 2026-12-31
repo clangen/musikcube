@@ -223,9 +223,10 @@ External C decoder build/load checks (PKG-003/PKG-004) are tracked with the
   installed with the expected `libmusikcore.so` SONAME and relative runtime
   paths. The complete runtime passed `script/unix/scan-standalone.js` at glibc 2.28.
 - [x] **PKG-006** Audit packaged Mach-O install names, RPATHs, and dependencies.
-  Archive staging and SDK installation share `FixupMachORpaths.cmake`, which
-  removes absolute build paths, supplies relative search roots, and re-signs
-  changed binaries. `musikcore.integration.binary.macos_package` rejects stale
+  CMake links native targets with relative search paths. Archive and SDK
+  staging use `script/macos/runtime.js` to remove absolute paths, update
+  library references and sign the runtime before installation.
+  `musikcore.integration.binary.macos_package` rejects stale
   absolute paths, escaping relative paths, and absolute install names; it checks
   repeated fixup and signature validity. `musikcore.integration.api.installed_sdk`
   rejects absolute RPATHs in copied libraries. The regression failed on the
