@@ -65,7 +65,7 @@ namespace musik { namespace cube {
 
             virtual ~TrackSearchLayout();
 
-            void CancelSearchRequests();
+            void Shutdown();
             void OnIndexerFinished(int);
             void SetAddToPlaylistCallback(TrackListView::AddToPlaylist callback) {
                 this->trackList->SetAddToPlaylistCallback(std::move(callback));

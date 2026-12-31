@@ -172,7 +172,7 @@ void LibraryLayout::ShowDirectories(const std::string& directory) {
 void LibraryLayout::Shutdown() {
     this->SaveLayoutSettings();
     this->playlistWork.Invalidate();
-    this->trackSearchLayout->CancelSearchRequests();
+    this->trackSearchLayout->Shutdown();
     this->categorySearchLayout->CancelSearchRequests();
     this->browseLayout->CancelTrackRequests();
     this->directoryLayout->CancelTrackRequests();

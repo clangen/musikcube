@@ -90,7 +90,7 @@ TrackSearchLayout::TrackSearchLayout(
 }
 
 TrackSearchLayout::~TrackSearchLayout() {
-    this->CancelSearchRequests();
+    this->Shutdown();
 }
 
 void TrackSearchLayout::LoadLayoutSettings(const LayoutSettings::Search& settings) {
@@ -159,7 +159,9 @@ void TrackSearchLayout::OnVisibilityChanged(bool visible) {
         this->Requery();
     }
     else {
-        this->CancelSearchRequests();
+        /* opening the queue must let a confirmed album action finish.
+        only cancel that action when the library closes. */
+        this->CancelSearch();
     }
 }
 
@@ -173,7 +175,6 @@ mc_request_id TrackSearchLayout::SearchQuery::Open(api::Context& context, api::T
 
 void TrackSearchLayout::Requery() {
     this->CancelSearch();
-    this->Remove(message::RequeryTrackList);
     try {
         if (auto library = this->musikcore.GetLibrary()) {
             this->search.Replace({ std::move(*library), this->input->GetText(),
@@ -185,13 +186,13 @@ void TrackSearchLayout::Requery() {
     }
 }
 
-void TrackSearchLayout::CancelSearchRequests() {
-    this->Remove(message::RequeryTrackList);
+void TrackSearchLayout::Shutdown() {
     this->CancelSearch();
     this->trackList->CancelTrackRequests();
 }
 
 void TrackSearchLayout::CancelSearch() {
+    this->Remove(message::RequeryTrackList);
     this->Remove(RetrySearchMessage);
     this->search.Clear();
 }
