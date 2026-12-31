@@ -40,6 +40,12 @@ test('CMake discovers a private Rust toolchain outside PATH', t => {
   const bin = path.join(root, 'build/tooling/cargo/bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.mkdirSync(path.join(root, 'build/tooling/rustup'));
+  if (process.platform === 'win32') {
+    const clang = path.join(root, 'build/tooling/libclang/runtimes/win-x64/native');
+    fs.mkdirSync(clang, { recursive: true });
+    fs.writeFileSync(path.join(clang, 'libclang.dll'), '');
+  }
+
   /* Node supports the same --version probe. only configure the target here. */
   for (const name of ['cargo', 'rustc']) {
     fs.copyFileSync(

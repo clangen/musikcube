@@ -238,6 +238,23 @@
     }
   },
   "toolchains": {
+    "egui": {
+      "rust": {
+        "target": "x86_64-pc-windows-msvc",
+        "version": "1.101.0",
+        "archiveBase": "https://static.rust-lang.org/dist/2026-12-24",
+        "checksums": {
+          "rustc": "53cc02e86e43f2c41a73a12f4e585ba17421cb3dab492c88cf92152d0a74ac6e",
+          "rust-std": "449e2e577f4b3418d6e121bd7f17825819ea2c19daae07b8aedfe6ed52d01378",
+          "cargo": "1b76b2463ca8f8f1635cbcc423ab392ae3177fa4c4adde185418fc6983b1d43a"
+        }
+      },
+      "libclang": {
+        "version": "23.1.5",
+        "url": "https://api.nuget.org/v3-flatcontainer/libclang.runtime.win-x64/{version}/libclang.runtime.win-x64.{version}.nupkg",
+        "sha256": "1eefa8382eabe7c758a9216596582301d04463ee73239e2a8a53cdf7c21e7c10"
+      }
+    },
     "zig": {
       "version": "0.17.1",
       "archiveBase": "https://ziglang.org/download",

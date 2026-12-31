@@ -1,5 +1,9 @@
 option(MUSIKCUBE_BUILD_EGUI "Build the egui player when Rust and Cargo are available" ON)
 
+# clear the previous result even when egui has since been disabled.
+set(MUSIKCUBE_EGUI_MISSING "" CACHE INTERNAL "Missing egui build tools")
+unset(MUSIKCUBE_EGUI_TOOLS CACHE)
+
 if(NOT MUSIKCUBE_BUILD_EGUI OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|Linux|Windows)$")
     return()
 endif()
@@ -10,50 +14,79 @@ if(CMAKE_CROSSCOMPILING AND NOT MUSIKCUBE_ZIG_WRAPPERS)
     return()
 endif()
 
-# prefer tools on PATH, then check the same rustup homes as build-egui.js.
 set(tooling "${PROJECT_SOURCE_DIR}/build/tooling")
-if(DEFINED ENV{CARGO_HOME})
-    file(TO_CMAKE_PATH "$ENV{CARGO_HOME}" cargo_home)
-else()
-    file(REAL_PATH "~/.cargo" cargo_home EXPAND_TILDE)
-endif()
-set(rust_bins "${cargo_home}/bin")
-if(IS_DIRECTORY "${tooling}/rustup")
-    list(APPEND rust_bins "${tooling}/cargo/bin")
-endif()
-find_program(MUSIKCUBE_RUSTC NAMES rustc PATHS ${rust_bins} NO_CACHE)
-find_program(MUSIKCUBE_CARGO NAMES cargo PATHS ${rust_bins} NO_CACHE)
-
-if(NOT MUSIKCUBE_RUSTC OR NOT MUSIKCUBE_CARGO)
-    message(STATUS "[egui] skipping player because rustc or cargo was not found")
-    return()
-endif()
-
-# the staged rustup proxies need their own toolchain for both probes and builds.
 set(rust_env)
-get_filename_component(cargo_bin "${MUSIKCUBE_CARGO}" DIRECTORY)
-if(cargo_bin STREQUAL "${tooling}/cargo/bin")
-    list(APPEND rust_env "CARGO_HOME=${tooling}/cargo" "RUSTUP_HOME=${tooling}/rustup")
-endif()
-set(local_clang "${tooling}/libclang/runtimes/win-x64/native")
-if(WIN32 AND NOT DEFINED ENV{LIBCLANG_PATH} AND EXISTS "${local_clang}/libclang.dll")
-    list(APPEND rust_env "LIBCLANG_PATH=${local_clang}")
+set(missing)
+
+# use the complete local pair when the user opted into a private toolchain.
+if(WIN32 AND IS_DIRECTORY "${tooling}/rust/bin")
+    set(MUSIKCUBE_RUSTC "${tooling}/rust/bin/rustc.exe")
+    set(MUSIKCUBE_CARGO "${tooling}/rust/bin/cargo.exe")
+    list(APPEND rust_env "CARGO_HOME=${tooling}/cargo")
+else()
+    if(DEFINED ENV{CARGO_HOME})
+        file(TO_CMAKE_PATH "$ENV{CARGO_HOME}" cargo_home)
+    elseif(WIN32)
+        file(TO_CMAKE_PATH "$ENV{USERPROFILE}/.cargo" cargo_home)
+    else()
+        set(cargo_home "$ENV{HOME}/.cargo")
+    endif()
+    set(rust_bins "${cargo_home}/bin")
+    if(IS_DIRECTORY "${tooling}/rustup")
+        list(APPEND rust_bins "${tooling}/cargo/bin")
+    endif()
+    find_program(MUSIKCUBE_RUSTC NAMES rustc PATHS ${rust_bins} NO_CACHE)
+    find_program(MUSIKCUBE_CARGO NAMES cargo PATHS ${rust_bins} NO_CACHE)
+    get_filename_component(cargo_bin "${MUSIKCUBE_CARGO}" DIRECTORY)
+    if(cargo_bin STREQUAL "${tooling}/cargo/bin")
+        list(APPEND rust_env "CARGO_HOME=${tooling}/cargo" "RUSTUP_HOME=${tooling}/rustup")
+    endif()
 endif()
 
 # rustup can install both commands without installing a usable toolchain.
-# check them in the workspace so rustup respects the project's toolchain.
-foreach(tool IN ITEMS "${MUSIKCUBE_RUSTC}" "${MUSIKCUBE_CARGO}")
-    execute_process(
-        COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${tool}" --version
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-        RESULT_VARIABLE result
-        OUTPUT_QUIET ERROR_QUIET
-    )
-    if(NOT result STREQUAL "0")
-        message(STATUS "[egui] skipping player because ${tool} --version failed")
-        return()
+if(MUSIKCUBE_RUSTC AND MUSIKCUBE_CARGO)
+    foreach(tool IN ITEMS "${MUSIKCUBE_RUSTC}" "${MUSIKCUBE_CARGO}")
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -E env ${rust_env} "${tool}" --version
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            RESULT_VARIABLE result
+            OUTPUT_QUIET ERROR_QUIET
+        )
+        if(NOT result STREQUAL "0")
+            message(STATUS "[egui] ${tool} --version failed")
+            list(APPEND missing rust)
+            break()
+        endif()
+    endforeach()
+else()
+    list(APPEND missing rust)
+endif()
+
+if(WIN32)
+    if(EXISTS "$ENV{LIBCLANG_PATH}" AND NOT IS_DIRECTORY "$ENV{LIBCLANG_PATH}")
+        set(libclang_file "$ENV{LIBCLANG_PATH}")
+    else()
+        find_file(libclang_file NAMES libclang.dll clang.dll HINTS ENV LIBCLANG_PATH
+            PATHS "$ENV{ProgramFiles}/LLVM/bin" "${tooling}/libclang/runtimes/win-x64/native"
+            NO_CACHE)
     endif()
-endforeach()
+    if(libclang_file)
+        list(APPEND rust_env "LIBCLANG_PATH=${libclang_file}")
+    else()
+        list(APPEND missing libclang)
+    endif()
+endif()
+
+if(missing)
+    set(MUSIKCUBE_EGUI_MISSING "${missing}" CACHE INTERNAL "Missing egui build tools")
+    list(JOIN missing ", " description)
+    message(STATUS "[egui] skipping player. Missing or unusable tools: ${description}")
+    return()
+endif()
+if(WIN32)
+    set(MUSIKCUBE_EGUI_TOOLS "${MUSIKCUBE_RUSTC};${MUSIKCUBE_CARGO};${libclang_file}"
+        CACHE INTERNAL "Tools used by the generated egui project")
+endif()
 message(STATUS "[egui] building player with ${MUSIKCUBE_RUSTC} and ${MUSIKCUBE_CARGO}")
 
 # share the workspace cache with direct Cargo builds. Cargo calls its debug

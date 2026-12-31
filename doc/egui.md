@@ -212,6 +212,8 @@ MUSIKCUBE_GUI_CONFIG=/path/to/frontend-profile \
 
 On Windows, Linux and macOS, CMake includes egui when `rustc` and `cargo`
 are available at configure time. The Rust bindings also require libclang.
+On Windows, [the build scripts](build-windows.md#build-apps-incrementally)
+can install missing tools under `build/tooling` with your permission.
 Run `cmake --build <build-directory> --config Release --target musikcube-egui`
 to build just the player and its dependencies. Configure with
 `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip it.

@@ -244,17 +244,21 @@ async function main(args) {
   fs.mkdirSync(path.dirname(log), { recursive: true });
   fs.writeFileSync(log, '');
 
-  /* a shell may not include rustup's bin directory, and a locally staged
-    toolchain needs its own homes to find the matching compiler. */
   const toolchainEnv = {};
   const cargoName = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
-  const localCargo = path.join(workspace, 'build', 'tooling', 'cargo');
-  const localRustup = path.join(workspace, 'build', 'tooling', 'rustup');
+  const tooling = path.join(workspace, 'build', 'tooling');
+  const localCargo = path.join(tooling, 'cargo');
+  const localRustup = path.join(tooling, 'rustup');
   const localBin = path.join(localCargo, 'bin');
+  const staged = path.join(tooling, 'rust', 'bin');
   const userBin = path.join(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'bin');
   let cargo = 'cargo';
-  const available = spawnSync(cargo, ['--version'], { encoding: 'utf8' });
-  if (available.error?.code === 'ENOENT') {
+
+  if (process.platform === 'win32' && fs.existsSync(staged)) {
+    cargo = path.join(staged, cargoName);
+    toolchainEnv.RUSTC = path.join(staged, 'rustc.exe');
+    toolchainEnv.CARGO_HOME = localCargo;
+  } else if (spawnSync(cargo, ['--version'], { encoding: 'utf8' }).error?.code === 'ENOENT') {
     if (fs.existsSync(path.join(userBin, cargoName))) {
       cargo = path.join(userBin, cargoName);
     } else if (fs.existsSync(path.join(localBin, cargoName)) && fs.existsSync(localRustup)) {
@@ -266,15 +270,9 @@ async function main(args) {
       throw new Error('Cargo was not found. Install Rust with rustup, then restart the terminal.');
     }
   }
-  const localClang = path.join(
-    workspace,
-    'build',
-    'tooling',
-    'libclang',
-    'runtimes',
-    'win-x64',
-    'native',
-  );
+
+  const localClang = path.join(tooling, 'libclang', 'runtimes', 'win-x64', 'native');
+
   if (
     process.platform === 'win32' &&
     !process.env.LIBCLANG_PATH &&

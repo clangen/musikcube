@@ -61,6 +61,10 @@ for (const [platform, compiler, host] of [
 
       const manifest = join(cwd, 'script/vendor-packages/manifest.json');
       const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+      data.toolchains.egui.rust.version = '0.0.1';
+      fs.writeFileSync(manifest, JSON.stringify(data, null, 2));
+      assert.equal(key(), shared);
+
       data.archives.ogg.version = '0.0.1';
       fs.writeFileSync(manifest, JSON.stringify(data, null, 2));
       const updated = key();

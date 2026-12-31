@@ -124,8 +124,8 @@ function filesIn(source, directory) {
   });
 }
 
-function digestFiles(source, inputs) {
-  const hash = createHash('sha256');
+function digestFiles(source, inputs, metadata = '') {
+  const hash = createHash('sha256').update(metadata);
   for (const path of inputs.sort()) {
     const file = join(source, path);
     const link = lstatSync(file).isSymbolicLink() ? readlinkSync(file) : null;
@@ -141,13 +141,19 @@ function cacheKey(source, profile) {
     'script/shared/root.js',
     'script/shared/run.js',
     'script/shared/retry-download.js',
-    'script/vendor-packages/manifest.json',
     'script/vendor-packages/sources.js',
     ...profile.inputFiles,
     ...profile.inputDirectories.flatMap(directory => filesIn(source, directory)),
   ];
 
-  return ['vendor', ...profile.keyParts, digestFiles(source, inputs)].join('-');
+  /* the local egui toolchain never contributes to the vendor libraries. */
+  const manifest = JSON.parse(
+    readFileSync(join(source, 'script/vendor-packages/manifest.json'), 'utf8'),
+  );
+  delete manifest.toolchains.egui;
+  const digest = digestFiles(source, inputs, JSON.stringify(manifest));
+
+  return ['vendor', ...profile.keyParts, digest].join('-');
 }
 
 function cacheOutputs(source, profile) {

@@ -78,17 +78,30 @@ node .\script\build-windows.js debug
 
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`.
 
-The default build stages `musikcube-egui.exe` alongside the native players
-when CMake finds working `rustc` and `cargo` commands. Use the x64 MSVC Rust
-toolchain and install LLVM for libclang. CMake checks the normal program
-paths first, then `%CARGO_HOME%\bin` (default `%USERPROFILE%\.cargo\bin`).
-For a checkout-local rustup installation, use `build\tooling\cargo` and
-`build\tooling\rustup` as the Cargo and rustup homes.
+When you choose `all` or `egui`, the Windows build checks for a working Rust
+compiler, Cargo and libclang. If any are missing, the command offers to install
+the missing tools in `build\tooling`. Answer `y` to download them, regenerate
+the solution and build `musikcube-egui.exe` alongside the other players.
+The build uses the versions and SHA-256 checksums in
+[`toolchains.egui`](../script/vendor-packages/manifest.json). It leaves the
+system installation and `PATH` unchanged. The local compiler and standard
+library live in `build\tooling\rust`, Cargo caches in `build\tooling\cargo`,
+and libclang in `build\tooling\libclang`. A clean checkout can provision
+them again.
 
-Set `LIBCLANG_PATH` to the directory containing `libclang.dll` if bindgen
-cannot find it. A local copy under `build\tooling\libclang\runtimes\win-x64\native`
-is also detected. Reconfigure after installing Rust and check the `[egui]`
-line for the selected tools. Pass `-DMUSIKCUBE_BUILD_EGUI=OFF` to skip egui.
+Press Enter or answer `n` to decline. With `all`, the build warns and
+continues with the native players. An egui-only build stops with a diagnostic.
+Noninteractive and CI builds follow the same rules without prompting or
+downloading tools. To disable egui explicitly and suppress the prompt, run
+`node script/windows/generate-solution.js -DMUSIKCUBE_BUILD_EGUI=OFF`.
+Use `ON` to enable detection again.
+
+You can also supply the x64 MSVC Rust toolchain and LLVM yourself. CMake
+checks `PATH` and `%CARGO_HOME%\bin` (default `%USERPROFILE%\.cargo\bin`).
+Set `LIBCLANG_PATH` to the directory containing `libclang.dll` if LLVM
+is outside the standard locations. The build rechecks missing tools on
+the next run. For direct CMake builds, reconfigure after installing tools
+and check the `[egui]` line for the selected compiler.
 
 CMake fetches pinned WTL headers on first use or uses a checkout at `WTL_ROOT`.
 To build just the terminal frontends without ATL or WTL, run

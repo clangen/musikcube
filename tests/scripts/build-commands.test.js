@@ -144,6 +144,74 @@ test('build remembers complete host settings and only replaces them after a vali
   }
 });
 
+test('Windows builds offer local egui tools only when requested and missing', t => {
+  fs.mkdirSync(join(repo, 'build'), { recursive: true });
+  const root = fs.mkdtempSync(join(repo, 'build', 'egui tools '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+
+  const directory = join(root, 'build/windows-x64');
+  const cache = join(directory, 'CMakeCache.txt');
+  fs.cpSync(join(repo, 'script'), join(root, 'script'), { recursive: true });
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(join(directory, 'musikcube-apps.vcxproj'), '');
+
+  for (const folder of [root, directory]) {
+    fs.writeFileSync(join(folder, 'musikcube.slnx'), '');
+  }
+
+  /* model solution generation and staging without running installers or a compiler. */
+  fs.writeFileSync(
+    join(root, 'script/shared/run.js'),
+    `
+    module.exports = (command, args) => {
+      console.log(...args);
+      if (args[0].endsWith('generate-solution.js') && require('node:fs').existsSync('installed')) {
+        require('node:fs').writeFileSync('build/windows-x64/CMakeCache.txt', 'MUSIKCUBE_EGUI_MISSING:INTERNAL=');
+      }
+    };
+  `,
+  );
+  fs.writeFileSync(
+    join(root, 'script/windows/stage-egui-tools.js'),
+    `
+    module.exports = missing => require('node:fs').writeFileSync('installed', missing.join(','));
+  `,
+  );
+
+  function build(app, input, tty = true) {
+    const command = `
+      process.stdin.isTTY = ${tty};
+      require('./script/build-windows').build({app: process.argv[1], configuration: 'release'})
+        .catch(error => { console.error(error.message); process.exitCode = 1; });
+    `;
+
+    return spawnSync(process.execPath, ['-e', command, app], {
+      cwd: root,
+      input,
+      env: { ...process.env, CI: '' },
+      encoding: 'utf8',
+    });
+  }
+
+  fs.writeFileSync(cache, 'MUSIKCUBE_EGUI_MISSING:INTERNAL=rust;libclang\r\n');
+  assert.doesNotMatch(build('tui', 'yes\n').stdout, /Install locally/);
+  const declined = build('all', 'n\n');
+  assert.equal(declined.status, 0, declined.stderr);
+  assert.match(declined.stdout, /Install locally.*--build.*musikcube-apps/s);
+  assert.match(declined.stderr, /Skipping egui.*Rust.*libclang/);
+  assert.equal(build('egui', '\n').status, 1);
+  const unattended = build('all', 'yes\n', false);
+  assert.doesNotMatch(unattended.stdout, /Install locally/);
+  assert.match(unattended.stderr, /Skipping egui/);
+  assert.ok(!fs.existsSync(join(root, 'installed')));
+
+  const accepted = build('all', 'yes\n');
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.stdout, /Install locally.*generate-solution.*--build/s);
+  assert.equal(fs.readFileSync(join(root, 'installed'), 'utf8'), 'rust,libclang');
+  assert.doesNotMatch(build('all', '').stdout, /Install locally|generate-solution/);
+});
+
 test('clean affects the checkout containing the command and rejects extra arguments', t => {
   fs.mkdirSync(join(repo, 'build'), { recursive: true });
   const root = fs.mkdtempSync(join(repo, 'build', 'clean test '));
