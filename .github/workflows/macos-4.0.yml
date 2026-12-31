@@ -59,9 +59,7 @@ jobs:
 
       - name: Build vendor libraries
         if: steps.vendor-cache.outputs.cache-hit != 'true'
-        run: |
-          cd "$GITHUB_WORKSPACE/.."
-          node "$GITHUB_WORKSPACE/script/build-vendor-libraries.js" --macos
+        run: node script/build-vendor-libraries.js --macos
 
       - name: Archive and save vendor libraries
         if: steps.vendor-cache.outputs.cache-hit != 'true'

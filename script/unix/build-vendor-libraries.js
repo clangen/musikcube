@@ -1,6 +1,6 @@
 /* build and stage the Unix dependencies used by build-for-distribution.js. */
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
-const { join } = require('node:path');
+const { dirname, join } = require('node:path');
 const { checkUnixVendor } = require('../doctor');
 const { takeOption } = require('../shared/cli');
 const platform = require('../shared/build-config');
@@ -18,7 +18,7 @@ const commonRecipes = [
 ];
 
 const projectm = require('../vendor-packages/unix/projectm');
-const buildDirectory = process.cwd();
+const buildDirectory = dirname(require('../shared/root'));
 const {
   cleanLibraries,
   download,
@@ -84,7 +84,7 @@ async function main(argv) {
     console.log(
       'Usage: node script/build-vendor-libraries.js [--verbose] [--compiler=<name>]' +
         (glibcVersion ? ' [--sysroot <path>]' : '') +
-        '\nRun from the standalone build directory.\n' +
+        '\nDesktop vendor libraries and .vendor-cache are stored beside the checkout.\n' +
         '  --verbose   Stream build command output\n' +
         '  --compiler  ' +
         compilerNames.join(', '),

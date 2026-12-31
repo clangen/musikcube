@@ -251,17 +251,16 @@ Install the following from source, as the distro-provided packages are too old:
 
 ## Provision your build directory
 
-A couple build steps assume that you'll be building from the `/build` directory. This can either be a physical directory or a symlink to elsewhere. This is currently a hard-requirement, but may not be in the future. Sorry.
+Clone musikcube under a writable directory. The examples below run from the checkout.
 
-- `cd /build`
 - `git clone https://github.com/clangen/musikcube.git --recursive`
+- `cd musikcube`
 
 ## Compile third-party dependencies
 
 The vendor script builds third-party dependencies from source with only the features musikcube needs. FFmpeg links Ogg, Vorbis, and Opus statically.
 
-- `cd /build`
-- `node ./musikcube/script/build-vendor-libraries.js`
+- `node script/build-vendor-libraries.js`
 
 On a Mac, press Enter for macOS or type `ios` to build [iOS dependencies](build-ios.md).
 Pass `--macos` or `--ios` to skip the prompt. Noninteractive builds default to macOS.
@@ -270,30 +269,29 @@ On Linux, choose a compiler when prompted or pass `--compiler default` to use th
 
 Pass `--verbose` to stream build command output. By default, the script shows progress and prints recent command output on failure.
 
-This process may take a while, but when it completes you'll be left with a `/build/vendor-${arch}` directory that will contain all build artifacts. The `musikcube` app compile will reference this directory during its build process.
+You can run the vendor script from any directory by adjusting the path to the script. Linux and macOS desktop builds always put `vendor-<variant>/` and `.vendor-cache/` beside the checkout. Relative `--sysroot` paths resolve from the directory where you run the command.
 
-Before publishing the vendor directory, the builder checks the shared libraries for unexpected dependencies using `readelf` on Linux and `otool` on macOS. To rerun the check on an existing build, use `node ./musikcube/script/unix/scan-standalone.js --vendor ./vendor-<arch>/bin/lib`.
+Before publishing the vendor directory, the builder checks the shared libraries for unexpected dependencies using `readelf` on Linux and `otool` on macOS. To rerun the check on an existing build, use `node script/unix/scan-standalone.js --vendor ../vendor-x86_64/bin/lib`.
 
 ### Build the Linux x86-64 vendor libraries with Zig
 
-From the build root, run `node ./musikcube/script/build-vendor-libraries.js --compiler zig`. This targets glibc 2.28 and builds ncurses, panel, libev, and zlib from source into `vendor-x86_64-zig-glibc2.28/sysroot`. The standalone app links the vendored curses and libev archives statically and bundles the terminfo database. Terminfo functions are part of `libncursesw.a`. Rebuild older Linux vendor directories that used a separate `libtinfo.a`. Pinned Debian packages provide the build inputs for ALSA, PipeWire, PortAudio, PulseAudio, sndio, and MPRIS. These plugins use the target system’s shared libraries at runtime. Use `--sysroot /path/to/sysroot` to stage a prepared sysroot with a different set of optional plugin dependencies.
+From the checkout, run `node script/build-vendor-libraries.js --compiler zig`. This targets glibc 2.28 and builds ncurses, panel, libev, and zlib from source into `../vendor-x86_64-zig-glibc2.28/sysroot`. The standalone app links the vendored curses and libev archives statically and bundles the terminfo database. Terminfo functions are part of `libncursesw.a`. Rebuild older Linux vendor directories that used a separate `libtinfo.a`. Pinned Debian packages provide the build inputs for ALSA, PipeWire, PortAudio, PulseAudio, sndio, and MPRIS. These plugins use the target system’s shared libraries at runtime. Use `--sysroot /path/to/sysroot` to stage a prepared sysroot with a different set of optional plugin dependencies.
 
-The builder stages the pinned Zig release automatically. To stage it separately, run `node ./musikcube/script/linux/stage-zig-toolchain.js .` from the build root. The script prints the directory containing the compiler wrappers. The toolchain, downloads, caches, and temporary files live in `.vendor-cache` under that root.
+The builder stages the pinned Zig release automatically. To stage it separately, run `node script/linux/stage-zig-toolchain.js ..` from the checkout. The script prints the directory containing the compiler wrappers. The toolchain, downloads, caches, and temporary files live in `../.vendor-cache`.
 
 ## Compile `musikcube`
 
 The distribution script builds and [checks the relocatable runtime](#runtime-library-paths), includes themes and translations, and creates the Linux `.deb`, `.rpm` and `.tar.bz2` packages.
 
-- `cd /build/musikcube`
-- `node ./script/build-for-distribution.js`
+- `node script/build-for-distribution.js`
   - Archive names default to `MUSIKCUBE_VERSION` from `src/musikcore/common/version.h`. Pass `--version=x.y.z` to override it.
-  - The build process will automatically discover and use the `/build/vendor-${arch}` directory created in the previous step.
+  - The build automatically finds the matching vendor directory beside the checkout.
   - Add `--clean` for a clean build or `--skip-archive` to build without packaging.
 
 To clean the checkout without rebuilding, run `node script/clean.js`. On Unix this
 removes `bin/`, `build/` and generated CMake files, including the iOS SDK under `build/ios/`.
 
-After the script has completed you should have a set of "relocatable" binaries in `/build/musikcube/dist/x.y.z/` that will work on most Linux distributions released in 2018 or later.
+After the script has completed you should have a set of "relocatable" binaries in `dist/x.y.z/` that will work on most Linux distributions released in 2018 or later.
 
 ### projectM visualizer
 

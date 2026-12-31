@@ -177,6 +177,51 @@ test('clean affects the checkout containing the command and rejects extra argume
   assert.ok(fs.existsSync(join(checkout, 'vendor')));
 });
 
+test('Unix vendor builds use the checkout parent from any working directory', t => {
+  if (!['linux', 'darwin'].includes(process.platform)) {
+    return t.skip('Unix desktop builds only');
+  }
+
+  fs.mkdirSync(join(repo, 'build'), { recursive: true });
+  const root = fs.mkdtempSync(join(repo, 'build', 'vendor build '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
+
+  const parent = join(root, 'projects');
+  const checkout = join(parent, 'checkout');
+  const script = join(checkout, 'script');
+  const other = join(root, 'other');
+  fs.mkdirSync(other);
+  fs.cpSync(join(repo, 'script'), script, { recursive: true });
+
+  /* capture the paths before any toolchain or package downloads. */
+  fs.writeFileSync(
+    join(script, 'doctor.js'),
+    'exports.checkUnixVendor = () => ({ missing: [] });\n',
+  );
+  fs.appendFileSync(
+    join(script, 'shared/build-config.js'),
+    `
+    module.exports.vendorConfiguration = (config, { root, out }) => {
+      console.log(JSON.stringify({ root, out, tmp: config.env.TMPDIR }));
+      throw new Error('stopped before downloads');
+    };
+    `,
+  );
+
+  for (const cwd of [checkout, parent, other]) {
+    const result = spawnSync(
+      process.execPath,
+      [join(script, 'build-vendor-libraries.js'), '--compiler=default'],
+      { cwd, encoding: 'utf8' },
+    );
+    assert.match(result.stderr, /stopped before downloads/);
+    const paths = JSON.parse(result.stdout);
+    assert.equal(paths.root, parent);
+    assert.equal(paths.tmp, join(parent, '.vendor-cache', 'tmp'));
+    assert.ok(paths.out.startsWith(join(parent, '.vendor-build-')));
+  }
+});
+
 test('Apple vendor targets accept one selection and forward SDK options', () => {
   function vendor(...args) {
     return spawnSync(process.execPath, [join(repo, 'script/build-vendor-libraries.js'), ...args], {
