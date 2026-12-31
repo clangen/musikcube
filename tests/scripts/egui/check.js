@@ -4,8 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { project: root, build, binary } = require('./paths');
-function run(command, args, env = process.env) {
-    const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit' });
+function run(command, args, env = process.env, timeout) {
+    const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit', timeout });
+    if (result.error) throw result.error;
     if (result.status !== 0) {
         process.exit(result.status || 1);
     }
@@ -24,7 +25,7 @@ const profile = { ...process.env, APPDATA: directory, XDG_CONFIG_HOME: directory
 run(binary, [
     '--verify-fixture', path.join(build, 'fixtures/library'),
 ], profile);
-run(binary, ['--verify-ui'], profile);
+run(binary, ['--verify-ui'], profile, 60000);
 const runtime = process.env.MUSIKCORE_RUNTIME_DIR ??
     path.join(process.env.MUSIKCORE_SDK ?? path.join(build, 'sdk'), 'share/musikcube');
 const daemon = path.resolve(runtime, 'musikcubed');

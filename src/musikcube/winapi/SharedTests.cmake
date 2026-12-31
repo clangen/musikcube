@@ -30,6 +30,7 @@ foreach(test IN LISTS control_tests)
     target_link_libraries(wtl-${test}-test PRIVATE wtl-shared)
     wtl_test(wtl-${test} wtl-${test}-test)
 endforeach()
+set_tests_properties(wtl-animation wtl-labels PROPERTIES TIMEOUT 30)
 
 add_executable(wtl-shared-dock-test "${unit_tests}/shared/dock-tree.cpp")
 target_link_libraries(wtl-shared-dock-test PRIVATE wtl-shared)

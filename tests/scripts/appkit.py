@@ -4,7 +4,6 @@ import math
 import os
 from pathlib import Path
 import secrets
-import select
 import shutil
 import socket
 import struct
@@ -56,7 +55,7 @@ def server(executable, plugins, directory, music=None, endpoint=None):
             raise
 
 def expect(client, marker):
-    if not select.select([client.stdout], [], [], 15)[0] or client.stdout.readline() != marker:
+    if client.stdout.readline() != marker:
         raise RuntimeError(f'AppKit did not report {marker!r}')
 
 def chunk(tag, data):

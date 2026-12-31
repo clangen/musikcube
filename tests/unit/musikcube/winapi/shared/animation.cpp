@@ -56,13 +56,10 @@ int main() {
     };
     second.Start(host, 20, Easing::EaseOut, countSteps, 5);
     const bool stepped = second.Running();
-    const auto deadline = GetTickCount64() + 3000;
-    while ((first.Running() || second.Running()) && GetTickCount64() < deadline) {
+    while (first.Running() || second.Running()) {
         MSG message {};
-        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            DispatchMessageW(&message);
-        }
-        Sleep(1);
+        assert(GetMessageW(&message, nullptr, 0, 0) > 0);
+        DispatchMessageW(&message);
     }
     assert(a == 1 && b == 1 && done == 2);
     assert(!stepped || tickCount >= 5);

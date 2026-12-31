@@ -465,19 +465,31 @@ static void checkPluginSettings(Browser *app) {
 }
 
 static void waitFor(Browser *app, const char *what, bool (^ready)(void)) {
-    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:8];
-    while (limit.timeIntervalSinceNow > 0) {
-        if (ready()) {
-            return;
-        }
-        [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode
-                            beforeDate:[NSDate dateWithTimeIntervalSinceNow:.025]];
+    if (ready()) {
+        return;
     }
-    if (!ready()) {
-        fprintf(stderr, "AppKit status: %s; tracks: %ld\n", app->status.stringValue.UTF8String,
-                app->tracks.numberOfRows);
-        check(false, what);
+    /* a timer can finish an animation without making `runMode:beforeDate:`
+    return. check after the run loop processes events, just before it sleeps. */
+    fprintf(stderr, "waiting for %s (status %s, %ld tracks)\n", what, app->status.stringValue.UTF8String,
+            app->tracks.numberOfRows);
+    const auto loop = CFRunLoopGetMain();
+    __block bool completed = false;
+    auto observer = CFRunLoopObserverCreateWithHandler(nullptr, kCFRunLoopBeforeWaiting, true, 0,
+        ^(CFRunLoopObserverRef, CFRunLoopActivity) {
+            @autoreleasepool {
+                if (ready()) {
+                    completed = true;
+                    CFRunLoopStop(loop);
+                }
+            }
+        });
+    CFRunLoopAddObserver(loop, observer, kCFRunLoopDefaultMode);
+    /* dismissing a panel can also stop the current run loop. */
+    while (!completed) {
+        CFRunLoopRun();
     }
+    CFRunLoopObserverInvalidate(observer);
+    CFRelease(observer);
 }
 static bool rowHasColor(NSTableView *table, NSInteger row, NSString *key, NSInteger x);
 

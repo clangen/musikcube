@@ -181,16 +181,11 @@ namespace {
     // Drive just this control's timers. Check the first frame too, since
     // Windows can disable motion and paint the final state immediately.
     template<typename Paint, typename Finished> void AnimateUntil(HWND list, Paint paint, Finished finished) {
-        const auto deadline = GetTickCount64() + 3000;
-        while (!finished() && GetTickCount64() < deadline) {
+        while (!finished()) {
             MSG message {};
-            if (PeekMessageW(&message, list, WM_TIMER, WM_TIMER, PM_REMOVE)) {
-                DispatchMessageW(&message);
-                paint();
-            }
-            else {
-                Sleep(1);
-            }
+            assert(GetMessageW(&message, list, WM_TIMER, WM_TIMER) > 0);
+            DispatchMessageW(&message);
+            paint();
         }
     }
 

@@ -8,19 +8,20 @@ use crate::{
 use eframe::egui::{self, Color32, Event, Modifiers, PointerButton, Pos2, Rect, Shape, Vec2};
 use std::{
     path::Path,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
 struct Driver {
     app: Browser,
+    repaints: mpsc::Receiver<()>,
     ctx: egui::Context,
     time: f64,
     output: egui::FullOutput,
     size: Vec2,
 }
 impl Driver {
-    /* give every frame a deterministic input time; SDK completion waits remain
-    bounded separately because the engine's workers use real time. */
+    /* give every frame a deterministic input time. */
     fn frame(&mut self, mut events: Vec<Event>) {
         let modifiers = events.iter().find_map(|event| {
             if let Event::Key {
@@ -216,10 +217,19 @@ impl Driver {
         self.begin_drag(from, to);
         self.release_drag(to);
     }
-    /* pump real SDK completions under a bounded deadline instead of sleeping for readiness. */
+    /* only draw when egui requests a frame. a scheduled repaint (such as
+    the search debounce) can be brought forward by an SDK notification. */
+    fn wait_for_repaint(&self, delay: Duration) {
+        if delay == Duration::MAX {
+            self.repaints.recv().expect("egui repaint observer");
+        } else if !delay.is_zero() {
+            let _ = self.repaints.recv_timeout(delay);
+        }
+    }
+
     fn until(&mut self, label: &str, predicate: impl Fn(&Self) -> bool) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while Instant::now() < deadline {
+        eprintln!("waiting for {label}");
+        loop {
             self.frame(vec![]);
             if predicate(self) {
                 return Ok(());
@@ -227,9 +237,10 @@ impl Driver {
             if let Some(error) = self.app.library.notice.as_ref().filter(|n| n.error) {
                 return Err(format!("{label}: {}", error.text));
             }
-            std::thread::park_timeout(Duration::from_millis(5));
+            self.wait_for_repaint(
+                self.output.viewport_output[&egui::ViewportId::ROOT].repaint_delay,
+            );
         }
-        Err(format!("Timed out: {label}; repaint causes: {:?}", self.ctx.repaint_causes()))
     }
 }
 /* headless rendering intentionally consumes no GPU texture uploads. */
@@ -280,10 +291,19 @@ pub fn run(plugins: &Path) -> Result<()> {
         return Err("UI checks require an isolated XDG_CONFIG_HOME.".into());
     }
     let ctx = egui::Context::default();
+    /* coalesce immediate requests, including those received between a
+    predicate check and a wait. minimized windows never run a paint pass. */
+    let (wake, repaints) = mpsc::sync_channel(1);
+    ctx.set_repaint_observer(move |request| {
+        if request.delay.is_zero() {
+            let _ = wake.try_send(());
+        }
+    });
     ctx.set_zoom_factor(0.9);
     let app = Browser::new(&ctx, plugins, Screen::Library, None, None, false)?;
     let mut d = Driver {
         app,
+        repaints,
         ctx,
         time: 0.0,
         output: Default::default(),
@@ -1279,17 +1299,14 @@ fn hidden_playback_checks(d: &mut Driver) -> Result<()> {
     root.minimized = Some(true);
     root.occluded = Some(true);
     let passes = d.ctx.cumulative_pass_nr();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    eprintln!("waiting for minimized playback command");
     let mut frame = eframe::Frame::_new_kittest();
     loop {
         let _ = d.ctx.run_logic(&input, |ctx| eframe::App::logic(&mut d.app, ctx, &mut frame));
         if request.is_finished() && d.app.library.playing.id == expected {
             break;
         }
-        if Instant::now() >= deadline {
-            return Err("Minimized App::logic did not dispatch the queued playback command.".into());
-        }
-        std::thread::park_timeout(Duration::from_millis(2));
+        d.wait_for_repaint(Duration::MAX);
     }
     completed
         .borrow_mut()
