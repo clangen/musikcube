@@ -16,7 +16,7 @@ So, for now, we've developed a process that allows us to compile "generic" binar
 
 1. Target glibc 2.28 for native Linux x86-64 builds. Zig supplies the glibc target and builds the dependency sysroot from source.
 2. Include modern versions of fundamental dependencies (`openssl`, `curl`, `ffmpeg` and others), compiled from source, omitting any unused/extraneous functionality.
-3. Ensure the app is "relocatable" on the filesystem; all libraries are loaded via relative paths so you can put the `musikcube` directory wherever you want and it'll still run. This is done by manually rewriting `rpath` values for shared libraries and executables where necessary.
+3. Make the runtime relocatable. [Relative library paths](#runtime-library-paths) let you move the entire `musikcube` directory without losing access to its bundled libraries.
 
 The rest of this document will describe how we produce these builds, which are what we distribute on our [Github project page](https://github.com/clangen/musikcube/releases) for all releases.
 
@@ -79,24 +79,64 @@ create release packages.
 
 ### Runtime library paths
 
-When building Apple vendor libraries, `prepareForRelocation()` replaces
-references to the temporary build directory with `@rpath` names before
-other binaries link against them. Linux vendor libraries already use
-shared library names for these dependencies.
+A standalone build must still work after the build directory disappears.
+An absolute path can hide a missing library on the developer's machine or
+load a different version from the one shipped. Each binary records the
+names of its dependencies and a list of directories to search at runtime.
+Changing a search path alone cannot fix a dependency recorded as an
+absolute filename.
 
-Standalone and desktop SDK builds use [the same staging steps](../script/unix/runtime.js).
-After compilation, they copy dependencies and terminfo into the runtime,
-set relative search paths and audit the binaries selected by CMake.
-[Linux](../script/linux/runtime.js) uses `$ORIGIN` and
-[macOS](../script/macos/runtime.js) uses `@loader_path`. Both resolve paths
-relative to each executable or library, including plugins one level below
-the core library.
+**CMake sets search paths for the binaries we build.**
+[ConfigureRpath.cmake](../.cmake/ConfigureRpath.cmake) uses `$ORIGIN` on
+Linux and `@loader_path` on macOS. Both refer to the directory containing
+the binary that requests the library. For example, a plugin in `plugins/`
+can find musikcore one directory up and its bundled dependencies in
+`../lib/`, regardless of the process's working directory.
 
-Distribution builds copy those files to a staging directory, strip symbols,
-sign the macOS binaries again and audit the final package. On macOS,
-[CMake](../.cmake/InstallUnix.cmake) links the players, core and plugins
-with their final relative paths. Direct installs copy the binaries and
-any staged dependencies without modifying their signatures.
+| Binary | Search directories relative to the binary | Set by |
+|---|---|---|
+| `musikcube`, `musikcubed`, musikcore | `.`, `lib/` | CMake at link time |
+| Plugins and the macOS projectM helper | `.`, `../`, `../lib/` | CMake at link time |
+| Bundled libraries in `lib/` | `.` | JavaScript during staging |
+
+The native targets use the same paths in the build tree and after
+`cmake --install`. Direct installs copy the binaries and any staged
+libraries without running a separate patcher. AppKit's executable uses
+[bundle-relative paths](../src/musikcube/appkit/CMakeLists.txt) to reach
+the runtime inside `Contents/Resources/musikcore`. The [egui build](egui.md)
+handles its own executable and package layout.
+
+**JavaScript prepares and stages third-party libraries.**
+Standalone and desktop SDK builds share [the staging code](../script/unix/runtime.js).
+It reads CMake's list of enabled plugins, copies the required libraries
+and terminfo, and changes search paths only on the copies in `lib/`.
+
+- On [Linux](../script/linux/runtime.js), ELF dependencies typically use
+  names such as `libssl.so.4`. Each shared object needs to find its own
+  direct dependencies. The script uses `patchelf` to set the bundled
+  libraries' search path to `$ORIGIN` when needed.
+- On macOS, [`prepareForRelocation()`](../script/shared/apple-libraries.js)
+  gives vendor dylibs install names such as `@rpath/libssl.4.dylib` before
+  linking the app. During [staging](../script/macos/runtime.js), `otool`
+  identifies dependencies. `install_name_tool` rewrites absolute references
+  to bundled libraries, including references in native binaries. It also
+  removes absolute search paths from the copied dylibs and adds
+  `@loader_path`. Editing Mach-O load commands invalidates signatures,
+  so staging signs the runtime and packaging signs it again after stripping.
+
+**The [dependency audit](../script/unix/scan-standalone.js) checks the
+staged runtime and the final distribution.** A bad native search path
+should fail the build. Fix it in CMake instead of adding a staging
+workaround. To inspect a plugin, use `readelf -d` on Linux or `otool -L`
+and `otool -l` on macOS. To repeat the audit on a complete standalone
+build, run the command for your platform.
+
+```sh
+# Linux x86-64
+node script/unix/scan-standalone.js bin/standalone/release --target x86_64 --glibc-max 2.28
+# macOS
+node script/unix/scan-standalone.js bin/standalone/release
+```
 
 ### Native CMake builds
 
@@ -204,7 +244,7 @@ The builder stages the pinned Zig release automatically. To stage it separately,
 
 ## Compile `musikcube`
 
-Now that we have all required dependencies available it's time to compile the app itself. As mentioned above we want the resulting binary to be relocatable on the filesystem, so some special pre- and post-processing must happen. Specifically: we need to gather copies of all dependencies and rewrite their `rpaths` if necessary. We also need to collect and include resource files like themes and localization files, then create `.deb`, `.rpm`, and `.tar.bz2` archives for distribution. As in the previous step all of this complexity has been hidden behind a script.
+The distribution script builds and [checks the relocatable runtime](#runtime-library-paths), includes themes and translations, and creates the Linux `.deb`, `.rpm` and `.tar.bz2` packages.
 
 - `cd /build/musikcube`
 - `node ./script/build-for-distribution.js`

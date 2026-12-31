@@ -38,7 +38,7 @@ try {
   compile(source, join(lib, dependency), '-Wl,-rpath,$ORIGIN/lib', '-o', join(root, 'musikcube'));
   copyFileSync(join(root, 'musikcube'), join(root, 'musikcubed'));
 
-  /* run the production patcher on a server-like plugin that depends on the core. */
+  /* staging must leave a broken plugin search path visible to the audit. */
   const packageRoot = join(root, 'patched', 'bin', 'release');
   mkdirSync(join(packageRoot, 'lib'), { recursive: true });
   mkdirSync(join(packageRoot, 'plugins'));
@@ -52,13 +52,25 @@ try {
   compile('-shared', '-fPIC', source, join(packageRoot, 'libmusikcore.so'),
     '-o', join(packageRoot, 'plugins', 'libserver.so'));
   const files = ['musikcube', 'musikcubed', 'libmusikcore.so', 'plugins/libserver.so', 'lib/' + dependency];
-  fixupRuntime(packageRoot, files, run);
+  fixupRuntime(packageRoot, files, (command, args, options) => {
+    assert.equal(args.at(-1), join(packageRoot, 'lib', dependency));
+    return run(command, args, options);
+  });
+  const stagedAudit = () => spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64'],
+    { encoding: 'utf8' });
+  const brokenPlugin = stagedAudit();
+  assert.equal(brokenPlugin.status, 1);
+  assert.match(brokenPlugin.stderr, /libmusikcore\.so \(not found on packaged search paths\)/);
+  assert.equal(run('patchelf', ['--print-rpath', join(packageRoot, 'lib', dependency)],
+    { capture: true }).trim(), '$ORIGIN');
+
+  compile('-shared', '-fPIC', source, join(packageRoot, 'libmusikcore.so'), '-Wl,-rpath,$ORIGIN/..',
+    '-o', join(packageRoot, 'plugins', 'libserver.so'));
   fixupRuntime(packageRoot, files, (command, args, options) => {
     assert.ok(!args.includes('--set-rpath'), 'unchanged paths should not require patching');
     return run(command, args, options);
   });
-  const patchedAudit = spawnSync(process.execPath, [scanner, packageRoot, '--target', 'x86_64'],
-    { encoding: 'utf8' });
+  const patchedAudit = stagedAudit();
   assert.equal(patchedAudit.status, 0, patchedAudit.stderr);
 
   /* a partial build only needs its selected targets. a full archive must
@@ -103,6 +115,9 @@ try {
   const absolutePath = audit('x86_64');
   assert.equal(absolutePath.status, 1);
   assert.match(absolutePath.stderr, /non-relocatable search path/);
+  const hostAudit = spawnSync(process.execPath, [scanner, root, '--files', 'musikcube'], { encoding: 'utf8' });
+  assert.equal(hostAudit.status, 1);
+  assert.match(hostAudit.stderr, /non-relocatable search path/);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

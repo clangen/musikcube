@@ -46,12 +46,6 @@ exports.stageLibraries = function stageLibraries({ vendor, runtime, env }) {
   }
 };
 
-const searchPaths = {
-  '.': '$ORIGIN:$ORIGIN/lib',
-  lib: '$ORIGIN',
-  plugins: '$ORIGIN:$ORIGIN/..:$ORIGIN/../lib',
-};
-
 exports.fixupRuntime = function fixupRuntime(runtime, files, run) {
   for (const file of files) {
     const binary = join(runtime, file);
@@ -61,11 +55,12 @@ exports.fixupRuntime = function fixupRuntime(runtime, files, run) {
         chmodSync(binary, mode & 0o666);
       }
     }
-    /* CMake already supplies these paths for most of our own targets. */
-    const expected = searchPaths[dirname(file)];
+    if (dirname(file) !== 'lib') {
+      continue;
+    }
     const current = run('patchelf', ['--print-rpath', binary], { capture: true }).trim();
-    if (current !== expected && current !== expected + '/') {
-      run('patchelf', ['--set-rpath', expected, binary]);
+    if (current !== '$ORIGIN' && current !== '$ORIGIN/') {
+      run('patchelf', ['--set-rpath', '$ORIGIN', binary]);
     }
   }
 };

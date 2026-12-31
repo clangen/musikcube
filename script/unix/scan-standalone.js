@@ -152,10 +152,7 @@ const runtime = appBundle ? 'Contents/Resources/musikcore' : '';
 
 const ls = async (leaf) => {
   const output = await readdir(`${root}/${leaf}`);
-  const files = output
-    .filter((fn) => fn.indexOf(filetype) !== -1)
-    .filter((fn) => target || glibcMax || !ignoredLibraries.has(fn));
-  return files;
+  return output.filter(fn => fn.includes(filetype));
 };
 
 const within = (root, path) => {
@@ -163,9 +160,12 @@ const within = (root, path) => {
   return child && child !== '..' && !child.startsWith('..' + sep) && !isAbsolute(child);
 };
 
-const neededLinux = async (file) => {
+const readElfDynamic = async (file) => {
   const { stdout } = await execFile('readelf', ['-d', file], { env });
-  return [...stdout.matchAll(/\(NEEDED\).*?\[([^\]]+)\]/g)].map(([, name]) => name);
+  const needed = [...stdout.matchAll(/\(NEEDED\).*?\[([^\]]+)\]/g)].map(([, name]) => name);
+  const paths = [...stdout.matchAll(/\((RUNPATH|RPATH)\).*?\[([^\]]*)\]/g)];
+  const effective = paths.find(([, tag]) => tag === 'RUNPATH') ?? paths[0];
+  return { needed, paths: effective ? effective[2].split(':') : [] };
 };
 
 /* packaged zlib and the static C++ runtime must not resolve from the host. */
@@ -208,14 +208,12 @@ const elfProblems = async (file, executable = false) => {
   return problems;
 };
 
-const packagedElfProblems = async (file, packageRoot) => {
-  const { stdout } = await execFile('readelf', ['-d', file], { env });
-  const needed = [...stdout.matchAll(/\(NEEDED\).*?\[([^\]]+)\]/g)].map(([, name]) => name);
-  const paths = [...stdout.matchAll(/\((RUNPATH|RPATH)\).*?\[([^\]]*)\]/g)];
-  const effective = paths.find(([, tag]) => tag === 'RUNPATH') ?? paths[0];
+/* a host loader can resolve an absolute path that will break after relocation. */
+const inspectPackagedElf = async (file, packageRoot) => {
+  const { needed, paths } = await readElfDynamic(file);
   const problems = [];
   const search = [];
-  for (const path of effective ? effective[2].split(':') : []) {
+  for (const path of paths) {
     const origin = path.match(/^\$(?:ORIGIN|\{ORIGIN\})(?:\/(.*))?$/);
     if (!origin) {
       problems.push(`non-relocatable search path: ${path}`);
@@ -228,6 +226,11 @@ const packagedElfProblems = async (file, packageRoot) => {
     }
     search.push(directory);
   }
+  return { needed, search, problems };
+};
+
+const packagedElfProblems = async (file, packageRoot) => {
+  const { needed, search, problems } = await inspectPackagedElf(file, packageRoot);
   const hostLibrary = dirname(file) === join(packageRoot, 'plugins')
     ? optionalPluginLibraries.get(basename(file)) : undefined;
   const scannedDirectories = [join(packageRoot, 'lib'), join(packageRoot, 'plugins')];
@@ -280,9 +283,20 @@ const loadCommandsMac = async (file) => {
 const neededMac = async (file) => (await loadCommandsMac(file)).needed;
 
 const lddLinux = async (fn) => {
-  const file = join(root, fn);
   const packageRoot = await realpath(root);
-  const needed = await neededLinux(file);
+  const file = join(packageRoot, fn);
+  const { needed, problems: pathProblems } = await inspectPackagedElf(file, packageRoot);
+  if (pathProblems.length) {
+    return pathProblems;
+  }
+  /* optional plugins use the host's stack, but still need relocatable paths. */
+  const optionalLibrary = glibcMax && optionalPluginLibraries.get(basename(fn));
+  if (optionalLibrary) {
+    return needed.filter(name => name !== optionalLibrary && !linuxRuntimeLibraries.includes(name));
+  }
+  if (ignoredLibraries.has(basename(fn))) {
+    return [];
+  }
   const { stdout } = await execFile('ldd', [file], { env });
   const resolved = new Map(); /* Dependency name to path reported by ldd. */
   const problems = new Set(); /* Unique diagnostics for this binary. */
@@ -423,7 +437,7 @@ const scanVendor = async () => {
   if (!files.size) throw new Error(`No shared libraries found in ${directory}`);
 
   for (const file of files) {
-    const needed = await (mac ? neededMac(file) : neededLinux(file));
+    const needed = mac ? await neededMac(file) : (await readElfDynamic(file)).needed;
     const problems = needed.filter((name) => {
       if (target ? targetAllows(name) : vendorSystemLibraries.has(name)) return false;
       if (!mac) return basename(name) !== name || !aliases.has(join(directory, name));
@@ -445,12 +459,7 @@ const ldd = async (fn) => {
       ...await packagedElfProblems(file, directory), ...await glibcProblems(file)]);
     return;
   }
-  /* Optional plugins use the host's stack, but still need the target glibc ABI. */
-  const optionalLibrary = glibcMax && optionalPluginLibraries.get(basename(fn));
-  const problems = optionalLibrary
-    ? (await neededLinux(join(root, fn))).filter((name) =>
-      name !== optionalLibrary && !linuxRuntimeLibraries.includes(name))
-    : ignoredLibraries.has(basename(fn)) ? [] : mac ? await lddMac(fn) : await lddLinux(fn);
+  const problems = mac ? await lddMac(fn) : await lddLinux(fn);
   report(fn, [...problems, ...await glibcProblems(join(root, fn))]);
 };
 

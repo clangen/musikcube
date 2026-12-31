@@ -34,12 +34,6 @@ exports.stageLibraries = function stageLibraries({ buildDirectory, runtime, vend
   }
 };
 
-const searchPaths = {
-  '.': ['@loader_path', '@loader_path/lib'],
-  lib: ['@loader_path'],
-  plugins: ['@loader_path', '@loader_path/..', '@loader_path/../lib'],
-};
-
 exports.fixupRuntime = function fixupRuntime(runtime, files, run) {
   for (const file of files) {
     const binary = join(runtime, file);
@@ -57,14 +51,14 @@ exports.fixupRuntime = function fixupRuntime(runtime, files, run) {
         edits.push('-change', library, '@rpath/' + basename(library));
       }
     }
-    for (const path of rpaths) {
-      if (isAbsolute(path)) {
-        edits.push('-delete_rpath', path);
+    if (dirname(file) === 'lib') {
+      for (const path of rpaths) {
+        if (isAbsolute(path)) {
+          edits.push('-delete_rpath', path);
+        }
       }
-    }
-    for (const path of searchPaths[dirname(file)]) {
-      if (!rpaths.includes(path)) {
-        edits.push('-add_rpath', path);
+      if (!rpaths.includes('@loader_path')) {
+        edits.push('-add_rpath', '@loader_path');
       }
     }
     if (edits.length) {

@@ -14,7 +14,6 @@ else()
   include(ConfigureBsdPaths)
 endif()
 
-include(ConfigureRpath)
 include(AddDarwinSystemLibs)
 include(AddLinuxSystemLibs)
 include(ConfigureCurses)

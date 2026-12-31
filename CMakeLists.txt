@@ -112,6 +112,9 @@ foreach(frontend musikcube musikcube-cmd musikcubed)
 endforeach()
 
 add_subdirectory(src/plugins)
+if(UNIX)
+  include(ConfigureRpath)
+endif()
 add_subdirectory(tests/support EXCLUDE_FROM_ALL)
 
 if(WIN32)

@@ -49,22 +49,6 @@ add_custom_target(musikcube_assets DEPENDS ${asset_outputs})
 add_dependencies(musikcube musikcube_assets)
 add_dependencies(musikcubed musikcube_assets)
 
-if(APPLE)
-  # install(FILES) copies these binaries as linked. use the final search paths
-  # in both trees so installation never has to rewrite a signed binary.
-  set_target_properties(musikcube musikcubed musikcore PROPERTIES
-    BUILD_WITH_INSTALL_RPATH YES
-    INSTALL_RPATH "@loader_path;@loader_path/lib")
-  if(TARGET projectm_helper)
-    list(APPEND runtime_plugins projectm_helper)
-  endif()
-  if(runtime_plugins)
-    set_target_properties(${runtime_plugins} PROPERTIES
-      BUILD_WITH_INSTALL_RPATH YES
-      INSTALL_RPATH "@loader_path;@loader_path/..;@loader_path/../lib")
-  endif()
-endif()
-
 # linux desktop shortcuts
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")
   file(GLOB linux_share_applications "src/musikcube/tui/data/linux/share/applications/musikcube.desktop")

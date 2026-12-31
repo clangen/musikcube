@@ -47,12 +47,6 @@ function(musikcube_add_plugin target)
 
     musikcube_apply_plugin_abi(${target})
 
-    # $ORIGIN is the installed plugin directory. the core lives one level up,
-    # and standalone builds place bundled dependencies in lib/ beside the core.
-    if(MUSIKCUBE_PLUGIN_RPATH)
-        set_target_properties(${target} PROPERTIES INSTALL_RPATH "${MUSIKCUBE_PLUGIN_RPATH}")
-    endif()
-
     # building either frontend must also build its plugins. the Windows frontends
     # share the musikcube_runtime target, which stages their runnable directory.
     if(WIN32)

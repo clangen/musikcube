@@ -47,14 +47,16 @@ try {
   run('install_name_tool', ['-add_rpath', stale, join(root, 'libmusikcore.dylib')]);
   scan(/non-relocatable search path/);
 
-  /* staging removes build paths and restores the signature. */
+  /* staging leaves native search paths intact so the audit can catch a bad link. */
   const files = ['musikcube', 'musikcubed', 'libmusikcore.dylib'];
   fixupRuntime(root, files, run);
-  scan();
+  scan(/non-relocatable search path/);
+  run('install_name_tool', ['-delete_rpath', stale, join(root, 'libmusikcore.dylib')]);
   fixupRuntime(root, files, (program, args) => {
     assert.notEqual(program, 'install_name_tool', 'a second pass should leave load commands alone');
     return run(program, args);
   });
+  scan();
   run('codesign', ['--verify', join(root, 'libmusikcore.dylib')]);
 
   /* use a private vendor directory and a plugin with an absolute dependency.
@@ -68,19 +70,22 @@ try {
   fs.writeFileSync(join(root, 'CMakeCache.txt'), '');
   fs.writeFileSync(join(root, 'CMakeFiles/runtime-plugins-Debug.txt'), 'plugins/libfixture-plugin.dylib\n');
   fs.writeFileSync(input, 'int fixture(void) { return 3; }\n');
-  run(compiler, [input, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-o', library]);
+  run(compiler, [input, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-Wl,-rpath,' + stale, '-o', library]);
   fs.writeFileSync(input, 'int fixture(void); int plugin(void) { return fixture(); }\n');
-  run(compiler, [input, library, '-dynamiclib', '-Wl,-headerpad_max_install_names', '-o', plugin]);
+  run(compiler, [input, library, '-dynamiclib', '-Wl,-headerpad_max_install_names',
+    '-Wl,-rpath,@loader_path/../lib', '-o', plugin]);
   const config = {
     vendor, runtime: root, buildDirectory: root, type: 'Debug', extension: '.dylib', audit: [],
   };
   for (let pass = 0; pass < 2; ++pass) {
     stageRuntime(config, run);
     assert.ok(run('otool', ['-L', plugin]).includes('@rpath/libfixture.dylib'));
+    assert.ok(run('otool', ['-l', join(root, 'lib/libfixture.dylib')]).includes('path @loader_path (offset '));
     run('codesign', ['--verify', plugin]);
     run('codesign', ['--verify', join(root, 'lib/libfixture.dylib')]);
   }
   assert.ok(run('otool', ['-D', library]).includes(library));
+  assert.ok(run('otool', ['-l', library]).includes(stale));
   fs.writeFileSync(input, 'int main(void) { return 0; }\n');
 
   /* AppKit loads the core from Resources, relative to the executable in MacOS. */
