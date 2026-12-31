@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
         received = message->get_payload() == "world";
         io.stop();
     });
-    client.SetCloseHandler([&](auto) {
+    client.SetCloseHandler([&](auto, const std::string&) {
         io.stop();
     });
     client.Connect(std::string("wss://localhost:") + argv[1] + "/");
