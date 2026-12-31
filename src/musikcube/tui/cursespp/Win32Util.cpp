@@ -50,7 +50,7 @@ using namespace winrt::Windows::UI::ViewManagement;
 
 static std::basic_string<TCHAR> className = L"Curses_App";
 static HWND mainWindow = nullptr;
-static WNDPROC oldWndProc = nullptr;
+static constexpr UINT_PTR windowSubclassId = 1001;
 static std::unique_ptr<NOTIFYICONDATA> trayIcon;
 static bool minimizeToTray = false, minimizedToTray = false;
 static std::string appTitle;
@@ -154,9 +154,15 @@ static void initTrayIcon(HWND hwnd) {
     }
 }
 
+static void removeTrayIcon() {
+    if (minimizedToTray) {
+        Shell_NotifyIcon(NIM_DELETE, trayIcon.get());
+        minimizedToTray = false;
+    }
+}
+
 static void restoreFromTray(HWND hwnd) {
-    Shell_NotifyIcon(NIM_DELETE, trayIcon.get());
-    minimizedToTray = false;
+    removeTrayIcon();
     ShowWindow(hwnd, SW_SHOWNORMAL);
 }
 
@@ -223,10 +229,12 @@ namespace cursespp {
             }
         }
 
-        void HideMainWindow() {
-            findThisProcessMainWindow();
-            if (mainWindow) {
-                ShowWindow(mainWindow, SW_HIDE);
+        void HideForShutdown() {
+            if (HWND hwnd = GetMainWindow()) {
+                /* ignore tray and activation requests while playback fades out. */
+                RemoveWindowSubclass(hwnd, wndProc, windowSubclassId);
+                ShowWindow(hwnd, SW_HIDE);
+                removeTrayIcon();
             }
         }
 
@@ -254,7 +262,7 @@ namespace cursespp {
         void InterceptWndProc() {
             HWND hwnd = GetMainWindow();
             if (hwnd) {
-                SetWindowSubclass(hwnd, wndProc, 1001, 0);
+                SetWindowSubclass(hwnd, wndProc, windowSubclassId, 0);
             }
         }
 

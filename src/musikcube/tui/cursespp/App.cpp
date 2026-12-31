@@ -677,6 +677,9 @@ process:
         this->Layout();
     }
 
+#ifdef PDCURSES_WINGUI
+    win32::HideForShutdown();
+#endif
     overlays.Clear();
 }
 

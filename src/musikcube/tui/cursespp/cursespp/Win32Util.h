@@ -43,7 +43,7 @@ namespace cursespp {
     namespace win32 {
         void InterceptWndProc();
         void ShowMainWindow();
-        void HideMainWindow();
+        void HideForShutdown();
         void Minimize();
         HWND GetMainWindow();
         void SetIcon(int resourceId);

@@ -66,7 +66,6 @@
 #endif
 
 #ifdef WIN32
-#include <cursespp/Win32Util.h>
 #include <filesystem>
 #include <functional>
 #include "resource.h"
@@ -247,13 +246,7 @@ int main(int argc, char* argv[]) {
 
         /* blocking event loop */
         app.Run(mainLayout);
-
-        /* done with the app */
         mainLayout->Shutdown();
-
-#ifdef WIN32
-        win32::HideMainWindow();
-#endif
     }
 
     return CloseLibraryContext(musikcore, prefs) == MC_OK ? 0 : 1;
