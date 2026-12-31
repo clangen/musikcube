@@ -135,7 +135,7 @@ namespace musik { namespace cube { namespace visualizer {
             for (int x = 0; x < this->width; ++x) {
                 const int col = int(std::round((x + 0.5) * (Width - 2) / this->width));
                 this->cells[y * this->width + x] = {
-                    .glyph = L'▀',
+                    .glyph = L'\u2580',
                     .fg = display(this->tunnel, top + col),
                     .bg = display(this->tunnel, bottom + col),
                 };

@@ -10,8 +10,8 @@ set(windows_app_sources ${musikcube_sources}
   cursespp/Win32Util.cpp
   musikcube.rc win32api.manifest)
 
-add_executable(musikcube WIN32 ${windows_app_sources})
-add_executable(musikcube-cmd ${windows_app_sources})
+add_executable(musikcube WIN32 ${windows_app_sources} cursespp/RawOutputWinGui.cpp)
+add_executable(musikcube-cmd ${windows_app_sources} cursespp/RawOutputWinCon.cpp cursespp/AnsiFrame.cpp)
 
 target_compile_definitions(musikcube PRIVATE PDCURSES_WINGUI)
 target_compile_definitions(musikcube-cmd PRIVATE PDCURSES_WINCON)

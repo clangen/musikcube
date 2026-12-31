@@ -5,7 +5,8 @@ endif()
 
 configure_file("musikcube.in" "musikcube" @ONLY)
 
-add_executable(musikcube ${musikcube_sources} stdafx.cpp)
+set(terminal_output cursespp/RawOutputUnix.cpp cursespp/AnsiFrame.cpp)
+add_executable(musikcube ${musikcube_sources} ${terminal_output} stdafx.cpp)
 add_definitions(-DNCURSES_WIDECHAR)
 
 if (${BUILD_STANDALONE} MATCHES "true")
@@ -57,7 +58,7 @@ if(BUILD_TESTING)
   add_executable(musikcube_cursespp_test EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/tests/ui/cursespp.cpp"
     cursespp/App.cpp cursespp/Colors.cpp cursespp/IMouseHandler.cpp cursespp/LayoutBase.cpp
-    cursespp/OverlayStack.cpp cursespp/RawOutputWindow.cpp
+    cursespp/OverlayStack.cpp cursespp/RawOutputWindow.cpp ${terminal_output}
     cursespp/Screen.cpp cursespp/Text.cpp cursespp/Window.cpp)
   target_include_directories(musikcube_cursespp_test BEFORE PRIVATE ${VENDOR_INCLUDE_DIRECTORIES})
   target_link_libraries(musikcube_cursespp_test PRIVATE

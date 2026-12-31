@@ -14,6 +14,7 @@ async function checkIntegrated(terminal) {
   await terminal.expect('playing ' + FIRST_TRACK);
   terminal.send(DOWN);
   await expectSelectedSearchTrack(terminal, SECOND_TRACK);
+  const background = screen.styles.at(-2)[0][1];
   terminal.send('v');
   await terminal.expect('integrated', { timeoutMs: 1500 });
   terminal.send('\r');
@@ -30,6 +31,9 @@ async function checkIntegrated(terminal) {
   last FFT snapshot so the bars fall, then resume on fresh samples. */
   const lit = () => terminal.screen.styles.at(-2).slice(0, 32).some(style => style?.[0] === 'rgb(57,210,114)');
   await terminal.waitFor(lit, 'illuminated spectrum bar');
+  if (screen.styles.at(-2)[0][1] !== background) {
+    throw new Error('spectrum should keep the library background');
+  }
   terminal.send(' ');
   await terminal.waitFor(() => !lit(), 'spectrum decay while paused');
   terminal.send(' ');
@@ -113,8 +117,9 @@ async function checkIntegrated(terminal) {
   await terminal.waitFor(() => screen.cells[0].every(cell => cell === '▀') &&
     screen.cells.at(-1).every(cell => cell === '▀'), 'Escape restores the full-screen image', 1500);
   await terminal.resize(22, 152);
-  await terminal.waitFor(() => terminal.screen.cells.at(-1).every(cell => cell === '▀') &&
-    terminal.transcript.includes('\x1b[?2026l'), 'complete synchronized Galleria frame after resize');
+  await terminal.waitFor(() => screen.cells.every(line => line.every(cell => cell === '▀')) &&
+    (process.platform === 'win32' || terminal.transcript.includes('\x1b[?2026l')),
+    'complete Galleria frame after resize');
   terminal.send('`');
   await terminal.expect('debug logs', { absent: '▀' });
   terminal.send('V');

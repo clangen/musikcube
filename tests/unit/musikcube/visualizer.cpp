@@ -24,6 +24,9 @@ int main() {
     Renderer view;
     Spectrum bins {};
     const auto idle = frame(view, Mode::Spectrum, 0, bins);
+    if (!TEST_CHECK(view.Draw(Mode::Spectrum, 80, 24, 0, bins, 48000).front().glyph == 0x2586)) {
+        return 1;
+    }
     bins[1] = std::numeric_limits<float>::infinity();
     if (!TEST_CHECK(idle == frame(view, Mode::Spectrum, 0.1, bins))) {
         return 1;
@@ -47,7 +50,7 @@ int main() {
     const int lowerThird = 80 * 16;
     if (!TEST_CHECK(fading[lowerThird].fg == active[2 * lowerThird]) ||
         !TEST_CHECK(std::any_of(fading.begin(), fading.begin() + 80 * 12, [](const Cell& cell) {
-            return cell.glyph == L'▂';
+            return cell.glyph == 0x2582;
         })))
     {
         return 1;
@@ -77,6 +80,11 @@ int main() {
 
     for (auto mode : { Mode::Ridgeline, Mode::Phosphor, Mode::Nightfall, Mode::Galleria }) {
         Renderer quiet, hit;
+        if ((mode == Mode::Nightfall || mode == Mode::Galleria) &&
+            !TEST_CHECK(quiet.Draw(mode, 80, 24, 0, bins, 48000).front().glyph == 0x2580))
+        {
+            return 1;
+        }
         Spectrum signal {};
         signal[1] = 80;
         signal[9] = 75;

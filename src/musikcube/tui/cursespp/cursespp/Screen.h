@@ -52,8 +52,5 @@ namespace cursespp {
 
         /* commit all pending window changes and the focused input's cursor. */
         static void Flush(IInput* input);
-
-    private:
-        static void FlushPanels();
     };
 }

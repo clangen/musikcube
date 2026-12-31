@@ -95,7 +95,7 @@ namespace musik { namespace cube { namespace visualizer {
             for (int x = 0; x < this->width; ++x) {
                 const float u = (x + 0.5f) / this->width;
                 this->cells[y * this->width + x] = {
-                    .glyph = L'▀',
+                    .glyph = L'\u2580',
                     .fg = sample(u, (y + 0.25f) / this->height),
                     .bg = sample(u, (y + 0.75f) / this->height),
                 };

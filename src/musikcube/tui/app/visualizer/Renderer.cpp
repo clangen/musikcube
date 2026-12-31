@@ -128,7 +128,7 @@ namespace musik { namespace cube { namespace visualizer {
                 const auto dim = 0x060910 + ((color >> 3) & 0x1f1f1f);
                 for (int x = left; x < right; ++x) {
                     this->cells[(this->height - 1 - row) * this->width + x] = {
-                        .glyph = cap ? L'▂' : L'▆',
+                        .glyph = cap ? L'\u2582' : L'\u2586',
                         .fg = row < lit || cap ? color : dim,
                     };
                 }
