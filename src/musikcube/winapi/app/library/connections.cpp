@@ -269,7 +269,9 @@ void Connections::Open(const Server& profile, Selection selection) {
                 }
 
                 auto& remote = current->second;
-                if (remote.status == Status::Connecting || event.payload.state != remote.session->State()) {
+                if (remote.status == Status::Connecting || remote.status == Status::DisconnectedByUser ||
+                    event.payload.state != remote.session->State())
+                {
                     return;
                 }
 
@@ -279,6 +281,9 @@ void Connections::Open(const Server& profile, Selection selection) {
                         Activate(id);
                     }
                     tabsChanged();
+                }
+                else if (event.payload.state == MC_REMOTE_AUTHENTICATION_FAILED) {
+                    this->Disconnected(id, L"The server rejected the password.");
                 }
                 else if (remote.status == Status::Connected && event.payload.state != MC_REMOTE_CONNECTED &&
                     event.payload.state != MC_REMOTE_CONNECTING)

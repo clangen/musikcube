@@ -1785,6 +1785,9 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
     );
     d.click("Reconnect")?;
     d.until("retry reports offline", |d| d.text("Room 3 is disconnected").is_some())?;
+    let reconnect = d.text("Reconnect").unwrap().0;
+    let edit = d.text("Edit Connection…").unwrap().0;
+    assert!(reconnect.right() < edit.left() && reconnect.y_range().contains(edit.center().y));
     let close = egui::Id::unique(("tab", 2_u64)).with("close");
     d.click_at(control(d, close), PointerButton::Primary);
     d.frame(vec![]);
@@ -1811,7 +1814,8 @@ fn check_tabs(d: &mut Driver) -> Result<()> {
         assert!(d.text("WebSocket").is_some(), "Removal replaced the connection form");
         Ok(())
     };
-    open_manager(d)?;
+    d.click("Edit Connection…")?;
+    wait_for_editor(d)?;
     remove(d)?;
     d.key(egui::Key::Enter);
     assert!(d.text("Remove “Room 3”?").is_some(), "Enter bypassed confirmation");

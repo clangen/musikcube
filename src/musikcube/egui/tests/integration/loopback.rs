@@ -190,6 +190,11 @@ pub fn run(
             tabs: vec![2, 0, 1],
             selected: 1,
         };
+        let mut rejected = profiles.clone();
+        rejected.servers[0].password.clear();
+        c.apply_profiles(rejected, true)?;
+        until(c, ui, "password rejected", |c| c.offline_reason(1).is_some())?;
+        assert!(c.offline_reason(1).unwrap().contains("password"));
         c.apply_profiles(profiles, true)?;
         /* let the initial library reads finish before stopping the server.
         otherwise their errors can arrive before the disconnect event. */

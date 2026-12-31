@@ -13,7 +13,7 @@ class PlaybackPanel;
 struct ConnectionMessage;
 
 struct FrameControls {
-    HWND sourcePane, status, reconnect, coverView, equalizer, equalizerHeading, visualizer;
+    HWND sourcePane, status, reconnect, editConnection, coverView, equalizer, equalizerHeading, visualizer;
     wtl::DockSplitters<DockTree>& splitters;
 };
 
@@ -30,6 +30,7 @@ public:
     bool SaveDocking(bool includePanes) const;
     wtl::DockBar TabBar(HWND frame) const;
     wtl::DockBar PlaybackBar(HWND frame) const;
+    RECT LibraryBounds(HWND frame) const;
     int Pixels(HWND frame, int logical) const;
     int Logical(HWND frame, int pixels) const;
     void Arrange(wtl::ChildLayout& layout, const FrameControls& controls, CategoryBrowser& categories,
@@ -46,7 +47,6 @@ public:
     bool sourcesRight = false, playbackTop = false, tabsBottom = false;
 
 private:
-    RECT LibraryBounds(HWND frame) const;
     void ArrangePlayback(
         wtl::ChildLayout& layout, const FrameControls& controls, PlaybackPanel& transport, double coverReveal) const;
 };

@@ -229,6 +229,7 @@ struct TrackRow {
     LibraryBar *libraryBar;
     NSTextField *connectionMessage;
     NSButton *reconnectButton;
+    NSButton *editConnectionButton;
     LibraryView localView;
     NSMutableArray<RemoteTab *> *remoteTabs, *hiddenRemotes;
     /* a selected server may still be connecting when its tab becomes visible. */

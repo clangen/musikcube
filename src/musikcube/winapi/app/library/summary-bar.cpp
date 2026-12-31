@@ -117,19 +117,25 @@ int ConnectionMessage::Height(HWND window, int width) const {
 }
 
 void ConnectionMessage::Draw(HWND window, HDC target, RECT bounds) const {
-    wtl::PaintPanel(window, target, bounds, [&](HDC dc) {
-        const auto& palette = wtl::Theme::Current();
-        wtl::FillPanel(window, dc, bounds, palette.background);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, palette.foreground);
-        SelectObject(dc, TitleFont());
-        RECT line = bounds;
-        wtl::DrawPanelText(window, dc, title.c_str(), -1, line, HeadingFormat);
-        if (!detail.empty()) {
-            line.top += TextHeight(dc, TitleFont(), bounds.right - bounds.left, title, HeadingFormat) + gap;
-            SetTextColor(dc, palette.mutedForeground);
-            SelectObject(dc, detailFont);
-            wtl::DrawPanelText(window, dc, detail.c_str(), -1, line, DetailFormat | DT_END_ELLIPSIS);
-        }
-    });
+    const bool light = !wtl::Theme::IsDark();
+    const auto& palette = wtl::Theme::Current();
+    const auto background =
+        light ? wtl::PanelBrush(GetSysColor(COLOR_3DFACE)) : wtl::PanelBrush(window, palette.background);
+    wtl::PaintPanel(
+        window, target, bounds,
+        [&](HDC dc) {
+            background.Fill(dc, bounds);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, palette.foreground);
+            SelectObject(dc, TitleFont());
+            RECT line = bounds;
+            wtl::DrawPanelText(window, dc, title.c_str(), -1, line, HeadingFormat);
+            if (!detail.empty()) {
+                line.top += TextHeight(dc, TitleFont(), bounds.right - bounds.left, title, HeadingFormat) + gap;
+                SetTextColor(dc, palette.mutedForeground);
+                SelectObject(dc, detailFont);
+                wtl::DrawPanelText(window, dc, detail.c_str(), -1, line, DetailFormat | DT_END_ELLIPSIS);
+            }
+        },
+        light);
 }

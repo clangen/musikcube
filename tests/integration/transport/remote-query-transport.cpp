@@ -128,6 +128,12 @@ namespace {
                     const nlohmann::json request = nlohmann::json::parse(message->get_payload());
                     auto reply = nlohmann::json { { "id", request.at("id") }, { "name", request.at("name") }, { "type", "response" } };
                     if (request.at("name") == "authenticate") {
+                        namespace close = websocketpp::close::status;
+                        if (const auto code = this->loginClose.exchange(0)) {
+                            this->socket.close(
+                                connection, code, code == close::policy_violation ? "unauthenticated" : "");
+                            return;
+                        }
                         reply["options"]["authenticated"] = true;
                         if (!uuid.empty()) {
                             const auto database = local
@@ -349,6 +355,8 @@ namespace {
             /* Expose the dynamically allocated listener port for isolated client settings. */
             unsigned short Port() const { return this->port; }
 
+            void CloseNextLogin(websocketpp::close::status::value code) { this->loginClose = code; }
+
             void UseTestUuid(bool enabled) { this->useTestUuid = enabled; }
 
             unsigned RatingRequests() const { return this->ratingRequests; }
@@ -435,6 +443,7 @@ namespace {
             bool httpHeld = false;
             bool released = false;
             std::atomic<bool> useTestUuid { false };
+            std::atomic<websocketpp::close::status::value> loginClose { 0 };
             std::atomic<unsigned> ratingRequests { 0 };
             std::atomic<bool> holdNextReply { false };
             std::atomic<int64_t> heldMetadataId { 0 };
@@ -3015,6 +3024,30 @@ namespace {
         const auto wait = [&](auto ready) {
             return AwaitTestHost(host, [&] { return context.Dispatch() == MC_OK && ready(); });
         };
+
+        /* a server restart during login must not be reported as a rejected password. */
+        for (const bool rejected : { false, true }) {
+            namespace close = websocketpp::close::status;
+            Server peer;
+            peer.CloseNextLogin(rejected ? close::policy_violation : close::going_away);
+            mc_remote_session_options endpoint = MC_REMOTE_SESSION_OPTIONS_DEFAULT;
+            endpoint.host = "127.0.0.1";
+            endpoint.websocket_port = peer.Port();
+            RemoteSession login(endpoint);
+            const auto expected = rejected ? MC_REMOTE_AUTHENTICATION_FAILED : MC_REMOTE_DISCONNECTED;
+            std::optional<bool> correct;
+            login.Connect(context, [&](mc_result result, mc_remote_state state, std::string_view detail) {
+                correct = result == MC_ERROR_IO && state == expected &&
+                    (detail.find("password") != std::string_view::npos) == rejected;
+            });
+            if (!wait([&] {
+                    return correct.has_value();
+                }) ||
+                !*correct || login.State() != expected)
+            {
+                return failure(__LINE__);
+            }
+        }
 
         /* reject the first handshake, then drop an authenticated connection
         with a query in flight. neither recovery needs another connect call. */

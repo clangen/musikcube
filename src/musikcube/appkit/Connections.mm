@@ -663,10 +663,12 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
         }
         tracks.needsDisplay = YES;
         reconnectButton.hidden = YES;
+        editConnectionButton.hidden = YES;
         [self showConnectionMessage:nil detail:nil];
         return;
     }
     reconnectButton.hidden = !items[selected].offlineReason;
+    editConnectionButton.hidden = reconnectButton.hidden || activeRemote == daemonTab;
     if (items[selected].offlineReason) {
         NSString *title = [NSString stringWithFormat:@"%@ is disconnected", items[selected].title];
         [self showConnectionMessage:title detail:activeRemote->failure];
@@ -1156,6 +1158,8 @@ static NSDictionary *profileWithID(NSArray<NSDictionary *> *profiles, NSString *
                        selected tab should reload its library when it recovers. */
                     if (event.payload.state == MC_REMOTE_CONNECTED && remote->failure) {
                         [app connectedTab:remote];
+                    } else if (event.payload.state == MC_REMOTE_AUTHENTICATION_FAILED) {
+                        [app connectionFailed:remote message:@"The server rejected the password."];
                     } else if (event.payload.state == MC_REMOTE_DISCONNECTED && !remote->failure) {
                         [app connectionFailed:remote message:@"The server disconnected."];
                     }

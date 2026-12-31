@@ -9,6 +9,8 @@ void MainWindow::InsetCell(RECT& cell, const wtl::DisplayScale& scale) {
 void MainWindow::CreateLibraryControls() {
     reconnect.Create(m_hWnd, CWindow::rcDefault, Localize(L"reconnect").c_str(), WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON,
         0, IDC_RECONNECT);
+    this->editConnection.Create(m_hWnd, CWindow::rcDefault, Localize(L"edit_connection").c_str(),
+        WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON, 0, IDC_EDIT_CONNECTION);
     navigation.search.Create(m_hWnd, CWindow::rcDefault, L"", WS_CHILD | ES_MULTILINE | ES_AUTOHSCROLL, 0, Search);
     navigation.search.SetParent(navigation.sidebar);
     SetWindowSubclass(navigation.search, SearchInput, 1, reinterpret_cast<DWORD_PTR>(this));

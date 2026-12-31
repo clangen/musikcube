@@ -149,8 +149,7 @@ void FrameLayout::ArrangeDisconnected(wtl::ChildLayout& layout, const FrameContr
     const RECT body = LibraryBounds(frame);
     ArrangePlayback(layout, controls, transport, coverReveal);
 
-    // Keep the text centered between the toolbar and transport, independent
-    // of the button's visibility or the number of wrapped detail lines.
+    /* keep the message centered even while the connection actions are hidden. */
     constexpr int HorizontalInset = 24;
     constexpr int VerticalPadding = 7;
     constexpr int ButtonPadding = 12;
@@ -158,15 +157,19 @@ void FrameLayout::ArrangeDisconnected(wtl::ChildLayout& layout, const FrameContr
     const int inset = Pixels(frame, HorizontalInset);
     const int width = std::max(1L, body.right - 2 * inset);
     const int gap = Pixels(frame, ButtonGap);
-    const auto caption = wtl::TextMetrics(controls.reconnect).Caption();
-    const int buttonHeight = caption.cy + 2 * Pixels(frame, VerticalPadding);
-    const int buttonWidth = std::min<int>(width, caption.cx + 2 * Pixels(frame, ButtonPadding));
-    const int room = std::max(0L, body.bottom - body.top - 2 * (gap + buttonHeight));
+    const auto button = [&](HWND control) {
+        return Box::Text(control).Padding(Pixels(frame, ButtonPadding), Pixels(frame, VerticalPadding));
+    };
+    auto actions = Box::Row(Pixels(frame, 8), { button(controls.reconnect), button(controls.editConnection) });
+    actions.SetVisibility(message.connecting ? Visibility::Invisible : Visibility::Visible);
+    const auto size = actions.Measure(width);
+    const int room = std::max(0L, body.bottom - body.top - 2 * (gap + size.cy));
     const int height = std::min(room, message.Height(controls.status, width));
     const int y = body.top + (body.bottom - body.top - height) / 2;
     layout.Place(controls.status, inset, y, width, height, Visibility::Visible);
-    layout.Place(controls.reconnect, (body.right - buttonWidth) / 2, y + height + gap, buttonWidth, buttonHeight,
-        message.connecting ? Visibility::Invisible : Visibility::Visible);
+    const auto left = (body.right - size.cx) / 2;
+    const int top = y + height + gap;
+    actions.Arrange(layout, { left, top, left + size.cx, top + size.cy });
     layout.Apply();
 }
 

@@ -136,17 +136,25 @@ void WebSocketClient::CreateSocket() {
                     messageId != this->authId) {
                     return;
                 }
-                if (!responseJson.contains(wire::field::options) || !responseJson[wire::field::options].is_object() ||
-                    !responseJson[wire::field::options].contains(wire::field::authenticated) || responseJson[wire::field::options][wire::field::authenticated] != true ||
-                    !responseJson[wire::field::options].contains(wire::field::environment) || !responseJson[wire::field::options][wire::field::environment].is_object() ||
-                    !responseJson[wire::field::options][wire::field::environment].contains(wire::field::app_version) ||
-                    !responseJson[wire::field::options][wire::field::environment][wire::field::app_version].is_string()) {
+                const auto options = responseJson.find(wire::field::options);
+                if (options != responseJson.end() && options->contains(wire::field::authenticated) &&
+                    options->at(wire::field::authenticated) == false)
+                {
                     lock.unlock();
                     this->SetDisconnected(ConnectionError::InvalidPassword);
                     return;
                 }
+                if (options == responseJson.end() || !options->contains(wire::field::authenticated) ||
+                    options->at(wire::field::authenticated) != true || !options->contains(wire::field::environment) ||
+                    !options->at(wire::field::environment).contains(wire::field::app_version) ||
+                    !options->at(wire::field::environment).at(wire::field::app_version).is_string())
+                {
+                    lock.unlock();
+                    this->SetDisconnected(ConnectionError::IncompatibleVersion);
+                    return;
+                }
                 this->connection = connection;
-                const auto& environment = responseJson[wire::field::options][wire::field::environment];
+                const auto& environment = options->at(wire::field::environment);
                 const auto uuid = environment.find(wire::field::library_uuid);
                 if (uuid == environment.end() || !uuid->is_string() ||
                     !musik::core::library::IsLibraryUuid(uuid->get_ref<const std::string&>()))
@@ -209,13 +217,10 @@ void WebSocketClient::CreateSocket() {
         }
     });
 
-    client.SetCloseHandler([this](Connection connection) {
-        if (this->state == State::Authenticating) {
-            this->SetDisconnected(ConnectionError::InvalidPassword);
-        }
-        else {
-            this->SetDisconnected(ConnectionError::ClosedByServer);
-        }
+    client.SetCloseHandler([this](auto code, const std::string& reason) {
+        const bool rejected = this->ConnectionState() == State::Authenticating &&
+            code == websocketpp::close::status::policy_violation && reason == wire::value::unauthenticated;
+        this->SetDisconnected(rejected ? ConnectionError::InvalidPassword : ConnectionError::ClosedByServer);
     });
 }
 

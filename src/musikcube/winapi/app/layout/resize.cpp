@@ -35,8 +35,8 @@ void MainWindow::ArrangeChildren() {
     wtl::ChildLayout layout(m_hWnd);
     ArrangeToolbar(layout);
 
-    const FrameControls controls { sourcePane.Window(), status, reconnect, coverView, equalizer, equalizerHeading,
-        visualsButton, this->splitters };
+    const FrameControls controls { sourcePane.Window(), status, reconnect, this->editConnection, coverView, equalizer,
+        equalizerHeading, visualsButton, this->splitters };
     if (connections && !connections->Ready()) {
         // Hide the panes in the same layout batch that expands the status
         // area. ChildLayout skips children owned by floating windows.
@@ -55,6 +55,7 @@ void MainWindow::ArrangeChildren() {
     }
 
     layout.Hide(reconnect);
+    layout.Hide(this->editConnection);
     frameLayout.Arrange(
         layout, controls, categories, trackList, transport, navigation.BrowseVisible(), showGenres, cover.Reveal());
     RequestVisible();

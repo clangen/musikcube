@@ -77,8 +77,14 @@ void RawWebSocketClient::SetMessageHandler(MessageHandler messageHandler) {
 }
 
 void RawWebSocketClient::SetCloseHandler(CloseHandler closeHandler) {
-    this->plainTextClient->set_close_handler(closeHandler);
-    this->tlsClient->set_close_handler(closeHandler);
+    const auto install = [&closeHandler](auto& client) {
+        client.set_close_handler([&client, closeHandler](Connection connection) {
+            const auto socket = client.get_con_from_hdl(connection);
+            closeHandler(socket->get_remote_close_code(), socket->get_remote_close_reason());
+        });
+    };
+    install(*this->plainTextClient);
+    install(*this->tlsClient);
 }
 
 size_t RawWebSocketClient::BufferedBytes(Connection connection) const {

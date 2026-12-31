@@ -12,13 +12,20 @@ void MainWindow::ApplyCaptionTheme() {
 }
 
 LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
-    const auto paintTabs = [this](HDC dc, RECT) {
+    const auto paintBackground = [this](HDC dc, RECT) {
+        if (this->connections && !this->connections->Ready() && !wtl::Theme::IsDark()) {
+            /* match the opaque corners of the native connection buttons. */
+            const RECT body = this->frameLayout.LibraryBounds(this->m_hWnd);
+            wtl::PaintOpaque(this->m_hWnd, dc, body, [&](HDC buffer) {
+                ::FillRect(buffer, &body, GetSysColorBrush(COLOR_3DFACE));
+            });
+        }
         const RECT bounds = frameLayout.TabBar(m_hWnd).Bounds(!frameLayout.tabsBottom);
         wtl::PaintPanel(m_hWnd, dc, bounds, [&](HDC buffer) {
             tabs.PaintBackground(buffer, bounds);
         });
     };
-    if (!frame.Attach(m_hWnd, paintTabs)) {
+    if (!frame.Attach(m_hWnd, paintBackground)) {
         return -1;
     }
 
@@ -56,6 +63,7 @@ LRESULT MainWindow::OnCreate(UINT, WPARAM, LPARAM, BOOL&) {
     CreateToolbar();
     CreateLibraryControls();
     wtl::Frame::Opaque(reconnect);
+    wtl::Frame::Opaque(this->editConnection);
     wtl::Frame::Opaque(navigation.search);
     CreatePlayerControls();
     this->frame.CacheWindowResize(

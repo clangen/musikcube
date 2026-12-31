@@ -371,7 +371,8 @@ namespace {
                 while (manager.IsConnecting(Home)) {
                     Check(context.WaitAndDispatch() == MC_OK, "dispatch failed retry");
                 }
-                Check(!failure.empty() && manager.Active() == Home && !manager.Ready(), "failed retry stays selected");
+                Check(failure.find(L"password") != std::wstring::npos && manager.Active() == Home && !manager.Ready(),
+                    "a rejected retry identifies the password and keeps the selected tab");
                 Check(playback.Status().destination == MC_PLAYBACK_DESTINATION_LOCAL,
                     "streaming uses local playback after a failed retry");
 

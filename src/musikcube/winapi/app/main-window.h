@@ -80,6 +80,7 @@ public:
         MESSAGE_HANDLER(CloseLibraryTab, OnCloseLibraryTab)
         COMMAND_ID_HANDLER(IDC_CONNECTIONS, OnCollection)
         COMMAND_ID_HANDLER(IDC_RECONNECT, OnCollection)
+        COMMAND_ID_HANDLER(IDC_EDIT_CONNECTION, OnCollection)
         COMMAND_ID_HANDLER(IDM_CLOSE_CONNECTION, OnCollection)
         MESSAGE_HANDLER(ApplyCategorySelection, OnApplyCategorySelection)
         MESSAGE_HANDLER(FloatingMoving, OnFloatingMove)
@@ -500,6 +501,7 @@ private:
     CButton scan, cancelScan;
     CStatic status;
     CButton reconnect;
+    CButton editConnection;
     ConnectionMessage connectionMessage;
     CStatic equalizerHeading;
     HWND equalizer = nullptr;

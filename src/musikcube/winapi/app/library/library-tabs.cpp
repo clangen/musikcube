@@ -53,6 +53,7 @@ void MainWindow::SyncLibraryTabs() {
             status.SetWindowText(text.c_str());
             status.Invalidate(FALSE);
             reconnect.EnableWindow(!connecting);
+            this->editConnection.EnableWindow(!connecting);
         }
         items.push_back(std::move(item));
     }

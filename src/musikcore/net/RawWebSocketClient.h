@@ -70,7 +70,7 @@ namespace musik { namespace core { namespace net {
             using OpenHandler = std::function<void(Connection)>;
             using FailHandler = std::function<void(Connection)>;
             using MessageHandler = std::function<void(Connection, Message)>;
-            using CloseHandler = std::function<void(Connection)>;
+            using CloseHandler = std::function<void(websocketpp::close::status::value, const std::string&)>;
 
             enum class Mode: int {
                 PlainText = 0,

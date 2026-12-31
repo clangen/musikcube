@@ -51,13 +51,7 @@ impl Remote {
     ) -> Result<::musikcore::Request> {
         session
             .connect(context, move |result| {
-                let error = result.err().map(|e| {
-                    if e.kind == ::musikcore::ErrorKind::Io {
-                        "Could not reach the server. Check the host and port.".to_owned()
-                    } else {
-                        e.message
-                    }
-                });
+                let error = result.err().map(|e| e.message);
                 events.borrow_mut().push(Event::Remote(id, ticket, error));
             })
             .map_err(|e| e.to_string())

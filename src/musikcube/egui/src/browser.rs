@@ -546,13 +546,7 @@ impl Browser {
                             ui.add_space(4.);
                             ui.colored_label(colors.muted, reason);
                             ui.add_space(12.);
-                            if ui
-                                .add_sized(vec2(110., 28.), egui::Button::new("Reconnect"))
-                                .clicked()
-                            {
-                                let result = self.library.reconnect(selected);
-                                self.library.action(result);
-                            }
+                            self.connection_actions(ui, selected);
                         } else {
                             ui.heading(format!("Connecting to {title}…"));
                         }
@@ -611,6 +605,28 @@ impl Browser {
         self.dialogs.show(ui.ctx(), &mut self.library);
         #[cfg(feature = "ui-tests")]
         self.capture.tick(ui.ctx());
+    }
+
+    fn connection_actions(&mut self, ui: &mut Ui, selected: u64) {
+        let editable = selected != crate::profiles::LOCAL;
+        let edit = "Edit Connection…";
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let label = ui.painter().layout_no_wrap(edit.into(), font, ui.visuals().text_color());
+        let width = (label.size().x + 2. * MENU_HORIZONTAL_PADDING).ceil().max(110.);
+        let row = if editable {
+            2. * width + ui.spacing().item_spacing.x
+        } else {
+            width
+        };
+        ui.allocate_ui_with_layout(vec2(row, 28.), Layout::left_to_right(Align::Center), |ui| {
+            if ui.add_sized(vec2(width, 28.), egui::Button::new("Reconnect")).clicked() {
+                let result = self.library.reconnect(selected);
+                self.library.action(result);
+            }
+            if editable && ui.add_sized(vec2(width, 28.), egui::Button::new(edit)).clicked() {
+                self.dialogs.edit_connection(&self.library, selected);
+            }
+        });
     }
 }
 fn placeholder(ui: &Ui, cell: Rect, width: f32) {

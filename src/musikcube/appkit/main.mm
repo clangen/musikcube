@@ -540,16 +540,22 @@ static NSVisualEffectView *addBackdrop(NSView *pane, NSView *content, NSString *
     reconnectButton = [NSButton buttonWithTitle:@"Reconnect" target:self action:@selector(reconnect:)];
     reconnectButton.identifier = @"reconnectButton";
     reconnectButton.hidden = YES;
-    reconnectButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [root addSubview:reconnectButton];
+    editConnectionButton = [NSButton buttonWithTitle:@"Edit Connection…"
+                                              target:self
+                                              action:@selector(showConnections:)];
+    editConnectionButton.identifier = @"editConnectionButton";
+    editConnectionButton.hidden = YES;
+    NSStackView *actions = [NSStackView stackViewWithViews:@[ reconnectButton, editConnectionButton ]];
+    actions.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    actions.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:actions];
     [NSLayoutConstraint activateConstraints:@[
         [connectionMessage.centerXAnchor constraintEqualToAnchor:dockView.centerXAnchor],
         [connectionMessage.centerYAnchor constraintEqualToAnchor:dockView.centerYAnchor],
         [connectionMessage.widthAnchor constraintEqualToAnchor:dockView.widthAnchor
                                                       constant:-2 * offlineMargin],
-        [reconnectButton.centerXAnchor constraintEqualToAnchor:connectionMessage.centerXAnchor],
-        [reconnectButton.topAnchor constraintEqualToAnchor:connectionMessage.bottomAnchor
-                                                  constant:reconnectSpacing]
+        [actions.centerXAnchor constraintEqualToAnchor:connectionMessage.centerXAnchor],
+        [actions.topAnchor constraintEqualToAnchor:connectionMessage.bottomAnchor constant:reconnectSpacing]
     ]];
 
     NSScrollView *side = tablePane(self, @[ @"Sources" ], @[ @(initialSidebarWidth) ]);

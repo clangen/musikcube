@@ -165,9 +165,9 @@ void MainWindow::SetFonts() {
              navigation.search.m_hWnd, trackList.control.m_hWnd, transport.previous.m_hWnd, transport.playPause.m_hWnd,
              transport.stop.m_hWnd, transport.next.m_hWnd, scan.m_hWnd, cancelScan.m_hWnd, transport.shuffle.m_hWnd,
              transport.repeat.m_hWnd, transport.mute.m_hWnd, transport.nowPlaying.m_hWnd, transport.credits.m_hWnd,
-             reconnect.m_hWnd, categories.genres.m_hWnd, categories.genreHeading.m_hWnd, equalizerHeading.m_hWnd,
-             categories.artists.m_hWnd, categories.albums.m_hWnd, categories.artistHeading.m_hWnd,
-             categories.albumHeading.m_hWnd })
+             reconnect.m_hWnd, this->editConnection.m_hWnd, categories.genres.m_hWnd, categories.genreHeading.m_hWnd,
+             equalizerHeading.m_hWnd, categories.artists.m_hWnd, categories.albums.m_hWnd,
+             categories.artistHeading.m_hWnd, categories.albumHeading.m_hWnd })
     {
         const auto font = FontFor(control);
         if (reinterpret_cast<HFONT>(::SendMessageW(control, WM_GETFONT, 0, 0)) != font) {

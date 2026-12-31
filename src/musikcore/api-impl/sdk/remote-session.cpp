@@ -80,13 +80,16 @@ struct mc_remote_session {
         }
         else if (state != State::Connecting && socket == RemoteLibraryService::Client::State::Disconnected) {
             const auto status = musik::core::ffi::exception_barrier(nullptr, [&]() -> mc_result {
-                if (reported == MC_REMOTE_INCOMPATIBLE_VERSION) {
+                if (reported == MC_REMOTE_AUTHENTICATION_FAILED) {
+                    this->Complete(MC_ERROR_IO, reported, "The server rejected the password.");
+                }
+                else if (reported == MC_REMOTE_INCOMPATIBLE_VERSION) {
                     const auto required = std::to_string(MUSIKCUBE_VERSION_MAJOR) + "." +
                         std::to_string(MUSIKCUBE_VERSION_MINOR) + ".x";
                     const auto version = this->library->WebSocketClient().LastServerVersion();
                     if (version.empty()) {
                         this->Complete(MC_ERROR_UNSUPPORTED, reported,
-                            "Incompatible server. Authentication requires a valid library UUID.");
+                            "Incompatible server. Authentication requires a valid server version and library UUID.");
                         return MC_OK;
                     }
                     this->Complete(MC_ERROR_UNSUPPORTED, reported,
@@ -94,7 +97,7 @@ struct mc_remote_session {
                         required + ". Update the server or use a matching client.");
                 }
                 else {
-                    this->Complete(MC_ERROR_IO, reported);
+                    this->Complete(MC_ERROR_IO, reported, "Could not connect. Check the server address and port.");
                 }
                 return MC_OK;
             });

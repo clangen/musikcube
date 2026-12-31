@@ -2643,11 +2643,16 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     auto reconnect = (NSButton *)findControl(app->root, @"reconnectButton");
     check(reconnect && !reconnect.hiddenOrHasHiddenAncestor && [reconnect.title isEqual:@"Reconnect"],
           "a disconnected library offers Reconnect");
+    auto editButton = (NSButton *)findControl(app->root, @"editConnectionButton");
+    check(editButton && !editButton.hiddenOrHasHiddenAncestor, "a disconnected library offers Edit Connection");
     NSRect buttonFrame = [reconnect convertRect:reconnect.bounds toView:nil];
-    check(NSMaxY(buttonFrame) < NSMinY(messageFrame) && std::abs(NSMidX(buttonFrame) - NSMidX(bar)) < 1,
-          "Reconnect is centered below the error");
+    NSRect editFrame = [editButton convertRect:editButton.bounds toView:nil];
+    NSRect buttons = NSUnionRect(buttonFrame, editFrame);
+    check(NSMaxX(buttonFrame) < NSMinX(editFrame) && NSMaxY(buttons) < NSMinY(messageFrame) &&
+              std::abs(NSMidX(buttons) - NSMidX(bar)) < 1,
+          "Reconnect and Edit Connection are centered below the error");
     click(reconnect, NSMakePoint(NSMidX(reconnect.bounds), NSMidY(reconnect.bounds)));
-    check(app->pendingRemote == failed && reconnect.hidden && !message.hidden &&
+    check(app->pendingRemote == failed && reconnect.hidden && editButton.hidden && !message.hidden &&
               [message.stringValue containsString:@"Connecting"],
           "Reconnect retries the selected server and hides the button during the attempt");
     waitFor(app, "button retry completes", ^bool {
@@ -2655,7 +2660,8 @@ static void checkConnections(TestBrowser *test, bool interactive) {
     });
     check(!reconnect.hidden && offline(1) && app->activeRemote == failed && app->remoteTabs.count == 1,
           "failed retry restores Reconnect on the same tab");
-    openEditor();
+    [app->window layoutIfNeeded];
+    click(editButton, NSMakePoint(NSMidX(editButton.bounds), NSMidY(editButton.bounds)));
     check(showsEntireMessage((NSTextField *)field(@"message")),
           "expanded server errors fit the connection sheet");
     check([field(@"password").stringValue isEqual:@"test-only"], "failed profile remains editable");
