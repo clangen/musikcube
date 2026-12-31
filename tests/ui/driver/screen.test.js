@@ -4,7 +4,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Screen } = require('../support/screen');
-const { shortcutRowFocused } = require('../support/library');
+const { activateShortcut, FIRST_TRACK, queueRow, shortcutRowFocused } = require('../support/library');
+const { Terminal } = require('../support/terminal');
 const { advancedSetting } = require('../support/settings');
 
 /* Feed explicit byte boundaries, including boundaries inside UTF-8 and CSI tokens. */
@@ -178,4 +179,44 @@ test('deleting lines shifts only the cursor row through the bottom margin', () =
   feedChunks(screen, 'header\x1b[2;1Hone\x1b[3;1Htwo\x1b[4;1Hthree\x1b[5;1Hfour\x1b[6;1Hfooter');
   feedChunks(screen, '\x1b[2;5r\x1b[3;1H\x1b[2M');
   assert.equal(screen.text(), 'header\none\nfour\n\n\nfooter');
+});
+
+test('waiters see each synchronized repaint once, regardless of PTY read boundaries', () => {
+  const bytes = Buffer.from('\x1b[?2026hnew\x1b[2;1Hready\x1b[?2026l' +
+    '\x1b[?2026h\x1b[Hend\x1b[2;1Hdone \x1b[?2026l');
+  for (let split = 0; split <= bytes.length; ++split) {
+    const screen = new Screen(2, 10);
+    feedChunks(screen, 'old\r\nwait\x1b[H');
+    const updates = [];
+    const publish = () => updates.push(screen.text());
+    screen.feed(bytes.subarray(0, split), publish);
+    assert.equal(screen.text(), updates.at(-1) ?? 'old\nwait');
+    screen.feed(bytes.subarray(split), publish);
+    assert.deepEqual(updates, ['new\nready', 'end\ndone']);
+  }
+});
+
+test('a queue title above leftover search rows does not confirm an album insert', () => {
+  const screen = new Screen(6, 54);
+  feedChunks(screen, '\x1b[1;1H┌─ play queue ─┐\x1b[5;1H│  1   ' + FIRST_TRACK + ' │');
+  assert.equal(queueRow(screen, 1, FIRST_TRACK), false);
+  feedChunks(screen, '\x1b[2;1H│  1   ' + FIRST_TRACK + ' │');
+  assert.equal(queueRow(screen, 1, FIRST_TRACK), true);
+  assert.equal(queueRow(screen, 2, FIRST_TRACK), false);
+});
+
+test('shortcut clicks use terminal columns after a wide label', async () => {
+  const screen = new Screen(2, 40);
+  feedChunks(screen, '音楽  F2  edit');
+  const terminal = {
+    screen,
+    click: Terminal.prototype.click,
+    expect: async text => assert.ok(screen.text().includes(text)),
+    send: keys => {
+      const column = Number(keys.match(/<0;(\d+);/)[1]) - 1;
+      assert.equal(column, 10);
+      feedChunks(screen, '\r\neditor');
+    },
+  };
+  await activateShortcut(terminal, 'F2  edit', '', 'editor');
 });

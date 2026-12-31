@@ -1,21 +1,18 @@
 /* Add a track through Search, then verify the queue and playback. */
 const {
   QUEUE_TITLE, END, UP, DOWN, HOME, FIRST_TRACK, SECOND_TRACK,
-  focusFirstSearchTrack, expectSelectedSearchTrack,
+  focusFirstSearchTrack, expectSelectedSearchTrack, expectQueueRow,
 } = require('../support/library');
 
 const { checkReorderContinuity } = require('../support/reorder');
 
-async function appendToQueue(terminal, queuedTrack) {
+async function appendToQueue(terminal, queuedTrack, position = 1) {
   /* Append the selected search result through its track actions menu. */
   await expectSelectedSearchTrack(terminal, queuedTrack);
-  terminal.send('\x1b\r');
-  await terminal.expect('play now', { timeoutMs: 2000 });
-  terminal.send(END + UP + UP + '\r');
-  await terminal.expect('tracks (sorted by', { absent: 'play now' });
-  terminal.send('n');
-  await terminal.expect(QUEUE_TITLE);
-  await terminal.expect(queuedTrack);
+  await terminal.press('\x1b\r', 'play now');
+  await terminal.press(END + UP + UP + '\r', 'tracks (sorted by', { absent: 'play now' });
+  await terminal.press('n', QUEUE_TITLE);
+  await expectQueueRow(terminal, position, queuedTrack);
 }
 
 async function checkQueue(terminal, queuedTrack) {
@@ -23,7 +20,7 @@ async function checkQueue(terminal, queuedTrack) {
   terminal.send('t');
   await focusFirstSearchTrack(terminal);
   terminal.send(HOME + DOWN + DOWN);
-  await appendToQueue(terminal, SECOND_TRACK);
+  await appendToQueue(terminal, SECOND_TRACK, 2);
   await terminal.expect(FIRST_TRACK);
   await terminal.expect(SECOND_TRACK);
   terminal.send(HOME + DOWN);
@@ -46,14 +43,12 @@ async function checkQueue(terminal, queuedTrack) {
   const text = terminal.screen.text();
   terminal.send(text.indexOf(queuedTrack) < text.indexOf(SECOND_TRACK) ? HOME : END);
   await expectSelectedSearchTrack(terminal, queuedTrack);
-  terminal.send(process.platform === 'darwin' ? '\x7f' : '\x1b[3~');
-  await terminal.expect(SECOND_TRACK, { absent: queuedTrack, timeoutMs: 1500 });
+  await terminal.press(process.platform === 'darwin' ? '\x7f' : '\x1b[3~', SECOND_TRACK, { absent: queuedTrack });
   terminal.send(',');
   await terminal.waitFor(() => shuffleColor() === off, 'shuffle disabled');
   await terminal.expect(SECOND_TRACK, { absent: queuedTrack });
 
-  terminal.send('X');
-  await terminal.expect(QUEUE_TITLE, { absent: SECOND_TRACK });
+  await terminal.press('X', QUEUE_TITLE, { absent: SECOND_TRACK });
 }
 
 module.exports = { appendToQueue, checkQueue };

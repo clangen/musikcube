@@ -15,7 +15,7 @@ const TRACK_COUNT = 10000;
 const isWindows = process.platform === 'win32';
 const seederName = isWindows ? 'musikcube_seed_library.exe' : 'musikcube_seed_library';
 const {
-  QUEUE_TITLE, SEARCH_INPUT, FIRST_TRACK, SECOND_TRACK, FILTERED_LAST, DISTANT_TRACK, DOWN,
+  SEARCH_INPUT, FIRST_TRACK, SECOND_TRACK, FILTERED_LAST, DISTANT_TRACK, DOWN,
   focusFirstSearchTrack,
 } = require('./library');
 const { checkSearch, checkSortOrder } = require('../scenarios/track-search');
@@ -199,7 +199,7 @@ async function checkWorkflow(runtime, database, screenshots,
   const env = {
     ...process.env, HOME: fixture, XDG_CONFIG_HOME: fixture, TERM: 'xterm-256color',
     APPDATA: fixture, USERPROFILE: fixture,
-    MUSIKCUBE_SEARCH_DATA: dirname(database),
+    MUSIKCUBE_SEARCH_DATA: dirname(database), MUSIKCUBE_TEST_SYNC_OUTPUT: '1',
     LC_ALL: process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8',
   };
   if (localDaemon) env.MUSIKCUBED_LOCKFILE_OVERRIDE = join(runtime, 'daemon.lock');
@@ -232,27 +232,14 @@ async function checkWorkflow(runtime, database, screenshots,
   };
 
   try {
-    /* freshly signed macOS plugins can load slowly on their first launch.
-    allow startup time without weakening interaction deadlines or exit checks. */
-    await terminal.expect(pilot ? 'Track Search Pilot' : 'playback is stopped', { timeoutMs: 60000 });
+    await terminal.expect(pilot ? 'Track Search Pilot' : 'playback is stopped');
     const result = {};
-    if (!pilot && ['queue', 'playlists'].includes(scenario)) {
-      /* repeated workflows share their fixture profile. start queue-edit
-      checks from an empty queue rather than accumulating the previous run. */
-      terminal.send('n');
-      await terminal.expect(QUEUE_TITLE);
-      terminal.send('X');
-      await terminal.expect(QUEUE_TITLE, { absent: FIRST_TRACK });
-    }
-
     if (pilot || scenario === 'search' || scenario === 'all') {
       Object.assign(result, await checkSearch(terminal, { pilot, windows, cache, openSearch, capture }));
       if (!pilot && scenario === 'search') await checkSortOrder(terminal);
     } else if (!['settings', 'playback-mode', 'library-tabs', 'local-daemon', 'term', 'untitled-tracks', 'smart-playlists'].includes(scenario)) {
-      terminal.send(openSearch);
-      /* Browse can already show the same track. Wait for the search input before acting on its results. */
-      await terminal.expect(SEARCH_INPUT);
-      await terminal.expect(FIRST_TRACK);
+      /* Browse can already show the same track. */
+      await terminal.press(openSearch, [SEARCH_INPUT, FIRST_TRACK]);
     }
 
     if (!pilot && ['all', 'queue', 'playlists', 'transport'].includes(scenario)) {
@@ -314,7 +301,7 @@ async function checkWorkflow(runtime, database, screenshots,
     /* The driver must observe a clean application exit, not just a screen that
        happened to match before a shutdown crash. */
     if (scenario === 'term') {
-      await terminal.expect('F10  quit', { absent: 'KEY_F(10)', timeoutMs: 1500 });
+      await terminal.expect('F10  quit', { absent: 'KEY_F(10)' });
       const rows = terminal.screen.text().split('\n');
       const y = rows.findIndex(line => line.includes('F10  quit'));
       const active = terminal.screen.styles[y][rows[y].indexOf('b  browse')];
@@ -481,31 +468,38 @@ async function main(defaultScenario) {
     const fixture = dirname(dirname(dirname(database)));
     const seedMs = performance.now() - started;
 
+    /* each run starts from the indexed profile, including its empty queue,
+    playlists and default settings. restarts within a run share their changes. */
+    const profile = join(fixture, 'musikcube');
+    const pristine = join(runtime, 'initial-profile');
+    if (runs > 1 || compare) fs.cpSync(profile, pristine, { recursive: true });
+    let first = true;
     const results = await sampleVariants(variants, runs, async variant => {
-      try {
-        const options = {
-          pilot: variant.pilot, windows, cache, tracks, scenario: values.scenario, playbackMode: values['playback-mode'],
-          windowsHost: isWindows ? resolve(values['conpty-host']) : undefined,
-        };
-        if (values.scenario === 'term') {
-          for (const termValue of ['xterm-16color', 'xterm-256color', 'screen-256color', undefined, 'musikcube-invalid-terminal']) {
-            try {
-              await checkWorkflow(variant.runtime, database, undefined, { ...options, termValue });
-            } catch (error) {
-              throw new Error(`TERM=${termValue ?? '<unset>'}: ${error.message}`, { cause: error });
-            }
-          }
-          return {};
-        }
-        if (values['remote-player']) {
-          const { withRemotePlayer } = require('../scenarios/playback-mode');
-          return await withRemotePlayer(values['remote-player'], (remotePort, remoteControl) =>
-            checkWorkflow(variant.runtime, database, screenshots, { ...options, remotePort, remoteControl }));
-        }
-        return await checkWorkflow(variant.runtime, database, variant.pilot ? undefined : screenshots, options);
-      } finally {
-        fs.rmSync(join(fixture, 'musikcube', 'library-session-layouts.json'), { force: true });
+      if (!first) {
+        fs.rmSync(profile, { recursive: true });
+        fs.cpSync(pristine, profile, { recursive: true });
       }
+      first = false;
+      const options = {
+        pilot: variant.pilot, windows, cache, tracks, scenario: values.scenario, playbackMode: values['playback-mode'],
+        windowsHost: isWindows ? resolve(values['conpty-host']) : undefined,
+      };
+      if (values.scenario === 'term') {
+        for (const termValue of ['xterm-16color', 'xterm-256color', 'screen-256color', undefined, 'musikcube-invalid-terminal']) {
+          try {
+            await checkWorkflow(variant.runtime, database, undefined, { ...options, termValue });
+          } catch (error) {
+            throw new Error(`TERM=${termValue ?? '<unset>'}: ${error.message}`, { cause: error });
+          }
+        }
+        return {};
+      }
+      if (values['remote-player']) {
+        const { withRemotePlayer } = require('../scenarios/playback-mode');
+        return await withRemotePlayer(values['remote-player'], (remotePort, remoteControl) =>
+          checkWorkflow(variant.runtime, database, screenshots, { ...options, remotePort, remoteControl }));
+      }
+      return await checkWorkflow(variant.runtime, database, variant.pilot ? undefined : screenshots, options);
     });
 
     /* Report functional success separately from descriptive latency samples;

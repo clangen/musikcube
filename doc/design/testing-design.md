@@ -790,8 +790,8 @@ Bash pipe bridge. Node's subprocess stdin is socket-backed; macOS `script`
 accepts ordinary pipes but fails its terminal probe on that socket. A `cat`
 feeder supplies a real pipe and is stopped when the app exits. The launcher
 preserves the app's status and closes its process group on scenario failure.
-`node --test tests/ui/driver/terminal.test.js` exercises input, exit status, and
-cleanup; CTest registers it as `musikcube.ui.terminal_driver` on macOS.
+`node --test tests/ui/driver/terminal.test.js` exercises input, resize, exit status,
+and cleanup. CTest registers it as `musikcube.ui.terminal_driver` on macOS and FreeBSD.
 
 The historical Linux production baseline comes from a 20-run comparison at
 30,000 tracks. Both variants used the same fixture, search API, and renderer.
@@ -943,12 +943,52 @@ path from the current untested codebase to reliable cross-platform releases.
 
 ## Correctness UI scenarios and driver checks
 
-The full `musikcube_tests` target builds the app and required fixture plugins on
-Unix. CTest registers separate search, queue, playlists, browse, settings,
-and locale scenarios with small isolated libraries. The capture fixture also
-enables separate transport scenarios for gapless and crossfade.
-Windows requires a native PTY backend before these app scenarios can be enabled;
-registration on macOS does not establish Windows/Linux acceptance.
+The `musikcube_ui_tests` target builds the app and its fixture plugins.
+The [scenario registrations](../../tests/ui/production-tests.cmake) select
+the checks supported by each build. Unix runs the real player in a PTY.
+Windows uses [ConPTY](../../tests/ui/support/windows-conpty.cpp).
+
+### Writing a reliable UI interaction
+
+Choose evidence that would be false on the starting screen. For example,
+both the album menu and the view underneath it can show the track name.
+Check that the menu closed, then look for the track in a numbered queue row.
+
+```js
+await terminal.press(END + UP + '\r', 'tracks (sorted by', { absent: 'album actions' });
+await terminal.press('n', QUEUE_TITLE);
+await expectQueueRow(terminal, 1, FIRST_TRACK);
+```
+
+- Use `press()` for a key that changes visible text. It rejects a destination
+  that already matches before sending input. Pass an array when several labels
+  must be visible together. Use `expect()` to observe a state that may already
+  exist, such as the first screen after a restart.
+- For focus, selection, or scrolling, use `waitFor()` with a synchronous
+  predicate and a description. Look at the highlighted row or focused control.
+  A second copy of a title can still be visible elsewhere. Use `click()` for
+  labels so the mouse coordinates account for wide characters.
+- Pass `resize()` a predicate for the new geometry, such as the command bar on
+  the new bottom row. An acknowledgement from the PTY only tells us it accepted
+  the size. The driver waits for output and checks the requested geometry.
+- Hold a real dependency when ordering matters. The
+  [daemon scenario](../../tests/ui/scenarios/local-daemon.js) holds library
+  replies until the empty queue appears, then releases them and verifies the
+  confirmed album arrives. Exercise fast completion in the ordinary browse test.
+- Let the test runner bound a hang. Keep sleeps, retries, and individual
+  interaction deadlines out of the scenario. A direct Node invocation can
+  wait indefinitely for a missing event. Use CTest for unattended runs.
+
+A terminal read can contain several repaints or part of one. Unix test builds
+honor `MUSIKCUBE_TEST_SYNC_OUTPUT` in the scenario runner to delimit ordinary
+curses repaints with synchronized updates. The driver publishes each complete
+update. ConPTY and other unframed streams can expose intermediate states, so
+the same destination checks must also work across partial writes.
+
+Native drivers follow their application event loops. The AppKit checks observe
+the main run loop before it sleeps, including after timer callbacks. The egui
+desktop driver wakes on repaint requests and honors the app's scheduled frames.
+WinAPI control tests dispatch Windows messages while animations run.
 
 The native PCM capture fixture can hold a buffer completion at a known boundary.
 The transport tests use this to force overlapping seeks, stop and output reload
@@ -1016,20 +1056,24 @@ node tests/ui/scenarios/standalone.js --build-dir build/test --bin-dir build/tes
 node --test tests/ui/driver/*.test.js
 ```
 
-Each scenario launches a fresh app and library. `track-search.js` defaults to
+Each scenario launches a fresh app and library. With `--runs`, each sample
+starts from the same indexed profile. Restarts inside one sample keep its
+changes so the test can verify persistence. `track-search.js` defaults to
 search and paging measurements. `standalone.js` runs the combined acceptance
 workflow. Queue, playlist, and transport scenarios use Search to select a fixture
-track and skip the search benchmark. Focus transitions use
-visible state with no arbitrary focus-delay sleeps; the app activates overlays
-created by dispatch before drawing them.
+track and skip the search benchmark. To stress a change, run
+`ctest --test-dir build/test -R '^musikcube\.ui\.' --repeat until-fail:5 --output-on-failure`.
+The first failure of each test stays visible.
 
 Failed UI runs retain their runtime under the selected build root, including
 `failure.log`, indexer logs, settings, `failure/screen.txt`, `failure/screen.svg`,
 and the bounded `failure/terminal.log` transcript tail. The error names the
-retained root. Successful runs remove their private runtime. Optional
+retained root. In CI, `waiting-<pid>.txt` records the last unmet condition and
+screen for each terminal, even if the process guard stops the test before its
+failure handler runs. Successful runs remove their private runtime. Optional
 `--screenshots` remains available for captures of successful runs.
 
-`Terminal.resize()` changes the real PTY through `stty` and updates the screen
+`Terminal.resize()` changes the real PTY through `stty` or ConPTY and updates the screen
 model. Driver tests verify the child observes the new dimensions. The screen
 suite checks chunked UTF-8/CSI/OSC parsing, cursor/erase/scroll operations,
 CJK/combining cells, styles/SVG escaping, and resizing. Emoji grapheme/ZWJ and

@@ -1,7 +1,7 @@
 const { createServer } = require('node:net');
 const { performance } = require('node:perf_hooks');
 const { once, EventEmitter } = require('node:events');
-const { QUEUE_TITLE, HOME, END, focusFirstSearchTrack, expectSelectedSearchTrack } = require('../support/library');
+const { QUEUE_TITLE, HOME, END, focusFirstSearchTrack } = require('../support/library');
 const { appendToQueue } = require('./queue');
 
 /* the device connects after accepting one buffer and rejecting the next. wait until the
@@ -74,16 +74,13 @@ async function checkVolumeKeys(terminal) {
   terminal.send('\t');
   await terminal.waitFor(() => volumeColor() && volumeColor() !== inactive, 'highlighted volume slider');
   for (const [key, percent] of [['5', 50], ['1', 10], ['9', 90], ['`', 0], ['0', 100]]) {
-    terminal.send(key);
-    await terminal.expect(' ' + percent + '%', { timeoutMs: 1500 });
+    await terminal.press(key, ' ' + percent + '%');
   }
 
   terminal.send('\t');
   await terminal.waitFor(() => volumeColor() === inactive, 'focus moved off volume');
-  terminal.send('b');
-  await terminal.expect('tracks (sorted by');
-  terminal.send('5');
-  await terminal.expect('no playlists', { timeoutMs: 1500 });
+  await terminal.press('b', 'tracks (sorted by');
+  await terminal.press('5', 'no playlists');
   await terminal.expect(' 100%');
 }
 
@@ -91,21 +88,26 @@ async function checkTransport(terminal, queuedTrack, gate) {
   /* play the second copy. looking up the track by id would jump to the first. */
   terminal.send('t');
   await focusFirstSearchTrack(terminal);
-  await appendToQueue(terminal, queuedTrack);
-  const copyBackgrounds = () => {
+  await appendToQueue(terminal, queuedTrack, 2);
+  const copies = () => {
     const { cells, styles } = terminal.screen;
-    return cells.flatMap((line, row) => {
-      const text = line.join('');
-      const column = text.indexOf(queuedTrack);
-      return text.startsWith('\u2502') && column > 0 ? [styles[row][column]?.[1]] : [];
+    return cells.flatMap((row, y) => {
+      const x = row.join('').indexOf(queuedTrack);
+      if (row[0] !== '│' || x < 0 || !styles[y][x] || !styles[y][0]) return [];
+      const background = styles[y][x][1];
+      return [{ background, selected: background !== styles[y][0][1] }];
     });
   };
-  await terminal.waitFor(() => copyBackgrounds().length >= 2, 'duplicate queue rows');
-  terminal.send(HOME);
-  await expectSelectedSearchTrack(terminal, queuedTrack);
-  const [highlight] = copyBackgrounds();
-  terminal.send(END);
-  await terminal.waitFor(() => copyBackgrounds().at(-1) === highlight, 'last copy selected before playback');
+  const copyBackgrounds = () => copies().map(row => row.background);
+  const select = async (key, index) => {
+    terminal.send(key);
+    await terminal.waitFor(() => {
+      const rows = copies();
+      return rows.length === 2 && rows[index].selected && !rows[1 - index].selected;
+    }, 'selected queue copy ' + (index + 1));
+  };
+  await select(HOME, 0);
+  await select(END, 1);
 
   const startup = [];
   let state;
@@ -185,22 +187,17 @@ async function checkTransport(terminal, queuedTrack, gate) {
 
 async function checkVisualizer(terminal, restart) {
   /* the saved plugin is missing. choose the capture plugin instead. */
-  terminal.send('V');
-  await terminal.expect('Capture spectrum', { timeoutMs: 1500 });
-  terminal.send('\r');
-  await terminal.expect('no playlists', { absent: 'Capture spectrum' });
+  await terminal.press('V', 'Capture spectrum');
+  await terminal.press('\r', 'no playlists', { absent: 'Capture spectrum' });
 
   terminal = await restart();
   await terminal.expect('playback is stopped');
-  terminal.send('v');
-  await terminal.expect('Capture spectrum', { timeoutMs: 1500 });
-  terminal.send('\x1b');
-  await terminal.expect('playback is stopped', { absent: 'Capture spectrum' });
+  await terminal.press('v', 'Capture spectrum');
+  await terminal.press('\x1b', 'playback is stopped', { absent: 'Capture spectrum' });
 
   /* V should reopen the saved choice and v should hide it. a picker
   from either key would intercept navigation to the queue. */
-  terminal.send('Vvn');
-  await terminal.expect(QUEUE_TITLE, { absent: 'Capture spectrum', timeoutMs: 1500 });
+  await terminal.press('Vvn', QUEUE_TITLE, { absent: 'Capture spectrum' });
 }
 
 module.exports = { checkTransport, checkVisualizer, openOutputGate };

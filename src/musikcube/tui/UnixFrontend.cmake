@@ -55,6 +55,8 @@ target_link_libraries(musikcube ${MUSIKCORE_PLATFORM_LIBRARIES} ${LIBPANEL} ${LI
 musikcube_precompile_headers(musikcube src/musikcube/tui/stdafx.h)
 
 if(BUILD_TESTING)
+  set_property(SOURCE cursespp/Screen.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUSIKCUBE_TEST_PTY)
+
   add_executable(musikcube_cursespp_test EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/tests/ui/cursespp.cpp"
     cursespp/App.cpp cursespp/Colors.cpp cursespp/IMouseHandler.cpp cursespp/LayoutBase.cpp

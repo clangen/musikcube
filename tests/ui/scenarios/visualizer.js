@@ -10,21 +10,18 @@ async function checkIntegrated(terminal) {
   const home = screen.cells[0].join('').indexOf('home');
   if (home < 0) throw new Error('expected the home tab beside the local library');
   await focusFirstSearchTrack(terminal);
-  terminal.send('\r');
-  await terminal.expect('playing ' + FIRST_TRACK);
+  await terminal.press('\r', 'playing ' + FIRST_TRACK);
   terminal.send(DOWN);
   await expectSelectedSearchTrack(terminal, SECOND_TRACK);
   const background = screen.styles.at(-2)[0][1];
-  terminal.send('v');
-  await terminal.expect('integrated', { timeoutMs: 1500 });
+  await terminal.press('v', 'integrated');
   terminal.send('\r');
   await terminal.waitFor(() => terminal.screen.cells.at(-1).includes('▆'),
     'spectrum uses the last row when auto-hide is enabled');
   /* a click where the remote tab used to be must hit the image. */
   const click = '\x1b[<0;' + (home + 1) + ';1';
   terminal.send(click + 'M' + click + 'm');
-  terminal.send('h');
-  await terminal.expect('1 Spectrum', { absent: 'visualizers', timeoutMs: 1500 });
+  await terminal.press('h', '1 Spectrum', { absent: 'visualizers' });
   await expectLibraryTab(terminal, 'local library');
 
   /* the test tone should light a low band. pausing must release the
@@ -42,13 +39,11 @@ async function checkIntegrated(terminal) {
   async function reopenSpectrum() {
     terminal.send('V');
     await terminal.waitFor(() => terminal.screen.cells.at(-1).includes('▆'), 'full-screen spectrum');
-    terminal.send('h');
-    await terminal.expect('1 Spectrum');
+    await terminal.press('h', '1 Spectrum');
   }
 
   /* preserve the selected result and keyboard focus across a push and pop. */
-  terminal.send('\x1b');
-  await terminal.expect(SEARCH_INPUT, { absent: '1 Spectrum' });
+  await terminal.press('\x1b', SEARCH_INPUT, { absent: '1 Spectrum' });
   await expectSelectedSearchTrack(terminal, SECOND_TRACK);
   terminal.send(UP);
   await expectSelectedSearchTrack(terminal, FIRST_TRACK);
@@ -56,54 +51,44 @@ async function checkIntegrated(terminal) {
   /* switching search views clears the filter. a temporary layout preserves it. */
   terminal.send('t');
   const focusColor = await expectSearchFocus(terminal);
-  terminal.send('Album 01');
-  await terminal.expect('│Album 01');
+  await terminal.press('Album 01', '│Album 01');
   terminal.send(DOWN);
   await expectSelectedSearchTrack(terminal, FIRST_TRACK, focusColor);
-  terminal.send('f');
-  await terminal.expect('─ genres', { absent: '│Album 01' });
+  await terminal.press('f', '─ genres', { absent: '│Album 01' });
   await terminal.expect(SEARCH_INPUT);
-  terminal.send('Album 02');
-  await terminal.expect('│Album 02');
+  await terminal.press('Album 02', '│Album 02');
   terminal.send(DOWN);
   await terminal.waitFor(() => terminal.screen.cells.some((row, y) =>
     row.join('').includes('─ albums') && terminal.screen.styles[y][0]?.[0] === focusColor),
     'album results have focus');
   await reopenSpectrum();
-  terminal.send('q');
-  await terminal.expect('│Album 02', { absent: '1 Spectrum' });
-  terminal.send('t');
-  await terminal.expect('tracks (sorted by', { absent: '─ genres' });
+  await terminal.press('q', '│Album 02', { absent: '1 Spectrum' });
+  await terminal.press('t', 'tracks (sorted by', { absent: '─ genres' });
   await focusFirstSearchTrack(terminal);
 
   /* a library change replaces the suspended view without closing the visualizer. */
   await reopenSpectrum();
   await selectLibraryTab(terminal, 'home');
   await terminal.expect('1 Spectrum');
-  terminal.send('q');
-  await terminal.expect('could not connect to home', { absent: '1 Spectrum' });
+  await terminal.press('q', 'could not connect to home', { absent: '1 Spectrum' });
   await reopenSpectrum();
   await selectLibraryTab(terminal, 'local library');
   await terminal.expect('1 Spectrum');
-  terminal.send('\x1b');
-  await terminal.expect(SEARCH_INPUT, { absent: '1 Spectrum', timeoutMs: 1500 });
+  await terminal.press('\x1b', SEARCH_INPUT, { absent: '1 Spectrum' });
   await terminal.expect(FIRST_TRACK);
   await focusFirstSearchTrack(terminal);
 
   await reopenSpectrum();
-  terminal.send('5');
-  await terminal.expect('5 Galleria');
+  await terminal.press('5', '5 Galleria');
   await terminal.waitFor(() => terminal.screen.cells.at(-2).every(cell => cell === '▀'), 'Galleria fills the row directly above the shortcuts');
   /* returning to the same dimensions after the warning can leave native
   panels stretched over the shortcuts or the library tabs. */
   const { rows, columns } = screen;
-  await terminal.resize(6, 60);
-  await terminal.expect('terminal too small', { timeoutMs: 1500 });
-  await terminal.resize(rows, columns);
-  await terminal.waitFor(() => screen.cells[0].join('').includes('local library') &&
+  await terminal.resize(6, 60, () => terminal.screen.text().includes('terminal too small'), 'terminal too small');
+  await terminal.resize(rows, columns, () => screen.cells[0].join('').includes('local library') &&
     screen.cells.at(-1).join('').includes('5 Galleria') &&
     screen.cells.slice(1, -1).every(line => line.every(cell => cell === '▀')),
-    'Galleria restored between header and shortcuts after the size warning', 2000);
+    'Galleria restored between header and shortcuts after the size warning');
   const row = () => JSON.stringify(terminal.screen.styles[5]);
   const first = row();
   await terminal.waitFor(() => row() !== first, 'moving corridor');
@@ -112,16 +97,14 @@ async function checkIntegrated(terminal) {
     'Galleria extends to the bottom of the terminal');
   terminal.send('\x14');
   await terminal.waitFor(() => libraryTabSelected(terminal, 'local library', true) &&
-    screen.cells.at(-1).join('').includes('5 Galleria'), 'Ctrl-T reveals and focuses the tabs', 1500);
+    screen.cells.at(-1).join('').includes('5 Galleria'), 'Ctrl-T reveals and focuses the tabs');
   terminal.send('\x1b');
   await terminal.waitFor(() => screen.cells[0].every(cell => cell === '▀') &&
-    screen.cells.at(-1).every(cell => cell === '▀'), 'Escape restores the full-screen image', 1500);
-  await terminal.resize(22, 152);
-  await terminal.waitFor(() => screen.cells.every(line => line.every(cell => cell === '▀')) &&
+    screen.cells.at(-1).every(cell => cell === '▀'), 'Escape restores the full-screen image');
+  await terminal.resize(22, 152, () => screen.cells.every(line => line.every(cell => cell === '▀')) &&
     (process.platform === 'win32' || terminal.transcript.includes('\x1b[?2026l')),
     'complete Galleria frame after resize');
-  terminal.send('`');
-  await terminal.expect('debug logs', { absent: '▀' });
+  await terminal.press('`', 'debug logs', { absent: '▀' });
   terminal.send('V');
   await terminal.waitFor(() => terminal.screen.cells.at(-1).every(cell => cell === '▀'),
     'reopening Galleria respects the auto-hide preference');

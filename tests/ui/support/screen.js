@@ -67,12 +67,13 @@ class Screen {
   }
 
   /* Decode PTY chunks and apply complete terminal tokens, retaining incomplete UTF-8/escape sequences. */
-  feed(data) {
+  feed(data, publish) {
     this.pending += this.decoder.write(data);
 
     /* Preserve incomplete UTF-8 and escape sequences across PTY reads. */
     const tokenPattern = /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][ -~]|[^\x1b\[\]()])|[^\x1b]/uy;
     let offset = 0;
+    let published = 0;
     while (offset < this.pending.length) {
       tokenPattern.lastIndex = offset;
       const match = tokenPattern.exec(this.pending);
@@ -89,7 +90,18 @@ class Screen {
       offset = tokenPattern.lastIndex;
       const [token, params, operation] = match;
 
-      if (operation && /^[\d;]*$/.test(params)) {
+      /* a PTY read can contain part of a repaint or several repaints.
+      keep the previous screen intact until the whole update is available.
+      raw renderer tests also inspect individual writes without a subscriber. */
+      if (publish && token === '\x1b[?2026h') {
+        if (!this.pending.includes('\x1b[?2026l', offset)) {
+          offset = match.index;
+          break;
+        }
+      } else if (publish && token === '\x1b[?2026l') {
+        publish();
+        published = offset;
+      } else if (operation && /^[\d;]*$/.test(params)) {
         this.control(operation, params.split(';').map(Number));
       } else if (token.startsWith('\x1b]0;')) {
         this.title = token.slice(4, token.endsWith('\x07') ? -1 : -2);
@@ -116,6 +128,7 @@ class Screen {
       }
     }
     this.pending = this.pending.slice(offset);
+    if (offset > published) publish?.();
   }
 
   /* Place one decoded character at the cursor and apply the model's cell wrapping behavior. */

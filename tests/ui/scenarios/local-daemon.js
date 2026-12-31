@@ -1,4 +1,3 @@
-const { clickLabel } = require('../support/settings');
 const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const { once } = require('node:events');
@@ -6,7 +5,10 @@ const { readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs
 const { join } = require('node:path');
 const { createConnection, createServer } = require('node:net');
 const { promisify } = require('node:util');
-const { activateShortcut, shortcutRowFocused, DOWN, UP, HOME, END, FIRST_TRACK, QUEUE_TITLE } = require('../support/library');
+const {
+  activateShortcut, shortcutRowFocused, focusFirstSearchTrack, openFirstAlbumActions, expectQueueRow, selectLibraryTab,
+  DOWN, UP, HOME, END, FIRST_TRACK, FIRST_ALBUM, QUEUE_TITLE,
+} = require('../support/library');
 
 async function daemonPorts() {
   const servers = [createServer(), createServer()];
@@ -24,9 +26,9 @@ async function daemonPorts() {
 
 async function toggleDaemon(terminal, enabled) {
   terminal.send('s');
-  await clickLabel(terminal, '> configure local library');
+  await terminal.click('> configure local library');
   await terminal.expect(enabled ? 'music paths' : 'Turn this off');
-  await clickLabel(terminal, 'local via daemon');
+  await terminal.click('local via daemon');
   await terminal.expect(enabled ? '[x] local via daemon' : '[ ] local via daemon');
   terminal.send('\x1bs');
 }
@@ -46,13 +48,11 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   const server = JSON.parse(readFileSync(join(env.XDG_CONFIG_HOME, 'musikcube', 'plugin_remoteserver.json'), 'utf8'));
   assert.equal(server.websocket_server_enabled, true);
   assert.equal(server.http_server_enabled, false);
-  terminal.send('\r');
   const label = 'local library (daemon)';
-  await terminal.expect('configure local library', { absent: 'M-s  save' });
+  await terminal.press('\r', 'configure local library', { absent: ['M-s  save', 'starts the daemon'] });
   assert(!terminal.screen.text().includes('configure local server'));
   assert(!terminal.screen.cells.at(-1).join('').includes('daemon'));
-  terminal.send('a');
-  await terminal.expect('playback is stopped', { absent: 'configure local library' });
+  await terminal.press('a', 'playback is stopped', { absent: 'configure local library' });
   await terminal.expect(FIRST_TRACK);
   assert(terminal.screen.cells[0].join('').includes('artists'), 'daemon mode leaves the library full height');
   await daemon('--command=volume', '35');
@@ -87,95 +87,65 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   await terminal.expect(FIRST_TRACK);
   assert(terminal.screen.cells[0].join('').includes('artists'), 'no daemon banner after restart');
   terminal.send('\x14');
-  terminal.send('n');
-  await terminal.expect(QUEUE_TITLE);
+  await terminal.press('n', QUEUE_TITLE);
   terminal.send('\x1b');
   await terminal.waitFor(() => shortcutRowFocused(terminal, -1), 'focused command bar');
   terminal.send(UP);
   await terminal.waitFor(() => !shortcutRowFocused(terminal, -1), 'leaving the command bar');
-  terminal.send('b');
-  await terminal.expect('tracks (sorted by', { absent: QUEUE_TITLE });
-  terminal.send('5');
-  await terminal.expect('no playlists');
-  terminal.send('\x1bg');
-  await terminal.expect('playlist name');
-  terminal.send('Remote favorites\r');
-  await terminal.expect('edit rules (matches 20 tracks)');
-  terminal.send('\x1bs');
-  await terminal.expect('Remote favorites', { absent: 'edit rules (matches' });
+  await terminal.press('b', 'tracks (sorted by', { absent: QUEUE_TITLE });
+  await terminal.press('5', 'no playlists');
+  await terminal.press('\x1bg', 'playlist name');
+  await terminal.press('Remote favorites\r', 'edit rules (matches 20 tracks)');
+  await terminal.press('\x1bs', 'Remote favorites', { absent: 'edit rules (matches' });
   await terminal.expect('playlist order');
   await terminal.expect('M-c  save copy');
   await activateShortcut(terminal, 'M-e  edit rules', '\x1be', 'edit rules (matches 20 tracks)');
 
   /* losing a live connection must not retarget the open draft. */
-  terminal.send(HOME + DOWN.repeat(3) + '\r');
-  await terminal.expect('maximum tracks');
-  terminal.send('4\r');
-  await terminal.expect('edit rules (matches 4 tracks)');
-  terminal.send(HOME + '\r');
-  await terminal.expect('playlist name');
+  await terminal.press(HOME + DOWN.repeat(3) + '\r', 'maximum tracks');
+  await terminal.press('4\r', 'edit rules (matches 4 tracks)');
+  await terminal.press(HOME + '\r', 'playlist name');
   await daemon('--stop');
   await terminal.expect('offline', { absent: 'playlist name' });
   await daemon('--start');
   await terminal.expect('edit rules (matches 4 tracks)', { absent: 'offline' });
-  terminal.send('\x1bs');
-  await terminal.expect('playlist order', { absent: 'edit rules (matches' });
+  await terminal.press('\x1bs', 'playlist order', { absent: 'edit rules (matches' });
 
   /* a concurrent rename advances the revision without replacing this client's draft. */
-  terminal.send('\x1be');
-  await terminal.expect('edit rules (matches 4 tracks)');
-  terminal.send(HOME + '\r');
-  await terminal.expect('playlist name');
-  terminal.send(END + ' unsaved\r');
-  await terminal.expect('Remote favorites unsaved');
+  await terminal.press('\x1be', 'edit rules (matches 4 tracks)');
+  await terminal.press(HOME + '\r', 'playlist name');
+  await terminal.press(END + ' unsaved\r', 'Remote favorites unsaved');
   await terminal.expect('edit rules (matches 4 tracks)');
   const peer = launch();
   try {
     await peer.expect('playback is stopped');
-    peer.send('n');
-    await peer.expect('─ play queue ');
-    peer.send('\x1br');
-    await peer.expect('rename playlist');
+    await peer.press('n', '─ play queue ');
+    await peer.press('\x1br', 'rename playlist');
     await peer.expect('Remote favorites');
-    peer.send('\r');
-    await peer.expect('new playlist name');
-    peer.send(END + ' revised\r');
-    await peer.expect('─ play queue ', { absent: 'new playlist name' });
+    await peer.press('\r', 'new playlist name');
+    await peer.press(END + ' revised\r', '─ play queue ', { absent: 'new playlist name' });
     await terminal.expect('playlist changed elsewhere');
-    terminal.send('\x1bs');
-    await terminal.expect('saved version changed');
+    await terminal.press('\x1bs', 'saved version changed');
     await terminal.expect('Remote favorites unsaved');
-    terminal.send('\x1bOQ');
-    await terminal.expect('reload saved version');
-    terminal.send(END + UP.repeat(2) + '\r');
-    await terminal.expect('discard your changes and reload');
-    terminal.send('\r');
-    await terminal.expect('Remote favorites revised', { absent: 'unsaved' });
+    await terminal.press('\x1bOQ', 'reload saved version');
+    await terminal.press(END + UP.repeat(2) + '\r', 'discard your changes and reload');
+    await terminal.press('\r', 'Remote favorites revised', { absent: ['unsaved', 'discard your changes and reload'] });
     await terminal.expect('edit rules (matches 4 tracks)');
-    terminal.send('\x1b');
-    await terminal.expect('playlist order', { absent: 'edit rules (matches' });
+    await terminal.press('\x1b', 'playlist order', { absent: 'edit rules (matches' });
     /* a copy prompt must not silently switch to a replacement result with the same ID. */
     await terminal.expect('Album 01 - Track 04', { absent: 'Track 05' });
-    terminal.send('\x1bc');
-    await terminal.expect('save as regular playlist');
+    await terminal.press('\x1bc', 'save as regular playlist');
     peer.send('b');
     await peer.waitFor(() => /tracks \(sorted by|playlist order/.test(peer.screen.text()), 'peer browser');
-    peer.send('5');
-    await peer.expect('Remote favorites revised');
-    await peer.expect('playlist order');
-    peer.send('\x1be');
-    await peer.expect('edit rules (matches 4 tracks)');
-    peer.send(HOME + DOWN.repeat(3) + '\r');
-    await peer.expect('maximum tracks');
-    peer.send(END + '0\r');
-    await peer.expect('edit rules (matches 20 tracks)');
-    peer.send('\x1bs');
-    await peer.expect('Album 01 - Track 05', { absent: 'edit rules (matches' });
+    if (!peer.screen.text().includes('playlist order')) peer.send('5');
+    await peer.expect(['Remote favorites revised', 'playlist order']);
+    await peer.press('\x1be', 'edit rules (matches 4 tracks)');
+    await peer.press(HOME + DOWN.repeat(3) + '\r', 'maximum tracks');
+    await peer.press(END + '0\r', 'edit rules (matches 20 tracks)');
+    await peer.press('\x1bs', 'Album 01 - Track 05', { absent: 'edit rules (matches' });
     await terminal.expect('Album 01 - Track 09');
-    terminal.send('Stale copy\r');
-    await terminal.expect('playlist changed · try again');
-    terminal.send('\x1b');
-    await terminal.expect('playlist order', { absent: 'playlist changed · try again' });
+    await terminal.press('Stale copy\r', 'playlist changed · try again');
+    await terminal.press('\x1b', 'playlist order', { absent: 'playlist changed · try again' });
     peer.send('\x04');
     await peer.expectExit();
   } finally {
@@ -184,12 +154,9 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
 
   /* after the daemon serves a different database, even the original database
   and revision must not revive a draft from the retired session. */
-  terminal.send('\x1be');
-  await terminal.expect('edit rules (matches 20 tracks)');
-  terminal.send(HOME + DOWN.repeat(3) + '\r');
-  await terminal.expect('maximum tracks');
-  terminal.send(HOME + '1\r');
-  await terminal.expect('M-s  save', { absent: 'maximum tracks' });
+  await terminal.press('\x1be', 'edit rules (matches 20 tracks)');
+  await terminal.press(HOME + DOWN.repeat(3) + '\r', 'maximum tracks');
+  await terminal.press(HOME + '1\r', 'M-s  save', { absent: 'maximum tracks' });
   const data = env.MUSIKCUBE_SEARCH_DATA;
   await daemon('--stop');
   await terminal.expect('offline');
@@ -202,10 +169,8 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
   renameSync(data + '-original', data);
   await daemon('--start');
   await terminal.expect('cannot save this draft here', { absent: 'M-s  save' });
-  terminal.send('\x1b');
-  await terminal.expect('discard unsaved changes');
-  terminal.send('\r');
-  await terminal.expect('playlist order', { absent: 'discard unsaved changes' });
+  await terminal.press('\x1b', 'discard unsaved changes');
+  await terminal.press('\r', 'playlist order', { absent: 'discard unsaved changes' });
 
   await toggleDaemon(terminal, false);
   await terminal.expect('configure local library', { absent: 'local via daemon' });
@@ -217,6 +182,44 @@ async function checkLocalDaemon(terminal, restart, executable, env, metadataPort
     await once(socket, 'connect');
   } finally {
     socket.destroy();
+  }
+
+  /* route only Studio through a relay so the album lookup cannot finish
+  until the user has left Tracks. the local server still handles the request. */
+  let replies, connection;
+  const relay = createServer(client => {
+    connection = client;
+    replies = createConnection({ host: '127.0.0.1', port: metadataPort });
+    client.on('error', error => terminal.fail(error));
+    replies.on('error', error => terminal.fail(error));
+    client.pipe(replies).pipe(client);
+  });
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  try {
+    terminal = await restart(() => {
+      writeFileSync(profiles, JSON.stringify({
+        servers: [{ id: 1, name: 'Studio', host: '127.0.0.1', metadata_port: relay.address().port, password: 'local-daemon-test' }],
+        tabs: [0, 1], selected: 0,
+      }), { mode: 0o600 });
+    });
+    await terminal.expect(['playback is stopped', 'Studio']);
+    await selectLibraryTab(terminal, 'Studio');
+    await terminal.expect(FIRST_TRACK);
+    terminal.send('t');
+    await focusFirstSearchTrack(terminal);
+    await openFirstAlbumActions(terminal);
+    replies.pause();
+    await terminal.press(END + UP + '\r', 'tracks (sorted by', { absent: 'album actions' });
+    await terminal.press('n', QUEUE_TITLE, { absent: ['Artist 001', 'tracks (sorted by'] });
+    replies.resume();
+    await expectQueueRow(terminal, 1, FIRST_TRACK);
+    await expectQueueRow(terminal, 10, FIRST_ALBUM + ' - Track 10');
+    await terminal.press('X', QUEUE_TITLE, { absent: 'Artist 001' });
+  } finally {
+    relay.close();
+    replies?.destroy();
+    connection?.destroy();
   }
 }
 

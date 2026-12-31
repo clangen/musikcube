@@ -46,34 +46,26 @@ async function checkLocale(terminal) {
     const row = terminal.screen.text().split('\n').find(line => line.includes('select sort order'));
     return row && /[│x]/.test(row[left]) && row[right] === row[left];
   }, 'sort overlay with locale-specific width');
-  terminal.send('\x1b');
-  await terminal.expect('tracks (sorted by', { absent: 'select sort order' });
-  terminal.send('v');
-  await terminal.expect(integrated, { timeoutMs: 1500 });
-  terminal.send('\r');
+  await terminal.press('\x1b', 'tracks (sorted by', { absent: 'select sort order' });
+  await terminal.press('v', integrated);
   const hasControls = row => ['1-5  choose view', 'h  hide bar', 'ESC  close', '2 Ridgeline']
     .every(label => row?.includes(label));
-  await terminal.expect('1 Spectrum', { absent: integrated });
+  await terminal.press('\r', '1 Spectrum', { absent: integrated });
   terminal.send('2');
   await terminal.waitFor(() => hasControls(terminal.screen.cells.at(-1).join('')),
     'translated visualizer shortcuts and longest mode name');
-  await terminal.resize(12, 54);
-  await terminal.waitFor(() => {
+  await terminal.resize(12, 54, () => {
     const rows = terminal.screen.text().split('\n');
     return libraryTabSelected(terminal, 'local library') && hasControls(rows[11]);
   }, 'all visualizer shortcuts on the last row at the minimum terminal size');
-  await terminal.resize(18, 140);
-  await terminal.waitFor(() => hasControls(terminal.screen.text().split('\n')[17]),
+  await terminal.resize(18, 140, () => hasControls(terminal.screen.text().split('\n')[17]),
     'visualizer shortcuts on the last row after growing the terminal');
-  terminal.send('q');
-  await terminal.expect('tracks (sorted by', { absent: '2 Ridgeline' });
+  await terminal.press('q', 'tracks (sorted by', { absent: '2 Ridgeline' });
   await expectSelectedSearchTrack(terminal, FIRST_TRACK);
-  terminal.send('s');
-  await terminal.expect('> ' + remote);
-  await terminal.resize(12, 54);
+  await terminal.press('s', '> ' + remote);
   /* both labels also fit in the old left column. wait for the settings
   and command bar to move to their new rows before sending Up. */
-  await terminal.waitFor(() => {
+  await terminal.resize(12, 54, () => {
     const rows = terminal.screen.text().split('\n');
     return rows[1].includes('> ' + local) && rows[2].includes('> ' + remote) &&
       rows.at(-1).includes('^D  quit');
@@ -85,32 +77,25 @@ async function checkLocale(terminal) {
   await terminal.waitFor(() => {
     const last = terminal.screen.cells.at(-2).join('').trim();
     return last === '> check for updates now' || last === '> advanced settings';
-  }, 'last settings action at the bottom of the screen', 1500);
+  }, 'last settings action at the bottom of the screen');
   const visible = controls();
   terminal.send(UP.repeat(visible.length));
   await terminal.waitFor(() => {
     const rows = controls();
     return rows[1] === visible[0] && rows.some(row => row.includes('> color theme:'));
-  }, 'previous settings scroll into view above the appearance controls', 1500);
-  terminal.send('\t'.repeat(visible.length + 1));
-  await terminal.expect('> ' + local, { absent: '> advanced settings', timeoutMs: 1500 });
-  terminal.send('\r');
-  await terminal.expect('selected music folders');
+  }, 'previous settings scroll into view above the appearance controls');
+  await terminal.press('\t'.repeat(visible.length + 1), '> ' + local, { absent: '> advanced settings' });
+  await terminal.press('\r', 'selected music folders');
   await terminal.expect('M-s  save');
-  terminal.send('\x1b');
-  await terminal.expect('> ' + local, { absent: 'M-s  save' });
-  terminal.send('\t\r');
-  await terminal.expect('terminal too small', { timeoutMs: 1500 });
-  await terminal.resize(18, 140);
-  await terminal.expect('a  add a connection');
+  await terminal.press('\x1b', '> ' + local, { absent: 'M-s  save' });
+  await terminal.press('\t\r', 'terminal too small');
+  await terminal.resize(18, 140, () => terminal.screen.text().includes('a  add a connection'), 'a  add a connection');
   await terminal.expect('metadata service port: 7905');
   await terminal.expect('SPACE  hide this library from the tab bar');
   await terminal.expect('ESC  close');
-  terminal.send(' ');
-  await terminal.expect('SPACE  show this library in the tab bar', { absent: 'ENTER  select' });
+  await terminal.press(' ', 'SPACE  show this library in the tab bar', { absent: 'ENTER  select' });
   await terminal.expect('ESC  close');
-  terminal.send('\x1b');
-  await terminal.expect('> ' + remote, { absent: 'ESC  close' });
+  await terminal.press('\x1b', '> ' + remote, { absent: 'ESC  close' });
 }
 
 module.exports = { stageLocale, checkLocale };

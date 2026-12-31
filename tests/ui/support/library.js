@@ -18,6 +18,20 @@ const DISTANT_PAGE = 12;
 const QUEUE_TITLE = '─ play queue ';
 const SEARCH_INPUT = '│search';
 
+/* the play queue starts immediately below its frame title. the old
+Tracks pane can still show the same titles lower down during a repaint. */
+function queueRow(screen, number, title) {
+  const rows = screen.text().split('\n');
+  const top = rows.findIndex(row => row.includes(QUEUE_TITLE));
+  if (top < 0) return false;
+  const row = rows[top + number]?.match(/^│\s*(\d+)\s+(.+)/);
+  return Number(row?.[1]) === number && row[2].startsWith(title);
+}
+
+function expectQueueRow(terminal, number, title) {
+  return terminal.waitFor(() => queueRow(terminal.screen, number, title), `queue row ${number} showing ${title}`);
+}
+
 function shortcutRowFocused(terminal, row) {
   return terminal.screen.styles.at(row).some(style => {
     const background = style?.[1];
@@ -47,9 +61,9 @@ function expectLibraryTab(terminal, name) {
 async function previewLibraryTab(terminal, name, direction = RIGHT) {
   terminal.send('\x14');
   await terminal.waitFor(() => libraryTabSelected(terminal, null, true),
-    'focused library tab', 1500);
+    'focused library tab');
   terminal.send(direction);
-  await terminal.waitFor(() => libraryTabSelected(terminal, name, true), 'preview library tab ' + name, 1500);
+  await terminal.waitFor(() => libraryTabSelected(terminal, name, true), 'preview library tab ' + name);
 }
 
 async function selectLibraryTab(terminal, name, direction = RIGHT) {
@@ -109,8 +123,7 @@ async function openFirstAlbumActions(terminal) {
     const style = searchRowStyle(terminal.screen, heading);
     return style?.label && style.label[1] !== background;
   }, 'first album header highlighted');
-  terminal.send('\r');
-  await terminal.expect('album actions', { timeoutMs: 2000 });
+  await terminal.press('\r', 'album actions');
 }
 
 /* check the save key against another key in the same theme. */
@@ -125,25 +138,18 @@ function expectModifiedPlaylist(terminal, absent) {
 }
 
 async function activateShortcut(terminal, label, key, destination) {
-  await terminal.expect(label);
-  const reached = () => typeof destination === 'function' ? destination() : terminal.expect(destination);
   if (terminal.isConpty) {
+    await terminal.expect(label);
     terminal.send(key);
-    await reached();
-    return;
+  } else {
+    await terminal.click(label, { center: true });
   }
-  const rows = terminal.screen.text().split('\n');
-  const y = rows.findIndex(row => row.includes(label));
-  const x = rows[y].indexOf(label) + Math.floor(label.length / 2);
-  const click = '\x1b[<0;' + (x + 1) + ';' + (y + 1);
-  /* Send both reports together so ncurses can queue them under one KEY_MOUSE.
-     A release left in the queue can hide the next shortcut press. */
-  terminal.send(click + 'M' + click + 'm');
-  await reached();
+  if (typeof destination === 'function') await destination();
+  else await terminal.expect(destination);
 }
 
 module.exports = {
-  activateShortcut, expectModifiedPlaylist, shortcutRowFocused, expectLibraryTab, libraryTabSelected,
+  queueRow, expectQueueRow, activateShortcut, expectModifiedPlaylist, shortcutRowFocused, expectLibraryTab, libraryTabSelected,
   previewLibraryTab, selectLibraryTab,
   QUEUE_TITLE, SEARCH_INPUT, expectSearchFocus, focusFirstSearchTrack, openFirstAlbumActions, expectSelectedSearchTrack,
   FILTER, FIRST_ALBUM, FIRST_TRACK, SECOND_TRACK, FILTERED_FIRST, FILTERED_LAST,

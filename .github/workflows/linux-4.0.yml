@@ -74,6 +74,20 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           node script/build-and-archive.js --compiler "$MUSIKCUBE_CI_COMPILER" --tests
 
+      - name: Preserve terminal test diagnostics
+        if: failure() && matrix.target == 'x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-terminal-diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            tests/bin/tui-*/waiting-*.txt
+            tests/bin/tui-*/failure.log
+            tests/bin/tui-*/failure/screen.txt
+            tests/bin/tui-*/failure/screen.svg
+            tests/bin/tui-*/failure/terminal.log
+
       - name: Install the SDK from the tested build
         if: matrix.target == 'x64'
         run: |

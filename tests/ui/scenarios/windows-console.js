@@ -35,13 +35,11 @@ async function main() {
       26, 100, { windowsHost });
     try {
       await terminal.expect('^D  quit');
-      terminal.send('t');
-      await terminal.expect(SEARCH_INPUT);
+      await terminal.press('t', SEARCH_INPUT);
       await terminal.expect(FIRST_TRACK);
       if (values.screenshots) terminal.saveArtifacts(join(values.screenshots, 'before'));
       for (const rows of [34, 25, 32, 27]) {
-        await terminal.resize(rows, 120);
-        await terminal.waitFor(() => terminal.screen.text().split('\n')[rows - 1]?.includes('^D  quit'),
+        await terminal.resize(rows, 120, () => terminal.screen.text().split('\n')[rows - 1]?.includes('^D  quit'),
           'the quit shortcut on the resized terminal bottom row');
         if (!terminal.screen.text().includes(FIRST_TRACK)) {
           throw new Error(`Loaded track disappeared after resizing to ${rows} rows`);

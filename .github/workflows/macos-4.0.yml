@@ -80,6 +80,11 @@ jobs:
           name: macos-test-diagnostics
           path: |
             Testing/Temporary/LastTest.log
+            tests/bin/tui-*/waiting-*.txt
+            tests/bin/tui-*/failure.log
+            tests/bin/tui-*/failure/screen.txt
+            tests/bin/tui-*/failure/screen.svg
+            tests/bin/tui-*/failure/terminal.log
             tests/**/bin/tui-*/failure/transport.sample.txt
             tests/**/library-fixtures/**/log.txt
             tests/**/isolated/**/log.txt

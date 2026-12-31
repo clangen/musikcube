@@ -40,6 +40,8 @@
 #include <cursespp/IInput.h>
 #include <cursespp/RawOutputWindow.h>
 #include <cursespp/Window.h>
+#include <cstdio>
+#include <cstdlib>
 
 using namespace cursespp;
 
@@ -47,6 +49,23 @@ namespace {
     bool drawPending = false;
     bool frozen = false;
     bool cursorVisible = false;
+
+    void flushCurses() {
+#ifdef MUSIKCUBE_TEST_PTY
+        /* a PTY can split a single repaint across reads. give the test
+        terminal the same frame boundaries as `raw::Flush()`. */
+        static const bool synchronized = std::getenv("MUSIKCUBE_TEST_SYNC_OUTPUT") != nullptr;
+        if (synchronized) {
+            std::fputs("\033[?2026h", stdout);
+            std::fflush(stdout);
+            doupdate();
+            std::fputs("\033[?2026l", stdout);
+            std::fflush(stdout);
+            return;
+        }
+#endif
+        doupdate();
+    }
 
     /* refresh the focused input last so curses leaves the cursor at the
     insertion point even if another window just redrew. */
@@ -120,7 +139,7 @@ void Screen::Flush(IInput* input) {
         wattroff(stdscr, color);
         wnoutrefresh(stdscr);
         drawCursor(nullptr);
-        doupdate();
+        flushCurses();
         return;
     }
 
@@ -130,6 +149,6 @@ void Screen::Flush(IInput* input) {
         raw::Flush();
     }
     else {
-        doupdate();
+        flushCurses();
     }
 }

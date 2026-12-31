@@ -1,14 +1,3 @@
-async function clickLabel(terminal, label) {
-  await terminal.expect(label);
-  const rows = terminal.screen.text().split('\n');
-  const y = rows.findIndex(row => row.includes(label));
-  /* a wide connection name before the label occupies two cells per character. */
-  const x = terminal.screen.cells[y].findIndex((cell, i, cells) =>
-    cell && label.startsWith(cell) && cells.slice(i).join('').startsWith(label));
-  const click = '\x1b[<0;' + (x + 1) + ';' + (y + 1);
-  terminal.send(click + 'M' + click + 'm');
-}
-
 /* a terminal write can stop after the key or value. require both borders
 and count from the dialog title so partially drawn neighbors cannot shift the index. */
 function advancedSetting(screen, key) {
@@ -29,4 +18,4 @@ function advancedSetting(screen, key) {
   }
 }
 
-module.exports = { advancedSetting, clickLabel };
+module.exports = { advancedSetting };

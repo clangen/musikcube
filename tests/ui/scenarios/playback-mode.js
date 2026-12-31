@@ -6,7 +6,6 @@ const {
   QUEUE_TITLE, SEARCH_INPUT, FIRST_TRACK, DOWN, UP, HOME,
   focusFirstSearchTrack, expectLibraryTab, selectLibraryTab,
 } = require('../support/library');
-const { clickLabel } = require('../support/settings');
 const { appendToQueue } = require('./queue');
 
 async function expectRemoteIndicator(terminal, state, name = '127.0.0.1') {
@@ -17,7 +16,7 @@ async function expectRemoteIndicator(terminal, state, name = '127.0.0.1') {
     const { cells, styles } = terminal.screen;
     const x = cells[0].join('').indexOf('● ' + name + ' ');
     return x >= 0 && colors.includes(styles[0][x]?.[0]);
-  }, 'remote library indicator ' + state, 1500);
+  }, 'remote library indicator ' + state);
   assert(terminal.screen.cells[0].join('').trimEnd().endsWith(name), 'the strip ends with the last library name');
 }
 
@@ -46,22 +45,19 @@ async function withRemotePlayer(executable, run) {
 }
 
 async function openRemoteConnection(terminal) {
-  await clickLabel(terminal, '> configure remote libraries');
+  await terminal.click('> configure remote libraries');
   await terminal.expect('e  edit');
-  terminal.send('e');
-  await terminal.expect('M-s  save');
+  await terminal.press('e', 'M-s  save');
 }
 
 async function closeRemoteConnection(terminal) {
-  terminal.send('\x1bs');
-  await terminal.expect('e  edit', { absent: 'M-s  save' });
-  terminal.send('\x1b');
-  await terminal.expect('musikcube version', { absent: 'e  edit' });
+  await terminal.press('\x1bs', 'e  edit', { absent: 'M-s  save' });
+  await terminal.press('\x1b', 'musikcube version', { absent: 'e  edit' });
 }
 
 async function toggleRemotePlayback(terminal, checked) {
   await terminal.expect(`playback mode: ${checked ? 'remote' : 'streaming'}`);
-  await clickLabel(terminal, 'playback mode: ' + (checked ? 'remote' : 'streaming'));
+  await terminal.click('playback mode: ' + (checked ? 'remote' : 'streaming'));
   await terminal.waitFor(() => terminal.screen.text().split('\n').some(line => /│ remote\s+│/.test(line)),
     'playback destination choices');
   terminal.send((checked ? UP : DOWN) + '\r');
@@ -79,19 +75,16 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
     try {
       await terminal.expect('playback is stopped', { absent: 'muted' });
       terminal.send('s');
-      await clickLabel(terminal, '> configure remote libraries');
+      await terminal.click('> configure remote libraries');
       await terminal.expect('no remote libraries');
-      terminal.send('a');
-      await terminal.expect('M-s  save');
+      await terminal.press('a', 'M-s  save');
       const port = server.address().port;
-      terminal.send('Unavailable\t127.0.0.1\t' + HOME + '\x1b[3~'.repeat(4) + port);
-      await terminal.expect('metadata port: ' + port);
+      await terminal.press('Unavailable\t127.0.0.1\t' + HOME + '\x1b[3~'.repeat(4) + port, 'metadata port: ' + port);
       await toggleRemotePlayback(terminal, false);
       await terminal.expect('playback mode: remote');
       await closeRemoteConnection(terminal);
       await expectLibraryTab(terminal, 'local library');
-      terminal.send('a');
-      await terminal.expect('playback is stopped');
+      await terminal.press('a', 'playback is stopped');
       await selectLibraryTab(terminal, 'Unavailable');
       await terminal.expect('could not connect to Unavailable');
       await expectRemoteIndicator(terminal, 'error', 'Unavailable');
@@ -112,25 +105,22 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   terminal.send('t');
   await focusFirstSearchTrack(terminal);
   await appendToQueue(terminal, FIRST_TRACK);
-  terminal.send(removeRow);
-  await terminal.expect(QUEUE_TITLE, { absent: FIRST_TRACK });
+  await terminal.press(removeRow, QUEUE_TITLE, { absent: FIRST_TRACK });
 
   await selectLibraryTab(terminal, '127.0.0.1');
   await expectRemoteIndicator(terminal, 'connected');
   terminal.send('s');
-  await clickLabel(terminal, '> configure local library');
+  await terminal.click('> configure local library');
   await terminal.expect('music paths');
   await terminal.expect('M-s  save');
-  terminal.send('\x1bs');
-  await terminal.expect('musikcube version', { absent: 'M-s  save' });
+  await terminal.press('\x1bs', 'musikcube version', { absent: 'M-s  save' });
   await expectLibraryTab(terminal, '127.0.0.1');
   await openRemoteConnection(terminal);
   await toggleRemotePlayback(terminal, false);
   await terminal.expect('playback mode: remote');
   await closeRemoteConnection(terminal);
   await expectRemoteIndicator(terminal, 'connected');
-  terminal.send('a');
-  await terminal.expect('35%');
+  await terminal.press('a', '35%');
   terminal = await restart();
   await terminal.expect('35%');
   terminal.send('s');
@@ -139,24 +129,19 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await closeRemoteConnection(terminal);
   await selectLibraryTab(terminal, 'local library');
   await expectRemoteIndicator(terminal, 'connected');
-  terminal.send('a');
-  await terminal.expect(QUEUE_TITLE);
+  await terminal.press('a', QUEUE_TITLE);
   await terminal.expect('80%', { absent: 'server playback unavailable' });
   terminal = await restart();
   await terminal.expect('80%', { absent: 'server playback unavailable' });
   await expectLibraryTab(terminal, 'local library');
   await selectLibraryTab(terminal, '127.0.0.1');
   await terminal.expect('35%');
-  terminal.send('n');
-  await terminal.expect(QUEUE_TITLE);
+  await terminal.press('n', QUEUE_TITLE);
   const remoteTrack = 'Remote fixture track';
   await terminal.expect(remoteTrack, { absent: FIRST_TRACK });
-  terminal.send('\x10');
-  await terminal.expect('paused');
-  terminal.send('m');
-  await terminal.expect('muted');
-  terminal.send(removeRow);
-  await terminal.expect(QUEUE_TITLE, { absent: remoteTrack });
+  await terminal.press('\x10', 'paused');
+  await terminal.press('m', 'muted');
+  await terminal.press(removeRow, QUEUE_TITLE, { absent: remoteTrack });
 
   remoteControl('disconnect');
   await terminal.expect('could not connect to');
@@ -172,8 +157,7 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await toggleRemotePlayback(terminal, true);
   await terminal.expect('playback mode: streaming');
   await closeRemoteConnection(terminal);
-  terminal.send('a');
-  await terminal.expect('80%', { absent: 'muted' });
+  await terminal.press('a', '80%', { absent: 'muted' });
   terminal = await restart();
   await terminal.expect('80%', { absent: 'muted' });
   terminal.send('s');
@@ -185,15 +169,12 @@ async function checkPlaybackMode(terminal, remoteControl, restart) {
   await terminal.expect('password:');
   await closeRemoteConnection(terminal);
   await expectRemoteIndicator(terminal, 'connected');
-  terminal.send('a');
-  await terminal.expect(QUEUE_TITLE);
+  await terminal.press('a', QUEUE_TITLE);
 
   /* the same local playback service is active in both tabs. each browser
   should still restore its own view after a switch and a restart. */
-  terminal.send('t');
-  await terminal.expect(SEARCH_INPUT);
-  terminal.send('studio filter');
-  await terminal.expect('│studio filter');
+  await terminal.press('t', SEARCH_INPUT);
+  await terminal.press('studio filter', '│studio filter');
   await selectLibraryTab(terminal, 'local library');
   await terminal.expect(QUEUE_TITLE, { absent: '│studio filter' });
   terminal = await restart();

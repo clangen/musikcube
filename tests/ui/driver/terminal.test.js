@@ -8,7 +8,7 @@ const { test } = require('node:test');
 const { Terminal } = require('../support/terminal');
 const { withRuntime } = require('../support/artifacts');
 
-const bsdPty = { skip: !['darwin', 'freebsd'].includes(process.platform), timeout: 15000 };
+const bsdPty = { skip: !['darwin', 'freebsd'].includes(process.platform) };
 
 /* Keep each fake app and its terminal private so process/stream cleanup can be
    checked without using a real library, audio device, or user configuration. */
@@ -55,11 +55,19 @@ test('BSD PTY preserves the application exit status', bsdPty, async () => {
 /* Changing only the model would hide resize failures. Ask the child itself
    for its actual PTY dimensions after the driver updates the window size. */
 test('BSD PTY resize reaches the child and updates the screen model', bsdPty, async () => {
-  await withTerminal('printf "READY\\n"\nread value\nstty size\n', async terminal => {
+  const script = `exec "${process.execPath}" -e '
+    process.stdout.once("resize", () => {
+      console.log(process.stdout.rows, process.stdout.columns);
+      process.stdin.pause();
+    });
+    process.stdin.resume();
+    console.log("READY");
+  '`;
+  await withTerminal(script, async terminal => {
     await terminal.expect('READY');
-    await terminal.resize(24, 100);
-    terminal.send('size\n');
-    await terminal.expect('24 100');
+    await assert.rejects(terminal.resize(24, 100), /resize.*condition/);
+    assert.equal(terminal.screen.rows, 18);
+    await terminal.resize(24, 100, () => terminal.screen.text().includes('24 100'), 'new child dimensions');
     await terminal.expectExit();
     assert.equal(terminal.screen.rows, 24);
     assert.equal(terminal.screen.columns, 100);
@@ -69,9 +77,38 @@ test('BSD PTY resize reaches the child and updates the screen model', bsdPty, as
 /* A failed assertion closes a still-running app. Its shell/feeder must not keep
    captured streams open and prevent the test process from finishing. */
 test('BSD PTY cleanup stops a running scenario', bsdPty, async () => {
-  await withTerminal('printf "READY\\n"\nexec sleep 60\n', async terminal => {
+  await withTerminal('printf "READY\\n"\nread value\n', async terminal => {
     await terminal.expect('READY');
     await terminal.close();
     assert.equal(terminal.result.signal, 'SIGTERM');
+  });
+});
+
+test('a transition must distinguish the destination before sending input', bsdPty, async () => {
+  await withTerminal('printf "READY\\n"\nread value\nprintf "DONE:%s\\n" "$value"\n', async terminal => {
+    await terminal.expect('READY');
+    await assert.rejects(terminal.press('wrong\n', 'READY'), /already visible/);
+    await terminal.press('right\n', 'DONE:right');
+    await terminal.expectExit();
+  });
+});
+
+test('a broken predicate rejects its wait and releases the listener', bsdPty, async () => {
+  await withTerminal('printf "READY\\n"\nread value\n', async terminal => {
+    await terminal.expect('READY');
+    const check = () => { throw new Error('bad locator'); };
+    await assert.rejects(terminal.waitFor(check, 'match row'), /bad locator/);
+    await assert.rejects(terminal.waitFor(async () => false, 'match row'), /synchronous/);
+    assert.equal(terminal.events.listenerCount('update'), 0);
+  });
+});
+
+test('invalid destinations fail before the child receives input', bsdPty, async () => {
+  await withTerminal('printf "READY\\n"\nread value\nprintf "DONE:%s\\n" "$value"\n', async terminal => {
+    await terminal.expect('READY');
+    await assert.rejects(terminal.press('wrong\n', [], { absent: 'READY' }), /non-empty/);
+    await assert.rejects(terminal.press('wrong\n', 'DONE', { absent: [''] }), /non-empty/);
+    await terminal.press('right\n', 'DONE:right');
+    await terminal.expectExit();
   });
 });
