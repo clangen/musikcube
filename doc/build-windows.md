@@ -44,6 +44,15 @@ cmake --build --preset windows-release
 cmake --build --preset windows-debug
 ```
 
+After configuring with WinAPI and egui enabled, use this shortcut to build
+all four apps and their dependencies incrementally, skipping test executables.
+Omit the argument or pass `release` for `bin\release`. Pass `debug` for `bin\debug`.
+
+```powershell
+node .\script\build-windows-incremental.js
+node .\script\build-windows-incremental.js debug
+```
+
 Open the generated `musikcube.slnx` (or `musikcube.sln`, depending on your CMake version) at the checkout root to build and debug from Visual Studio. Rerun the generator after adding or removing a CMake target. The default build puts the terminal executables (`musikcube.exe` and `musikcube-cmd.exe`), the [WinAPI player](../src/musikcube/winapi/README.md) (`musikcube-winapi.exe`), plugins and runtime files in `bin\release` or `bin\debug`.
 
 The default build stages `musikcube-egui.exe` alongside the native players
@@ -77,12 +86,12 @@ To check startup and tray restoration, close the player and run
 `./tests/ui/winapi/single-instance.ps1 -Player ./bin/release/musikcube-winapi.exe`
 from an interactive Windows desktop with the notification area available.
 
-With `MUSIKCUBE_WTL_TESTS=ON`, the WinAPI build stages clang-format 23.1.8 in
+With `MUSIKCUBE_WTL_TESTS=ON`, the default solution and preset builds can
+include test executables. The WinAPI build also stages clang-format 23.1.8 in
 `build/third-party`. Local and CI runs of `wtl-format` use that copy regardless
 of which LLVM version is on `PATH`.
 
-Visual Studio solution builds and the Debug and Release build presets skip test
-targets. To build and run the tests explicitly:
+Use the following commands to build and run the tests explicitly.
 
 ```powershell
 cmake --build --preset windows-release --target musikcube_tests
