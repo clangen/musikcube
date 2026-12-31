@@ -86,9 +86,12 @@ const passed = !result.error && (expectAbort
   ? result.signal === 'SIGABRT' || process.platform === 'win32' && (result.status === 3 || (result.status >>> 0) === 0xc0000409)
   : result.status === 0);
 
-/* successful runs leave no state; failures retain their isolated evidence. */
-if (passed) rmSync(root, { recursive: true });
-else console.error(`Test failed (${result.signal || `exit ${result.status}`}); isolated fixture retained at ${root}`);
+if (passed) {
+  /* windows can briefly keep staged files locked after the test exits. */
+  rmSync(root, { recursive: true, maxRetries: 3 });
+} else {
+  console.error(`Test failed (${result.signal || `exit ${result.status}`}); isolated fixture retained at ${root}`);
+}
 if (result.error) console.error(result.error.message);
 
 process.exitCode = passed ? 0 : result.status || 1;
