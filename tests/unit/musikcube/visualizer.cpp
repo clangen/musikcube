@@ -16,7 +16,7 @@ namespace {
             const auto row = view.Draw(Mode::Spectrum, width, 1, 0, {}, 0);
             for (int x = 0; x < width; ++x) {
                 const bool filled = x < bars * (barWidth + 1) && x % (barWidth + 1) < barWidth;
-                if (!TEST_CHECK(row[x].glyph == (filled ? L'▆' : L' '))) {
+                if (!TEST_CHECK(row[x].glyph == (filled ? L'\u2586' : L' '))) {
                     return false;
                 }
             }
